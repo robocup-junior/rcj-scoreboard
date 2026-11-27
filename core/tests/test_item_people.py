@@ -31,7 +31,7 @@ from core.tests.factories import (
 from core.tests.test_ical_team_referee import feed
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _run_stage
+from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db

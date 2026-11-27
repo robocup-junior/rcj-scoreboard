@@ -22,11 +22,11 @@ from core.activity.page import (
     activity_queryset,
     change_rows,
     filter_choices,
-    record_states,
     snapshot_rows,
     unindexed_entries_exist,
     who_label,
 )
+from core.activity.record_states import record_states
 from core.csv_safe import csv_safe
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team

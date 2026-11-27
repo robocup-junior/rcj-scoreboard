@@ -9,8 +9,8 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import RequestFactory
 from django.urls import resolve, reverse
 
+from core.mail.compose_views import _limit_reviews
 from core.mail.models import MailTemplate
-from core.mail.views import _limit_reviews
 from core.models import League
 from core.tests.factories import LeagueFactory, TournamentFactory
 from core.views.league import _setup_summary

@@ -22,7 +22,8 @@ from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.models import Field, League, TeamEvent
 from core.team_events.categories import default_scheduling
 from core.team_events.models import AVOID
-from core.team_events.service import TeamEventError, TeamEventNeedsConfirmation, save_team_events
+from core.team_events.service import TeamEventError, TeamEventNeedsConfirmation
+from core.team_events.writes import save_team_events
 
 #: The ``external_ref`` key that marks an event this step made: ``{"line": key, "day": ISO}``.
 TAG = "setup_line"

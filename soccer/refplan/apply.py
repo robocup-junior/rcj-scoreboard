@@ -17,16 +17,12 @@ from django.db.models import F
 
 from core.activity.audit import created_changes, log_bulk
 from core.archive import lock_tournament
-from soccer import warnings as registry
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.refplan.snapshot import match_fingerprint
-from soccer.scheduling import (
-    _build_preload,
-    _ref_eligible_for_slot,
-    _span,
-    effective_match_duration,
-)
+from soccer.schedule import warnings as registry
+from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot, _span
+from soccer.schedule.timing import effective_match_duration
 
 
 class MovesNeedConfirmation(Exception):

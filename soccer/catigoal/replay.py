@@ -43,7 +43,6 @@ from core.models import (
 )
 from core.people.service import referee_by_name
 from core.regions import region_for_country
-from soccer import ranking, standings
 from soccer.catigoal.replay_input import FORMAT
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
 from soccer.fixtures.swiss import _dfs_pair, select_bye
@@ -59,8 +58,10 @@ from soccer.models import (
     RefereeLeagueEligibility,
     SoccerStageConfig,
 )
-from soccer.publishing import publish_quietly
-from soccer.scheduling import autoplace_stage
+from soccer.publish.matches import publish_quietly
+from soccer.results import stage_ranking as ranking
+from soccer.results import standings
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.services.auto_seed import AutoSeedError, AutoSeedTieAtCut, auto_seed_from_source
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,

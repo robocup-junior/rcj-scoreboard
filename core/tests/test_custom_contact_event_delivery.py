@@ -13,7 +13,7 @@ from core.notifications import outbox
 from core.notifications.optin import record_optin
 from core.notifications.planner import plan_tournament
 from core.team_events.notify import affected_recipients, team_event_items
-from core.team_events.service import publish_events
+from core.team_events.writes import publish_events
 from core.teams import contact_kinds
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 

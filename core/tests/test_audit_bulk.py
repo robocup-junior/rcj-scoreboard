@@ -21,10 +21,10 @@ from core.tests.test_auto_seed_views import _ranked_source, _target
 from inspection.tests.factories import RobotFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
-from rescue.tests.test_views import _run_stage
-from soccer import scheduling
+from rescue.tests.views_helpers import _run_stage
 from soccer.fixtures import generate_round_robin
 from soccer.models import Match, MatchReferee
+from soccer.schedule import autoplace as scheduling
 from soccer.services.match_reopen import reopen_match
 from soccer.tests.catigoal_fixtures import feed
 from soccer.tests.factories import (

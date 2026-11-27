@@ -34,17 +34,13 @@ from core.web.actions import (
     stage_url,
 )
 from core.web.nav import append_next, safe_next_url
-from soccer import warnings as registry
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, MatchReferee, Referee, ScheduleTemplate, SoccerStageConfig
-from soccer.schedule_changes import ScheduleChangeError, rest_minutes
-from soccer.scheduling import (
-    UnplacedReason,
-    _lock_tournament_rows,
-    autoplace_stage,
-    predict_autoplace,
-    referees_per_match_for,
-)
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import _lock_tournament_rows, autoplace_stage, predict_autoplace
+from soccer.schedule.changes import ScheduleChangeError, rest_minutes
+from soccer.schedule.report import UnplacedReason
+from soccer.schedule.timing import referees_per_match_for
 
 _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",

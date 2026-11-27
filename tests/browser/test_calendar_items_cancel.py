@@ -64,7 +64,7 @@ def test_the_status_line_follows_the_server_after_each_command(host_page, smoke,
     """A published item: Cancel and Reinstate each swap in the server's status line in place
     (its state, the Cancelled marker), without a reload."""
     from core.publish import state as publish_state
-    from core.team_events.service import publish_events
+    from core.team_events.writes import publish_events
 
     publish_events(smoke.tournament, [item])
     page = host_page

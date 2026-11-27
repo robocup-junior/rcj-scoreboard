@@ -8,7 +8,7 @@ from django.urls import reverse
 from core import audience
 from core.models import TeamEvent
 from core.team_events.notify import team_event_items
-from core.team_events.service import publish_events
+from core.team_events.writes import publish_events
 from core.teams import contact_kinds
 from core.tests.factories import TeamFactory
 

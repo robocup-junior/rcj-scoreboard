@@ -14,11 +14,8 @@ from django.views.generic.edit import FormView, UpdateView
 
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.forms.tournament import (
-    ScheduleTemplateForm,
-    TournamentCreateForm,
-    TournamentUpdateForm,
-)
+from core.forms.schedule_template import ScheduleTemplateForm
+from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -144,7 +141,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
-        from core.team_events.service import public_events
+        from core.team_events.display import public_events
 
         ctx["other_events"] = list(public_events(self.tournament))
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
@@ -470,7 +467,7 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
         response = super().form_valid(form)
         if any(name in form.changed_data for name in form.CONFLICT_RULE_FIELDS):
             # Switching a conflict rule on can put assigned referees in conflict (D-V1-14).
-            from soccer.conflict_alerts import notify_new_conflicts
+            from soccer.referees.conflict_alerts import notify_new_conflicts
 
             notify_new_conflicts(self.tournament)
         return response

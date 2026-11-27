@@ -25,7 +25,7 @@ import zoneinfo
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-from core import audience
+from core import audience, audience_readers
 from core.mail.models import MailTemplate
 from core.models import Field, FieldType, League, Role, Stage, TeamEvent
 from core.team_events.models import VENUE_KINDS
@@ -311,7 +311,7 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
     for event in source.team_events.filter(kind__in=kinds).prefetch_related(
         "leagues", "teams", "fields", "staff_referees", "staff_users"
     ):
-        rule = deepcopy(audience.effective(event))
+        rule = deepcopy(audience_readers.effective(event))
         if event.teams.exists() or any(sec.get("teams") for sec in rule.get("sections", ())):
             continue
         start = event.starts_at.astimezone(src_tz)
@@ -337,7 +337,7 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
             else:
                 dropped_people += 1
             continue
-        columns = audience.scope_columns(rule, directory)
+        columns = audience_readers.scope_columns(rule, directory)
         values = _values(
             event,
             skip={

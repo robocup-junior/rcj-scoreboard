@@ -6,9 +6,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from core import audience
+from core import audience, audience_readers
 from core.setup.copy_tournament import copy_setup
-from core.team_events.service import publish_events, published_view, save_team_event, venue_events
+from core.team_events.display import published_view
+from core.team_events.service import venue_events
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
@@ -61,8 +63,8 @@ def copied():
 
 
 def test_copied_canonical_audience_names_only_the_equivalent_target_league(copied):
-    scopes = audience.effective(copied.copy)
-    assert audience.league_ids_in(scopes, list(copied.target.leagues.all())) == {
+    scopes = audience_readers.effective(copied.copy)
+    assert audience_readers.league_ids_in(scopes, list(copied.target.leagues.all())) == {
         copied.copied_league.pk
     }
     reached = audience.resolve(copied.target, scopes)

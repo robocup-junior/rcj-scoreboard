@@ -3,9 +3,10 @@
 import pytest
 
 from core.tests.factories import FieldFactory, StageFactory
-from soccer import scheduling
 from soccer.models import FieldAvailability
-from soccer.schedule_forms import MatchScheduleForm
+from soccer.schedule import autoplace as scheduling
+from soccer.schedule.forms import MatchScheduleForm
+from soccer.schedule.occupancy import _build_preload
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import eligible_referee, pending_match
 
@@ -35,7 +36,7 @@ def test_autoplace_tries_table_2_before_table_10(league):
     stage = StageFactory(league=league, stage_type="round_robin")
     eligible_referee(league)
     match = pending_match(stage)
-    state = scheduling._build_preload(stage)
+    state = _build_preload(stage)
     assert [f.name for f, _windows in state.eligible_fields] == ["Table 2", "Table 10"]
     scheduling.autoplace_stage(stage)
     match.refresh_from_db()

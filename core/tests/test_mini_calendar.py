@@ -15,7 +15,7 @@ from django.urls import reverse
 
 from core import audience as aud
 from core.fields.locations import room
-from core.team_events.service import save_team_event
+from core.team_events.writes import save_team_event
 from soccer.tests.scheduling_helpers import open_field, scheduled_match
 
 pytestmark = pytest.mark.django_db

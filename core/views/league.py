@@ -19,7 +19,7 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.hours import TournamentHours, tournament_days
-from core.forms.tournament import LeagueForm
+from core.forms.league import LeagueForm
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -37,17 +37,19 @@ from core.views.ordering import AppendOrderMixin, ReorderMixin
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from rescue.league_provisioning import provision_rescue_league
 from rescue.publishing import overall_published, published_stages
-from soccer import place_overrides, ranking, run_state, standings
-from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     Match,
     ScheduleTemplate,
 )
-from soccer.overall_results import final_ranking_context, final_ranking_published
-from soccer.published import published_view
-from soccer.scoring import counted_note_context
+from soccer.publish.snapshot import published_view
+from soccer.results import place_overrides, standings
+from soccer.results import stage_ranking as ranking
+from soccer.results.overall import final_ranking_context, final_ranking_published
+from soccer.results.scoring import counted_note_context
 from soccer.services.advance import advance_state
+from soccer.stages import run_state
+from soccer.stages.format_suggestions import format_minutes, suggest_formats
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6

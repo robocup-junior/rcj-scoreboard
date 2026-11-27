@@ -1,5 +1,5 @@
 """The calendar API's replies (#553), shared by ``core.views.calendar_api`` and the sports'
-calendar movers (``soccer.calendar_mover``, ``rescue.calendar_moves``).
+calendar movers (``soccer.calendar.mover``, ``rescue.calendar_moves``).
 
 ``BadRequest`` and ``StaleRefusal`` are raised inside a calendar endpoint; its dispatch answers
 them (400; 409 with the fresh page ``state``).

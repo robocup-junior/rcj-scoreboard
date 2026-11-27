@@ -51,7 +51,7 @@ def holds(
     them. A referee with an account counts for that account too."""
     from rescue.models import RescueRun
     from soccer.models import Match
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     locations, users, referees = set(location_ids), set(user_ids), set(referee_ids)
     if not (locations or users or referees):

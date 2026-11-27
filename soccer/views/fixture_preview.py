@@ -4,10 +4,10 @@ from dataclasses import dataclass, field
 
 from core.models import Team
 from core.web.actions import manage_teams_fix
-from soccer import warnings as registry
 from soccer.fixtures import FixtureEdits, FixtureGenerationError, first_message_of, review_fixtures
 from soccer.fixtures.edits import EditReview, build_roster, warnings_for
 from soccer.fixtures.proposal import load_roster
+from soccer.schedule import warnings as registry
 
 
 @dataclass

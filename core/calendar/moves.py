@@ -2,7 +2,7 @@
 
 An event warns for the matches of the teams in its scope that overlap it (and a table it holds
 is busy). Dragging one shows where that would happen: the same overlap check the event form
-runs (``core.team_events.service.overlap_warnings``), asked for every candidate start at once. Nothing is
+runs (``core.team_events.overlaps.overlap_warnings``), asked for every candidate start at once. Nothing is
 refused; the move goes through ``save_team_event`` (archive lock, validation, audit) and asks
 for a confirmation when there are overlaps.
 """
@@ -13,13 +13,9 @@ import datetime
 import zoneinfo
 
 from core.team_events.models import TeamEvent
-from core.team_events.service import (
-    Probe,
-    _probe,
-    overlap_warnings,
-    save_team_event,
-    summarise,
-)
+from core.team_events.overlaps import overlap_warnings, summarise
+from core.team_events.service import Probe
+from core.team_events.writes import _probe, save_team_event
 
 
 def event_data(event: TeamEvent, *, starts_at, ends_at) -> dict:

@@ -7,7 +7,7 @@ generator, ``RescueRunForm``, the run overview and ranking all work for
 it. It owns no maps -- ``rescue.models.MAP_STAGE_TYPES`` is Line/Maze
 only, matching ``models/simRun.js``, which carries no ``map`` field.
 This view only edits an *existing* ``RescueRun`` row, exactly like
-``rescue.views.RescueRunEditView`` does for Line/Maze.
+``rescue.views.runs.RescueRunEditView`` does for Line/Maze.
 
 Scoring path finding (verified by reading both files in full this
 session, not assumed):

@@ -49,18 +49,18 @@ import pytest
 from django import forms
 from django.db import models as dj_models
 
+from core.tests.access_matrix_declarations import Outcome
+from core.tests.access_matrix_helpers import (
+    expected_outcome,
+    route_kwargs,
+    url_for,
+)
 from core.tests.chooser_world import (
     CALLERS,
     TOURNAMENT_ROUTES,
     chooser_world,
     new_client,
     send,
-)
-from core.tests.test_access_matrix import (
-    Outcome,
-    expected_outcome,
-    route_kwargs,
-    url_for,
 )
 from core.web.widgets import PickList
 from tests.helpers import make_caller

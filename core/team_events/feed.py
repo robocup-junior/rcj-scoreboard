@@ -15,19 +15,18 @@ from core.models import Field
 from core.people import service as people
 from core.roles import Cap
 from core.team_events.categories import categories_of
+from core.team_events.display import calendar_events, published_view
 from core.team_events.models import TeamEvent
+from core.team_events.overlaps import conflict_count
 from core.team_events.service import (
     audiences,
-    calendar_events,
     can_edit_event,
     can_see_drafts,
-    conflict_count,
     editable_leagues,
-    event_can_publish,
     event_league_ids,
-    published_view,
     scope_league_ids,
 )
+from core.team_events.writes import event_can_publish
 
 
 def scope_of(event) -> dict:

@@ -12,7 +12,7 @@ from core.publish.state import set_published
 from core.tests.factories import TeamFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _rescue_league, _run_stage
+from rescue.tests.views_helpers import _rescue_league, _run_stage
 from soccer.tests.scheduling_helpers import at
 from tests.helpers import give_permission
 

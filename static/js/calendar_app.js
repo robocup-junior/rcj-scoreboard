@@ -2,7 +2,7 @@
  * drag and drop, group blocks, selection and a list view. Vanilla JS, no libraries.
  *
  * The page gives it one JSON dataset (#cal-data, see core/calendar/page.py) and the first state
- * (#cal-state). Every write is a POST to a server endpoint (core/views/calendar_api.py), which
+ * (#cal-state). Every write is a POST to a server endpoint (core/views/calendar_*_api.py), which
  * runs the schedule checks, the archive lock and the audit log; this file only asks, shows what
  * the server says (amber, red, swap) and sends the confirmation back. The filter rules mirror
  * core/calendar/filters.py: keep the two in step.

@@ -1,6 +1,6 @@
 """Calendar items that can be published, other than matches: the adapter seam (P-P1, P-P2).
 
-Matches are counted here from ``soccer.published``. Events (``TeamEvent``) get the same three
+Matches are counted here from ``soccer.publish.snapshot``. Events (``TeamEvent``) get the same three
 states (draft, published, changed since) from ``core.publish.state`` (lane C2, P-C19, step 3).
 Everything the publish bar, the to-do and the publish pop-up need about events goes through
 :func:`event_states`, the only place that knows the module.

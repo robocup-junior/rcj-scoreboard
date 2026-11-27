@@ -2,7 +2,8 @@
 
 The page draws the grid in the browser (``static/js/calendar_app.js``) from this dict, and the
 server renders the list view from the same dict, so the two never disagree about what is on the
-calendar. Nothing here writes; the moves go through ``core.views.calendar_api``.
+calendar. Nothing here writes; the moves go through ``core.views.calendar_match_api`` and
+``core.views.calendar_event_api``.
 
 The items come from the providers each app registers (``core.calendar.feed``): matches and runs
 in ``matches`` (``kind`` tells them apart), calendar items in ``events``. This module reads the

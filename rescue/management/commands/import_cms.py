@@ -181,7 +181,7 @@ def _record_upsert(stats, entity, created):
 
 def _league_abbrev(code):
     """League.abbrev must match ``^[A-Z0-9]+$`` and fit 10 chars
-    (core/models.py League.abbrev) -- derive it from the CMS league id
+    (core/models/league.py League.abbrev) -- derive it from the CMS league id
     itself (e.g. "LineNL" -> "LINENL") rather than inventing a new code."""
     return re.sub(r"[^A-Z0-9]", "", code.upper())[:10] or "LEAGUE"
 
@@ -462,7 +462,7 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
 
     Idempotency key: ``external_ref["cms_team_id"]`` (core.Team already
     carries a JSON ``external_ref`` bag for exactly this purpose --
-    core/models.py:454, "a JSON bag for future ecosystem-sync IDs").
+    core/models/team.py, "a JSON bag for future ecosystem-sync IDs").
     """
     teams_by_id = {}
     for doc in db.teams.find({"competition": competition_id}):

@@ -1,6 +1,6 @@
 """The hand overrides of the award totals and of the gameplay points (D-V4-14).
 
-The committee's Ranking page (``soccer.ranking_page``) is where the ranking is made and shown; the
+The committee's Ranking page (``soccer.results.ranking_page``) is where the ranking is made and shown; the
 award ranking is staff only and has no page of its own.
 """
 

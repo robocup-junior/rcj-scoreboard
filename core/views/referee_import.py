@@ -56,7 +56,13 @@ from core.referees.csv_import import (
 )
 from core.roles import Cap, Sport
 from core.web.crud import FormPageMixin
-from soccer.assignments import (
+from soccer.models import (
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+)
+from soccer.models.referee import check_window_in_tournament, format_window
+from soccer.referees.assignments import (
     ImportNeedsConfirmation,
     UnassignNeedsConfirmation,
     affiliation_conflicts_if,
@@ -64,12 +70,6 @@ from soccer.assignments import (
     settle_affiliation_conflicts,
     update_conflicts,
 )
-from soccer.models import (
-    Referee,
-    RefereeAvailability,
-    RefereeLeagueEligibility,
-)
-from soccer.models.referee import check_window_in_tournament, format_window
 
 logger = logging.getLogger(__name__)
 

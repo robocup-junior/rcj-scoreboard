@@ -6,7 +6,7 @@ import pytest
 
 from core.ical.blocks import export_items
 from core.ical.export import ExportRequest
-from core.team_events.service import publish_events
+from core.team_events.writes import publish_events
 from core.tests.factories import TeamFactory
 from core.tests.test_event_published_readers import change
 from core.tests.test_team_events_publish import make

@@ -12,15 +12,16 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer import run_state, standings
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.run_state import IneligibilityReason as Reason
+from soccer.results import standings
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
+from soccer.stages import run_state
+from soccer.stages.run_state import IneligibilityReason as Reason
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
 

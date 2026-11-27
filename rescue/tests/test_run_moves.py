@@ -16,7 +16,7 @@ from core.team_events.models import TeamEventUser
 from core.tests.factories import FieldFactory, TeamFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
-from rescue.tests.test_views import _rescue_league, _run_stage
+from rescue.tests.views_helpers import _rescue_league, _run_stage
 from soccer.tests.scheduling_helpers import at, open_field
 from tests.calendar_tokens import with_tokens
 

@@ -9,16 +9,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import audience as aud
+from core import audience_choices, audience_readers
 from core.forms.team_event import EditEventForm
 from core.models import NotificationSettings, TeamEvent
 from core.notifications import optin as optins
+from core.team_events.display import events_for_staff
 from core.team_events.notify import team_event_items
-from core.team_events.service import (
-    audiences,
-    events_for_staff,
-    save_team_event,
-    staff_event_spans,
-)
+from core.team_events.service import audiences, staff_event_spans
+from core.team_events.writes import save_team_event
 from core.tests import test_audience
 from core.tests.factories import (
     LeagueFactory,
@@ -130,7 +128,7 @@ def test_a_referee_ticked_under_one_league_is_one_person_under_all(tournament, w
     both = aud.from_values([f"r:{world['anna'].pk}", f"l:referees:{world['sl'].pk}"], tournament)
     assert aud.resolve(tournament, one).referees == {world["anna"].pk}
     assert aud.resolve(tournament, both).counts["referees"] == 2  # Anna once, Jonas
-    choices = aud.tree_choices(directory(tournament))
+    choices = audience_choices.tree_choices(directory(tournament))
     text = json.dumps(choices, default=str)
     assert text.count(f"r:{world['anna'].pk}") == 2  # listed under SE and SL
     assert text.count(f"r:{world['jonas'].pk}") == 1
@@ -155,7 +153,7 @@ def test_there_is_no_rescue_referees_section_and_general_volunteers_sit_on_top(
     tournament,
     world,
 ):
-    choices = aud.tree_choices(directory(tournament))
+    choices = audience_choices.tree_choices(directory(tournament))
     ids = []
 
     def walk(nodes):
@@ -182,7 +180,7 @@ def test_volunteers_are_roles_plus_grants(tournament, world):
 
 
 def test_the_where_tree_has_no_sections_and_no_people(tournament, world):
-    choices = aud.tree_choices(directory(tournament), mode="where")
+    choices = audience_choices.tree_choices(directory(tournament), mode="where")
     assert choices[0][0] == "everyone"
     ids = _ids(choices)
     assert not [
@@ -192,7 +190,7 @@ def test_the_where_tree_has_no_sections_and_no_people(tournament, world):
 
 
 def test_people_choices_offer_accounts_and_mark_nobody_twice(tournament, world):
-    groups = aud.people_choices(directory(tournament))
+    groups = audience_choices.people_choices(directory(tournament))
     titles = [str(g) for g, _ in groups]
     assert any(t.startswith("Soccer committee and roles") for t in titles)
 
@@ -304,7 +302,7 @@ def test_an_event_for_referees_only_is_not_an_event_for_everyone(tournament, wor
     saved = TeamEvent.objects.get(pk=saved.pk)
     assert not saved.is_competition_wide and audiences([saved])[saved.pk] == set()
     # A team's own schedule does not list it; the referees' do.
-    from core.team_events.service import events_for_team
+    from core.team_events.display import events_for_team
 
     assert saved not in events_for_team(world["teams"]["se"][0], public=False, include_venue=True)
     everyone = save_team_event(
@@ -328,9 +326,13 @@ def test_a_referee_who_becomes_eligible_later_is_busy_and_notified(tournament, w
     saved.save(update_fields=["published_at"])
     late = RefereeFactory(tournament=tournament, person__email="late@a.test")
     optins.record_optin(tournament, "late@a.test", source="host")
-    assert late.pk not in aud.referee_ids(TeamEvent.objects.get(pk=saved.pk), directory(tournament))
+    assert late.pk not in audience_readers.referee_ids(
+        TeamEvent.objects.get(pk=saved.pk), directory(tournament)
+    )
     RefereeLeagueEligibilityFactory(referee=late, league=world["se"])
-    assert late.pk in aud.referee_ids(TeamEvent.objects.get(pk=saved.pk), directory(tournament))
+    assert late.pk in audience_readers.referee_ids(
+        TeamEvent.objects.get(pk=saved.pk), directory(tournament)
+    )
     assert late.pk in staff_event_spans(tournament)
     assert ("referee", late.pk) in {i.scope for i in team_event_items(tournament)}
     mine = events_for_staff(tournament, referee_ids=[late.pk], include_draft=True)
@@ -352,7 +354,8 @@ def test_only_the_ticked_contact_kinds_are_told(tournament, world):
 
 
 def test_a_busy_referee_in_a_match_is_warned_for_an_audience_event(tournament, world):
-    from core.team_events.service import _probe, overlap_warnings
+    from core.team_events.overlaps import overlap_warnings
+    from core.team_events.writes import _probe
 
     match = MatchFactory(
         stage__league=world["se"],
@@ -391,7 +394,7 @@ def test_the_audience_of_the_scope_fields_reaches_the_same_teams(tournament, wor
             team_ids=[t.pk for t in case.get("teams", ())],
         )
         a = aud.from_scope(**case)
-        assert aud.team_ids_in(a, rows) == old
+        assert audience_readers.team_ids_in(a, rows) == old
         assert aud.resolve(tournament, a).teams == old
         # And the tree's POST for it reaches the same people.
         again = aud.resolve(tournament, aud.from_values(aud.to_values(a), tournament))
@@ -409,14 +412,14 @@ def test_an_old_event_with_no_scope_still_reaches_only_the_teams(tournament, wor
     for a in (
         aud.from_scope(),
         aud.from_scope(disciplines=["soccer"]),
-        aud.from_scope_ids(directory),
+        audience_readers.from_scope_ids(directory),
     ):
         assert a["teams_only"] is True
         got = aud.resolve(tournament, a)
-        assert got.teams == aud.team_ids_in(a, rows) and got.teams
+        assert got.teams == audience_readers.team_ids_in(a, rows) and got.teams
         assert not (got.referees or got.volunteers or got.users)
-        assert aud.referee_ids(a, tournament=tournament) == set()
-        assert aud.user_ids(a, tournament=tournament) == set()
+        assert audience_readers.referee_ids(a, tournament=tournament) == set()
+        assert audience_readers.user_ids(a, tournament=tournament) == set()
         assert "everyone" not in aud.to_values(a)
     # The tree shows the old Everyone as the teams headings, and a save from it keeps them.
     shown = aud.to_values(aud.from_scope(), set(directory.by_discipline))
@@ -426,7 +429,7 @@ def test_an_old_event_with_no_scope_still_reaches_only_the_teams(tournament, wor
     assert not unknown and aud.resolve(tournament, again).teams == got.teams
     # Named people still count, and an Everyone ticked in the tree means everyone.
     named = aud.from_scope(referees=[world["anna"]])
-    assert aud.referee_ids(named, tournament=tournament) == {world["anna"].pk}
+    assert audience_readers.referee_ids(named, tournament=tournament) == {world["anna"].pk}
     ticked = aud.resolve(tournament, aud.from_values(["everyone"], tournament))
     assert world["anna"].pk in ticked.referees and ticked.volunteers
 

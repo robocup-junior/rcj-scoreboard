@@ -17,18 +17,18 @@ from core.people.service import (
 )
 from core.teams.csv_import import MAX_ROWS
 from core.web.widgets import PickList
-from soccer.assignments import (
-    conflicted_assignments,
-    settle_affiliation_conflicts,
-    update_conflicts,
-)
 from soccer.models import (
     Referee,
     RefereeLeagueEligibility,
     RefereePlanSettings,
     RefereeTeamConflict,
 )
-from soccer.past_events import counts_for
+from soccer.referees.assignments import (
+    conflicted_assignments,
+    settle_affiliation_conflicts,
+    update_conflicts,
+)
+from soccer.referees.past_events import counts_for
 
 CONFLICT_HELP = (
     "Teams this referee must not officiate, e.g. their own school's or a relative's team. "

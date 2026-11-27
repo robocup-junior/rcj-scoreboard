@@ -17,7 +17,7 @@ from core.roles import Cap
 from core.team_events.models import SEAT_ROWS
 from core.views.calendar_api import _Api
 from soccer.models import Match
-from soccer.published import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
+from soccer.publish.snapshot import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
 
 
 def _what(match, tz) -> str:
@@ -83,7 +83,7 @@ class CalendarPublishPreviewView(_Api):
     def notify(self, event_items):
         """What publishing the events will tell people (addresses, teams, batching), or ``None``
         when notifications are off or no event is in the list."""
-        from core.team_events.service import publish_notice
+        from core.team_events.writes import publish_notice
 
         ids = [i["id"] for i in event_items]
         if not ids:
@@ -93,13 +93,8 @@ class CalendarPublishPreviewView(_Api):
 
     def event_rows(self, event_ids, tz, limit, now) -> list[dict]:
         from core.publish import state as publish_state
-        from core.team_events.service import (
-            can_edit_event,
-            change_lines,
-            editable_leagues,
-            event_can_publish,
-            event_league_ids,
-        )
+        from core.team_events.service import can_edit_event, editable_leagues, event_league_ids
+        from core.team_events.writes import change_lines, event_can_publish
 
         if not event_ids:
             return []

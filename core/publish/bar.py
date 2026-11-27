@@ -70,7 +70,7 @@ def match_changes(tournament, league_ids, *, now=None):
     whose working values differ from the published snapshot. The second is the changed match
     that starts soonest, if it starts within the short-notice warning time."""
     from soccer.models import Match, MatchReferee
-    from soccer.published import row_has_changes
+    from soccer.publish.snapshot import row_has_changes
 
     now = now or timezone.now()
     rows = list(

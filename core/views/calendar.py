@@ -403,7 +403,7 @@ class _PaintWriter(View):
     def _stranded_matches(self, field, windows=None) -> list:
         """Scheduled matches on the table that no longer fit one of its windows."""
         from soccer.models import Match
-        from soccer.scheduling import effective_match_duration
+        from soccer.schedule.timing import effective_match_duration
 
         windows = self._windows(field) if windows is None else windows
         matches = Match.objects.filter(

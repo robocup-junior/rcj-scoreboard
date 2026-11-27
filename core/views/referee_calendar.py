@@ -172,7 +172,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
 
     def _assigned(self, referees, dates, start, end, tz):
         from soccer.models import MatchReferee
-        from soccer.scheduling import effective_match_duration
+        from soccer.schedule.timing import effective_match_duration
 
         out = []
         for row in MatchReferee.objects.filter(

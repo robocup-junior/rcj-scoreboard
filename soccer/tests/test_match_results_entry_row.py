@@ -1,0 +1,294 @@
+"""Results entry: the Ctrl+K row fragment, its popup and rows a save unlocks."""
+
+import datetime as dt
+
+import pytest
+
+from core.tests.factories import LeagueFactory, StageFactory
+from soccer.models import Match
+from soccer.services.match_writes import (
+    resolve_downstream_placeholders_best_effort,
+)
+from soccer.tests.factories import MatchFactory
+from soccer.tests.match_results_entry_helpers import (
+    _edit_url,
+    _entry_row_url,
+    _grid_url,
+    _json_url,
+    _post,
+    _score,
+    _update,
+)
+from soccer.tests.match_results_entry_helpers import match as match
+from tests.helpers import assert_access
+
+pytestmark = pytest.mark.django_db
+
+
+# Ctrl+K popup: the row fragment endpoint, the dialog in the base template and the JS contract.
+
+
+def _row(client, match):
+    return client.get(_entry_row_url(match.stage.league.tournament, match.code))
+
+
+def test_entry_row_fragment_for_an_enterable_match(scorer_client, match):
+    response = _row(scorer_client, match)
+    content = response.content.decode()
+
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/html")
+    assert "<html" not in content  # a fragment, not a page
+    assert f'data-code="{match.code}"' in content
+    assert f'data-submit-url="{_json_url(match)}"' in content
+    assert 'name="home_goals"' in content and 'name="away_goals"' in content
+    assert "To score" in content
+    # Its referee-app form gets its own id: the page behind may carry the same row.
+    assert f'id="popup-refapp-{match.code}"' in content
+    assert f'form="popup-refapp-{match.code}"' in content
+    assert f'id="refapp-{match.code}"' not in content
+
+
+def test_entry_row_fragment_for_a_scored_match(scorer_client, match):
+    _update(match, status=Match.Status.COMPLETED, home_goals=4, away_goals=2)
+
+    content = _row(scorer_client, match).content.decode()
+
+    assert "4\u20132" in content and "Completed" in content
+    assert f'href="{_edit_url(match)}"' in content
+    assert "data-submit-url" not in content
+    assert 'name="home_goals"' not in content
+
+
+def test_entry_row_fragment_for_a_match_waiting_for_teams(scorer_client, match):
+    _update(
+        match,
+        home_team=None,
+        away_team=None,
+        home_placeholder="Winner A",
+        away_placeholder="Winner B",
+    )
+
+    content = _row(scorer_client, match).content.decode()
+
+    assert "Waiting for teams" in content and "Winner A" in content
+    assert "data-submit-url" not in content
+
+
+def test_entry_row_fragment_is_read_only_on_an_archived_tournament(
+    scorer_client, tournament, match
+):
+    tournament.is_archived = True
+    tournament.save(update_fields=["is_archived"])
+
+    response = _row(scorer_client, match)
+    content = response.content.decode()
+
+    assert response.status_code == 200
+    assert "Archived" in content
+    assert "data-submit-url" not in content
+    assert 'name="home_goals"' not in content
+    assert "popup-refapp" not in content
+
+
+def test_entry_row_fragment_404s_for_unknown_and_foreign_codes(scorer_client, tournament, match):
+    from core.tests.factories import TournamentFactory
+
+    foreign_stage = StageFactory(league=LeagueFactory(tournament=TournamentFactory()))
+    foreign = MatchFactory(stage=foreign_stage)
+
+    assert scorer_client.get(_entry_row_url(tournament, "NOPE#1:01")).status_code == 404
+    assert scorer_client.get(_entry_row_url(tournament, foreign.code)).status_code == 404
+
+
+def test_entry_row_fragment_access(client_for, match, tournament):
+    url = _entry_row_url(tournament, match.code)
+    assert_access(client_for, url, anon=404, viewer=404, scorer=200, host=200)
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    assert_access(client_for, url, anon="login", viewer=403, scorer=200)
+
+
+def test_entry_row_fragment_is_get_only_and_writes_nothing(scorer_client, tournament, match):
+    response = scorer_client.post(_entry_row_url(tournament, match.code))
+
+    assert response.status_code == 405
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+
+
+def test_popup_dialog_is_in_the_base_for_scorers_only(scorer_client, client_for, tournament):
+    page = scorer_client.get(f"/t/{tournament.slug}/").content.decode()
+
+    assert '<dialog id="match-popup"' in page
+    assert 'aria-labelledby="match-popup-title"' in page
+    assert 'id="match-popup-title"' in page
+    # Tab order: the body (home, away, Save) comes before the close button.
+    assert page.index('id="match-popup-body"') < page.index("data-popup-close")
+    assert page.count("js/match_results_entry.js") == 1
+    assert page.count("js/match_stepper.js") == 1
+    viewer = client_for("viewer").get(f"/t/{tournament.slug}/")
+    assert "match-popup" not in viewer.content.decode()
+
+
+def test_grid_loads_the_row_scripts_once(scorer_client, tournament, match):
+    content = scorer_client.get(_grid_url(tournament)).content.decode()
+
+    assert content.count("js/match_results_entry.js") == 1
+    assert content.count("js/match_stepper.js") == 1
+
+
+def _static(name):
+    from pathlib import Path
+
+    from django.conf import settings
+
+    return (Path(settings.BASE_DIR) / "static/js" / name).read_text()
+
+
+def test_js_kbar_popup_contract():
+    # No JS runner: pin the behaviour the manual headless check covers.
+    src = _static("kbar.js")
+    assert "showModal()" in src
+    assert "res.status === 404" in src  # a miss is shown inline...
+    assert "form.submit()" in src  # ...any other failure falls back to the plain form
+    assert 'role", "alert"' in src or 'setAttribute("role", "alert")' in src
+    assert "opener.focus()" in src  # Esc / close returns focus to the box
+    assert "text/html" in src  # only HTML fragments are inserted
+    assert 'dialog.addEventListener("close"' in src
+
+
+def test_js_row_handlers_are_delegated_and_count_a_code_once():
+    src = _static("match_results_entry.js")
+    assert 'document.addEventListener("submit"' in src
+    assert "countedCodes.has(code)" in src
+    assert "markPageRowBehindPopup" in src
+    assert "SCORED_ROW_SECONDS" not in src
+
+
+# Matches made playable by a save ("unlocked"): the final gets its teams.
+
+
+@pytest.fixture
+def semis_and_final(stage):
+    sf1 = MatchFactory(stage=stage)
+    sf2 = MatchFactory(stage=stage)
+    final = MatchFactory(
+        stage=stage,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {sf1.code}",
+        away_placeholder=f"Winner of {sf2.code}",
+    )
+    return sf1, sf2, final
+
+
+def test_json_reports_the_final_unlocked_by_the_second_semi_only(scorer_client, semis_and_final):
+    sf1, sf2, final = semis_and_final
+
+    first = _post(scorer_client, sf1, _score(sf1, 2, 0)).json()
+    second = _post(scorer_client, sf2, _score(sf2, 1, 0)).json()
+
+    assert first["unlocked"] == []
+    assert second["unlocked"] == [final.code]
+    final.refresh_from_db()
+    assert final.home_team_id and final.away_team_id
+
+
+def test_json_unlocked_leaves_out_leagues_the_user_cannot_enter(
+    scorer_client, semis_and_final, monkeypatch
+):
+    sf1, sf2, _final = semis_and_final
+    _post(scorer_client, sf1, _score(sf1, 2, 0))
+    monkeypatch.setattr(
+        "soccer.views.results_entry.leagues_for",
+        lambda *a, **k: type(sf1.stage.league).objects.none(),
+    )
+
+    body = _post(scorer_client, sf2, _score(sf2, 1, 0)).json()
+
+    assert body["ok"] is True
+    assert body["unlocked"] == []
+
+
+def test_json_unlocked_is_empty_for_a_match_that_feeds_nothing(scorer_client, match):
+    assert _post(scorer_client, match, _score(match, 1, 0)).json()["unlocked"] == []
+
+
+def test_propagation_unlocked_argument_is_optional_and_filled_on_success(scorer, semis_and_final):
+    sf1, sf2, final = semis_and_final
+    for sf in (sf1, sf2):
+        _update(sf, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
+        sf.refresh_from_db()
+    resolve_downstream_placeholders_best_effort(
+        sf1, actor=scorer, expected_feeder_version=sf1.version
+    )
+    unlocked = []
+
+    assert resolve_downstream_placeholders_best_effort(
+        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=unlocked
+    )
+    assert unlocked == [final.code]
+    # Re-running changes nothing, so nothing is unlocked again.
+    again = []
+    resolve_downstream_placeholders_best_effort(
+        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=again
+    )
+    assert again == []
+
+
+def test_propagation_failure_reports_nothing_unlocked(scorer, semis_and_final, monkeypatch):
+    sf1, _sf2, _final = semis_and_final
+    _update(sf1, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
+    sf1.refresh_from_db()
+
+    def boom(*args, unlocked=None, **kwargs):
+        unlocked.append("X")
+        raise RuntimeError("x")
+
+    monkeypatch.setattr("soccer.services.match_writes.resolve_downstream_placeholders", boom)
+    unlocked = []
+
+    assert not resolve_downstream_placeholders_best_effort(
+        sf1, actor=scorer, expected_feeder_version=sf1.version, unlocked=unlocked
+    )
+    assert unlocked == []
+
+
+def test_unlocked_final_row_becomes_enterable_in_the_fragment(scorer_client, semis_and_final):
+    sf1, sf2, final = semis_and_final
+    assert "Waiting for teams" in _row(scorer_client, final).content.decode()
+    _post(scorer_client, sf1, _score(sf1, 2, 0))
+    _post(scorer_client, sf2, _score(sf2, 1, 0))
+
+    content = _row(scorer_client, final).content.decode()
+
+    assert f'data-submit-url="{_json_url(final)}"' in content
+    assert "To score" in content
+
+
+def test_js_swaps_unlocked_rows_and_counts_them_once():
+    # No JS runner: pin the contract the handler relies on.
+    from pathlib import Path
+
+    from django.conf import settings
+
+    src = (Path(settings.BASE_DIR) / "static/js/match_results_entry.js").read_text()
+    assert "unlockRows(body.unlocked)" in src
+    unlock = src.split("function unlockRows", 1)[1].split("\n  }\n", 1)[0]
+    assert "is-locked" in unlock  # only waiting rows are swapped; other codes are ignored
+    assert 'matches("form.mre-row")) setRemaining(1)' in unlock
+
+
+def test_json_stores_the_device_time_and_ignores_a_bad_one(scorer_client, scorer, match):
+    stamp = "2026-11-03T14:05:09+01:00"
+    assert _post(scorer_client, match, _score(match, device_submitted_at=stamp)).status_code == 200
+    match.refresh_from_db()
+    assert match.device_submitted_at == dt.datetime(2026, 11, 3, 13, 5, 9, tzinfo=dt.UTC)
+
+
+def test_json_ignores_a_device_time_without_offset(scorer_client, scorer, match):
+    body = _score(match, device_submitted_at="2026-11-03T14:05:09")
+    assert _post(scorer_client, match, body).status_code == 200
+    match.refresh_from_db()
+    assert match.device_submitted_at is None

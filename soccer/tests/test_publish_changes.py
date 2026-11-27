@@ -25,10 +25,10 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer import publishing
 from soccer.models import Match, ScheduleTemplate
-from soccer.published import CHANGED, INTERNAL, PUBLISHED, published_view, snapshot_of
-from soccer.schedule_changes import ScheduleChangeError, swap_match_slots
+from soccer.publish import matches as publishing
+from soccer.publish.snapshot import CHANGED, INTERNAL, PUBLISHED, published_view, snapshot_of
+from soccer.schedule.changes import ScheduleChangeError, swap_match_slots
 from soccer.tests.factories import MatchFactory, report_match
 from soccer.views.display import upcoming_matches
 

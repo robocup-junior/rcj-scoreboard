@@ -43,18 +43,47 @@ that many domains build on sits at the top level.
 
 At the top level:
 
-- `models.py`: the tournament, league, stage, team and field models. It also
-  imports the models that live in the packages above, so
-  `from core.models import X` works for every `core` model.
+- `models/`: the tournament, league, stage, team and field models, one module
+  per concern. Its `__init__.py` also imports the models that live in the
+  packages above, so `from core.models import X` works for every `core` model.
 - `roles.py`, `scopes.py`, `mixins.py`, `visibility.py`: who may see and do
   what. `roles` is the fixed list of staff roles and capabilities, `scopes`
   the permission predicates, `mixins` the view gates.
 - `archive.py`, `concurrency.py`: the tournament row lock and conflict
   detection that every write goes through.
-- `audience.py`: who an event or a mail is for.
+- `audience.py`: who an event or a mail is for; `audience_choices.py` (the
+  pick-list choices and preview) and `audience_readers.py` (readers over an
+  event's audience) build on it.
 - `sports.py`, `league_catalog.py`, `regions.py`: the fixed tables of sports,
   standard leagues and RCJ regions.
 - `urls.py`, `tournament_urls.py`, `auth_urls.py`: URL routes.
+
+## Inside `soccer`
+
+The same rule as in `core`.
+
+| Package | What it holds |
+|---|---|
+| `schedule/` | Placing matches on tables and times (`autoplace`), changing the schedule afterwards, its problems and warnings, ripple shifts, table swaps, lunch. |
+| `referees/` | Assigning referees to matches, conflicts of interest and their alerts, experience, past events. |
+| `results/` | Actual and counted scores, standings, a stage's final ranking, the award ranking, place overrides, the Ranking page. |
+| `publish/` | Publishing matches, the snapshot of a published match, the publish to-do. |
+| `stages/` | A league's stage plan and series, what a stage takes from the one before, the stage fixtures page, run state, format suggestions, withdrawals. |
+| `calendar/` | Matches on the event calendar (`feed`), moving them there (`mover`, `moves`), and iCal export. |
+| `fixtures/` | Generating fixtures: round robin, Swiss, single elimination. |
+| `refplan/` | The referee planner and its solver. |
+| `catigoal/` | Importing a tournament from Catigoal. |
+| `services/` | Writes several pages share: match writes, advancing, auto-seeding, Swiss pairing. |
+| `api/` | The token-authenticated referee app API. |
+| `models/`, `views/`, `templatetags/` | Django models, views and template tags. |
+
+At the top level: `importance.py` (how important a match is, read by the
+schedule and the referee planner), `match_numbers.py`, `permissions.py`
+(match-scoped access), `todo.py` and `inspection_gate.py` (what `core` and
+`inspection` ask soccer for), `league_provisioning.py` (what a new league
+gets from its catalog row), `activity_context.py` (the context soccer's audit
+entries are written with), `forms.py` (match forms), `modules.py` and
+`module_forms.py` (communication modules), and the URL modules.
 
 ## Conventions
 
@@ -63,9 +92,11 @@ These hold for new code. Some older code does not follow them yet.
 - A package's `__init__.py` is empty; import from the module
   (`from core.mail.recipients import ...`). Not yet, for example:
   `core/forms`, `core/setup/setup_templates`, `documents/library`,
-  `inspection/library` and several `soccer` packages.
+  `inspection/library`, `soccer/fixtures`, `soccer/models`,
+  `soccer/refplan` and `soccer/services`.
 - Imports are absolute.
 - A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
-  in CI and lists the files that are still over.
+  in CI. The one exception, `static/js/calendar_app.js`, is listed there with
+  its reason, and so are the files still waiting to be split.
 - Templates are in `templates/<area>/`, static files in `static/`.
 - Tests are in `<app>/tests/`; browser tests are in `tests/browser/`.

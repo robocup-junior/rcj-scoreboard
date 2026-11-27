@@ -7,13 +7,13 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.forms.tournament import ScheduleTemplateForm
+from core.forms.schedule_template import ScheduleTemplateForm
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
-from soccer.grid import Grid, is_five_minute_mark, resolve_anchor
 from soccer.models import LeagueScheduleOverrides, Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule_forms import MatchScheduleForm, ShiftMinutesForm
-from soccer.scheduling import autoplace_stage
+from soccer.schedule.autoplace import autoplace_stage
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.forms import MatchScheduleForm, ShiftMinutesForm
+from soccer.schedule.grid import Grid, is_five_minute_mark, resolve_anchor
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
 

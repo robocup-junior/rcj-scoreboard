@@ -95,7 +95,7 @@ def _soccer_match_end(match):
     """The published end time, including the league or tournament default."""
     if match.scheduled_start is None:
         return None
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     return _iso(match.scheduled_start + effective_match_duration(match))
 
@@ -103,7 +103,7 @@ def _soccer_match_end(match):
 @provider
 def soccer_team_items(tournament) -> list[Item]:
     from soccer.models import Match
-    from soccer.published import published_view
+    from soccer.publish.snapshot import published_view
 
     # Notifications only ever concern published matches (2026-11-03): unpublishing makes an
     # item "gone", which the planner already tells a person about once.
@@ -155,7 +155,7 @@ def soccer_team_items(tournament) -> list[Item]:
 @provider
 def soccer_referee_items(tournament) -> list[Item]:
     from soccer.models import Match, Referee
-    from soccer.published import published_view
+    from soccer.publish.snapshot import published_view
 
     # The published version, referee assignments included (V8-9, V8-10): assigning or removing
     # a referee on a published match is an unpublished change, and the referee hears about it

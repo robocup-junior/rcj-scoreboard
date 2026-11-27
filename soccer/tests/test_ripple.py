@@ -7,9 +7,9 @@ from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from soccer import ripple
 from soccer.models import Match
-from soccer.schedule_problems import FIELD_OVERLAP, detect
+from soccer.schedule import ripple
+from soccer.schedule.problems import FIELD_OVERLAP, detect
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 from tests.audit_guard import unlogged_writes
 
@@ -302,7 +302,7 @@ def test_a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied
     """V1-1: short notice is a collision in the preview, so the token accepts it."""
     from django.utils import timezone
 
-    from soccer import warnings as registry
+    from soccer.schedule import warnings as registry
 
     slot_25(tournament)
     template = tournament.schedule_template
@@ -311,7 +311,7 @@ def test_a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied
     template.save(update_fields=["rest_threshold_minutes", "grid_anchor"])
     field = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
     match = scheduled_match(stage, sequence=1, start=at(tournament, 9, 50), field=field)
-    from soccer import schedule_changes
+    from soccer.schedule import changes as schedule_changes
 
     monkeypatch.setattr(
         schedule_changes,

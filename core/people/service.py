@@ -141,9 +141,9 @@ def link_people(user) -> list[Person]:
     """Link ``user`` to every unlinked Person with their email (any case), at most one per
     tournament and none where the account already has a Person. Their reviewer roles get
     their reviewer rows now that there is an account, and a referee's blank past tournaments
-    are filled in from our records (``soccer.past_events``). Returns the people linked."""
+    are filled in from our records (``soccer.referees.past_events``). Returns the people linked."""
     from soccer.models import Referee
-    from soccer.past_events import fill_if_blank
+    from soccer.referees.past_events import fill_if_blank
 
     email = (user.email or "").strip()
     if not email:

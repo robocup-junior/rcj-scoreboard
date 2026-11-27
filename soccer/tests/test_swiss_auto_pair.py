@@ -149,7 +149,7 @@ def test_the_todo_asks_the_host_to_place_and_publish_the_paired_round(host):
 
 def test_an_automatically_paired_round_stays_internal_even_when_round_one_is_published(host):
     from core.visibility import Visibility
-    from soccer.publishing import publish_quietly
+    from soccer.publish.matches import publish_quietly
 
     stage = _stage(auto=True)
     round_one = generate_swiss_round(stage)

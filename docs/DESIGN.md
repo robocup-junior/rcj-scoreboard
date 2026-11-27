@@ -2,7 +2,8 @@
 
 > Linear Light · RoboCup palette (cms.robocup.org).
 > Source-of-truth mockups: [`docs/redesign-mockups/v3/linear-light/`](redesign-mockups/v3/linear-light/).
-> All tokens and primitives live in `static/css/rcj-theme.css`.
+> All tokens and primitives live in `static/css/rcj-theme.css` and the parts linked after it
+> (`rcj-elements.css`, `rcj-pages.css`, `rcj-map-editors.css`, `rcj-components.css`).
 
 This document is the reference that keeps the UI coherent as new pages
 are added or existing ones rewritten. When you're not sure which
@@ -236,7 +237,7 @@ pages.
 
 ## Page layout components
 
-One page shape for a section with several views: **page header, tab bar, filter bar, cards**. Documents and the Cabinet use it; **other sections should migrate to these components** instead of hand-writing `.panel` cards, tab bars or collapsibles. The tags live in `core/templatetags/ui.py` (`{% load ui %}`), the markup in `templates/components/`, the CSS in the "Components" section of `static/css/rcj-theme.css`.
+One page shape for a section with several views: **page header, tab bar, filter bar, cards**. Documents and the Cabinet use it; **other sections should migrate to these components** instead of hand-writing `.panel` cards, tab bars or collapsibles. The tags live in `core/templatetags/ui.py` (`{% load ui %}`), the markup in `templates/components/`, the CSS in the "Components" section of `static/css/rcj-components.css`.
 
 **Page header.** `_base_tournament.html` draws the eyebrow and the `<h1>`. A page with tabs uses the *area* as its heading (`{% block tournament_heading %}Documents{% endblock %}`) on every tab, and names the tab in the browser title (`{% block page_title %}Status · Documents · {% endblock %}`); the tab bar shows where you are. A page below a tab (an editor) uses the item's name.
 

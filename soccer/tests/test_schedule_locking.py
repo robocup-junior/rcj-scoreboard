@@ -9,7 +9,7 @@ from django.db import connection, transaction
 from core.models import Stage, Tournament
 from soccer.fixtures.common import lock_stage
 from soccer.models import STAGE_TYPE_SINGLE_ELIM
-from soccer.scheduling import autoplace_stage
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import pending_match
 
@@ -74,9 +74,9 @@ def test_autoplace_does_not_deadlock_with_stage_first_fixture_generation(stage):
 def test_a_ripple_apply_races_assign_referee_and_autoplace_without_deadlock(stage):
     import datetime
 
-    from soccer import ripple
-    from soccer.assignments import assign_referee
-    from soccer.schedule_changes import ScheduleChange, change_schedule
+    from soccer.referees.assignments import assign_referee
+    from soccer.schedule import ripple
+    from soccer.schedule.changes import ScheduleChange, change_schedule
     from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, scheduled_match
 
     tournament = stage.league.tournament

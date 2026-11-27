@@ -37,7 +37,7 @@ from rescue.calendar_moves import (
     commit_run_move,
 )
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
-from rescue.views import _require_rescue_stage, _require_run_stage
+from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
 #: The status badge's colour (``.pill`` variants).
 STATUS_PILL = {
@@ -138,14 +138,8 @@ def team_day(run, staff) -> list[dict]:
     rescue team plays no matches (a match's teams are of its soccer league). Calendar items
     follow the calendar's draft rule: a viewer who may not see drafts gets the published items
     as published (``core.team_events.feed``)."""
-    from core.team_events.service import (
-        calendar_events,
-        can_edit_event,
-        can_see_drafts,
-        editable_leagues,
-        events_for_team,
-        published_view,
-    )
+    from core.team_events.display import calendar_events, events_for_team, published_view
+    from core.team_events.service import can_edit_event, can_see_drafts, editable_leagues
 
     if not run.team_id or run.start_time is None:
         return []

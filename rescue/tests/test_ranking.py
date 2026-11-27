@@ -20,7 +20,7 @@ from rescue.constants import RESCUE_APP_LABEL
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, effective_score
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _run_stage, _staff
+from rescue.tests.views_helpers import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 

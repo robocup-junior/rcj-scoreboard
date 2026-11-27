@@ -15,7 +15,7 @@ from core.models import TeamEvent
 from core.tests.factories import make_event_block
 from core.tests.test_archive_under_lock_pg import race
 from soccer.models import Match
-from soccer.scheduling import autoplace_stage
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.scheduling_helpers import at, open_field, pending_match
 from tests.helpers import as_add_events
 

@@ -26,8 +26,7 @@ from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, FillNeedsConfirmation, g
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import GeneratedBracket
 from soccer.models import Match
-from soccer.run_state import IneligibilityReason as Reason
-from soccer.scoring import counted_note_context
+from soccer.results.scoring import counted_note_context
 from soccer.services.advance import (
     AdvanceState,
     active_entries,
@@ -43,6 +42,7 @@ from soccer.services.auto_seed import (
     AutoSeedError,
     selection_plan,
 )
+from soccer.stages.run_state import IneligibilityReason as Reason
 from soccer.views.fixture_preview import confirmed_kinds, fill_confirm_context, parse_edits
 from soccer.views.fixtures import StageGenerateFixturesView, build_plan, generated_match_count
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot

@@ -1,5 +1,5 @@
-"""Regression tests for the Mail slice (core/mail/models.py,
-core/mail/views.py) -- compose/send, sent log, template manager,
+"""Regression tests for the Mail slice (core/mail/models.py and its view
+modules views.py, compose_views.py, template_views.py) -- compose/send, sent log, template manager,
 click/open tracking. Mirrors rescue/tests/test_documents.py's structure
 and rigor.
 """
@@ -412,7 +412,7 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 ):
     settings.MAIL_BATCH_SECONDS = 5
     clock = iter(range(0, 1000, 4))  # deadline at t=0+5; checks at t=4, 8, 12
-    monkeypatch.setattr("core.mail.views.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("core.mail.compose_views.time.monotonic", lambda: next(clock))
     league = LeagueFactory(tournament=tournament)
     teams = [
         TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")

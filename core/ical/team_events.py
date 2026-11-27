@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
-from core.team_events.service import events_for_staff, events_for_team
+from core.team_events.display import events_for_staff, events_for_team
 
 
 def _item(event: TeamEvent, *categories: str) -> ExportItem:

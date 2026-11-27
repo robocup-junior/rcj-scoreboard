@@ -9,13 +9,9 @@ from django.utils import timezone
 from core.fields.locations import room
 from core.models import TeamEvent
 from core.publish import state as publish_state
+from core.team_events.display import events_for_team, public_events
 from core.team_events.notify import team_event_items
-from core.team_events.service import (
-    events_for_team,
-    public_events,
-    publish_events,
-    save_team_event,
-)
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from tests.helpers import publish_keys
 

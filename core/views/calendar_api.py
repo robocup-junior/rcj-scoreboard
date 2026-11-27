@@ -7,7 +7,7 @@ log and the per-kind confirmations:
 * ``calendar/move/``, ``calendar/unplace/``, ``calendar/shift/``, ``calendar/swap/``,
   ``calendar/move-column/`` and the matches of ``calendar/publish/`` go to the mover the item's
   app registered with ``core.calendar.feed`` (body ``kind``, default ``"match"``:
-  ``soccer.calendar_mover``, ``rescue.calendar_moves``); this module names no sport;
+  ``soccer.calendar.mover``, ``rescue.calendar_moves``); this module names no sport;
 * ``calendar/event-move/`` moves an event through ``save_team_event``.
 
 Nothing is refused for a soft or hard clash (amber / red): the answer is ``409`` with
@@ -44,17 +44,16 @@ from core.publish import notice as publish_notice
 from core.roles import Cap
 from core.team_events import plan as event_plan
 from core.team_events.models import SEAT_ROWS, TeamEvent
+from core.team_events.overlaps import summarise
 from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     can_edit_event,
     editable_leagues,
-    event_can_publish,
     event_league_ids,
-    publish_events,
-    summarise,
     unschedulable_leagues,
 )
+from core.team_events.writes import event_can_publish, publish_events
 
 MAX_SHIFT_MINUTES = 14 * 1440  # a shift beyond two weeks is a typo, not a schedule change
 

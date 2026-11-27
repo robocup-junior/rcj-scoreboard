@@ -18,8 +18,8 @@ from core.ical import team_events as ical_team_events
 from core.ical.export import ExportRequest
 from core.models import TeamEvent
 from core.notifications.items import soccer_team_items
+from core.team_events.display import public_events
 from core.team_events.notify import team_event_items
-from core.team_events.service import public_events
 from core.teams.schedule import team_schedule
 from core.tests.factories import (
     LeagueFactory,
@@ -29,9 +29,9 @@ from core.tests.factories import (
     UserFactory,
     make_event_block,
 )
-from soccer import ical as soccer_ical
-from soccer import publishing
+from soccer.calendar import ical as soccer_ical
 from soccer.models import ScheduleTemplate
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.views.display import upcoming_matches
 from tests.helpers import make_caller

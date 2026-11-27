@@ -17,11 +17,10 @@ from core.team_events.service import (
     RED_KINDS,
     _team_rows,
     field_event_spans,
-    probe_items,
     scope_team_ids,
     team_event_intervals,
-    transition_of,
 )
+from core.team_events.writes import probe_items, transition_of
 
 FIRST_OPEN_HOUR = DEFAULT_DAY_START
 MODES = ("once", "multiple", "per_team")
@@ -117,7 +116,7 @@ def _days(tournament):
 def scope_teams(tournament, params: Params) -> list[Team]:
     rows = _team_rows([tournament.pk])
     if params.audience is not None:
-        from core.audience import team_ids_in
+        from core.audience_readers import team_ids_in
 
         ids = team_ids_in(params.audience, rows, tournament.pk)
     else:
@@ -140,7 +139,7 @@ def _busy(tournament, team_ids, table_ids):
     from core.calendar.busy import holds
     from rescue.models import RescueRun
     from soccer.models import Match
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     teams = {t: [] for t in team_ids}
     tables = {t: [] for t in table_ids}
@@ -161,7 +160,7 @@ def _busy(tournament, team_ids, table_ids):
     # Matches and runs on the tables (core.calendar.busy, the check every write shares).
     for hold in holds(tournament, location_ids=table_ids):
         tables[hold.location_id].append((hold.start, hold.end))
-    from core.team_events.service import run_end
+    from core.team_events.overlaps import run_end
 
     for run in (
         RescueRun.objects.filter(

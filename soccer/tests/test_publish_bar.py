@@ -110,7 +110,7 @@ def test_events_count_with_the_real_publish_state(world):
     draft that was called off is not."""
     from core.fields.locations import room
     from core.models import TeamEvent
-    from core.team_events.service import publish_events
+    from core.team_events.writes import publish_events
 
     def event(name, **extra):
         row = TeamEvent.objects.create(

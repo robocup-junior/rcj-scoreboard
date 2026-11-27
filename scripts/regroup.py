@@ -9,9 +9,10 @@ Run from the repo root on a clean tree::
 It is safe to re-run: a module that is already moved is skipped, and references
 to old names (for example on a branch rebased over the move) are still rewritten.
 Read the diff after a re-run. Where an old module gave its name to a package
-(``core.team_events``, ``core.activity``, ``core.people``), a bare reference to
-that name is taken to mean the old module, which is wrong for code written after
-the move that means the package. A reference to a child that exists in the
+(``core.calendar``, ``core.team_events``, ``core.activity``, ``core.people``), a
+bare reference to that name is taken to mean the old module, which is wrong for
+code written after the move that means the package. A reference to a child that
+exists in the
 package directory is left alone.
 Delete this script once the branches that predate the move have landed.
 """
@@ -114,7 +115,56 @@ MOVES = {
     "core.crud": "core.web.crud",
     "core.actions": "core.web.actions",
     "core.landing": "core.web.landing",
+    # soccer schedule: placing matches, changing the schedule, its warnings
+    "soccer.scheduling": "soccer.schedule.autoplace",
+    "soccer.grid": "soccer.schedule.grid",
+    "soccer.table_hours": "soccer.schedule.table_hours",
+    "soccer.breaks": "soccer.schedule.breaks",
+    "soccer.schedule_changes": "soccer.schedule.changes",
+    "soccer.schedule_forms": "soccer.schedule.forms",
+    "soccer.schedule_problems": "soccer.schedule.problems",
+    "soccer.warnings": "soccer.schedule.warnings",
+    "soccer.ripple": "soccer.schedule.ripple",
+    "soccer.rest_resolution": "soccer.schedule.rest_resolution",
+    "soccer.table_swap": "soccer.schedule.table_swap",
+    "soccer.round_schedule": "soccer.schedule.rounds",
+    # soccer referees: assignment, conflicts of interest, experience
+    "soccer.assignments": "soccer.referees.assignments",
+    "soccer.conflicts": "soccer.referees.conflicts",
+    "soccer.conflict_alerts": "soccer.referees.conflict_alerts",
+    "soccer.experience": "soccer.referees.experience",
+    "soccer.past_events": "soccer.referees.past_events",
+    # soccer results: scores, standings and rankings
+    "soccer.scoring": "soccer.results.scoring",
+    "soccer.standings": "soccer.results.standings",
+    "soccer.ranking": "soccer.results.stage_ranking",
+    "soccer.award_ranking": "soccer.results.award_ranking",
+    "soccer.ranking_page": "soccer.results.ranking_page",
+    "soccer.place_overrides": "soccer.results.place_overrides",
+    "soccer.overall_results": "soccer.results.overall",
+    # soccer publish: what spectators see of a match
+    "soccer.publishing": "soccer.publish.matches",
+    "soccer.published": "soccer.publish.snapshot",
+    "soccer.todo_publish": "soccer.publish.todo",
+    # soccer stages: a league's stages, their fixtures pages and progress
+    "soccer.stage_plan": "soccer.stages.plan",
+    "soccer.stage_series": "soccer.stages.series",
+    "soccer.stage_sections": "soccer.stages.sections",
+    "soccer.stage_fixtures_page": "soccer.stages.fixtures_page",
+    "soccer.run_state": "soccer.stages.run_state",
+    "soccer.intake": "soccer.stages.intake",
+    "soccer.format_suggestions": "soccer.stages.format_suggestions",
+    "soccer.withdrawals": "soccer.stages.withdrawals",
+    # soccer calendar: matches on the event calendar and in iCal feeds
+    "soccer.calendar_feed": "soccer.calendar.feed",
+    "soccer.calendar_mover": "soccer.calendar.mover",
+    "soccer.calendar_moves": "soccer.calendar.moves",
+    "soccer.ical": "soccer.calendar.ical",
 }
+
+# Text that looks like an old module name but is not one, and must not change.
+# A signing salt: changing it would void the tokens already handed out.
+KEEP = ('TOKEN_SALT = "soccer.ripple"',)
 
 TEXT_SUFFIXES = {
     ".py",
@@ -247,6 +297,16 @@ DIR_PATHS = re.compile(
 
 
 def rewrite(text: str, apps: set[str]) -> str:
+    kept = {f"\0keep{i}\0": k for i, k in enumerate(KEEP) if k in text}
+    for mark, k in kept.items():
+        text = text.replace(k, mark)
+    text = _rewrite(text, apps)
+    for mark, k in kept.items():
+        text = text.replace(mark, k)
+    return text
+
+
+def _rewrite(text: str, apps: set[str]) -> str:
     # 1. Dotted names (imports, strings, docstrings) and file paths, in one pass each.
     text = DOTTED.sub(lambda m: MOVES[OLDS[int(m.lastgroup[1:])]], text)
     text = PATHS.sub(lambda m: AS_PATH[m[1]] + m[2], text)

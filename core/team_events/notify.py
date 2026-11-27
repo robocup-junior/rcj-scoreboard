@@ -33,8 +33,8 @@ from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
 from core.notifications.reminders_describe import scope_target
 from core.team_events.categories import attach_labels
+from core.team_events.display import published_view
 from core.team_events.models import SEAT_ROWS, VENUE_KINDS, TeamEvent
-from core.team_events.service import published_view
 
 
 def linked_referees(directory, referee_ids) -> set[int]:
@@ -53,10 +53,15 @@ def reached_scopes(tournament, events, directory, *, as_seen: bool) -> dict:
     """``{event pk: Recipients}``: who each event's audience reaches (as people saw it at the
     last Publish when ``as_seen``, else as saved)."""
     from core import audience as audience_module
+    from core import audience_readers
 
     out = {}
     for event in events:
-        a = audience_module.seen(event, directory) if as_seen else audience_module.effective(event)
+        a = (
+            audience_readers.seen(event, directory)
+            if as_seen
+            else audience_readers.effective(event)
+        )
         out[event.pk] = audience_module.resolve(tournament, a, directory)
     return out
 
@@ -191,6 +196,7 @@ def affected_recipients(tournament, events) -> dict | None:
     if conf is None:
         return None
     from core import audience as audience_module
+    from core import audience_readers
 
     events = list(events)
     directory = audience_module.Directory(tournament)
@@ -200,8 +206,8 @@ def affected_recipients(tournament, events) -> dict | None:
     staff_scopes = set()
     contact_emails = set()
     for r in reach.values():
-        staff_ids |= linked_referees(directory, audience_module.referee_ids_of(r, directory))
-        staff_scopes |= {("user", u) for u in audience_module.user_ids_of(r, directory)}
+        staff_ids |= linked_referees(directory, audience_readers.referee_ids_of(r, directory))
+        staff_scopes |= {("user", u) for u in audience_readers.user_ids_of(r, directory)}
         contact_emails |= {e for kind in r.contacts.values() for _, e in kind}
     public = any(e.public for e in events)
     addresses, staff_addresses = set(), set()

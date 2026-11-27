@@ -15,11 +15,11 @@ from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
-from soccer import ripple
-from soccer import warnings as registry
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule_forms import ShiftMinutesForm
+from soccer.schedule import ripple
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.forms import ShiftMinutesForm
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import stage_schedule_url
 

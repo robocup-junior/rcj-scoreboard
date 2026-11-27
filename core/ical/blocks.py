@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
+from core.team_events.display import published_view
 from core.team_events.models import VENUE_KINDS
-from core.team_events.service import published_view, scope_league_ids
+from core.team_events.service import scope_league_ids
 
 
 def team_visible(event: TeamEvent) -> bool:

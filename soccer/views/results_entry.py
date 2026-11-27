@@ -31,7 +31,7 @@ from inspection.service import (
 from soccer.inspection_gate import KIND
 from soccer.match_numbers import find_match
 from soccer.models import Match
-from soccer.scoring import result_text, result_warnings, unconfirmed
+from soccer.results.scoring import result_text, result_warnings, unconfirmed
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,

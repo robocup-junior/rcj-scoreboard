@@ -4,7 +4,7 @@ import pytest
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory
-from soccer import stage_series as series
+from soccer.stages import series
 
 pytestmark = pytest.mark.ledger("FE-02", "CA-09", "DW7-L10", "SET-1")
 

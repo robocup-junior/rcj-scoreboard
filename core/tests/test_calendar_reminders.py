@@ -123,7 +123,7 @@ def test_event_items_reach_league_and_discipline_rules(tournament, world):
     event = TeamEvent.objects.get(pk=world["lunch"].pk)
     assert rd.scope_target(event) == ("soccer", world["league"].pk)
     from core.team_events.notify import team_event_items
-    from core.team_events.service import publish_events
+    from core.team_events.writes import publish_events
 
     team = world["matches"][0].home_team
     event.teams.set([team])

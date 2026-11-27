@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import NotificationOptIn, OutboundEmail, TeamEvent
 from core.notifications import optin as optins
-from core.team_events.service import publish_events
+from core.team_events.writes import publish_events
 from core.tests import test_team_events_notify as base
 from soccer.tests.factories import MatchFactory, StageFactory
 from tests.calendar_tokens import with_tokens

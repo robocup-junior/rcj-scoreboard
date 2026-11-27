@@ -3,7 +3,7 @@ and the ``"run"`` mover the calendar's move, unplace and shift endpoints dispatc
 (``core.calendar.feed.register_mover``).
 
 Runs are movable (user decision 2026-11-18, replacing D-RES-03-1). ``evaluate_run_move`` says
-what a move would mean, like ``soccer.calendar_moves.evaluate`` does for a match:
+what a move would mean, like ``soccer.calendar.moves.evaluate`` does for a match:
 
 * refused (red, never written): the field is not a rescue field the run's league may use, or
   the run is cancelled;
@@ -42,12 +42,8 @@ from core.mixins import archived_response
 from core.models import Field
 from core.people import service as people
 from core.roles import Cap
-from core.team_events.service import (
-    band_warnings,
-    events_overlapping,
-    field_event_spans,
-    seats_overlapping,
-)
+from core.team_events.service import events_overlapping, field_event_spans, seats_overlapping
+from core.team_events.writes import band_warnings
 from rescue.models import RescueRun, RunPerson
 
 LOCATION = "run_location_busy"
@@ -105,7 +101,7 @@ def _other_runs(tournament, start, end, exclude):
 
 def _matches(tournament, start, end):
     from soccer.models import Match
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     rows = (
         Match.objects.filter(
@@ -126,7 +122,7 @@ def _matches(tournament, start, end):
 
 
 def _place_checks(run, start, end, location, tz, when, amber):
-    """The checks a match move makes on its table (``soccer.schedule_changes``
+    """The checks a match move makes on its table (``soccer.schedule.changes``
     ``placement_problems``): the tournament's days, the location's hours for the run's league,
     and a test field the run is not already on. Each asks through ``amber``."""
     tournament = run.stage.league.tournament

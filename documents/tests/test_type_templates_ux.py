@@ -109,7 +109,7 @@ def test_a_committee_cannot_delete_another_sports_or_everyones_template(client, 
 
 
 def test_an_archived_tournament_refuses_a_delete(client, tournament, host):
-    from core.tests.test_archive_lock import set_archived
+    from core.tests.archive_lock_helpers import set_archived
 
     spare = _make(tournament, "Spare form")
     set_archived(tournament, True)

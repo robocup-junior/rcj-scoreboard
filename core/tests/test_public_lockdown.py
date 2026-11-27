@@ -4,7 +4,7 @@ public tournament; everything else there is a 404 (user decision 2026-11-19)."""
 import pytest
 from django.urls import reverse
 
-from core.tests.test_access_matrix import build_world, new_client
+from core.tests.access_matrix_helpers import build_world, new_client
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 
 pytestmark = pytest.mark.django_db
