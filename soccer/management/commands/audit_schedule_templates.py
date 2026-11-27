@@ -4,8 +4,8 @@ from auditlog.models import LogEntry
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from core.activity.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import Tournament
 from soccer.models import ScheduleTemplate
 

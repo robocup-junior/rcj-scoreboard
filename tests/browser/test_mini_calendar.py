@@ -12,7 +12,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
 
 
@@ -337,7 +337,7 @@ def assert_one_column(page, time_card, below):
 def test_the_item_match_and_run_pages_are_one_column(host_page, smoke, width):
     from core.tests.factories import TeamFactory
     from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-    from rescue.tests.test_views import _run_stage
+    from rescue.tests.views_helpers import _run_stage
 
     page = host_page
     page.set_viewport_size({"width": width, "height": 900})

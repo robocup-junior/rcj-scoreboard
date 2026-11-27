@@ -14,11 +14,11 @@ from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.calendar_component import mini_context
-from core.hours import tournament_days
+from core.calendar.component import mini_context
+from core.calendar.hours import tournament_days
 from core.models import Field, tournament_tz
-from core.team_events import TeamEventError
-from core.widgets import PickList
+from core.team_events.service import TeamEventError
+from core.web.widgets import PickList
 from interviews import schedule
 from interviews.hub import InterviewsTabMixin
 from interviews.models import Interview

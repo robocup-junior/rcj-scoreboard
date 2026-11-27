@@ -14,8 +14,8 @@ from core.models import (
     TournamentMembership,
     User,
 )
-from core.models_people import Person
-from core.people import held_permissions
+from core.people.models import Person
+from core.people.service import held_permissions
 from core.regions import RCJ_REGIONS
 from core.roles import (
     REVIEWER_CAPS,
@@ -292,7 +292,7 @@ class StaffSnapshot:
         return self.everything or bool(self.grants) or bool(self.reviewed)
 
     def role_labels(self, names: dict[str, str] | None = None) -> list[str]:
-        """The caller's roles here, by ``names`` (``core.people.role_names``: what each is
+        """The caller's roles here, by ``names`` (``core.people.service.role_names``: what each is
         called in the tournament) when given, else by their label in code."""
         keys = set(self.grants)
         keys |= {REVIEWER_ROLES[s] for s in self.reviewed_sports if s in REVIEWER_ROLES}

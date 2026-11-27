@@ -519,7 +519,7 @@ def test_another_tournaments_field_and_league_are_refused(host_client, tournamen
 def test_a_room_a_published_item_still_shows_is_not_deleted(host_client, tournament):
     """Teams see a calendar item as it was published: its published room stays until the move
     to another room is published too."""
-    from core.publish_state import set_published
+    from core.publish.state import set_published
 
     old, new = (FieldFactory(tournament=tournament, name=n, group="room") for n in ("A", "B"))
     start = at(tournament, 12)

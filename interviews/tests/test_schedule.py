@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import audience as audience_module
+from core import audience_readers
 from core.models import Field, Person, TeamEvent, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from interviews import schedule as sch
@@ -331,7 +332,7 @@ def test_saving_makes_drafts_with_interviewer_seats(world):
     }
     # The seated interviewers are in the item's audience, so it is on their own calendar.
     directory = audience_module.Directory(event.tournament)
-    assert {u.pk for u in w["interviewers"]} <= audience_module.user_ids(event, directory)
+    assert {u.pk for u in w["interviewers"]} <= audience_readers.user_ids(event, directory)
 
 
 @pytest.mark.django_db

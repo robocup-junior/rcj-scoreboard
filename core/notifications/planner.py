@@ -37,7 +37,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from core import reminders
 from core.archive import TournamentArchived, lock_tournament
 from core.models import (
     NotificationRecipientState,
@@ -49,6 +48,7 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications import optin as optins
+from core.notifications import reminders
 from core.notifications.audience import Audience, FollowerPrefs, audience
 from core.notifications.items import Item, all_items
 from core.notifications.passes import register_planner
@@ -98,7 +98,7 @@ def is_urgent(item, now, conf) -> bool:
 
 
 def reminder_points(item, rules) -> list[tuple[str, datetime.datetime]]:
-    """``[(key, when)]``: every reminder of one item, from the rules of ``core.reminders``.
+    """``[(key, when)]``: every reminder of one item, from the rules of ``core.notifications.reminders``.
 
     An event's own reminders are an item rule (``event:<pk>``) like any other.
     """

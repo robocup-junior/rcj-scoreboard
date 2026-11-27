@@ -6,13 +6,13 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from core import models as core_models
 from core.models import (
     JOIN_CODE_ALPHABET,
     JoinLink,
     Tournament,
     normalize_join_code,
 )
+from core.models import joining as core_models_joining
 from core.tests.factories import (
     RegionAdminFactory,
     TournamentFactory,
@@ -162,12 +162,12 @@ class TestJoinCode:
     def test_create_retries_when_the_code_is_taken(self, monkeypatch):
         taken = JoinLink.create_for(TournamentFactory()).code
         draws = iter([taken, "ABCDEFGH"])
-        monkeypatch.setattr(core_models, "generate_join_code", lambda: next(draws))
+        monkeypatch.setattr(core_models_joining, "generate_join_code", lambda: next(draws))
         assert JoinLink.create_for(TournamentFactory()).code == "ABCDEFGH"
 
     def test_create_gives_up_after_repeated_clashes(self, monkeypatch):
         taken = JoinLink.create_for(TournamentFactory()).code
-        monkeypatch.setattr(core_models, "generate_join_code", lambda: taken)
+        monkeypatch.setattr(core_models_joining, "generate_join_code", lambda: taken)
         tournament = TournamentFactory()
         with pytest.raises(IntegrityError, match="unused join code"):
             JoinLink.create_for(tournament)

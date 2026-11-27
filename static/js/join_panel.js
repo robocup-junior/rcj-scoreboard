@@ -1,7 +1,7 @@
 // People, "What this means right now": recompute the sentences, the red warning and
 // the grey note as the Approvals switches are ticked, before anything is saved. The words come
-// from the server (core.applications.SENTENCES, embedded as #join-model), so they exist
-// once; this file only repeats the rules of core.applications.join_summary.
+// from the server (core.people.applications.SENTENCES, embedded as #join-model), so they exist
+// once; this file only repeats the rules of core.people.applications.join_summary.
 (function () {
   "use strict";
 

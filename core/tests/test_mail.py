@@ -1,5 +1,5 @@
-"""Regression tests for the Mail slice (core/mail_models.py,
-core/mail_views.py) -- compose/send, sent log, template manager,
+"""Regression tests for the Mail slice (core/mail/models.py and its view
+modules views.py, compose_views.py, template_views.py) -- compose/send, sent log, template manager,
 click/open tracking. Mirrors rescue/tests/test_documents.py's structure
 and rigor.
 """
@@ -14,7 +14,7 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.mail.backends.base import BaseEmailBackend
 from django.urls import reverse
 
-from core.mail_views import render_template
+from core.mail.views import render_template
 from core.models import MailTemplate, OutboundEmail
 from core.tests.factories import (
     LeagueFactory,
@@ -205,7 +205,7 @@ def test_compose_post_sends_to_each_selected_team_with_email(host_client, tourna
         assert row.status == OutboundEmail.Status.SENT
         assert row.events[-1]["event"] == "sent"
     # One Mailing groups the rows of the send.
-    from core.mail_models import Mailing
+    from core.mail.models import Mailing
 
     mailing = Mailing.objects.get(tournament=tournament)
     assert mailing.status == "sent" and mailing.fixed and len(mailing.fixed_recipients) == 2
@@ -412,7 +412,7 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 ):
     settings.MAIL_BATCH_SECONDS = 5
     clock = iter(range(0, 1000, 4))  # deadline at t=0+5; checks at t=4, 8, 12
-    monkeypatch.setattr("core.mail_views.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("core.mail.compose_views.time.monotonic", lambda: next(clock))
     league = LeagueFactory(tournament=tournament)
     teams = [
         TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")
@@ -971,12 +971,12 @@ def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tou
 def test_a_composed_mail_in_test_mode_is_marked_sent_and_not_delivered(host_client, tournament):
     from django.test import override_settings
 
-    from core.mail_models import TEST_MODE_REASON
+    from core.mail.models import TEST_MODE_REASON
 
     row = OutboundEmail.objects.create(
         tournament=tournament, to_email="a@example.test", subject="Hi", html_body="<p>Hi</p>"
     )
-    from core.mail_views import send_outbound_email
+    from core.mail.views import send_outbound_email
 
     with override_settings(MAIL_TEST_MODE=True):
         send_outbound_email(row)

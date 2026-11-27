@@ -1,9 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static %}
 {% comment %}
-  Generic create / edit page. Context from core.crud.FormPageMixin:
+  Generic create / edit page. Context from core.web.crud.FormPageMixin:
   form, form_title, submit_label, cancel_url, breadcrumbs; optional next_url
-  (core.nav); optional read_only (a viewer's rendering: no Save, the view disables the inputs); optional replace_confirm ({replaces, by, confirm}): the page shows what the save
+  (core.web.nav); optional read_only (a viewer's rendering: no Save, the view disables the inputs); optional replace_confirm ({replaces, by, confirm}): the page shows what the save
   would replace, and its button then submits with confirm_replace=1. Override {% block form_fields %} to lay fields out by hand.
 {% endcomment %}
 

@@ -6,8 +6,8 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core import wizard
 from core.models import ReminderRule
+from core.setup import wizard
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

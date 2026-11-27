@@ -10,8 +10,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
-from soccer import publishing
 from soccer.models import Match
+from soccer.publish import matches as publishing
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -378,7 +378,7 @@ def test_heading_names_the_active_filters_for_print(client, auckland, stage):
         assert text in heading
 
 
-# --- Publishing (soccer.published): the public sees published matches, as published ----------
+# --- Publishing (soccer.publish.snapshot): the public sees published matches, as published ----------
 
 
 def test_internal_matches_are_for_schedule_editors_only(client_for, public_tournament, stage):

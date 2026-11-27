@@ -1,7 +1,7 @@
 """Regression tests for the map editor's "Save As" (cross-tournament
 duplicate) and PDF scoresheet export -- migration plan's Map Editor
-Polish slice. Companion to rescue/tests/test_views.py's map editor
-coverage; reuses that file's fixtures/helpers rather than duplicating
+Polish slice. Companion to rescue/tests/test_views_maps.py's map editor
+coverage; reuses rescue/tests/views_helpers.py rather than duplicating
 them.
 """
 
@@ -15,7 +15,7 @@ from core.tests.factories import RegionAdminFactory, TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from rescue.tests.test_views import (
+from rescue.tests.views_helpers import (
     _cms_map_definition,
     _map_editor_url,
     _member,

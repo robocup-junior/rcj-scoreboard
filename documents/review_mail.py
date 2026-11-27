@@ -8,7 +8,7 @@ from django.conf import settings
 from django.core.mail import send_mail
 
 from core.models import PendingToast, TournamentMembership, User
-from core.people import held_permissions
+from core.people.service import held_permissions
 from core.roles import ROLES, Cap
 
 logger = logging.getLogger(__name__)

@@ -8,7 +8,7 @@ from django.core import mail
 from django.urls import reverse
 
 from core.audience import to_values
-from core.mail_models import MailTemplate
+from core.mail.models import MailTemplate
 from core.models import TeamContact, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import (
@@ -170,7 +170,7 @@ def test_no_unlinked_buttons_left(client, world):
 
 
 def test_reminder_text_names_the_plain_portal_url(world):
-    from core.mail_texts import ensure_mail_texts
+    from core.mail.texts import ensure_mail_texts
 
     text = ensure_mail_texts(world["t"])["handin_reminder"]
     assert "${portal_url}" in text.html_body and "private" not in text.html_body.lower()
@@ -207,7 +207,7 @@ def test_contact_reminder_carries_the_portal_url(client, world):
 
 
 def test_open_reviews_with_every_league_taken_away_names_none(world):
-    from core.mail_recipients import open_reviews
+    from core.mail.recipients import open_reviews
 
     user = UserFactory()
     give_permission(user, world["t"], "soccer.reviewer")

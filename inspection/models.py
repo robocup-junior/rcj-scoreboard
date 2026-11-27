@@ -13,7 +13,7 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from core.audit import audit_register
+from core.activity.audit import audit_register
 from core.models import League, Team, Tournament, tournament_tz
 from core.storage import delete_storage_file_on_commit
 

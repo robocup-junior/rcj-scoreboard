@@ -4,7 +4,7 @@ the manual assignment of interviewers."""
 from django import forms
 
 from core.models import League, Team, User
-from core.widgets import PickList
+from core.web.widgets import PickList
 from inspection.nav import HUB_SPORTS
 from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
 

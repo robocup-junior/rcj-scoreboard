@@ -18,8 +18,8 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
-from core.nav import append_next, safe_next_url
-from core.ui import tab_list
+from core.web.nav import append_next, safe_next_url
+from core.web.ui import tab_list
 from documents.rubric import PostedRubric, points_line
 from documents.scoring import payload_max_points
 from documents.tabs import TOURNAMENT_BASE, editor_tab, save_editor

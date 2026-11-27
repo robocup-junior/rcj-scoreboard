@@ -5,7 +5,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from core.forms.tournament import LeagueForm
+from core.forms.league import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory
 from rescue.models import RescueLeagueConfig
@@ -176,7 +176,7 @@ def test_the_league_page_spells_out_what_a_bye_is_worth(host_client, tournament)
 
 def test_a_new_league_and_a_superteam_league_start_with_a_ten_goal_cap():
     from core.league_catalog import BY_KEY
-    from core.league_setup import create_catalog_leagues
+    from core.setup.leagues import create_catalog_leagues
     from core.tests.factories import TournamentFactory
 
     assert (

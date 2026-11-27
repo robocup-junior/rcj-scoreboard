@@ -8,11 +8,11 @@ from auditlog.models import LogEntry
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
-from core.audit import REDACTED
+from core.activity.audit import REDACTED
 from core.models import Tournament
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
-from soccer import scheduling
 from soccer.models import Referee, RefereeTeamConflict
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import (
     MatchRefereeFactory,
     RefereeFactory,

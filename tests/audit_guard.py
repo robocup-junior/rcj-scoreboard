@@ -2,7 +2,7 @@
 
 ``QuerySet.update()``, ``bulk_create()``, ``bulk_update()`` and the delete collector's
 ``SET_NULL`` updates skip auditlog's signals; the code doing them must log by hand
-(``core.audit.log_bulk`` / ``log_change``). While a test runs (fixtures included), every
+(``core.activity.audit.log_bulk`` / ``log_change``). While a test runs (fixtures included), every
 such write to an auditlog-registered model is recorded with the rows it touched and the
 audited fields it changed. When the test body returns, each row must have a newer entry:
 a CREATE for created rows, CREATE/UPDATE entries naming every changed field for updated
@@ -123,7 +123,7 @@ def _attnames(model, names) -> list:
 
 
 def _values(model, pks, extra=()) -> dict:
-    from core.audit import audited_fields
+    from core.activity.audit import audited_fields
 
     attnames = list(dict.fromkeys([f.attname for f in audited_fields(model)] + list(extra)))
     rows = model._base_manager.filter(pk__in=list(pks)).values("pk", *attnames)
@@ -167,7 +167,7 @@ def _tracking_update(guard, model, pks_of, written):
     ``written`` names the fields the write sets; a changed row of a tokened model needs
     ``updated_at`` among them.
     """
-    from core.audit import audited_fields
+    from core.activity.audit import audited_fields
 
     model = model._meta.concrete_model
     before = _values(model, pks_of(), extra=_attnames(model, written))
@@ -247,11 +247,11 @@ def _install(monkeypatch):
             return real_update_batch(self, pk_list, values, using)
 
     def bulk_create(self, objs, *args, **kwargs):
-        from core.audit import _MARKERS
+        from core.activity.audit import _MARKERS
 
         guard = _tracked(self.model)
         # A seed (the rows a tournament starts with) writes its own CREATE entries inside
-        # ``core.audit.seed_context``; its own tests check them. Many tests clear the log.
+        # ``core.activity.audit.seed_context``; its own tests check them. Many tests clear the log.
         if guard is None or (_MARKERS.get() or {}).get("seed"):
             return real_bulk_create(self, objs, *args, **kwargs)
         model = self.model._meta.concrete_model
@@ -303,7 +303,7 @@ def unlogged(guard: _Guard) -> list[str]:
     from auditlog.models import LogEntry
     from django.contrib.contenttypes.models import ContentType
 
-    from core.audit import audited_fields, field_name
+    from core.activity.audit import audited_fields, field_name
 
     # Each row's values before its first recorded write: only what still differs from them
     # counts, so a row parked on a temporary value and put back needs no entry.
@@ -399,7 +399,7 @@ def pytest_runtest_call(item):
         if problems:
             pytest.fail(
                 "Bulk writes to audited models without change-log entries (log them with "
-                "core.audit.log_bulk, or opt out with a reason, see tests/audit_guard.py):\n  "
+                "core.activity.audit.log_bulk, or opt out with a reason, see tests/audit_guard.py):\n  "
                 + "\n  ".join(problems),
                 pytrace=False,
             )

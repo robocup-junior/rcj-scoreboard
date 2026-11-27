@@ -16,14 +16,13 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from core.models_people import Person, RoleAssignment
+from core.people.models import Person, RoleAssignment
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
 )
-from soccer import standings
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import build_plan
@@ -36,6 +35,7 @@ from soccer.models import (
     RefereeAvailability,
     RefereeLeagueEligibility,
 )
+from soccer.results import standings
 from soccer.tests.catigoal_fixtures import feed
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.audit_guard import unlogged_writes

@@ -3,9 +3,9 @@
 import pytest
 from django.urls import reverse
 
-from core.mail_models import MailTemplate
-from core.mail_texts import ensure_mail_texts
-from core.mail_views import template_groups
+from core.mail.models import MailTemplate
+from core.mail.texts import ensure_mail_texts
+from core.mail.views import template_groups
 from core.models import TournamentMembership
 from core.tests.factories import MailTemplateFactory, TournamentFactory, UserFactory
 

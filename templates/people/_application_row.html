@@ -1,4 +1,4 @@
-{# One application on Volunteer applications. Needs person (core.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, day_labels, requested_roles, review_offers_shown) and tournament. #}
+{# One application on Volunteer applications. Needs person (core.people.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, day_labels, requested_roles, review_offers_shown) and tournament. #}
 {% load picklist_tags %}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 <tr>

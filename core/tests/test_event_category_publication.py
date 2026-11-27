@@ -4,17 +4,12 @@ import datetime
 
 import pytest
 
-from core import publish_state
 from core.ical.export import ExportRequest
 from core.ical.team_events import export_items
-from core.team_events import (
-    change_lines,
-    discard_changes,
-    discard_texts,
-    publish_events,
-    published_view,
-)
-from core.team_events_notify import team_event_items
+from core.publish import state as publish_state
+from core.team_events.display import published_view
+from core.team_events.notify import team_event_items
+from core.team_events.writes import change_lines, discard_changes, discard_texts, publish_events
 from core.tests.factories import TeamFactory
 from core.tests.test_event_published_readers import change
 from core.tests.test_team_events_publish import make

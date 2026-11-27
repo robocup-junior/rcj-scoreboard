@@ -11,9 +11,9 @@ from dataclasses import dataclass
 
 from django.db import transaction
 
-from core.audit import audit_context
+from core.activity.audit import audit_context
 from core.models import User
-from core.people import held_permissions
+from core.people.service import held_permissions
 from core.roles import interviewer_role
 from documents.auto_assign import Candidate, plan
 from documents.conflicts import conflict_reasons

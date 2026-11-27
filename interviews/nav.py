@@ -2,7 +2,7 @@
 inspection hub's (``inspection.nav.HUB_SPORTS``): soccer and rescue.
 """
 
-# core.saved_filters list keys of the tabs with a league filter (one filter per sport each).
+# core.web.saved_filters list keys of the tabs with a league filter (one filter per sport each).
 ASSIGNMENTS_LIST = "interviews_assignments"
 STATUS_LIST = "interviews_status"
 TEMPLATES_LIST = "interviews_templates"

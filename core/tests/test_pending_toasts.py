@@ -10,9 +10,9 @@ from django.db import IntegrityError, connection
 from django.test import RequestFactory
 from django.utils import timezone
 
-from core.context_processors import _claim_pending_toasts, pending_toasts
 from core.models import PendingToast
 from core.tests.factories import UserFactory
+from core.web.context_processors import _claim_pending_toasts, pending_toasts
 
 pytestmark = pytest.mark.django_db
 
@@ -81,7 +81,7 @@ def test_unknown_level_renders_as_info_and_logs(caplog):
     user = UserFactory()
     row = toast(user, "fallback", level="warning")
     _force_bogus_level(row)
-    with caplog.at_level(logging.ERROR, logger="core.context_processors"):
+    with caplog.at_level(logging.ERROR, logger="core.web.context_processors"):
         [message] = drain(user)
     assert message.level == message_constants.INFO
     assert str(message) == "fallback"

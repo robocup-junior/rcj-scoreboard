@@ -23,14 +23,14 @@ from django_ratelimit.decorators import ratelimit
 from core.archive_views import TournamentLockedPostMixin
 from core.ical import links
 from core.ical.export import ExportRequest, build_calendar, etag_for, uid_host
+from core.ical.models import CalendarExportLink
 from core.ical.providers import collect_items
-from core.ical_models import CalendarExportLink
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
     role_denied_message,
 )
-from core.models_people import Person
+from core.people.models import Person
 from core.ratelimit import client_ip
 from core.roles import Cap
 from core.scopes import staff_snapshot

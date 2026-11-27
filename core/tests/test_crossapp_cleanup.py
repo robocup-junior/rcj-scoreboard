@@ -9,13 +9,13 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import RequestFactory
 from django.urls import resolve, reverse
 
-from core.context_processors import nav
-from core.mail_models import MailTemplate
-from core.mail_views import _limit_reviews
+from core.mail.compose_views import _limit_reviews
+from core.mail.models import MailTemplate
 from core.models import League
-from core.saved_filters import leagues_cleaner
 from core.tests.factories import LeagueFactory, TournamentFactory
 from core.views.league import _setup_summary
+from core.web.context_processors import nav
+from core.web.saved_filters import leagues_cleaner
 from documents.tests.factories import DocumentFactory, ReviewerFactory
 
 pytestmark = pytest.mark.django_db

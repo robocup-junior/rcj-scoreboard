@@ -8,7 +8,7 @@ from core.forms import PICTURE_EXTENSIONS
 from core.forms.datetime import localize_datetime_fields
 from core.models import League, Team, tournament_tz
 from core.richtext import sanitize_host_html
-from core.widgets import PickList
+from core.web.widgets import PickList
 from documents.deadlines import (
     AOE_CHOICE,
     AOE_VALUE,

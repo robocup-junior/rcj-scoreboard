@@ -23,9 +23,9 @@ from soccer.models import (
     Match,
     SoccerStageConfig,
 )
+from soccer.results.standings import Row
 from soccer.services import AutoSeedError, AutoSeedTieAtCut, ConfirmedCutSnapshot
 from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source, target_capacity
-from soccer.standings import Row
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
 
@@ -343,7 +343,7 @@ class TestSourceRanking:
         winner_is_home = third_place.home_team_id == ko.team[2].pk
         report_match(third_place, *((9, 0) if winner_is_home else (0, 9)))
         # By wins and goal difference the third-place winner (2) is ahead of the losing finalist (1).
-        from soccer import standings
+        from soccer.results import standings
 
         assert [r.team.pk for r in standings.compute(ko.stage)][:3] != [
             ko.team[3].pk,

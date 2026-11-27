@@ -2,7 +2,7 @@
 
 import pytest
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import Field, League, Team, TeamEvent
 from core.tests.factories import FieldFactory, UserFactory
 from soccer.catigoal.committer import commit_plan

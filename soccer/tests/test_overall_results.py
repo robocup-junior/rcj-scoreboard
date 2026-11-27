@@ -88,7 +88,7 @@ def test_next_url_must_be_local(client, public_tournament, league, host):
 
 def _items(league):
     from core.scopes import StaffSnapshot
-    from core.todo import TodoContext, league_todo
+    from core.setup.todo import TodoContext, league_todo
 
     ctx = TodoContext.load(
         league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]
@@ -125,7 +125,7 @@ def test_publish_next_round_todo_is_there_even_without_times(public_tournament, 
     item = _items(league)["publish_next_round"]
     assert item.done is False and item.title == "Publish the next round (Round 1)"
     assert "to be scheduled" in item.hint
-    from soccer.publishing import publish_quietly
+    from soccer.publish.matches import publish_quietly
 
     publish_quietly(Match.objects.filter(stage=stage))
     item = _items(league)["publish_next_round"]

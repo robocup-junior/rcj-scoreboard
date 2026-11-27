@@ -1,6 +1,6 @@
 from django.db import migrations
 
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
 
 #: The interviewer roles ``core.roles.ROLES`` gained, frozen: (key, name, sport).
 ROLES = (

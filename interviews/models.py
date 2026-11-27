@@ -11,9 +11,9 @@ from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
-from core.audit import audit_register
+from core.activity.audit import audit_register
 from core.models import League
-from core.people import held_permissions
+from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, ROLES
 
 

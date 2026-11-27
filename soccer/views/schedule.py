@@ -9,10 +9,10 @@ from django.urls import reverse
 from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
-from core.nav import safe_next_url
 from core.roles import Cap
-from soccer import warnings as registry
-from soccer.schedule_changes import (
+from core.web.nav import safe_next_url
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import (
     KEEP_SLOT,
     ScheduleChange,
     ScheduleChangeError,
@@ -20,10 +20,10 @@ from soccer.schedule_changes import (
     overlapping_matches,
     resolve_match,
 )
-from soccer.schedule_forms import MatchScheduleForm
-from soccer.scheduling import effective_match_duration
+from soccer.schedule.forms import MatchScheduleForm
+from soccer.schedule.table_hours import table_hours
+from soccer.schedule.timing import effective_match_duration
 from soccer.services.match_writes import parse_version
-from soccer.table_hours import table_hours
 from soccer.views.match_edit import MatchMixin
 
 
@@ -52,7 +52,7 @@ def stage_schedule_url(stage):
 def mini_for(match, staff) -> dict:
     """The small calendar beside the match page: around the match's saved time and field (it
     then follows the form), the match's own card hidden (the page draws it as the one to move)."""
-    from core.calendar_component import mini_context
+    from core.calendar.component import mini_context
 
     tournament = match.stage.league.tournament
     where = {"held": [match.field_id] if match.field_id else []}
@@ -207,7 +207,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 change = _change(form)
                 if change.duration is not KEEP_SLOT:
                     change.match.duration = change.duration  # unsaved: the overlap check sees it
-                from soccer.scheduling import PlannedPlacement
+                from soccer.schedule.report import PlannedPlacement
 
                 placement = PlannedPlacement(
                     change.match,

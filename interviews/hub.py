@@ -11,17 +11,17 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
-from core.picklists import league_filter_groups
 from core.roles import Cap
-from core.saved_filters import (
+from core.scopes import leagues_for
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
     leagues_cleaner,
     resolve_filters,
     sport_key,
 )
-from core.scopes import leagues_for
-from core.ui import tab_items
+from core.web.ui import tab_items
 from documents.rubric import points_line
 from documents.scoring import document_max_points
 from inspection.nav import HUB_SPORTS

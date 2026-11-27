@@ -9,7 +9,7 @@ import zoneinfo
 import pytest
 from playwright.sync_api import expect
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
 
 
@@ -152,7 +152,7 @@ def test_reminders_open_as_a_modal_without_an_empty_bullet(host_page, smoke):
 
 
 def test_remove_all_reminders_asks_on_top_of_the_reminders_dialog(host_page, smoke):
-    from core.notification_models import ReminderRule
+    from core.notifications.models import ReminderRule
 
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})

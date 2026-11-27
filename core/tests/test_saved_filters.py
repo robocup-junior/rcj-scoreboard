@@ -3,16 +3,16 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from django.urls import resolve, reverse
 
-from core.context_processors import nav
 from core.models import League, UserPreference
-from core.saved_filters import (
+from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.web.context_processors import nav
+from core.web.saved_filters import (
     FilterSpec,
     count_label,
     leagues_cleaner,
     resolve_filters,
     sport_key,
 )
-from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db

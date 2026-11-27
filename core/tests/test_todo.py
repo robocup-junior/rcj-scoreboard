@@ -8,15 +8,7 @@ from django.urls import reverse
 
 from core.models import TodoDismissal
 from core.scopes import StaffSnapshot
-from core.tests.factories import (
-    FieldFactory,
-    LeagueFactory,
-    StageEntryFactory,
-    StageFactory,
-    TeamFactory,
-    TournamentFactory,
-)
-from core.todo import (
+from core.setup.todo import (
     NOW_WINDOW,
     URGENCY_LABELS,
     State,
@@ -32,6 +24,14 @@ from core.todo import (
     split_by_state,
     tournament_todo,
     visible_items,
+)
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
 )
 from rescue.tests import factories as rescue_factories
 from soccer.fixtures import generate_single_elim, generate_swiss_round

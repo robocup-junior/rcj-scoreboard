@@ -5,8 +5,8 @@ import itertools
 import pytest
 from django.http import QueryDict
 
-from core import reminders
 from core.models import ReminderRule
+from core.notifications import reminders
 
 ITEM = reminders.Target(
     category="match", discipline="soccer", league_id=5, team_id=7, item_key="soccer.match:12"

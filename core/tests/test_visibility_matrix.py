@@ -11,16 +11,16 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from core.fields.locations import room
 from core.ical import blocks as ical_blocks
 from core.ical import team as ical_team
 from core.ical import team_events as ical_team_events
 from core.ical.export import ExportRequest
-from core.locations import room
 from core.models import TeamEvent
 from core.notifications.items import soccer_team_items
-from core.team_events import public_events
-from core.team_events_notify import team_event_items
-from core.team_schedule import team_schedule
+from core.team_events.display import public_events
+from core.team_events.notify import team_event_items
+from core.teams.schedule import team_schedule
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -29,9 +29,9 @@ from core.tests.factories import (
     UserFactory,
     make_event_block,
 )
-from soccer import ical as soccer_ical
-from soccer import publishing
+from soccer.calendar import ical as soccer_ical
 from soccer.models import ScheduleTemplate
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.views.display import upcoming_matches
 from tests.helpers import make_caller

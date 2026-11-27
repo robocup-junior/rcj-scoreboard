@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from auditlog.models import LogEntry
 from django.utils import timezone
 
-from core.audit import created_changes, log_bulk
+from core.activity.audit import created_changes, log_bulk
 from core.models import Stage
 from core.numbering import natural_name_key
 from rescue.models import RescuePublishedRound, RescuePublishing, RescueRound, RescueRun

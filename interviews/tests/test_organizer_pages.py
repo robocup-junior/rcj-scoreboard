@@ -214,7 +214,7 @@ def test_add_interview_from_a_template_is_named_after_it_and_made_free(
 
 def test_declining_or_unlinking_an_interviewer_drops_their_assignments(tournament, interview):
     from core.models import Person
-    from core.people import set_account, set_status
+    from core.people.service import set_account, set_status
 
     team = TeamFactory(league=interview.league)
     kept = interviewer_user(tournament)

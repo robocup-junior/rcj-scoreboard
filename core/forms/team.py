@@ -1,17 +1,17 @@
 from django import forms
 from django.utils.timezone import now
 
-from core import contact_kinds
 from core.affiliation import (
     ORGANIZATIONS_HELP,
     OrganizationsField,
     add_regions_fields,
     clean_regions_fields,
 )
-from core.csv_import import MAX_ROWS
 from core.ids import parse_pk
 from core.models import ContactKind, Team, TeamContact, normalize_discord, normalize_phone
 from core.notifications import optin
+from core.teams import contact_kinds
+from core.teams.csv_import import MAX_ROWS
 
 
 class PinnedParentUniqueMixin:
@@ -326,7 +326,7 @@ TeamContactFormSet = forms.inlineformset_factory(
 
 
 class CsvUploadForm(forms.Form):
-    """Validates the upload only; the row cap is enforced by ``core.csv_import.read_csv``."""
+    """Validates the upload only; the row cap is enforced by ``core.teams.csv_import.read_csv``."""
 
     csv_file = forms.FileField(
         label="CSV file",

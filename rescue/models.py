@@ -21,7 +21,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from core.audit import audit_register
+from core.activity.audit import audit_register
 from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
@@ -308,7 +308,7 @@ class RescueRun(models.Model):
 
 
 class RunPerson(models.Model):
-    """A person running a run, with their role on it (core.people): the judge, as a
+    """A person running a run, with their role on it (core.people.service): the judge, as a
     ``soccer.MatchReferee`` is a match's referee. Picked on the run page (``rescue.run_page``)."""
 
     run = models.ForeignKey(RescueRun, on_delete=models.CASCADE, related_name="people")

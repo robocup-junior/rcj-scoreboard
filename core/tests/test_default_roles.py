@@ -8,8 +8,10 @@ from django.core import mail
 from django.urls import reverse
 from django.utils import timezone
 
-from core.csv_import_volunteer import COLUMN_ORDER
-from core.default_roles import (
+from core.forms.volunteer import VolunteerForm
+from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
+from core.people.csv_import import COLUMN_ORDER
+from core.people.default_roles import (
     SELF_ADDED,
     default_keys_given_by,
     default_roles_for,
@@ -18,9 +20,7 @@ from core.default_roles import (
     roles_for_keys,
     start_role_list,
 )
-from core.forms.volunteer import VolunteerForm
-from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
-from core.people import link_people, permission_role, person_for
+from core.people.service import link_people, permission_role, person_for
 from core.roles import ROLES
 from core.tests.factories import PersonFactory, UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
@@ -598,7 +598,7 @@ def test_the_default_roles_pick_list_names_each_role_as_it_is_called_here(host_c
 
 
 def test_the_referee_role_is_no_default_and_not_on_the_start_list(tournament):
-    from core.people import referee_role
+    from core.people.service import referee_role
 
     referee = referee_role(tournament)
     start_role_list(tournament)

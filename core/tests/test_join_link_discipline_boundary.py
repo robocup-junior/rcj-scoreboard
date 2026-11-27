@@ -4,9 +4,9 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from core.join_links import discipline_label, discipline_roles
 from core.models import JoinLink
-from core.models_people import Person
+from core.people.join_links import discipline_label, discipline_roles
+from core.people.models import Person
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -123,7 +123,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
 )
 @pytest.mark.parametrize("existing", [False, True])
 def test_non_soccer_join_records_discipline_through_approval(client, discipline, auto, existing):
-    from core.models_people import in_discipline
+    from core.people.models import in_discipline
 
     tournament, _, host, link, user = setup_link(client, discipline, auto)
     if existing:
@@ -169,7 +169,7 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
 
 def test_renamed_seeded_onstage_link_remains_onstage(client):
     tournament, _, host, link, user = setup_link(client, "onstage", False)
-    from core.join_links import ensure_default_join_links
+    from core.people.join_links import ensure_default_join_links
 
     link.label = "Other link"
     link.save(update_fields=["label"])

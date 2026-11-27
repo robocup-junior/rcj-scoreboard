@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.concurrency import FORM_STALE, Stale, TokenFormMixin, check_token, token_for
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
 
 pytestmark = pytest.mark.django_db

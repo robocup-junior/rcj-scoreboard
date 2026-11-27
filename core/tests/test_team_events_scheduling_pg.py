@@ -9,12 +9,12 @@ import pytest
 from django.db import connection
 
 from core.models import TeamEvent
-from core.team_events import save_team_event
+from core.team_events.writes import save_team_event
 from core.tests.factories import TeamFactory
 from core.tests.test_archive_under_lock_pg import race
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.scheduling import autoplace_stage
+from soccer.schedule.autoplace import autoplace_stage
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
 pytestmark = [

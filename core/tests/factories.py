@@ -157,8 +157,8 @@ class PersonFactory(factory.django.DjangoModelFactory):
         role also gets its reviewer rows, as the app does)."""
         if not create or not roles:
             return
-        from core.models_people import RoleAssignment
-        from core.people import permission_role
+        from core.people.models import RoleAssignment
+        from core.people.service import permission_role
         from documents.models import sync_reviewer_rows
 
         if self.user_id is None:
@@ -237,7 +237,7 @@ class ShortLinkFactory(factory.django.DjangoModelFactory):
 
 def volunteer_csv(*rows: dict, header: str | None = None) -> io.BytesIO:
     """An uploaded volunteer CSV. Rows are dicts of column -> cell; unlisted cells are empty."""
-    from core.csv_import_volunteer import COLUMN_ORDER
+    from core.people.csv_import import COLUMN_ORDER
 
     header = header or ",".join(COLUMN_ORDER)
     columns = header.split(",")

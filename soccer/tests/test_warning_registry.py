@@ -10,11 +10,10 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from core.scopes import StaffSnapshot
-from core.todo import TodoContext, league_todo
-from soccer import ripple
-from soccer import schedule_problems as problems
-from soccer import warnings as registry
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+from core.setup.todo import TodoContext, league_todo
+from soccer.schedule import problems, ripple
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db

@@ -2,7 +2,7 @@ from collections import Counter, defaultdict
 
 from django.db import migrations, models
 
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
 
 
 def backfill_default_labels(apps, schema_editor):

@@ -9,10 +9,10 @@ from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.join_links import ensure_default_join_links
 from core.models import JoinLink, Role
-from core.models_people import Person
-from core.people import permission_role, referee_role
+from core.people.join_links import ensure_default_join_links
+from core.people.models import Person
+from core.people.service import permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,

@@ -17,8 +17,12 @@ from rescue import (
     ranking_page,
     run_page,
     technical_challenge,
-    views,
 )
+from rescue.views import maps as map_views
+from rescue.views import ranking as ranking_views
+from rescue.views import runs as run_views
+from rescue.views import schedule as schedule_views
+from rescue.views import setup as setup_views
 
 app_name = "rescue"
 
@@ -34,7 +38,7 @@ urlpatterns = [
         ranking_page.InterviewsView.as_view(),
         name="ranking_interviews",
     ),
-    path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
+    path("rescue/rounds/", setup_views.RescueRoundListView.as_view(), name="rounds"),
     path(
         "rescue/people/",
         RescuePeopleListView.as_view(),
@@ -42,69 +46,69 @@ urlpatterns = [
     ),
     path(
         "rescue/rounds/<int:pk>/delete/",
-        views.RescueRoundDeleteView.as_view(),
+        setup_views.RescueRoundDeleteView.as_view(),
         name="round_delete",
     ),
     # The old rescue Fields page: the Fields & rooms page showing the rescue fields.
     path("rescue/fields/", OldFieldsPageView.as_view(sport="rescue"), name="fields_old"),
     path(
         "leagues/<str:abbrev>/rescue/",
-        views.RescueLeagueLandingView.as_view(),
+        setup_views.RescueLeagueLandingView.as_view(),
         name="league",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/new/",
-        views.RescueStageCreateView.as_view(),
+        setup_views.RescueStageCreateView.as_view(),
         name="stage_create",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/",
-        views.RescueStageLandingView.as_view(),
+        setup_views.RescueStageLandingView.as_view(),
         name="stage",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/",
-        views.RescueMapListView.as_view(),
+        map_views.RescueMapListView.as_view(),
         name="stage_maps",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/edit/",
-        views.RescueMapEditorView.as_view(),
+        map_views.RescueMapEditorView.as_view(),
         name="stage_map_editor",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/delete/",
-        views.RescueMapDeleteView.as_view(),
+        map_views.RescueMapDeleteView.as_view(),
         name="stage_map_delete",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/export/",
-        views.RescueMapExportView.as_view(),
+        map_views.RescueMapExportView.as_view(),
         name="stage_map_export",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/import/",
-        views.RescueMapImportView.as_view(),
+        map_views.RescueMapImportView.as_view(),
         name="stage_map_import",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/schedule/",
-        views.RescueScheduleView.as_view(),
+        schedule_views.RescueScheduleView.as_view(),
         name="stage_schedule",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/",
-        views.RescueRunOverviewView.as_view(),
+        run_views.RescueRunOverviewView.as_view(),
         name="stage_runs",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/<int:run_pk>/edit/",
-        views.RescueRunEditView.as_view(),
+        run_views.RescueRunEditView.as_view(),
         name="stage_run_edit",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/ranking/",
-        views.RescueRankingView.as_view(),
+        ranking_views.RescueRankingView.as_view(),
         name="stage_ranking",
     ),
     path(
@@ -114,7 +118,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/ranking/print/",
-        views.RescueRankingPrintView.as_view(),
+        ranking_views.RescueRankingPrintView.as_view(),
         name="stage_ranking_print",
     ),
     path(
@@ -124,17 +128,17 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/maps/<int:map_pk>/save-as/",
-        views.RescueMapSaveAsView.as_view(),
+        map_views.RescueMapSaveAsView.as_view(),
         name="stage_map_save_as",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/maps/pdf/",
-        views.RescueStageMapsPdfView.as_view(),
+        map_views.RescueStageMapsPdfView.as_view(),
         name="stage_maps_pdf",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/inspection/confirm/",
-        views.RescueRunInspectionConfirmView.as_view(),
+        run_views.RescueRunInspectionConfirmView.as_view(),
         name="stage_run_inspection_confirm",
     ),
     path(

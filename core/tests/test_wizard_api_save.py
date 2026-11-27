@@ -5,7 +5,7 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import wizard
+from core.setup import wizard
 from core.tests.test_tournament_views import _update_payload
 from core.tests.test_wizard_navigation_save import Forms
 

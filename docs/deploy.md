@@ -115,7 +115,7 @@ House style matches `rcj-slot-manager`.
      photo.
 
      After a deploy that raises the Activity tag version (`TAG_VERSION` in
-     `core/activity_tags.py`; #399), run
+     `core/activity/tags.py`; #399), run
      `python manage.py backfill_activity_tags` (a dry run that counts), then
      `python manage.py backfill_activity_tags --apply` once. It can run in
      the background, for example `docker exec -d <web> python manage.py

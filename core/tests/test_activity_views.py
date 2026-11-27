@@ -10,8 +10,8 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.activity import change_rows, snapshot_rows
-from core.audit import created_changes, log_change
+from core.activity.audit import created_changes, log_change
+from core.activity.page import change_rows, snapshot_rows
 from core.models import Team
 from core.tests.factories import (
     LeagueFactory,

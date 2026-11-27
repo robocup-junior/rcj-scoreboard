@@ -1,7 +1,7 @@
 """POST of the "Approved volunteers" panel: tick or untick the roles the viewer holds.
 
 The panel has its own gate (the viewer gives roles they hold, takes back what they gave), so it
-gives and takes through ``core.people.give_role`` and ``take_role`` directly."""
+gives and takes through ``core.people.service.give_role`` and ``take_role`` directly."""
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -13,9 +13,15 @@ from django.views.generic import View
 from core.archive import TournamentArchived, lock_tournament
 from core.mixins import RoleRequiredMixin, archived_response
 from core.models import User
-from core.nav import safe_next_url
-from core.people import give_role, held_permissions, notify_grant, permission_role, take_role
-from core.volunteer_peers import can_take_back, may_manage_peers, viewer_columns
+from core.people.peers import can_take_back, may_manage_peers, viewer_columns
+from core.people.service import (
+    give_role,
+    held_permissions,
+    notify_grant,
+    permission_role,
+    take_role,
+)
+from core.web.nav import safe_next_url
 
 
 class _PeerRolesGate(RoleRequiredMixin):

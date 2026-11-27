@@ -1,7 +1,7 @@
 from django.db import migrations, models
 from django.db.models import Max
 
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
 
 TOURNAMENT_NUMBERS_NOTE = (
     "Match numbers are now unique in the tournament (soccer.migrations.0055_match_number)."

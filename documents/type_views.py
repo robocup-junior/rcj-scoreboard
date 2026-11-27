@@ -13,9 +13,10 @@ from django.views.generic import TemplateView
 from core.archive import locks_tournament
 from core.ids import parse_pk
 from core.models import League
-from core.nav import append_next, safe_next_url
-from core.picklists import league_filter_groups
-from core.saved_filters import (
+from core.shorturl import SiteAdminRequiredMixin
+from core.web.nav import append_next, safe_next_url
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
@@ -23,7 +24,6 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from core.shorturl import SiteAdminRequiredMixin
 from documents.forms import DocumentTypeForm, audience_choices
 from documents.hub import DocumentsTabMixin
 from documents.library import (

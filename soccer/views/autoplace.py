@@ -20,7 +20,12 @@ from django.urls import reverse
 from django.utils import dateformat
 from django.views.generic import View
 
-from core.actions import (
+from core.activity.audit import log_change
+from core.calendar.hours import TournamentHours, tournament_days
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.models import Field
+from core.roles import Cap
+from core.web.actions import (
     ActionPlan,
     SessionReportMixin,
     StageActionView,
@@ -28,23 +33,14 @@ from core.actions import (
     stage_type_label,
     stage_url,
 )
-from core.audit import log_change
-from core.hours import TournamentHours, tournament_days
-from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
-from core.models import Field
-from core.nav import append_next, safe_next_url
-from core.roles import Cap
-from soccer import warnings as registry
+from core.web.nav import append_next, safe_next_url
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, MatchReferee, Referee, ScheduleTemplate, SoccerStageConfig
-from soccer.schedule_changes import ScheduleChangeError, rest_minutes
-from soccer.scheduling import (
-    UnplacedReason,
-    _lock_tournament_rows,
-    autoplace_stage,
-    predict_autoplace,
-    referees_per_match_for,
-)
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import _lock_tournament_rows, autoplace_stage, predict_autoplace
+from soccer.schedule.changes import ScheduleChangeError, rest_minutes
+from soccer.schedule.report import UnplacedReason
+from soccer.schedule.timing import referees_per_match_for
 
 _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
@@ -428,7 +424,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         ),
     )
     checks = plan.preconditions
-    # Only the referee and schedule-settings pages honour ``next`` (validated in core.nav), so
+    # Only the referee and schedule-settings pages honour ``next`` (validated in core.web.nav), so
     # only their fix links promise a round-trip back here.
     generate = fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate fixtures")
 

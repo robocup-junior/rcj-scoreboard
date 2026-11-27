@@ -3,13 +3,13 @@
 import pytest
 from django.urls import reverse
 
+from core.people.peers import peer_rows, viewer_columns
 from core.tests.factories import (
     PersonFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
 )
-from core.volunteer_peers import peer_rows, viewer_columns
 from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
@@ -127,7 +127,7 @@ def test_hosts_keep_the_grid_and_get_no_second_panel(client, tournament):
 
 
 def test_a_renamed_built_in_role_goes_by_its_name_on_the_panel_and_the_chip(client, tournament):
-    from core.people import permission_role
+    from core.people.service import permission_role
 
     me = _volunteer(tournament, "soccer.inspector")
     _volunteer(tournament, "soccer.inspector")

@@ -17,8 +17,6 @@ from django.views.generic import FormView, ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.crud import ConfirmDeleteView, FormPageMixin
-from core.default_roles import grant_default_roles
 from core.forms.referee import (
     RefereeConflictAddForm,
     RefereeConflictReasonForm,
@@ -33,24 +31,30 @@ from core.mixins import (
     TournamentScopedMixin,
 )
 from core.models import Team
-from core.models_people import Person
-from core.nav import NextUrlMixin
 from core.notifications.optin import own_toggle
-from core.people import give_referee_role, take_referee_roles
+from core.people.default_roles import grant_default_roles
+from core.people.models import Person
+from core.people.service import give_referee_role, take_referee_roles
+from core.referees.schedule import (
+    partition_assignments,
+    published_assignments,
+    referee_assignments_qs,
+)
 from core.roles import Cap, Sport
-from core.saved_filters import (
+from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.nav import NextUrlMixin
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
     leagues_cleaner,
     resolve_filters,
 )
-from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
-from soccer.assignments import UnassignNeedsConfirmation
-from soccer.conflict_alerts import notify_new_conflicts, referee_notices
-from soccer.conflicts import KIND_NOTE, conflict_map
 from soccer.models import Referee, RefereePlanSettings
-from soccer.past_events import counts_for
+from soccer.referees.assignments import UnassignNeedsConfirmation
+from soccer.referees.conflict_alerts import notify_new_conflicts, referee_notices
+from soccer.referees.conflicts import KIND_NOTE, conflict_map
+from soccer.referees.past_events import counts_for
 
 
 def _full_name(referee) -> str:
@@ -260,7 +264,7 @@ class _ScheduleMixin:
 
     def league_rounds(self, assignments):
         """The overall round schedule of the leagues this referee works in (D-W-20)."""
-        from soccer.round_schedule import league_round_schedules
+        from soccer.schedule.rounds import league_round_schedules
 
         leagues = {a.match.stage.league_id: a.match.stage.league for a in assignments}
         ordered = sorted(leagues.values(), key=lambda lg: (lg.order, lg.abbrev))
@@ -272,7 +276,7 @@ class _ScheduleMixin:
 
     def staff_events(self, referee):
         """Events this referee runs, linked on the event; drafts only on their own page."""
-        from core.team_events import events_for_staff
+        from core.team_events.display import events_for_staff
 
         own = getattr(self, "request", None) and self.request.user == referee.person.user
         return list(

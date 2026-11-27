@@ -4,7 +4,7 @@ editing a person, the volunteer CSV import and the Roles page.
 Organizers (hosts, region admins, site admins) see everyone; a sport's committee
 (``volunteers.manage`` there) sees, adds and gives roles to the people of its sport. Editing a
 person, deleting, importing and the Roles page are organizers' only: these rows hold personal
-data. Roles are given through ``core.people`` (``assign_roles``, gated by
+data. Roles are given through ``core.people.service`` (``assign_roles``, gated by
 ``assignable_roles``); every save that gives roles mails them once (``_notify``).
 """
 
@@ -27,20 +27,8 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
-from core.applications import rename_role_wishes
+from core.activity.audit import import_context
 from core.archive import lock_tournament
-from core.audit import import_context
-from core.crud import ConfirmDeleteView, FormPageMixin
-from core.csv_import import MAX_ROWS
-from core.csv_import_volunteer import (
-    CSV_TEMPLATE_HEADER,
-    csv_template,
-    needs_staff_confirmation,
-    new_role_specs,
-    parse_volunteers_csv,
-    spec_key,
-)
-from core.default_roles import default_keys_given_by, may_move_account
 from core.forms.team import CsvUploadForm
 from core.forms.volunteer import (
     VolunteerEventForm,
@@ -59,9 +47,18 @@ from core.models import (
     TournamentMembership,
     VolunteerEvent,
 )
-from core.models_people import in_discipline
-from core.nav import NextUrlMixin, append_next, safe_next_url
-from core.people import (
+from core.people.applications import rename_role_wishes
+from core.people.csv_import import (
+    CSV_TEMPLATE_HEADER,
+    csv_template,
+    needs_staff_confirmation,
+    new_role_specs,
+    parse_volunteers_csv,
+    spec_key,
+)
+from core.people.default_roles import default_keys_given_by, may_move_account
+from core.people.models import in_discipline
+from core.people.service import (
     REFEREE_ROLE,
     REFEREE_SUMMARY,
     assign_roles,
@@ -83,7 +80,12 @@ from core.people import (
     without_roles,
 )
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
-from core.saved_filters import (
+from core.teams.csv_import import MAX_ROWS
+from core.views.auth import _get_or_create_user
+from core.views.team_import import failure_reason
+from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.nav import NextUrlMixin, append_next, safe_next_url
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
@@ -92,8 +94,6 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from core.views.auth import _get_or_create_user
-from core.views.team_import import failure_reason
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +113,7 @@ def _session_key_for(tournament) -> str:
 def _notify(request, granted) -> None:
     """Mail each ``(person, newly granted permission keys and referee role labels)`` pair once:
     their account, or their e-mail before they have one. A built-in role goes by the name it has
-    in the tournament (``core.people.role_names``)."""
+    in the tournament (``core.people.service.role_names``)."""
     names = None
     for volunteer, keys in granted:
         recipient = volunteer.user if volunteer.user_id is not None else volunteer
@@ -756,7 +756,7 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
 
 class PersonCreateView(_PersonFormMixin, _PeopleAccessMixin, CreateView):
     """Add a person, by e-mail with roles: organizers with any role; a sport's committee adds
-    them to its sport with the roles it may give (``core.people.editable_options``)."""
+    them to its sport with the roles it may give (``core.people.service.editable_options``)."""
 
     submit_label = "Add person"
 
@@ -786,7 +786,7 @@ def known_accounts(tournament) -> list:
     """Accounts that already work in this tournament or another of its region: what the
     organizers' e-mail fields suggest. Not every user on the site, and organizers only, so no
     one gets a directory of everyone's email."""
-    from core.people import held_permissions
+    from core.people.service import held_permissions
     from documents.models import Reviewer
     from soccer.models import Referee
 
@@ -1242,7 +1242,7 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
 
     def check_email_move(self, person, email) -> None:
         """A new e-mail moves the person's sign-in to another account: only for whoever could
-        give every role they hold (``core.default_roles.may_move_account``, Ruling AA)."""
+        give every role they hold (``core.people.default_roles.may_move_account``, Ruling AA)."""
         if (
             email
             and email.lower() != (person.email or "").lower()
@@ -1386,7 +1386,7 @@ class _SetupDeleteMixin(_SetupObjectMixin):
 
 
 class _RoleEditGate:
-    """The role pages: organizers only (``core.people.may_edit_roles``)."""
+    """The role pages: organizers only (``core.people.service.may_edit_roles``)."""
 
     def has_required_role(self, user, tournament) -> bool:
         return super().has_required_role(user, tournament) and may_edit_roles(user, tournament)

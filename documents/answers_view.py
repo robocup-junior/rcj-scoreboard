@@ -5,8 +5,8 @@ from django.db.models import Count, OuterRef, Prefetch, Subquery
 from django.views.generic import TemplateView
 
 from core.models import Team
-from core.picklists import league_filter_groups
-from core.saved_filters import (
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
@@ -156,7 +156,7 @@ def answers_card(config, reached, *, block=None, query=""):
 
 class AnswersView(DocumentsTabMixin, TemplateView):
     """League, Document, Block and question-text filters, saved per user and sport
-    (``core.saved_filters``)."""
+    (``core.web.saved_filters``)."""
 
     template_name = "documents/answers.html"
     active_tab = "answers"

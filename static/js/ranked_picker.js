@@ -1,4 +1,4 @@
-// The ranked picker (core.widgets.RankedPicker): progressive enhancement over the number inputs
+// The ranked picker (core.web.widgets.RankedPicker): progressive enhancement over the number inputs
 // <name>_<value>. Without this file the person types ranks; with it the inputs are hidden and
 // follow the order of the picked list, which Add / Remove / Up / Down change (keyboard: the
 // buttons; focus stays on the moved row).

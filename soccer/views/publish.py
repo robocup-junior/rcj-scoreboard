@@ -1,6 +1,6 @@
 """The stage's publish table (``schedule.edit``): matches with checkboxes, then Publish,
 Unpublish or Republish; a per-match "hide placeholders" switch; and the answer to the
-"Publish this one too?" prompt. The rules live in ``soccer.publishing``."""
+"Publish this one too?" prompt. The rules live in ``soccer.publish.matches``."""
 
 from django.contrib import messages
 from django.shortcuts import redirect
@@ -9,9 +9,9 @@ from django.views.generic import TemplateView
 from core.archive import TournamentArchived
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
-from soccer import publishing
 from soccer.models import Match
-from soccer.published import CHANGED, published_view
+from soccer.publish import matches as publishing
+from soccer.publish.snapshot import CHANGED, published_view
 
 ACTION_LABELS = {
     publishing.PUBLISH: "Published",

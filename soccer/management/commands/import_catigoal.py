@@ -5,7 +5,7 @@ import zoneinfo
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
-from core.audit import import_context
+from core.activity.audit import import_context
 from core.regions import REGIONS
 from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan

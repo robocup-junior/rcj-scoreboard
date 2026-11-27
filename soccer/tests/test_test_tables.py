@@ -7,14 +7,14 @@ from django.urls import reverse
 
 from core.tests.factories import FieldFactory
 from soccer.models import Match
-from soccer.schedule_changes import (
+from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
+from soccer.schedule.changes import (
     TEST_TABLE,
     ScheduleChange,
     ScheduleChangeError,
     change_schedule,
 )
-from soccer.schedule_forms import table_label
-from soccer.scheduling import autoplace_stage, predict_autoplace
+from soccer.schedule.forms import table_label
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, pending_match, slot_25
 
 pytestmark = pytest.mark.django_db

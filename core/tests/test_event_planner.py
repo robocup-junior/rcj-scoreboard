@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from core import event_planner as ep
+from core.team_events import planner as ep
 
 UTC = datetime.UTC
 
@@ -99,7 +99,7 @@ def test_a_slot_that_finds_no_start_is_placed_at_the_cursor():
 def test_an_item_starts_when_the_chosen_tables_open_not_at_nine(tournament):
     import datetime as dt
 
-    from core import event_plan
+    from core.team_events import plan as event_plan
     from core.tests.factories import FieldFactory
     from soccer.tests.factories import FieldAvailabilityFactory
 
@@ -118,7 +118,7 @@ def test_an_item_starts_when_the_chosen_tables_open_not_at_nine(tournament):
 def test_first_open_follows_the_default_hours_and_the_earliest_table(tournament):
     import datetime as dt
 
-    from core.hours import first_open
+    from core.calendar.hours import first_open
     from core.tests.factories import FieldFactory, LeagueFactory
 
     league = LeagueFactory(tournament=tournament)

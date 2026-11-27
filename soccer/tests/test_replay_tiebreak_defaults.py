@@ -2,7 +2,7 @@
 
 import pytest
 
-from core.audit import audit_context
+from core.activity.audit import audit_context
 from core.models import default_tiebreak_order
 from core.tests.factories import UserFactory
 from soccer.catigoal.replay import REPLAY_MARKER, Replay

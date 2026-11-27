@@ -12,7 +12,7 @@ from rescue.tests.factories import (
     RescueMapFactory,
     RescueRunFactory,
 )
-from rescue.tests.test_views import (
+from rescue.tests.views_helpers import (
     _cms_map_definition,
     _landing_url,
     _map_editor_url,

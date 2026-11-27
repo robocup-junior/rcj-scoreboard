@@ -1,6 +1,6 @@
 """Write-time context of the inspection audit entries (#399).
 
-``core.activity_tags`` names these functions in ``Tags.write_context``. Each returns markers
+``core.activity.tags`` names these functions in ``Tags.write_context``. Each returns markers
 for the entry: ``context`` (``gameplay`` or ``setup``, which decides the category of a
 contextual model) and ``context_match`` (the match or run the action happened for, so the line
 shows when filtering for that game). An explicit ``audit_context`` marker, such as the
@@ -11,7 +11,7 @@ import datetime
 
 from django.core.exceptions import ObjectDoesNotExist
 
-from core.activity_tags import GAMEPLAY, SETUP
+from core.activity.tags import GAMEPLAY, SETUP
 from inspection.removal import removed_with
 from inspection.sports import hooks_of_key
 

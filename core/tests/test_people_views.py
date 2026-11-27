@@ -7,10 +7,10 @@ from django.core import mail
 from django.test import Client
 from django.urls import reverse
 
-from core.csv_import_volunteer import COLUMN_ORDER
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, TournamentMembership
-from core.people import give_role, permission_role, referee_by_name, referee_role
+from core.people.csv_import import COLUMN_ORDER
+from core.people.service import give_role, permission_role, referee_by_name, referee_role
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
@@ -325,7 +325,7 @@ def test_a_committee_cannot_change_an_email_on_the_person_page(client, tournamen
     assert client.post(_url("person_edit", tournament, pk=boss.pk), data).status_code == 403
     boss.refresh_from_db()
     assert boss.email == "boss@example.org"
-    # The form itself refuses it too, whoever reaches it (core.default_roles.may_move_account).
+    # The form itself refuses it too, whoever reaches it (core.people.default_roles.may_move_account).
     form = VolunteerForm(data, instance=boss, tournament=tournament, actor=chair)
     assert not form.is_valid()
     assert "only an organizer" in str(form.errors["email"])
@@ -1640,7 +1640,7 @@ def test_roles_page_lists_the_referee_role_among_the_built_ins_only(host_client,
 
 
 def test_picker_offers_the_referee_role_to_a_soccer_committee_only(client, tournament):
-    from core.people import assignable_roles
+    from core.people.service import assignable_roles
 
     referee = referee_role(tournament)
     soccer = UserFactory()

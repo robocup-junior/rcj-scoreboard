@@ -21,10 +21,10 @@ from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
-from core.context_processors import my_interviews_url
 from core.mixins import RoleRequiredMixin, TournamentScopedMixin
 from core.models import PendingToast, Team
 from core.roles import Cap
+from core.web.context_processors import my_interviews_url
 from documents.conflicts import conflict_reasons
 from documents.review import ReviewRejected, missing_required, save_review_item
 from documents.review_mail import docs_managers

@@ -1,5 +1,5 @@
 """The to-do items of a league's interview: no rubric, no interviewers for the sport, teams
-with fewer interviewers than the interview asks for. ``core.todo`` calls this beside the sport's
+with fewer interviewers than the interview asks for. ``core.setup.todo`` calls this beside the sport's
 own provider, as it does for documents.
 """
 
@@ -12,9 +12,9 @@ from django.db.models import Exists, OuterRef
 from django.urls import reverse
 
 from core.models import League, Team
-from core.people import held_permissions
+from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, Cap
-from core.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
 from interviews.models import Interview, InterviewAssignment, InterviewBlock
 
 

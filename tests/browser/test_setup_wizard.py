@@ -9,8 +9,8 @@ import datetime
 import pytest
 from playwright.sync_api import expect
 
-from core import wizard
 from core.models import Tournament
+from core.setup import wizard
 from core.tests.factories import LeagueFactory
 from tests.helpers import make_caller
 

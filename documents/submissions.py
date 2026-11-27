@@ -13,8 +13,8 @@ from django.utils.http import urlencode
 from django.views.generic import TemplateView
 
 from core.models import Team
-from core.picklists import league_filter_groups
-from core.saved_filters import (
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
@@ -536,7 +536,7 @@ def reviewer_table(rows, *, leagues=(), query="", item=None, state=None) -> list
 
 
 class SubmissionsView(DocumentsTabMixin, TemplateView):
-    """Two filter bars, each saved per user and sport (``core.saved_filters``): the hand-ins
+    """Two filter bars, each saved per user and sport (``core.web.saved_filters``): the hand-ins
     (``league``, ``item``, ``status``, ``q``, ``required``) and the reviewers (``r_`` fields).
     Each bar carries the other's choice as hidden inputs, so the URL always names both."""
 

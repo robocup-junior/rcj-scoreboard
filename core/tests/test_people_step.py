@@ -6,10 +6,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from core.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
 from core.models import JoinLink
-from core.models_people import Role
-from core.people import give_role, link_people, permission_role, referee_role
+from core.people.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
+from core.people.models import Role
+from core.people.service import give_role, link_people, permission_role, referee_role
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from soccer.tests.factories import RefereeFactory
@@ -328,7 +328,7 @@ def test_referee_form_without_ticks_gives_the_clamped_default_for_a_committee(to
 def test_a_committee_cannot_move_a_hosts_roles_to_another_account(tournament):
     """The roles hang on the person and the account follows the e-mail: a committee member
     changing the e-mail of someone holding a host's roles would hand them to any account."""
-    from core.people import give_role, permission_role
+    from core.people.service import give_role, permission_role
 
     chair = _grant(tournament, UserFactory(), "soccer.committee")
     referee = RefereeFactory(tournament=tournament, person__email="old@example.test")
@@ -348,7 +348,7 @@ def test_a_committee_cannot_move_a_hosts_roles_to_another_account(tournament):
 
 def test_a_committee_cannot_clear_the_email_of_someone_holding_a_hosts_roles(tournament):
     """Clearing the e-mail unlinks the account, so it takes the same gate as changing it."""
-    from core.people import give_role, permission_role
+    from core.people.service import give_role, permission_role
 
     chair = _grant(tournament, UserFactory(), "soccer.committee")
     account = UserFactory(email="old@example.test")
@@ -448,7 +448,7 @@ def test_a_join_link_without_roles_grants_no_roles(tournament):
 
 
 def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tournament):
-    from core.join_links import discipline_roles
+    from core.people.join_links import discipline_roles
     from core.tests.factories import LeagueFactory
 
     LeagueFactory(tournament=tournament, league_type="rescue")

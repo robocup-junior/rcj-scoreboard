@@ -32,9 +32,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from core.audit import log_change, updated_changes
-from core.mail_models import TEST_MODE_REASON, Mailing
-from core.mail_views import (
+from core.activity.audit import log_change, updated_changes
+from core.mail.models import TEST_MODE_REASON, Mailing
+from core.mail.views import (
     _batch_deadlines,
     _build_variables,
     portal_link,
@@ -437,11 +437,11 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
 
 def _recipients_of(mailing: Mailing, now):
     """``[{"email", "team_id"}]`` for the Mailing, or ``None`` when they cannot be worked out
-    yet (a rule, before ``core.mail_recipients.evaluate`` exists)."""
+    yet (a rule, before ``core.mail.recipients.evaluate`` exists)."""
     if mailing.fixed:
         return list(mailing.fixed_recipients or [])
     try:
-        from core.mail_recipients import evaluate
+        from core.mail.recipients import evaluate
     except ImportError:
         return None
     return list(
@@ -477,7 +477,7 @@ def _expand(mailing: Mailing, now) -> int | None:
             "${portal_url}" in (text or "")
             for text in (mailing.subject, mailing.html_body, mailing.plain_body)
         )
-        from core.mail_recipients import open_reviews
+        from core.mail.recipients import open_reviews
 
         reviews = open_reviews(mailing.recipient_rule, mailing.tournament)
         deadlines = _batch_deadlines(

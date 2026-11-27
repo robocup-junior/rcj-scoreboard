@@ -5,11 +5,11 @@ import re
 import pytest
 from django.urls import reverse
 
-from core import wizard
 from core.models import TournamentMembership
+from core.setup import wizard
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
-from soccer import stage_series as series
 from soccer.services import auto_seed
+from soccer.stages import series
 from soccer.tests.factories import SoccerStageConfigFactory, report_match
 from soccer.tests.test_ranking import knockout
 

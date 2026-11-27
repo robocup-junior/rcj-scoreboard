@@ -5,9 +5,9 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from core.audit import audit_context
+from core.activity.audit import audit_context
 from core.models import League, Tournament, User
-from core.people import grant_permission
+from core.people.service import grant_permission
 from core.roles import interviewer_role
 from interviews.assign import apply_proposal, build_proposal
 from interviews.models import Interview, InterviewQuestion, InterviewScore, InterviewTemplate

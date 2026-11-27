@@ -18,7 +18,7 @@ from django.db import transaction
 from django.db.models import Q
 from PIL import Image, ImageDraw
 
-from core.audit import audit_context
+from core.activity.audit import audit_context
 from core.league_catalog import catalog_entry_for
 from core.models import League, Tournament
 from inspection import checklists, points

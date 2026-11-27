@@ -7,7 +7,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.availability import digest
+from core.calendar.availability import digest
 from core.tests.factories import FieldFactory
 from soccer.models import FieldAvailability
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25

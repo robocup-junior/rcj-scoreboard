@@ -2,8 +2,8 @@ import pytest
 from django import forms
 
 from core.forms.referee import RefereeForm
-from core.forms_rendering import RcjBoundField
 from core.tests.factories import LeagueFactory, TournamentFactory
+from core.web.forms_rendering import RcjBoundField
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db

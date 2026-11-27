@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from auditlog.models import LogEntry
 from django.db import transaction
 
-from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
+from core.activity.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
-from core.models_people import Person, share_leagues
+from core.people.models import Person, share_leagues
 from documents.conflicts import conflict_reasons
 from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer
 from documents.review_offers import live_offers, reviewer_role_sports, wished_league_ids

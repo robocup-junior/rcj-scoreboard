@@ -16,15 +16,15 @@ from django.utils import timezone
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
-from core.applications import DETAILS, record_application, wished_roles
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import grant_default_roles
 from core.forms.join import VolunteerForm, wish_choices
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
-from core.models_people import Person
-from core.people import ensure_referee, give_role, referee_role, set_status
-from core.slot_manager import slot_manager_url
+from core.people.applications import DETAILS, record_application, wished_roles
+from core.people.default_roles import grant_default_roles
+from core.people.models import Person
+from core.people.service import ensure_referee, give_role, referee_role, set_status
+from core.people.slot_manager import slot_manager_url
 from core.views.join import notify_hosts, qr_svg
 from documents.review_offers import offer_counts
 
@@ -276,7 +276,7 @@ def approve_without_decider(
     review_counts=None,
 ) -> Person:
     """A join link marked auto-approve (R16): record the application (with its ``details`` and
-    ``review_counts``, :func:`core.applications.record_application`; such a link asks for no
+    ``review_counts``, :func:`core.people.applications.record_application`; such a link asks for no
     wishes) approved and give the link's preset roles, with nobody deciding (and, if
     ``referee``, make them a referee of the leagues they ``can`` referee, holding the referee
     role). The host who set the link up chose this, and is shown as the granter. Returns their

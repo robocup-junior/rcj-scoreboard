@@ -1,10 +1,10 @@
-"""The page layout components of ``core/templatetags/ui.py`` and ``core/ui.py``."""
+"""The page layout components of ``core/templatetags/ui.py`` and ``core/web/ui.py``."""
 
 import pytest
 from django.template import Context, Template, TemplateSyntaxError
 from django.test import RequestFactory
 
-from core.ui import tab_items
+from core.web.ui import tab_items
 
 SPEC = (("one", "One", "tournament:dashboard"), ("two", "Two", "tournament:dashboard"))
 

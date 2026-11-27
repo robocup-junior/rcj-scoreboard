@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import League
-from core.people import take_role
+from core.people.service import take_role
 from core.roles import Cap
 from core.scopes import can, staff_snapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory

@@ -5,7 +5,7 @@ from django.urls import include, path
 from core.models import League
 from core.views.people import SoccerPeopleListView
 from core.views.sport import SportOverviewView
-from soccer import ranking_page
+from soccer.results import ranking_page
 from soccer.views import (
     advance,
     award_ranking,

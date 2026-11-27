@@ -5,7 +5,7 @@ import datetime as dt
 import pytest
 from django.utils import timezone
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import NotifiedItemState, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications.planner import plan_tournament
 from soccer.tests import test_publish_changes as base

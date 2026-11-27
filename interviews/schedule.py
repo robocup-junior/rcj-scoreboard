@@ -26,21 +26,20 @@ from dataclasses import dataclass, field
 from django.db import transaction
 
 from core import audience as audience_module
-from core.availability import intersect_windows
-from core.busy import holds
-from core.event_plan import _busy
-from core.event_planner import ALIGN_MINUTES, align_up
-from core.hours import TournamentHours
+from core import audience_readers
+from core.calendar.availability import intersect_windows
+from core.calendar.busy import holds
+from core.calendar.hours import TournamentHours
 from core.models import Field, Team, tournament_tz
-from core.people import INTERVIEWER
-from core.team_event_models import TeamEvent
-from core.team_events import (
-    RED_KINDS,
-    _blocking,
+from core.people.service import INTERVIEWER
+from core.team_events.models import TeamEvent
+from core.team_events.plan import _busy
+from core.team_events.planner import ALIGN_MINUTES, align_up
+from core.team_events.service import RED_KINDS, _blocking, team_event_intervals
+from core.team_events.writes import (
     probe_items,
     save_team_events,
     set_cancelled,
-    team_event_intervals,
     transition_of,
 )
 from interviews.models import Interview, InterviewAssignment
@@ -321,7 +320,7 @@ def _user_spans(tournament, user_ids) -> dict[int, list[Span]]:
     )
     directory = audience_module.Directory(tournament)
     for event in events:
-        for user in audience_module.user_ids(event, directory) & user_ids:
+        for user in audience_readers.user_ids(event, directory) & user_ids:
             spans[user].append((event.starts_at, event.ends_at))
     return spans
 

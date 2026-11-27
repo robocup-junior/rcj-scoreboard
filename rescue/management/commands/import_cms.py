@@ -70,8 +70,8 @@ from django.db.models import Max
 from django_countries import countries
 from pymongo.errors import ConfigurationError, PyMongoError
 
+from core.activity.audit import import_context
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import import_context
 from core.models import Field, League, Stage, Team, Tournament
 from core.regions import region_for_country
 from rescue.constants import RESCUE_APP_LABEL
@@ -124,7 +124,7 @@ _SKIPPED_COLLECTIONS = {
     "reviews": "Document review/reviewer assignments -- not imported; set reviewers up in Documents.",
     "surveys": "Survey/questionnaire definitions -- the scoreboard has no surveys; a document covers them.",
     "surveyanswers": "Survey answers -- see 'surveys' above.",
-    "mails": "Outbound CMS mail log -- superseded by core.mail_models, not backfilled.",
+    "mails": "Outbound CMS mail log -- superseded by core.mail.models, not backfilled.",
     "mailauths": "CMS mail-auth tokens -- not applicable to scoreboard's auth model.",
     "shorturls": "CMS short-link redirects -- not backfilled into core.shorturl.",
     "reservations": "Equipment/table reservation bookings -- the scoreboard has no reservations.",
@@ -180,7 +180,7 @@ def _record_upsert(stats, entity, created):
 
 def _league_abbrev(code):
     """League.abbrev must match ``^[A-Z0-9]+$`` and fit 10 chars
-    (core/models.py League.abbrev) -- derive it from the CMS league id
+    (core/models/league.py League.abbrev) -- derive it from the CMS league id
     itself (e.g. "LineNL" -> "LINENL") rather than inventing a new code."""
     return re.sub(r"[^A-Z0-9]", "", code.upper())[:10] or "LEAGUE"
 
@@ -460,7 +460,7 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
 
     Idempotency key: ``external_ref["cms_team_id"]`` (core.Team already
     carries a JSON ``external_ref`` bag for exactly this purpose --
-    core/models.py:454, "a JSON bag for future ecosystem-sync IDs").
+    core/models/team.py, "a JSON bag for future ecosystem-sync IDs").
     """
     teams_by_id = {}
     for doc in db.teams.find({"competition": competition_id}):

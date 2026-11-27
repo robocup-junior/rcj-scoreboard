@@ -8,10 +8,11 @@ from django.views.generic import TemplateView
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import League, Stage
 from core.roles import Cap
-from soccer import place_overrides, run_state
 from soccer.models import Match
-from soccer.overall_results import final_ranking_context
-from soccer.scoring import counted_note_context
+from soccer.results import place_overrides
+from soccer.results.overall import final_ranking_context
+from soccer.results.scoring import counted_note_context
+from soccer.stages import run_state
 
 
 def shown_stages(leagues) -> dict[int, list]:

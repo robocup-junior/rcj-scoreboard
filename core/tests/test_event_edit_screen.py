@@ -11,9 +11,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import audience as aud
-from core import reminders
 from core.models import ReminderRule, TeamEvent
-from core.team_events import publish_events, save_team_event
+from core.notifications import reminders
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TeamFactory
 from tests.helpers import as_edit_event, publish_items, publish_keys
 
@@ -300,7 +300,7 @@ def test_the_reminders_show_what_is_in_effect_and_an_untouched_list_makes_no_rul
     rows = {"evrem__value": [], "evrem__unit": []}
     effective = reminders.effective_with_source(
         reminders.load_rules(tournament),
-        __import__("core.reminders_describe", fromlist=["x"])
+        __import__("core.notifications.reminders_describe", fromlist=["x"])
         .selection(tournament, [f"event:{briefing.pk}"])[0]
         .target,
     )

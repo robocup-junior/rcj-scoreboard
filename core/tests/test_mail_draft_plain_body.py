@@ -4,7 +4,7 @@ import pytest
 from django.core import mail
 from django.urls import reverse
 
-from core.mail_models import Mailing, OutboundEmail
+from core.mail.models import Mailing, OutboundEmail
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from tests.helpers import make_caller
 

@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from core.calendar_page import build_calendar_data
+from core.calendar.page import build_calendar_data
 from core.scopes import StaffSnapshot
 from core.tests.factories import FieldFactory
 from core.views.league import format_suggestion_inputs

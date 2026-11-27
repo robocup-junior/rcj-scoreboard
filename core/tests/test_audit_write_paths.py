@@ -18,7 +18,7 @@ from pathlib import Path
 from auditlog.registry import auditlog
 from django.apps import apps
 
-from core.audit import audited_fields
+from core.activity.audit import audited_fields
 
 ROOT = Path(__file__).resolve().parents[2]
 SCANNED = ("core", "soccer", "rescue", "rcj_scoreboard")
@@ -193,7 +193,7 @@ def test_signal_free_writes_are_logged_or_explained():
     ]
     assert not unexplained, (
         "Writes that skip auditlog's signals, in functions that write no change-log entry. "
-        "Log them (core.audit.log_bulk / log_change) or list them in NO_LOG_NEEDED with the "
+        "Log them (core.activity.audit.log_bulk / log_change) or list them in NO_LOG_NEEDED with the "
         "reason:\n  " + "\n  ".join(unexplained)
     )
 

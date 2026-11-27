@@ -18,8 +18,8 @@ from django.utils.html import escape
 
 from core.ical import links
 from core.models import EventCategory, OutboundEmail, RoleAssignment, TeamEvent
-from core.publish_state import set_published
-from core.team_events_notify import team_event_items
+from core.publish.state import set_published
+from core.team_events.notify import team_event_items
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -31,7 +31,7 @@ from core.tests.factories import (
 from core.tests.test_ical_team_referee import feed
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _run_stage
+from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission
 

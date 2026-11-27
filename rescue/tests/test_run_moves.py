@@ -9,14 +9,14 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.calendar_page import build_calendar_data
+from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
 from core.models import TeamEvent
-from core.team_event_models import TeamEventUser
+from core.team_events.models import TeamEventUser
 from core.tests.factories import FieldFactory, TeamFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
-from rescue.tests.test_views import _rescue_league, _run_stage
+from rescue.tests.views_helpers import _rescue_league, _run_stage
 from soccer.tests.scheduling_helpers import at, open_field
 from tests.calendar_tokens import with_tokens
 
@@ -419,7 +419,7 @@ def test_a_run_moved_into_an_avoid_period_of_its_league_warns(host_client, w, sc
     """Avoid and Try to avoid periods ask before a run moves into them, as for a match."""
     import datetime
 
-    from core.team_event_models import AVOID, TRY_TO_AVOID
+    from core.team_events.models import AVOID, TRY_TO_AVOID
     from core.tests.factories import make_event_block
 
     make_event_block(

@@ -12,32 +12,33 @@ from django.utils import timezone
 from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
-from core import contact_kinds, reminders
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, ReminderRule, Team, TeamFollow
-from core.nav import NextUrlMixin
+from core.notifications import reminders
 from core.notifications.audience import follows_on
 from core.regions import REGIONS
 from core.roles import Cap
-from core.saved_filters import (
+from core.teams import contact_kinds
+from core.teams.schedule import team_schedule
+from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.web.nav import NextUrlMixin
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
     leagues_cleaner,
     resolve_filters,
 )
-from core.team_schedule import team_schedule
 from inspection.service import team_inspection_statuses
-from soccer.assignments import (
+from soccer.models import Match
+from soccer.referees.assignments import (
     AffiliationNeedsConfirmation,
     conflicted_assignments,
     settle_affiliation_conflicts,
 )
-from soccer.models import Match
 
 
 class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
@@ -302,7 +303,7 @@ def _team_match_target(team) -> reminders.Target:
     )
 
 
-#: ``core.reminders.specificity`` of a team's own match rule.
+#: ``core.notifications.reminders.specificity`` of a team's own match rule.
 _TEAM_RULE = (0, 1, 0, 0, 1)
 
 

@@ -15,9 +15,8 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone as djtz
 
-from core import people
+from core.activity.audit import created_changes, log_bulk, log_change, updated_changes
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import created_changes, log_bulk, log_change, updated_changes
 from core.models import (
     Field,
     League,
@@ -28,16 +27,16 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
+from core.people import service as people
 from core.regions import region_for_country
-from core.team_events import write_imported_event
+from core.team_events.catigoal import write_imported_event
 from core.visibility import Visibility
+from soccer.catigoal.dto import parse_duration
+from soccer.catigoal.plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
+from soccer.catigoal.stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
 from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, SoccerStageConfig
-from soccer.published import snapshot_of
-
-from .dto import parse_duration
-from .plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
-from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
+from soccer.publish.snapshot import snapshot_of
 
 _CONFIG_FIELD = {SWISS: "swiss_rounds", ROUND_ROBIN: "rr_legs", SINGLE_ELIM: "se_bracket_size"}
 
@@ -463,7 +462,7 @@ def commit_plan(plan, params, *, actor):
         imported.fix_duration()
         # Without the referees: the officials are synced after the rows exist, and an import
         # must not read as an unpublished change. A snapshot without them is not compared on
-        # them, and the referee notices read the live assignments (``soccer.published``).
+        # them, and the referee notices read the live assignments (``soccer.publish.snapshot``).
         imported.published_snapshot = {
             k: v for k, v in snapshot_of(imported).items() if k != "referees"
         }

@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 
-from core.actions import (
+from core.models import StageRound
+from core.web.actions import (
     ActionPlan,
     Checklist,
     StageActionView,
@@ -16,7 +17,6 @@ from core.actions import (
     match_count,
     stage_type_label,
 )
-from core.models import StageRound
 from soccer.fixtures import (
     GENERATED_MATCH_COUNT_ATTR,
     FillNeedsConfirmation,

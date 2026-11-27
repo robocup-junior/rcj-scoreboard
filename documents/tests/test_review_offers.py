@@ -7,8 +7,8 @@ from django.core.cache import cache
 from django.urls import reverse
 
 from core.models import JoinLink
-from core.models_people import Person
-from core.people import permission_role
+from core.people.models import Person
+from core.people.service import permission_role
 from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, UserFactory
 from documents.models import ReviewOffer
 from documents.review_offers import TOO_FEW

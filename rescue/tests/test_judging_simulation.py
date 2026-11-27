@@ -19,7 +19,7 @@ from core.tests.factories import StageFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _member, _rescue_league, _staff
+from rescue.tests.views_helpers import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -151,7 +151,7 @@ def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(clien
 
 def test_judge_simulation_get_rejected_for_non_simulation_stage(client):
     """The simulation judge view must 404 on a Line-typed stage."""
-    from rescue.tests.test_views import _run_stage, _staff
+    from rescue.tests.views_helpers import _run_stage, _staff
 
     tournament = TournamentFactory(is_public=False)
     line_stage = _run_stage(tournament)

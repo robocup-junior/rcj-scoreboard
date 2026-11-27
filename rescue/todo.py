@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from core.models import Field, League
 from core.roles import Cap
-from core.todo import (
+from core.setup.todo import (
     PHASE_SETUP,
     PHASE_STAGE_STEP,
     PHASE_STAGES,

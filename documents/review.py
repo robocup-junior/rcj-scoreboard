@@ -30,8 +30,8 @@ from core.mixins import (
     TournamentScopedMixin,
 )
 from core.models import Team, User
-from core.nav import safe_next_url
 from core.roles import Cap
+from core.web.nav import safe_next_url
 from documents.blocks import render_blocks
 from documents.conflicts import is_conflicted
 from documents.models import (

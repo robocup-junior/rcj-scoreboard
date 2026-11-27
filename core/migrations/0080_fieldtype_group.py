@@ -8,7 +8,7 @@ then has the rescue types Line and Maze: an existing rescue type of that name is
 ``line``/``maze`` code soccer still uses gives the new rescue row another code. A rescue field
 with no rescue type takes Maze when most Line/Maze runs on it are maze runs, else Line. Rooms and
 other locations lose their type ("Other" before). A tournament with no type rows gets all four
-built-ins. One audit summary entry per tournament (``core.migration_audit``). The schema change
+built-ins. One audit summary entry per tournament (``core.activity.migration_audit``). The schema change
 comes first; the data writes come last, so no ALTER TABLE follows pending trigger events on
 PostgreSQL.
 """
@@ -54,7 +54,7 @@ def _rescue_type(FieldType, tournament_id, code, name, order, soccer_used) -> tu
 
 
 def forward(apps, schema_editor):
-    from core import migration_audit
+    from core.activity import migration_audit
 
     Tournament = apps.get_model("core", "Tournament")
     FieldType = apps.get_model("core", "FieldType")

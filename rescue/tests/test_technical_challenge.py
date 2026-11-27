@@ -24,7 +24,7 @@ from rescue.technical_challenge import (
     RescueTechnicalChallengeScore,
     compute_technical_challenge_scores,
 )
-from rescue.tests.test_views import _run_stage, _staff
+from rescue.tests.views_helpers import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 

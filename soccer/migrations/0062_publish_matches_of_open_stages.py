@@ -10,7 +10,7 @@ from collections import Counter
 from django.db import migrations
 from django.utils import timezone
 
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
 
 
 def publish_matches_of_open_stages(apps, schema_editor):

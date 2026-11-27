@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 from django.urls import reverse
 
-from core import field_setup, setup_templates, wizard
-from core.setup_apply import apply_template
+from core.fields import setup as field_setup
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from tests.helpers import assert_access
 
@@ -256,7 +257,7 @@ def test_skip_asks_before_leaving_a_page_with_unsaved_changes(host_client, start
 
 
 def test_league_todos_covered_by_a_wizard_step_show_once(started):
-    from core.todo import TodoContext, tournament_todo
+    from core.setup.todo import TodoContext, tournament_todo
 
     league = LeagueFactory(tournament=started, abbrev="SV")
     staff = None
@@ -292,7 +293,7 @@ def test_every_page_loads_the_data_confirm_handler(host_client, started):
 
 def test_banner_badge_and_todo_list_share_one_count(host_client, started):
     # V5-12: a skipped step stays open in the to-do list, so it stays in the count too.
-    from core.todo import TodoContext, tournament_todo
+    from core.setup.todo import TodoContext, tournament_todo
 
     wizard.mark(started, "teams", wizard.SKIPPED)
     started.refresh_from_db()
@@ -358,7 +359,7 @@ def test_close_is_guarded_and_every_move_names_its_save_button(host_client, star
 def test_league_todos_stay_for_staff_who_are_not_the_host(started):
     # V5-26: the covering wizard to-do is the host's, so a committee member keeps the league's.
     from core.scopes import staff_snapshot
-    from core.todo import TodoContext, tournament_todo
+    from core.setup.todo import TodoContext, tournament_todo
     from tests.helpers import make_caller
 
     league = LeagueFactory(tournament=started, abbrev="SV")

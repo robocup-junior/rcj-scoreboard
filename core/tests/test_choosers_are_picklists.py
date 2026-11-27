@@ -3,7 +3,7 @@ the pick list (W3-R6; CALF-6, FE-07, MV-1, TP-09; checklist CHOOSERS.md).
 
 A chooser is a place where a person picks entities: a ``<select>``, a search box that narrows a
 list of entities, a group of 3+ checkboxes or radios, a ``<datalist>`` or a combobox. The one
-approved widget is the pick list (``core.widgets.PickList``, ``{% picklist %}``,
+approved widget is the pick list (``core.web.widgets.PickList``, ``{% picklist %}``,
 ``static/js/picklist.js``): a ``[data-picklist]`` root with ``[data-pl-row]`` rows, to which the
 script adds the search box and the footer count. Anything else fails here.
 
@@ -49,6 +49,12 @@ import pytest
 from django import forms
 from django.db import models as dj_models
 
+from core.tests.access_matrix_declarations import Outcome
+from core.tests.access_matrix_helpers import (
+    expected_outcome,
+    route_kwargs,
+    url_for,
+)
 from core.tests.chooser_world import (
     CALLERS,
     TOURNAMENT_ROUTES,
@@ -56,13 +62,7 @@ from core.tests.chooser_world import (
     new_client,
     send,
 )
-from core.tests.test_access_matrix import (
-    Outcome,
-    expected_outcome,
-    route_kwargs,
-    url_for,
-)
-from core.widgets import PickList
+from core.web.widgets import PickList
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db

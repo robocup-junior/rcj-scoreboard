@@ -12,7 +12,6 @@ from django.utils import timezone
 
 from core.models import StageRound
 from core.numbering import natural_name_key
-from soccer import standings
 from soccer.fixtures.common import actor_context, lock_stage
 from soccer.fixtures.edits import commit_review, review
 from soccer.fixtures.errors import FixtureGenerationError
@@ -26,6 +25,7 @@ from soccer.fixtures.proposal import (
     match_code,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match
+from soccer.results import standings
 
 logger = logging.getLogger(__name__)
 

@@ -19,18 +19,21 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
+from core.activity.audit import log_change
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
 from inspection.gate_views import confirm_conditions_post
 from inspection.notices import notices_for_league
 from inspection.rules import block_message
-from soccer import publishing
-from soccer import warnings as registry
-from soccer.assignments import (
+from soccer.forms import MatchResultForm
+from soccer.inspection_gate import KIND
+from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
+from soccer.permissions import can_edit_match
+from soccer.publish import matches as publishing
+from soccer.referees.assignments import (
     AssignmentError,
     ConflictNeedsConfirmation,
     PlayedNeedsConfirmation,
@@ -44,11 +47,8 @@ from soccer.assignments import (
     required_referees,
     set_pinned,
 )
-from soccer.forms import MatchResultForm
-from soccer.inspection_gate import KIND
-from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
-from soccer.permissions import can_edit_match
-from soccer.scoring import result_warnings, unconfirmed
+from soccer.results.scoring import result_warnings, unconfirmed
+from soccer.schedule import warnings as registry
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     cleared_payload,

@@ -7,8 +7,8 @@ import pytest
 from django.urls import reverse
 
 from core.models import JoinLink, Tournament
-from core.models_people import Person, Role
-from core.people import referee_role
+from core.people.models import Person, Role
+from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, UserFactory, make_applicant
 from core.views.join import link_role_labels
 from soccer.models import Referee
@@ -233,7 +233,7 @@ class TestAutoApproveReferee:
         assert person.assignments.filter(role__permission="soccer.inspector").exists()
         assert person.offers_to_referee
         # The "wishes changed" marker: the offer waits on the Approved tab.
-        from core.applications import wishes_changed
+        from core.people.applications import wishes_changed
 
         assert wishes_changed(person)
 

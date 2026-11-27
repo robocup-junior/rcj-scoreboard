@@ -12,11 +12,11 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.views import View
 
-from core import referee_calendar as rc
 from core.archive import lock_tournament
-from core.availability import AVAILABLE, UNAVAILABLE
+from core.calendar.availability import AVAILABLE, UNAVAILABLE
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin, archived_response
+from core.referees import calendar as rc
 from core.roles import Cap, Sport
 
 
@@ -172,7 +172,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
 
     def _assigned(self, referees, dates, start, end, tz):
         from soccer.models import MatchReferee
-        from soccer.scheduling import effective_match_duration
+        from soccer.schedule.timing import effective_match_duration
 
         out = []
         for row in MatchReferee.objects.filter(
