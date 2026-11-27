@@ -17,7 +17,14 @@ from soccer.schedule.changes import (
 )
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.schedule_changes_helpers import MIN, _seven_oclock_now, change, data, url
+from soccer.tests.schedule_changes_helpers import (  # noqa: F401  (seven_oclock: fixture)
+    MIN,
+    _seven_oclock_now,
+    change,
+    data,
+    seven_oclock,
+    url,
+)
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -230,7 +237,10 @@ def test_manual_pending_final_before_its_feeders_requires_confirmation(
 
 @pytest.mark.parametrize("with_team_overlap", [False, True])
 def test_manual_warning_retry_keeps_current_confirmation_level(
-    host_client, seven_oclock, planned_final_for_resolution, with_team_overlap
+    host_client,
+    seven_oclock,  # noqa: F811
+    planned_final_for_resolution,
+    with_team_overlap,
 ):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
