@@ -551,6 +551,7 @@ def test_inventory_sees_the_whole_resolver():
         "cabinet",
         "inspection",
         "interviews",
+        "onstage",
         "portal",
     }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
