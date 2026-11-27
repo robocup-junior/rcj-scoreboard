@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # Same Postgres setup as the ci.yml test shards (see the comment there).
+      # Same Postgres setup as the ci.yml tests job (see the comment there).
       - name: Start Postgres
         run: |
           NAME="rcj-ci-pg-sweeps-${{ github.run_id }}-${{ github.run_attempt }}"

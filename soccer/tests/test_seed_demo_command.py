@@ -10,7 +10,7 @@ from django.test import override_settings
 from core.models import Field, League, Stage, StageEntry, Team, TeamContact, Tournament
 from soccer.models import Match, MatchReferee, Referee
 
-# One xdist worker (and one CI shard, tests/ci_shard.py) runs this file, so the demo is seeded once.
+# One xdist worker (--dist loadgroup) runs this file, so the demo is seeded once.
 pytestmark = [pytest.mark.django_db, pytest.mark.xdist_group("seed_demo")]
 
 SLUG = "demo-open-2027"

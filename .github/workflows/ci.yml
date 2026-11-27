@@ -61,7 +61,7 @@ jobs:
             core.setOutput('tested', 'false');
 
   # The gate is split so its parts run side by side: ruff on its own (fails in about a
-  # minute), and the non-sweep tests in three shards (CI_SHARD, tests/ci_shard.py).
+  # minute), and the non-sweep tests in one job on all cores.
   # `lint-and-test` below only collects their results, so branch protection, tested-tree
   # and the jobs that wait for the gate keep their check name.
   lint:
@@ -110,11 +110,8 @@ jobs:
       && (github.event_name == 'push'
           || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
-    strategy:
-      # One red shard must not hide the others' failures.
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
+    # One job with every core: xdist balances all tests over all workers, and one red test
+    # still lets the rest run, so every failure shows.
     steps:
       - uses: actions/checkout@v6
 
@@ -135,7 +132,7 @@ jobs:
       # this persistent runner.
       - name: Start Postgres
         run: |
-          NAME="rcj-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}"
+          NAME="rcj-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}"
           echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
           docker rm -f -v "$NAME" 2>/dev/null || true
           # First network the runner's own container is attached to.
@@ -172,18 +169,29 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      # Migrate one test database and copy it for every other xdist worker; pytest's --reuse-db
+      # (addopts) then finds each worker's database ready (pytest-django names them
+      # test_<NAME>_gw<N>). Six workers migrating side by side took ~1 min each on a busy host.
+      - name: Test databases
+        run: |
+          WORKERS=$(nproc)
+          echo "WORKERS=$WORKERS" >> "$GITHUB_ENV"
+          docker exec "$PG_CONTAINER" psql -U postgres -d rcj_scoreboard_ci -qc \
+            "CREATE DATABASE test_rcj_scoreboard_ci_gw0"
+          DATABASE_URL="${DATABASE_URL%/*}/test_rcj_scoreboard_ci_gw0" \
+            DJANGO_SECRET_KEY=ci-not-a-real-secret-key DEBUG=1 \
+            uv run python manage.py migrate --noinput -v0
+          for i in $(seq 1 $((WORKERS - 1))); do
+            docker exec "$PG_CONTAINER" psql -U postgres -d rcj_scoreboard_ci -qc \
+              "CREATE DATABASE test_rcj_scoreboard_ci_gw$i TEMPLATE test_rcj_scoreboard_ci_gw0"
+          done
+
       # DATABASE_URL is exported to $GITHUB_ENV by "Start Postgres".
       # The `sweep` tests (route sweeps, link crawls, migration tests) run nightly in
       # sweeps.yml; addopts in pyproject.toml deselects them here.
-      # The three shards share the runner host's CPUs, so each takes a third of them.
       # loadgroup keeps an xdist_group (a file sharing one expensive fixture) on one worker.
-      - name: pytest (shard ${{ matrix.shard }} of 3)
-        env:
-          CI_SHARD: ${{ matrix.shard }}/3
-        run: |
-          WORKERS=$(( $(nproc) / 3 ))
-          [ "$WORKERS" -ge 1 ] || WORKERS=1
-          uv run pytest -v -n "$WORKERS" --dist loadgroup
+      - name: pytest
+        run: uv run pytest -v -n "$WORKERS" --dist loadgroup
 
       - name: Stop Postgres
         if: always()
@@ -208,7 +216,7 @@ jobs:
           || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
     steps:
-      - name: Lint and every test shard passed
+      - name: Lint and the tests passed
         run: |
           echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}"
           test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
@@ -219,6 +227,9 @@ jobs:
   # main; main always runs it. A skipped job counts as passed, so if browser-smoke becomes a
   # required check, this list is what it trusts.
   browser-paths:
+    if: >-
+      github.event_name == 'push'
+      || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.diff.outputs.run }}
