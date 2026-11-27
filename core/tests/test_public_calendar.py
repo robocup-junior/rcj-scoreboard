@@ -163,6 +163,22 @@ def test_a_reported_match_shows_its_result(world):
     assert [m["result"] for m in lions["matches"]] == ["2 : 1"]
 
 
+def test_a_result_played_by_an_unpublished_pairing_is_not_shown(world):
+    # Lions v Tigers is published; Pumas take the Lions' place unpublished and play. The
+    # published pairing did not play that match, so neither the public nor the Lions see a score.
+    pumas = TeamFactory(league=world.so, name="Pumas")
+    publishing.set_visibility(world.t, [world.final.pk], publishing.PUBLISH)
+    world.final.refresh_from_db()
+    world.final.home_team = pumas
+    world.final.save()
+    report_match(world.final, 3, 0)
+    client = Client()
+    client.force_login(team_contact(world.lions))
+    (final,) = [m for m in public(world)["matches"] if m["id"] == world.final.pk]
+    assert (final["home"], final["away"], final["result"]) == ("Lions", "Tigers", "")
+    assert [m["result"] for m in portal(world, world.lions, client).json()["matches"]] == [""]
+
+
 def test_a_team_sees_neither_another_team_s_match_nor_an_unpublished_reassignment(world):
     pumas, sharks = (
         TeamFactory(league=world.so, name="Pumas"),
