@@ -60,9 +60,10 @@ container_ip() {
 
 if [ -z "${DATABASE_URL:-}" ]; then
   PG_CONTAINER="rcj-browser-pg-$SUFFIX"
-  "$RT" run -d --name "$PG_CONTAINER" "${NET_ARGS[@]}" \
+  # Throwaway test data: the data dir lives in memory and nothing waits for disk.
+  "$RT" run -d --name "$PG_CONTAINER" "${NET_ARGS[@]}" --tmpfs /var/lib/postgresql/data \
     -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=rcj_scoreboard_ci \
-    postgres:16 >/dev/null
+    postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
   # TCP check: the first-boot init server answers on the unix socket only.
   for _ in $(seq 1 60); do
     "$RT" exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci \

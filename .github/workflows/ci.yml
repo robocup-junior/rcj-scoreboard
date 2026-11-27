@@ -137,11 +137,13 @@ jobs:
           echo "Using docker network: $NET"
           # The default superuser has CREATEDB, which pytest-django
           # needs to create the per-xdist-worker test databases.
+          # Throwaway test data: the data dir lives in memory and nothing waits for disk.
           docker run -d --name "$NAME" --network "$NET" \
+            --tmpfs /var/lib/postgresql/data \
             -e POSTGRES_USER=postgres \
             -e POSTGRES_PASSWORD=postgres \
             -e POSTGRES_DB=rcj_scoreboard_ci \
-            postgres:16
+            postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           # Poll over TCP: the image's first-boot init server answers on the unix
           # socket only, so a socket check reports ready before the real server is up.
           for i in $(seq 1 60); do
@@ -167,13 +169,14 @@ jobs:
       # The `sweep` tests (route sweeps, link crawls, migration tests) run nightly in
       # sweeps.yml; addopts in pyproject.toml deselects them here.
       # The three shards share the runner host's CPUs, so each takes a third of them.
+      # loadgroup keeps an xdist_group (a file sharing one expensive fixture) on one worker.
       - name: pytest (shard ${{ matrix.shard }} of 3)
         env:
           CI_SHARD: ${{ matrix.shard }}/3
         run: |
           WORKERS=$(( $(nproc) / 3 ))
           [ "$WORKERS" -ge 1 ] || WORKERS=1
-          uv run pytest -v -n "$WORKERS"
+          uv run pytest -v -n "$WORKERS" --dist loadgroup
 
       - name: Stop Postgres
         if: always()
@@ -203,15 +206,50 @@ jobs:
           echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}"
           test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
 
+  # Whether browser-smoke can be affected: a change to templates or static files, to Python
+  # outside the tests and migrations (views, urls, forms, services behind a page), to the browser
+  # tests and their fixtures, or to dependencies or this workflow. Branch pushes compare against
+  # their merge base with main; main always runs it. A skipped job counts as passed.
+  browser-paths:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ] || ! base=$(git merge-base "$BASE" HEAD); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$base" HEAD)
+          echo "$changed"
+          pages='^(templates|static|tests/browser)/|/(templates|static)/|^tests/[^/]+\.py$'
+          pages+='|/tests/(factories|fixtures)\.py$|^(conftest\.py|pyproject\.toml|uv\.lock)$'
+          pages+='|^(scripts/browser-tests\.sh|\.github/workflows/ci\.yml)$'
+          code=$(grep -E '\.py$' <<< "$changed" | grep -vE '(^|/)(tests|migrations)/' || true)
+          if grep -qE "$pages" <<< "$changed" || [ -n "$code" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No change can reach a page; browser-smoke is skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
   # Non-blocking for now: continue-on-error keeps a red run from failing the workflow or the PR
   # check. To make it required, delete `continue-on-error` below and add "browser-smoke" to the
   # required checks in the branch protection rules (see README, "Browser smoke tests").
   browser-smoke:
-    needs: lint-and-test
+    needs: [lint-and-test, browser-paths]
     # lint-and-test needs tested-tree, which is skipped off main; without this explicit
-    # condition the implicit success() would skip this job too.
-    if: ${{ !cancelled() && needs.lint-and-test.result == 'success' }}
+    # condition the implicit success() would skip this job too. A failed browser-paths runs it.
+    if: >-
+      !cancelled() && needs.lint-and-test.result == 'success'
+      && needs.browser-paths.outputs.run != 'false'
     runs-on: [self-hosted, linux, x64, portainer, docker]
     # One browser-smoke job at a time across all branches: the runners share one host's CPUs.
     concurrency:
@@ -235,10 +273,11 @@ jobs:
             --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
           echo "Using docker network: $NET"
           docker run -d --name "$NAME" --network "$NET" \
+            --tmpfs /var/lib/postgresql/data \
             -e POSTGRES_USER=postgres \
             -e POSTGRES_PASSWORD=postgres \
             -e POSTGRES_DB=rcj_scoreboard_ci \
-            postgres:16
+            postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           for i in $(seq 1 60); do
             if docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci >/dev/null 2>&1; then
               break

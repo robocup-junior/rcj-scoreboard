@@ -33,10 +33,11 @@ jobs:
           NET=$(docker inspect "$(hostname)" \
             --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
           docker run -d --name "$NAME" --network "$NET" \
+            --tmpfs /var/lib/postgresql/data \
             -e POSTGRES_USER=postgres \
             -e POSTGRES_PASSWORD=postgres \
             -e POSTGRES_DB=rcj_scoreboard_ci \
-            postgres:16
+            postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           for i in $(seq 1 60); do
             if docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci >/dev/null 2>&1; then
               break
