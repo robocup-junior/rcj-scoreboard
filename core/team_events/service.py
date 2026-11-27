@@ -447,3 +447,24 @@ def events_overlapping(
     )
     members = audiences(events)
     return [event for event in events if members[event.pk] & wanted]
+
+
+def seats_overlapping(tournament, user_ids: Iterable[int], start, end) -> list[tuple[str, int]]:
+    """``[(item name, user id), ...]``: each scheduled item during ``[start, end)`` that keeps
+    one of ``user_ids`` busy: seated on it (as an account or as the referee row of that account)
+    or reached by its audience ("every soccer referee"), as ``staff_event_spans`` keeps a referee
+    off matches. One pair per person and item, so two people on one item are both named."""
+    wanted = set(user_ids)
+    if not wanted:
+        return []
+    events = list(
+        _blocking(tournament, start, end).prefetch_related(
+            "teams", "leagues", "staff_referees", "staff_users"
+        )
+    )
+    directory = audience_module.Directory(tournament)
+    return [
+        (event.name, user_id)
+        for event in events
+        for user_id in sorted(audience_readers.user_ids(event, directory) & wanted)
+    ]

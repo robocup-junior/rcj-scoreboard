@@ -17,6 +17,7 @@ from django.utils.functional import SimpleLazyObject
 
 from core.archive import TournamentArchived
 from core.models import League, RegionAdmin, Stage, Tournament
+from core.people.models import Person
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
@@ -68,7 +69,8 @@ class TournamentScopedMixin:
 
     @cached_property
     def has_staff_role(self) -> bool:
-        """Any staff seat here: a role, a linked referee, or a volunteer a host linked."""
+        """Any staff seat here: a role, a linked referee, or an approved volunteer with this
+        account."""
         user = self.request.user
         if self.staff.has_role:
             return True
@@ -76,7 +78,7 @@ class TournamentScopedMixin:
             return False
         return (
             is_linked_referee(user, self.tournament.slug)
-            or self.tournament.volunteers.filter(user=user).exists()
+            or self.tournament.people.filter(user=user, status=Person.Status.APPROVED).exists()
         )
 
     @cached_property

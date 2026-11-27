@@ -106,7 +106,7 @@ def test_v8_5_the_opponent_fingerprint_keeps_the_raw_placeholder_text(world):
 def _referee(world, email="ref@example.test"):
     from soccer.tests.factories import RefereeFactory
 
-    return RefereeFactory(tournament=world.t, login_email=email)
+    return RefereeFactory(tournament=world.t, person__email=email)
 
 
 def test_v8_7_the_referee_feed_reads_the_published_version_in_a_batch(world):

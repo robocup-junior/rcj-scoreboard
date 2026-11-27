@@ -28,7 +28,9 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def assigned(tournament, league, stage):
     """Mia is assigned to scheduled IR#1:3 and is valid for it in every respect."""
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
     )
@@ -132,7 +134,9 @@ def test_assignment_problems_function_direct(tournament, league, assigned):
 def test_assignment_check_uses_template_duration_when_match_has_none(tournament, league, stage):
     from core.referees.csv_import import assignment_problems
 
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
     )
@@ -167,7 +171,7 @@ def test_normalize_name():
 
 def test_lookups_are_batched(tournament, league, django_assert_num_queries):
     for i in range(10):
-        RefereeFactory(tournament=tournament, first_name=f"Ref{i}", last_name="Old")
+        RefereeFactory(tournament=tournament, person__first_name=f"Ref{i}", person__last_name="Old")
     rows = [f"Ref{i},Old,,,IR,," for i in range(10)] + [f"New{i},Ref,,,IR,," for i in range(10)]
     # leagues, teams, referees, 3 existing-state tables, scheduled assignments
     with django_assert_num_queries(7):
@@ -217,7 +221,9 @@ def assigned_without_checks(tournament, league, stage):
     "invalid" before any import."""
     from soccer.referees.assignments import assign_referee
 
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
     )

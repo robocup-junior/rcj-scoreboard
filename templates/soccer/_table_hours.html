@@ -1,6 +1,6 @@
-{# Field opening hours per day, so a host sees the limits before placing or shifting (W-9). Context: table_hours. #}
+{# Field opening hours per day, so a host sees the limits before placing or shifting (W-9); closed: reference under the small calendar. Context: table_hours. #}
 {% if table_hours.rows and table_hours.days %}
-<details class="soccer-field-hours" open>
+<details class="soccer-field-hours">
   <summary>Hours <span class="text-muted">({{ tournament.timezone }}). Hours never prevent scheduling outside them; you can always override.</span></summary>
   <div class="table-wrap"><table class="table table-sm">
     <thead><tr><th>Field</th>{% for d in table_hours.days %}<th>{{ d|date:"D j M" }}</th>{% endfor %}</tr></thead>

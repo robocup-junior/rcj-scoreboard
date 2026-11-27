@@ -272,23 +272,38 @@ def from_scope_ids(
     return audience
 
 
+def with_seats(event, audience: dict) -> dict:
+    """``audience`` (as published) plus the people seated on ``event`` now: seats are staff
+    information kept out of the snapshot (``TeamEvent.publish_snapshot``), but whoever runs an
+    item has it on their schedule and feed and is told about it."""
+    keys = event.seat_keys() if hasattr(event, "seat_keys") else []
+    if not keys:
+        return audience
+    from core.people.service import with_people
+
+    return with_people(audience, keys)
+
+
 def seen(event, directory: Directory) -> dict:
     """The audience as people saw it at the last Publish: the snapshot's audience, else the
     audience of its scope and people (a snapshot from before the audience existed), else the
-    event's own audience (never published)."""
+    event's own audience (never published). The people seated on it now are always in."""
     snap = event.published_snapshot
     if snap is None:
         return effective(event)
     if snap.get("audience"):
-        return snap["audience"]
+        return with_seats(event, snap["audience"])
     scope, people = snap.get("scope") or {}, snap.get("people") or {}
-    return from_scope_ids(
-        directory,
-        disciplines=scope.get("disciplines", ()),
-        leagues=scope.get("leagues", ()),
-        teams=scope.get("teams", ()),
-        referees=people.get("referees", ()),
-        users=people.get("users", ()),
+    return with_seats(
+        event,
+        from_scope_ids(
+            directory,
+            disciplines=scope.get("disciplines", ()),
+            leagues=scope.get("leagues", ()),
+            teams=scope.get("teams", ()),
+            referees=people.get("referees", ()),
+            users=people.get("users", ()),
+        ),
     )
 
 

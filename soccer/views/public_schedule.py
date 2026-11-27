@@ -35,7 +35,7 @@ def shown_referees(rows):
         for m in rows
         if getattr(m, "_published_view", False) and "referees" in m.published_snapshot
     }
-    referees = Referee.objects.in_bulk(
+    referees = Referee.objects.select_related("person").in_bulk(
         {referee_id for pairs in snapped.values() for referee_id, _role in pairs}
     )
     rank = {role: i for i, role in enumerate(MatchReferee.Role.values)}
@@ -47,7 +47,9 @@ def shown_referees(rows):
             ]
             continue
         pairs = [(referees[rid], role) for rid, role in snapped[m.pk] if rid in referees]
-        pairs.sort(key=lambda p: (rank.get(p[1], len(rank)), p[0].last_name, p[0].first_name))
+        pairs.sort(
+            key=lambda p: (rank.get(p[1], len(rank)), p[0].person.last_name, p[0].person.first_name)
+        )
         m.shown_referees = [(referee, labels.get(role, role)) for referee, role in pairs]
 
 
@@ -110,7 +112,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
         leagues = list(
             tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
         )
-        fields = sorted(tournament.fields.all(), key=natural_name_key)
+        fields = sorted(tournament.fields.filter(group="soccer"), key=natural_name_key)
         # Leagues by abbreviation, so the league page's ``?league=SO`` link keeps working.
         spec = FilterSpec(
             key=sport_key("schedule", Sport.SOCCER),
@@ -137,8 +139,8 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             .prefetch_related(
                 Prefetch(
                     "match_referees",
-                    queryset=MatchReferee.objects.select_related("referee").order_by(
-                        ROLE_RANK, "referee__last_name", "referee__first_name"
+                    queryset=MatchReferee.objects.select_related("referee__person").order_by(
+                        ROLE_RANK, "referee__person__last_name", "referee__person__first_name"
                     ),
                 )
             )

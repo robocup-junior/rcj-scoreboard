@@ -49,10 +49,6 @@ def auckland(public_tournament):
     return public_tournament
 
 
-def test_url_pattern(tournament):
-    assert schedule_url(tournament) == f"/t/{tournament.slug}/schedule/"
-
-
 def test_public_to_everyone(client_for, public_tournament):
     url = schedule_url(public_tournament)
     assert_access(client_for, url, anon=200, viewer=200, scorer=200, host=200)
@@ -86,11 +82,16 @@ def test_row_shows_code_teams_kickoff_field_referees_and_score(client, auckland,
         away_team=TeamFactory(league=stage.league, name="Away Bots"),
     )
     MatchRefereeFactory(
-        match=match, referee=RefereeFactory(tournament=auckland, first_name="Ada", last_name="Ng")
+        match=match,
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Ada", person__last_name="Ng"
+        ),
     )
     MatchRefereeFactory(
         match=match,
-        referee=RefereeFactory(tournament=auckland, first_name="Bo", last_name="Li"),
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Bo", person__last_name="Li"
+        ),
         role="assistant",
     )
     # Past the referee checks: the reported-result invariants are not under test here.
@@ -115,7 +116,9 @@ def test_referees_are_listed_main_then_assistant_then_reserve(client, public_tou
     match = MatchFactory(stage=stage, scheduled_start=local(12, 9))
     # Created reserve-first so referee-id order would be the reverse of role order.
     for role, name in (("reserve", "Rae"), ("assistant", "Asa"), ("main", "Max")):
-        referee = RefereeFactory(tournament=public_tournament, first_name=name, last_name="Ref")
+        referee = RefereeFactory(
+            tournament=public_tournament, person__first_name=name, person__last_name="Ref"
+        )
         MatchRefereeFactory(match=match, referee=referee, role=role)
 
     html = get_html(client, schedule_url(public_tournament))
@@ -271,7 +274,10 @@ def test_never_renders_member_pii_or_referee_private_fields(client, public_tourn
     )
     match = MatchFactory(stage=stage, home_team=team, scheduled_start=local(12, 9))
     referee = RefereeFactory(
-        tournament=public_tournament, first_name="Ref", last_name="Public", notes="Note Secret"
+        tournament=public_tournament,
+        person__first_name="Ref",
+        person__last_name="Public",
+        person__notes="Note Secret",
     )
     RefereeTeamConflictFactory(referee=referee, team=TeamFactory(league=stage.league), reason="Why")
     MatchRefereeFactory(match=match, referee=referee)
@@ -378,7 +384,7 @@ def test_internal_matches_are_for_schedule_editors_only(client_for, public_tourn
     MatchFactory(stage=stage, code="PUB-1", scheduled_start=local(12, 9))
     MatchFactory(stage=stage, code="INT-1", scheduled_start=local(12, 10), visibility="internal")
     url = schedule_url(public_tournament)
-    for role in ("anon", "viewer", "scorer"):
+    for role in ("anon", "viewer", "referee"):
         html = get_html(client_for(role), url)
         assert "PUB-1" in html and "INT-1" not in html, role
         assert 'data-publish-state="internal"' not in html, role
@@ -415,13 +421,15 @@ def test_unpublished_move_does_not_leak_into_rows_or_filters(
 
 def test_unpublished_referee_swap_does_not_leak(client_for, auckland, stage):
     match = MatchFactory(stage=stage, code="REFSWAP", scheduled_start=local(12, 9))
-    alpha = RefereeFactory(tournament=auckland, first_name="Alpha", last_name="Old")
+    alpha = RefereeFactory(tournament=auckland, person__first_name="Alpha", person__last_name="Old")
     MatchRefereeFactory(match=match, referee=alpha)
     publishing.set_visibility(auckland, [match.pk], publishing.PUBLISH)
     match.match_referees.all().delete()
     MatchRefereeFactory(
         match=match,
-        referee=RefereeFactory(tournament=auckland, first_name="Bravo", last_name="New"),
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Bravo", person__last_name="New"
+        ),
     )
 
     public = get_html(client_for("anon"), schedule_url(auckland))

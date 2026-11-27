@@ -1,6 +1,7 @@
 """Regression tests for manual scheduling, batch changes and shared timing rules."""
 
 import datetime
+import re
 import zoneinfo
 
 import pytest
@@ -365,12 +366,13 @@ def test_stale_http_submission_is_409(stage, host_client):
     assert b"changed since" in response.content
 
 
-def test_result_staff_cannot_schedule(stage, scorer_client):
+def test_a_schedule_viewer_cannot_schedule(stage, schedule_viewer_for):
+    viewer = schedule_viewer_for(stage.league.tournament)
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
-    assert scorer_client.get(url(match)).status_code == 403
-    assert scorer_client.post(url(match), data(match, field)).status_code == 403
-    assert scorer_client.get(stage_url(stage)).status_code == 403
+    assert viewer.get(url(match)).status_code == 403
+    assert viewer.post(url(match), data(match, field)).status_code == 403
+    assert viewer.get(stage_url(stage)).status_code == 403
 
 
 def test_match_code_is_scoped_to_tournament(host_client, tournament):
@@ -498,7 +500,8 @@ def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
 def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
     pending = pending_match(stage)
     page = host_client.get(url(pending)).content.decode()
-    assert "<h2>Time &amp; field</h2>" in page
+    seen = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
+    assert " Time &amp; field " in seen  # the time card's heading
     assert "<dt>Time</dt>" in page
     assert "Time, field and referees are checked as you edit." in page
     assert "Automatically choose a time, field and referees" in page

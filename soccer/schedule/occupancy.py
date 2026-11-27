@@ -293,6 +293,50 @@ def _grouped(pairs) -> dict:
     return out
 
 
+def _run_seat_spans(tournament) -> dict[int, list]:
+    """``{referee id: [(start, end, "run 12 (Team)"), ...]}``: the Rescue runs a referee judges
+    with the account they sign in with (#553). Hard like a match: a person judging a run is busy
+    then, as the run move check says from the other side (``rescue.calendar_moves``)."""
+    from rescue.models import RescueRun, RunPerson
+
+    referees = _grouped(
+        Referee.objects.filter(tournament=tournament, person__user__isnull=False).values_list(
+            "person__user_id", "pk"
+        )
+    )
+    if not referees:
+        return {}
+    seats = (
+        RunPerson.objects.filter(
+            run__stage__league__tournament=tournament,
+            run__start_time__isnull=False,
+            user_id__in=referees,
+        )
+        .exclude(run__status=RescueRun.Status.CANCELLED)
+        .select_related("run__team", "run__map", "run__round")
+    )
+    return _grouped(
+        (
+            ref_id,
+            (
+                seat.run.start_time,
+                seat.run.start_time + seat.run.length,
+                f"run {seat.run.pk} ({seat.run.team.name if seat.run.team_id else 'no team'})",
+            ),
+        )
+        for seat in seats
+        for ref_id in referees[seat.user_id]
+    )
+
+
+def _with_run_seats(ref_events: dict, run_seats: dict) -> dict:
+    """``staff_event_spans`` plus the runs each referee judges, each list in time order."""
+    return {
+        ref_id: sorted([*ref_events.get(ref_id, ()), *run_seats.get(ref_id, ())])
+        for ref_id in ref_events.keys() | run_seats.keys()
+    }
+
+
 def _span(match) -> Interval:
     return (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
 
@@ -339,7 +383,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     pitches = list(
         Field.usable_by(stage.league).prefetch_related("leagues")
         if not include_all_fields
-        else tournament.fields.prefetch_related("leagues")
+        else tournament.fields.filter(group=Field.Group.SOCCER).prefetch_related("leagues")
     )
     # The hours of a table: its decided days' stored windows, else the leagues' live default
     # (core.calendar.hours), and only inside this league's own hours on the day (the placement clip).
@@ -377,7 +421,8 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     availability = RefereeAvailability.objects.filter(**per_ref)
     team_events = team_event_spans(tournament)
     field_events = field_event_spans(tournament)
-    ref_events = staff_event_spans(tournament)
+    run_seats = _run_seat_spans(tournament)
+    ref_events = _with_run_seats(staff_event_spans(tournament), run_seats)
     has_try_events = (
         TeamEvent.objects.filter(
             tournament=tournament, status=TeamEvent.Status.SCHEDULED, scheduling=TRY_TO_AVOID
@@ -399,7 +444,9 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
             if tid is not None
         ),
         ref_occupancy=_grouped((mr.referee_id, _span(mr.match)) for mr in assignments),
-        active_referees=list(Referee.objects.filter(tournament=tournament, active=True)),
+        active_referees=list(
+            Referee.objects.filter(tournament=tournament, active=True).select_related("person")
+        ),
         ref_eligible_league_ids=_grouped(eligibilities.values_list("referee_id", "league_id")),
         ref_availability=_grouped(
             (ref_id, (starts, ends))
@@ -417,7 +464,9 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         field_events_without_try=field_event_spans(tournament, include_try=False)
         if has_try_events
         else field_events,
-        ref_events_without_try=staff_event_spans(tournament, include_try=False)
+        ref_events_without_try=_with_run_seats(
+            staff_event_spans(tournament, include_try=False), run_seats
+        )
         if has_try_events
         else ref_events,
         has_try_events=has_try_events,

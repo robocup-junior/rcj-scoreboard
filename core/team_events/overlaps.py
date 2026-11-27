@@ -15,6 +15,7 @@ from django.db.models import Q
 
 from core import audience as audience_module
 from core import audience_readers
+from core.calendar.busy import holds
 from core.models import Field, Team, TeamContact
 from core.team_events.models import TeamEvent
 from core.team_events.service import (
@@ -33,9 +34,6 @@ from core.team_events.service import (
     audiences,
 )
 
-#: A Rescue run stores only its start; it lasts its round's slot length (``RescueRound.
-#: slot_minutes``). A run with no round counts as this long.
-RESCUE_RUN_WINDOW = datetime.timedelta(minutes=12)
 #: The longest a round's slot can be (the model's cap), for the pre-filter on run starts.
 _LONGEST_RUN = datetime.timedelta(minutes=480)
 #: The longest soccer slot the pre-filter allows for; the exact end is checked afterwards.
@@ -57,13 +55,8 @@ def _clash(a_start, a_end, b_start, b_end) -> bool:
 
 
 def run_end(run) -> datetime.datetime:
-    """When a Rescue run ends: its start plus its round's slot length."""
-    window = (
-        datetime.timedelta(minutes=run.round.slot_minutes)
-        if run.round_id is not None
-        else RESCUE_RUN_WINDOW
-    )
-    return run.start_time + window
+    """When a Rescue run ends: its start plus ``RescueRun.length``."""
+    return run.start_time + run.length
 
 
 @dataclass(frozen=True)
@@ -91,22 +84,17 @@ def staff_people(tournament, referee_ids: Iterable[int], user_ids: Iterable[int]
         return {}
     referees = list(
         Referee.objects.filter(
-            Q(pk__in=referee_ids) | Q(user_id__in=user_ids), tournament=tournament
-        ).select_related("user")
+            Q(pk__in=referee_ids) | Q(person__user_id__in=user_ids), tournament=tournament
+        ).select_related("person__user")
     )
     found = {}
     for ref in referees:
-        email = ((ref.user.email if ref.user_id else ref.login_email) or "").strip().lower()
-        person = Person(
-            f"r{ref.pk}",
-            f"{ref.first_name} {ref.last_name}".strip(),
-            ref.pk,
-            email,
-            ref.user_id,
-        )
+        user_id = ref.person.user_id
+        email = ((ref.person.user.email if user_id else ref.person.email) or "").strip().lower()
+        person = Person(f"r{ref.pk}", ref.person.full_name.strip(), ref.pk, email, user_id)
         found[("r", ref.pk)] = person
-        if ref.user_id:
-            found[("u", ref.user_id)] = person
+        if user_id:
+            found[("u", user_id)] = person
     for user in User.objects.filter(pk__in=user_ids):
         if ("u", user.pk) not in found:
             label = user.get_full_name() or user.email
@@ -172,7 +160,7 @@ def overlap_warnings(
     field_names = dict(Field.objects.filter(pk__in=field_ids).values_list("pk", "name"))
 
     games = []
-    if watched_teams or field_ids or staff_referee_ids:
+    if watched_teams:
         games = list(
             Match.objects.filter(
                 stage__league__tournament=tournament,
@@ -180,12 +168,7 @@ def overlap_warnings(
                 scheduled_start__lt=hi,
                 is_bye=False,
             )
-            .filter(
-                Q(home_team_id__in=watched_teams)
-                | Q(away_team_id__in=watched_teams)
-                | Q(field_id__in=field_ids)
-                | Q(match_referees__referee_id__in=staff_referee_ids)
-            )
+            .filter(Q(home_team_id__in=watched_teams) | Q(away_team_id__in=watched_teams))
             .distinct()
             .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
             .select_related(
@@ -202,19 +185,20 @@ def overlap_warnings(
                 start_time__lt=hi,
             )
             .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("round")
+            .select_related("round", "map")
         )
         if watched_teams
         else []
     )
-    assigned: dict[int, set[int]] = defaultdict(set)
-    if staff_referee_ids and games:
-        from soccer.models import MatchReferee
-
-        for match_id, referee_id in MatchReferee.objects.filter(
-            match_id__in=[m.pk for m in games], referee_id__in=staff_referee_ids
-        ).values_list("match_id", "referee_id"):
-            assigned[match_id].add(referee_id)
+    # Matches and runs on the probes' locations or with their people on them (core.calendar.busy).
+    held = holds(
+        tournament,
+        lo,
+        hi,
+        location_ids=field_ids,
+        user_ids={p.user_id for p in people.values() if p.user_id is not None},
+        referee_ids=staff_referee_ids,
+    )
     events = list(
         _blocking(tournament, lo, hi).prefetch_related(
             "teams", "leagues", "staff_referees", "staff_users", "fields"
@@ -226,6 +210,18 @@ def overlap_warnings(
     for probe in probes:
         out = result[probe.key]
         crew = _probe_people(probe, people)
+        for hold in held:
+            if not hold.clashes(probe.starts_at, probe.ends_at):
+                continue
+            label = f"{hold.label} at {_span_label(hold.start, hold.end, tz)}"
+            if hold.location_id is not None and hold.location_id in probe.field_ids:
+                out.append(
+                    EventWarning(FIELD_GAME, f"{field_names[hold.location_id]} is used by {label}")
+                )
+            for person in crew:
+                if person.referee_id in hold.referee_ids or person.user_id in hold.user_ids:
+                    doing = "referees" if hold.kind == "match" else "is on"
+                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} {doing} {label}"))
         for match in games:
             start = match.scheduled_start
             end = start + effective_match_duration(match)
@@ -255,14 +251,8 @@ def overlap_warnings(
                 probe.team_ids & {match.home_team_id, match.away_team_id}, key=names.get
             ):
                 out.append(EventWarning(TEAM_GAME, f"{names[team_id]} plays {label}"))
-            if match.field_id is not None and match.field_id in probe.field_ids:
-                out.append(
-                    EventWarning(FIELD_GAME, f"{field_names[match.field_id]} is used by {label}")
-                )
             for person in crew:
-                if person.referee_id in assigned.get(match.pk, ()):
-                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} referees {label}"))
-                elif {match.home_team_id, match.away_team_id} & own_teams.get(person.key, set()):
+                if {match.home_team_id, match.away_team_id} & own_teams.get(person.key, set()):
                     out.append(EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}"))
         for run in runs:
             for person in crew:

@@ -2,7 +2,7 @@
 
 import zoneinfo
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from django.db.models import Q
 from django.utils import timezone
@@ -97,7 +97,7 @@ def team_schedule(team, *, include_results=False, public=False):
     rows.extend(_event_rows(team, public=public))
     rows.extend(_planned_rounds(team, public=public, include_results=include_results))
     runs = RescueRun.objects.filter(team=team, stage__league=team.league).select_related(
-        "field", "round", "stage"
+        "field", "round", "map", "stage"
     )
     if public:
         # Rescue keeps ``Stage.status`` for now (V6, decided 2026-11-03): its runs are still
@@ -152,10 +152,7 @@ def _match_end(match):
 def _run_end(run):
     if run.start_time is None:
         return None
-    # The round's slot length is the appointment; the map's duration and ``run.time_seconds``
-    # describe the scored attempt. A run without a round keeps the 480-second fallback.
-    seconds = run.round.slot_minutes * 60 if run.round_id else 480
-    return run.start_time + timedelta(seconds=seconds)
+    return run.start_time + run.length
 
 
 def _event_rows(team, *, public):
@@ -186,7 +183,7 @@ def _event_rows(team, *, public):
 def _planned_rounds(team, *, public, include_results):
     """Swiss rounds planned ahead that the team will play in: a window, not an opponent.
 
-    "Round 3 · between 10:00 and 11:30, opponent and table to be decided". Without times
+    "Round 3 · between 10:00 and 11:30, opponent and field to be decided". Without times
     the round is listed as not yet scheduled.
     """
     from soccer.schedule.timing import effective_match_duration
@@ -211,7 +208,7 @@ def _planned_rounds(team, *, public, include_results):
             if m.status != Match.Status.CANCELLED and m.scheduled_start is not None
         ]
         label = f"Round {round_.index}"
-        title = f"Soccer {label.lower()}: opponent and table to be decided"
+        title = f"Soccer {label.lower()}: opponent and field to be decided"
         if not matches:
             appointments.append(
                 TeamAppointment(

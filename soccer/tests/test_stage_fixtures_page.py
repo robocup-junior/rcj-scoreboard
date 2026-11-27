@@ -203,8 +203,10 @@ def test_generate_is_disabled_with_a_reason_when_it_cannot_run(host_client, stag
     assert not r.context["fx"].can_generate
 
 
-def test_a_scorer_sees_the_page_without_generate(client_for, public_tournament, rr):
-    body = client_for("scorer").get(page_url(rr)).content.decode()
+def test_a_schedule_viewer_sees_the_page_without_generate(
+    schedule_viewer_for, public_tournament, rr
+):
+    body = schedule_viewer_for(public_tournament).get(page_url(rr)).content.decode()
     assert 'id="fx-app"' in body and "fx-generate" not in body
     assert reverse("tournament:stage_generate_fixtures_confirm", kwargs=_kw(rr)) not in body
 
@@ -251,21 +253,26 @@ def placed(rr, tournament):
 
 
 def test_the_calendar_is_embedded_with_this_stage_in_front_and_the_rest_faded(host_client, placed):
-    r, body = get(host_client, placed)
+    _r, body = get(host_client, placed)
     assert f'data-stage="{placed.pk}"' in body and 'class="cal2 cal2-embed"' in body
     assert f"All times in <strong>{placed.league.tournament.timezone}</strong>" in body
     assert "Calendar" in body and 'data-view-btn="list"' in body  # the Calendar | List toggle
-    states = {
-        row["data"]["id"]: row["state"]
-        for day in r.context["fx"].calendar["rows"]
-        for row in day["rows"]
-        if row["kind"] == "match"
-    }
-    assert states[placed.ms[0].pk] == "show" and states[placed.foreign.pk] == "grey"
-    # The list view has its checkboxes there too, with the faded row marked.
-    assert "data-row-select" in body and "is-grey" in body
-    # The filter chips wait behind the Full calendar toggle.
-    assert '<div class="cal2-filters" aria-label="Filters" data-slice-hide>' in body
+
+    def row(match):
+        return re.search(
+            rf'<li class="([^"]*)" data-item="match:{match.pk}" data-state="(\w+)"', body
+        )
+
+    # This stage's match in front, the other one faded (the list shows the same).
+    assert row(placed.ms[0]).group(2) == "show" and row(placed.foreign).group(2) == "grey"
+    assert "is-grey" in row(placed.foreign).group(1)
+    assert "data-row-select" in body
+    # No Show by in the embed; the filters wait behind the Full calendar toggle (hidden in the slice).
+    assert "Show by" not in body
+    for summary in ("data-league-summary", "data-team-summary"):
+        drop = re.search(rf"<details [^>]*>\s*<summary {summary}", body)
+        assert drop and "data-slice-hide" in drop.group(0)
+    assert 'data-slice-toggle="1"' in body and "data-slice-btn" in body
 
 
 def test_auto_place_sits_on_the_calendar_box_and_returns_to_the_page(host_client, placed):

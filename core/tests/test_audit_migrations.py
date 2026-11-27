@@ -37,6 +37,10 @@ PRE_STACK = frozenset(
 
 #: Stack data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0079_drop_classic_calendar_filters.py": (
+        "drops personal filter preferences only the removed classic calendar read; nothing a "
+        "host or the public sees changes"
+    ),
     # Re-encodings: the same host decision, stored another way (audit B7-B10 and kin).
     "core/migrations/0031_region_slugs_in_code.py": "re-encodes each region FK as its slug",
     "core/migrations/0045_eventblock_leagues.py": "re-encodes a league FK as a many-to-many",
@@ -96,7 +100,7 @@ def _data_migrations():
     """``{relative path: calls summary}`` for every migration that runs data code."""
     found = {}
     for path in sorted(ROOT.glob("*/migrations/0*.py")):
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
         if "RunPython" not in source and "RunSQL" not in source:
             continue
         tree = ast.parse(source)
@@ -114,7 +118,7 @@ def _data_migrations():
             )
             for node in ast.walk(tree)
         )
-        found[str(path.relative_to(ROOT))] = imports_helper and calls
+        found[path.relative_to(ROOT).as_posix()] = imports_helper and calls
     return found
 
 

@@ -3,7 +3,7 @@
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from core.models import League, StaffGrant
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -12,6 +12,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
+from tests.helpers import give_permission
 
 
 def _landing_url(tournament):
@@ -106,7 +107,7 @@ def _member(tournament, role):
 
 def _staff(tournament, role):
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    give_permission(user, tournament, role)
     return user
 
 

@@ -62,7 +62,14 @@ def event_states(tournament) -> list[EventState]:
     compared = [e for e in events if e.published_snapshot is not None]
     if compared:
         prefetch_related_objects(
-            compared, "leagues", "teams", "staff_referees", "staff_users", "fields"
+            compared,
+            "leagues",
+            "teams",
+            "staff_referees",
+            "staff_users",
+            "fields",
+            "teameventuser_set",
+            "teameventreferee_set",
         )
     return [EventState(e, module.state(e)) for e in events]  # SEAM 2: ``state(item)``
 

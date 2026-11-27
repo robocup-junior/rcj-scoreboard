@@ -67,8 +67,8 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
     response = _confirm(host_client, tournament)
     assert response.redirect_chain == [(_url("referee_list", tournament), 302)]
     assert "Import complete: 2 created, 0 overwritten." in _flash(response)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
-    assert (mia.last_name, mia.active, mia.experience_level) == ("Schulz", True, 2)
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
+    assert (mia.person.last_name, mia.active, mia.experience_level) == ("Schulz", True, 2)
     assert set(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == {"IR", "VIS"}
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     assert [
@@ -76,7 +76,7 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
         for a in mia.availability.order_by("starts_at")
     ] == [("09:00", "12:00"), ("13:00", "17:00")]
     assert list(mia.conflicts.values_list("team_id", flat=True)) == [team.pk]
-    assert Referee.objects.filter(tournament=tournament, first_name="Tim").exists()
+    assert Referee.objects.filter(tournament=tournament, person__first_name="Tim").exists()
     assert _stash_key(tournament) not in host_client.session
 
 
@@ -88,7 +88,7 @@ def test_json_upload_creates(host_client, tournament, league):
     )
     assert b"1 new" in response.content
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
 
 
@@ -146,7 +146,8 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert "Import complete: 0 created, 1 overwritten." in _flash(response)
     mia.refresh_from_db()
-    assert (mia.experience_level, mia.notes) == (3, "keep me")
+    mia.person.refresh_from_db()
+    assert (mia.experience_level, mia.person.notes) == (3, "keep me")
     assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
     assert mia.conflicts.count() == 0
     tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -172,14 +173,15 @@ def test_overwrite_tick_script_runs_after_the_import_button(host_client, tournam
 
 def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
-    mia.user = UserFactory()
-    mia.save()
+    mia.person.user = UserFactory()
+    mia.person.save()
     # Only names + experience: leagues, windows and conflicts are not in the file.
     _upload(host_client, tournament, "Mia,Schulz,2", header="first_name,last_name,experience")
     _confirm(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
     assert mia.experience_level == 2
-    assert mia.user is not None
+    mia.person.refresh_from_db()
+    assert mia.person.user is not None
     assert mia.league_eligibilities.count() == 2
     assert mia.availability.count() == 1
     assert mia.conflicts.count() == 1
@@ -214,7 +216,9 @@ def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, l
 
 
 def test_assignment_conflict_detected_at_confirm(host_client, tournament, league, stage):
-    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    mia = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     day = _day(tournament)
     _upload(host_client, tournament, f'Mia,Schulz,yes,,IR,"{day} 09:00-12:00",')
     assert host_client.session[_stash_key(tournament)]["summary"]["update"] == 1
@@ -235,7 +239,9 @@ def test_assignment_conflict_detected_at_confirm(host_client, tournament, league
 
 
 def _conflict_setup(host_client, tournament, stage, *, played=False):
-    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    mia = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     day = _day(tournament)
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(10, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
@@ -313,7 +319,7 @@ def test_confirm_rechecks_windows_against_current_tournament_dates(host_client, 
 # Same gate as the referee roster: ``referees.manage`` in soccer.
 _IMPORT_ACCESS = {
     "anon": 404,
-    "scorer": 403,
+    "referee": 403,
     "rescue.committee": 403,
     "soccer.committee": 200,
     "host": 200,
@@ -326,7 +332,7 @@ def test_needs_referees_manage(client_as, tournament):
         client_as,
         _url("referee_import_confirm", tournament),
         method="post",
-        scorer=403,
+        referee=403,
         **{"rescue.committee": 403},
     )
 
@@ -334,7 +340,7 @@ def test_needs_referees_manage(client_as, tournament):
 def test_import_is_audited(host_client, tournament, league):
     _upload(host_client, tournament, "Mia,Schulz,,,IR,,")
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     entries = LogEntry.objects.get_for_object(mia)
     assert entries.filter(action=LogEntry.Action.CREATE).exists()
     assert all(e.additional_data["tournament_id"] == tournament.pk for e in entries)
@@ -348,7 +354,7 @@ def test_list_shows_import_button_to_referee_managers_only(client_as, tournament
     url = _url("referee_list", tournament)
     for role in ("host", "soccer.committee"):
         assert b"Import CSV" in client_as(role).get(url).content, role
-    for role in ("scorer", "rescue.committee"):
+    for role in ("referee", "rescue.committee"):
         assert b"Import CSV" not in client_as(role).get(url).content, role
 
 
@@ -442,7 +448,9 @@ def test_unchanged_referees_need_no_tick(host_client, tournament, league):
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert "Import complete: 0 created, 1 overwritten, 1 unchanged." in _flash(response)
     assert [(e.content_type.model, e.object_repr) for e in _logged_since(before)] == [
-        ("referee", "Roth, Tim")
+        ("referee", "Roth, Tim"),
+        # Set inactive, Tim loses the referee role (Ruling AU).
+        ("roleassignment", "Roth, Tim -> Referee"),
     ]
 
 
@@ -473,7 +481,9 @@ def test_resubmitting_a_confirmed_import_is_not_an_error(host_client, tournament
 def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tournament, stage):
     from soccer.referees.assignments import assign_referee
 
-    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    mia = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(14, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
     )
@@ -521,7 +531,7 @@ def test_reimport_with_one_window_changed_logs_only_that_window(host_client, tou
     TeamFactory(league=league, name="Robonauts")
     _upload(host_client, tournament, *_ten_referee_file(tournament))
     _confirm(host_client, tournament)
-    ref9 = Referee.objects.get(tournament=tournament, first_name="Ref9")
+    ref9 = Referee.objects.get(tournament=tournament, person__first_name="Ref9")
     kept = set(ref9.availability.values_list("pk", flat=True))
 
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
@@ -543,7 +553,12 @@ def test_reimport_with_one_window_changed_logs_only_that_window(host_client, tou
 
 
 def test_overwrite_box_shows_active_and_experience_changes(host_client, tournament):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", experience_level=3)
+    RefereeFactory(
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        experience_level=3,
+    )
     response = _upload(
         host_client, tournament, "Mia,Schulz,no,", header="first_name,last_name,active,experience"
     )
@@ -564,13 +579,15 @@ def test_confirm_from_an_older_preview_is_refused(host_client, tournament, leagu
 
     response = _confirm(host_client, tournament)
     assert "Import complete: 1 created, 0 overwritten." in _flash(response)
-    assert list(Referee.objects.values_list("first_name", flat=True)) == ["Sophie"]
+    assert list(Referee.objects.values_list("person__first_name", flat=True)) == ["Sophie"]
 
 
 def test_duplicate_stored_windows_count_as_a_change(host_client, tournament, league):
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     start = datetime.datetime.combine(tournament.start_date, datetime.time(9), tzinfo=tz)
-    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    mia = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     RefereeLeagueEligibilityFactory(referee=mia, league=league)
     for _ in range(2):  # the same window entered twice by hand
         RefereeAvailability.objects.create(

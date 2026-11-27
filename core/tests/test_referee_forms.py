@@ -71,16 +71,20 @@ def test_sync_eligibility_adds_removes_and_is_idempotent(tour, referee):
 def test_blank_email_leaves_user_null(tour):
     form = RefereeForm(data=_data(), tournament=tour)
     assert form.is_valid(), form.errors
-    assert form.save().user_id is None
+    assert form.save().person.user_id is None
 
 
-def test_new_email_is_stored_on_the_referee_and_creates_no_account(tour):
+def test_new_email_is_stored_on_the_person_and_creates_no_account(tour):
     users_before = User.objects.count()
     form = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
     assert form.is_valid(), form.errors
-    referee = form.save()
-    assert referee.login_email == "ref@example.com"
-    assert referee.user_id is None
+    person = form.save().person
+    assert (person.email, person.first_name, person.status) == (
+        "ref@example.com",
+        "Ada",
+        "approved",
+    )
+    assert person.user_id is None
     assert User.objects.count() == users_before
 
 
@@ -95,21 +99,21 @@ def test_first_login_links_the_referee(tour, client):
     client.post("/accounts/login/", {"email": "ref@example.com"})
     assert len(mail.outbox) == 1
     user = User.objects.get(email="ref@example.com")
-    referee.refresh_from_db()
-    assert referee.user_id is None  # requesting the link proves nothing yet
+    referee.person.refresh_from_db()
+    assert referee.person.user_id is None  # requesting the link proves nothing yet
     challenge = client.session["login_challenge"]
     response = client.get(f"/accounts/login/verify/{get_query_string(user)}&challenge={challenge}")
     assert response.status_code == 302
-    referee.refresh_from_db()
-    other.refresh_from_db()
-    assert referee.user_id == user.pk
-    assert other.user_id is None
+    referee.person.refresh_from_db()
+    other.person.refresh_from_db()
+    assert referee.person.user_id == user.pk
+    assert other.person.user_id is None
 
 
 def test_changing_the_email_before_login_links_the_new_address(tour, client):
     from sesame.utils import get_query_string
 
-    referee = RefereeFactory(tournament=tour, login_email="typo@example.com")
+    referee = RefereeFactory(tournament=tour, person__email="typo@example.com")
     form = RefereeForm(data=_data(email="right@example.com"), tournament=tour, instance=referee)
     assert form.is_valid(), form.errors
     form.save()
@@ -122,8 +126,8 @@ def test_changing_the_email_before_login_links_the_new_address(tour, client):
         f"/accounts/login/verify/{get_query_string(typo)}"
         f"&challenge={client.session['login_challenge']}"
     )
-    referee.refresh_from_db()
-    assert referee.user_id is None
+    referee.person.refresh_from_db()
+    assert referee.person.user_id is None
     client.post("/accounts/logout/")
     client.post("/accounts/login/", {"email": "right@example.com"})
     right = User.objects.get(email="right@example.com")
@@ -131,51 +135,243 @@ def test_changing_the_email_before_login_links_the_new_address(tour, client):
         f"/accounts/login/verify/{get_query_string(right)}"
         f"&challenge={client.session['login_challenge']}"
     )
-    referee.refresh_from_db()
-    assert referee.user_id == right.pk
+    referee.person.refresh_from_db()
+    assert referee.person.user_id == right.pk
 
 
-def test_login_does_not_link_a_second_referee_of_the_same_tournament(tour):
-    from soccer.referees.account_link import link_referees
+def test_login_does_not_link_a_second_person_of_the_same_tournament(tour):
+    from core.people.service import link_people
 
     user = UserFactory(email="ref@example.com")
-    first = RefereeFactory(tournament=tour, user=user)
-    second = RefereeFactory(tournament=tour, login_email="REF@example.com")
-    assert link_referees(user) == 0
-    second.refresh_from_db()
-    assert second.user_id is None
-    first.refresh_from_db()
-    assert first.user_id == user.pk
+    first = RefereeFactory(tournament=tour, person__user=user)
+    second = RefereeFactory(tournament=tour, person__email="REF@example.com")
+    assert link_people(user) == []
+    second.person.refresh_from_db()
+    assert second.person.user_id is None
+    first.person.refresh_from_db()
+    assert first.person.user_id == user.pk
+
+
+def test_changing_the_email_moves_the_account_and_its_reviewer_rows(tour):
+    """The person keeps their roles; the account follows the new e-mail, and the reviewer rows
+    of the old account go to the new one."""
+    from core.people.service import give_role, permission_role
+    from documents.models import Reviewer
+
+    league = LeagueFactory(tournament=tour, league_type="soccer")
+    old = UserFactory(email="old@example.com")
+    new = UserFactory(email="new@example.com")
+    referee = RefereeFactory(tournament=tour, person__user=old, person__email="old@example.com")
+    role = permission_role(tour, "soccer.reviewer")
+    give_role(referee.person, role)
+    assert Reviewer.objects.filter(user=old, league=league).exists()
+
+    form = RefereeForm(data=_data(email="new@example.com"), tournament=tour, instance=referee)
+    assert form.is_valid(), form.errors
+    person = form.save().person
+
+    assert (person.email, person.user_id) == ("new@example.com", new.pk)
+    assert person.assignments.filter(role=role).exists()
+    assert list(Reviewer.objects.values_list("user_id", "league_id")) == [(new.pk, league.pk)]
+
+
+def test_changing_the_email_to_one_without_an_account_drops_reviewer_rows_only_when_confirmed(
+    tour,
+):
+    from core.people.service import give_role, permission_role
+    from documents.models import Reviewer
+
+    LeagueFactory(tournament=tour, league_type="soccer")
+    old = UserFactory(email="old@example.com")
+    referee = RefereeFactory(
+        tournament=tour,
+        person__user=old,
+        person__email="old@example.com",
+        person__first_name="Ada",
+        person__last_name="Lovelace",
+    )
+    role = permission_role(tour, "soccer.reviewer")
+    give_role(referee.person, role)
+
+    form = RefereeForm(data=_data(email="fresh@example.com"), tournament=tour, instance=referee)
+    assert not form.is_valid()
+    assert form.errors["confirm_reviews"] == [
+        "This drops Ada Lovelace's document review assignments. Tick the box to save anyway, "
+        "or keep the e-mail."
+    ]
+    assert Reviewer.objects.filter(user=old).exists()
+
+    form = RefereeForm(
+        data=_data(email="fresh@example.com", confirm_reviews="on"),
+        tournament=tour,
+        instance=referee,
+    )
+    assert form.is_valid(), form.errors
+    person = form.save().person
+
+    assert (person.email, person.user_id) == ("fresh@example.com", None)
+    assert person.assignments.filter(role=role).exists()
+    assert not Reviewer.objects.exists()
+
+
+def _reviewing(tour, user, league):
+    """``user`` holds a reviewer row of ``league``, an assignment there and one submitted review
+    that counts. Returns the assignment."""
+    from django.utils import timezone
+
+    from core.tests.factories import TeamFactory
+    from documents.models import Reviewer
+    from documents.tests.factories import (
+        DocumentFactory,
+        ReviewBlockFactory,
+        ReviewFactory,
+        SubmissionFactory,
+        assign_reviewer,
+    )
+
+    document = DocumentFactory(league=league, name="TDP")
+    block = ReviewBlockFactory(document=document)
+    assignment = assign_reviewer(block, Reviewer.objects.get(user=user, league=league))
+    submission = SubmissionFactory(
+        team=TeamFactory(league=league), document=document, submitted_at=timezone.now()
+    )
+    ReviewFactory(submission=submission, reviewer=user, submitted_at=timezone.now())
+    return assignment
+
+
+def test_clearing_the_email_of_a_reviewer_counts_the_reviews_it_drops(tour):
+    from core.people.service import give_role, permission_role
+
+    league = LeagueFactory(tournament=tour, league_type="soccer")
+    old = UserFactory(email="old@example.com")
+    referee = RefereeFactory(
+        tournament=tour,
+        person__user=old,
+        person__first_name="Ada",
+        person__last_name="Lovelace",
+    )
+    give_role(referee.person, permission_role(tour, "soccer.reviewer"))
+    _reviewing(tour, old, league)
+
+    form = RefereeForm(data=_data(email=""), tournament=tour, instance=referee)
+    assert not form.is_valid()
+    assert form.errors["confirm_reviews"] == [
+        "This drops Ada Lovelace's document review assignments; 1 submitted review will no "
+        "longer count. Tick the box to save anyway, or keep the e-mail."
+    ]
+
+
+def test_moving_to_another_account_keeps_the_assignments_and_the_reviews(tour):
+    """Ruling AL: the reviewer rows are re-pointed, so the assignments stay, and the old
+    account's reviews go along and keep counting."""
+    from core.people.service import give_role, permission_role
+    from documents.coverage import counting_reviews
+    from documents.models import Review, ReviewAssignment
+
+    league = LeagueFactory(tournament=tour, league_type="soccer")
+    old = UserFactory(email="old@example.com")
+    new = UserFactory(email="new@example.com")
+    referee = RefereeFactory(tournament=tour, person__user=old)
+    give_role(referee.person, permission_role(tour, "soccer.reviewer"))
+    assignment = _reviewing(tour, old, league)
+
+    form = RefereeForm(data=_data(email="new@example.com"), tournament=tour, instance=referee)
+    assert form.is_valid(), form.errors
+    form.save()
+
+    assert ReviewAssignment.objects.get(pk=assignment.pk).reviewer.user_id == new.pk
+    assert list(Review.objects.values_list("reviewer_id", flat=True)) == [new.pk]
+    assert counting_reviews(new, tour, "soccer") == 1
+
+
+def test_moving_to_an_account_that_reviews_there_already_merges_the_assignments(tour):
+    from core.people.service import give_role, permission_role, set_account
+    from documents.models import ReviewAssignment, Reviewer
+    from documents.tests.factories import ReviewerFactory
+
+    league = LeagueFactory(tournament=tour, league_type="soccer")
+    old = UserFactory(email="old@example.com")
+    new = UserFactory(email="new@example.com")
+    referee = RefereeFactory(tournament=tour, person__user=old)
+    give_role(referee.person, permission_role(tour, "soccer.reviewer"))
+    assignment = _reviewing(tour, old, league)
+    held = ReviewerFactory(user=new, league=league)
+
+    set_account(referee.person, new)
+
+    assert list(Reviewer.objects.values_list("pk", flat=True)) == [held.pk]
+    assert ReviewAssignment.objects.get(pk=assignment.pk).reviewer_id == held.pk
+
+
+def test_the_person_notes_are_the_organizers(tour):
+    """I3: a referee manager who is no organizer neither sees nor overwrites them."""
+    from core.tests.factories import PersonFactory
+    from tests.helpers import make_caller
+
+    chair = make_caller("soccer.committee", tour)
+    host = make_caller("host", tour)
+    referee = RefereeFactory(tournament=tour, person__notes="Organizers only")
+
+    assert "notes" in RefereeForm(tournament=tour, instance=referee, recorded_by=host).fields
+    form = RefereeForm(tournament=tour, instance=referee, recorded_by=chair)
+    assert "notes" not in form.fields
+    form = RefereeForm(
+        data=_data(notes="Overwritten"), tournament=tour, instance=referee, recorded_by=chair
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    referee.person.refresh_from_db()
+    assert referee.person.notes == "Organizers only"
+
+    # A new referee joining a person keeps the person's notes too.
+    PersonFactory(tournament=tour, email="vol@example.com", notes="Speaks French")
+    form = RefereeForm(
+        data=_data(email="vol@example.com", notes="Whistle"), tournament=tour, recorded_by=chair
+    )
+    assert form.is_valid(), form.errors
+    assert form.save().person.notes == "Speaks French"
+
+
+def test_a_new_referee_joins_the_person_with_that_email(tour):
+    from core.tests.factories import PersonFactory
+
+    person = PersonFactory(tournament=tour, email="vol@example.com", notes="Speaks French")
+    form = RefereeForm(data=_data(email="VOL@example.com", notes="Whistle"), tournament=tour)
+    assert form.is_valid(), form.errors
+    referee = form.save()
+    assert referee.person_id == person.pk
+    person.refresh_from_db()
+    assert (person.first_name, person.notes) == ("Ada", "Speaks French\n\nWhistle")
 
 
 def test_an_already_linked_referee_stays_linked_when_the_form_is_saved_unchanged(tour):
     user = UserFactory(email="ref@example.com")
-    referee = RefereeFactory(tournament=tour, user=user)
+    referee = RefereeFactory(tournament=tour, person__user=user)
     form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour, instance=referee)
     assert form.is_valid(), form.errors
-    assert form.save().user_id == user.pk
+    assert form.save().person.user_id == user.pk
 
 
 def test_existing_email_links_without_duplicate_user(tour):
     existing = UserFactory(email="ref@example.com")
     form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
     assert form.is_valid(), form.errors
-    assert form.save().user_id == existing.pk
+    assert form.save().person.user_id == existing.pk
     assert User.objects.filter(email__iexact="ref@example.com").count() == 1
 
 
 def test_edit_prefills_email_and_clearing_it_unlinks():
-    ref = RefereeFactory(user=UserFactory(email="ref@example.com"))
+    ref = RefereeFactory(person__user=UserFactory(email="ref@example.com"))
     assert RefereeForm(tournament=ref.tournament, instance=ref).fields["email"].initial == (
         "ref@example.com"
     )
     form = RefereeForm(data=_data(email=""), tournament=ref.tournament, instance=ref)
     assert form.is_valid(), form.errors
-    assert form.save().user_id is None
+    assert form.save().person.user_id is None
 
 
 def test_email_already_linked_in_same_tournament_is_rejected(tour):
-    RefereeFactory(tournament=tour, user=UserFactory(email="ref@example.com"))
+    RefereeFactory(tournament=tour, person__user=UserFactory(email="ref@example.com"))
     form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
     assert not form.is_valid()
     assert "email" in form.errors
@@ -183,7 +379,10 @@ def test_email_already_linked_in_same_tournament_is_rejected(tour):
 
 def test_login_email_shared_in_same_tournament_is_rejected_case_insensitively(tour):
     RefereeFactory(
-        tournament=tour, first_name="Grace", last_name="Hopper", login_email="ref@example.com"
+        tournament=tour,
+        person__first_name="Grace",
+        person__last_name="Hopper",
+        person__email="ref@example.com",
     )
     form = RefereeForm(data=_data(email="REF@Example.com"), tournament=tour)
     assert not form.is_valid()
@@ -191,9 +390,9 @@ def test_login_email_shared_in_same_tournament_is_rejected_case_insensitively(to
 
 
 def test_login_email_may_repeat_across_tournaments_and_on_the_same_referee(tour):
-    RefereeFactory(tournament=TournamentFactory(), login_email="ref@example.com")
+    RefereeFactory(tournament=TournamentFactory(), person__email="ref@example.com")
     assert RefereeForm(data=_data(email="ref@example.com"), tournament=tour).is_valid()
-    own = RefereeFactory(tournament=tour, login_email="own@example.com")
+    own = RefereeFactory(tournament=tour, person__email="own@example.com")
     assert RefereeForm(
         data=_data(email="own@example.com"), tournament=tour, instance=own
     ).is_valid()
@@ -202,11 +401,11 @@ def test_login_email_may_repeat_across_tournaments_and_on_the_same_referee(tour)
 def test_db_rejects_duplicate_login_email_in_a_tournament(tour):
     from django.db import IntegrityError, transaction
 
-    RefereeFactory(tournament=tour, login_email="ref@example.com")
+    RefereeFactory(tournament=tour, person__email="ref@example.com")
     with pytest.raises(IntegrityError), transaction.atomic():
-        RefereeFactory(tournament=tour, login_email="REF@example.com")
-    RefereeFactory(tournament=tour, login_email="")
-    RefereeFactory(tournament=tour, login_email="")
+        RefereeFactory(tournament=tour, person__email="REF@example.com")
+    RefereeFactory(tournament=tour, person__email="")
+    RefereeFactory(tournament=tour, person__email="")
 
 
 def test_the_referee_form_asks_for_no_time(tour):

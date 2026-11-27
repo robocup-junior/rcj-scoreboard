@@ -164,8 +164,8 @@ def test_a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_kee
         kind=TeamEvent.Kind.LUNCH,
     )
     stage = StageFactory(league=league)
-    busy_morning = eligible_referee(league, first_name="Early", last_name="Bird")
-    would_lose = eligible_referee(league, first_name="Lunchless", last_name="Larry")
+    busy_morning = eligible_referee(league, person__first_name="Early", person__last_name="Bird")
+    would_lose = eligible_referee(league, person__first_name="Lunchless", person__last_name="Larry")
     # ``busy_morning`` has three matches, ``would_lose`` two (09:50 and 10:40): by workload alone
     # ``would_lose`` is next, but the match at 10:15 would leave them no free slot in the window.
     for start in (at(tournament, 9), at(tournament, 9, 25), at(tournament, 9, 50)):

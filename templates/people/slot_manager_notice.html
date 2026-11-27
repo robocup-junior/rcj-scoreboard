@@ -1,0 +1,11 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block title %}{{ notice_title }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<div style="max-width:720px">
+  <h2 class="h4 mb-3">{{ notice_title }}</h2>
+  {% include "people/_slot_manager_line.html" %}
+  <p class="text-muted mt-2 mb-0">{{ notice_text }}</p>
+</div>
+{% endblock %}

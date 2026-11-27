@@ -8,7 +8,6 @@ for the audit log.
 from core.activity.audit import audit_register, audit_register_site, audit_scope
 from core.models.field import (
     OTHER_TABLE_TYPE,
-    TABLE_TYPE_CHOICES,
     Field,
     FieldType,
     _leagues_error,
@@ -17,7 +16,6 @@ from core.models.hours import TimeWindow, tournament_tz, validate_timezone
 from core.models.joining import (
     JOIN_CODE_ALPHABET,
     JoinLink,
-    VolunteerRequest,
     generate_join_code,
     normalize_join_code,
 )
@@ -44,7 +42,6 @@ from core.models.team import (
 )
 from core.models.tournament import (
     OrganizerRequest,
-    StaffGrant,
     Tournament,
     TournamentMembership,
 )
@@ -58,7 +55,6 @@ __all__ = [
     "SOCCER_POINTS_DRAW_DEFAULT",
     "SOCCER_POINTS_LOSS_DEFAULT",
     "SOCCER_POINTS_WIN_DEFAULT",
-    "TABLE_TYPE_CHOICES",
     "TIEBREAK_CRITERIA",
     "TIEBREAK_ORDER_DEFAULT",
     "CalendarExportLink",
@@ -79,18 +75,22 @@ __all__ = [
     "OrganizerRequest",
     "OutboundEmail",
     "PendingToast",
+    "Person",
     "PlaceOverride",
     "QualifyOverride",
     "RegionAdmin",
     "ReminderRule",
+    "Role",
+    "RoleAssignment",
     "ShortLink",
-    "StaffGrant",
     "Stage",
     "StageEntry",
     "StageRound",
     "Team",
     "TeamContact",
     "TeamEvent",
+    "TeamEventReferee",
+    "TeamEventUser",
     "TeamFollow",
     "TimeWindow",
     "TodoDismissal",
@@ -99,11 +99,7 @@ __all__ = [
     "User",
     "UserManager",
     "UserPreference",
-    "Volunteer",
-    "VolunteerAssignment",
     "VolunteerEvent",
-    "VolunteerRequest",
-    "VolunteerRole",
     "_leagues_error",
     "default_tiebreak_order",
     "generate_join_code",
@@ -117,14 +113,12 @@ __all__ = [
 ]
 
 for _model, _path in (
-    (Tournament, "self"),
     (PlaceOverride, "stage__league__tournament"),
     (QualifyOverride, "stage__league__tournament"),
     (League, "tournament"),
     (Stage, "league__tournament"),
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
-    (StaffGrant, "tournament"),
     (TournamentMembership, "tournament"),
     (TodoDismissal, "tournament"),
 ):
@@ -140,9 +134,9 @@ audit_register(
     mask_callable="core.activity.audit.redact_for_audit",
 )
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
-audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues", "can_leagues"})
 # The code is a credential, so it never reaches the log.
-audit_register(JoinLink, tournament="tournament", exclude_fields=["code"])
+audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
+audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
 # Above any tournament: their entries are site-scoped (core.activity.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.
@@ -152,15 +146,6 @@ audit_register_site(RegionAdmin)
 audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
-# The order matters, so isort is off: ``core.shorturl`` reaches ``core.scopes``, which
-# imports ``Volunteer`` back from this package, so the volunteer models come first.
-# isort: off
-from core.volunteers.models import (  # noqa: E402
-    Volunteer,
-    VolunteerAssignment,
-    VolunteerEvent,
-    VolunteerRole,
-)
 from core.ical.models import (  # noqa: E402
     CalendarExportLink,
 )
@@ -174,9 +159,19 @@ from core.notifications.models import (  # noqa: E402
     ReminderRule,
     TeamFollow,
 )
+from core.people.models import (  # noqa: E402
+    Person,
+    Role,
+    RoleAssignment,
+    VolunteerEvent,
+)
 from core.shorturl import ShortLink  # noqa: E402
-from core.team_events.models import EventCategory, TeamEvent  # noqa: E402
-# isort: on
+from core.team_events.models import (  # noqa: E402
+    EventCategory,
+    TeamEvent,
+    TeamEventReferee,
+    TeamEventUser,
+)
 
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
@@ -205,7 +200,7 @@ audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["mana
 audit_register(
     TeamEvent,
     tournament="tournament",
-    m2m_fields={"leagues", "teams", "staff_referees", "staff_users", "fields"},
+    m2m_fields={"leagues", "teams", "fields"},
 )
 # The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
 # rotating (``rotated_at``) and revoking are logged.
@@ -213,17 +208,30 @@ audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(EventCategory, tournament="tournament")
+# The people of a calendar item: each seat row is the record (created, role changed, removed),
+# as ``soccer.MatchReferee`` is a match's referee; the links are not logged on the item.
+audit_register(TeamEventReferee, tournament="teamevent__tournament")
+audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
-audit_register(VolunteerRole, tournament="tournament")
+audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
-audit_register(VolunteerAssignment, tournament="volunteer__tournament")
-# A volunteer's personal data (gender, age, country, the ID in the source system) and free text (notes, preferences) is
+audit_register(RoleAssignment, tournament="person__tournament")
+# A person's personal data (gender, age, country, languages, the ID in the source system) and free text (notes, preferences, application note) is
 # masked like a referee's notes: the trail says it was set, changed or cleared, never what
 # it says, so the log holds no more of it than the name and contact a host already sees.
 audit_register(
-    Volunteer,
+    Person,
     tournament="tournament",
     m2m_fields={"experience"},
-    mask_fields=["gender", "age", "country", "notes", "preferences", "external_id"],
+    mask_fields=[
+        "gender",
+        "age",
+        "country",
+        "notes",
+        "preferences",
+        "external_id",
+        "languages",
+        "application_note",
+    ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

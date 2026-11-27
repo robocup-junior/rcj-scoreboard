@@ -159,3 +159,25 @@ Each step is its own pull request and leaves the suite green.
 
 - Module names inside each package where the table needs adjusting.
 - Where to cut each oversized file.
+
+## After merging main (2026-11-26)
+
+Main gained the unified calendar (#554), people and roles (#559), team home
+(#558) and nightly sweeps (#569). The merge took main's files and re-ran
+`scripts/regroup.py` with this table change:
+
+- Dropped, deleted on main: `core.calendar`, `core.team_events_calendar`,
+  `core.models_volunteer`, `core.volunteer_requests`, `core.builtin_roles`,
+  `core.field_routes`.
+- The `volunteers` package is now `people`: #559 replaced volunteers with
+  people, so the reason for avoiding the name is gone. `core.people` moves to
+  `core.people.service` (as `core.team_events` did), `core.models_people` to
+  `core.people.models`, and `applications`, `people_nav` (`nav`),
+  `slot_manager`, `volunteer_peers` (`peers`), `csv_import_volunteer`
+  (`csv_import`), `default_roles` and `join_links` join it.
+- `calendar` gains `calendar_feed` (`feed`), `api_replies` and `busy`;
+  `team_events` gains `team_events_feed` (`feed`); `fields` gains `locations`.
+- The `isort: off` pin in `core/models.py` is gone: with the people models
+  named `core.people.models`, the sorted order already loads them before
+  `core.shorturl`, and either order imports.
+- `TO_SPLIT` lists 28 files with their lengths after the merge.

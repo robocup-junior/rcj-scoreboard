@@ -1,5 +1,7 @@
 """Where a reviewer lands after signing in, and the home page's review line."""
 
+import datetime
+
 import pytest
 from django.conf import settings
 from django.urls import reverse
@@ -7,11 +9,13 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import (
-    StaffGrantFactory,
+    OrganizerRequestFactory,
+    PersonFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
     add_member,
+    make_applicant,
     make_rescue_league,
 )
 from core.web.landing import post_login_url
@@ -26,6 +30,7 @@ from documents.tests.factories import (
     SubmissionFactory,
 )
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -47,7 +52,7 @@ def test_only_reviewer_lands_on_my_reviews():
 
 def test_a_reviewer_staff_grant_alone_still_counts():
     user, tournament, _ = _reviewer()
-    StaffGrantFactory(user=user, tournament=tournament, role="rescue.reviewer")
+    give_permission(user, tournament, "rescue.reviewer")
     assert post_login_url(user) == _my_reviews(tournament)
 
 
@@ -61,16 +66,87 @@ def test_any_other_role_keeps_the_default(extra):
     if extra == "host":
         TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
     elif extra == "grant":
-        StaffGrantFactory(user=user, tournament=tournament, role="rescue.judge")
+        give_permission(user, tournament, "rescue.judge")
     elif extra == "contact":
         TeamFactory(league=league).contacts.create(email=user.email, kind="mentor")
     elif extra == "referee":
-        RefereeFactory(tournament=tournament, user=user)
+        RefereeFactory(tournament=tournament, person__user=user)
     elif extra == "two":
         ReviewerFactory(user=user, league=make_rescue_league(TournamentFactory(), abbrev="RSC"))
     elif extra == "admin":
         user.is_superuser = True
         user.save()
+    assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
+
+
+def _member(user, tournament=None, kind="member"):
+    team = TeamFactory(league=make_rescue_league(tournament or TournamentFactory()))
+    team.contacts.create(email=user.email.upper(), kind=kind)
+    return team
+
+
+def test_a_member_with_one_team_lands_in_the_portal():
+    from documents.portal import portal_url
+
+    user = UserFactory()
+    team = _member(user)  # stored upper-case: still the user's row
+    assert post_login_url(user) == portal_url(team)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "mentor",
+        "two_tournaments",
+        "one_tournament",
+        "referee",
+        "volunteer",
+        "request",
+        "organizer request",
+        "host",
+        "grant",
+        "reviewer",
+        "admin",
+        "removed",
+        "past tournament",
+        "archived tournament",
+    ],
+)
+def test_who_stays_on_home(case):
+    user = UserFactory()
+    team = _member(user, kind="mentor" if case == "mentor" else "member")
+    if case == "two_tournaments":
+        _member(user)
+    elif case == "one_tournament":
+        TeamFactory(league=team.league, name="Other").contacts.create(email=user.email)
+    elif case == "referee":
+        RefereeFactory(tournament=team.league.tournament, person__user=user)
+    elif case == "volunteer":
+        PersonFactory(tournament=team.league.tournament, user=user, email=user.email)
+    elif case == "request":
+        make_applicant(tournament=team.league.tournament, user=user)
+    elif case == "organizer request":
+        OrganizerRequestFactory(requester=user)
+    elif case == "host":
+        TournamentMembership.objects.create(
+            user=user, tournament=team.league.tournament, role="host"
+        )
+    elif case == "grant":
+        give_permission(user, team.league.tournament, "rescue.judge")
+    elif case == "reviewer":
+        ReviewerFactory(user=user, league=team.league)
+    elif case == "admin":
+        user.is_superuser = True
+        user.save()
+    elif case == "removed":
+        team.contacts.all().delete()
+    elif case in ("past tournament", "archived tournament"):
+        tournament = team.league.tournament
+        if case == "archived tournament":
+            tournament.is_archived = True
+        else:
+            tournament.start_date = tournament.end_date = datetime.date(2020, 1, 1)
+        tournament.save()
     assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
 
 

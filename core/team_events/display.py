@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Iterable
 
-from django.db.models import Q
+from django.db.models import Q, prefetch_related_objects
 
 from core import audience as audience_module
 from core import audience_readers
@@ -72,6 +72,8 @@ def published_view(events) -> list[TeamEvent]:
 
     events = list(events)
     todo = [e for e in events if e.published_snapshot is not None]
+    # The live seats laid over each view (``audience.with_seats``): read once for all.
+    prefetch_related_objects(todo, "teameventuser_set", "teameventreferee_set")
     table_ids = {t for e in todo for t in e.published_snapshot.get("tables", ())}
     tables = Field.objects.in_bulk(table_ids) if table_ids else {}
     links = {
@@ -104,11 +106,10 @@ def published_view(events) -> list[TeamEvent]:
         view.categories = list(snap.get("categories", event.categories))
         view.starts_at = parse_datetime(snap["start"]) if snap.get("start") else event.starts_at
         view.ends_at = parse_datetime(snap["end"]) if snap.get("end") else event.ends_at
-        view.place = snap.get("place", event.place)
         view.status = snap.get("status", event.status)
         view.public = bool(snap.get("public", event.public))
         if snap.get("audience"):
-            view.audience = snap["audience"]
+            view.audience = audience_readers.with_seats(event, snap["audience"])
         else:
             if event.tournament_id not in directories:
                 directories[event.tournament_id] = audience_module.Directory(event.tournament)

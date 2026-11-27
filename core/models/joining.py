@@ -9,7 +9,6 @@ from django.utils.timezone import now
 from core.models.league import League
 from core.models.tournament import Tournament
 from core.models.users import User
-from core.roles import ROLES
 
 # No 0/O, 1/I/L: the code is read off a screen or a printed QR caption and typed in.
 JOIN_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -32,7 +31,7 @@ class JoinLink(models.Model):
     """One of a tournament's join links (R16): a code for ``/join/<code>/``, a label, preset roles.
 
     Joining through a link makes a volunteer request that people who may decide requests approve
-    (the approver's grant cap applies, Q11a). ``role_keys`` only pre-ticks the roles on that
+    (the approver's grant cap applies, Q11a). ``roles`` only pre-ticks the roles on that
     request. Only a link a host marked ``auto_approve`` skips the approval: the joiner becomes a
     referee and gets the preset roles at once, which is why it is off by default.
     """
@@ -42,9 +41,10 @@ class JoinLink(models.Model):
         max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Volunteers Saturday".'
     )
     code = models.CharField(max_length=JOIN_CODE_LENGTH, unique=True, editable=False)
-    role_keys = models.JSONField(
-        default=list,
+    roles = models.ManyToManyField(
+        "core.Role",
         blank=True,
+        related_name="join_links",
         help_text="The roles pre-ticked when the request is approved. Never includes host.",
     )
     seed_discipline = models.CharField(max_length=16, blank=True, default="", editable=False)
@@ -83,15 +83,22 @@ class JoinLink(models.Model):
     @property
     def approves_at_once(self) -> bool:
         """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
-        return bool(self.auto_approve and self.role_keys)
+        return bool(self.auto_approve and self.roles.all())
+
+    @property
+    def gives_referee(self) -> bool:
+        """The organizer ticked the Referee role on this link: approving at
+        once makes the joiner a referee (Ruling AT). Without it they are approved without it."""
+        return any(role.is_referee for role in self.roles.all())
 
     @property
     def join_disciplines(self) -> list[str]:
         """Disciplines represented by preset roles or a roleless default link."""
-        from core.volunteers.join_links import discipline_label
+        from core.people.join_links import discipline_label
 
-        sports = {ROLES[key].sport.value for key in self.role_keys if key in ROLES}
-        if not self.role_keys:
+        roles = self.roles.all()
+        sports = {role.sport for role in roles if role.sport}
+        if not roles:
             if self.seed_discipline:
                 sports = {self.seed_discipline}
             else:
@@ -108,30 +115,31 @@ class JoinLink(models.Model):
         model, so a link for another kind of league does not: one whose roles are all Rescue or
         OnStage roles, or a roleless Rescue or OnStage default link. Roles take precedence;
         otherwise use the saved default discipline, then the legacy label fallback."""
-        from core.volunteers.join_links import discipline_label
+        from core.people.join_links import discipline_label
 
-        if self.role_keys:
-            return any(
-                ROLES[k].sport.value == League.Type.SOCCER for k in self.role_keys if k in ROLES
-            )
+        roles = self.roles.all()
+        if roles:
+            return any(role.sport == League.Type.SOCCER for role in roles)
         if self.seed_discipline:
             return self.seed_discipline == League.Type.SOCCER
         others = (v for v, _ in League.Type.choices if v != League.Type.SOCCER)
         return self.label not in {discipline_label(v) for v in others}
 
     @classmethod
-    def create_for(cls, tournament, **fields) -> JoinLink:
-        """A new link with a fresh unused code."""
+    def create_for(cls, tournament, *, roles=(), **fields) -> JoinLink:
+        """A new link with a fresh unused code, presetting ``roles``."""
         fields.setdefault("label", "Referees")
         for _ in range(_JOIN_CODE_ATTEMPTS):
             try:
                 # Savepoint: a clash must not break a caller's surrounding transaction.
                 with transaction.atomic():
-                    return cls.objects.create(
+                    link = cls.objects.create(
                         tournament=tournament, code=generate_join_code(), **fields
                     )
             except IntegrityError:
                 continue
+            link.roles.set(roles)
+            return link
         raise IntegrityError("Could not draw an unused join code.")
 
     def deactivate(self) -> None:
@@ -154,74 +162,3 @@ class JoinLink(models.Model):
                 continue
             return self.code
         raise IntegrityError("Could not draw an unused join code.")
-
-
-class VolunteerRequest(models.Model):
-    """A user's request to volunteer at a tournament, decided by one of its hosts.
-
-    Refereeing is the only volunteer role so far, so approval makes the user a
-    referee with the name and leagues given here. Other roles are future work (#189).
-    """
-
-    class Status(models.TextChoices):
-        PENDING = "pending", "Pending"
-        APPROVED = "approved", "Approved"
-        DENIED = "denied", "Declined"
-
-    tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="volunteer_requests"
-    )
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="volunteer_requests")
-    first_name = models.CharField(max_length=100)
-    last_name = models.CharField(max_length=100)
-    leagues = models.ManyToManyField(
-        "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
-    )
-    can_leagues = models.ManyToManyField(
-        "League",
-        blank=True,
-        related_name="+",
-        help_text="Leagues they can referee but do not especially want to (R32).",
-    )
-    referee = models.BooleanField(
-        default=True,
-        help_text="They can referee: accepting the request also makes them a referee.",
-    )
-    join_link = models.ForeignKey(
-        JoinLink,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="volunteer_requests",
-        help_text="The join link they came through, if any.",
-    )
-    note = models.TextField(
-        blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
-    )
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
-    decided_by = models.ForeignKey(
-        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    decided_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-created_at", "-id"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["tournament", "user"],
-                condition=models.Q(status="pending"),
-                name="core_volunteerrequest_one_pending",
-            ),
-            models.CheckConstraint(
-                condition=models.Q(status__in=["pending", "approved", "denied"]),
-                name="core_volunteerrequest_status_valid",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user} at {self.tournament} ({self.get_status_display()})"
-
-    @property
-    def full_name(self) -> str:
-        return f"{self.first_name} {self.last_name}"

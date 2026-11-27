@@ -65,7 +65,7 @@
           <thead>
             <tr>
               <th></th>
-              <th>Start <span class="muted">({{ tournament.timezone }})</span></th><th>Round</th><th>Team</th><th>Field</th>{% if has_maps %}<th>Map</th>{% endif %}
+              <th>Start <span class="muted">({{ tournament.timezone }})</span></th><th>Round</th><th>Team</th><th>Field</th><th>Judge</th>{% if has_maps %}<th>Map</th>{% endif %}
               <th>Score</th><th>Adj.</th><th>Time</th><th>Status</th>
               <th></th>
             </tr>
@@ -76,8 +76,9 @@
                 <td>{% if run.status not in played_statuses %}<input type="checkbox" name="run_id" value="{{ run.pk }}" aria-label="Select run for deletion">{% endif %}</td>
                 <td>{% if run.start_time %}{% timezone tournament.timezone %}{{ run.start_time|date:"Y-m-d H:i" }}{% endtimezone %}{% else %}<span class="muted">TBD</span>{% endif %}</td>
                 <td>{% if run.round %}{{ run.round.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
-                <td>{% if run.team %}{{ run.team.name }}{% else %}<span class="muted">Unassigned</span>{% endif %}</td>
+                <td><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% if run.team %}{{ run.team.name }}{% else %}Unassigned{% endif %}</a></td>
                 <td>{{ run.field.name }}</td>
+                <td>{% if run.judges %}{{ run.judges }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
                 {% if has_maps %}<td>{{ run.map.name }}</td>{% endif %}
                 <td>{{ run.score }}</td>
                 <td>{{ run.adjustment }}%</td>

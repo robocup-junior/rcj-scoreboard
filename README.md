@@ -10,7 +10,7 @@ House style matches its sibling, [rcj-slot-manager](https://github.com/robocup-j
 ## What it does
 
 A tournament Host configures everything and hands out staff roles (committees,
-scorekeepers, inspectors, reviewers) who run the event day-to-day:
+referees, inspectors, reviewers) who run the event day-to-day:
 
 - **Tournaments, leagues, stages** — Region → Tournament → League
   (Soccer Infrared / Vision, Entry 1:1 Standard Kit / Infrared) →
@@ -18,8 +18,12 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
 - **Fixture generation** — Round Robin (incl. 1–2-team groups with
   phantom byes), Swiss (round-at-a-time, hard no-rematch invariant),
   and Single Elimination (bye materialisation, optional third place).
-- **Scheduling** — field/referee availability, greedy auto-place with
-  conflict validation, schedule templates.
+- **Scheduling** — one calendar for every sport with locations (fields,
+  rooms, set up on the per-sport Fields & rooms page), people on every
+  item (referees, judges, interviewers), moving matches, runs and
+  calendar items by drag and drop (also in the small calendar on each
+  match, run and calendar item page), field/referee availability,
+  greedy auto-place with conflict validation, schedule templates.
 - **Results entry** — per-match form and a fast results-entry grid for
   paper scoresheets, with optimistic locking, reopen flow, and a JSON
   endpoint for the (planned) Android referee app.
@@ -34,7 +38,7 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   registry. `seed_inspection_demo --slug <tournament>` fills a dev tournament.
 - **Volunteer manager** — volunteer profiles (gender, age, country, English,
   past events, wishes in their own words, sport). Volunteers get the app's staff
-  roles directly (the same grant Users & roles makes) plus host-made custom
+  roles directly (the same grant the People pages make) plus host-made custom
   roles that are labels only (`<league abbrev> <name>`; no league = general).
   Assignments autosave from a table or grid, with staffing statistics; manual
   entry or CSV import (template, preview-then-confirm, an `id` column updates
@@ -43,7 +47,7 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
   admins and tournament hosts, plus six hardcoded staff roles granted per
   tournament (Rescue committee, judge and document reviewer; Soccer committee,
-  scorekeeper and robot inspector), and
+  referee and robot inspector), and
   [django-auditlog](https://github.com/jazzband/django-auditlog)
   trails on everything that matters.
 
@@ -116,21 +120,31 @@ stack (below).
 ## Tests and linting
 
 ```sh
-uv run pytest -n auto       # full suite, parallel
+uv run pytest -n auto       # the CI gate, parallel (sweeps deselected)
+uv run pytest -n auto -m sweep   # only the sweeps
 uv run ruff check .
 uv run ruff format --check .
 ```
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
 checks on every commit; CI (`.github/workflows/ci.yml`) runs the same
-gate on every push and PR. The exhaustive route sweeps and migration
-tests (marker `sweep`, set in `conftest.py`) run in a separate,
-non-blocking `sweeps` job; `pytest -m "not sweep"` matches the gate.
+gate on every push and PR. The exhaustive route sweeps, link crawls
+and migration tests (marker `sweep`, set in `conftest.py`) are
+deselected by default and run nightly in
+`.github/workflows/sweeps.yml`; start that workflow by hand ("Run
+workflow", any branch) after changing routes, permissions, navigation
+or migrations. Running a sweep file directly needs `-m sweep`.
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
 (the WhiteNoise manifest backend needs a `collectstatic` run that test
 environments don't have).
+
+Without `DATABASE_URL` the tests use SQLite in `test_db.sqlite3*` files
+(one per xdist worker), kept between runs by `--reuse-db`. New
+migrations apply on their own; add `--create-db` after editing or
+rolling back a migration, or when a flushed database misses
+data-migration rows.
 
 ### Browser smoke tests
 

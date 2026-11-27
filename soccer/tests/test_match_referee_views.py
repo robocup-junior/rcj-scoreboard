@@ -52,7 +52,8 @@ def _assignments(match):
 def _assigned_referee_client(client, match):
     user = UserFactory()
     MatchRefereeFactory(
-        match=match, referee=RefereeFactory(tournament=match.stage.league.tournament, user=user)
+        match=match,
+        referee=RefereeFactory(tournament=match.stage.league.tournament, person__user=user),
     )
     client.force_login(user)
     return client
@@ -68,18 +69,18 @@ def test_host_can_assign_and_remove(host_client, match, referee):
     assert not MatchReferee.objects.filter(pk=mr.pk).exists()
 
 
-@pytest.mark.parametrize("who", ["scorer", "assigned_referee"])
+@pytest.mark.parametrize("who", ["referee", "assigned_referee"])
 def test_non_host_cannot_assign(client_for, client, match, referee, who):
-    caller = client_for("scorer") if who == "scorer" else _assigned_referee_client(client, match)
+    caller = client_for("referee") if who == "referee" else _assigned_referee_client(client, match)
     before = _assignments(match)
     resp = caller.post(_assign_url(match), {"referee": referee.pk, "role": "main"})
     assert resp.status_code == 403
     assert _assignments(match) == before
 
 
-def test_scorer_cannot_remove(scorer_client, match, referee):
+def test_an_unassigned_referee_cannot_remove(client_for, match, referee):
     mr = assignments.assign_referee(match, referee)
-    assert scorer_client.post(_remove_url(match, mr)).status_code == 403
+    assert client_for("referee").post(_remove_url(match, mr)).status_code == 403
     assert _assignments(match) == [(mr.pk, referee.pk)]
 
 
@@ -233,20 +234,6 @@ def test_invalid_result_preserves_referee_section(client_for, match, referee, wh
 
 
 @pytest.mark.parametrize("method", ["get", "post"])
-def test_referee_section_hidden_from_scorer(scorer_client, match, referee, method):
-    mr = assignments.assign_referee(match, referee)
-    match.refresh_from_db()  # an assignment bumps the match version
-    resp = getattr(scorer_client, method)(
-        _url("match_edit", match), {"version": match.version, "status": Match.Status.COMPLETED}
-    )
-    assert resp.status_code == (200 if method == "get" else 400)
-    assert "referee_section" not in resp.context
-    body = resp.content.decode()
-    assert _assign_url(match) not in body
-    assert _remove_url(match, mr) not in body
-
-
-@pytest.mark.parametrize("method", ["get", "post"])
 def test_referee_section_hidden_from_assigned_referee(client, match, method):
     caller = _assigned_referee_client(client, match)
     resp = getattr(caller, method)(
@@ -302,9 +289,9 @@ def test_a_referee_manager_confirms_a_conflicted_assignment(client_for, match, r
     assert any("Conflict of interest with the away team" in m for m in messages)
 
 
-def test_scorer_cannot_confirm_a_conflicted_assignment(scorer_client, match, referee):
+def test_unassigned_referee_cannot_confirm_a_conflicted_assignment(client_for, match, referee):
     RefereeTeamConflictFactory(referee=referee, team=match.away_team)
-    response = scorer_client.post(
+    response = client_for("referee").post(
         _assign_url(match), {"referee": referee.pk, "role": "main", "confirm_conflict": "on"}
     )
     assert response.status_code == 403

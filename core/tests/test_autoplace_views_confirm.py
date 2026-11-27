@@ -6,7 +6,6 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.tests.autoplace_views_helpers import _delete_matches, _drop_fields, _no_fit_match, _url
 from core.tests.autoplace_views_helpers import draft_stage as draft_stage
 from core.tests.autoplace_views_helpers import frozen_stage as frozen_stage
@@ -16,6 +15,7 @@ from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageCon
 from soccer.schedule.report import UnplacedReason
 from soccer.views.autoplace import _UNPLACED_REASON_LABELS, _unplaced_detail_text, build_plan
 from tests.audit_guard import unlogged_writes
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -46,7 +46,7 @@ class TestConfirmPage:
         assert row.match_code == Match.objects.get(stage=ready_stage).code
         assert row.field_name == "Field 1"
         assert (row.importance, row.importance_why) == ("0.20", "Round-robin match")
-        assert Referee.objects.get().last_name in row.referee_names
+        assert Referee.objects.get().person.last_name in row.referee_names
         assert row.start_iso.startswith(f"{ready_stage.league.tournament.start_date}T")
         body = resp.content.decode()
         assert "1 window, 3.0 h total" in body
@@ -82,12 +82,10 @@ class TestConfirmPage:
         _break_timezone(frozen_stage)
         tournament = frozen_stage.league.tournament
         committee = UserFactory()
-        StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
+        give_permission(committee, tournament, "soccer.committee")
         edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-        fields_url = reverse(
-            "tournament:field_list",
-            kwargs={"slug": tournament.slug, "abbrev": frozen_stage.league.abbrev},
-        )
+        fields_url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
+        fields_url += "?sport=soccer"
 
         host_body = host_client.get(_url(frozen_stage)).content.decode()
         client.force_login(committee)
@@ -96,7 +94,8 @@ class TestConfirmPage:
 
         assert response.status_code == 200
         assert edit_url in host_body and fields_url in host_body
-        assert edit_url not in body and fields_url not in body
+        # The fix link is a hint for the committee (its sidebar still links Fields & rooms).
+        assert edit_url not in body and f'href="{fields_url}">Add field hours' not in body
         assert "Ask an organizer to edit tournament settings." in body
         assert "Ask an organizer to add field hours." in body
         # The committee manages referees itself, so that fix stays a link.
@@ -141,8 +140,8 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
         (
             "Field hours present",
             _drop_fields,
-            ("tournament:field_list", ("slug", "abbrev")),
-            True,
+            ("tournament:locations", ("slug",)),
+            False,
         ),
     ],
 )
@@ -185,9 +184,7 @@ class TestRefereeRule:
 
     def test_change_link_is_a_hint_without_settings_rights(self, client, frozen_stage):
         committee = UserFactory()
-        StaffGrant.objects.create(
-            user=committee, tournament=frozen_stage.league.tournament, role="soccer.committee"
-        )
+        give_permission(committee, frozen_stage.league.tournament, "soccer.committee")
         client.force_login(committee)
         body = client.get(_url(frozen_stage)).content.decode()
         assert "Ask an organizer to change it" in body

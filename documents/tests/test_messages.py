@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from core.audience import to_values
 from core.mail.models import MailTemplate
-from core.models import StaffGrant, TeamContact, TournamentMembership
+from core.models import TeamContact, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import (
     Review,
@@ -20,6 +20,7 @@ from documents.models import (
     Submission,
 )
 from documents.tests.factories import seed_standard
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -114,7 +115,7 @@ def _assign(world, league, user, team_name, *, done=False):
 def test_remind_reviewers_follows_status_filter(client, world):
     se_user, rl_user = UserFactory(), UserFactory()
     for user in (se_user, rl_user):
-        StaffGrant.objects.create(user=user, tournament=world["t"], role="soccer.reviewer")
+        give_permission(user, world["t"], "soccer.reviewer")
     _assign(world, world["se"], se_user, "Alpha")
     _assign(world, world["rl"], rl_user, "Rescuers")
 
@@ -209,7 +210,7 @@ def test_open_reviews_with_every_league_taken_away_names_none(world):
     from core.mail.recipients import open_reviews
 
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=world["t"], role="soccer.reviewer")
+    give_permission(user, world["t"], "soccer.reviewer")
     _assign(world, world["se"], user, "Alpha")
 
     named = open_reviews({"reviews": {"leagues": [world["se"].pk], "item": None}}, world["t"])

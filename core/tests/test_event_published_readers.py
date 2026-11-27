@@ -25,7 +25,7 @@ def change(event, **values):
         "categories": event.categories,
         "starts_at": event.starts_at,
         "ends_at": event.ends_at,
-        "place": event.place,
+        "fields": list(event.fields.all()),
         "public": event.public,
         "status": event.status,
         "audience": audience_readers.effective(event),

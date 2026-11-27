@@ -17,11 +17,18 @@ def pytest_configure():
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
-# The exhaustive route sweeps and the migration tests are about 55% of CI time. CI runs them
-# in the non-blocking `sweeps` job (`-m sweep`) instead of the gate (`-m "not sweep"`); a plain
-# local `pytest` still runs everything. The sweeps are split over several files, matched by
-# prefix (test_access_matrix*.py, test_archive_lock*.py).
-_SWEEP_PREFIXES = ("test_archive_lock", "test_access_matrix")
+# The exhaustive route sweeps, the link crawls and the migration tests are slow, and check
+# routing, permissions, navigation and data migrations rather than features. `addopts`
+# deselects them (`-m "not sweep"`); the nightly `sweeps` workflow (`-m sweep`) runs them.
+# The two route sweeps are split over several files, so files are matched by prefix
+# (test_access_matrix*.py, test_archive_lock*.py).
+_SWEEP_PREFIXES = (
+    "test_archive_lock",
+    "test_access_matrix",
+    "test_reachability",
+    "test_role_link_crawl",
+    "test_choosers_are_picklists",
+)
 _MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
 
 
@@ -79,8 +86,11 @@ def system_mail_templates(db):
 
     from django.apps import apps
 
+    from tests.audit_guard import unlogged_writes
+
     seed = importlib.import_module("core.migrations.0022_seed_system_mail_templates")
-    seed.seed_system_mail_templates(apps, None)
+    with unlogged_writes("system templates are seeded by migration 0022, which logs no entries"):
+        seed.seed_system_mail_templates(apps, None)
 
 
 @pytest.fixture
@@ -113,7 +123,7 @@ def host(tournament):
 
 @pytest.fixture
 def scorer(tournament):
-    """Sport-wide Rescue judge + Scorekeeper: what an EDITOR became (core/0026)."""
+    """The results desk: sport-wide Rescue judge + Soccer committee."""
     from tests.helpers import make_caller
 
     return make_caller("scorer", tournament)
@@ -166,5 +176,37 @@ def client_for(client, tournament):
         if role != "anon":
             new_client.force_login(make_caller(role, tournament))
         return new_client
+
+    return make
+
+
+@pytest.fixture
+def schedule_viewer_for(monkeypatch):
+    """``schedule_viewer_for(tournament)`` -> a client signed in with a test-only soccer role
+    that reads the internal schedule (``schedule.view``) and edits nothing. No built-in role
+    holds exactly that (a referee holds no permission set, the committee holds everything), so
+    the read-only paths of the schedule pages are exercised through a role added to ``ROLES``
+    for the test."""
+    from django.test import Client
+
+    from core.roles import ROLES, Cap, Role, Sport
+    from core.tests.factories import UserFactory
+    from tests.helpers import give_permission
+
+    role = Role(
+        "soccer.test_viewer",
+        Sport.SOCCER,
+        "Schedule viewer",
+        "Test only: reads the internal schedule, changes nothing.",
+        frozenset({Cap.SCHEDULE_VIEW, Cap.TEAMS_AFFILIATION_VIEW}),
+    )
+    monkeypatch.setitem(ROLES, role.key, role)
+
+    def make(tournament):
+        user = UserFactory()
+        give_permission(user, tournament, role.key)
+        client = Client()
+        client.force_login(user)
+        return client
 
     return make

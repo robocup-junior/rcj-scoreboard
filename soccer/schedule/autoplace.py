@@ -226,8 +226,8 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match, *
             # Equal counts: the more experienced referee for a match that matters, the less
             # experienced one for the others, so the experienced are free for the big ones.
             -(r.experience_level or 0) if important else (r.experience_level or 0),
-            r.last_name,
-            r.first_name,
+            r.person.last_name,
+            r.person.first_name,
             r.id,
         )
     )
@@ -456,7 +456,7 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
             "home_team",
             "away_team",
         )
-        .prefetch_related("match_referees__referee")
+        .prefetch_related("match_referees__referee__person")
         .order_by("sequence", "id")
     )
     report = AutoplaceReport(placed_count=0, unplaced=[])

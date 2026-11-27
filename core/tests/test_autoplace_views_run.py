@@ -141,7 +141,7 @@ class TestPost:
         assert placed["match_code"] == match.code
         assert placed["field_name"] == "Field 1"
         assert (placed["importance"], placed["importance_why"]) == ("0.20", "Round-robin match")
-        assert placed["referee_names"] == f"{referee.first_name} {referee.last_name}"
+        assert placed["referee_names"] == referee.person.full_name
         # Progress, not a flash, tells the host what happened.
         assert list(get_messages(resp.wsgi_request)) == []
 
@@ -150,7 +150,7 @@ class TestPost:
         assert "Importance" in body and "Round-robin match" in body
         assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00", in the tournament's zone
         assert placed["time_label"].endswith("09:00")
-        assert f"{referee.first_name} {referee.last_name}" in body
+        assert referee.person.full_name in body
         tournament = ready_stage.league.tournament
         assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in body
         assert "Enter results" in body

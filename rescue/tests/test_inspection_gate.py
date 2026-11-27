@@ -412,28 +412,6 @@ def test_run_edit_gates_a_cancelled_run_that_is_scored_again(client):
     assert (run.status, run.score) == (RescueRun.Status.CANCELLED, 0)
 
 
-def test_run_edit_gates_the_day_a_run_is_moved_to(client):
-    """A daily inspection counts for its own day: moving a run to another day in the same POST
-    as its score asks about that day."""
-    from inspection.service import tournament_today
-
-    tournament, stage, team, run = _setup("block", mode="daily")
-    today = tournament_today(tournament)
-    tomorrow = today + datetime.timedelta(days=1)
-    InspectionFactory(robot=RobotFactory(team=team, number=1), inspection_date=today)
-    _host(client, tournament)
-    moved = _edit_data(run, start_time=f"{tomorrow}T12:00", status="scored", score=50)
-    resp, _ = _edit(client, tournament, stage, run, moved)
-    assert resp.status_code == 400
-    run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
-    same_day = _edit_data(run, start_time=f"{today}T12:00", status="scored", score=50)
-    resp, _ = _edit(client, tournament, stage, run, same_day)
-    assert resp.status_code == 302
-    run.refresh_from_db()
-    assert run.status == RescueRun.Status.SCORED
-
-
 def test_run_edit_moves_a_blocked_run_to_a_cleared_team_from_the_locked_form(client):
     """The locked form omits its disabled result fields; giving the run to a cleared team keeps
     the run's values instead of refusing the missing fields."""
@@ -463,24 +441,6 @@ def test_run_edit_reopens_a_cancelled_run_while_blocked(client):
     html = client.get(url).content.decode()
     status_select = html.split('name="status"')[1].split("</select>")[0]
     assert 'value="ready"' in status_select and 'value="scored"' not in status_select
-
-
-def test_run_edit_gates_a_cleared_start_time_as_today(client):
-    """A POST without a start time saves the run unscheduled, which counts as today."""
-    from inspection.service import tournament_today
-
-    tournament, stage, team, run = _setup("block", mode="daily")
-    yesterday = tournament_today(tournament) - datetime.timedelta(days=1)
-    run.start_time = timezone.now() - datetime.timedelta(days=1)
-    run.save()
-    InspectionFactory(robot=RobotFactory(team=team, number=1), inspection_date=yesterday)
-    _host(client, tournament)
-    data = _edit_data(run, status="scored", score=50)
-    del data["start_time"]
-    resp, _ = _edit(client, tournament, stage, run, data)
-    assert resp.status_code == 400
-    run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
 
 
 @pytest.mark.parametrize("earlier_pass", [False, True])

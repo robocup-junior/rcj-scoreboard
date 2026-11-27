@@ -22,7 +22,6 @@ from core.models import (
     TeamContact,
     Tournament,
     TournamentMembership,
-    VolunteerRequest,
     _leagues_error,
 )
 from core.teams.contact_retention import purge_unconsented_messaging
@@ -141,16 +140,6 @@ class _LeagueAdminForm(forms.ModelForm):
             instance=self.instance,
             add_error=self.add_error,
         )
-
-
-@admin.register(VolunteerRequest)
-class VolunteerRequestModelAdmin(admin.ModelAdmin):
-    list_display = ("user", "tournament", "status", "created_at")
-    list_filter = ("status",)
-    list_select_related = ("user", "tournament")
-    search_fields = ("user__email", "first_name", "last_name", "tournament__name")
-    autocomplete_fields = ("tournament", "user", "decided_by", "leagues")
-    readonly_fields = ("created_at",)
 
 
 @admin.register(League)

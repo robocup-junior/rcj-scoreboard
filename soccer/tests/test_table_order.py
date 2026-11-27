@@ -20,7 +20,7 @@ def test_schedule_picker_is_in_number_order_with_types(league):
     match = pending_match(StageFactory(league=league, stage_type="round_robin"))
     form = MatchScheduleForm(match=match)
     labels = [label for _value, label in form.fields["field"].choices]
-    assert labels == ["---------", "Table 2 · 1v1", "Table 3", "Table 10 · 2v2"]
+    assert labels == ["---------", "Table 2 · Soccer 1v1", "Table 3", "Table 10 · Soccer 2v2"]
     field_2 = tournament.fields.get(name="Table 2")
     assert form.fields["field"].clean(field_2.pk) == field_2
 

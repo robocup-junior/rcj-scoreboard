@@ -96,9 +96,7 @@ def _proposed_row(
         match_number=placement.match.number,
         start_iso=placement.start.isoformat(timespec="minutes"),
         field_name=placement.field.name,
-        referee_names=", ".join(
-            f"{ref.first_name} {ref.last_name}" for ref, _role in placement.assignments
-        ),
+        referee_names=", ".join(ref.person.full_name for ref, _role in placement.assignments),
         time_label=_time_label(placement.start, tz_name),
         staffing_label=(
             f"{len(placement.assignments)} of {placement.required} referees"
@@ -289,8 +287,15 @@ def pop_report(request, stage) -> _AutoplaceReport | None:
     return _AutoplaceReport(**{k: v for k, v in payload.items() if k in known})
 
 
+def _fields_page(tournament) -> str:
+    """The Fields & rooms page on the soccer fields: where their hours are painted."""
+    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
+    return f"{url}?sport=soccer"
+
+
 def unplaced_fixes(stage, report: _AutoplaceReport) -> list[dict]:
-    """Fix links for the reasons in ``report``; each returns to auto-place via ``next``."""
+    """Fix links for the reasons in ``report``; the referee ones return to auto-place via
+    ``next``."""
     tournament = stage.league.tournament
     back = stage_url(stage, "tournament:stage_autoplace_confirm")
     reasons = {row.get("reason") for row in report.unplaced}
@@ -316,10 +321,9 @@ def unplaced_fixes(stage, report: _AutoplaceReport) -> list[dict]:
             }
         )
     if UnplacedReason.NO_VALID_SLOT.value in reasons:
-        scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
         fixes.append(
             {
-                "url": append_next(reverse("tournament:field_list", kwargs=scope), back),
+                "url": _fields_page(tournament),
                 "label": "Add field hours",
                 "cap": Cap.TOURNAMENT_FIELDS_MANAGE,
             }
@@ -420,10 +424,8 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         ),
     )
     checks = plan.preconditions
-    scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
-    autoplace_url = stage_url(stage, "tournament:stage_autoplace_confirm")
-    # Only the field/referee/schedule-settings pages honour ``next`` (validated in
-    # core.web.nav), so only their fix links promise a round-trip back here.
+    # Only the referee and schedule-settings pages honour ``next`` (validated in core.web.nav), so
+    # only their fix links promise a round-trip back here.
     generate = fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate fixtures")
 
     checks.check(
@@ -476,7 +478,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         "Field hours present",
         f"{windows} window{pluralize(windows)}.",
         "No field hours in the stage's date range; add hours.",
-        fix_url=append_next(reverse("tournament:field_list", kwargs=scope), autoplace_url),
+        fix_url=_fields_page(tournament),
         fix_label="Add field hours",
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )

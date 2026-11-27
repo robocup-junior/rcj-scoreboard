@@ -15,13 +15,13 @@ from core.regions import region_choices
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     RegionAdminFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerFactory,
 )
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
@@ -75,7 +75,6 @@ COMMITTEE_KINDS = [
     *(key for key, role in ROLES.items() if role.committee),
 ]
 BELOW_COMMITTEE_KINDS = [
-    "scorer",
     *(key for key, role in ROLES.items() if not role.committee),
     "reviewer_row",
     "referee",
@@ -104,8 +103,8 @@ class TestScheduleFinder:
 
     def test_volunteer_linked_elsewhere_sees_the_finder(self, client, public_tournament):
         user = UserFactory()
-        VolunteerFactory(tournament=TournamentFactory(), user=user)
-        VolunteerFactory(tournament=public_tournament, user=None)
+        PersonFactory(tournament=TournamentFactory(), user=user)
+        PersonFactory(tournament=public_tournament, user=None)
         client.force_login(user)
         assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
 
@@ -315,7 +314,7 @@ class TestTournamentCreateView:
         referee = RefereeFactory(tournament=created)
         kwargs = {"slug": created.slug, "abbrev": league.abbrev}
         urls = [
-            reverse("tournament:field_create", kwargs=kwargs),
+            reverse("tournament:locations", kwargs={"slug": created.slug}),
             reverse("tournament:referee_detail", kwargs={"slug": created.slug, "pk": referee.pk}),
             reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
         ]
@@ -470,17 +469,24 @@ class TestTournamentUpdateView:
         assert tournament.name.encode() in content
         # Points live on soccer leagues now, not on the tournament.
         assert b'name="points_win"' not in content
+        # The factory's starting role list was logged without an actor; this checks the post.
+        before = set(LogEntry.objects.get_for_object(tournament).values_list("pk", flat=True))
         response = host_client.post(
             url, _update_payload(tournament, name="Post-rename", is_public=True)
         )
         assert response["Location"] == f"/t/{tournament.slug}/"
         tournament.refresh_from_db()
         assert (tournament.name, tournament.is_public) == ("Post-rename", True)
-        assert _audit_actors(tournament, LogEntry.Action.UPDATE) == [host]
+        entries = (
+            LogEntry.objects.get_for_object(tournament)
+            .filter(action=LogEntry.Action.UPDATE)
+            .exclude(pk__in=before)
+        )
+        assert entries.exists() and {entry.actor for entry in entries} == {host}
 
     def test_host_can_hide_the_join_link_from_members(self, host_client, tournament, url):
-        accounts = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
-        settings = reverse("tournament:join_settings", kwargs={"slug": tournament.slug})
+        accounts = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
+        settings = reverse("tournament:join_link_settings", kwargs={"slug": tournament.slug})
         assert b"Show the join links to members" not in host_client.get(url).content
         assert b"Show the join links to members" in host_client.get(accounts).content
         payload = _update_payload(tournament)
@@ -490,8 +496,8 @@ class TestTournamentUpdateView:
         assert tournament.show_join_link_to_members is False
 
     def test_host_can_stop_volunteer_requests(self, host_client, tournament, url):
-        accounts = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
-        settings = reverse("tournament:join_settings", kwargs={"slug": tournament.slug})
+        accounts = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
+        settings = reverse("tournament:join_link_settings", kwargs={"slug": tournament.slug})
         assert b"Show volunteer application on tournament page" not in host_client.get(url).content
         assert b"Show volunteer application on tournament page" in host_client.get(accounts).content
         payload = _update_payload(tournament)
@@ -795,11 +801,15 @@ def test_create_and_edit_show_the_same_settings_in_the_same_sections(
         "show_join_link_to_members",
         "accept_volunteer_requests",
         "volunteers_may_decide_requests",
-        "referees_may_decide_requests",
     ):
         assert name not in create_form.fields and name not in edit_form.fields
-    assert [title for title, _ in create_form.sections] == ["Basics", "Start from", "Setup options"]
-    assert [title for title, _ in edit_form.sections] == ["Basics", "Setup options"]
+    assert [title for title, _ in create_form.sections] == [
+        "Basics",
+        "Start from",
+        "Setup options",
+        "People",
+    ]
+    assert [title for title, _ in edit_form.sections] == ["Basics", "Setup options", "People"]
     # Only creation has the region and the "Start from" choices.
     assert {"region", "start_from", "copy_from"} <= set(create_form.fields)
     assert not {"region", "start_from", "copy_from"} & set(edit_form.fields)

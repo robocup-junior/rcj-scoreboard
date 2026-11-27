@@ -94,16 +94,6 @@
 .team-reach-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
 .team-reach-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 
-/* Fields page: the league chips of the "Add fields" form (static/js/field_rows.js). */
-.field-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
-.field-chip {
-  display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .7rem;
-  border: 1px solid var(--line-2, #bbb); border-radius: 99px; font-size: .85rem; cursor: pointer;
-}
-.field-chip.is-suggested { border: 1px dashed #198754; color: #198754; }
-.field-chip.is-ticked { border-style: solid; border-color: currentColor; font-weight: 600; }
-.field-will { font-size: .9rem; min-height: 1.3em; }
-
 /* The pick list (core.web.widgets.PickList, static/js/picklist.js): search, sticky headings, count. */
 .pl-tools { margin-bottom: 0.4rem; }
 .pl-search { max-width: 22rem; }
@@ -144,6 +134,10 @@
 .pl-pop-panel[hidden] { display: none; }
 .pl-pop-panel .pl-search { max-width: none; }
 .pl-pop-foot { margin-top: 0.25rem; text-align: right; font-size: 0.85rem; }
+/* In a table cell: open to the left, and out of the table's scroll box while open. */
+td .pl-pop[data-pl-pop-ready] .pl-pop-panel { left: auto; right: 0; text-align: left; }
+.table-wrap:has(.pl-pop-panel:not([hidden])),
+main .table:has(.pl-pop-panel:not([hidden])) { overflow: visible; }
 
 /* The audience tree (core.forms.audience.AudienceTree, static/js/audience_tree.js). */
 .audience-tree .aud-contacts { margin-left: 0.75rem; font-weight: 400; font-size: 0.8rem; white-space: nowrap; display: inline-flex; gap: 0.5rem; align-items: center; }
@@ -301,8 +295,11 @@
 .fbar-row label, .fbar-row .fbar-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
 .fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
 .fbar-row .pl-pop-btn { font-size: 13px; line-height: 1.5; padding: 4px 8px; }  /* the League picker is as tall as the other controls */
+.fbar-row .btn:not(.pl-pop-btn) { font-size: 13px; line-height: 1.5; padding: 4px 10px; }  /* a button next to an input is the input's height */
 .fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
 .fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
+.fbar-actions { display: flex; gap: 6px; align-self: end; }  /* the page's own buttons (Table/Grid, Add person …), after the count, level with the inputs */
+.fbar-actions .btn-group { margin-right: 6px; }  /* the Table/Grid switch apart from the buttons that act */
 .fbar-row .fbar-end { order: 1; font-size: 13px; padding: 4px 8px; }  /* after the count: the row's right end (the schedule's Print) */
 .fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
 .fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
@@ -417,6 +414,47 @@ fieldset:disabled .score-reset { display: none; }
 .sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; }
 .sort-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .sort-arrow { display: inline-block; min-width: 1em; margin-left: .25em; font-size: .75em; }
+
+/* The ranked picker (core.web.widgets.RankedPicker, static/js/ranked_picker.js): picked | available. */
+.ranker { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
+@media (max-width: 767.98px) { .ranker { grid-template-columns: 1fr; } }
+.ranker-nojs { grid-column: 1 / -1; margin: 0; }
+.ranker-title { font-size: .9rem; font-weight: 600; margin: 0 0 .35rem; }
+.ranker-list { list-style: none; padding: 0; margin: 0; }
+.ranker-item { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; margin-bottom: .35rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.ranker-label { flex: 1 1 auto; margin: 0; min-width: 0; }
+.ranker-input { width: 4.5rem; flex: none; }
+.ranker-rank, .ranker-buttons, .ranker-empty { display: none; }
+.ranker.is-enhanced .ranker-nojs, .ranker.is-enhanced .ranker-input { display: none; }
+.ranker.is-enhanced .ranker-buttons { display: inline-flex; gap: .25rem; flex: none; }
+.ranker.is-enhanced .ranker-buttons .btn { min-width: 2.25rem; min-height: 2.25rem; }
+.ranker.is-enhanced [data-ranker-picked] [data-ranker="add"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="up"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="down"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="remove"] { display: none; }
+.ranker.is-enhanced [data-ranker-picked] .ranker-rank { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 99px; background: var(--accent); color: #fff; font-size: .8rem; font-weight: 600; }
+.ranker.is-enhanced [data-ranker-picked] { min-height: 3rem; padding: .35rem; border: 2px dashed var(--line-2); border-radius: 8px; }
+.ranker.is-enhanced:not(.has-picks) .ranker-empty { display: block; margin: .35rem 0 0; }
+
+/* How many of each document a Document reviewer can review (people/_review_counts.html). */
+.review-counts-list { list-style: none; padding: 0; margin: 0; max-width: 32rem; }
+.review-count { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.review-count[hidden] { display: none; }
+.review-count label { flex: 1 1 auto; margin: 0; min-width: 0; }
+.review-count input { width: 5.5rem; flex: none; }
+.review-count .invalid-feedback { flex-basis: 100%; }
+.review-counts.is-enhanced .review-counts-nojs { display: none; }
+/* Calendar item categories (team_events/categories.html): a table on wide screens, one stacked card per category below 900px. */
+@media (max-width: 899.98px) {
+  .cat-table, .cat-table tbody, .cat-table tr, .cat-table td { display: block; width: 100%; }
+  .cat-table thead { display: none; }
+  .cat-table tr { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .75rem; margin-bottom: .75rem; }
+  .cat-table td { border: 0; padding: .25rem 0; text-align: left !important; }
+  .cat-table td:empty { display: none; }
+  .cat-table td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; font-weight: 600; color: var(--ink-2); }
+  .cat-table td.cat-label { display: flex; align-items: center; gap: .5rem; font-weight: 600; }
+  .cat-table td.cat-del { text-align: right !important; }
+}
 
 /* Tournament page for visitors and people below the committee: hero, tasks, team finder,
    league cards and the calendar items (templates/tournament/dashboard.html). */

@@ -17,7 +17,7 @@ from soccer.schedule.changes import (
 )
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.schedule_changes_helpers import MIN, change, data, url
+from soccer.tests.schedule_changes_helpers import MIN, _seven_oclock_now, change, data, url
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -32,15 +32,12 @@ pytestmark = pytest.mark.django_db
 
 @pytest.mark.parametrize("with_assignments", [False, True])
 def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kinds(
-    host_client, stage, monkeypatch, with_assignments
+    host_client, stage, with_assignments
 ):
-    from types import SimpleNamespace
-
-    from django.utils import timezone
-
     tournament = stage.league.tournament
+    to_nine = _seven_oclock_now(tournament)
     slot_25(tournament)
-    field = open_field(tournament)
+    field = open_field(tournament)  # opens at 09:00, the proposal
     match = (
         scheduled_match(stage, field=field, start=at(tournament, 10))
         if with_assignments
@@ -61,11 +58,8 @@ def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kin
         )
     template = tournament.schedule_template
     template.referees_per_match = 2 if with_assignments else 0
+    threshold = template.rest_threshold_minutes = to_nine + 10  # 09:00 is short notice
     template.save()
-    monkeypatch.setattr(
-        "soccer.schedule.changes.timezone",
-        SimpleNamespace(now=lambda: at(tournament, 8, 50), is_naive=timezone.is_naive),
-    )
     payload = {"action": "resolve", "version": match.version}
     before = (match.scheduled_start, match.field_id, match.version)
 
@@ -78,7 +72,7 @@ def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kin
     assert proposal.start == at(tournament, 9) and proposal.field == field
     html = response.content.decode()
     assert "Proposed schedule" in html and "09:00" in html
-    assert "less than 30 minutes from now" in html
+    assert f"less than {threshold} minutes from now" in html
     resolve_form = next(
         form
         for form in re.findall(r"<form\b.*?</form>", html, flags=re.S)
@@ -236,16 +230,12 @@ def test_manual_pending_final_before_its_feeders_requires_confirmation(
 
 @pytest.mark.parametrize("with_team_overlap", [False, True])
 def test_manual_warning_retry_keeps_current_confirmation_level(
-    host_client, planned_final_for_resolution, monkeypatch, with_team_overlap
+    host_client, seven_oclock, planned_final_for_resolution, with_team_overlap
 ):
-    from types import SimpleNamespace
-
-    from django.utils import timezone
-
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
     template = tournament.schedule_template
-    template.rest_threshold_minutes = 30
+    template.rest_threshold_minutes = seven_oclock - 5  # 09:00 is not short notice yet
     template.save()
     field = next(
         field
@@ -261,11 +251,6 @@ def test_manual_warning_retry_keeps_current_confirmation_level(
             start=at(tournament, 9),
             home_team=final.home_team,
         )
-    clock = SimpleNamespace(value=at(tournament, 8, 29))
-    monkeypatch.setattr(
-        "soccer.schedule.changes.timezone",
-        SimpleNamespace(now=lambda: clock.value, is_naive=timezone.is_naive),
-    )
     payload = data(final, field, hour=9)
 
     def confirm(response):
@@ -283,7 +268,9 @@ def test_manual_warning_retry_keeps_current_confirmation_level(
     assert first.status_code == 400
     assert registry.BEFORE_FEEDERS in first.context["schedule_confirm_kinds"]
     assert registry.SHORT_NOTICE not in first.context["schedule_confirm_kinds"]
-    clock.value = at(tournament, 8, 31)
+    # Meanwhile the organizers raise the threshold: 09:00 is now short notice.
+    template.rest_threshold_minutes = seven_oclock + 5
+    template.save()
     second = confirm(first)
     assert second.status_code == 400
     assert {registry.BEFORE_FEEDERS, registry.SHORT_NOTICE} <= set(

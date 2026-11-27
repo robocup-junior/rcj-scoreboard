@@ -6,7 +6,6 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.referees.csv_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.tests.factories import (
@@ -15,6 +14,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
+from tests.helpers import give_permission
 
 # The layout most tests write their rows in; the newer columns have tests of their own.
 LATER_COLUMNS = ("past_events", "organizations", "regions", "login_email", "notify_consent")
@@ -62,9 +62,9 @@ def vis(tournament):
 def _existing_mia(tournament, league, vis):
     mia = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
-        notes="keep me",
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__notes="keep me",
         experience_level=4,
     )
     RefereeLeagueEligibilityFactory(referee=mia, league=league)
@@ -82,7 +82,7 @@ def client_as(client_for, tournament):
         if "." not in role:
             return client_for(role)
         user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+        give_permission(user, tournament, role)
         new_client = Client()
         new_client.force_login(user)
         return new_client

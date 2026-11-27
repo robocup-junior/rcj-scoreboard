@@ -134,6 +134,7 @@ class League(models.Model):
     table_type = models.CharField(
         max_length=20,
         blank=True,
+        verbose_name="field type",
         help_text=(
             "The kind of field this league plays on. New fields of that type start with this "
             "league ticked."

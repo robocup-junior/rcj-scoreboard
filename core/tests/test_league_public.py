@@ -127,8 +127,8 @@ def test_visitor_sees_the_current_stage_standings_and_no_teams_fields_buttons(
     panel = html.split('id="league-standings"')[1].split('<div class="meta-row">')[0]
     assert "Second round" in panel and "Full standings" in panel
     kwargs = {"slug": public_tournament.slug, "abbrev": "SO"}
-    for name in ("tournament:team_list", "tournament:field_list"):
-        assert reverse(name, kwargs=kwargs) not in html
+    assert reverse("tournament:team_list", kwargs=kwargs) not in html
+    assert reverse("tournament:locations", kwargs={"slug": public_tournament.slug}) not in html
 
 
 def _full_standings(client, league):
@@ -167,7 +167,7 @@ def test_below_committee_dashboard_has_no_leagues_teams_referees_line(
     client_for, public_tournament
 ):
     html = (
-        client_for("soccer.scorekeeper")
+        client_for("soccer.inspector")
         .get(reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug}))
         .content.decode()
     )

@@ -491,6 +491,20 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .side-toggle-spacer { flex: 0 0 20px; }
 .side-league-head { display: flex; align-items: center; padding-left: 12px; }
 .side-league-head .side-item.nested { flex: 1; min-width: 0; padding-left: 6px; }
+/* People and Messages (templates/_sidebar.html) fold the same way; the toggle replaces the item's left padding. */
+.side-fold-head { display: flex; align-items: center; padding-left: 4px; }
+.side-fold-head .side-item { flex: 1; min-width: 0; padding-left: 4px; }
+.side-fold-badge { display: none; }
+.side-toggle[aria-expanded="false"] + .side-item .side-fold-badge { display: inline-block; }
+/* A foldable group's items sit indented behind a guide line under the group's icon, so they
+   visibly belong to it: People and Messages, and each sport's tools and leagues. */
+.side-fold-body { margin-left: 36px; border-left: 1px solid var(--line); }
+.side-fold-body .side-item.nested { padding-left: 14px; }
+.side-group-body > .side-tools,
+.side-group-body > .side-league { margin-left: 20px; border-left: 1px solid var(--line); }
+.side-group-body > .side-tools { padding-left: 14px; }
+.side-group-body > .side-league > .side-league-head { padding-left: 4px; }
+.side-group-body > .side-league .side-item.nested-2 { padding-left: 40px; }
 
 /* Page head */
 .main-head {
@@ -554,13 +568,14 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .role-picker-menu { min-width: 12rem; max-height: 18rem; overflow-y: auto; }
 .role-picker-menu .form-check { margin: 0; padding-left: 2.25rem; cursor: pointer; }
 
-/* Volunteer assignment grid: scrolls both ways inside its own box so the header row and
-   the name column can stay pinned while a host works through a long list. */
+/* Volunteer assignment grid: as wide as its box, which scrolls (both ways) only when the grid
+   still does not fit, with the header row and the name column pinned while a host works
+   through a long list. */
 .volunteer-grid-wrap { max-height: 75vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 /* Outranks `main .table`, whose overflow clip would turn the sticky cells off; the
    wrapper already draws the border and rounding. */
 .table-wrap > .table.volunteer-grid {
-  width: auto;
+  width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   overflow: visible;
@@ -581,15 +596,13 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
   border-right: 1px solid var(--line-2);
 }
 .volunteer-grid thead .grid-name { z-index: 3; vertical-align: bottom; }
-/* Role names read bottom-up so a column is only as wide as its checkbox. */
-.volunteer-grid .grid-col { vertical-align: bottom; text-align: center; padding: 6px 4px; }
+/* Role names wrap at their spaces, whole and level, so no name is ever cut off. */
+.volunteer-grid .grid-col { vertical-align: bottom; text-align: center; padding: 6px 4px; min-width: 4rem; }
 .volunteer-grid .grid-col > span {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  white-space: nowrap;
-  max-height: 10rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: block;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.3;
   font-size: 12px;
   font-weight: 500;
 }
@@ -636,9 +649,6 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 @media (prefers-reduced-motion: reduce) {
   .toast-stack .toast-item { transition: none; }
 }
-
-/* Users & roles advanced view: a row dims while its autosave is in flight. */
-.staff-people tr.row-saving > * { opacity: .6; }
 
 /* Pills and identifier badges */
 .pill {

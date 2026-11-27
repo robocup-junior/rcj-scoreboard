@@ -28,7 +28,6 @@ def event_data(event: TeamEvent, *, starts_at, ends_at) -> dict:
         "kind": event.kind,
         "starts_at": starts_at,
         "ends_at": ends_at,
-        "place": event.place,
         "fields": list(event.fields.all()),
         "staff": event.staff,
         "public": event.public,
@@ -86,9 +85,15 @@ def event_marks(event: TeamEvent, days, *, minutes_from, minutes_to, step=5) -> 
     return {"marks": marks}
 
 
-def move_event(tournament, event: TeamEvent, *, starts_at, confirm: bool) -> TeamEvent:
-    """Move ``event`` to start at ``starts_at``, keeping its length. Raises what
-    ``save_team_event`` raises."""
+def move_event(
+    tournament, event: TeamEvent, *, starts_at, confirm: bool, swap_field=None
+) -> TeamEvent:
+    """Move ``event`` to start at ``starts_at``, keeping its length; ``swap_field`` ``(from,
+    to)`` also moves it from one of its locations to another. Raises what ``save_team_event``
+    raises (overlaps on the new location warn like any other)."""
     duration = event.ends_at - event.starts_at
     data = event_data(event, starts_at=starts_at, ends_at=starts_at + duration)
+    if swap_field is not None:
+        source, target = swap_field
+        data["fields"] = [f for f in data["fields"] if f.pk != source.pk] + [target]
     return save_team_event(tournament, data, event=event, confirm=confirm)

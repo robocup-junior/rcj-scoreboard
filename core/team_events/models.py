@@ -1,6 +1,6 @@
 """Calendar events: one model for everything on the calendar that is not a game (#435, #388).
 
-An event has a time, a place, a kind (interview, briefing, lunch, blocked period, ...) and a
+An event has a time, locations (fields or rooms), a kind (interview, briefing, lunch, blocked period, ...) and a
 **scope**: who it is for. The scope is any combination of disciplines, leagues, single teams
 and groups of teams; nothing selected means the whole competition. It replaces the two old
 kinds of event (the day-level ``EventBlock`` and the team-bound ``TeamEvent``). The class keeps
@@ -18,12 +18,15 @@ lock; the model only holds the rules that hold for every row.
 import datetime
 import threading
 
+from auditlog.models import LogEntry
+from auditlog.receivers import check_disable
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import m2m_changed, post_delete, pre_delete
 from django.dispatch import receiver
 
+from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.audience_readers import effective as audience_effective
 from core.models import Field, League, Team, Tournament
 
@@ -57,6 +60,9 @@ INFO = "info"
 KIND_PRESET_SCHEDULING = {"blocked": AVOID, "soft": TRY_TO_AVOID, "info": INFO}
 
 SCHEDULING_VALUES = ("info", "", "try", "avoid")
+#: The seat rows of an item (who runs it, with a role): prefetch them wherever many items'
+#: publish state or published view is read (``TeamEvent.seat_keys``).
+SEAT_ROWS = ("teameventuser_set", "teameventreferee_set")
 SCHEDULING_CHOICES = [
     ("info", "Info only"),
     ("", "Normal"),
@@ -90,6 +96,12 @@ class EventCategory(models.Model):
     )
     default_scheduling = models.CharField(max_length=5, blank=True, default="")
     default_public = models.BooleanField(default=False)
+    needs = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Who an item of this category needs, as [{"role", "label", "count"}] '
+        "(core.people.service): the role key, how it is shown, and how many.",
+    )
 
     class Meta:
         verbose_name = "calendar item category"
@@ -158,17 +170,12 @@ class TeamEvent(models.Model):
     )
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
-    place = models.CharField(
-        max_length=120,
-        blank=True,
-        help_text="Free text, e.g. 'Room B'. Leave empty when the calendar item uses a field.",
-    )
     fields = models.ManyToManyField(
         Field,
         blank=True,
         related_name="team_events",
-        help_text="Fields the calendar item holds: each is busy for the calendar item's time. Calendar items rarely "
-        "span fields.",
+        help_text="Locations the calendar item holds (fields or rooms): each is busy for the "
+        "calendar item's time.",
     )
     # The scope. Any combination; all three empty means the whole competition.
     disciplines = models.CharField(
@@ -213,15 +220,19 @@ class TeamEvent(models.Model):
         blank=True,
         help_text="Where the grid restarts. Only with a custom restart.",
     )
-    # The people running the event are linked records, so it shows on their own schedule.
+    # The people running the event are linked records, so it shows on their own schedule. Each
+    # link carries the person's role on the item (core.people.service); "" is a named person without a
+    # seat (shown as Staff).
     staff_referees = models.ManyToManyField(
         "soccer.Referee",
+        through="TeamEventReferee",
         blank=True,
         related_name="team_events",
         help_text="Referees running this calendar item. It appears on their schedule.",
     )
     staff_users = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
+        through="TeamEventUser",
         blank=True,
         related_name="team_events",
         help_text="Other people with an account who run this calendar item. It appears on their schedule.",
@@ -258,8 +269,7 @@ class TeamEvent(models.Model):
         "categories": "category",
         "start": "start",
         "end": "end",
-        "place": "place",
-        "tables": "tables",
+        "tables": "location",
         "status": "status",
         "scope": "who it is for",
         "people": "who it is for",
@@ -390,30 +400,65 @@ class TeamEvent(models.Model):
 
         return publish_state.state(self)
 
+    def seat_keys(self) -> list[str]:
+        """``"user:<id>"`` / ``"referee:<id>"`` of the people seated on it (a role, core.people.service),
+        from the live rows (the prefetch cache when there is one)."""
+        if not self.pk:
+            return []
+        keys = [f"user:{r.user_id}" for r in self.teameventuser_set.all() if r.role]
+        return keys + [f"referee:{r.referee_id}" for r in self.teameventreferee_set.all() if r.role]
+
+    def without_seats(self, snapshot: dict | None) -> dict | None:
+        """``snapshot`` without today's seated people: seats are staff information, so taking or
+        freeing one (also for someone named at the last Publish) is never a change for teams."""
+        from core.people.service import split_key, without_people
+
+        if not snapshot:
+            return snapshot
+        seated = self.seat_keys()
+        if not seated:
+            return snapshot
+        found = [split_key(k) for k in seated]
+        out = dict(snapshot)
+        if out.get("audience"):
+            out["audience"] = without_people(out["audience"], seated)
+        if "people" in out:
+            people = out["people"] or {}
+            out["people"] = {
+                "referees": [r for r in people.get("referees", ()) if ("referee", r) not in found],
+                "users": [u for u in people.get("users", ()) if ("user", u) not in found],
+            }
+        return out
+
     def publish_snapshot(self) -> dict:
-        """The working values as a snapshot: what people would see if it were published now."""
+        """The working values as a snapshot: what people would see if it were published now.
+        Who is seated (a person with a role, core.people.service) is staff information: it is left out,
+        so seating someone neither changes what teams were told nor marks the item changed.
+        Readers of the published view lay the live seats back over it
+        (``core.team_events.service.published_view``, ``core.audience.seen``)."""
         scope = {
             "disciplines": self.discipline_list,
             "leagues": sorted(lg.pk for lg in self.leagues.all()) if self.pk else [],
             "teams": sorted(t.pk for t in self.teams.all()) if self.pk else [],
         }
-        return {
-            "name": self.name,
-            "kind": self.kind,
-            "categories": list(self.categories or [self.kind]),
-            "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
-            "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
-            "place": self.place,
-            "tables": sorted(self.field_ids),
-            "status": self.status,
-            "scope": scope,
-            "people": {
-                "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
-                "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
-            },
-            "audience": audience_effective(self),
-            "public": self.public,
-        }
+        return self.without_seats(
+            {
+                "name": self.name,
+                "kind": self.kind,
+                "categories": list(self.categories or [self.kind]),
+                "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
+                "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
+                "tables": sorted(self.field_ids),
+                "status": self.status,
+                "scope": scope,
+                "people": {
+                    "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
+                    "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
+                },
+                "audience": audience_effective(self),
+                "public": self.public,
+            }
+        )
 
     def restore_snapshot(self, snapshot: dict) -> None:
         """Put the working values back to ``snapshot`` (``publish_state.discard``)."""
@@ -439,9 +484,7 @@ class TeamEvent(models.Model):
 
     @property
     def place_label(self) -> str:
-        """Where it is: the free-text place, else the names of its tables."""
-        if self.place:
-            return self.place
+        """Where it is: the names of its locations."""
         return ", ".join(f.name for f in self.held_fields)
 
     # --- Scope -------------------------------------------------------------------------
@@ -502,6 +545,54 @@ class TeamEvent(models.Model):
             errors["custom_start"] = "Only a custom restart has a start time."
         if errors:
             raise ValidationError(errors)
+
+
+class TeamEventReferee(models.Model):
+    """A referee running a calendar item, with their role on it (``TeamEvent.staff_referees``).
+    The table is the one the plain link used (migration ``core/0078``)."""
+
+    teamevent = models.ForeignKey(TeamEvent, on_delete=models.CASCADE)
+    referee = models.ForeignKey("soccer.Referee", on_delete=models.CASCADE)
+    role = models.CharField(max_length=60, blank=True, default="")
+
+    class Meta:
+        db_table = "core_teamevent_staff_referees"
+        verbose_name = "referee on a calendar item"
+        unique_together = [("teamevent", "referee")]
+
+    def __str__(self):
+        return f"{self.referee} @ {self.teamevent} ({self.role or 'staff'})"
+
+
+class TeamEventUser(models.Model):
+    """A person with an account running a calendar item, with their role on it
+    (``TeamEvent.staff_users``). The table is the one the plain link used."""
+
+    teamevent = models.ForeignKey(TeamEvent, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    role = models.CharField(max_length=60, blank=True, default="")
+
+    class Meta:
+        db_table = "core_teamevent_staff_users"
+        verbose_name = "person on a calendar item"
+        unique_together = [("teamevent", "user")]
+
+    def __str__(self):
+        return f"{self.user} @ {self.teamevent} ({self.role or 'staff'})"
+
+
+@receiver(m2m_changed, sender=TeamEventReferee, dispatch_uid="core.seat_rows_created.referee")
+@receiver(m2m_changed, sender=TeamEventUser, dispatch_uid="core.seat_rows_created.user")
+@check_disable
+def _log_new_seats(sender, instance, action, reverse, pk_set, **kwargs):
+    """``add()`` / ``set()`` insert seat rows in bulk, past auditlog's signals: each gets its
+    CREATE entry here. ``remove()`` / ``clear()`` delete row by row and are logged as deletes."""
+    if action != "post_add" or not pk_set:
+        return
+    person = "referee_id" if sender is TeamEventReferee else "user_id"
+    mine, theirs = (person, "teamevent_id") if reverse else ("teamevent_id", person)
+    rows = sender.objects.filter(**{mine: instance.pk, f"{theirs}__in": pk_set})
+    log_bulk(not_yet_logged(rows), action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
 @receiver(m2m_changed, sender=TeamEvent.leagues.through)

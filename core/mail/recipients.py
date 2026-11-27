@@ -95,11 +95,11 @@ class Recipients:
 
 def _resolve_audience(tournament, audience: dict) -> dict:
     """The audience's people as rows: ``{"teams": {team pk: contact kinds}, "referees": {pk:
-    Referee}, "volunteers": {pk: Volunteer}, "users": {pk: User}}``. The reading is
+    Referee}, "volunteers": {pk: Person}, "users": {pk: User}}``. The reading is
     ``core.audience.resolve``, the one resolver every "who is it for" uses (P-M15b)."""
     from core import audience as aud
     from core.models import User
-    from core.volunteers.models import Volunteer
+    from core.people.models import Person
     from soccer.models import Referee
 
     directory = aud.Directory(tournament)
@@ -109,7 +109,7 @@ def _resolve_audience(tournament, audience: dict) -> dict:
             r.pk: r
             for r in Referee.objects.filter(
                 tournament=tournament, active=True, pk__in=found.referees
-            ).select_related("user")
+            ).select_related("person__user")
         }
         if found.referees
         else {}
@@ -117,7 +117,7 @@ def _resolve_audience(tournament, audience: dict) -> dict:
     volunteers = (
         {
             v.pk: v
-            for v in Volunteer.objects.filter(
+            for v in Person.objects.filter(
                 tournament=tournament, pk__in=found.volunteers
             ).select_related("user")
         }
@@ -175,9 +175,13 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
             out.skipped_teams.append(team)
     out.referees = [
         _person(
-            f"{r.first_name} {r.last_name}", (r.user.email if r.user_id else "") or r.login_email
+            r.person.full_name,
+            (r.person.user.email if r.person.user_id else "") or r.person.email,
         )
-        for r in sorted(resolved["referees"].values(), key=lambda r: (r.last_name, r.first_name))
+        for r in sorted(
+            resolved["referees"].values(),
+            key=lambda r: (r.person.last_name, r.person.first_name),
+        )
     ]
     out.volunteers = [
         _person(f"{v.first_name} {v.last_name}", v.email or (v.user.email if v.user_id else ""))

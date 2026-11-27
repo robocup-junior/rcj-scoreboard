@@ -296,14 +296,9 @@ def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
     assert [(t, a.pk, b.pk) for t, a, b in problems.team_overlaps(tournament)] != []
 
 
-def test_calendar_and_team_event_editors_use_the_shared_words():
+def test_team_event_editors_use_the_shared_words():
     from pathlib import Path
 
-    from soccer.calendar import provider as calendar
-    from soccer.schedule import warnings as registry
-
-    assert calendar._PROBLEM_TEXT[registry.SOFT_BLOCK] == registry.name(registry.SOFT_BLOCK)
-    assert calendar._PROBLEM_TEXT[registry.TEAM_EVENT_OVERLAP] == "Overlaps a calendar item"
     root = Path(__file__).resolve().parents[2] / "templates"
     for name in ("add_events.html", "_warnings.html"):
         text = (root / "team_events" / name).read_text()

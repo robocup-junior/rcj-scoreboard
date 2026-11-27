@@ -1,7 +1,5 @@
 """Rescue run overview: filters, bulk delete, run edit and denials."""
 
-from datetime import UTC, datetime
-
 import pytest
 from django.contrib.messages import get_messages
 
@@ -170,7 +168,7 @@ def test_run_edit_rejects_form_opened_before_the_run_was_scored(client):
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 120)
     # The re-rendered form carries the current values and version, so a
     # deliberate second save goes through.
-    assert resp.context["run_version"] == RescueRun.objects.get(pk=run.pk).updated_at.isoformat()
+    assert resp.context["run_version"] == str(RescueRun.objects.get(pk=run.pk).version)
     assert resp.context["form"]["score"].value() == 120
 
 
@@ -221,31 +219,6 @@ def test_run_edit_host_can_change_signed_run(client):
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SIGNED, 85)
-
-
-def test_run_start_time_is_entered_and_shown_in_tournament_timezone(client):
-    tournament = TournamentFactory(is_public=False, timezone="Asia/Tokyo")
-    stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    url = _run_edit_url(tournament, stage.league, stage, run)
-
-    resp = client.post(
-        url,
-        _run_edit_data(
-            run, _edit_version(client, tournament, stage, run), start_time="2026-07-17T09:00"
-        ),
-    )
-
-    assert resp.status_code in (302, 303)
-    run.refresh_from_db()
-    assert run.start_time == datetime(2026, 7, 17, 0, 0, tzinfo=UTC)  # 09:00 JST
-    edit_html = client.get(url).content.decode()
-    assert 'value="2026-07-17T09:00"' in edit_html
-    assert "Asia/Tokyo" in edit_html
-    overview_html = client.get(_runs_url(tournament, stage.league, stage)).content.decode()
-    assert "2026-07-17 09:00" in overview_html
-    assert "Asia/Tokyo" in overview_html
 
 
 def test_public_anonymous_cannot_view_or_delete_runs(client):

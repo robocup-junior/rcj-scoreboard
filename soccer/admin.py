@@ -132,18 +132,18 @@ class MatchAdmin(admin.ModelAdmin):
 
 
 @admin.register(Referee)
-class RefereeAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
-    host_only_field = "notes"
-    list_display = ("last_name", "first_name", "tournament", "experience_level", "active")
+class RefereeAdmin(admin.ModelAdmin):
+    list_display = ("__str__", "tournament", "experience_level", "active")
     list_filter = ("tournament", "active")
-    list_select_related = ("tournament",)
-    search_fields = ("last_name", "first_name")  # never `notes`: host-only
+    list_select_related = ("tournament", "person")
+    search_fields = ("person__last_name", "person__first_name")  # never `notes`: host-only
     autocomplete_fields = ("tournament",)
+    raw_id_fields = ("person",)
     readonly_fields = ("created_at",)
     ordering = (
         models.F("experience_level").desc(nulls_last=True),
-        "last_name",
-        "first_name",
+        "person__last_name",
+        "person__first_name",
         "id",
     )
 
@@ -153,7 +153,7 @@ class RefereeAvailabilityAdmin(admin.ModelAdmin):
     list_display = ("referee", "starts_at", "ends_at")
     list_filter = ("referee__tournament",)
     list_select_related = ("referee__tournament",)
-    search_fields = ("referee__last_name", "referee__first_name")
+    search_fields = ("referee__person__last_name", "referee__person__first_name")
     autocomplete_fields = ("referee",)
     readonly_fields = ("created_at",)
 
@@ -163,7 +163,7 @@ class RefereeLeagueEligibilityAdmin(admin.ModelAdmin):
     list_display = ("referee", "league")
     list_filter = ("league__tournament", "league")
     list_select_related = ("referee", "league__tournament")
-    search_fields = ("referee__last_name", "referee__first_name", "league__name")
+    search_fields = ("referee__person__last_name", "referee__person__first_name", "league__name")
     autocomplete_fields = ("referee", "league")
     readonly_fields = ("created_at",)
 
@@ -193,7 +193,7 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
         if matches:
             codes = ", ".join(match.code for match in matches)
             raise forms.ValidationError(
-                f"{referee.first_name} {referee.last_name} is still assigned to {codes} with "
+                f"{referee.person.full_name} is still assigned to {codes} with "
                 f"{team.name}. Unassign those matches first (or add the conflict on the "
                 "referee page, which offers to unassign them)."
             )
@@ -207,7 +207,7 @@ class RefereeTeamConflictAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
     list_display = ("referee", "team")
     list_filter = ("team__league__tournament",)
     list_select_related = ("referee", "team__league__tournament")
-    search_fields = ("referee__last_name", "referee__first_name", "team__name")
+    search_fields = ("referee__person__last_name", "referee__person__first_name", "team__name")
     autocomplete_fields = ("referee", "team")
     readonly_fields = ("created_at",)
 
@@ -220,7 +220,7 @@ class MatchRefereeAdmin(admin.ModelAdmin):
     list_display = ("match", "referee", "role", "pinned", "assigned_at")
     list_filter = ("role", "match__stage__league__tournament", "match__stage")
     list_select_related = ("match__stage__league__tournament", "referee")
-    search_fields = ("match__code", "referee__last_name", "referee__first_name")
+    search_fields = ("match__code", "referee__person__last_name", "referee__person__first_name")
     autocomplete_fields = ("match", "referee")
     readonly_fields = ("assigned_at",)
 

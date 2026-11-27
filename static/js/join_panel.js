@@ -1,20 +1,22 @@
-// Volunteer Accounts, "What this means right now": recompute the sentences, the red warning and
+// People, "What this means right now": recompute the sentences, the red warning and
 // the grey note as the Approvals switches are ticked, before anything is saved. The words come
-// from the server (core.volunteers.requests.SENTENCES, embedded as #join-model), so they exist
-// once; this file only repeats the rules of core.volunteers.requests.join_summary.
+// from the server (core.people.applications.SENTENCES, embedded as #join-model), so they exist
+// once; this file only repeats the rules of core.people.applications.join_summary.
 (function () {
   "use strict";
 
   var box = document.querySelector("[data-join-box]");
   var modelEl = document.getElementById("join-model");
-  var form = document.querySelector("form[data-join-settings]");
-  if (!box || !modelEl || !form) return;
+  // General (the volunteer form switch) and Approvals are separate forms.
+  var forms = document.querySelectorAll("form[data-join-settings]");
+  if (!box || !modelEl || !forms.length) return;
   var model = JSON.parse(modelEl.textContent);
   var S = model.sentences;
 
   function on(name) {
-    var el = form.querySelector('input[name="' + name + '"]');
-    return !!(el && el.checked);
+    var el = document.querySelector('form[data-join-settings] input[name="' + name + '"]');
+    if (!el) return !!(model.saved && model.saved[name]);  // set on another page
+    return el.checked;
   }
   function fill(text, vars) {
     return text.replace(/\{(\w+)\}/g, function (_, k) { return vars[k] === undefined ? "" : vars[k]; });
@@ -28,7 +30,6 @@
     var live = model.links.filter(function (l) { return l.live; });
     var lines = [
       v2v ? S.v2v_on : S.v2v_off,
-      on("referees_may_decide_requests") ? S.referees_on : S.referees_off,
       formOpen ? S.form_on : accept ? S.form_private : S.form_off,
     ];
     live.forEach(function (l) {
@@ -73,5 +74,5 @@
     noteEl.hidden = !out.note;
   }
 
-  form.addEventListener("change", render);
+  forms.forEach(function (form) { form.addEventListener("change", render); });
 })();

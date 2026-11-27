@@ -29,12 +29,12 @@ def _slug(tournament):
 # --- E2: the portal link exists with the team -----------------------------------------------
 
 
-def test_the_my_teams_card_opens_the_portal_of_every_kind_of_team(client, user, tournament):
+def test_the_home_card_opens_the_portal_of_every_kind_of_team(client, user, tournament):
     team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="onstage"))
     team.contacts.create(email=user.email, kind="mentor")
     client.force_login(user)
-    body = client.get(reverse("core:my_teams")).content.decode()
-    assert "Open team portal" in body and f"/team/{team.pk}/" in body
+    body = client.get(reverse("core:home")).content.decode()
+    assert f"/team/{team.pk}/" in body
 
 
 # --- E2: the red confirmation when the person changes -----------------------------------------

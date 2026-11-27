@@ -25,7 +25,7 @@ def _initials(person):
 
 
 def _row(match, cap=None, *, public=False):
-    initials = (_initials(mr.referee) for mr in match.match_referees.all())
+    initials = (_initials(mr.referee.person) for mr in match.match_referees.all())
     has_result = match.home_goals is not None and match.away_goals is not None
     return {
         "code": match.code,
@@ -57,7 +57,7 @@ def stage_match_sections(stage, *, with_reach=False, public=False):
         queryset = queryset.published()
     matches = list(
         queryset.select_related("stage_round", "home_team", "away_team", "field")
-        .prefetch_related("match_referees__referee")
+        .prefetch_related("match_referees__referee__person")
         .order_by("sequence", "id")
     )
     if public:

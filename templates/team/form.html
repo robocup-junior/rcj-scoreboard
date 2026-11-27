@@ -20,8 +20,8 @@
       <div class="team-details-grid">{% for field in form %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}</div>
     </section>
     <section class="team-edit-section" aria-labelledby="team-contacts-title">
-      <div class="team-edit-section-head"><div><h2 id="team-contacts-title">Team contacts</h2><p>Each address receives team messages and can sign in to My teams and this team's portal.</p></div><span class="team-contact-count" id="contact-count" aria-live="polite"></span></div>
-      <p class="team-contact-privacy">Discord handles and phone numbers are optional, need the contact's consent, and are visible only to organizers, committees, admins and scorekeepers. They are deleted when the tournament is archived unless you tick "Also keep them after the tournament is archived".</p>
+      <div class="team-edit-section-head"><div><h2 id="team-contacts-title">Team contacts</h2><p>Each address receives team messages and can sign in to this team's portal.</p></div><span class="team-contact-count" id="contact-count" aria-live="polite"></span></div>
+      <p class="team-contact-privacy">Discord handles and phone numbers are optional, need the contact's consent, and are visible only to organizers, committees, admins and referees. They are deleted when the tournament is archived unless you tick "Also keep them after the tournament is archived".</p>
       {{ contact_formset.management_form }}
       <div id="team-contacts">{% for contact in contact_formset %}{% include "team/_contact_row.html" %}{% endfor %}</div>
       <template id="empty-contact">{% include "team/_contact_row.html" with contact=contact_formset.empty_form %}</template>
@@ -32,7 +32,7 @@
       <div class="alert alert-warning" id="unassign-confirm" role="alert" data-affiliation-confirm>
         <p class="mb-2"><strong>The new organization or region makes {{ form.affiliation_rows|length }} assigned referee{{ form.affiliation_rows|length|pluralize }} conflict with {{ object.name }}.</strong>
           Saving unassigns them, and each match then needs a referee. Played and cancelled matches keep theirs.</p>
-        <ul class="mb-2">{% for match, referee in form.affiliation_rows %}<li>{{ match.code }}: {{ referee.first_name }} {{ referee.last_name }}</li>{% endfor %}</ul>
+        <ul class="mb-2">{% for match, referee in form.affiliation_rows %}<li>{{ match.code }}: {{ referee.person.full_name }}</li>{% endfor %}</ul>
         <input type="hidden" name="unassign_step" value="1">
         <div class="form-check">
           <input class="form-check-input{% if form.affiliation_retry %} is-invalid{% endif %}" type="checkbox" name="unassign_matches" id="id_unassign_matches" value="{{ form.affiliation_ids }}">

@@ -461,7 +461,7 @@ def test_items_the_user_cannot_act_on_are_never_the_next_step(soccer):
     stage = _swiss(soccer)
     _schedule(stage)
     _report_all(stage)
-    scorer = StaffSnapshot(grants=frozenset({"soccer.scorekeeper"}))
+    scorer = StaffSnapshot(grants=frozenset({"soccer.inspector"}))
     items = _items(soccer, staff=scorer)
     assert next_step(items, scorer) is None or next_step(items, scorer).step != "swiss_round"
     swiss_round = _by_step(items, "swiss_round")
@@ -469,14 +469,14 @@ def test_items_the_user_cannot_act_on_are_never_the_next_step(soccer):
     assert next_step(items, HOST).step == "swiss_round"
 
 
-def test_a_scorekeeper_sees_only_their_items_and_a_committee_sees_all_muted(soccer):
-    scorer = StaffSnapshot(grants=frozenset({"soccer.scorekeeper"}))
+def test_an_inspector_sees_nothing_to_act_on_and_a_committee_sees_all_muted(soccer):
+    scorer = StaffSnapshot(grants=frozenset({"soccer.inspector"}))
     committee = StaffSnapshot(grants=frozenset({"soccer.committee"}))
     _setup_done(soccer)
     _swiss(soccer)
     items = _items(soccer)
     seen = visible_items(items, scorer)
-    assert seen and all(i.actionable_by(scorer) for i in seen)
+    assert not seen
     all_seen = visible_items(items, committee)
     assert any(not i.actionable_by(committee) for i in all_seen) or len(all_seen) == len(items)
     assert len(all_seen) > len(seen)

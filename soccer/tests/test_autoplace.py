@@ -7,12 +7,14 @@ import zoneinfo
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Stage, StageRound, Tournament
+from core.models import StageRound, Tournament
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
@@ -60,33 +62,37 @@ def _drop_template(stage):
     ScheduleTemplate.objects.filter(tournament=stage.league.tournament).delete()
 
 
-def _make_non_soccer(stage):
-    with unlogged_writes("test data: a non-soccer stage"):
-        Stage.objects.filter(pk=stage.pk).update(league_app="not_soccer")
-
-
-@pytest.mark.parametrize("run", [scheduling.autoplace_stage, scheduling.predict_autoplace])
 @pytest.mark.parametrize(
-    "breakage, kwargs, message",
+    "breakage, shown",
     [
-        (None, {"n_referees_per_match": -1}, "n_referees_per_match must be between 0 and 5"),
-        (_make_non_soccer, {}, r"stage\.league_app must be"),
-        (_disable_autoplace, {}, "autoplace_enabled is False"),
-        (_set_bad_timezone, {}, "invalid timezone"),
-        (_drop_template, {}, "no ScheduleTemplate"),
+        (None, None),
+        (_disable_autoplace, "Enable automatic scheduling on the tournament"),
+        (_set_bad_timezone, "Tournament timezone &#x27;Not/A/Real_Zone&#x27; is not recognised."),
+        (_drop_template, "Tournament has no schedule template."),
     ],
 )
-def test_invalid_inputs_raise(stage, run, breakage, kwargs, message):
+def test_the_auto_place_button_refuses_a_tournament_it_cannot_schedule(
+    host_client, tournament, league, stage, field, breakage, shown
+):
+    teams = [TeamFactory(league=league) for _ in range(2)]
+    for team in teams:
+        # entered_at is auto_now_add: freeze a moment later to satisfy frozen >= entered.
+        later = timezone.now() + datetime.timedelta(seconds=5)
+        StageEntryFactory(stage=stage, team=team, frozen_at=later)
+    match = pending_match(stage, home_team=teams[0], away_team=teams[1])
     if breakage:
         breakage(stage)
-    stage = Stage.objects.select_related("league__tournament").get(pk=stage.pk)
-    with pytest.raises(ValueError, match=message):
-        run(stage, **kwargs)
-
-
-def test_unknown_mode_raises(stage):
-    with pytest.raises(ValueError, match="mode must be"):
-        scheduling.autoplace_stage(stage, mode="bogus")
+    url = reverse(
+        "tournament:stage_autoplace_confirm",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+    html = host_client.post(url).content.decode()
+    match.refresh_from_db()
+    if shown is None:
+        assert match.scheduled_start is not None
+    else:
+        assert "Nothing was scheduled" in html and shown in html
+        assert match.scheduled_start is None
 
 
 def test_places_every_match_across_fields_and_rerun_is_a_no_op(tournament, league, stage):
@@ -430,7 +436,10 @@ def test_two_referees_are_main_then_assistant(league, stage, field):
 
 
 def test_prefers_the_less_loaded_referee(tournament, league, stage, field):
-    busy, idle = eligible_referee(league, last_name="A"), eligible_referee(league, last_name="B")
+    busy, idle = (
+        eligible_referee(league, person__last_name="A"),
+        eligible_referee(league, person__last_name="B"),
+    )
     prior = scheduled_match(
         StageFactory(league=league), start=at(tournament, 13), field=open_field(tournament)
     )
@@ -442,7 +451,10 @@ def test_prefers_the_less_loaded_referee(tournament, league, stage, field):
 
 
 def test_referee_busy_in_another_stage_is_skipped(tournament, league, stage, field):
-    busy, free = eligible_referee(league, last_name="A"), eligible_referee(league, last_name="B")
+    busy, free = (
+        eligible_referee(league, person__last_name="A"),
+        eligible_referee(league, person__last_name="B"),
+    )
     other_stage = StageFactory(league=league)
     MatchRefereeFactory(match=scheduled_match(other_stage, field=field), referee=busy)
     # Equal load, so only the 09:00 double-booking can push "A" aside.

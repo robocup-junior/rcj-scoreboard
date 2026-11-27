@@ -1,13 +1,15 @@
 """Referee import views: the notify consent and login email columns."""
 
 import pytest
+from django.test import Client
 
-from core.tests.factories import UserFactory
-from core.tests.referee_import_views_helpers import _confirm, _upload
-from soccer.models import Referee
+from core.models import Person
+from core.tests.factories import LeagueFactory, UserFactory
+from core.tests.referee_import_views_helpers import _confirm, _flash, _upload
 from soccer.tests.factories import (
     RefereeFactory,
 )
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -25,7 +27,10 @@ def test_notify_consent_yes_records_a_csv_consent_for_a_referee_with_a_login_ema
     from core.models import NotificationOptIn
 
     mia = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
     )
     response = _consent_upload(host_client, tournament, "Mia,Schulz,yes")
     assert "schedule emails" in response.content.decode()
@@ -39,7 +44,7 @@ def test_notify_consent_yes_records_a_csv_consent_for_a_referee_with_a_login_ema
 def test_notify_consent_without_a_login_email_warns_and_records_nothing(host_client, tournament):
     from core.models import NotificationOptIn
 
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    RefereeFactory(tournament=tournament, person__first_name="Mia", person__last_name="Schulz")
     response = _consent_upload(host_client, tournament, "Mia,Schulz,yes", "New,Person,yes")
     assert response.content.decode().count("has no sign-in email") == 2
     _confirm(host_client, tournament, confirm_overwrite="on")
@@ -50,7 +55,10 @@ def test_notify_consent_no_or_blank_changes_nothing_and_junk_is_an_error(host_cl
     from core.models import NotificationOptIn
 
     RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
     )
     response = _consent_upload(host_client, tournament, "Mia,Schulz,no", "Tim,Roth,maybe")
     assert "Not a yes/no value" in response.content.decode()
@@ -85,18 +93,47 @@ def test_login_email_column_sets_the_login_email_and_notify_consent_applies_to_n
     )
     assert response.status_code == 200 and "Not an email" not in response.content.decode()
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(first_name="Mia")
-    assert mia.login_email == "mia@example.test" and mia.user == account
-    tim = Referee.objects.get(first_name="Tim")
-    assert tim.login_email == "tim@example.test" and tim.user is None
-    assert Referee.objects.get(first_name="Eva").login_email == ""
+    mia = Person.objects.get(first_name="Mia")
+    assert mia.email == "mia@example.test" and mia.user == account
+    tim = Person.objects.get(first_name="Tim")
+    assert tim.email == "tim@example.test" and tim.user is None
+    assert Person.objects.get(first_name="Eva").email == ""
     row = NotificationOptIn.objects.get()
     assert row.email == "mia@example.test" and row.source == "host" and row.recorded_by
 
 
+def test_an_aborted_import_mails_nobody_and_a_committed_one_mails_each_referee(
+    host_client, tournament, mailoutbox, monkeypatch
+):
+    from core.views import referee_import
+
+    rows = ("Mia,Schulz,mia@example.test,", "Tim,Roth,tim@example.test,")
+    sync_children = referee_import.RefereeImportConfirmView.sync_children
+
+    def abort_at_tim(referee, *args, **kwargs):
+        if referee.person.first_name == "Tim":
+            raise referee_import._ImportAborted("stop")
+        return sync_children(referee, *args, **kwargs)
+
+    view = referee_import.RefereeImportConfirmView
+    monkeypatch.setattr(view, "sync_children", staticmethod(abort_at_tim))
+    _login_upload(host_client, tournament, *rows)
+    response = _confirm(host_client, tournament)
+    assert "No rows were committed" in " ".join(_flash(response))
+    assert mailoutbox == []
+
+    monkeypatch.undo()
+    _login_upload(host_client, tournament, *rows)
+    _confirm(host_client, tournament)
+    assert sorted(mail.to[0] for mail in mailoutbox) == ["mia@example.test", "tim@example.test"]
+
+
 def test_login_email_is_validated_and_unique(host_client, tournament):
     RefereeFactory(
-        tournament=tournament, first_name="Old", last_name="Ref", login_email="x@example.test"
+        tournament=tournament,
+        person__first_name="Old",
+        person__last_name="Ref",
+        person__email="x@example.test",
     )
     response = _login_upload(
         host_client,
@@ -116,21 +153,24 @@ def test_login_email_overwrite_shows_the_change_and_blank_clears_but_absent_keep
     host_client, tournament
 ):
     mia = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="old@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="old@example.test",
     )
     response = _login_upload(host_client, tournament, "Mia,Schulz,new@example.test,")
     assert "old@example.test → new@example.test" in response.content.decode()
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.login_email == "new@example.test"
+    mia.person.refresh_from_db()
+    assert mia.person.email == "new@example.test"
     _upload(host_client, tournament, "Mia,Schulz,yes", header="first_name,last_name,active")
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.login_email == "new@example.test"
+    mia.person.refresh_from_db()
+    assert mia.person.email == "new@example.test"
     _login_upload(host_client, tournament, "Mia,Schulz,,")
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.login_email == "" and mia.user is None
+    mia.person.refresh_from_db()
+    assert mia.person.email == "" and mia.person.user is None
 
 
 # --- V2-5: a re-import never re-activates an opt-out --------------------------------------
@@ -142,7 +182,10 @@ def test_a_csv_yes_never_reactivates_an_address_that_opted_out(host_client, tour
     from core.models import NotificationOptIn, OutboundEmail
 
     RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
     )
     optin = NotificationOptIn.objects.create(
         tournament=tournament,
@@ -165,39 +208,122 @@ def test_blank_login_email_keeps_a_linked_account_without_the_unlink_tick(host_c
     account = UserFactory(email="mia@example.test")
     mia = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
-        login_email="mia@example.test",
-        user=account,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
+        person__user=account,
     )
     response = _login_upload(host_client, tournament, "Mia,Schulz,,")
     assert "would be unlinked" in response.content.decode()
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.user == account and mia.login_email == "mia@example.test"
+    mia.person.refresh_from_db()
+    assert mia.person.user == account and mia.person.email == "mia@example.test"
 
 
 def test_the_unlink_tick_unlinks_the_account(host_client, tournament):
     account = UserFactory(email="mia@example.test")
     mia = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
-        login_email="mia@example.test",
-        user=account,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
+        person__user=account,
     )
     _login_upload(host_client, tournament, "Mia,Schulz,,")
     _confirm(host_client, tournament, confirm_overwrite="on", confirm_unlink="on")
-    mia.refresh_from_db()
-    assert mia.user is None and mia.login_email == ""
+    mia.person.refresh_from_db()
+    assert mia.person.user is None and mia.person.email == ""
+
+
+def test_a_committee_cannot_unlink_someone_holding_a_hosts_roles(tournament):
+    """A blank cell unlinks the account like a changed e-mail would: the same gate."""
+    from core.people.service import give_role, permission_role
+
+    chair = UserFactory()
+    give_permission(chair, tournament, "soccer.committee")
+    client = Client()
+    client.force_login(chair)
+    account = UserFactory(email="mia@example.test")
+    mia = RefereeFactory(
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
+        person__user=account,
+    )
+    give_role(mia.person, permission_role(tournament, "rescue.committee"))
+    _login_upload(client, tournament, "Mia,Schulz,,")
+    response = _confirm(client, tournament, confirm_overwrite="on", confirm_unlink="on")
+
+    [message] = _flash(response)
+    assert "only an organizer can change their sign-in email" in message
+    mia.person.refresh_from_db()
+    assert mia.person.user == account and mia.person.email == "mia@example.test"
+
+
+def _reviewing_referee(tournament):
+    """A linked referee holding the soccer reviewer role, so their account holds reviewer rows."""
+    from core.people.service import give_role, permission_role
+
+    LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SRV")
+    account = UserFactory(email="mia@example.test")
+    mia = RefereeFactory(
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
+        person__user=account,
+    )
+    give_role(mia.person, permission_role(tournament, "soccer.reviewer"))
+    return mia, account
+
+
+@pytest.mark.parametrize("cell", ["", "fresh@example.test"])
+def test_a_row_that_would_unlink_a_reviewer_is_refused(host_client, tournament, cell):
+    """I4 (Ruling AL): a cleared e-mail or one with no account yet would drop their review
+    assignments; the import names the person and leaves it to the referee form."""
+    from documents.models import Reviewer
+
+    mia, account = _reviewing_referee(tournament)
+    _login_upload(host_client, tournament, f"Mia,Schulz,{cell},")
+    response = _confirm(host_client, tournament, confirm_overwrite="on", confirm_unlink="on")
+
+    [message] = _flash(response)
+    assert message == (
+        "Import aborted: Mia Schulz reviews documents with their sign-in account, which this "
+        "row would remove. Change their e-mail on the referee form instead. No rows were "
+        "committed."
+    )
+    mia.person.refresh_from_db()
+    assert mia.person.user == account and mia.person.email == "mia@example.test"
+    assert Reviewer.objects.filter(user=account).exists()
+
+
+def test_a_row_moving_a_reviewer_to_an_existing_account_moves_the_reviewer_rows(
+    host_client, tournament
+):
+    from documents.models import Reviewer
+
+    mia, account = _reviewing_referee(tournament)
+    new = UserFactory(email="new@example.test")
+    _login_upload(host_client, tournament, "Mia,Schulz,new@example.test,")
+    _confirm(host_client, tournament, confirm_overwrite="on")
+
+    mia.person.refresh_from_db()
+    assert mia.person.user == new
+    assert not Reviewer.objects.filter(user=account).exists()
+    assert Reviewer.objects.filter(user=new).exists()
 
 
 def test_a_blank_cell_for_an_unlinked_referee_needs_no_tick(host_client, tournament):
     mia = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="old@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="old@example.test",
     )
     response = _login_upload(host_client, tournament, "Mia,Schulz,,")
     assert "would be unlinked" not in response.content.decode()
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.login_email == ""
+    mia.person.refresh_from_db()
+    assert mia.person.email == ""

@@ -170,8 +170,8 @@ def test_technical_challenge_scores(client):
     assert "Alpha</a>" in response.content.decode()
 
 
-@pytest.mark.parametrize("url_name", ["rescue:rounds", "rescue:fields"])
-def test_round_and_field_create(client, url_name):
+def test_round_create(client):
+    url_name = "rescue:rounds"
     tournament = TournamentFactory(is_public=False)
     _login(client, tournament)
     response = client.post(reverse(url_name, kwargs={"slug": tournament.slug}), {"name": ""})

@@ -39,7 +39,7 @@ def test_unscheduled_planned_rounds_are_listed_as_not_yet_scheduled():
         r.round for r in schedule["unscheduled"] if "Round" in r.round and "not yet" in r.round
     ]
     assert rounds == ["Round 2 (not yet scheduled)", "Round 3 (not yet scheduled)"]
-    assert all("opponent and table to be decided" in r.title for r in schedule["unscheduled"][-2:])
+    assert all("opponent and field to be decided" in r.title for r in schedule["unscheduled"][-2:])
 
 
 def test_scheduled_planned_round_shows_its_window_without_opponent():

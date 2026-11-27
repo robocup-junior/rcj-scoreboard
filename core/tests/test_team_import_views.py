@@ -63,19 +63,19 @@ def _contacts(team):
 
 
 def test_upload_access(client_for, league):
-    assert_access(client_for, _url("team_import", league), anon=404, scorer=403)
+    assert_access(client_for, _url("team_import", league), anon=404, referee=403)
     assert b"CSV file" in client_for("host").get(_url("team_import", league)).content
 
 
 def test_example_page_shows_text_and_copy_button(client_for, league):
-    assert_access(client_for, _url("team_import_example", league), anon=404, scorer=403)
+    assert_access(client_for, _url("team_import_example", league), anon=404, referee=403)
     html = client_for("host").get(_url("team_import_example", league)).content
     assert b"data-copy-target" in html
     assert b"name,organizations,contact_kind" in html
 
 
 def test_confirm_is_host_only(client_for, public_tournament, league):
-    assert_access(client_for, _url("team_import_confirm", league), method="post", scorer=403)
+    assert_access(client_for, _url("team_import_confirm", league), method="post", referee=403)
 
 
 @pytest.mark.parametrize(
@@ -251,7 +251,7 @@ def test_example_uploaded_unchanged_imports_teams_and_contacts(host_client, leag
 
 
 def test_example_download_access_matches_the_import(client_for, league):
-    assert_access(client_for, _url("team_import_template", league), anon=404, scorer=403, host=200)
+    assert_access(client_for, _url("team_import_template", league), anon=404, referee=403, host=200)
 
 
 def test_upload_page_links_to_the_example_and_column_guide(host_client, league):

@@ -7,7 +7,8 @@ import smtplib
 from django.conf import settings
 from django.core.mail import send_mail
 
-from core.models import PendingToast, StaffGrant, TournamentMembership, User
+from core.models import PendingToast, TournamentMembership, User
+from core.people.service import held_permissions
 from core.roles import ROLES, Cap
 
 logger = logging.getLogger(__name__)
@@ -49,9 +50,9 @@ def docs_managers(league):
     host_ids = TournamentMembership.objects.filter(
         tournament=league.tournament, role=TournamentMembership.Role.HOST
     ).values_list("user_id", flat=True)
-    grant_ids = StaffGrant.objects.filter(tournament=league.tournament, role__in=roles).values_list(
-        "user_id", flat=True
-    )
+    grant_ids = held_permissions(
+        person__tournament=league.tournament, role__permission__in=roles
+    ).values_list("person__user_id", flat=True)
     return User.objects.filter(is_active=True, pk__in=[*host_ids, *grant_ids])
 
 

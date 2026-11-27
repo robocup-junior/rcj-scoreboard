@@ -6,11 +6,9 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.tests.factories import FieldFactory
-from soccer.calendar.provider import table_badge
 from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
 from soccer.schedule.changes import (
-    CONFIRMABLE_KINDS,
     TEST_TABLE,
     ScheduleChange,
     ScheduleChangeError,
@@ -113,10 +111,6 @@ def test_moving_a_match_already_on_a_test_table_in_time_does_not_ask_again(tourn
     assert match.scheduled_start == at(tournament, 9, 50)
 
 
-def test_test_table_is_a_confirmable_kind():
-    assert TEST_TABLE in CONFIRMABLE_KINDS
-
-
 def test_the_schedule_page_confirms_through_the_view(client, tournament, stage, host):
     test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
@@ -137,46 +131,34 @@ def test_the_schedule_page_confirms_through_the_view(client, tournament, stage, 
     assert match.field == test_table
 
 
-def test_test_tables_are_marked_in_labels_and_calendar_badges(tournament):
+def test_test_tables_are_marked_in_labels(tournament):
     plain = FieldFactory(tournament=tournament, name="Table 2", table_type="1v1")
     test = FieldFactory(tournament=tournament, name="Table 1", table_type="1v1", is_test=True)
-    other = FieldFactory(tournament=tournament, name="Table 3", is_test=True)
-    assert table_badge(plain) == "1v1"
-    assert table_badge(test) == "1v1 · Test field"
-    assert table_badge(other) == "Test field"
     assert "test field" in table_label(test)
     assert "test field" not in table_label(plain)
 
 
-def test_field_lists_and_detail_show_the_mark(client, tournament, league, host):
+def test_the_fields_page_marks_the_test_field(client, tournament, league, host):
     test = FieldFactory(tournament=tournament, name="Table 1", short_name="T1", is_test=True)
     FieldFactory(tournament=tournament, name="Table 2", short_name="T2")
     client.force_login(host)
-    kw = {"slug": tournament.slug}
-    html = client.get(reverse("tournament:field_list_all", kwargs=kw)).content.decode()
-    assert html.count("Test field") == 1
-    html = client.get(
-        reverse("tournament:field_list", kwargs={**kw, "abbrev": league.abbrev})
-    ).content.decode()
-    assert html.count("Test field") == 1
-    html = client.get(
-        reverse("tournament:field_detail", kwargs={**kw, "abbrev": league.abbrev, "pk": test.pk})
-    ).content.decode()
-    assert "Test field" in html
+    page = client.get(reverse("tournament:locations", kwargs={"slug": tournament.slug}))
+    marked = {t["name"] for t in page.context["data"]["tables"] if t["test"]}
+    assert marked == {"Table 1"}
+    locations = {loc["id"]: loc for loc in page.context["panel_data"]["locations"]}
+    assert locations[test.pk]["test"] is True
 
 
-def test_the_field_form_can_set_the_flag(client, tournament, league, host):
+def test_the_panel_can_set_the_flag(client, tournament, league, host):
+    field = FieldFactory(tournament=tournament, name="Table 9", short_name="T9")
     client.force_login(host)
-    url = reverse(
-        "tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
     response = client.post(
-        url,
+        reverse("tournament:locations", kwargs={"slug": tournament.slug}),
         {
+            "action": "save",
+            "pk": field.pk,
             "name": "Table 9",
-            "short_name": "T9",
             "table_type": "other",
-            "scope": "any",
             "is_test": "on",
         },
     )

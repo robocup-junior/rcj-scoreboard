@@ -463,13 +463,15 @@ def test_viewers_and_visitors_are_refused(world, client_for):
     )
 
 
-def test_d_v3_8_only_hosts_rotate_or_revoke_public_links(world, client_for, host_client):
+def test_d_v3_8_only_hosts_rotate_or_revoke_public_links(
+    world, client_for, schedule_viewer_for, host_client
+):
     t = world["tournament"]
     link = league_link(t, world["league"])
     token = link.token
     # A viewer and a schedule editor (committee) both see the link, never the controls.
-    for who in ("soccer.scorekeeper", "soccer.committee"):
-        who_client = client_for(who)
+    for who in ("viewer", "soccer.committee"):
+        who_client = schedule_viewer_for(t) if who == "viewer" else client_for(who)
         page = who_client.get(url("ical_links", t)).content
         assert token in page.decode() and b"Rotate" not in page and b"Revoke" not in page
         assert b"Only tournament organizers" in page

@@ -101,7 +101,7 @@ def findings(league: League, data: LeagueDocuments, slug: str) -> list[dict]:
             {
                 "key": f"league:{league.pk}:no_reviewers",
                 "title": f"{league.abbrev} has documents to review but no reviewers",
-                "hint": "Give someone the Document reviewer role under Volunteer Accounts.",
+                "hint": "Give someone the Document reviewer role under People.",
                 "url": reverse("documents:reviewers", kwargs={"slug": slug}),
                 "required": True,
                 "step": "item_reviewers",

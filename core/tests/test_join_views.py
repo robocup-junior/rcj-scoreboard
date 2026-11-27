@@ -12,19 +12,23 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from django.urls import reverse
 
-from core.models import JoinLink, PendingToast, StaffGrant, TournamentMembership, VolunteerRequest
+from core.forms.join import VolunteerForm
+from core.models import JoinLink, PendingToast, TournamentMembership
+from core.people.models import Person
+from core.people.service import referee_role
 from core.tests.factories import (
     LeagueFactory,
+    RoleFactory,
     TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    make_applicant,
 )
-from core.views import join as join_views
-from core.views.join import JoinView
+from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission, held_keys, link_keys, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -59,7 +63,8 @@ def _switch_off(tournament):
 def code(tournament):
     """An auto-approve link for the (private) ``tournament``: the old join code. It needs a role:
     a link without roles always waits for approval."""
-    return JoinLink.create_for(tournament, auto_approve=True, role_keys=["soccer.scorekeeper"]).code
+    link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
+    return link.code
 
 
 @pytest.fixture
@@ -155,16 +160,15 @@ class TestJoinPage:
         TournamentMembershipFactory(
             tournament=tournament, role="host", user=UserFactory(is_active=False)
         )
-        StaffGrant.objects.create(
-            user=UserFactory(), tournament=tournament, role="soccer.scorekeeper"
-        )
+        give_permission(UserFactory(), tournament, "soccer.inspector")
         response = client.post(
             _join_url(code), {"first_name": "Grace", "last_name": "Hopper", "leagues": [ir.pk]}
         )
         assert response.status_code == 302
         assert response["Location"] == _my_matches(tournament)
-        referee = Referee.objects.get(tournament=tournament, user=joiner)
-        assert (referee.first_name, referee.last_name, referee.active) == ("Grace", "Hopper", True)
+        referee = Referee.objects.get(tournament=tournament, person__user=joiner)
+        person = referee.person
+        assert (person.first_name, person.last_name, referee.active) == ("Grace", "Hopper", True)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
         toasts = PendingToast.objects.all()
         assert [t.recipient for t in toasts] == [host]
@@ -199,7 +203,7 @@ class TestJoinPage:
     ):
         TournamentMembershipFactory(tournament=tournament, user=joiner, role="host")
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
-        assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
+        assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
         membership = TournamentMembership.objects.get(tournament=tournament, user=joiner)
         assert membership.role == TournamentMembership.Role.HOST
         assert not PendingToast.objects.exists()
@@ -218,7 +222,7 @@ class TestJoinPage:
             {"first_name": "Grace", "last_name": "Hopper", "leagues": [early.pk, inherits.pk]},
         )
         tz = zoneinfo.ZoneInfo(tournament.timezone)
-        windows = Referee.objects.get(user=joiner).availability.order_by("starts_at")
+        windows = Referee.objects.get(person__user=joiner).availability.order_by("starts_at")
         days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
         assert [(w.starts_at.astimezone(tz), w.ends_at.astimezone(tz)) for w in windows] == [
             (
@@ -232,7 +236,7 @@ class TestJoinPage:
         self, client, joiner, tournament, code
     ):
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
-        assert not Referee.objects.get(user=joiner).availability.exists()
+        assert not Referee.objects.get(person__user=joiner).availability.exists()
 
     def test_availability_is_part_of_the_join_transaction(
         self, client, joiner, tournament, code, monkeypatch
@@ -240,7 +244,7 @@ class TestJoinPage:
         def fail(referee, leagues, **kwargs):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr(join_views, "fill_availability_from_time_window", fail)
+        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", fail)
         with pytest.raises(RuntimeError):
             client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert not Referee.objects.exists()
@@ -265,7 +269,7 @@ class TestJoinPage:
         response = client.get(_join_url(code))
         assert "leagues" not in response.context["form"].fields
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
-        assert Referee.objects.get(user=joiner).league_eligibilities.count() == 0
+        assert Referee.objects.get(person__user=joiner).league_eligibilities.count() == 0
 
     def test_a_foreign_league_is_rejected(self, client, joiner, tournament, code):
         LeagueFactory(tournament=tournament)
@@ -281,22 +285,22 @@ class TestJoinPage:
     def test_an_already_linked_user_goes_to_my_matches(
         self, client, joiner, tournament, code, method
     ):
-        RefereeFactory(tournament=tournament, user=joiner)
+        RefereeFactory(tournament=tournament, person__user=joiner)
         response = getattr(client, method)(
             _join_url(code), {"first_name": "Again", "last_name": "Again"}
         )
         assert response["Location"] == _my_matches(tournament)
-        assert Referee.objects.filter(user=joiner).count() == 1
+        assert Referee.objects.filter(person__user=joiner).count() == 1
 
     def test_a_double_submit_lands_on_my_matches(
         self, client, joiner, tournament, code, monkeypatch
     ):
         """The second POST of a double click passes dispatch before the first commits."""
-        RefereeFactory(tournament=tournament, user=joiner)
+        RefereeFactory(tournament=tournament, person__user=joiner)
         monkeypatch.setattr(JoinView, "existing_referee", None)
         response = client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert response["Location"] == _my_matches(tournament)
-        assert Referee.objects.filter(user=joiner).count() == 1
+        assert Referee.objects.filter(person__user=joiner).count() == 1
 
     def test_any_other_integrity_error_is_not_passed_off_as_a_double_submit(
         self, client, joiner, tournament, code, monkeypatch
@@ -306,7 +310,7 @@ class TestJoinPage:
         def clash(referee, leagues, **kwargs):
             raise IntegrityError("soccer_refereeavail_ends_after_start")
 
-        monkeypatch.setattr(join_views, "fill_availability_from_time_window", clash)
+        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", clash)
         with pytest.raises(IntegrityError):
             client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert not Referee.objects.exists()
@@ -364,17 +368,21 @@ class TestJoinLinkActions:
             {
                 "action": "create",
                 "label": "Referees",
-                "roles": ["soccer.scorekeeper"],
+                "roles": ["referee"],
                 "roles_shown": "1",
             },
         )
         assert response["Location"] == reverse(
-            "tournament:referee_list", kwargs={"slug": tournament.slug}
+            "tournament:join_links", kwargs={"slug": tournament.slug}
         )
         client.post(url, {"action": "create", "label": "Helpers Saturday"})
         referees, helpers = tournament.join_links.order_by("id")
-        assert (referees.label, referees.role_keys) == ("Referees", ["soccer.scorekeeper"])
-        assert (helpers.label, helpers.role_keys) == ("Helpers Saturday", [])
+        assert (referees.label, list(referees.roles.all())) == (
+            "Referees",
+            [referee_role(tournament)],
+        )
+        assert referees.gives_referee and not helpers.gives_referee
+        assert (helpers.label, link_keys(helpers)) == ("Helpers Saturday", [])
         assert not referees.auto_approve and not helpers.auto_approve  # off by default
         assert referees.code != helpers.code
         assert referees.created_by is not None
@@ -386,9 +394,9 @@ class TestJoinLinkActions:
     def test_host_is_never_a_preset_role_and_crafted_keys_are_dropped(self, client_for, tournament):
         client_for("host").post(
             self._create(tournament),
-            {"action": "create", "label": "X", "roles": ["host", "nonsense", "soccer.scorekeeper"]},
+            {"action": "create", "label": "X", "roles": ["host", "nonsense", "referee"]},
         )
-        assert tournament.join_links.get().role_keys == ["soccer.scorekeeper"]
+        assert list(tournament.join_links.get().roles.all()) == [referee_role(tournament)]
 
     def test_auto_approve_is_only_set_when_ticked(self, client_for, tournament):
         client_for("host").post(
@@ -400,20 +408,20 @@ class TestJoinLinkActions:
         link = JoinLink.create_for(tournament, label="Old", auto_approve=True)
         client_for("host").post(
             self._url(tournament, link),
-            {"action": "save", "label": "New", "roles": ["soccer.scorekeeper"]},
+            {"action": "save", "label": "New", "roles": ["referee"]},
         )
         link.refresh_from_db()
-        assert (link.label, link.role_keys, link.auto_approve) == (
+        assert (link.label, list(link.roles.all()), link.auto_approve) == (
             "New",
-            ["soccer.scorekeeper"],
+            [referee_role(tournament)],
             False,
         )
 
     def test_save_without_a_tick_list_keeps_the_preset_roles(self, client_for, tournament):
-        link = JoinLink.create_for(tournament, role_keys=["soccer.scorekeeper"])
+        link = JoinLink.create_for(tournament, roles=[referee_role(tournament)])
         client_for("host").post(self._url(tournament, link), {"action": "save", "label": "New"})
         link.refresh_from_db()
-        assert (link.label, link.role_keys) == ("New", ["soccer.scorekeeper"])
+        assert (link.label, list(link.roles.all())) == ("New", [referee_role(tournament)])
 
     def test_disable_enable(self, client_for, tournament):
         client = client_for("host")
@@ -433,14 +441,15 @@ class TestJoinLinkActions:
         self, client_for, tournament
     ):
         host = client_for("host")
-        link = JoinLink.create_for(tournament, role_keys=["soccer.scorekeeper"], auto_approve=True)
+        link = JoinLink.create_for(tournament, roles=[referee_role(tournament)], auto_approve=True)
         url, first = self._url(tournament, link), link.code
         host.post(url, {"action": "rotate"})
         link.refresh_from_db()
         assert link.code == first and link.revoked_at is None  # no such action any more
         host.post(url, {"action": "recreate"})
         link.refresh_from_db()
-        assert link.code == first  # only a deactivated link can get a new code
+        assert link.active and link.code != first  # New code works on an active link too
+        first = link.code
         host.post(url, {"action": "deactivate"})
         link.refresh_from_db()
         assert link.active is False and link.revoked_at is not None and link.code == first
@@ -464,17 +473,14 @@ class TestJoinLinkActions:
         foreign.refresh_from_db()
         assert foreign.active
 
-    def test_the_referee_page_lists_links_and_warns_about_auto_approve(
+    def test_the_edit_page_shows_the_link_and_warns_about_auto_approve(
         self, client_for, tournament
     ):
-        JoinLink.create_for(tournament, label="Helpers Saturday")
-        html = (
-            client_for("host")
-            .get(reverse("tournament:referee_list", kwargs={"slug": tournament.slug}))
-            .content.decode()
-        )
+        link = JoinLink.create_for(tournament, label="Helpers Saturday")
+        url = reverse("tournament:join_link_edit", kwargs={"slug": tournament.slug, "pk": link.pk})
+        html = client_for("host").get(url).content.decode()
         assert "Helpers Saturday" in html
-        assert "Auto-approve (risky)" in html and "Risky, off by default" in html
+        assert "Auto-approve" in html and "Risky, off by default" in html
 
 
 class TestJoinThroughALink:
@@ -490,10 +496,10 @@ class TestJoinThroughALink:
             {"first_name": "Grace", "last_name": "Hopper", "leagues": [ir.pk]},
         )
         assert response["Location"] == _join_url(request_code)
-        assert not Referee.objects.filter(user=joiner).exists()
-        assert not StaffGrant.objects.filter(user=joiner).exists()
-        req = VolunteerRequest.objects.get(user=joiner)
-        assert req.status == VolunteerRequest.Status.PENDING
+        assert not Referee.objects.filter(person__user=joiner).exists()
+        assert not held_keys(tournament, joiner)
+        req = Person.objects.get(user=joiner)
+        assert req.status == Person.Status.APPLIED
         assert req.join_link.label == "Helpers Saturday"
         assert [t.recipient for t in PendingToast.objects.all()] == [host]
         page = client.get(_join_url(request_code))
@@ -504,7 +510,7 @@ class TestJoinThroughALink:
     ):
         client.post(_join_url(request_code), {"first_name": "G", "last_name": "H"})
         client.post(_join_url(request_code), {"first_name": "G", "last_name": "H"})
-        assert VolunteerRequest.objects.filter(user=joiner).count() == 1
+        assert Person.objects.filter(user=joiner).count() == 1
 
     def test_the_form_says_a_request_is_sent(self, client, joiner, tournament, request_code):
         html = client.get(_join_url(request_code)).content.decode()
@@ -514,58 +520,64 @@ class TestJoinThroughALink:
         self, client_for, tournament, request_code
     ):
         link = tournament.join_links.get()
-        link.role_keys = ["soccer.scorekeeper"]
-        link.save()
+        link.roles.set(roles(tournament, "soccer.inspector"))
         joiner = UserFactory()
-        req = VolunteerRequest.objects.create(
+        req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
         )
         host = client_for("host")
         html = host.get(
-            reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+            reverse("tournament:applications", kwargs={"slug": tournament.slug})
         ).content.decode()
         assert "via Helpers Saturday" in html
         import re
 
-        ticked = re.findall(r'name="grant_roles" id="[^"]*" value="([^"]+)" checked', html)
-        assert ticked == ["soccer.scorekeeper"]
+        from core.people.service import permission_role, referee_role
+
+        ticked = re.findall(r'name="roles" value="([^"]+)"[^>]*checked', html)
+        # The link's roles, and the referee role of their first wish.
+        assert sorted(ticked) == sorted(
+            [
+                str(permission_role(tournament, "soccer.inspector").pk),
+                str(referee_role(tournament).pk),
+            ]
+        )
         host.post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"action": "approve"},
+            {"decision": "approve"},
         )
-        assert set(
-            StaffGrant.objects.filter(user=joiner, tournament=tournament).values_list(
-                "role", flat=True
-            )
-        ) == {"soccer.scorekeeper"}
-        assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
+        assert held_keys(tournament, joiner) == {"soccer.inspector"}
+        assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
 
-    def test_an_approving_referee_cannot_give_more_than_they_hold(
+    def test_an_approving_volunteer_cannot_give_more_than_they_hold(
         self, client_for, tournament, request_code
     ):
-        """The approver's grant cap applies, whatever the link presets (Q11a)."""
+        """The approver's grant cap applies, whatever the link presets (Q11a, Ruling AW)."""
+        from django.test import Client
+
+        from tests.helpers import make_caller
+
         link = tournament.join_links.get()
-        link.role_keys = ["soccer.scorekeeper", "rescue.judge"]
-        link.save()
+        link.roles.set([*roles(tournament, "rescue.judge"), referee_role(tournament)])
         joiner = UserFactory()
-        req = VolunteerRequest.objects.create(
+        req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
         )
-        client_for("referee").post(
+        approver = Client()
+        approver.force_login(make_caller("soccer.inspector", tournament))
+        approver.post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"action": "approve"},
+            {"decision": "approve"},
         )
         req.refresh_from_db()
-        assert req.status == VolunteerRequest.Status.APPROVED
-        assert not StaffGrant.objects.filter(
-            user=joiner, tournament=tournament, role__in=["soccer.scorekeeper", "rescue.judge"]
-        ).exists()
+        assert req.status == Person.Status.APPROVED
+        assert not held_keys(tournament, joiner) & {"rescue.judge"}
 
     def test_a_disabled_link_is_invalid(self, client, joiner, tournament, request_code):
         _switch_off(tournament)
@@ -576,6 +588,49 @@ class TestJoinThroughALink:
         assert client.get(_join_url(request_code)).status_code == 404
 
 
+class TestTheLinkOpensTheVolunteerForm:
+    """A join link opens the volunteer form: its preset roles stand, so no wish is required."""
+
+    def test_a_link_that_approves_at_once_names_its_roles_and_asks_no_wishes(
+        self, client, joiner, tournament
+    ):
+        link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
+        response = client.get(_join_url(link.code))
+        form = response.context["form"]
+        assert isinstance(form, VolunteerForm)
+        assert "wish_roles" not in form.fields
+        html = response.content.decode()
+        assert 'name="days_available"' in html and 'name="tshirt_size"' in html
+        role = referee_role(tournament)
+        assert f"<strong>{role.name}</strong>" in html
+        assert "wishes of your own" not in html
+
+    def test_a_waiting_link_asks_for_optional_wishes(
+        self, client, joiner, tournament, request_code
+    ):
+        form = client.get(_join_url(request_code)).context["form"]
+        assert "wish_roles" in form.fields and not form.fields["wish_roles"].required
+
+    def test_wishes_and_details_are_stored(self, client, joiner, tournament, request_code):
+        runner = RoleFactory(tournament=tournament, name="Runner")
+        day = tournament.start_date.isoformat()
+        client.post(
+            _join_url(request_code),
+            {
+                "first_name": "G",
+                "last_name": "H",
+                f"wish_roles_{runner.pk}": "1",
+                "tshirt_size": "m",
+                "days_available": [day],
+                "application_note": "Weekends",
+            },
+        )
+        person = Person.objects.get(user=joiner)
+        assert person.preferred_roles[0] == {"rank": 1, "role_name": "Runner", "league": None}
+        assert (person.tshirt_size, person.days_available) == ("m", [day])
+        assert person.application_note == "Weekends"
+
+
 class TestAutoApproveLink:
     def test_joining_is_at_once_with_the_preset_roles(self, client, joiner, tournament):
         host = TournamentMembershipFactory(tournament=tournament, role="host").user
@@ -583,16 +638,15 @@ class TestAutoApproveLink:
             tournament,
             label="Trusted",
             auto_approve=True,
-            role_keys=["soccer.scorekeeper"],
+            roles=[referee_role(tournament)],
             created_by=host,
         )
         response = client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
         assert response["Location"] == _my_matches(tournament)
-        assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
-        grant = StaffGrant.objects.get(user=joiner, tournament=tournament)
-        assert grant.role == "soccer.scorekeeper"
-        req = VolunteerRequest.objects.get(user=joiner)
-        assert req.status == VolunteerRequest.Status.APPROVED and req.join_link == link
+        assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
+        assert held_keys(tournament, joiner) == set()
+        req = Person.objects.get(user=joiner)
+        assert req.status == Person.Status.APPROVED and req.join_link == link
 
     def test_form_reflects_effective_auto_approval(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False
@@ -600,7 +654,7 @@ class TestAutoApproveLink:
         roleless_html = client.get(_join_url(roleless_link.code)).content.decode()
         assert "Send request" in roleless_html  # no preset roles means approval is still required
         assert "Join as referee" not in roleless_html
-        link = JoinLink.create_for(tournament, auto_approve=True, role_keys=["soccer.scorekeeper"])
+        link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
         assert "Join as referee" in client.get(_join_url(link.code)).content.decode()
 
 
@@ -622,34 +676,34 @@ class TestCanVersusWant:
         )
         rows = {
             e.league.abbrev: e.wants
-            for e in Referee.objects.get(user=joiner).league_eligibilities.all()
+            for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
         }
         assert rows == {"AA": False, "BB": True, "CC": True}
 
-    def test_a_request_keeps_both_lists_and_approval_applies_them(
+    def test_a_request_ranks_wanted_leagues_first_and_approval_wants_them_all(
         self, client, client_for, joiner, tournament, request_code
     ):
+        """A waiting application keeps only ranked wishes, so approval wants every league."""
         a = LeagueFactory(tournament=tournament, abbrev="AA")
         b = LeagueFactory(tournament=tournament, abbrev="BB")
         client.post(
             _join_url(request_code),
             {"first_name": "G", "last_name": "H", "leagues": [a.pk], "wanted_leagues": [b.pk]},
         )
-        req = VolunteerRequest.objects.get(user=joiner)
-        assert [lg.abbrev for lg in req.leagues.all()] == ["BB"]
-        assert [lg.abbrev for lg in req.can_leagues.all()] == ["AA"]
+        req = Person.objects.get(user=joiner)
+        assert [lg.abbrev for lg in req.wish_leagues()] == ["BB", "AA"]
         client_for("host").post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"action": "approve"},
+            {"decision": "approve"},
         )
         rows = {
             e.league.abbrev: e.wants
-            for e in Referee.objects.get(user=joiner).league_eligibilities.all()
+            for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
         }
-        assert rows == {"AA": False, "BB": True}
+        assert rows == {"AA": True, "BB": True}
 
     def test_ticking_only_want_is_accepted(self, client, joiner, tournament, code):
         b = LeagueFactory(tournament=tournament, abbrev="BB")
@@ -658,7 +712,7 @@ class TestCanVersusWant:
         )
         rows = {
             e.league.abbrev: e.wants
-            for e in Referee.objects.get(user=joiner).league_eligibilities.all()
+            for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
         }
         assert rows == {"BB": True}
 
@@ -666,7 +720,7 @@ class TestCanVersusWant:
         LeagueFactory(tournament=tournament, abbrev="AA")
         response = client.post(_join_url(code), {"first_name": "G", "last_name": "H"})
         assert response.status_code == 200
-        assert not Referee.objects.filter(user=joiner).exists()
+        assert not Referee.objects.filter(person__user=joiner).exists()
 
     def test_the_form_has_two_separate_choices_per_league(self, client, joiner, tournament, code):
         LeagueFactory(tournament=tournament, abbrev="AA")
@@ -679,7 +733,9 @@ class TestCanVersusWant:
 QR_MARKER = 'class="join-qr-svg"'
 
 
-class TestHostPanel:
+class TestRefereePagePointsToJoinLinks:
+    """Join links are edited on the People Join links page only; Referees has a line to it."""
+
     def _html(self, client, tournament):
         url = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
         return client.get(url).content.decode()
@@ -695,43 +751,17 @@ class TestHostPanel:
             ("anon", False),
         ],
     )
-    def test_only_hosts_see_it(self, client_for, public_tournament, code, role, shown):
-        html = self._html(client_for(role), public_tournament)
-        assert (QR_MARKER in html) is shown
-        assert (code in html) is shown
-        assert ("join-links/" in html) is shown
+    def test_only_hosts_see_the_line(self, client_for, public_tournament, role, shown):
+        html = " ".join(self._html(client_for(role), public_tournament).split())
+        join_links_url = reverse("tournament:join_links", kwargs={"slug": public_tournament.slug})
+        assert (f'<a href="{join_links_url}">People \u203a Join links</a>' in html) is shown
 
-    def test_shows_link_qr_and_code_when_on(self, client_for, tournament, code):
+    def test_no_second_editor(self, client_for, tournament, code):
         html = self._html(client_for("host"), tournament)
-        assert f'value="http://testserver/join/{code}/"' in html
-        assert QR_MARKER in html
-        assert 'data-copy-target="join-url-' in html
-        assert 'value="deactivate"' in html and 'value="disable"' in html and "rotate" not in html
-        assert "js/join_link.js" in html
-
-    def test_offers_to_turn_it_on_when_off(self, client_for, tournament):
-        html = self._html(client_for("host"), tournament)
-        assert "New join link" in html
-        assert QR_MARKER not in html
-
-    @pytest.mark.parametrize(
-        ("members", "joining", "note"),
-        [
-            (True, True, "also see the links that are on, on its main page, even referees you"),
-            (True, False, "also see the links that are on, on its main page, even referees you"),
-            (False, True, "Only organizers see the links, on this page."),
-            (False, False, "Only organizers see the links, on this page."),
-        ],
-    )
-    def test_says_who_else_sees_the_link(self, client_for, tournament, members, joining, note):
-        tournament.show_join_link_to_members = members
-        tournament.save(update_fields=["show_join_link_to_members"])
-        if joining:
-            JoinLink.create_for(tournament)
-        html = " ".join(self._html(client_for("host"), tournament).split())
-        assert note in html
-        edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-        assert f'<a href="{edit_url}">Change who sees them</a>' in html
+        assert "People \u203a Join links" in html
+        assert QR_MARKER not in html and code not in html
+        assert 'value="create"' not in html and 'name="label"' not in html
+        assert "js/join_link.js" not in html
 
 
 class TestDashboardInvite:
@@ -767,3 +797,66 @@ class TestDashboardInvite:
         html = self._html(client_for("referee"), tournament)
         assert "Invite people" not in html
         assert QR_MARKER not in html
+
+
+def _query_count(client, url) -> int:
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    with CaptureQueriesContext(connection) as queries:
+        assert client.get(url).status_code == 200
+    return len(queries)
+
+
+def test_the_applications_and_join_links_pages_cost_the_same_however_many_rows(
+    host_client, tournament
+):
+    """Each tick list names the roles as they are called here: looked up once, not per row."""
+    pages = [
+        reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+        for name in ("applications", "join_links")
+    ]
+
+    def add_rows():
+        link = JoinLink.create_for(
+            tournament,
+            label=f"Link {JoinLink.objects.count()}",
+            roles=roles(tournament, "rescue.judge"),
+        )
+        make_applicant(tournament=tournament, join_link=link)
+        make_applicant(tournament=tournament)
+
+    add_rows()
+    for url in pages:  # the first visit makes the default join links
+        _query_count(host_client, url)
+    few = [_query_count(host_client, url) for url in pages]
+    add_rows()
+    add_rows()
+    assert [_query_count(host_client, url) for url in pages] == few
+
+
+def test_an_auto_approve_link_never_grants_a_committee_role(client, joiner, tournament):
+    link = JoinLink.create_for(
+        tournament,
+        auto_approve=True,
+        roles=[referee_role(tournament), *roles(tournament, "soccer.committee")],
+    )
+    client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
+    assert held_keys(tournament, joiner) == set()
+    assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
+
+
+def test_an_auto_approve_link_names_no_committee_role(client, joiner, tournament, rf):
+    """It never gives one (above), so neither the join page nor the link list names one; a link
+    that waits for approval still names what the joiner asks for."""
+    keys = ("soccer.inspector", "soccer.committee")
+    at_once = JoinLink.create_for(tournament, auto_approve=True, roles=roles(tournament, *keys))
+    waits = JoinLink.create_for(tournament, roles=roles(tournament, *keys))
+
+    page = client.get(_join_url(at_once.code))
+    assert page.context["link_roles"] == ["Soccer: Robot inspector"]
+    assert join_link_context(rf.get("/"), at_once)["roles"] == ["Soccer: Robot inspector"]
+    assert join_link_context(rf.get("/"), waits)["roles"] == [
+        "Soccer committee",
+        "Soccer: Robot inspector",
+    ]

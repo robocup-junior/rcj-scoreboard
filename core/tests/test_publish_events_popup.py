@@ -132,7 +132,7 @@ def test_matches_alone_still_publish_as_before(host_client, world):
 
 def test_an_event_without_a_place_is_refused_with_the_words(host_client, world):
     row = base.make(world, published=False)
-    row.place = ""
+    row.fields.clear()
     row.save()
     refused = publish_items(host_client, world.tournament, [("event", row.pk)])
     assert refused.status_code == 400 and "no location or field" in refused.content.decode()

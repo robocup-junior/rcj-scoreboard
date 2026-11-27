@@ -30,7 +30,10 @@ pytestmark = pytest.mark.django_db
 
 def test_diff_shows_active_experience_and_name_casing(tournament):
     RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", experience_level=Decimal("3")
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        experience_level=Decimal("3"),
     )
     (row,) = _parse(
         tournament, "mia,SCHULZ,no,", header="first_name,last_name,active,experience"
@@ -44,7 +47,9 @@ def test_diff_shows_active_experience_and_name_casing(tournament):
 
 
 def test_diff_experience_set_from_none(tournament):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", active=False)
+    RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz", active=False
+    )
     (row,) = _parse(
         tournament, "Mia,Schulz,yes,4", header="first_name,last_name,active,experience"
     ).rows
@@ -71,7 +76,10 @@ def test_header_only_file_is_a_file_error(tournament):
 
 def test_existing_referee_without_changes_is_unchanged(tournament, league):
     ref = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", experience_level=2
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        experience_level=2,
     )
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
     RefereeAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
@@ -84,14 +92,14 @@ def test_existing_referee_without_changes_is_unchanged(tournament, league):
 
 
 def test_moving_a_word_between_first_and_last_name_is_a_change(tournament):
-    RefereeFactory(tournament=tournament, first_name="Anna", last_name="van Berg")
+    RefereeFactory(tournament=tournament, person__first_name="Anna", person__last_name="van Berg")
     (row,) = _parse(tournament, "Anna van,Berg", header="first_name,last_name").rows
     assert row.action == "update"
     assert row.diff == {"name": "Anna / van Berg → Anna van / Berg"}
 
 
 def test_moving_a_word_out_of_an_empty_last_name_is_shown_as_a_move(tournament):
-    RefereeFactory(tournament=tournament, first_name="Anna Berg", last_name="")
+    RefereeFactory(tournament=tournament, person__first_name="Anna Berg", person__last_name="")
     (row,) = _parse(tournament, "Anna,Berg", header="first_name,last_name").rows
     assert row.action == "update"
     assert row.diff == {"name": "Anna Berg /  → Anna / Berg"}
@@ -138,7 +146,7 @@ def test_spaces_inside_names_collapse_to_one(tournament):
 
 
 def test_umlauts_and_accents_survive_as_written(tournament):
-    RefereeFactory(tournament=tournament, first_name="Jürgen", last_name="Müller")
+    RefereeFactory(tournament=tournament, person__first_name="Jürgen", person__last_name="Müller")
     result = _parse(
         tournament,
         "JÜRGEN,müller",
@@ -156,7 +164,9 @@ def test_umlauts_and_accents_survive_as_written(tournament):
 def test_decomposed_umlauts_match_the_existing_referee(tournament):
     import unicodedata
 
-    jurgen = RefereeFactory(tournament=tournament, first_name="Jürgen", last_name="Müller")
+    jurgen = RefereeFactory(
+        tournament=tournament, person__first_name="Jürgen", person__last_name="Müller"
+    )
     decomposed = unicodedata.normalize("NFD", "Jürgen,Müller")
     assert decomposed != "Jürgen,Müller"
     (row,) = _parse(tournament, decomposed, header="first_name,last_name").rows
@@ -225,7 +235,7 @@ def test_position_column_is_accepted_ignored_and_warned_about(tournament):
 
 
 def test_position_cell_never_changes_an_existing_referee(tournament):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    RefereeFactory(tournament=tournament, person__first_name="Mia", person__last_name="Schulz")
     (row,) = _parse(tournament, "Mia,Schulz,9", header="first_name,last_name,position").rows
     assert (row.action, row.diff) == ("unchanged", {})
 
@@ -235,7 +245,9 @@ def test_no_warning_without_the_position_column(tournament):
 
 
 def test_diff_shows_past_events_change(tournament):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", past_events=2)
+    RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz", past_events=2
+    )
     (row,) = _parse(tournament, "Mia,Schulz,5", header="first_name,last_name,past_events").rows
     assert row.diff == {"past_events": "2 → 5"}
 
@@ -337,7 +349,9 @@ def test_every_unknown_league_is_named(tournament, league):
 
 
 def test_existing_referee_named_twice_in_the_file_is_not_overwritten(tournament):
-    ref = RefereeFactory(tournament=tournament, first_name="Test", last_name="Ref 2")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Test", person__last_name="Ref 2"
+    )
     result = _parse(
         tournament, "Test,Ref 2,1", "TEST,ref 2,2", header="first_name,last_name,experience"
     )
@@ -415,7 +429,9 @@ def test_each_clashing_group_is_named_and_separate_windows_are_quiet(tournament)
 
 
 def test_no_window_warning_without_the_column(tournament):
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     for hours in ((9, 13), (12, 16)):
         RefereeAvailabilityFactory(
             referee=ref,
@@ -497,8 +513,8 @@ def test_more_than_five_regions_is_a_row_error(tournament):
 def test_diff_shows_organization_and_region_changes(tournament):
     RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
+        person__first_name="Mia",
+        person__last_name="Schulz",
         organizations=["A"],
         regions=["germany"],
     )
@@ -513,7 +529,12 @@ def test_diff_shows_organization_and_region_changes(tournament):
 def test_an_identical_organization_list_is_unchanged(
     tournament,
 ):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", organizations=["A"])
+    RefereeFactory(
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        organizations=["A"],
+    )
     (row,) = _parse(tournament, "Mia,Schulz,A", header="first_name,last_name,organizations").rows
     assert (row.action, row.diff) == ("unchanged", {})
 

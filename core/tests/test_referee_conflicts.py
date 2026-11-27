@@ -59,7 +59,7 @@ def beta(league):
 
 @pytest.fixture
 def referee(tour):
-    return RefereeFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
+    return RefereeFactory(tournament=tour, person__first_name="Ada", person__last_name="Lovelace")
 
 
 @pytest.fixture
@@ -263,8 +263,8 @@ def test_a_confirm_only_post_links_no_account_and_grants_no_default_roles(
     """#421's default roles come after #393's confirm step: the first post saves nothing."""
     from django.core import mail
 
-    from core.models import StaffGrant
     from core.tests.factories import UserFactory
+    from tests.helpers import permission_assignments
 
     UserFactory(email="ada@example.test")
     match = scheduled_match(StageFactory(league=league), home_team=alpha, away_team=beta)
@@ -275,17 +275,17 @@ def test_a_confirm_only_post_links_no_account_and_grants_no_default_roles(
     response = host_client.post(url, data)
 
     assert response.status_code == 200  # asks to confirm the unassignment
-    referee.refresh_from_db()
-    assert referee.user_id is None
-    assert not StaffGrant.objects.filter(tournament=tour, user__email="ada@example.test").exists()
+    referee.person.refresh_from_db()
+    assert referee.person.user_id is None
+    assert not permission_assignments(tour).filter(person__user__email="ada@example.test").exists()
     assert mail.outbox == []
 
     response = host_client.post(url, {**data, "unassign_step": "1", "unassign_matches": match.pk})
 
     assert response.status_code == 302
-    referee.refresh_from_db()
-    assert referee.user.email == "ada@example.test"
-    assert StaffGrant.objects.filter(tournament=tour, user=referee.user).exists()
+    referee.person.refresh_from_db()
+    assert referee.person.user.email == "ada@example.test"
+    assert permission_assignments(tour, referee.person.user).exists()
 
 
 def test_a_match_assigned_after_the_confirm_page_asks_again(
@@ -312,7 +312,7 @@ def test_delete_referee_warns_that_conflicts_go_too(host_client, tour, referee, 
     page = host_client.get(_url("referee_delete", tour, pk=referee.pk))
     assert (
         b"Their league eligibility, availability windows and conflicts of interest will be "
-        b"removed too." in page.content
+        b"removed too, and they lose the referee role." in page.content
     )
 
 
@@ -326,10 +326,16 @@ def test_conflict_writes_need_referee_management(client_for, tour, referee, conf
         kwargs["cid"] = conflict.pk
     url = _url(name, tour, **kwargs)
     assert_access(
-        client_for, url, anon="login", viewer=403, scorer=403, host=200, **{"soccer.committee": 200}
+        client_for,
+        url,
+        anon="login",
+        viewer=403,
+        referee=403,
+        host=200,
+        **{"soccer.committee": 200},
     )
     assert_access(
-        client_for, url, method="post", data={"teams": []}, scorer=403, **{"soccer.inspector": 403}
+        client_for, url, method="post", data={"teams": []}, referee=403, **{"soccer.inspector": 403}
     )
     assert RefereeTeamConflict.objects.filter(pk=conflict.pk).exists()
 
@@ -340,7 +346,7 @@ def test_reason_edit_is_host_only(client_for, tour, referee, conflict):
         client_for,
         url,
         anon="login",
-        scorer=403,
+        referee=403,
         host=200,
         region_admin=200,
         **{"soccer.committee": 403},
@@ -371,7 +377,7 @@ def test_detail_page_shows_the_reason_to_hosts_only(client_for, tour, referee, c
     assert 'name="reason"' not in committee_page
     assert "/reason/" not in committee_page
 
-    for role in ("anon", "viewer", "scorer"):
+    for role in ("anon", "viewer", "referee"):
         page = client_for(role).get(url).content.decode()
         assert "Conflicts of interest" not in page
         assert SECRET not in page
@@ -527,8 +533,8 @@ def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour,
             pytest.fail("the edit locked the referee before the tournament")
     thread.join(timeout=10)
     assert results == [302]
-    referee.refresh_from_db()
-    assert referee.first_name == "Edited"
+    referee.person.refresh_from_db()
+    assert referee.person.first_name == "Edited"
     assert _teams(referee) == {"Beta"}
 
 

@@ -84,7 +84,6 @@ def create_series(
     start,
     slot_minutes: int,
     gap_minutes: int = 0,
-    place: str = "",
     field=None,
     staff: str = "",
     staff_referees=(),
@@ -125,7 +124,6 @@ def create_series(
                 kind=kind,
                 starts_at=slot_start,
                 ends_at=slot_end,
-                place=place,
                 staff=staff,
                 series=series,
             )

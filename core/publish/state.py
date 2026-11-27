@@ -50,10 +50,17 @@ def state_from(*, published: bool, snapshot: dict | None, current: dict) -> str:
     return CHANGED
 
 
+def published(item) -> dict | None:
+    """The item's published snapshot as compared with its working values: an item may leave
+    out staff-only parts (``without_seats`` of a calendar item: who is seated)."""
+    strip = getattr(item, "without_seats", None)
+    return strip(item.published_snapshot) if strip else item.published_snapshot
+
+
 def state(item) -> str:
     return state_from(
         published=item.published_at is not None,
-        snapshot=item.published_snapshot,
+        snapshot=published(item),
         current=item.publish_snapshot() if item.published_snapshot is not None else {},
     )
 
@@ -76,7 +83,7 @@ def differences(item) -> list[str]:
     if state(item) != CHANGED:
         return []
     labels = item.SNAPSHOT_LABELS
-    keys = changed_keys(item.published_snapshot, item.publish_snapshot(), labels)
+    keys = changed_keys(published(item), item.publish_snapshot(), labels)
     return list(dict.fromkeys(labels[key] for key in keys))
 
 

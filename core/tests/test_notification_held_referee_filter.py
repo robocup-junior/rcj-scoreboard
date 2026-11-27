@@ -40,7 +40,9 @@ def test_held_referee_only_notice_uses_sport_based_league_filter(client, selecte
         field=FieldFactory(tournament=tournament),
     )
     email = "referee@example.test"
-    referee = RefereeFactory(tournament=tournament, user=None, login_email=email, active=True)
+    referee = RefereeFactory(
+        tournament=tournament, person__user=None, person__email=email, active=True
+    )
     assignment = MatchRefereeFactory(match=match, referee=referee, role="main")
     optin.record_optin(tournament, email, source="host")
     assert not TeamContact.objects.filter(team__league__tournament=tournament).exists()

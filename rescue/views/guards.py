@@ -51,8 +51,10 @@ def _is_technical_challenge_stage(stage):
     return stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 
 
-def _tournament_names(model, stage):
+def _tournament_names(model, stage, **filters):
     """Names of ``stage``'s tournament-wide rounds or fields (``model``)."""
     return list(
-        model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True)
+        model.objects.filter(tournament=stage.league.tournament_id, **filters).values_list(
+            "name", flat=True
+        )
     )

@@ -66,8 +66,10 @@ def test_valid_row_creates(tournament, league, vis):
 
 
 def test_existing_name_is_update_case_and_space_insensitive(tournament):
-    jonas = RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Weber")
-    RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Wéber")
+    jonas = RefereeFactory(
+        tournament=tournament, person__first_name="Jonas", person__last_name="Weber"
+    )
+    RefereeFactory(tournament=tournament, person__first_name="Jonas", person__last_name="Wéber")
     result = _parse(tournament, "jonas,  weber,,,,,", "Jonas,Weber2,,,,,")
     first, second = result.rows
     assert (first.action, first.existing_pk) == ("update", jonas.pk)
@@ -76,20 +78,20 @@ def test_existing_name_is_update_case_and_space_insensitive(tournament):
 
 
 def test_accented_name_is_not_the_same_person(tournament):
-    RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Weber")
+    RefereeFactory(tournament=tournament, person__first_name="Jonas", person__last_name="Weber")
     (row,) = _parse(tournament, "Jonas,Wéber,,,,,").rows
     assert (row.action, row.existing_pk) == ("create", None)
 
 
 def test_referee_of_another_tournament_is_not_matched(tournament):
-    RefereeFactory(first_name="Jonas", last_name="Weber")
+    RefereeFactory(person__first_name="Jonas", person__last_name="Weber")
     (row,) = _parse(tournament, "Jonas,Weber,,,,,").rows
     assert row.action == "create"
 
 
 def test_two_existing_matches_is_error(tournament):
-    RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Weber")
-    RefereeFactory(tournament=tournament, first_name="jonas", last_name="weber")
+    RefereeFactory(tournament=tournament, person__first_name="Jonas", person__last_name="Weber")
+    RefereeFactory(tournament=tournament, person__first_name="jonas", person__last_name="weber")
     (row,) = _parse(tournament, "Jonas,Weber,,,,,").rows
     assert row.action == "error"
     assert "2 referees" in row.errors["name"]
@@ -278,8 +280,8 @@ def test_only_required_columns_needed(tournament, league):
 def test_missing_columns_leave_existing_values_alone_on_update(tournament, league):
     ref = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
+        person__first_name="Mia",
+        person__last_name="Schulz",
         active=False,
         experience_level=Decimal("4"),
     )
@@ -305,7 +307,9 @@ def test_missing_columns_leave_existing_values_alone_on_update(tournament, leagu
 
 
 def test_update_diff_is_human_readable(tournament, league, vis):
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
     RefereeAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
     old_team = TeamFactory(league=league, name="Robonauts")
@@ -326,11 +330,13 @@ def test_update_diff_is_human_readable(tournament, league, vis):
 
 
 def test_diff_omits_unchanged_and_shows_none(tournament, league):
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
     (row,) = _parse(tournament, "Mia,Schulz,,,IR,,").rows
     assert row.diff == {}
-    ref2 = RefereeFactory(tournament=tournament, first_name="Jon", last_name="Doe")
+    ref2 = RefereeFactory(tournament=tournament, person__first_name="Jon", person__last_name="Doe")
     RefereeLeagueEligibilityFactory(referee=ref2, league=league)
     (row,) = _parse(tournament, "Jon,Doe,,,,,").rows
     assert row.diff == {"eligible_leagues": "IR → (none)"}

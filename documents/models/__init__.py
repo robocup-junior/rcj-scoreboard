@@ -23,11 +23,16 @@ from documents.models.document import (
     items_for_team,
 )
 from documents.models.review import (
+    MAX_REVIEW_COUNT,
     Review,
     ReviewAssignment,
     ReviewBlock,
     Reviewer,
+    ReviewOffer,
     ReviewQuestion,
+    drop_reviewer_rows,
+    move_reviewer_rows,
+    reviewer_league_ids,
     sync_reviewer_rows,
 )
 from documents.models.submission import (
@@ -43,6 +48,7 @@ from documents.models.submission import (
 __all__ = [
     "DOCUMENT_FILE_QUESTION_TYPES",
     "DOCUMENT_QUESTION_TYPES",
+    "MAX_REVIEW_COUNT",
     "MINIMUM_REVIEWER",
     "QUESTION_ID_MAX_LENGTH",
     "UPLOAD_PATH_QUESTION_ID_CHARS",
@@ -55,6 +61,7 @@ __all__ = [
     "Review",
     "ReviewAssignment",
     "ReviewBlock",
+    "ReviewOffer",
     "ReviewQuestion",
     "Reviewer",
     "Submission",
@@ -63,7 +70,10 @@ __all__ = [
     "SubmissionVersion",
     "_generate_answer_image_key",
     "cabinet_file_path",
+    "drop_reviewer_rows",
     "items_for_team",
+    "move_reviewer_rows",
+    "reviewer_league_ids",
     "submission_file_path",
     "submission_image_path",
     "sync_reviewer_rows",
@@ -80,6 +90,7 @@ for _model, _path in (
     (ReviewBlock, "document__league__tournament"),
     (ReviewQuestion, "review_block__document__league__tournament"),
     (ReviewAssignment, "review_block__document__league__tournament"),
+    (ReviewOffer, "document__tournament"),
     # Cabinet files are logged too (user, 2026-11-08); the site template library
     # (DocumentType) is not.
     (CabinetFile, "tournament"),

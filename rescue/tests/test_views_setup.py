@@ -3,10 +3,10 @@
 import pytest
 from django.urls import reverse
 
-from core.models import League, Stage, TournamentMembership
+from core.models import Field, League, Stage, TournamentMembership
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
-from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.models import RescueRound, RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
     _error_messages,
@@ -30,7 +30,7 @@ def _rounds_url(tournament):
 
 
 def _fields_url(tournament):
-    return reverse("rescue:fields", kwargs={"slug": tournament.slug})
+    return reverse("tournament:locations", kwargs={"slug": tournament.slug})
 
 
 # ---------------------------------------------------------------------------
@@ -99,15 +99,16 @@ def test_host_can_add_and_delete_field(client):
     tournament = TournamentFactory(is_public=False)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(_fields_url(tournament), {"name": "F1"})
-    assert resp.status_code in (302, 303)
-    field = RescueField.objects.get(tournament=tournament, name="F1")
-
     resp = client.post(
-        reverse("rescue:field_delete", kwargs={"slug": tournament.slug, "pk": field.pk})
+        reverse("tournament:locations_add", kwargs={"slug": tournament.slug}),
+        {"group": "rescue", "table_type": "line", "prefix": "F", "count": "1"},
     )
     assert resp.status_code in (302, 303)
-    assert not RescueField.objects.filter(pk=field.pk).exists()
+    field = Field.objects.get(tournament=tournament, name="F 1", group="rescue")
+
+    resp = client.post(_fields_url(tournament), {"action": "delete", "pk": field.pk})
+    assert resp.status_code in (302, 303)
+    assert not Field.objects.filter(pk=field.pk).exists()
 
 
 def test_rounds_and_fields_shared_across_leagues(client):
@@ -244,9 +245,7 @@ def test_round_and_field_delete_refused_when_pending_run_references_them(client)
     assert _error_messages(resp)
     assert RescueRound.objects.filter(pk=round_.pk).exists()
 
-    resp = client.post(
-        reverse("rescue:field_delete", kwargs={"slug": tournament.slug, "pk": field.pk})
-    )
+    resp = client.post(_fields_url(tournament), {"action": "delete", "pk": field.pk})
     assert resp.status_code in (302, 303)
     assert _error_messages(resp)
-    assert RescueField.objects.filter(pk=field.pk).exists()
+    assert Field.objects.filter(pk=field.pk).exists()

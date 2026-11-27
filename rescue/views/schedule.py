@@ -16,11 +16,11 @@ from django.views.generic import TemplateView
 from core.activity.audit import created_changes, import_context, log_bulk
 from core.archive import lock_tournament
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.models import tournament_tz
+from core.models import Field, tournament_tz
 from core.roles import Cap
 from core.teams.csv_import import ParsedImport, decode_upload
 from rescue.forms import RescueCsvImportForm, RescueScheduleGeneratorForm
-from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.models import RescueRound, RescueRun
 from rescue.schedule_generator import generate_schedule
 from rescue.views.guards import (
     _is_map_stage,
@@ -72,7 +72,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 "preview": self.request.session.get(self._session_key(stage)),
                 "round_names": _tournament_names(RescueRound, stage),
                 "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
-                "field_names": _tournament_names(RescueField, stage),
+                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
             }
         )
         return ctx
@@ -216,8 +216,12 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
             }
             fields_by_name = {
-                f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
+                f.name: f
+                for f in Field.objects.filter(tournament_id=tournament_id, group=Field.Group.RESCUE)
             }
+            usable = set(
+                Field.usable_by(stage.league).filter(is_test=False).values_list("pk", flat=True)
+            )
             maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
             teams_by_name = {t.name: t for t in stage.league.teams.all()}
             stage_needs_map = _is_map_stage(stage)
@@ -232,6 +236,10 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 reasons = []
                 if field is None:
                     reasons.append(f"unknown field '{row['field']}'")
+                elif field.is_test:
+                    reasons.append(f"'{field.name}' is a test field")
+                elif field.pk not in usable:
+                    reasons.append(f"{stage.league.abbrev} may not use field '{field.name}'")
                 if stage_needs_map and map_ is None:
                     reasons.append(f"unknown map '{row['map']}'")
                 if row["round"] and round_ is None:

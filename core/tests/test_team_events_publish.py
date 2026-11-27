@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.fields.locations import room
 from core.models import TeamEvent
 from core.publish import state as publish_state
 from core.team_events.display import events_for_team, public_events
@@ -29,9 +30,9 @@ def make(tournament, team, **fields):
         name=fields.pop("name", "Briefing"),
         starts_at=at(tournament, 10),
         ends_at=at(tournament, 10, 30),
-        place="Room B",
         **fields,
     )
+    row.fields.set([room(tournament, "Room B")])
     row.teams.set([team])
     return row
 
@@ -47,7 +48,7 @@ def test_states_draft_published_changed(tournament, team):
     publish_events(tournament, [row])
     row.refresh_from_db()
     assert row.publish_state == publish_state.PUBLISHED
-    assert row.published_snapshot["place"] == "Room B"
+    assert row.published_snapshot["tables"] == sorted(row.field_ids)
     row.starts_at = at(tournament, 11)
     row.ends_at = at(tournament, 11, 30)
     row.save()
@@ -101,7 +102,7 @@ def test_public_lunch_is_public_and_a_briefing_is_not(tournament, team):
 
 def test_publishing_needs_a_place_or_a_table(tournament, team):
     nowhere = make(tournament, team, kind="interview")
-    nowhere.place = ""
+    nowhere.fields.clear()
     nowhere.save()
     from core.team_events.service import TeamEventError
 
@@ -166,7 +167,7 @@ def test_save_through_the_service_keeps_published_state(tournament, team):
         "name": "Moved",
         "starts_at": at(tournament, 13),
         "ends_at": at(tournament, 13, 30),
-        "place": "Room B",
+        "fields": list(row.fields.all()),
         "teams": [team],
     }
     save_team_event(tournament, data, event=row, confirm=True)

@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant
+from core.models import League
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import (
@@ -14,6 +14,7 @@ from documents.tests.factories import (
     tournament_type,
 )
 from documents.types import add_document
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -197,7 +198,7 @@ def test_rescue_committee_adds_a_document_from_an_everyone_template(client, tour
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     template = DocumentType.objects.create(tournament=tournament, name="Common", audience="")
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
+    give_permission(user, tournament, "rescue.committee")
     client.force_login(user)
     response = client.post(
         hub_url, {"action": "add_item", "league": rescue.pk, "type": template.pk}

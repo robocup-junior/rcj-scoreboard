@@ -39,8 +39,14 @@ def test_picking_a_team_in_the_finder_opens_its_schedule(client, public_tourname
 
 def _entries(html):
     return {
-        name: f"<span>{name}</span>" in html
-        for name in ("Dashboard", "My matches", "Leagues", "Teams", "Fields")
+        name: f"<span>{label}</span>" in html
+        for name, label in (
+            ("Dashboard", "Dashboard"),
+            ("My matches", "My matches"),
+            ("Leagues", "Leagues"),
+            ("Teams", "Teams"),
+            ("Fields", "Fields &amp; rooms"),
+        )
     }
 
 

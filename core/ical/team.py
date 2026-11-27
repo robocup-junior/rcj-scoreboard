@@ -3,7 +3,7 @@
 Built from ``core.teams.schedule.team_schedule(public=True)``, so the exclusions are the page's:
 no drafts, cancelled rows, results, referees, contacts, notes or staff text. Team events are
 added by ``core.ical.team_events``. A pending Swiss
-round reads "opponent and table to be decided" and spans the round's window.
+round reads "opponent and field to be decided" and spans the round's window.
 """
 
 from __future__ import annotations

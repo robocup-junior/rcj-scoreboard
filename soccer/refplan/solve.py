@@ -49,7 +49,7 @@ def one_solve_at_a_time(tournament_id: int):
 
 
 def _name(referee) -> str:
-    return f"{referee.first_name} {referee.last_name}".strip()
+    return referee.person.full_name.strip()
 
 
 def result_json(snapshot: Snapshot, result: planner.PlanResult, mode: str) -> dict:

@@ -10,7 +10,6 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -29,7 +28,7 @@ from soccer.models import (
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -71,9 +70,7 @@ def test_list_of_a_private_tournament_is_hidden_from_strangers(client_for, leagu
 
 
 # The league list is for linked people only (core.mixins.PUBLIC_PAGES): a referee is the low role.
-@pytest.mark.parametrize(
-    ("role", "chrome"), [("referee", False), ("scorer", False), ("host", True)]
-)
+@pytest.mark.parametrize(("role", "chrome"), [("referee", False), ("host", True)])
 def test_list_shows_leagues_and_host_chrome(client_for, public_tournament, league, role, chrome):
     body = client_for(role).get(_list_url(public_tournament)).content
     assert b"Infrared" in body
@@ -93,12 +90,12 @@ def test_list_orders_leagues_by_order_field(host_client, public_tournament):
 @pytest.mark.parametrize("name", ["league_create", "league_edit", "league_delete"])
 def test_host_only_pages(client_for, public_tournament, league, name):
     url = _create_url(public_tournament) if name == "league_create" else _league_url(name, league)
-    assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
+    assert_access(client_for, url, anon="login", viewer=403, referee=403, host=200)
 
 
 def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, league):
     committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    give_permission(committee, public_tournament, "soccer.committee")
     client.force_login(committee)
     delete = _league_url("league_delete", league)
     assert client.get(_league_url("league_edit", league)).status_code == 200
@@ -244,7 +241,9 @@ def test_delete_rejects_http_delete(host_client, league):
 def test_detail_visibility(client_for, league):
     url = _league_url("league_detail", league)
     assert_access(client_for, url, anon=404, scorer=200)
-    assert client_for("scorer").get(_league_url("league_detail", league, "NOPE")).status_code == 404
+    assert (
+        client_for("referee").get(_league_url("league_detail", league, "NOPE")).status_code == 404
+    )
 
 
 def test_detail_lowercase_abbrev_resolves(client, public_tournament, league):
@@ -333,7 +332,7 @@ def test_detail_stage_create_link_matches_league_type(host_client, tournament, l
     [
         ("host", False, False),
         ("host", True, True),
-        ("scorer", True, False),
+        ("referee", True, False),
     ],
 )
 def test_detail_unfreeze_button(client_for, public_tournament, stage, role, frozen, shown):
@@ -597,7 +596,7 @@ def test_final_ranking_is_only_for_the_last_stage(host_client, stage):
     assert _flags(response) == [(stage.name, False), (later.name, False)]
 
 
-@pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
+@pytest.mark.parametrize("role", ["referee", "viewer", "anon"])
 def test_final_ranking_and_add_stage_are_hidden_from_non_hosts(
     client_for, public_tournament, stage, role
 ):
@@ -717,7 +716,7 @@ def test_early_exit_is_not_offered_when_a_stage_follows_or_to_non_configurers(
 ):
     stage = swiss_after_round_1
     url = _league_url("league_detail", stage.league)
-    assert "Generate next stage now" not in client_for("scorer").get(url).content.decode()
+    assert "Generate next stage now" not in client_for("referee").get(url).content.decode()
     StageFactory(league=stage.league, name="Later", order=stage.order + 1)
     assert "Generate next stage now" not in host_client.get(url).content.decode()
 
@@ -792,7 +791,7 @@ def test_source_without_results_offers_no_advance_step_and_says_why(host_client,
     assert 'data-advance-reason="source_no_results"' in html
 
 
-@pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
+@pytest.mark.parametrize("role", ["referee", "viewer", "anon"])
 def test_next_swiss_round_is_hidden_from_non_hosts(client_for, swiss_after_round_1, role):
     stage = swiss_after_round_1
     response = client_for(role).get(_league_url("league_detail", stage.league))

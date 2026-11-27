@@ -41,7 +41,7 @@ def event_data(tournament, **extra):
         "kind": "briefing",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 11),
-        "place": "Hall",
+        "new_room": "Hall",
         **extra,
     }
 
@@ -241,7 +241,7 @@ def form(tournament, host=True, **data):
         "can_global": host,
     }
     day = tournament.start_date.isoformat()
-    item = {"start": f"{day}T10:00", "end": f"{day}T11:00", "tables": [], "place": "Hall"}
+    item = {"start": f"{day}T10:00", "end": f"{day}T11:00", "tables": []}
     base = {"name": "Briefing", "kind": "briefing", "items_json": json.dumps([item]), **data}
     return EditEventForm(base, **kwargs)
 
@@ -324,7 +324,7 @@ def test_a_referee_who_becomes_eligible_later_is_busy_and_notified(tournament, w
     saved = save_team_event(tournament, event_data(tournament, audience=audience), confirm=True)
     saved.published_at = timezone.now()
     saved.save(update_fields=["published_at"])
-    late = RefereeFactory(tournament=tournament, login_email="late@a.test")
+    late = RefereeFactory(tournament=tournament, person__email="late@a.test")
     optins.record_optin(tournament, "late@a.test", source="host")
     assert late.pk not in audience_readers.referee_ids(
         TeamEvent.objects.get(pk=saved.pk), directory(tournament)

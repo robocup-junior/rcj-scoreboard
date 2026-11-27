@@ -16,12 +16,12 @@ from core.mixins import (
     StageScopedMixin,
     archived_response,
 )
-from core.models import League
+from core.models import Field, League
 from core.roles import Cap, Sport
 from core.web.crud import FailedSaveStatusMixin
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LABELS
-from rescue.forms import RescueFieldForm, RescueRoundForm, RescueStageForm
-from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.forms import RescueRoundForm, RescueStageForm
+from rescue.models import RescueRound, RescueRun
 from rescue.views.guards import (
     _is_map_stage,
     _is_run_stage,
@@ -74,51 +74,6 @@ class RescueRoundDeleteView(CapabilityRequiredMixin, View):
         else:
             messages.success(request, "Round deleted.")
         return redirect("rescue:rounds", slug=self.tournament.slug)
-
-
-class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
-    """Tournament-wide Field management (Common -> Fields card target)."""
-
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    template_name = "rescue/fields.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["fields"] = RescueField.objects.filter(tournament=self.tournament).order_by("name")
-        ctx["form"] = kwargs.get("form") or RescueFieldForm(tournament=self.tournament)
-        return ctx
-
-    def post(self, request, *args, **kwargs):
-        # Re-checks the archive on the locked tournament row (#213).
-        with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            form = RescueFieldForm(request.POST, tournament=self.tournament)
-            if form.is_valid():
-                form.save()
-                messages.success(request, "Field added.")
-                return redirect("rescue:fields", slug=self.tournament.slug)
-        return self.render_to_response(self.get_context_data(form=form), status=400)
-
-
-class RescueFieldDeleteView(CapabilityRequiredMixin, View):
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    def post(self, request, *args, **kwargs):
-        field = get_object_or_404(RescueField, pk=kwargs["pk"], tournament=self.tournament)
-        try:
-            field.delete()
-        except ProtectedError:
-            messages.error(request, "Fields used by a run cannot be deleted.")
-        else:
-            messages.success(request, "Field deleted.")
-        return redirect("rescue:fields", slug=self.tournament.slug)
 
 
 class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
@@ -174,7 +129,9 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
         )
         if is_run_stage:
             ctx["run_count"] = RescueRun.objects.filter(stage=stage).count()
-            ctx["field_count"] = RescueField.objects.filter(tournament=league.tournament_id).count()
+            ctx["field_count"] = Field.objects.filter(
+                tournament=league.tournament_id, group=Field.Group.RESCUE
+            ).count()
             ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
             if has_maps:
                 ctx["map_count"] = stage.rescue_maps.count()

@@ -2,6 +2,8 @@
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 from django.utils.timezone import now
 
 from core.models.hours import (
@@ -13,7 +15,6 @@ from core.models.hours import (
 )
 from core.models.users import User
 from core.regions import region_choices
-from core.roles import ROLES
 
 
 class Tournament(models.Model):
@@ -37,11 +38,32 @@ class Tournament(models.Model):
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
-    # Roles NOT given by default to people added to the tournament (#413). Stored as
-    # exclusions so a role added to the code later is a default automatically. Host is a
-    # membership, never a role, so it is never a default. Unknown keys are ignored.
-    default_roles_excluded = models.JSONField(default=list, blank=True)
+    # The roles people added to the tournament get by default (#413): the built-in roles
+    # (``core.people.service.ensure_builtin_roles``) a host left ticked. Host is a membership, never a
+    # role, so it is never a default.
+    default_roles = models.ManyToManyField("core.Role", blank=True, related_name="+")
     default_roles_for_self_added = models.BooleanField(default=True)
+
+    class PeopleSource(models.TextChoices):
+        STANDALONE = "standalone", "Entered here"
+        SLOT_MANAGER = "slot_manager", "Slot manager"
+
+    people_source = models.CharField(
+        "People come from",
+        max_length=16,
+        choices=PeopleSource.choices,
+        default=PeopleSource.STANDALONE,
+        help_text=(
+            "Entered here: volunteers apply on this site. Slot manager: volunteers apply in the "
+            "slot manager; join links still add people on site."
+        ),
+    )
+    slot_manager_season = models.PositiveSmallIntegerField(
+        "Slot manager season",
+        null=True,
+        blank=True,
+        help_text="The season year in the slot manager, e.g. 2027.",
+    )
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and the hand overrides. Empty means
     # the published RCJ defaults (``soccer.results.award_ranking.scoring_for``).
@@ -90,16 +112,8 @@ class Tournament(models.Model):
         default=True,
         help_text=(
             "Besides organizers and the committees of the requested leagues' sports, the "
-            "tournament's other volunteers may accept or decline a volunteer request."
-        ),
-    )
-    referees_may_decide_requests = models.BooleanField(
-        "Referees may decide volunteer requests",
-        default=True,
-        help_text=(
-            "Every referee of the tournament may accept or decline a volunteer request, so "
-            "people can be added as they show up. Like any approver who is not an organizer, a "
-            "referee can only give the roles they hold themselves."
+            "tournament's other volunteers may accept or decline a volunteer request, only for "
+            "applications of their own sport."
         ),
     )
     external_ref = models.JSONField(default=dict, blank=True)
@@ -153,13 +167,24 @@ class Tournament(models.Model):
             self.archived_at = None
 
     @property
+    def uses_slot_manager(self) -> bool:
+        """Volunteers apply in the slot manager, not on this site's volunteer form."""
+        return self.people_source == self.PeopleSource.SLOT_MANAGER
+
+    @property
     def accepts_volunteer_requests(self) -> bool:
-        """New volunteer requests are open: the public page offers them and the hosts allow it."""
-        return self.accept_volunteer_requests and self.is_public and not self.is_archived
+        """New volunteer requests are open: the public page offers them and the hosts allow it
+        (never when volunteers apply in the slot manager)."""
+        return (
+            self.accept_volunteer_requests
+            and self.is_public
+            and not self.is_archived
+            and not self.uses_slot_manager
+        )
 
 
 class TournamentMembership(models.Model):
-    """A tournament host. Every narrower right is a ``StaffGrant`` role."""
+    """A tournament host. Every narrower right comes from a role with a ``permission``."""
 
     class Role(models.TextChoices):
         HOST = "host", "Host"
@@ -182,39 +207,6 @@ class TournamentMembership(models.Model):
 
     def __str__(self):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
-
-
-class StaffGrant(models.Model):
-    """One hardcoded staff role (``core.roles.ROLES``), covering the role's whole sport.
-
-    Hosts grant any role; committee members grant the non-committee roles of their own
-    sport.
-    """
-
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
-    tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="staff_grants"
-    )
-    role = models.CharField(max_length=40)
-    granted_by = models.ForeignKey(
-        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "tournament", "role"],
-                name="core_staffgrant_user_tournament_role_uniq",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user} — {self.role}"
-
-    def clean(self):
-        if self.role not in ROLES:
-            raise ValidationError({"role": "Unknown role."})
 
 
 class OrganizerRequest(models.Model):
@@ -282,3 +274,14 @@ class OrganizerRequest(models.Model):
         super().clean()
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValidationError({"end_date": "End date cannot be before start date."})
+
+
+@receiver(post_save, sender=Tournament)
+def _start_role_list(sender, instance, created, raw=False, **kwargs):
+    """Every new tournament, however it is made, starts with its built-in roles and every
+    permission role a default; the create form then stores the host's ticks. Fixture loads
+    (``raw``) bring their own rows."""
+    if created and not raw:
+        from core.people.default_roles import start_role_list
+
+        start_role_list(instance)

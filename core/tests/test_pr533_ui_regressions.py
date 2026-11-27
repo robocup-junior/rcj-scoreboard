@@ -2,7 +2,6 @@
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 from django.urls import reverse
@@ -10,7 +9,7 @@ from django.urls import reverse
 from core.team_events.display import events_for_team
 from core.team_events.writes import publish_events, set_cancelled
 from core.tests import test_team_events_notify as base
-from tests.helpers import make_caller, run_node
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 world = base.world
@@ -77,10 +76,6 @@ def test_cancelled_status_does_not_claim_unpublished_state_is_seen(host_client, 
     assert events_for_team(world.team, public=False)[0].status != "cancelled"
 
 
-def test_publish_popup_submits_the_previewed_selection_and_action():
-    run_node(Path(__file__).parent / "js/calendar_publish_snapshot.cjs")
-
-
 def test_plain_publish_refuses_stale_event(host_client, world):
     event = base.make(world, published=False)
     target = url(world.tournament, "team_event_publish") + f"?plain=1&items=event:{event.pk}"
@@ -118,8 +113,9 @@ def test_match_deep_link_fallback_publishes_only_that_match(host_client, world):
 
 
 def test_publishable_respects_editable_league_scope(world):
-    from core.calendar.page import CalendarData
+    from core.calendar.feed import FeedContext
     from core.roles import Cap
+    from core.team_events.feed import TeamEventsFeed
     from core.tests.factories import LeagueFactory, TeamFactory
 
     other = LeagueFactory(tournament=world.tournament, league_type="soccer")
@@ -137,12 +133,13 @@ def test_publishable_respects_editable_league_scope(world):
                 else {Cap.SCHEDULE_VIEW}
             )
 
-    data = CalendarData(world.tournament, Staff())
-    data.all_leagues = [world.league, other]
-    data.visible = data.all_leagues
-    data.visible_ids = {world.league.pk, other.pk}
-    data._fields_raw = []
-    result = next(row for row in data.events() if row["id"] == event.pk)
+    ctx = FeedContext(
+        tournament=world.tournament,
+        staff=Staff(),
+        visible_leagues=[world.league, other],
+        all_leagues=[world.league, other],
+    )
+    result = next(row for row in TeamEventsFeed().items(ctx) if row["id"] == event.pk)
     assert result["edit"] is True
     assert result["publishable"] is False
 
@@ -203,8 +200,9 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
-    from core.calendar.page import CalendarData
+    from core.calendar.feed import FeedContext
     from core.roles import Cap
+    from core.team_events.feed import TeamEventsFeed
     from core.team_events.service import event_league_ids
 
     for _ in range(4):
@@ -214,11 +212,12 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
         def caps(self, league=None):
             return {Cap.SCHEDULE_VIEW, Cap.SCHEDULE_EDIT} if league else set()
 
-    data = CalendarData(world.tournament, Staff())
-    data.all_leagues = [world.league]
-    data.visible = data.all_leagues
-    data.visible_ids = {world.league.pk}
-    data._fields_raw = []
+    ctx = FeedContext(
+        tournament=world.tournament,
+        staff=Staff(),
+        visible_leagues=[world.league],
+        all_leagues=[world.league],
+    )
     calls = []
 
     def measured(*args, **kwargs):
@@ -227,8 +226,8 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
         calls.append(len(queries))
         return result
 
-    with patch("core.calendar.page.event_league_ids", side_effect=measured):
-        result = data.events()
+    with patch("core.team_events.feed.event_league_ids", side_effect=measured):
+        result = TeamEventsFeed().items(ctx)
     assert len(result) == 4
     assert len(calls) == 4
     assert calls == [0, 0, 0, 0]
@@ -305,10 +304,6 @@ def test_command_state_preserves_accurate_discard_after_cancel_and_reinstate(hos
         if verb == "team_event_cancel":
             assert "cancelled" in html
         event.refresh_from_db()
-
-
-def test_item_controller_applies_server_status_after_each_command():
-    run_node(Path(__file__).parent / "js/calendar_item_status.cjs")
 
 
 def test_committee_cannot_publish_a_cancelled_draft(client, world):

@@ -327,7 +327,7 @@ def test_an_item_added_and_removed_inside_the_window_sends_nothing(world):
 
 def test_referee_added_and_unassigned(world):
     ref_user = make_caller("viewer", world.tournament)
-    referee = RefereeFactory(tournament=world.tournament, user=ref_user)
+    referee = RefereeFactory(tournament=world.tournament, person__user=ref_user)
     optins.record_optin(world.tournament, ref_user.email, source="host")
     plan(world, at(8))
     assignment = MatchRefereeFactory(match=world.match, referee=referee)
@@ -345,9 +345,9 @@ def test_referee_added_and_unassigned(world):
 def test_team_messages_never_carry_referee_names_contacts_or_tokens(world):
     referee = RefereeFactory(
         tournament=world.tournament,
-        first_name="Rex",
-        last_name="Whistle",
-        user=make_caller("viewer", world.tournament),
+        person__first_name="Rex",
+        person__last_name="Whistle",
+        person__user=make_caller("viewer", world.tournament),
     )
     MatchRefereeFactory(match=world.match, referee=referee)
     world.home.contacts.create(email="other-contact@example.test", kind="member")
@@ -578,7 +578,7 @@ def test_a_referee_known_only_by_login_email_has_items():
     from core.tests.factories import LeagueFactory, StageFactory
     from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 
-    referee = RefereeFactory(login_email="ref@example.test", user=None)
+    referee = RefereeFactory(person__email="ref@example.test", person__user=None)
     stage = StageFactory(league=LeagueFactory(tournament=referee.tournament), status="open")
     MatchRefereeFactory(
         referee=referee, match=MatchFactory(stage=stage, scheduled_start=timezone.now())

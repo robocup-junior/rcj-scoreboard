@@ -34,7 +34,7 @@ from documents.coverage import (
 )
 from documents.forms import ReviewAssignmentForm
 from documents.hub import DocumentsTabMixin
-from documents.models import Document, ReviewAssignment, ReviewBlock, Reviewer
+from documents.models import Document, ReviewAssignment, ReviewBlock, Reviewer, ReviewOffer
 from documents.nav import REVIEWERS_LIST
 
 
@@ -294,7 +294,15 @@ class AssignmentActions:
                 entry["conflict_confirmed"] |= assignment.conflict_confirmed
         rows = []
         previews = {}
+        # How many of each document the reviewers said they can review (Ruling AX).
+        offered = {
+            (user_id, doc_id): count
+            for user_id, doc_id, count in ReviewOffer.objects.filter(
+                document__in=scope, person__tournament=self.tournament
+            ).values_list("person__user_id", "document_id", "count")
+        }
         for row in grouped.values():
+            row["offered"] = offered.get((row["reviewer"].user_id, row["document"].pk))
             row["teams"] = list(row["teams"].values())
             preview = previews.setdefault(row["document"].pk, RemovalPreview(row["document"]))
             row["drop_text"] = no_longer_count(preview.dropped(row["reviewer"]))

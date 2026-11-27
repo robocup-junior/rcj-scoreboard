@@ -57,7 +57,7 @@ def test_league_page_hides_the_list_from_non_staff(client_for, soccer, role):
 
 
 def test_a_scorekeeper_sees_only_their_items(client_for, soccer):
-    body = client_for("scorer").get(_league_url(soccer)).content.decode()
+    body = client_for("soccer.inspector").get(_league_url(soccer)).content.decode()
     assert "Add the teams" not in body
     assert "Ask an organizer" not in body
 
@@ -131,7 +131,7 @@ def test_next_must_stay_on_this_site(host_client, soccer):
     assert response["Location"] == _dashboard(soccer.tournament)
 
 
-@pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
+@pytest.mark.parametrize("role", ["soccer.inspector", "viewer", "anon"])
 def test_people_without_league_rights_cannot_dismiss(client_for, soccer, role):
     response = _post(client_for(role), "todo_dismiss", soccer.tournament, key=_key(soccer))
     assert response.status_code in (302, 403)  # anon is sent to the login page
@@ -246,11 +246,11 @@ def test_dashboard_groups_by_league(host_client, public_tournament):
     assert one.name in body
 
 
-@pytest.mark.parametrize("role", ["anon", "viewer", "referee", "scorer"])
+@pytest.mark.parametrize("role", ["anon", "viewer", "referee", "soccer.inspector"])
 def test_dashboard_list_is_for_staff_with_something_to_do(client_for, public_tournament, role):
     LeagueFactory(tournament=public_tournament, league_type="soccer")
     body = client_for(role).get(_dashboard(public_tournament)).content.decode()
-    if role == "scorer":
+    if role == "soccer.inspector":
         assert "Add the teams" not in body
     else:
         assert "todo-dashboard" not in body
@@ -398,7 +398,7 @@ def test_the_bottom_bar_offers_the_next_step_bottom_right(host_client, soccer):
 
 
 def test_no_next_button_for_someone_who_cannot_act(client_for, soccer):
-    body = client_for("soccer.scorekeeper").get(_league_url(soccer)).content.decode()
+    body = client_for("soccer.inspector").get(_league_url(soccer)).content.decode()
     assert 'class="page-actions"' not in body
 
 
@@ -461,9 +461,30 @@ def test_enter_results_next_step_follows_the_league_filter(host_client, soccer, 
     assert calls and all(call.get("leagues") == [other] for call in calls)
 
 
-def test_enter_results_builds_no_todo_list_for_a_scorekeeper(client_for, soccer, monkeypatch):
+def test_enter_results_builds_no_todo_list_without_schedule_edit(soccer, monkeypatch):
+    """Someone who enters results but may not edit the schedule gets no to-do list. No built-in
+    role is that (the committee holds both), so a test-only role stands in."""
+    from django.test import Client
+
+    from core.roles import ROLES, Cap, Role, Sport
+    from core.tests.factories import UserFactory
+    from tests.helpers import give_permission
+
+    role = Role(
+        "soccer.test_scorer",
+        Sport.SOCCER,
+        "Scorer",
+        "Test only: enters results, nothing else.",
+        frozenset({Cap.RESULTS_ENTER, Cap.SCHEDULE_VIEW}),
+    )
+    monkeypatch.setitem(ROLES, role.key, role)
+    user = UserFactory()
+    give_permission(user, soccer.tournament, role.key)
+    client = Client()
+    client.force_login(user)
+
     def boom(*args, **kwargs):
-        raise AssertionError("the to-do list was built for a scorekeeper")
+        raise AssertionError("the to-do list was built without schedule edit")
 
     monkeypatch.setattr(TodoContext, "load", classmethod(boom))
-    assert client_for("scorer").get(_results_url(soccer.tournament)).status_code == 200
+    assert client.get(_results_url(soccer.tournament)).status_code == 200

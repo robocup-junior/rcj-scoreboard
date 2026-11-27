@@ -12,13 +12,14 @@ from django.views.generic import TemplateView, View
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.models import Field
 from core.roles import Cap
 from core.web.nav import safe_next_url
 from inspection.gate_views import confirm_conditions_post
 from inspection.rules import block_message
 from rescue.forms import RescueRunForm
 from rescue.inspection_gate import KIND
-from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.models import RescueRound, RescueRun
 from rescue.run_writes import lock_run, run_version
 from rescue.views.guards import (
     _is_map_stage,
@@ -62,10 +63,16 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
         paginator = Paginator(runs, self.paginate_by)
         page = paginator.get_page(self.request.GET.get("page"))
         blocks = KIND.blocks(page.object_list)
+        from core.people import service as people
+
+        seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
         for run in page.object_list:
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (
                 None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
+            )
+            run.judges = ", ".join(
+                person.name for role, person in seated.get(run.pk, []) if role == people.JUDGE
             )
 
         ctx.update(
@@ -79,7 +86,7 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
                 "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
                 "round_names": _tournament_names(RescueRound, stage),
-                "field_names": _tournament_names(RescueField, stage),
+                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
                 "selected_rounds": round_filter,
                 "selected_fields": field_filter,
                 "team_query": team_query,
@@ -143,8 +150,8 @@ def _posts_play_change(form) -> bool:
 
 
 def _run_as_posted(form, saved_status):
-    """The run as the validated ``form`` would save it, for the gate: the posted team and start
-    time, so a team or a day changed in the same POST as a score is gated too, at the run's
+    """The run as the validated ``form`` would save it, for the gate: the posted team, so a team
+    changed in the same POST as a score is gated too, at the run's
     ``saved_status``. A cancelled run the POST reopens is asked about as pending (cancelling
     skips the gate, playing again does not); a played run keeps its status, so correcting a
     result stays possible, and moving it to another team is not gated either."""
@@ -158,7 +165,8 @@ def _run_as_posted(form, saved_status):
 
 
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Edit one run's schedule/status/score fields from the run overview.
+    """Edit one run's result, round and team from the run overview (its time, field, map and
+    judge: the run page, ``rescue.run_page``).
 
     POST re-reads the run under a row lock and refuses a form opened before the
     run's last save (the hidden ``version``, see

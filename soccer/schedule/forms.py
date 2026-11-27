@@ -47,7 +47,7 @@ class MatchScheduleForm(forms.Form):
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),
         required=False,
-        widget=PickList(noun="referees selected"),
+        widget=PickList(noun="referees selected", noun_one="referee selected"),
         help_text="Optional for manual scheduling. Selected referees must be available and eligible.",
     )
 
@@ -66,7 +66,8 @@ class MatchScheduleForm(forms.Form):
         league = match.stage.league
         usable = {f.pk for f in Field.usable_by(league)}
         fields = sorted(
-            Field.objects.filter(tournament_id=league.tournament_id), key=natural_name_key
+            Field.objects.filter(tournament_id=league.tournament_id, group=Field.Group.SOCCER),
+            key=natural_name_key,
         )
         self.fields["field"].queryset = Field.objects.filter(pk__in=[f.pk for f in fields])
         self.fields["field"].choices = [
@@ -80,7 +81,7 @@ class MatchScheduleForm(forms.Form):
                 for f in fields
             ),
         ]
-        self.fields["referees"].queryset = tournament.referees.all()
+        self.fields["referees"].queryset = tournament.referees.select_related("person")
         self.fields["referees"].disabled = not can_manage_referees
         self.initial.update(
             version=match.version,

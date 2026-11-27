@@ -7,12 +7,13 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant, UserPreference
+from core.models import UserPreference
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from inspection.models import LeagueInspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.audit_guard import unlogged_writes
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -31,7 +32,7 @@ def client_as(client_for, tournament):
         if role != "inspector":
             return client_for(role)
         user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
+        give_permission(user, tournament, "soccer.inspector")
         new_client = Client()
         new_client.force_login(user)
         return new_client
@@ -48,7 +49,7 @@ def teams_url(tournament):
 
 
 def referee_names(response):
-    return [r.first_name for r in response.context["referees"]]
+    return [r.person.first_name for r in response.context["referees"]]
 
 
 def team_names(response):
@@ -58,9 +59,15 @@ def team_names(response):
 @pytest.fixture
 def referees(tournament, league):
     other = LeagueFactory(tournament=tournament, abbrev="VS", name="Vision")
-    ann = RefereeFactory(tournament=tournament, first_name="Ann", last_name="Archer")
-    bob = RefereeFactory(tournament=tournament, first_name="Bob", last_name="Banner", active=False)
-    cid = RefereeFactory(tournament=tournament, first_name="Cid", last_name="Carter")
+    ann = RefereeFactory(
+        tournament=tournament, person__first_name="Ann", person__last_name="Archer"
+    )
+    bob = RefereeFactory(
+        tournament=tournament, person__first_name="Bob", person__last_name="Banner", active=False
+    )
+    cid = RefereeFactory(
+        tournament=tournament, person__first_name="Cid", person__last_name="Carter"
+    )
     RefereeLeagueEligibilityFactory(referee=ann, league=league)
     RefereeLeagueEligibilityFactory(referee=bob, league=league)
     RefereeLeagueEligibilityFactory(referee=cid, league=other)
@@ -210,7 +217,7 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
     assert inspector_teams == ["Failed"]
     # not_ok = failed + missing is covered by the parametrized test; hidden cases below.
     # A scorer (what an EDITOR became) holds no inspection.record, so no filter either.
-    for role in ("referee", "scorer"):
+    for role in ("referee",):
         shown, names = control_shown(role, league=league.pk)
         assert shown is False
         assert len(names) == 4  # the inspection value is ignored, not applied
@@ -226,7 +233,7 @@ def test_rescue_league_with_inspection_points_gets_the_inspection_filter(tournam
     LeagueInspectionFactory(league=rescue, category="rescue_line", robots_per_team=1)
     TeamFactory(league=rescue, name="Rescuer")
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.inspector")
+    give_permission(user, tournament, "rescue.inspector")
     client = Client()
     client.force_login(user)
     response = client.get(teams_url(tournament), {"league": rescue.pk, "inspection": "failed"})

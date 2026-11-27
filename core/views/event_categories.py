@@ -15,6 +15,14 @@ from core.team_events import categories as cats
 from core.views.team_event import _EventAccessMixin
 
 
+def _posted_needs(post, label_name, count_name):
+    """The ``(label, count)`` rows of one category's People needed cell; ``None`` when the
+    cell was not on the page (a built-in category without one keeps its needs)."""
+    if label_name not in post:
+        return None
+    return list(zip(post.getlist(label_name), post.getlist(count_name), strict=False))
+
+
 def _reminder_text(rule) -> str:
     from core.notifications import reminders
 
@@ -57,7 +65,8 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                 "has_rule": c.key in rules,
                 "deletable": not c.built_in and c.pk is not None,
             }
-            for c in cats.categories_of(self.tournament)
+            # Built-in categories first, then the tournament's own (the add row sits above both).
+            for c in sorted(cats.categories_of(self.tournament), key=lambda c: not c.built_in)
         ]
 
     def get_context_data(self, **kwargs):
@@ -91,6 +100,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                         who=post.getlist(f"who_{row.pk}"),
                         scheduling=post.get(f"scheduling_{row.pk}", ""),
                         public=post.get(f"public_{row.pk}") == "1",
+                        needs=_posted_needs(post, f"need_label_{row.pk}", f"need_count_{row.pk}"),
                     )
                 if post.get("new_label", "").strip():
                     cats.add_category(
@@ -100,10 +110,22 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                         who=post.getlist("new_who"),
                         scheduling=post.get("new_scheduling", ""),
                         public=post.get("new_public") == "1",
+                        needs=_posted_needs(post, "new_need_label", "new_need_count") or (),
                     )
         except cats.CategoryError as exc:
+            rows = self.rows()
+            for row in rows:  # the People needed cells as typed, not as stored
+                typed = _posted_needs(
+                    post, f"need_label_{row['c'].pk}", f"need_count_{row['c'].pk}"
+                )
+                if typed is not None:
+                    row["c"].needs = [
+                        {"label": label, "count": count}
+                        for label, count in typed
+                        if label.strip() or count.strip()
+                    ]
             return self.render_to_response(
-                self.get_context_data(error=str(exc), new=post), status=400
+                self.get_context_data(error=str(exc), new=post, rows=rows), status=400
             )
         messages.success(request, "Saved the calendar item categories.")
         return redirect(self.url("tournament:event_categories"))

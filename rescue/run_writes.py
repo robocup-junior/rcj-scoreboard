@@ -55,7 +55,7 @@ def lock_run_for_judging(stage, run_pk):
     return run
 
 
-def run_version(run):
-    """Exact version token of a run for the edit form's stale check: the
-    full-microsecond ``updated_at`` (``auto_now``, bumped by every save)."""
-    return run.updated_at.isoformat()
+def run_version(run) -> str:
+    """The run's one stale token (``RescueRun.version``, bumped by every save) as the edit form
+    carries it; the calendar sends the same number."""
+    return str(run.version)

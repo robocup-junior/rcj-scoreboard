@@ -3,19 +3,19 @@ import io
 
 import pytest
 
-from core.tests.factories import (
-    LeagueFactory,
-    UserFactory,
-    VolunteerEventFactory,
-    VolunteerFactory,
-    VolunteerRoleFactory,
-    volunteer_csv,
-)
-from core.volunteers.csv_import import (
+from core.people.csv_import import (
     COLUMN_ORDER,
     _name_key,
     csv_template,
     parse_volunteers_csv,
+)
+from core.tests.factories import (
+    LeagueFactory,
+    PersonFactory,
+    RoleFactory,
+    UserFactory,
+    VolunteerEventFactory,
+    volunteer_csv,
 )
 
 pytestmark = pytest.mark.django_db
@@ -35,7 +35,7 @@ def _roles_cell(tournament, cell, **person):
 @pytest.fixture
 def more_roles(tournament, vocabulary):
     """A general role, and a bare name ("Line Judge") that two leagues share."""
-    VolunteerRoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Line Judge")
+    RoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Line Judge")
     return vocabulary["desk"]
 
 
@@ -62,13 +62,13 @@ def test_a_wrong_header_is_a_file_error(tournament):
     ],
 )
 def test_a_row_updates_the_volunteer_it_matches(tournament, existing, row):
-    volunteer = VolunteerFactory(tournament=tournament, **existing)
+    volunteer = PersonFactory(tournament=tournament, **existing)
     parsed_row = _parse(tournament, {**PERSON, **row}).rows[0]
     assert (parsed_row.action, parsed_row.existing_pk) == ("update", volunteer.pk)
 
 
 def test_volunteers_from_another_tournament_are_not_matched(tournament):
-    VolunteerFactory(email="ada@example.org")  # different tournament
+    PersonFactory(email="ada@example.org")  # different tournament
     assert _parse(tournament, {**PERSON, "email": "ada@example.org"}).rows[0].action == "create"
 
 
@@ -91,7 +91,7 @@ def test_volunteers_from_another_tournament_are_not_matched(tournament):
 )
 def test_an_unresolvable_match_is_a_row_error(tournament, existing, row, field):
     for kwargs in existing:
-        VolunteerFactory(tournament=tournament, **kwargs)
+        PersonFactory(tournament=tournament, **kwargs)
     parsed_row = _parse(tournament, {**PERSON, **row}).rows[0]
     assert parsed_row.action == "error"
     assert field in parsed_row.errors
@@ -127,7 +127,7 @@ def test_an_unresolvable_match_is_a_row_error(tournament, existing, row, field):
 )
 def test_rows_for_one_person_in_the_same_file_are_all_flagged(tournament, existing, rows, actions):
     if existing:
-        VolunteerFactory(tournament=tournament, **existing)
+        PersonFactory(tournament=tournament, **existing)
     parsed = _parse(tournament, *({**PERSON, **row} for row in rows))
     assert [row.action for row in parsed.rows] == actions
     for row in parsed.rows:
@@ -162,21 +162,58 @@ def test_a_new_volunteers_staff_role_needs_a_usable_account(
     if account is not None:
         user = UserFactory(email="ada@example.org", **account)
         if linked:
-            VolunteerFactory(tournament=tournament, email="other@example.org", user=user)
+            PersonFactory(tournament=tournament, email="other@example.org", user=user)
     _, row = _roles_cell(tournament, roles, email=email)
     assert row.action == expected
     assert error in row.errors.get("assigned_roles", "")
 
 
 def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament, more_roles):
-    parsed, row = _roles_cell(tournament, "rescue JUDGE;Scorekeeper;Desk", email="a@example.org")
+    parsed, row = _roles_cell(
+        tournament, "rescue JUDGE;soccer: robot INSPECTOR;Desk", email="a@example.org"
+    )
     assert row.errors == {}
     assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == [
         "rescue.judge",
-        "soccer.scorekeeper",
+        "soccer.inspector",
         "",
     ]
     assert parsed.summary["new_roles"] == 0, "built-in roles exist everywhere: never created"
+
+
+@pytest.mark.parametrize("email", ["a@example.org", ""], ids=["with email", "no email"])
+@pytest.mark.parametrize("name", ["Referee", "REFEREE"])
+def test_referee_imports_as_the_referee_role_with_or_without_an_email(
+    tournament, vocabulary, name, email
+):
+    from core.people.service import referee_role
+
+    parsed, row = _roles_cell(tournament, name, email=email)
+    assert row.errors == {} and row.action == "create"
+    (spec,) = row.data["assigned_role_specs"]
+    assert (spec["pk"], spec["builtin"]) == (referee_role(tournament).pk, "")
+    assert parsed.summary["new_roles"] == 0
+
+
+def test_the_former_scorekeeper_name_is_no_built_in_any_more(tournament, vocabulary):
+    parsed, row = _roles_cell(tournament, "Scorekeeper", email="a@example.org")
+    assert row.errors == {}
+    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == [""]
+    assert parsed.summary["new_roles"] == 1, "an ordinary name: the import creates that role"
+
+
+def test_a_renamed_built_in_imports_under_its_name_as_the_built_in(tournament, vocabulary):
+    from core.people.service import permission_role
+
+    keeper = permission_role(tournament, "soccer.inspector")
+    keeper.name = "Score desk"
+    keeper.save(update_fields=["name"])
+    parsed, row = _roles_cell(tournament, "score DESK", email="a@example.org")
+    assert row.errors == {}
+    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == ["soccer.inspector"]
+    assert parsed.summary["new_roles"] == 0, "no custom role named like a built-in one"
+    _, row = _roles_cell(tournament, "SOC · Score desk")
+    assert "'Score desk' is a built-in role" in row.errors["assigned_roles"]
 
 
 @pytest.mark.parametrize(
@@ -216,7 +253,7 @@ def test_every_accepted_role_spelling_resolves(tournament, vocabulary, spelling)
 def test_an_exact_general_role_name_is_never_split_or_read_as_a_league_label(
     tournament, vocabulary, name
 ):
-    general = VolunteerRoleFactory(tournament=tournament, league=None, name=name)
+    general = RoleFactory(tournament=tournament, league=None, name=name)
     _, row = _roles_cell(tournament, name)
     assert [s["pk"] for s in row.data["assigned_role_specs"]] == [general.pk]
 
@@ -278,7 +315,10 @@ def test_bad_values_error_but_keep_the_row_renderable(tournament, column, value)
 
 
 def test_choice_labels_are_accepted_as_well_as_values(tournament):
-    row = _parse(tournament, {**PERSON, "gender": "Female", "age": "31"}).rows[0]
+    row = _parse(
+        tournament, {**PERSON, "english_proficiency": "Fluent", "gender": "Female", "age": "31"}
+    ).rows[0]
+    assert row.data["english_proficiency"] == "fluent"
     assert row.data["gender"] == "female"
     assert row.data["age"] == 31
 
@@ -319,10 +359,10 @@ def vocabulary(tournament):
     return {
         "rescue": rescue,
         "soccer": soccer,
-        "maze": VolunteerRoleFactory(tournament=tournament, league=rescue, name="Maze Judge"),
-        "line": VolunteerRoleFactory(tournament=tournament, league=rescue, name="Line Judge"),
-        "timekeeper": VolunteerRoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
-        "desk": VolunteerRoleFactory(tournament=tournament, league=None, name="Desk"),
+        "maze": RoleFactory(tournament=tournament, league=rescue, name="Maze Judge"),
+        "line": RoleFactory(tournament=tournament, league=rescue, name="Line Judge"),
+        "timekeeper": RoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
+        "desk": RoleFactory(tournament=tournament, league=None, name="Desk"),
         "event": VolunteerEventFactory(tournament=tournament, name="RoboCup Bordeaux", year=2023),
     }
 
@@ -342,15 +382,15 @@ def test_missing_columns_are_a_file_error(tournament):
     parsed = parse_volunteers_csv(_csv(header="first_name,last_name"), tournament)
     assert parsed.rows == []
     assert "Missing columns" in parsed.file_errors[0]
-    assert "gender" in parsed.file_errors[0]
+    assert "country" in parsed.file_errors[0]
 
 
 def test_unexpected_and_duplicate_columns_are_file_errors(tournament):
     parsed = parse_volunteers_csv(_csv(header=f"{HEADER},shoe_size"), tournament)
     assert parsed.file_errors == ["Unexpected columns: shoe_size"]
 
-    parsed = parse_volunteers_csv(_csv(header=f"{HEADER},gender"), tournament)
-    assert parsed.file_errors == ["Duplicate column(s): gender"]
+    parsed = parse_volunteers_csv(_csv(header=f"{HEADER},country"), tournament)
+    assert parsed.file_errors == ["Duplicate column(s): country"]
 
 
 def test_non_utf8_file_is_rejected(tournament):
@@ -367,7 +407,7 @@ def test_row_cap_is_enforced(tournament, monkeypatch):
 
 
 def test_email_match_classifies_as_update_case_insensitively(tournament):
-    existing = VolunteerFactory(tournament=tournament, email="ada@example.org")
+    existing = PersonFactory(tournament=tournament, email="ada@example.org")
     parsed = parse_volunteers_csv(
         _csv({"first_name": "Ada", "last_name": "L", "email": "ADA@Example.ORG"}), tournament
     )
@@ -385,7 +425,7 @@ def test_email_match_classifies_as_update_case_insensitively(tournament):
 
 
 def test_name_match_is_used_when_the_email_cell_is_empty(tournament):
-    existing = VolunteerFactory(
+    existing = PersonFactory(
         tournament=tournament, first_name="Ada", last_name="Lovelace", email=""
     )
     parsed = parse_volunteers_csv(_csv({"first_name": "ada", "last_name": "LOVELACE"}), tournament)
@@ -393,7 +433,7 @@ def test_name_match_is_used_when_the_email_cell_is_empty(tournament):
 
 
 def test_the_id_matches_even_when_the_name_and_email_changed(tournament):
-    existing = VolunteerFactory(
+    existing = PersonFactory(
         tournament=tournament, external_id="42", first_name="Ada", email="ada@example.org"
     )
     parsed = parse_volunteers_csv(
@@ -409,7 +449,7 @@ def test_the_id_matches_even_when_the_name_and_email_changed(tournament):
 
 def test_an_unknown_id_with_a_known_email_is_flagged_at_preview(tournament):
     """A new id is a new person, so the email clash is caught before confirm, not during."""
-    VolunteerFactory(tournament=tournament, external_id="", email="ada@example.org")
+    PersonFactory(tournament=tournament, external_id="", email="ada@example.org")
     parsed = parse_volunteers_csv(
         _csv({"id": "99", "first_name": "Ada", "last_name": "L", "email": "ada@example.org"}),
         tournament,
@@ -421,7 +461,7 @@ def test_an_unknown_id_with_a_known_email_is_flagged_at_preview(tournament):
 
 def test_ambiguous_name_pair_is_a_row_error(tournament):
     for _ in range(2):
-        VolunteerFactory(tournament=tournament, first_name="Ada", last_name="Lovelace", email="")
+        PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace", email="")
     parsed = parse_volunteers_csv(_csv({"first_name": "Ada", "last_name": "Lovelace"}), tournament)
     row = parsed.rows[0]
     assert row.action == "error"
@@ -429,7 +469,7 @@ def test_ambiguous_name_pair_is_a_row_error(tournament):
 
 
 def test_an_id_row_and_an_email_row_for_one_existing_person_are_both_flagged(tournament):
-    VolunteerFactory(tournament=tournament, external_id="5", email="ada@example.org")
+    PersonFactory(tournament=tournament, external_id="5", email="ada@example.org")
     parsed = parse_volunteers_csv(
         _csv(
             {"id": "5", "first_name": "Ada", "last_name": "L"},
@@ -455,7 +495,7 @@ def test_two_new_rows_with_different_ids_but_one_email_are_both_flagged(tourname
 
 
 def test_a_file_id_differing_only_in_case_updates_the_existing_volunteer(tournament):
-    existing = VolunteerFactory(tournament=tournament, external_id="AB", email="a@example.org")
+    existing = PersonFactory(tournament=tournament, external_id="AB", email="a@example.org")
     parsed = parse_volunteers_csv(
         _csv({"id": "ab", "first_name": "A", "last_name": "B"}), tournament
     )
@@ -527,6 +567,8 @@ def test_a_new_volunteer_given_a_staff_role_needs_an_email(tournament, vocabular
     )
     assert [row.action for row in parsed.rows] == ["error", "create"]
     assert "email" in parsed.rows[0].errors["assigned_roles"]
+    # The referee role grants nothing, so it needs no account: an e-mail-less row is accepted.
+    assert parsed.rows[1].errors == {}
 
 
 def test_a_staff_role_for_a_deactivated_account_is_a_row_error(tournament, vocabulary):
@@ -558,7 +600,7 @@ def test_a_staff_role_for_an_account_linked_to_another_volunteer_is_a_row_error(
     tournament, vocabulary
 ):
     account = UserFactory(email="ada@example.org")
-    VolunteerFactory(tournament=tournament, email="other@example.org", user=account)
+    PersonFactory(tournament=tournament, email="other@example.org", user=account)
     parsed = parse_volunteers_csv(
         _csv(
             {
@@ -575,7 +617,7 @@ def test_a_staff_role_for_an_account_linked_to_another_volunteer_is_a_row_error(
 
 
 def test_a_hyphen_inside_a_role_name_is_not_a_league_qualifier(tournament, vocabulary):
-    setup = VolunteerRoleFactory(tournament=tournament, league=None, name="Set-up crew")
+    setup = RoleFactory(tournament=tournament, league=None, name="Set-up crew")
     parsed = parse_volunteers_csv(
         _csv({"first_name": "A", "last_name": "B", "assigned_roles": "Set-up crew"}), tournament
     )
@@ -584,7 +626,7 @@ def test_a_hyphen_inside_a_role_name_is_not_a_league_qualifier(tournament, vocab
 
 
 def test_an_exact_general_role_name_wins_over_a_league_label(tournament, vocabulary):
-    general = VolunteerRoleFactory(tournament=tournament, league=None, name="RES Maze Judge")
+    general = RoleFactory(tournament=tournament, league=None, name="RES Maze Judge")
     parsed = parse_volunteers_csv(
         _csv({"first_name": "A", "last_name": "B", "assigned_roles": "RES Maze Judge"}),
         tournament,
@@ -635,7 +677,7 @@ def test_a_new_role_under_an_unknown_league_is_still_an_error(tournament, vocabu
 
 
 def test_bare_role_name_shared_by_two_leagues_is_ambiguous(tournament, vocabulary):
-    VolunteerRoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Maze Judge")
+    RoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Maze Judge")
     parsed = parse_volunteers_csv(
         _csv({"first_name": "A", "last_name": "B", "assigned_roles": "Maze Judge"}), tournament
     )
@@ -681,7 +723,7 @@ def test_the_template_with_formula_like_names_parses_back_to_the_same_league_and
     tournament,
 ):
     league = LeagueFactory(tournament=tournament, name="-Line", abbrev="LN", order=1)
-    role = VolunteerRoleFactory(tournament=tournament, league=league, name="Maze Judge")
+    role = RoleFactory(tournament=tournament, league=league, name="Maze Judge")
     event = VolunteerEventFactory(tournament=tournament, name="@Cup", year=2024)
     template = csv_template(tournament)
     assert "'-Line" in template  # still guarded for spreadsheets
@@ -699,3 +741,11 @@ def test_the_template_parses_even_without_leagues_or_events(tournament):
     assert parsed.rows[0].errors == {}
     # Nothing to reference but the example general role, which the import would create.
     assert parsed.summary["new_roles"] == 1
+
+
+def test_a_league_qualified_referee_name_is_a_row_error(tournament, vocabulary):
+    from core.people.service import referee_role
+
+    referee_role(tournament)
+    _, row = _roles_cell(tournament, "SOC · Referee")
+    assert "'Referee' is a built-in role" in row.errors["assigned_roles"]

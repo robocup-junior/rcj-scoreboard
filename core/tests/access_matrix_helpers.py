@@ -53,15 +53,15 @@ from core.tests.factories import (
     LeagueFactory,
     MailTemplateFactory,
     OutboundEmailFactory,
+    PersonFactory,
+    RoleFactory,
     ShortLinkFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     VolunteerEventFactory,
-    VolunteerFactory,
-    VolunteerRequestFactory,
-    VolunteerRoleFactory,
+    make_applicant,
 )
 from documents.models import SubmissionImage
 from documents.tests.factories import (
@@ -241,7 +241,8 @@ CALLERS = {
         Caller("inactive_superuser", anonymous=True),
         Caller("viewer"),
         Caller("foreign_admin", any_region_admin=True),
-        Caller("scorer", roles=("rescue.judge", "soccer.scorekeeper")),
+        # The results desk: judge + committee (no referee role).
+        Caller("scorer", roles=("rescue.judge", "soccer.committee")),
         *(
             Caller(
                 key,
@@ -289,6 +290,7 @@ class World:
     referee_plan_draft: object
     field: object
     field_availability: object
+    rescue_field_availability: object
     robot: object
     module: object
     photo: object
@@ -296,6 +298,7 @@ class World:
     draft: object
     template: object
     rescue_field: object
+    room: object
     rescue_round: object
     shortlink: object
     volunteer: object
@@ -328,7 +331,6 @@ def _team_event(tournament, league, team):
         ends_at=datetime.datetime.combine(
             tournament.start_date, datetime.time(9, 15), tzinfo=datetime.UTC
         ),
-        place="Room B",
     )
     event.leagues.add(league)
     event.teams.add(team)
@@ -354,7 +356,8 @@ def build_world(public: bool) -> World:
     field = FieldFactory(tournament=tournament)
     so.fields.add(field)
     LeagueInspectionFactory(league=so)
-    rl.fields.add(field)
+    rescue_field = RescueFieldFactory(tournament=tournament)
+    rl.fields.add(rescue_field)
 
     def rescue_stage(stage_type):
         return StageFactory(league=rl, league_app=RESCUE_APP_LABEL, stage_type=stage_type)
@@ -411,19 +414,21 @@ def build_world(public: bool) -> World:
         ),
         field=field,
         field_availability=FieldAvailabilityFactory(field=field),
+        rescue_field_availability=FieldAvailabilityFactory(field=rescue_field),
         robot=robot,
         module=ModuleFactory(tournament=tournament, robot=robot),
         photo=PhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
         draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
-        rescue_field=RescueFieldFactory(tournament=tournament),
+        rescue_field=rescue_field,
+        room=FieldFactory(tournament=tournament, group="room", name="Room 1", short_name="R1"),
         rescue_round=RescueRoundFactory(tournament=tournament),
         shortlink=ShortLinkFactory(),
-        volunteer=VolunteerFactory(tournament=tournament),
-        volunteer_role=VolunteerRoleFactory(tournament=tournament),
+        volunteer=PersonFactory(tournament=tournament),
+        volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
-        volunteer_request=VolunteerRequestFactory(tournament=tournament),
+        volunteer_request=make_applicant(tournament=tournament),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
@@ -462,17 +467,18 @@ _PK_KINDS = [
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
-    ("/referees/requests/<int:pk>/", "volunteer_request"),
+    ("/people/applications/<int:pk>/", "volunteer_request"),
     ("/referees/join-links/<int:pk>/", "join_link"),
+    ("/people/join-links/<int:pk>/", "join_link"),
     ("/event-categories/<int:pk>/", "event_category"),
     ("/field-types/<int:pk>/", "field_type"),
     ("/contact-kinds/<int:pk>/", "contact_kind"),
-    ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
-    ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
-    ("/volunteers/<int:pk>/", "volunteer"),
+    ("/people/roles/<int:pk>/", "volunteer_role"),
+    ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
+    ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),
-    ("/rescue/fields/<int:pk>/", "rescue_field"),
+    ("/fields/locations/<int:pk>/", "field"),
     ("/fields/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
     ("/rounds/<int:pk>/", "rescue_round"),
@@ -500,8 +506,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         return {
             "stage": world.stage[stage_kind],
             "team": world.team[sport],
-            "rescue_field": world.rescue_field,
-            "field": world.field,
+            "field": world.rescue_field if sport == RESCUE else world.field,
             "referee": world.referee,
             "rescue_round": world.rescue_round,
             "email": world.email,
@@ -531,7 +536,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "sport": sport,
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
-        "aid": world.field_availability.pk,
+        "aid": (
+            world.rescue_field_availability if sport == RESCUE else world.field_availability
+        ).pk,
         "code": world.match.code,
         "ref": str(world.match.number),
         "rest": "edit/",

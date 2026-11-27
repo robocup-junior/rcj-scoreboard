@@ -5,11 +5,12 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, UserPreference
+from core.models import UserPreference
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import DocumentType
 from documents.tests.factories import tournament_type
 from documents.types import add_document
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -41,7 +42,7 @@ def _delete(client, tournament, doc_type):
 def _rescue_committee(client, tournament):
     LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
+    give_permission(user, tournament, "rescue.committee")
     client.force_login(user)
 
 

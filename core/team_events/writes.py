@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime
 import uuid
 import zoneinfo
+from collections import defaultdict
 from collections.abc import Iterable
 
 from auditlog.models import LogEntry
@@ -72,7 +73,11 @@ def with_audience(tournament, data: dict) -> dict:
         else []
     )
     out["staff_referees"] = (
-        list(Referee.objects.filter(pk__in=cols["referee_ids"], tournament=tournament))
+        list(
+            Referee.objects.filter(
+                pk__in=cols["referee_ids"], tournament=tournament
+            ).select_related("person")
+        )
         if cols["referee_ids"]
         else []
     )
@@ -228,7 +233,6 @@ _PLAIN = (
     "categories",
     "starts_at",
     "ends_at",
-    "place",
     "staff",
     "public",
     "status",
@@ -262,7 +266,9 @@ def save_team_event(
     """
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        data = with_audience(tournament, data)
+        data = with_audience(tournament, {**data})
+        if location := _new_room(tournament, data):
+            data["fields"] = [*(f for f in data.get("fields", ()) if f != location), location]
         if event is not None:
             event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
         if errors := _check(tournament, data, event=event):
@@ -276,6 +282,16 @@ def save_team_event(
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         return _write_event(tournament, data, event, warnings)
+
+
+def _new_room(tournament, data: dict):
+    """Take ``new_room`` (a typed room name) out of ``data``: the location of that name, made a
+    room when there is none yet (``core.fields.locations.room``), or ``None``. Called under the lock,
+    so a write that ends in a warning or an error leaves no room behind."""
+    from core.fields.locations import room
+
+    name = (data.pop("new_room", "") or "").strip()
+    return room(tournament, name) if name else None
 
 
 def _write_event(tournament, data, event, warnings) -> TeamEvent:
@@ -344,7 +360,7 @@ def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None)
     events, tables, people) with the transition time, plus the Avoid and Try to avoid periods.
 
     ``form_data`` is the shared form (name, kind, scope lists ...); an item is
-    ``{"start", "end", "tables": [Field], "place", "team": Team | None}``."""
+    ``{"start", "end", "tables": [Field], "team": Team | None}``."""
     transition = transition_of(tournament)
     form_data = with_audience(tournament, form_data)
     probes, band_items, scopes = [], [], {}
@@ -396,7 +412,15 @@ def save_team_events(
         raise TeamEventError(["There is nothing to add."])
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        form_data = with_audience(tournament, form_data)
+        form_data = with_audience(tournament, {**form_data})
+        if location := _new_room(tournament, form_data):
+            items = [
+                {
+                    **item,
+                    "tables": [*(t for t in item.get("tables", []) if t != location), location],
+                }
+                for item in items
+            ]
         datas = []
         for item in items:
             data = {
@@ -405,8 +429,6 @@ def save_team_events(
                 "ends_at": item["end"],
                 "fields": list(item.get("tables", form_data.get("fields", []))),
             }
-            if item.get("place") is not None:
-                data["place"] = item["place"]
             if item.get("name"):
                 data["name"] = item["name"]
             elif item.get("team") is not None:
@@ -461,10 +483,44 @@ def _mirror_audience(event) -> None:
         event.save(update_fields=["audience"])
 
 
+_SEATS = {"staff_users": "user", "staff_referees": "referee"}
+
+
 def _set_links(event, data, *, creating):
+    roles = data.get("staff_roles")
     for name in _LINKS:
-        if name in data:
-            getattr(event, name).set(data[name])
+        if name not in data:
+            continue
+        manager = getattr(event, name)
+        if roles is None or name not in _SEATS:
+            manager.set(data[name])
+            continue
+        # A new seat row is created with its role, so its CREATE entry says it.
+        wanted = {obj.pk: obj for obj in data[name]}
+        have = set(manager.values_list("pk", flat=True))
+        if gone := have - set(wanted):
+            manager.remove(*gone)
+        by_role = defaultdict(list)
+        for pk, obj in wanted.items():
+            if pk not in have:
+                by_role[roles.get(f"{_SEATS[name]}:{pk}", "")].append(obj)
+        for role, objs in by_role.items():
+            manager.add(*objs, through_defaults={"role": role})
+    if roles is not None:
+        _set_roles(event, roles)
+
+
+def _set_roles(event, roles: dict) -> None:
+    """Each linked person's role on the item (``{"user:<id>": role}``; anyone else is a named
+    person without a seat, role ""). A changed role is its own audited row update."""
+    for name, kind in (("staff_users", "user"), ("staff_referees", "referee")):
+        through = getattr(TeamEvent, name).through
+        column = "user_id" if kind == "user" else "referee_id"
+        for row in through.objects.filter(teamevent=event):
+            role = roles.get(f"{kind}:{getattr(row, column)}", "")
+            if row.role != role:
+                row.role = role
+                row.save(update_fields=["role"])
 
 
 def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent:
@@ -480,7 +536,7 @@ def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent
 def change_lines(event: TeamEvent, tz) -> list[str]:
     """What differs between the working values and the published snapshot, in words ("moved
     08:15 -> 08:30"): the status line of the edit screen."""
-    snap = event.published_snapshot
+    snap = event.without_seats(event.published_snapshot)
     if snap is None:
         return []
     from django.utils.dateparse import parse_datetime
@@ -500,10 +556,8 @@ def change_lines(event: TeamEvent, tz) -> list[str]:
         lines.append(f"moved {old:{fmt}} -> {new:{fmt}}")
     if snap.get("end") != now["end"]:
         lines.append(f"now ends {local(now['end']):%H:%M}")
-    if snap.get("place") != now["place"]:
-        lines.append(f"place {snap.get('place') or 'none'} -> {now['place'] or 'none'}")
     if snap.get("tables") != now["tables"]:
-        lines.append("fields changed")
+        lines.append("location changed")
     if snap.get("status") != now["status"]:
         lines.append("cancelled" if now["status"] == TeamEvent.Status.CANCELLED else "reinstated")
     if snap.get("public") != now["public"]:
@@ -549,7 +603,6 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
         "categories": snapshot.get("categories", event.categories),
         "starts_at": parse_datetime(snapshot["start"]),
         "ends_at": parse_datetime(snapshot["end"]),
-        "place": snapshot.get("place", ""),
         "fields": list(Field.objects.filter(tournament=tournament, pk__in=table_ids)),
         "staff": event.staff,
         "public": snapshot.get("public", event.public),
@@ -559,13 +612,23 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
         "custom_start": event.custom_start,
         "audience": audience,
     }
+    # Seats are staff information, never published: discarding keeps who is seated.
+    from core.people import service as people
+
+    seats = {
+        **{f"user:{r.user_id}": r.role for r in event.teameventuser_set.all() if r.role},
+        **{f"referee:{r.referee_id}": r.role for r in event.teameventreferee_set.all() if r.role},
+    }
+    if seats:
+        data["audience"] = people.with_people(audience, list(seats))
+        data["staff_roles"] = seats
     save_team_event(tournament, data, event=event, confirm=True)
 
 
 def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
     """``(replaces, by)`` for the discard confirmation: each differing value as it is now and as
     people see it."""
-    snap = event.published_snapshot
+    snap = event.without_seats(event.published_snapshot)
     if snap is None:
         return "", ""
     from django.utils.dateparse import parse_datetime
@@ -582,7 +645,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
         return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
 
     def tables(ids):
-        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no field"
+        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no location"
 
     def people(audience_json):
         if not audience_json:
@@ -595,8 +658,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
         ("categories", "category", lambda v: ", ".join(v or ())),
         ("start", "start", when),
         ("end", "end", when),
-        ("place", "place", lambda v: v or "none"),
-        ("tables", "tables", tables),
+        ("tables", "location", tables),
         ("status", "status", lambda v: v),
         ("public", "public", lambda v: "yes" if v else "no"),
     ]
@@ -606,6 +668,10 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
             replaces.append(f"{label} {fmt(now[key])}")
             by.append(f"{label} {fmt(snap.get(key))}")
     old = snap.get("audience") or audience_readers.seen(event, directory)
+    if seated := event.seat_keys():  # a legacy snapshot's seen audience has today's seats
+        from core.people.service import without_people
+
+        old = without_people(old, seated)
     if old != now["audience"]:
         replaces.append(f"who it is for: {people(now['audience'])}")
         by.append(f"who it is for: {people(old)}")
@@ -654,7 +720,7 @@ def publish_events(
             for row in rows:
                 if not event_can_publish(row):
                     errors.append(f"{row.name}: a cancelled draft cannot be published.")
-                if not row.is_venue and not row.place and not row.field_ids:
+                if not row.is_venue and not row.field_ids:
                     errors.append(f"{row.name}: no location or field yet.")
         if errors:
             raise TeamEventError(errors)

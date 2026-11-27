@@ -10,7 +10,6 @@ from core.models import (
     JOIN_CODE_ALPHABET,
     JoinLink,
     Tournament,
-    VolunteerRequest,
     normalize_join_code,
 )
 from core.models import joining as core_models_joining
@@ -19,7 +18,6 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
-    VolunteerRequestFactory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -140,7 +138,7 @@ class TestJoinCode:
         first = link.code
         assert len(first) == 8
         assert set(first) <= set(JOIN_CODE_ALPHABET)
-        assert (link.label, link.auto_approve, link.active, link.role_keys) == (
+        assert (link.label, link.auto_approve, link.active, list(link.roles.all())) == (
             "Helpers",
             False,
             True,
@@ -190,48 +188,6 @@ class TestJoinCode:
     )
     def test_normalize(self, raw, expected):
         assert normalize_join_code(raw) == expected
-
-
-class TestVolunteerRequest:
-    def test_defaults_and_str(self):
-        user = UserFactory(email="ada@example.test")
-        tournament = TournamentFactory(name="World Cup")
-        req = VolunteerRequestFactory(user=user, tournament=tournament, last_name="Lovelace")
-        assert req.status == VolunteerRequest.Status.PENDING
-        assert (req.decided_by, req.decided_at, req.note) == (None, None, "")
-        assert req.full_name == "Ada Lovelace"
-        assert str(req) == "ada@example.test at World Cup (Pending)"
-
-    def test_one_pending_request_per_user_and_tournament(self):
-        req = VolunteerRequestFactory()
-        with pytest.raises(IntegrityError):
-            VolunteerRequestFactory(user=req.user, tournament=req.tournament)
-
-    @pytest.mark.parametrize("status", ["approved", "denied"])
-    def test_a_decided_request_allows_a_new_one(self, status):
-        req = VolunteerRequestFactory(status=status)
-        VolunteerRequestFactory(user=req.user, tournament=req.tournament)
-        VolunteerRequestFactory(user=req.user, tournament=req.tournament, status=status)
-        assert req.user.volunteer_requests.count() == 3
-
-    def test_pending_requests_are_per_tournament(self):
-        user = UserFactory()
-        VolunteerRequestFactory.create_batch(2, user=user)
-        assert user.volunteer_requests.count() == 2
-
-    def test_status_is_constrained(self):
-        with pytest.raises(IntegrityError):
-            VolunteerRequestFactory(status="maybe")
-
-    def test_user_and_tournament_deletes_cascade(self):
-        by_user, by_tournament = VolunteerRequestFactory(), VolunteerRequestFactory()
-        decider = UserFactory()
-        VolunteerRequest.objects.filter(pk=by_tournament.pk).update(decided_by=decider)
-        by_user.user.delete()
-        decider.delete()
-        assert list(VolunteerRequest.objects.all()) == [by_tournament]
-        by_tournament.tournament.delete()
-        assert not VolunteerRequest.objects.exists()
 
 
 @pytest.mark.parametrize(

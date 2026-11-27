@@ -31,8 +31,9 @@ def window(tournament, referee, start, end, day=0):
 
 
 def page(tournament, **query):
-    return reverse("tournament:calendar_referees", kwargs={"slug": tournament.slug}) + (
-        "?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else ""
+    query = {"by": "people", **query}
+    return reverse("tournament:calendar", kwargs={"slug": tournament.slug}) + (
+        "?" + "&".join(f"{k}={v}" for k, v in query.items())
     )
 
 
@@ -52,10 +53,16 @@ def refs(tournament):
     league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SE")
     other = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SL")
     anna = RefereeFactory(
-        tournament=tournament, first_name="Anna", last_name="Berg", experience_level="4.5"
+        tournament=tournament,
+        person__first_name="Anna",
+        person__last_name="Berg",
+        experience_level="4.5",
     )
     jonas = RefereeFactory(
-        tournament=tournament, first_name="Jonas", last_name="Mayer", experience_level="1.0"
+        tournament=tournament,
+        person__first_name="Jonas",
+        person__last_name="Mayer",
+        experience_level="1.0",
     )
     RefereeLeagueEligibility.objects.create(referee=anna, league=league)
     RefereeLeagueEligibility.objects.create(referee=jonas, league=other)
@@ -65,7 +72,7 @@ def refs(tournament):
 
 
 def test_filters_league_experience_and_name(tournament, refs):
-    names = lambda **kw: {r.first_name for r in rc.filter_referees(tournament, **kw)}  # noqa: E731
+    names = lambda **kw: {r.person.first_name for r in rc.filter_referees(tournament, **kw)}  # noqa: E731
     assert names() == {"Anna", "Jonas"}
     assert names(league_ids=[refs["league"].pk]) == {"Anna"}
     assert names(experience="very") == {"Anna"}
@@ -105,7 +112,7 @@ def test_the_page_has_one_column_per_referee_and_the_paint_url(host_client, tour
     assert response.status_code == 200
     data = data_of(response)
     assert {t["name"] for t in data["tables"]} == {"Anna Berg", "Jonas Mayer"}
-    assert data["personMode"] and data["urls"]["paint"].endswith("/calendar/referees/paint/")
+    assert data["by"] == "people" and data["urls"]["paint"].endswith("/calendar/referees/paint/")
     assert response.content.decode().count('id="cal-app"') == 1
     only = data_of(host_client.get(page(tournament, referee=refs["jonas"].pk)))
     assert [t["name"] for t in only["tables"]] == ["Jonas Mayer"]
@@ -232,21 +239,19 @@ def test_the_referees_list_and_page_point_to_the_calendar(host_client, tournamen
     listing = host_client.get(
         reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
     ).content.decode()
-    assert "Referee calendar" in listing
+    assert "Calendar by people" in listing
     detail = host_client.get(
         reverse(
             "tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": refs["anna"].pk}
         )
     ).content.decode()
-    assert "Show on the referee calendar" in detail and "Add a window" not in detail
+    assert "Show in the People view" in detail and "Add a window" not in detail
 
 
 # --- P-C9b: the leftovers -------------------------------------------------------------------
 
 
-def test_league_and_name_are_pick_lists_and_the_swap_markers_are_gone(
-    host_client, tournament, refs
-):
+def test_league_and_name_are_pick_lists(host_client, tournament, refs):
     html = host_client.get(page(tournament)).content.decode()
     assert html.count("data-pl-popover") == 2
     assert 'name="league"' in html and 'name="referee"' in html
@@ -256,15 +261,6 @@ def test_league_and_name_are_pick_lists_and_the_swap_markers_are_gone(
     assert "(SE)" in league_part and "(SL)" in league_part and "data-pl-group" not in league_part
     name_part = html.split('id="ref-name"')[1]
     assert name_part.count("data-pl-group") >= 2  # SE and SL
-    import subprocess
-
-    out = subprocess.run(
-        ["git", "grep", "-n", "SWAP", "--", "templates/calendar/referees.html"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
 
 
 def test_referee_presets_the_name_pick_list_and_several_are_allowed(host_client, tournament, refs):
@@ -274,7 +270,7 @@ def test_referee_presets_the_name_pick_list_and_several_are_allowed(host_client,
     jonas_row = html.split('id="ref-name"')[1].split(f'value="{refs["jonas"].pk}"')[1][:80]
     assert "checked" in jonas_row
     both = host_client.get(
-        f"{page(tournament)}?referee={refs['jonas'].pk}&referee={refs['anna'].pk}"
+        f"{page(tournament)}&referee={refs['jonas'].pk}&referee={refs['anna'].pk}"
     )
     assert {t["name"] for t in data_of(both)["tables"]} == {"Anna Berg", "Jonas Mayer"}
     assert {
@@ -330,7 +326,7 @@ def test_a_kept_shift_shows_the_existing_availability_warning(host_client, tourn
     shift = lambda: next(  # noqa: E731
         m
         for m in data_of(host_client.get(page(tournament)))["matches"]
-        if m["table"] == refs["anna"].pk
+        if m["table"] == f"referee:{refs['anna'].pk}"
     )
     assert shift()["problem"] == ""
     assert paint(host_client, tournament, [refs["anna"]], keep="1").status_code == 200

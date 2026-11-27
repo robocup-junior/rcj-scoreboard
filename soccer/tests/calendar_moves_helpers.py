@@ -98,7 +98,6 @@ def interview(w, tournament):
         kind="interview",
         starts_at=at(tournament, 14),
         ends_at=at(tournament, 14, 30),
-        place="Room",
         published_at=timezone.now(),
     )
     event.teams.set([w.teams["D"]])

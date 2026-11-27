@@ -6,6 +6,7 @@ from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
+from django.test import Client
 from django.urls import reverse
 
 from core.models import Team
@@ -21,7 +22,7 @@ from inspection.tests.factories import (
 )
 from soccer.inspection_gate import KIND
 from soccer.models import Match
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
@@ -175,7 +176,17 @@ class TestMatchPage:
         inspection, (a, b) = conditional(setup.home_team, 1, ("A", "B"))
         page = scorer_client.get(edit_url(setup)).content.decode()
         assert "Before kick-off" in page and "Robot 1 may not play" in page
-        assert "Clear</button>" not in page  # the scorer cannot clear
+        assert "Clear</button>" in page  # the results desk (committee) holds the override
+        referee = Client()
+        setup.scheduled_start = dt.datetime.now(dt.UTC)
+        setup.save()
+        user = UserFactory()
+        MatchRefereeFactory(
+            match=setup,
+            referee=RefereeFactory(tournament=setup.stage.league.tournament, person__user=user),
+        )
+        referee.force_login(user)
+        assert "Clear</button>" not in referee.get(edit_url(setup)).content.decode()
         resp = scorer_client.post(
             edit_url(setup, "soccer:match_inspection_confirm"), {"condition": [a.pk]}
         )
