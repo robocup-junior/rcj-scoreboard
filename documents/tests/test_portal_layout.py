@@ -84,7 +84,9 @@ def test_a_draft_does_not_count_as_submitted(client, team):
 
 
 def test_overview_lists_upcoming_events(client, team):
-    stage = StageFactory(league=team.league, league_app="rescue", stage_type=RESCUE_STAGE_TYPE_LINE)
+    stage = StageFactory(
+        league=team.league, league_app="rescue", stage_type=RESCUE_STAGE_TYPE_LINE, status="open"
+    )
     RescueRunFactory(stage=stage, team=team, start_time=timezone.now() + timedelta(hours=2))
     client.force_login(team_contact(team))
     html = _html(client, team, "home")
