@@ -120,6 +120,7 @@ def _migrate(targets):
     return executor.loader.project_state(targets).apps
 
 
+@pytest.mark.sweep  # a migration test (conftest.py marks only test_migration_* files)
 @pytest.mark.django_db(transaction=True)
 def test_the_classic_pages_saved_view_and_league_are_dropped():
     old = _migrate([("core", "0078_people_roles")])

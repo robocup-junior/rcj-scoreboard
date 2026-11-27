@@ -77,6 +77,7 @@ def _apply_0074():
     migration.Migration.operations[0].code(apps, None)
 
 
+@pytest.mark.sweep  # a migration test (conftest.py marks only test_migration_* files)
 def test_the_system_mail_text_loses_surveys_only_where_it_is_still_the_default():
     migration = import_module("core.migrations.0074_system_mail_template_drop_surveys")
     stale = MailTemplate.objects.create(
