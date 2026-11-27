@@ -132,10 +132,11 @@ class TestScheduleFinder:
         client.force_login(contact)
         assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
 
-    def test_private_tournament_behaves_as_before(self, client, client_for, tournament, team):
+    def test_private_tournament_finder_is_for_contacts(self, client, client_for, tournament, team):
         url = f"/t/{tournament.slug}/"
-        assert client_for("anon").get(url).status_code == 404
-        assert client_for("anon").get(url, {"team": team.pk}).status_code == 404
+        response = client_for("anon").get(url, {"team": team.pk})
+        assert response.status_code == 302
+        assert response["Location"] == f"/accounts/login/?next={url}%3Fteam%3D{team.pk}"
         contact = UserFactory()
         team.contacts.create(email=contact.email, kind="mentor")
         client.force_login(contact)
@@ -159,7 +160,7 @@ class TestScheduleFinder:
 
 class TestDashboard:
     def test_private_tournament_is_hidden_from_strangers(self, client_for, tournament):
-        assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=404, host=200)
+        assert_access(client_for, f"/t/{tournament.slug}/", anon="login", viewer=404, host=200)
 
     @pytest.mark.parametrize(
         ("role", "admin_links", "results_cta"),
@@ -462,7 +463,7 @@ class TestTournamentUpdateView:
         return f"/t/{tournament.slug}/edit/"
 
     def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
+        assert_access(client_for, url, anon="login", viewer=404, scorer=403, host=200)
 
     def test_host_saves_changes_and_update_is_audited(self, host_client, host, tournament, url):
         content = host_client.get(url).content
@@ -551,7 +552,7 @@ class TestScheduleSettingsView:
         return f"/t/{tournament.slug}/schedule/edit/"
 
     def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
+        assert_access(client_for, url, anon="login", viewer=404, scorer=403, host=200)
 
     def test_get_is_seeded_from_the_stored_template(self, host_client, tournament, url):
         template = tournament.schedule_template
@@ -700,7 +701,7 @@ class TestTournamentDeleteView:
         return f"/t/{tournament.slug}/delete/"
 
     def test_access(self, client_for, tournament, url):
-        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
+        assert_access(client_for, url, anon="login", viewer=404, scorer=403, host=200)
         confirm = {"confirm_slug": tournament.slug}
         assert_access(client_for, url, method="post", data=confirm, viewer=404, scorer=403)
         assert Tournament.objects.filter(pk=tournament.pk).exists()

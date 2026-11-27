@@ -64,31 +64,35 @@ def body(client, stage):
     return response.content.decode()
 
 
-def test_the_public_gets_a_404_on_the_stage_page(client, public_tournament, stage):
-    assert client.get(stage_url(stage)).status_code == 404
+def test_the_public_is_sent_to_sign_in_on_the_stage_page(client, public_tournament, stage):
+    response = client.get(stage_url(stage))
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={stage_url(stage)}"
 
 
-def test_unknown_tournament_or_foreign_stage_404s(client, public_tournament, stage):
+def test_unknown_slug_signs_in_and_foreign_stage_404s(client, client_for, public_tournament, stage):
     missing = reverse(
         "soccer:stage_standings", kwargs={"slug": "does-not-exist", "abbrev": "XXX", "pk": 1}
     )
-    assert client.get(missing).status_code == 404
+    response = client.get(missing)
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={missing}"
     other = LeagueFactory(tournament=public_tournament)
     foreign = reverse(
         "soccer:stage_standings",
         kwargs={"slug": public_tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
     )
-    assert client.get(foreign).status_code == 404
+    assert client_for("host").get(foreign).status_code == 404
 
 
-@pytest.mark.parametrize("who", ["anon", "host"])
-def test_rescue_stage_404s_under_its_own_league(client_for, public_tournament, who):
+@pytest.mark.parametrize(("who", "status"), [("anon", 302), ("host", 404)])
+def test_rescue_stage_is_refused_under_its_own_league(client_for, public_tournament, who, status):
     league = LeagueFactory(tournament=public_tournament, league_type=League.Type.RESCUE)
     stage = StageFactory(
         league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
     )
 
-    assert client_for(who).get(stage_url(stage)).status_code == 404
+    assert client_for(who).get(stage_url(stage)).status_code == status
 
 
 def test_full_page_shows_every_stage_table(client, public_tournament, league):

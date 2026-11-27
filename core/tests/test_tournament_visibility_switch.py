@@ -31,5 +31,11 @@ def test_host_makes_the_tournament_public_and_back(client_for, tournament):
 
 def test_switch_is_host_only(client_for, tournament):
     assert_access(
-        client_for, _switch(tournament), method="post", anon=404, viewer=404, scorer=403, host=302
+        client_for,
+        _switch(tournament),
+        method="post",
+        anon="login",
+        viewer=404,
+        scorer=403,
+        host=302,
     )

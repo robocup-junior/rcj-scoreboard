@@ -68,8 +68,11 @@ def test_referee_matches_page_visibility(client):
     ref = RefereeFactory(tournament=public)
     assign(ref, at(5, 1))
     url = reverse("tournament:referee_matches", kwargs={"slug": public.slug, "pk": ref.pk})
-    # Not a public page (core.mixins.PUBLIC_PAGES): the public gets a 404, a linked referee opens it.
-    assert client.get(url).status_code == 404
+    # Not a public page (core.mixins.PUBLIC_PAGES): the public is sent to sign in, a linked
+    # referee opens it.
+    response = client.get(url)
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={url}"
     client.force_login(RefereeFactory(tournament=public, person__user=UserFactory()).person.user)
     response = client.get(url)
     assert response.status_code == 200
@@ -114,10 +117,12 @@ def test_my_matches_empty_state_says_everything_is_played(client, public_tournam
 
 
 def test_my_matches_access(client_for, client, tournament):
-    # A private slug must answer like a missing one: 404, not a login redirect.
-    assert_access(client_for, my_matches_url(tournament), anon=404)
+    # A private slug must answer like a missing one: both send a signed-out caller to sign in.
+    assert_access(client_for, my_matches_url(tournament), anon="login")
     missing = reverse("tournament:my_matches", kwargs={"slug": "does-not-exist"})
-    assert client.get(missing).status_code == 404
+    response = client.get(missing)
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={missing}"
     tournament.is_public = True
     tournament.save()
     assert_access(client_for, my_matches_url(tournament), anon="login", viewer=404)

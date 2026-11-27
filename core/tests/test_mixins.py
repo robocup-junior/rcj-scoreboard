@@ -11,6 +11,7 @@ from core.mixins import (
     PublicOrMemberMixin,
 )
 from core.roles import Cap
+from core.sign_in import SignInRequired
 from core.tests.factories import TournamentFactory
 from rcj_scoreboard.urls import urlpatterns as root_urlpatterns
 from tests.helpers import make_caller
@@ -47,17 +48,17 @@ def _call(view_cls, slug, user, method="get", **kwargs):
     "probe, public, kind, outcome",
     [
         # The probe is not on the public keep-list (PUBLIC_PAGES): only linked people open it.
-        (PublicProbe, True, "anon", 404),
+        (PublicProbe, True, "anon", "sign in"),
         (PublicProbe, True, "viewer", 404),
         (PublicProbe, True, "scorer", 200),
-        (PublicProbe, False, "anon", 404),
+        (PublicProbe, False, "anon", "sign in"),
         (PublicProbe, False, "viewer", 404),
         (PublicProbe, False, "host", 200),
         (PublicProbe, False, "region_admin", 200),
         (PublicProbe, False, "superuser", 200),
-        (CapProbe, False, "anon", 404),
+        (CapProbe, False, "anon", "sign in"),
         (CapProbe, False, "viewer", 404),
-        (CapProbe, True, "anon", "login"),
+        (CapProbe, True, "anon", "sign in"),
         (CapProbe, True, "viewer", 403),
         (CapProbe, False, "scorer", 403),
         (CapProbe, False, "host", 200),
@@ -68,18 +69,18 @@ def _call(view_cls, slug, user, method="get", **kwargs):
 def test_access_matrix(probe, public, kind, outcome):
     tournament = TournamentFactory(is_public=public)
     caller = make_caller(kind, tournament)
-    if outcome in (404, 403):
-        with pytest.raises(Http404 if outcome == 404 else PermissionDenied):
+    if outcome == "sign in":
+        with pytest.raises(SignInRequired):
             _call(probe, tournament.slug, caller)
         return
+    if outcome in (404, 403):
+        with pytest.raises(Http404 if outcome == 404 else PermissionDenied) as denied:
+            _call(probe, tournament.slug, caller)
+        assert not isinstance(denied.value, SignInRequired)
+        return
     response = _call(probe, tournament.slug, caller)
-    if outcome == "login":
-        assert response.status_code == 302
-        assert "/accounts/login/" in response["Location"]
-        assert tournament.slug in response["Location"]
-    else:
-        assert response.status_code == 200
-        assert response.content == f"ok:{tournament.slug}".encode()
+    assert response.status_code == 200
+    assert response.content == f"ok:{tournament.slug}".encode()
 
 
 # The real routes too: the 403 page renders base.html, which reverses app URLs.
@@ -96,6 +97,13 @@ def test_private_slug_is_indistinguishable_from_missing_over_http():
     client = Client()
     private_response = client.get(f"/pm/{private.slug}/")
     missing_response = client.get("/pm/does-not-exist/")
+    assert private_response.status_code == missing_response.status_code == 302
+    assert private_response["Location"] == f"/accounts/login/?next=/pm/{private.slug}/"
+    assert missing_response["Location"] == "/accounts/login/?next=/pm/does-not-exist/"
+    viewer = make_caller("viewer", private)
+    client.force_login(viewer)
+    private_response = client.get(f"/pm/{private.slug}/")
+    missing_response = client.get("/pm/does-not-exist/")
     assert private_response.status_code == missing_response.status_code == 404
     assert private_response.content == missing_response.content
 
@@ -110,5 +118,5 @@ def test_host_dispatch_query_count(django_assert_num_queries):
 
 def test_public_anon_dispatch_query_count(django_assert_num_queries):
     tournament = TournamentFactory(is_public=True)
-    with django_assert_num_queries(2), pytest.raises(Http404):
+    with django_assert_num_queries(2), pytest.raises(SignInRequired):
         _call(PublicProbe, tournament.slug, AnonymousUser())
