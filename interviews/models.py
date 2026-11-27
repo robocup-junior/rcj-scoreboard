@@ -240,19 +240,23 @@ for _model, _path, _unscoped in (
 
 def drop_lost_interview_assignments(person, user_id=None) -> None:
     """Delete the interview assignments ``person``'s account (or ``user_id``) holds in the
-    leagues of each sport whose interviewer role the person no longer carries (role taken
-    back, person declined, or account unlinked when ``user_id`` is the old account)."""
+    leagues of each sport where the person no longer carries the interviewer role nor the
+    committee role (who may be assigned by hand): role taken back, person declined, or account
+    unlinked when ``user_id`` is the old account."""
     user_id = user_id or person.user_id
     if user_id is None:
         return
+    sports = {ROLES[key].sport for key in INTERVIEWER_ROLE_KEYS}
     held = set()
     if user_id == person.user_id:
-        held = set(
-            held_permissions(person=person, role__permission__in=INTERVIEWER_ROLE_KEYS).values_list(
+        keys = INTERVIEWER_ROLE_KEYS | {f"{sport}.committee" for sport in sports}
+        held = {
+            key.split(".")[0]
+            for key in held_permissions(person=person, role__permission__in=keys).values_list(
                 "role__permission", flat=True
             )
-        )
-    lost = [ROLES[key].sport for key in INTERVIEWER_ROLE_KEYS - held]
+        }
+    lost = sports - held
     InterviewAssignment.objects.filter(
         interviewer_id=user_id,
         interview__league__tournament_id=person.tournament_id,

@@ -125,7 +125,7 @@ Status: approved approach B (2026-11-18). The user asked for no design review be
   - The capped averages are summed, then capped at the rubric maximum.
   - There is no penalty.
   - Result: `compute_interview_scores(interview) -> {team_id: {"score", "scored", "max_points"}}`.
-- **`interview_values(league) -> {team_id: Decimal 0..100}`:** each counting interview's score as a share of its rubric maximum, averaged over all the league's counting interviews; a counting interview the team has no score in gives 0. Only teams with at least one counting score are included. `interview_counts(league) -> bool` is true when the league's interview exists, counts toward the ranking, and its rubric maximum is above 0.
+- **`interview_values(league) -> {team_id: Decimal 0..100}`:** each counting interview's score as a share of its rubric maximum, averaged over all the league's counting interviews; a counting interview the team has no score in gives 0. Only teams with at least one counting score are included. `interview_counts(league) -> bool` is true when any of the league's interviews counts toward the ranking and has a rubric maximum above 0.
 - **Soccer** (`soccer/award_ranking.py`, `soccer/ranking_page.py`, `templates/soccer/ranking_page/overall.html`):
   - computed interview points = value / 100 × the `interview` maximum
   - an `AwardScore(interview)` row overrides the computed points
@@ -184,7 +184,8 @@ Rulings made while the user was away (open to review):
 - **Pages that showed one interview per league** (Interviewers, Status, team page, to-do,
   my interviews) show one card per interview, titled "name · league".
 - **Ranking with several interviews:** a team's interview value is the mean of its values in the
-  league's interviews that count toward the ranking (each 0..100).
+  league's interviews that count toward the ranking (each 0..100); an interview it has no score in
+  counts 0, and a team with no score in any has no interview value.
 - **Scheduling is its own tab, "Schedule"** (`interviews:schedule`), because mixing leagues spans
   interviews of several leagues. The host ticks interviews, rooms, days and a daily time window,
   presses **Preview**, sees the planned slots on a day grid plus a table of teams that could not be
@@ -207,17 +208,18 @@ Rulings made while the user was away (open to review):
 - **Interviewer on the people model (after merging main's #559).** `soccer.interviewer` and
   `rescue.interviewer` are plain sport permission roles of `core.roles.ROLES`, held through a
   tournament `Role` whose `permission` is the key (`core.people.held_permissions`), like the
-  inspector. Unlike document reviewers they have no per-person rows, so `set_status` and
-  role assignment need no sync hook, and `core/scopes.py` needs no special case: the role links
+  inspector. Unlike document reviewers they have no per-person rows, and `core/scopes.py` needs
+  no special case: the role links
   the person to the tournament and is labelled with the role's own display label.
   `core/migrations/0085_interviewer_roles` gives existing tournaments the two roles (as default
   roles, like the other non-committee ones); new tournaments get them from `ROLES`.
-- **Taking the role away removes the assignments.** Removing a person's last interviewer role of a
-  sport (however the `RoleAssignment` goes) deletes their interview assignments in that sport's
-  leagues, in the same transaction (`post_delete` receiver in `interviews/models.py`); declining
-  the person (`set_status`) or unlinking their account (`set_account`) does the same. Their
-  scores stay stored but no longer count. A committee member assigned by hand who loses the
-  committee role is still tagged "no Interviewer role" on the Interviewers tab.
+- **Taking the role away removes the assignments.** When a person carries neither the
+  interviewer nor the committee role of a sport any more (however the `RoleAssignment` goes),
+  their interview assignments in that sport's leagues are deleted, in the same transaction
+  (`post_delete` receiver in `interviews/models.py`); declining the person (`set_status`) or
+  unlinking or re-linking their account (`set_account`, the old account's rows) does the same.
+  Their scores stay stored but no longer count. A committee member assigned by hand who loses
+  the committee role is still tagged "no Interviewer role" on the Interviewers tab.
 - **No review-offer equivalent.** Volunteers' wishes (`review_offers`) have no interview
   counterpart; interviewers are given the role by an organizer.
 - **Migration.** `interviews/0001_initial` depends on `core/0084_builtin_roles_for_existing_tournaments`

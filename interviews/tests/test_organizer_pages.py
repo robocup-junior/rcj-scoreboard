@@ -217,14 +217,15 @@ def test_declining_or_unlinking_an_interviewer_drops_their_assignments(tournamen
     from core.people import set_account, set_status
 
     team = TeamFactory(league=interview.league)
+    kept = interviewer_user(tournament)
     declined, unlinked = interviewer_user(tournament), interviewer_user(tournament)
-    for user in (declined, unlinked):
+    for user in (kept, declined, unlinked):
         InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
 
     set_status(Person.objects.get(user=declined), Person.Status.DECLINED, by=None)
     set_account(Person.objects.get(user=unlinked), None)
 
-    assert not InterviewAssignment.objects.exists()
+    assert list(InterviewAssignment.objects.values_list("interviewer", flat=True)) == [kept.pk]
 
 
 def test_a_template_deleted_before_save_gives_a_form_error_and_keeps_the_input(
@@ -308,13 +309,19 @@ def test_interviewers_tab_order_and_pick_list_popovers(organizer_client, tournam
 
 
 def test_an_interviewer_who_loses_the_role_loses_their_assignments(tournament, interview):
-    from tests.helpers import permission_assignments
+    from tests.helpers import give_permission, permission_assignments
 
     team = TeamFactory(league=interview.league)
-    kept, lapsed = interviewer_user(tournament), interviewer_user(tournament)
-    for user in (kept, lapsed):
-        InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
+    kept, lapsed, committee = (interviewer_user(tournament) for _ in range(3))
+    give_permission(committee, tournament, "soccer.committee")  # may still be assigned by hand
+    for user in (kept, lapsed, committee):
+        score_by_title(interview, team, user, {})
 
-    permission_assignments(tournament, lapsed).delete()
+    for user in (lapsed, committee):
+        permission_assignments(tournament, user, "soccer.interviewer").delete()
 
-    assert list(InterviewAssignment.objects.values_list("interviewer", flat=True)) == [kept.pk]
+    assert set(InterviewAssignment.objects.values_list("interviewer", flat=True)) == {
+        kept.pk,
+        committee.pk,
+    }
+    assert InterviewScore.objects.filter(interviewer=lapsed).exists()  # the score stays stored
