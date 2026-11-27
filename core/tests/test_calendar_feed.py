@@ -1,12 +1,8 @@
 """One feed for the calendar (#553): soccer's matches, rescue's runs and the calendar items come
 from their providers into one dataset; the classic page and its slot list are gone."""
 
-import datetime
-
 import pytest
 from django.core.exceptions import ImproperlyConfigured
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 
 from core.calendar import feed as calendar_feed
@@ -111,41 +107,3 @@ def test_a_second_keeper_of_a_league_types_grid_is_refused(host_client, tourname
     assert "rival" not in {p.key for p in calendar_feed.providers()}
     data = host_client.get(_url("calendar_data", tournament)).json()
     assert all(lg["slot"] >= 1 for lg in data["leagues"])
-
-
-def _migrate(targets):
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
-    executor.migrate(targets)
-    return executor.loader.project_state(targets).apps
-
-
-@pytest.mark.sweep  # a migration test (conftest.py marks only test_migration_* files)
-@pytest.mark.django_db(transaction=True)
-def test_the_classic_pages_saved_view_and_league_are_dropped():
-    old = _migrate([("core", "0078_people_roles")])
-    try:
-        Tournament = old.get_model("core", "Tournament")
-        User = old.get_model("core", "User")
-        Pref = old.get_model("core", "UserPreference")
-        day = datetime.date(2030, 3, 14)
-        tournament = Tournament.objects.create(
-            name="T", slug="t-classic", region="germany", start_date=day, end_date=day
-        )
-        host = User.objects.create(email="host@example.test")
-        other = User.objects.create(email="other@example.test")
-        Pref.objects.create(
-            user=host, tournament=tournament, key="calendar", value={"view": "day", "league": "3"}
-        )
-        Pref.objects.create(user=host, tournament=tournament, key="teams", value={"league": "3"})
-        Pref.objects.create(user=other, tournament=tournament, key="calendar", value={"x": "1"})
-
-        new = _migrate([("core", "0079_drop_classic_calendar_filters")])
-
-        left = new.get_model("core", "UserPreference").objects.order_by("user_id", "key")
-        assert list(left.values_list("user_id", "key")) == [
-            (host.pk, "teams"),
-            (other.pk, "calendar"),
-        ]
-    finally:
-        _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())

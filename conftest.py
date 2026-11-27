@@ -76,7 +76,7 @@ def tournament(db):
 
 @pytest.fixture
 def system_mail_templates(db):
-    """Ensure the system MailTemplate rows seeded by migration 0022 exist.
+    """Ensure the system MailTemplate rows seeded by migration core 0003 exist.
 
     Data-migration rows are wiped by any ``transaction=True`` test's flush, so later
     tests on the same worker would find none. This calls the migration's own seeding
@@ -88,8 +88,8 @@ def system_mail_templates(db):
 
     from tests.audit_guard import unlogged_writes
 
-    seed = importlib.import_module("core.migrations.0022_seed_system_mail_templates")
-    with unlogged_writes("system templates are seeded by migration 0022, which logs no entries"):
+    seed = importlib.import_module("core.migrations.0003_system_mail_templates_and_log_indexes")
+    with unlogged_writes("system templates are seeded by migration 0003, which logs no entries"):
         seed.seed_system_mail_templates(apps, None)
 
 

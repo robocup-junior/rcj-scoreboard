@@ -291,31 +291,3 @@ def test_the_default_who_of_the_categories_page_round_trips():
     assert aud.to_who(only_mentors) == ["mentors"]
     assert only_mentors["sections"][0]["contacts"] == ["mentor"]
     assert all("leagues" not in s or s["leagues"] == [] for s in only_mentors["sections"])
-
-
-def test_the_migration_writes_one_summary_entry_per_tournament():
-    import importlib
-
-    from django.apps import apps
-
-    from core.tests.factories import TournamentFactory
-    from tests.audit_guard import unlogged_writes
-
-    other = TournamentFactory()
-    for row in EventCategory.objects.filter(tournament=other):
-        row.delete()
-    migration = importlib.import_module("core.migrations.0050_eventcategory")
-    # The migration's own bulk write is not an audited-model write: it records itself.
-    with unlogged_writes("the data migration seeds categories and writes its own summary entry"):
-        migration.seed_categories(apps, None)
-    from auditlog.models import LogEntry
-
-    entries = list(
-        LogEntry.objects.filter(
-            content_type__model="tournament",
-            object_pk=str(other.pk),
-            additional_data__migration="core.0050_eventcategory",
-        )
-    )
-    assert len(entries) == 1 and "14 event categories added" in entries[0].additional_data["note"]
-    assert EventCategory.objects.filter(tournament=other).count() == len(cats.SEED)

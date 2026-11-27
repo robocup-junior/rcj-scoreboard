@@ -95,6 +95,13 @@ jobs:
       - name: file size limit
         run: uv run python scripts/check_file_size.py
 
+      # Fails when a model change has no migration (local SQLite, no Postgres needed).
+      - name: makemigrations --check
+        env:
+          DJANGO_SECRET_KEY: ci-not-a-real-secret-key
+          DEBUG: "1"
+        run: uv run python manage.py makemigrations --check --dry-run
+
   tests:
     needs: tested-tree
     if: >-

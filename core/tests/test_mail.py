@@ -934,21 +934,6 @@ def test_committee_keeps_the_mail_of_a_deleted_team_and_its_name(client, two_spo
     assert b"Rescuers" in client.get(_sent_log_url(t)).content
 
 
-def test_the_backfill_copies_sport_and_name_from_the_team(two_sports):
-    import importlib
-
-    from django.apps import apps
-
-    migration = importlib.import_module("core.migrations.0038_notifications")
-    OutboundEmail.objects.update(sport="", team_name="")
-    migration.backfill(apps, None)
-
-    rescue = OutboundEmail.objects.get(subject="To rescue")
-    soccer = OutboundEmail.objects.get(subject="To soccer")
-    assert (rescue.sport, rescue.team_name) == ("rescue", "Rescuers")
-    assert (soccer.sport, soccer.team_name) == ("soccer", "Kickers")
-
-
 def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     team = TeamFactory(league=league, name="Team One", mentor_email="one@example.test")

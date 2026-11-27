@@ -1,17 +1,14 @@
 """Contacts, team identity, private-link revocation and safe team timelines."""
 
 import csv
-import importlib
 import io
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from django.apps import apps
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -35,24 +32,6 @@ def contact_team(tournament, user):
     return team
 
 
-def test_migration_extracts_unique_legacy_addresses_and_preserves_source(league):
-    team = TeamFactory(
-        league=league,
-        mentor_name="Pat",
-        mentor_email="PAT@example.test",
-        members="Alex <alex@example.test>; pat@example.test; name without an address",
-    )
-    migration = importlib.import_module("core.migrations.0032_team_contacts")
-    migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
-    assert set(team.contacts.values_list("email", "kind", "name")) == {
-        ("pat@example.test", "mentor", "Pat"),
-        ("alex@example.test", "member", ""),
-    }
-    team.refresh_from_db()
-    assert "name without an address" in team.members
-    assert team.mentor_email == "PAT@example.test"
-
-
 def test_contact_email_is_normalized_and_unique_per_team(contact_team, user):
     assert contact_team.contacts.get().email == user.email.lower()
     with transaction.atomic(), pytest.raises(IntegrityError):
@@ -62,7 +41,6 @@ def test_contact_email_is_normalized_and_unique_per_team(contact_team, user):
     assert set(linked_teams(user)) == {contact_team, other}
 
 
-@pytest.mark.parametrize("source", ["runtime", "migration"])
 @pytest.mark.parametrize(
     "address",
     [
@@ -74,19 +52,15 @@ def test_contact_email_is_normalized_and_unique_per_team(contact_team, user):
         "member@club.com-extra",
     ],
 )
-def test_legacy_contact_extraction_skips_partial_addresses(client, tournament, source, address):
+def test_legacy_contact_extraction_skips_partial_addresses(client, tournament, address):
     tournament.is_public = False
     tournament.save()
     members = f"Ivan <{address}>; Alex <alex@example.test>"
     team = TeamFactory(
         league=LeagueFactory(tournament=tournament, league_type="rescue"), members=members
     )
-    if source == "runtime":
-        for contact in legacy_contacts("", members=members):
-            team.contacts.create(**contact)
-    else:
-        migration = importlib.import_module("core.migrations.0032_team_contacts")
-        migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
+    for contact in legacy_contacts("", members=members):
+        team.contacts.create(**contact)
 
     assert list(team.contacts.values_list("email", flat=True)) == ["alex@example.test"]
     stranger = UserFactory(email="member@club.com")
@@ -95,20 +69,13 @@ def test_legacy_contact_extraction_skips_partial_addresses(client, tournament, s
     assert team.members == members
 
 
-@pytest.mark.parametrize("source", ["runtime", "migration"])
-def test_legacy_contact_extraction_keeps_sentence_ending_addresses(league, source):
+def test_legacy_contact_extraction_keeps_sentence_ending_addresses():
     members = "Contact alex@example.test. Or sam@example.test, thanks."
-    team = TeamFactory(league=league, members=members)
-    if source == "runtime":
-        found = [c["email"] for c in legacy_contacts("", members=members)]
-    else:
-        migration = importlib.import_module("core.migrations.0032_team_contacts")
-        migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
-        found = list(team.contacts.order_by("email").values_list("email", flat=True))
+    found = [c["email"] for c in legacy_contacts("", members=members)]
     assert sorted(found) == ["alex@example.test", "sam@example.test"]
 
 
-def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only(league):
+def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only():
     from django.core.validators import validate_email
 
     address = "a" * 64 + "@" + ".".join(["b" * 63, "c" * 63, "d" * 63, "test"])
@@ -118,12 +85,6 @@ def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only(leagu
     assert legacy_contacts("", members=members) == [
         {"email": "normal@example.test", "name": "", "kind": "member"}
     ]
-    team = TeamFactory(league=league, members=members)
-    migration = importlib.import_module("core.migrations.0032_team_contacts")
-    migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
-    assert list(team.contacts.values_list("email", flat=True)) == ["normal@example.test"]
-    team.refresh_from_db()
-    assert address in team.members
 
 
 def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, user):

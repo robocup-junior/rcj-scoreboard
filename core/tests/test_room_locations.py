@@ -1,11 +1,8 @@
 """Rooms are locations: the free-text place of a calendar item becomes a room column."""
 
-import datetime
 import json
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 
 from core.models import Field, TeamEvent
@@ -80,117 +77,6 @@ def test_a_refused_batch_leaves_no_room_behind(host_client, tournament):
     response = _add(host_client, tournament, new_room="Room Q", items_json="[]")
     assert response.status_code == 400
     assert not Field.objects.filter(name="Room Q").exists()
-
-
-BEFORE = [("core", "0075_field_group")]
-AFTER = [("core", "0077_teamevent_place_rooms")]
-
-
-def _migrate(targets):
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
-    executor.migrate(targets)
-    return executor.loader.project_state(targets).apps
-
-
-@pytest.mark.django_db(transaction=True)
-class TestMigrationPlacesToRooms:
-    @pytest.fixture
-    def old_apps(self):
-        apps = _migrate(BEFORE)
-        yield apps
-        _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
-
-    def test_places_become_one_room_per_name_and_fields_keep_their_own_leagues(self, old_apps):
-        Tournament = old_apps.get_model("core", "Tournament")
-        League = old_apps.get_model("core", "League")
-        OldField = old_apps.get_model("core", "Field")
-        OldEvent = old_apps.get_model("core", "TeamEvent")
-        day = datetime.date(2030, 3, 14)
-        tournament = Tournament.objects.create(
-            name="T", slug="t-rooms", region="germany", start_date=day, end_date=day
-        )
-        soccer = League.objects.create(tournament=tournament, name="S", abbrev="SOC", order=1)
-        rescue = League.objects.create(
-            tournament=tournament, name="R", abbrev="RES", order=2, league_type="rescue"
-        )
-        pitch = OldField.objects.create(tournament=tournament, name="Field 1", short_name="F1")
-        pitch.leagues.set([soccer, rescue])
-        start = datetime.datetime(2030, 3, 14, 10, tzinfo=datetime.UTC)
-        end = start + datetime.timedelta(minutes=30)
-
-        def event(name, place, **extra):
-            return OldEvent.objects.create(
-                tournament=tournament, name=name, starts_at=start, ends_at=end, place=place, **extra
-            )
-
-        first = event("A", "Room B", published_snapshot={"place": "Room B", "tables": []})
-        second = event("B", " room b ")
-        on_pitch = event("C", "field 1")
-        nowhere = event("D", "")
-
-        # The rescue app stays at its latest migration: its run model must match the table.
-        new_apps = _migrate([*AFTER, ("rescue", "0022_run_version")])
-
-        Field_ = new_apps.get_model("core", "Field")
-        TeamEvent_ = new_apps.get_model("core", "TeamEvent")
-        rooms = list(Field_.objects.filter(tournament_id=tournament.pk, group="room"))
-        assert [(r.name, r.short_name) for r in rooms] == [("Room B", "Room B")]
-        room = rooms[0]
-
-        def held(row):
-            return [f.pk for f in TeamEvent_.objects.get(pk=row.pk).fields.all()]
-
-        assert held(first) == held(second) == [room.pk]
-        assert held(on_pitch) == [pitch.pk]
-        assert held(nowhere) == []
-        assert TeamEvent_.objects.get(pk=first.pk).published_snapshot == {"tables": [room.pk]}
-        kept = Field_.objects.get(pk=pitch.pk)
-        assert [lg.abbrev for lg in kept.leagues.all()] == ["SOC"]
-
-        # A room a host adds after the migration goes back the same way.
-        jury = Field_.objects.create(
-            tournament_id=tournament.pk, group="room", name="Jury room", short_name="Jury"
-        )
-        TeamEvent_.objects.get(pk=nowhere.pk).fields.add(jury)
-        # A room a rescue run is in cannot go: it stays a field and the audit says so.
-        hall = Field_.objects.create(
-            tournament_id=tournament.pk, group="room", name="Hall", short_name="Hall"
-        )
-        stage = new_apps.get_model("core", "Stage").objects.create(
-            league_id=rescue.pk, name="Main", order=1, league_app="rescue", stage_type="line"
-        )
-        new_apps.get_model("rescue", "RescueRun").objects.create(
-            stage=stage, field=hall, start_time=start
-        )
-
-        back = _migrate(BEFORE)
-
-        BackEvent = back.get_model("core", "TeamEvent")
-        rows = BackEvent.objects.filter(tournament_id=tournament.pk)
-        assert dict(rows.values_list("name", "place")) == {
-            "A": "Room B",
-            "B": "Room B",
-            "C": "",
-            "D": "Jury room",
-        }
-        assert rows.get(pk=first.pk).published_snapshot == {"place": "Room B", "tables": []}
-        assert [f.pk for f in rows.get(pk=on_pitch.pk).fields.all()] == [pitch.pk]
-        assert not rows.filter(pk=nowhere.pk, fields__isnull=False).exists()
-        locations = back.get_model("core", "Field").objects.filter(tournament_id=tournament.pk)
-        assert sorted(locations.values_list("name", flat=True)) == ["Field 1", "Hall"]
-        audit = (
-            back.get_model("auditlog", "LogEntry")
-            .objects.filter(
-                object_pk=str(tournament.pk),
-                additional_data__migration="core.0077_teamevent_place_rooms",
-            )
-            .latest("pk")
-        )
-        assert audit.changes == {
-            "rooms": ["Room B, Jury room", ""],
-            "rooms kept as fields (still used by matches or runs)": ["", "Hall"],
-        }
 
 
 # --- Venue-wide items keep their location; bands follow the location groups ----------------

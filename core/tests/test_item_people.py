@@ -10,7 +10,6 @@ import zoneinfo
 import pytest
 from django.core.cache import cache
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -431,66 +430,3 @@ def test_a_refused_categories_post_keeps_the_typed_needs(host_client, tournament
     )
     category.refresh_from_db()  # a role without a count needs one
     assert category.needs == [{"role": "judge_of_style", "label": "Judge of style", "count": 1}]
-
-
-BEFORE = [("core", "0077_teamevent_place_rooms")]
-AFTER = [("core", "0078_people_roles")]
-
-
-def _migrate(targets):
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
-    executor.migrate(targets)
-    return executor.loader.project_state(targets).apps
-
-
-@pytest.mark.django_db(transaction=True)
-class TestMigrationPeopleRoles:
-    @pytest.fixture
-    def old_apps(self):
-        apps = _migrate(BEFORE)
-        yield apps
-        executor = MigrationExecutor(connection)
-        _migrate(executor.loader.graph.leaf_nodes())
-
-    def test_staff_links_survive_as_staff_and_interviews_need_two_interviewers(self, old_apps):
-        Tournament = old_apps.get_model("core", "Tournament")
-        User = old_apps.get_model("core", "User")
-        Category = old_apps.get_model("core", "EventCategory")
-        OldEvent = old_apps.get_model("core", "TeamEvent")
-        day = datetime.date(2030, 3, 14)
-        tournament = Tournament.objects.create(
-            name="T", slug="t-people", region="germany", start_date=day, end_date=day
-        )
-        Category.objects.create(tournament=tournament, key="interview", label="Interview")
-        Category.objects.create(tournament=tournament, key="other", label="Other")
-        user = User.objects.create(email="staff@example.test")
-        start = datetime.datetime(2030, 3, 14, 10, tzinfo=datetime.UTC)
-        event = OldEvent.objects.create(
-            tournament=tournament,
-            name="Jury",
-            starts_at=start,
-            ends_at=start + datetime.timedelta(minutes=30),
-        )
-        event.staff_users.add(user)
-
-        new_apps = _migrate(AFTER)
-
-        Through = new_apps.get_model("core", "TeamEventUser")
-        assert list(Through.objects.values_list("teamevent_id", "user_id", "role")) == [
-            (event.pk, user.pk, "")
-        ]
-        needs = dict(
-            new_apps.get_model("core", "EventCategory")
-            .objects.filter(tournament_id=tournament.pk)
-            .values_list("key", "needs")
-        )
-        assert needs == {
-            "interview": [{"role": "interviewer", "label": "Interviewer", "count": 2}],
-            "other": [],
-        }
-
-        old = _migrate(BEFORE)
-        assert list(
-            old.get_model("core", "TeamEvent").objects.get(pk=event.pk).staff_users.all()
-        ) == [old.get_model("core", "User").objects.get(pk=user.pk)]

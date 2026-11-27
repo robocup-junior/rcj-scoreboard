@@ -148,6 +148,46 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the migration reset release (#556)
+
+The migrations of core, soccer, rescue, documents and inspection were replaced by fresh initial
+migrations (core `0001`, `0002`; one `0001` per other app) plus core `0003` (the system mail
+templates and the two Activity log indexes). The schema they build is the one the old chain
+built, apart from index, constraint and sequence names (see the PR). An existing database keeps
+its tables and data; only its `django_migrations` rows change. Without that change `migrate`
+refuses to start (`InconsistentMigrationHistory`).
+
+1. Before merging, check the running stack has every old migration applied:
+   `docker compose exec web python manage.py showmigrations | grep '\[ \]'` prints nothing.
+2. Rewrite the rows (one transaction; the old rows stay in a backup table):
+
+   ```sh
+   docker compose exec db psql -U rcj -d rcj_scoreboard -v ON_ERROR_STOP=1 -c "
+   BEGIN;
+   CREATE TABLE django_migrations_before_reset AS SELECT * FROM django_migrations;
+   DELETE FROM django_migrations
+     WHERE app IN ('core', 'soccer', 'rescue', 'documents', 'inspection');
+   INSERT INTO django_migrations (app, name, applied) VALUES
+     ('core', '0001_initial', now()), ('core', '0002_initial', now()),
+     ('soccer', '0001_initial', now()), ('rescue', '0001_initial', now()),
+     ('documents', '0001_initial', now()), ('inspection', '0001_initial', now());
+   COMMIT;"
+   ```
+
+   Do it right before merging: the running old code never reads these rows, but an old
+   container that restarts after this step fails its `migrate`.
+3. Merge. On start, `migrate` applies only core `0003`: it keeps the existing system mail
+   templates and finds both indexes already there.
+4. Check: `showmigrations | grep '\[ \]'` prints nothing again. Once all is well,
+   `DROP TABLE django_migrations_before_reset;`.
+
+To go back to the old code instead: restore the rows from the backup table
+(`DELETE FROM django_migrations; INSERT INTO django_migrations SELECT * FROM
+django_migrations_before_reset;`) before the old code starts.
+
+Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`),
+or drop the database and run `migrate` (plus `seed_demo` for the demo tournament).
+
 ## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
 
 - **Join links:** core `0060` drops `Tournament.join_code`. Printed QR codes and shared
