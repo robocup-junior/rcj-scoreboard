@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
-from core.archive import locks_tournament
+from core.archive import ARCHIVED_MESSAGE, locks_tournament
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, Team
@@ -198,8 +198,14 @@ class DocumentAddView(ItemSettingsView):
         raw = self.request.GET.get("type") or ""
         doc_type = templates_for_league(self.league).filter(pk=parse_pk(raw) or 0).first()
         if raw and doc_type is None:
-            raise Http404  # a template that is not on offer
+            if self.request.method != "POST":
+                raise Http404  # a template that is not on offer
+            # Deleted while the form was open: Save shows an error and keeps what was typed.
+            self.template_gone = True
+            return new_document(self.league, None, self.request.POST.get("name") or "Document")
         return new_document(self.league, doc_type, self.chosen_name() or None)
+
+    template_gone = False
 
     def tabs_url(self) -> str:
         """This page with its query (type, name, next) but no ``tab``, for the tab links."""
@@ -222,6 +228,9 @@ class DocumentAddView(ItemSettingsView):
         return None
 
     def get(self, request, *args, **kwargs):
+        if self.tournament.is_archived:
+            messages.error(request, ARCHIVED_MESSAGE)
+            return redirect(self.return_url())
         if refused := self._refuse_unnamed(request):
             return refused
         name = self.chosen_name()
@@ -232,6 +241,12 @@ class DocumentAddView(ItemSettingsView):
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
+        if self.config and self.template_gone:
+            form = DocumentForm(request.POST, instance=self.config, tournament=self.tournament)
+            form.is_valid()
+            form.add_error(None, "The template was deleted; choose another or start empty.")
+            context = self._context(form, PostedRubric(request.POST))
+            return render(request, self.template_name, context, status=400)
         return self._refuse_unnamed(request) or self._save(request)
 
     def after_form(self, saved):

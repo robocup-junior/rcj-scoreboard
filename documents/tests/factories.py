@@ -165,11 +165,25 @@ def item_pk(league, key):
     return Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[key]).pk
 
 
+def add_document(league, type=None, name=None, *, deadline=None):
+    """``documents.types.new_document`` saved, with a copy of ``type``'s rubric (the Add
+    document editor's Save, without the page)."""
+    from copy import deepcopy
+
+    from documents.rubric import sync_review_blocks
+    from documents.types import new_document
+
+    document = new_document(league, type, name, deadline=deadline)
+    document.save()
+    if type is not None and type.rubric:
+        sync_review_blocks(document, deepcopy(type.rubric))
+    return document
+
+
 def seed_item(league, key, tournament=None, deadline=None):
     """``(document, created)``: the league's document of the type ``key``, added when it has
     none."""
     from documents.models import Document
-    from documents.types import add_document
 
     tournament = tournament or league.tournament
     existing = Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES[key]).first()

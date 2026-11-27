@@ -122,7 +122,7 @@ def new_document(league, type=None, name=None, *, deadline=None) -> Document:
     named after it (``free_name`` when the league already has one of that name); the caller
     checks a given name is free (``documents.forms.name_taken``). ``deadline`` starts the
     hand-in deadline. The type's rubric is stored on Save (``DocumentAddView.after_form``) or
-    by ``add_document`` (the tests' shortcut)."""
+    by the tests' ``add_document``."""
     if type is None:
         fields = _blank_fields(name)
     else:
@@ -134,16 +134,6 @@ def new_document(league, type=None, name=None, *, deadline=None) -> Document:
         default_deadline=deadline,
         **fields,
     )
-
-
-@transaction.atomic
-def add_document(league, type=None, name=None, *, deadline=None) -> Document:
-    """``new_document`` saved, with a copy of ``type``'s rubric."""
-    document = new_document(league, type, name, deadline=deadline)
-    document.save()
-    if type is not None and type.rubric:
-        sync_review_blocks(document, deepcopy(type.rubric))
-    return document
 
 
 def templates_for_league(league):

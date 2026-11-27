@@ -8,8 +8,7 @@ from django.urls import reverse
 from core.models import UserPreference
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import DocumentType
-from documents.tests.factories import tournament_type
-from documents.types import add_document
+from documents.tests.factories import add_document, tournament_type
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db

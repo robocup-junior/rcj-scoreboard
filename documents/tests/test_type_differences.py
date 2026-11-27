@@ -18,8 +18,8 @@ from documents.models import (
     ReviewQuestion,
     Submission,
 )
-from documents.tests.factories import SubmissionFactory, seed_item
-from documents.types import _fields_of, add_document, type_differences, update_from_template
+from documents.tests.factories import SubmissionFactory, add_document, seed_item
+from documents.types import _fields_of, type_differences, update_from_template
 
 pytestmark = pytest.mark.django_db
 

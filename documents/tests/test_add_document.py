@@ -8,13 +8,14 @@ from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import (
     add_and_save,
+    add_document,
     add_url,
     editor_data,
     login_host,
     seed_item,
     tournament_type,
 )
-from documents.types import add_document, default_blocks
+from documents.types import default_blocks
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -321,3 +322,30 @@ def test_the_add_editor_picker_lists_only_a_league_the_caller_configures(
     assert client.get(rescue_files).status_code == 403
     assert client.post(add_url(rescue, type="", name="Sneaky"), {}).status_code == 403
     assert not Document.objects.filter(league=rescue).exists()
+
+
+def test_archived_tournament_hides_add_and_redirects_the_add_page(
+    client, tournament, league, hub_url
+):
+    from core.archive import ARCHIVED_MESSAGE
+
+    login_host(client, tournament)
+    tournament.is_archived = True
+    tournament.save()
+    assert b"Add document" not in client.get(hub_url).content
+    page = client.get(add_url(league, type="", name="Safety form"), follow=True)
+    assert page.redirect_chain[0][0].endswith(f"#league-{league.pk}")
+    assert ARCHIVED_MESSAGE in page.content.decode()
+
+
+def test_save_after_the_template_was_deleted_keeps_the_typed_form(client, tournament, league):
+    login_host(client, tournament)
+    template = tournament_type(tournament, "tdp")
+    url = add_url(league, type=template.pk)
+    data = {**editor_data(client.get(url)), "name": "My typed name"}
+    template.delete()
+    page = client.post(url, data)
+    assert page.status_code == 400
+    assert "The template was deleted; choose another or start empty." in page.content.decode()
+    assert page.context["form"]["name"].value() == "My typed name"
+    assert not Document.objects.filter(league=league).exists()
