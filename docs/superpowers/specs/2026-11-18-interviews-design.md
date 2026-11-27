@@ -125,7 +125,7 @@ Status: approved approach B (2026-11-18). The user asked for no design review be
   - The capped averages are summed, then capped at the rubric maximum.
   - There is no penalty.
   - Result: `compute_interview_scores(interview) -> {team_id: {"score", "scored", "max_points"}}`.
-- **`interview_values(league) -> {team_id: Decimal 0..100}`:** only teams with at least one counting score are included. `interview_counts(league) -> bool` is true when the league's interview exists, counts toward the ranking, and its rubric maximum is above 0.
+- **`interview_values(league) -> {team_id: Decimal 0..100}`:** each counting interview's score as a share of its rubric maximum, averaged over all the league's counting interviews; a counting interview the team has no score in gives 0. Only teams with at least one counting score are included. `interview_counts(league) -> bool` is true when the league's interview exists, counts toward the ranking, and its rubric maximum is above 0.
 - **Soccer** (`soccer/award_ranking.py`, `soccer/ranking_page.py`, `templates/soccer/ranking_page/overall.html`):
   - computed interview points = value / 100 × the `interview` maximum
   - an `AwardScore(interview)` row overrides the computed points
@@ -212,10 +212,11 @@ Rulings made while the user was away (open to review):
   the person to the tournament and is labelled with the role's own display label.
   `core/migrations/0085_interviewer_roles` gives existing tournaments the two roles (as default
   roles, like the other non-committee ones); new tournaments get them from `ROLES`.
-- **Taking the role away keeps the history.** Removing the role (or declining the person) keeps
-  their assignments and scores; access ends with the `Cap.INTERVIEW_SCORE` check, the Interviewers
-  tab tags the assignment "no Interviewer role", and Assign and the candidate list offer only
-  current holders.
+- **Taking the role away removes the assignments.** Removing a person's last interviewer role of a
+  sport (however the `RoleAssignment` goes) deletes their interview assignments in that sport's
+  leagues, in the same transaction (`post_delete` receiver in `interviews/models.py`); their
+  scores stay stored but no longer count. A committee member assigned by hand who loses the
+  committee role is still tagged "no Interviewer role" on the Interviewers tab.
 - **No review-offer equivalent.** Volunteers' wishes (`review_offers`) have no interview
   counterpart; interviewers are given the role by an organizer.
 - **Migration.** `interviews/0001_initial` depends on `core/0084_builtin_roles_for_existing_tournaments`
@@ -235,6 +236,10 @@ Rulings made while the user was away (open to review). They replace the Round 2 
   league already has (any case) is refused, on Add and on Save (also when renaming); one from a
   template is prefilled with the template's settings and rubric and named after it, made free
   ("Poster talk (2)").
+- **A template deleted while the unsaved Add form is open:** Save shows the form error "The
+  template was deleted; choose another or start empty." and keeps everything typed (no 404);
+  saving again starts an empty interview. An archived tournament shows no Add buttons or forms.
+- **Not now:** keyboard or touch dragging on the schedule (later, with the whole calendar).
 - **Tab order follows Documents:** Interviews (= Documents), Status (= Status), Interviewers
   (= Reviewers), Schedule (in Answers' place: the per-team output tab with no direct
   counterpart), Templates (= Templates).

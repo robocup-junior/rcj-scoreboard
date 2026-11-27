@@ -48,9 +48,15 @@ def test_a_team_value_is_the_mean_over_the_counting_interviews(interview, tourna
 
     assert interview_counts(interview.league)
     assert interview_values(interview.league) == {team.pk: Decimal("50.00")}
+    missing = TeamFactory(league=interview.league)  # no score in the second interview: 0 there
+    score_by_title(interview, missing, ann, {"Design": 6, "Code": 6, "Teamwork": 10})
+    assert interview_values(interview.league)[missing.pk] == Decimal("50.00")
     second.counts_toward_ranking = False
     second.save()
-    assert interview_values(interview.league) == {team.pk: Decimal("100.00")}
+    assert interview_values(interview.league) == {
+        team.pk: Decimal("100.00"),
+        missing.pk: Decimal("100.00"),
+    }
 
 
 def test_an_interview_without_a_rubric_shows_one_line_instead_of_a_table(

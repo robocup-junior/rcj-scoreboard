@@ -18,7 +18,7 @@
 {% if tournament.is_archived %}<p class="muted">This tournament is archived, so this is read-only.</p>{% endif %}
 <div class="panel mb-3">
   <div class="panel-body">
-    <form method="post" id="document-config-form" novalidate>
+    <form method="post" id="document-config-form"{% if form_action %} action="{{ form_action }}"{% endif %} novalidate>
       {% csrf_token %}
       {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
       <div data-tab-general{% if tab != "general" %} hidden{% endif %}>

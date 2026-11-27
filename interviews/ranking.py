@@ -26,13 +26,16 @@ def interview_counts(league) -> bool:
 
 def interview_values(league) -> dict[int, Decimal]:
     """``{team_id: 0..100}``: each team's interview score as a share of the rubric maximum,
-    averaged over the league's counting interviews it has a score in."""
-    shares: dict[int, list[Decimal]] = {}
-    for interview in counting_interviews(league):
+    averaged over all the league's counting interviews; a counting interview the team has no
+    score in gives 0. Only teams with at least one counting score are included."""
+    interviews = counting_interviews(league)
+    totals: dict[int, Decimal] = {}
+    for interview in interviews:
         for team_id, row in compute_interview_scores(interview).items():
-            if row["scored"] and row["max_points"] > 0:
-                shares.setdefault(team_id, []).append(row["score"] / row["max_points"] * HUNDRED)
+            if row["scored"]:
+                share = row["score"] / row["max_points"] * HUNDRED
+                totals[team_id] = totals.get(team_id, Decimal(0)) + share
     return {
-        team_id: (sum(values, Decimal(0)) / len(values)).quantize(Decimal("0.01"))
-        for team_id, values in shares.items()
+        team_id: (total / len(interviews)).quantize(Decimal("0.01"))
+        for team_id, total in totals.items()
     }

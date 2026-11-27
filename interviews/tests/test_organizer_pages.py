@@ -212,6 +212,45 @@ def test_add_interview_from_a_template_is_named_after_it_and_made_free(
     assert 'value="Poster talk (2)"' in organizer_client.get(add).content.decode()
 
 
+def test_a_template_deleted_before_save_gives_a_form_error_and_keeps_the_input(
+    organizer_client, tournament, league
+):
+    template = InterviewTemplateFactory(tournament=tournament, name="Poster talk")
+    add = _add_url(tournament, league=league.pk, template=template.pk)
+    template.delete()
+
+    response = organizer_client.post(add, _settings(name="Poster talk", description="Typed"))
+    page = response.content.decode()
+
+    assert response.status_code == 400 and not Interview.objects.exists()
+    assert "The template was deleted; choose another or start empty." in page
+    assert 'value="Poster talk"' in page and "Typed" in page
+    action = html.unescape(re.search(r'id="document-config-form" action="([^"]*)"', page).group(1))
+    organizer_client.post(action, _settings(name="Poster talk"))  # Save again: starts empty
+    assert Interview.objects.get(league=league).template is None
+
+
+def test_an_archived_tournament_shows_no_add_buttons_or_forms(
+    organizer_client, tournament, interview
+):
+    TeamFactory(league=interview.league)
+    from django.utils import timezone
+
+    tournament.is_archived, tournament.archived_at = True, timezone.now()
+    tournament.save()
+
+    pages = "".join(
+        organizer_client.get(_url(name, tournament)).content.decode()
+        for name in ("hub", "templates", "assignments")
+    )
+
+    assert "Add interview" not in pages and "New template" not in pages
+    assert "Add by hand" not in pages
+    assert pages.count('method="post"') == pages.count(
+        'action="/accounts/logout/"'
+    )  # sign-out only
+
+
 def _two_interviews(league):
     return [Interview.objects.create(league=league, name=n) for n in ("Poster talk", "Lab talk")]
 
@@ -253,23 +292,14 @@ def test_interviewers_tab_order_and_pick_list_popovers(organizer_client, tournam
     assert "Select all interviewers" in page and "Select all teams" in page
 
 
-def test_an_assigned_interviewer_who_lost_the_role_is_tagged(
-    organizer_client, tournament, interview
-):
-    from core.tests.factories import UserFactory
-    from tests.helpers import give_permission, permission_assignments
+def test_an_interviewer_who_loses_the_role_loses_their_assignments(tournament, interview):
+    from tests.helpers import permission_assignments
 
     team = TeamFactory(league=interview.league)
-    kept, lapsed, committee = (
-        interviewer_user(tournament),
-        interviewer_user(tournament),
-        UserFactory(),
-    )
-    give_permission(committee, tournament, "soccer.committee")  # may score, assigned by hand
-    for user in (kept, lapsed, committee):
+    kept, lapsed = interviewer_user(tournament), interviewer_user(tournament)
+    for user in (kept, lapsed):
         InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
+
     permission_assignments(tournament, lapsed).delete()
 
-    page = organizer_client.get(_url("assignments", tournament)).content.decode()
-
-    assert page.count("no Interviewer role") == 1
+    assert list(InterviewAssignment.objects.values_list("interviewer", flat=True)) == [kept.pk]

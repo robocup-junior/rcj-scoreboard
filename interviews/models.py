@@ -8,9 +8,13 @@ The rubric rows mirror ``documents.ReviewBlock``/``ReviewQuestion`` field for fi
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 from core.audit import audit_register
 from core.models import League
+from core.people import held_permissions
+from core.roles import INTERVIEWER_ROLE_KEYS, ROLES
 
 
 class InterviewSettings(models.Model):
@@ -232,3 +236,25 @@ for _model, _path, _unscoped in (
     (InterviewScore, "interview__league__tournament", False),
 ):
     audit_register(_model, tournament=_path, unscoped_rows=_unscoped)
+
+
+@receiver(post_delete, sender="core.RoleAssignment")
+def _taken_role_loses_interview_assignments(sender, instance, **kwargs):
+    """An interviewer role taken back (however its assignment goes) takes the person's interview
+    assignments in that sport's leagues with it, unless another role still carries it. Runs in
+    the transaction of the delete."""
+    from core.models import Person, Role
+
+    role = Role.objects.filter(pk=instance.role_id).first()
+    person = Person.objects.filter(pk=instance.person_id).first()
+    if role is None or person is None or person.user_id is None:
+        return
+    if role.permission not in INTERVIEWER_ROLE_KEYS:
+        return
+    if held_permissions(person=person, role__permission=role.permission).exists():
+        return
+    InterviewAssignment.objects.filter(
+        interviewer_id=person.user_id,
+        interview__league__tournament_id=person.tournament_id,
+        interview__league__league_type=ROLES[role.permission].sport,
+    ).delete()

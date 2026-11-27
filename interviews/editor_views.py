@@ -144,7 +144,8 @@ class InterviewAddView(InterviewEditView):
     @cached_property
     def choice(self):
         """``(league, template or None)`` from the query: a league the caller configures and a
-        template it offers (else 404)."""
+        template it offers (else 404). A Save whose template was deleted meanwhile gets None and
+        ``template_gone``, for a form error instead of a 404."""
         get = self.request.GET
         league = next(
             (
@@ -159,8 +160,27 @@ class InterviewAddView(InterviewEditView):
         raw = get.get("template") or ""
         template = templates_for(league).filter(pk=parse_pk(raw) or 0).first() if raw else None
         if raw and template is None:
-            raise Http404  # a template that is not on offer
+            if self.request.method != "POST":
+                raise Http404  # a template that is not on offer
+            self.template_gone = True
         return league, template
+
+    template_gone = False
+
+    def make_form(self, obj, data=None):
+        form = super().make_form(obj, data)
+        if data is not None and self.template_gone:
+            form.is_valid()
+            form.add_error(None, "The template was deleted; choose another or start empty.")
+        return form
+
+    def editor_context(self, obj, form, rubric=None) -> dict:
+        context = super().editor_context(obj, form, rubric)
+        if self.template_gone:  # Save again starts empty, keeping what was typed
+            query = self.request.GET.copy()
+            query.pop("template")
+            context["form_action"] = f"{self.request.path}?{query.urlencode()}"
+        return context
 
     def chosen_name(self) -> str:
         return " ".join((self.request.GET.get("name") or "").split())
