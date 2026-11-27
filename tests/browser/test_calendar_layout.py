@@ -59,6 +59,8 @@ def test_layout_a_toolbar_groups_cards_and_selection(host_page, smoke):
     # nothing: a double click on an item hits the same item twice.
     selbar = page.locator("[data-selbar]")
     expect(selbar).to_be_hidden()
+    # Below the fold, click() would scroll first and move the card by itself.
+    card.scroll_into_view_if_needed()
     before = card.bounding_box()["y"]
     card.click()
     expect(selbar).to_be_visible()
