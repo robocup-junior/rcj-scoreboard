@@ -65,8 +65,7 @@ def test_typing_the_time_moves_the_item_in_the_small_calendar(host_page, smoke, 
     # warnings check first: its answer draws the item again.
     page.wait_for_timeout(500)  # the check waits 400 ms after the last keystroke
     page.wait_for_load_state("networkidle")
-    moving.hover(position={"x": 10, "y": 5})
-    box = moving.bounding_box()
+    box = grab(page, moving)
     page.mouse.down()
     page.mouse.move(box["x"] + 10, box["y"] + 5 + 45, steps=6)  # 1.5 px a minute
     page.mouse.up()
@@ -82,8 +81,7 @@ def test_a_check_answering_mid_drag_keeps_the_drag(host_page, smoke, item):
     moving = page.locator(".cal2-mini .cal2-prop")
     expect(moving).to_contain_text("10:00-10:30")
     page.wait_for_load_state("networkidle")
-    moving.hover(position={"x": 10, "y": 5})
-    box = moving.bounding_box()
+    box = grab(page, moving)
     before = page.evaluate("RCJCalendar.proposed()")
     page.mouse.down()
     page.mouse.move(box["x"] + 10, box["y"] + 5 + 45, steps=6)  # 30 minutes down
@@ -93,6 +91,18 @@ def test_a_check_answering_mid_drag_keeps_the_drag(host_page, smoke, item):
     page.mouse.up()
     expect(page.locator("[data-item-from]")).to_have_value("11:00")
     expect(page.locator("[data-item-to]")).to_have_value("11:30")
+
+
+def grab(page, card):
+    """Hover ``card``'s top left and return its box. A check's answer may redraw the item in
+    between, leaving a detached element with no box: hover the new one."""
+    for _ in range(20):
+        card.hover(position={"x": 10, "y": 5})
+        box = card.bounding_box()
+        if box:
+            return box
+        page.wait_for_timeout(100)
+    raise AssertionError("the item kept being redrawn")
 
 
 def add_url(smoke):
@@ -266,8 +276,7 @@ def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
     page.clock.install(time=now)
     page.clock.pause_at(now + datetime.timedelta(seconds=1))
     head = mini.locator(".cal2-lh", has_text="Side hall").bounding_box()
-    moving.hover(position={"x": 10, "y": 5})
-    box = moving.bounding_box()
+    box = grab(page, moving)
     page.mouse.down()
     page.mouse.move(head["x"] + head["width"] / 2, box["y"] + 5 + 45, steps=8)  # 30 min later
     page.mouse.up()
