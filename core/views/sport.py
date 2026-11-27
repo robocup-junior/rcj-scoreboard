@@ -1,4 +1,5 @@
-"""A sport's overview page, one view for every sport (``rescue:landing``, ``soccer:landing``).
+"""A sport's overview page, one view for every sport (``rescue:landing``, ``onstage:landing``,
+``soccer:landing``).
 
 What differs between sports lives in ``core.sports.SPORTS``, not here.
 """

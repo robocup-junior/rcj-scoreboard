@@ -37,7 +37,7 @@ from core.sports import SPORTS_BY_KEY, league_tool_links
 from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
-from rescue.league_provisioning import ADDABLE_STAGES, provision_rescue_league
+from rescue.league_provisioning import ADDABLE_STAGES, free_stage_name, provision_rescue_league
 from rescue.publishing import overall_published, published_stages
 from soccer import place_overrides, ranking, run_state, standings
 from soccer.format_suggestions import format_minutes, suggest_formats
@@ -224,7 +224,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
         names = {stage.name for stage in stages}
-        ctx["rescue_stage_picks"] = [pick for pick in ADDABLE_STAGES if pick[1] not in names]
+        ctx["rescue_stage_picks"] = [
+            (stage_type, free_stage_name(name, names)) for stage_type, name in ADDABLE_STAGES
+        ]
         # Suggested formats are soccer stage plans; Rescue provisions its own stages.
         if (
             Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)

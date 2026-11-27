@@ -105,10 +105,9 @@ _CMS_LEAGUE_INFO = {
     "MazeNL": (RescueLeagueConfig.Subleague.MAZE_ENTRY, "Rescue Maze Entry"),
 }
 
-# CMS ranking modes that are a way of counting runs. The two that blend in documents and the
-# technical challenge are Overall weights here (the Ranking page), not a stage setting; a league
-# using one is skipped-and-reported at the ranking-config level only; its
-# league/stage/teams/maps/runs still import normally.
+# CMS ranking modes that are a way of counting runs. A league using another mode is
+# skipped-and-reported at the ranking-config level only; its league/stage/teams/maps/runs still
+# import normally.
 _CMS_COUNT_MODES = {
     "SUM_OF_BEST_N_GAMES": RescueRankingConfig.Counting.SUM,
     "MEAN_OF_NORMALIZED_BEST_N_GAMES": RescueRankingConfig.Counting.MEAN,
@@ -405,9 +404,8 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
             _record_skip(
                 stats,
                 "ranking_config",
-                f"{code}: CMS ranking mode {mode!r} blends documents or the technical "
-                "challenge into the games; here those are the Overall weights on the Ranking "
-                "page. The stage is left at the default run counting.",
+                f"{code}: CMS ranking mode {mode!r} is not imported. "
+                "The stage is left at the default run counting.",
             )
             continue
         try:

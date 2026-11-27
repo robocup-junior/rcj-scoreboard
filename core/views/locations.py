@@ -48,6 +48,7 @@ from core.widgets import PickGroup
 SHOW_GROUPS = {
     "soccer": (Field.Group.SOCCER, Field.Group.ROOM, Field.Group.OTHER),
     "rescue": (Field.Group.RESCUE, Field.Group.ROOM, Field.Group.OTHER),
+    "onstage": (Field.Group.ROOM, Field.Group.OTHER),
     "rooms": (Field.Group.ROOM, Field.Group.OTHER),
 }
 #: The Show pick list's field groups: a location of these is picked by the leagues it serves.

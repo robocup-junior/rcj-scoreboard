@@ -461,6 +461,7 @@ CAPABILITIES = {
     "soccer:module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
     "rescue:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
+    "onstage:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -529,6 +530,7 @@ PUBLIC = frozenset(
         "soccer:schedule",
         "soccer:league_standings",
         "rescue:landing",
+        "onstage:landing",
         "soccer:landing",
     }
 )

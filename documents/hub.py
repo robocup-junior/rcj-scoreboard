@@ -18,8 +18,17 @@ from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
 from core.nav import append_next
+from core.picklists import league_filter_groups
 from core.roles import Cap
+from core.saved_filters import (
+    FilterSpec,
+    filter_bar_context,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
 from core.scopes import leagues_for
+from core.sports import DOCUMENTS_LIST
 from core.ui import tab_items
 from documents import todo
 from documents.deadlines import (
@@ -104,10 +113,18 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        leagues = self.leagues()
-        if picked := self.request.GET.getlist("league"):
-            # A league page's Documents square: that league's card alone.
-            leagues = [lg for lg in leagues if str(lg.pk) in picked]
+        every_league = self.leagues()
+        spec = FilterSpec(
+            key=sport_key(DOCUMENTS_LIST, self.sport),
+            fields={
+                "league": leagues_cleaner(self.tournament, within=[lg.pk for lg in every_league])
+            },
+            multi=frozenset({"league"}),
+            carry=("sport",),
+        )
+        state = resolve_filters(self.request, self.tournament, spec)
+        picked = {league.pk for league in state.values.get("league", [])}
+        leagues = [lg for lg in every_league if not picked or lg.pk in picked]
         configs_by_league = {}
         with_type = Document.objects.select_related("type").prefetch_related(
             "review_blocks__questions"
@@ -194,6 +211,11 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "zone_default": AOE_VALUE,
                 "requirements": Document.Requirement.choices,
                 "has_leagues": bool(leagues),
+                "league_groups": league_filter_groups(every_league),
+                "selected_leagues": sorted(picked),
+                **filter_bar_context(
+                    spec, state, shown=len(leagues), total=len(every_league), noun="league"
+                ),
             }
         )
         return ctx

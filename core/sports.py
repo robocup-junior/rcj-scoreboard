@@ -1,8 +1,10 @@
 """One table of the sports: their overview page and the tools every league of a sport shares.
 
-The sidebar's Leagues tree and the sport overview page (``core.views.sport``) both read
-it, so a sport-wide page is added in one place and shows up in both. A tool shows only
-to callers holding its capability in that sport (hosts hold every capability).
+The sidebar's Leagues tree, the sport overview page (``core.views.sport``) and the league
+page's squares read it, so a sport-wide page is added in one place and shows up in all three.
+A tool shows only to callers holding its capability in that sport (hosts hold every
+capability). A square's league filter carries ``?once=1``: it never replaces the saved filter
+of the page it opens (``core.saved_filters``).
 """
 
 from collections.abc import Callable
@@ -15,13 +17,15 @@ from django.urls import reverse
 
 from core.models import Field, League, Stage
 from core.roles import Cap
-from core.saved_filters import sport_key
+from core.saved_filters import ONCE_PARAM, sport_key
 from inspection.sports import view_prefixes
 from inspection.status import inspected_leagues
 from soccer.modules import MODULES_LIST
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"
+# The Documents tab's league cards: one filter per sport.
+DOCUMENTS_LIST = "documents_hub"
 # The Ranking pages: one filter per sport.
 RANKING_LIST = "ranking"
 
@@ -50,12 +54,12 @@ class Tool:
     league_cap: Cap | None = None  # another capability that opens the league square too
 
     def url(self, slug: str, leagues=()) -> str:
-        query = self.league_query(leagues) if self.by_league else self.query
+        query = _once(self.league_query(leagues)) if self.by_league else self.query
         return reverse(self.url_name, kwargs={"slug": slug}) + query
 
     def league_url(self, slug: str, league) -> str:
         kwargs = {"slug": slug, "abbrev": league.abbrev} if self.league_only else {"slug": slug}
-        return reverse(self.url_name, kwargs=kwargs) + self.league_query([league])
+        return reverse(self.url_name, kwargs=kwargs) + _once(self.league_query([league]))
 
     def reach(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> int:
         """How long the tool's longest prefix that ``view_name`` starts with is (0: the page is
@@ -100,6 +104,11 @@ def _query(**params) -> str:
     return f"?{query}" if query else ""
 
 
+def _once(query: str) -> str:
+    """A square's league filter: for that visit only, never saved over the page's own."""
+    return f"{query}&{ONCE_PARAM}=1" if query else query
+
+
 def _pks(leagues) -> list[int]:
     return [league.pk for league in leagues]
 
@@ -133,6 +142,7 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
             "documents:hub",
             ("documents:",),
             Cap.DOCS_CONFIGURE,
+            filter_key=sport_key(DOCUMENTS_LIST, sport),
             query=f"?sport={sport}",
             league_query=_in_sport(sport),
             available=lambda league: league.documents.exists(),
@@ -241,9 +251,33 @@ SPORTS: tuple[Sport, ...] = (
     Sport(
         League.Type.ONSTAGE,
         "◇",
-        None,
-        frozenset(),
-        (_teams(), *_document_tools(League.Type.ONSTAGE)),
+        "onstage:landing",
+        frozenset({"onstage"}),
+        (
+            _teams(),
+            Tool(
+                "Schedule",
+                "▤",
+                "Every OnStage item on the calendar.",
+                "tournament:calendar",
+                (),
+                Cap.SCHEDULE_VIEW,
+                # The calendar's chips: the other sports hidden; ``?league=`` keeps one league.
+                query="?hide=d:rescue,d:soccer",
+                league_query=lambda leagues: _query(league=_pks(leagues)),
+            ),
+            Tool(
+                "Fields & rooms",
+                "📍",
+                "The rooms and other locations OnStage uses, on the calendar.",
+                "tournament:locations",
+                ("tournament:locations",),
+                Cap.LEAGUE_CONFIGURE,
+                query="?sport=onstage",
+            ),
+            _people(League.Type.ONSTAGE),
+            *_document_tools(League.Type.ONSTAGE),
+        ),
     ),
     Sport(
         League.Type.SOCCER,

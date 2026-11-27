@@ -5,7 +5,7 @@ hand: the source CMS's own catalogue (`leagues.json`) is exactly five
 leagues (Line, Line Entry, Maze, Maze Entry, Simulation/Erebus), each
 tied to precisely one run discipline. Creating a Rescue league records
 that choice in `RescueLeagueConfig` and provisions its Main competition
-stage. The Technical Challenge is added from the league page when wanted.
+stage. Technical Challenges (any number) are added from the league page.
 
 The subleague is fixed at creation: changing it later would leave the
 provisioned stages, maps and runs on the old discipline, so the league
@@ -43,9 +43,19 @@ SUBLEAGUE_STAGE_TYPES = {
 #: Same canonical name on the manual-creation and CMS-import paths.
 MAIN_STAGE_NAME = "Main competition"
 TECHNICAL_CHALLENGE_STAGE_NAME = "Technical Challenge"
-#: The stages the league page's add-stage menu creates in one click: (stage type, name).
+#: The stages the league page's add-stage menu creates in one click: (stage type, base name).
+#: A league may have several of each; ``free_stage_name`` numbers the next one.
 #: shortcut: no SuperTeam Challenge stage type exists yet; add it here once it does.
 ADDABLE_STAGES = ((RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE, TECHNICAL_CHALLENGE_STAGE_NAME),)
+
+
+def free_stage_name(name: str, taken) -> str:
+    """``name``, else ``name 2``, ``name 3``, ...: the first that is not in ``taken``."""
+    candidate, n = name, 1
+    while candidate in taken:
+        n += 1
+        candidate = f"{name} {n}"
+    return candidate
 
 
 def provision_rescue_league(league, subleague):
