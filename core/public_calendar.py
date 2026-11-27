@@ -14,17 +14,17 @@ from __future__ import annotations
 import zoneinfo
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 
 from core.calendar_feed import FeedContext, minutes
 from core.calendar_page import DEFAULT_FROM, DEFAULT_TO, DISCIPLINES, event_days, list_days
 from core.event_categories import categories_of
-from core.models import Field, Stage, Team
+from core.models import Field, Team
 from core.numbering import natural_name_key
 from core.team_events import event_league_ids, events_for_team, public_events
 from core.team_events_feed import scope_of, segments
+from core.team_schedule import published_runs, team_matches
 from rescue.models import RescueRun
 from soccer.calendar_feed import group_label
 from soccer.models import Match
@@ -61,45 +61,27 @@ def team_data(team) -> dict:
     """What ``team`` sees of its own schedule: its matches, runs and calendar items, cancelled
     ones included (the team is told), never another team's."""
     tournament = team.league.tournament
-    matches = [
-        m
-        for m in _published_matches(
-            Match.objects.filter(stage__league=team.league).filter(
-                Q(published_snapshot__home_team=team.pk)
-                | Q(published_snapshot__away_team=team.pk)
-                | Q(published_snapshot__isnull=True, home_team=team)
-                | Q(published_snapshot__isnull=True, away_team=team)
-            )
-        )
-        if team.pk in (m.home_team_id, m.away_team_id)
-    ]
+    matches = team_matches(team, *_MATCH_RELATED)
     runs = _runs(RescueRun.objects.filter(team=team, stage__league=team.league))
     return _build(tournament, matches, runs, events_for_team(team, public=False))
 
 
+_MATCH_RELATED = (
+    "stage__league__tournament__schedule_template",
+    "stage__league__schedule_overrides",
+    "stage_round",
+    "home_team",
+    "away_team",
+)
+
+
 def _published_matches(rows) -> list:
-    return published_view(
-        rows.published()
-        .filter(is_bye=False)
-        .select_related(
-            "stage__league__tournament__schedule_template",
-            "stage__league__schedule_overrides",
-            "stage_round",
-            "home_team",
-            "away_team",
-        )
-    )
-
-
-def published_runs(rows):
-    """The runs teams and the public may see: Rescue still gates them by the stage's draft
-    status (core.visibility). The team calendar and the team's Coming up both read this."""
-    return rows.exclude(stage__status=Stage.Status.DRAFT)
+    return published_view(rows.published().filter(is_bye=False).select_related(*_MATCH_RELATED))
 
 
 def _runs(rows):
     return published_runs(rows.filter(start_time__isnull=False)).select_related(
-        "stage__league", "team", "round"
+        "stage__league", "team", "round", "map"
     )
 
 
@@ -170,9 +152,7 @@ def _event_item(event, ctx, cats) -> dict:
         "kind": event.kind,
         "kindLabel": first.label if first else event.kind,
         "colour": first.colour if first else "",
-        "scheduling": event.scheduling,
         "venue": event.is_venue,
-        "info": event.is_info,
         "scope": scope_of(event),
         "segments": segments(ctx, event.starts_at, event.ends_at),
         # A cancelled item blocks no location; it waits in the Calendar items lane.
@@ -197,6 +177,8 @@ def _build(tournament, matches, runs, events) -> dict:
     items += [_run_item(r, ctx) for r in runs]
     shown = [_event_item(e, ctx, cats) for e in events]
     shown = [e for e in shown if e["segments"]]
+    # By published time: the live order would hint at an unpublished move.
+    shown.sort(key=lambda e: (e["segments"][0]["day"], e["segments"][0]["start"], e["id"]))
     items = [i for i in items if any(i["day"] == d.isoformat() for d in days)]
     items.sort(key=lambda i: (i["day"], i["start"], i["table"]))
     table_ids = {i["table"] for i in items} | {t for e in shown for t in e["locations"]}

@@ -107,7 +107,7 @@ class PublicCalendarDataView(PublicOrMemberMixin, View):
     def get(self, request, *args, **kwargs):
         league = None
         if abbrev := request.GET.get("league"):
-            league = get_object_or_404(self.tournament.leagues, abbrev=abbrev)
+            league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())
         return JsonResponse(public_data(self.tournament, league=league))
 
 

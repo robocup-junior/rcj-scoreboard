@@ -14,7 +14,8 @@ from core.publish_state import set_published
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from documents.tests.factories import team_contact
 from soccer import publishing
-from soccer.tests.factories import MatchFactory
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory, report_match
 
 pytestmark = pytest.mark.django_db
 
@@ -68,7 +69,7 @@ def world(public_tournament):
     w.draft = item("Draft plan", 15, publish=False)
     w.hidden = item("Teams only", 16, public=False)
     w.called_off = item("Called off", 17, status=TeamEvent.Status.CANCELLED)
-    w.item = item
+    w.item, w.match, w.so_stage = item, match, so_stage
     return w
 
 
@@ -115,6 +116,7 @@ def test_an_unpublished_change_never_reaches_the_public(world):
 def test_a_league_calendar_has_only_that_league_s_items(world):
     assert names(public(world, "SO")) == sorted(["Opening", "Lions interview", world.final.code])
     assert names(public(world, "IR")) == sorted(["Opening", "Bears interview", world.ir_match.code])
+    assert names(public(world, "so")) == names(public(world, "SO"))
     response = Client().get(
         reverse("tournament:public_calendar", kwargs={"slug": world.t.slug}), {"league": "XX"}
     )

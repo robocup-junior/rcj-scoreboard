@@ -7,13 +7,39 @@ from datetime import datetime
 from django.db.models import Q
 from django.utils import timezone
 
-from core.models import StageEntry, StageRound
+from core.models import Stage, StageEntry, StageRound
 from core.visibility import Visibility
 from rescue.models import RescueRun
 from soccer.models import Match
 from soccer.published import published_view
 from soccer.scoring import match_counted_goals
 
+
+def team_matches(team, *related) -> list:
+    """The team's published matches as published: teams, the public page, the calendar feed and
+    the team calendar see published matches only (2026-11-03); internal ones are for staff.
+    They read the published snapshot, not the working values (2026-11-04): staff may be
+    rearranging. The JSON lookups pre-select the matches whose snapshot names the team."""
+    candidates = (
+        Match.objects.published()
+        .filter(
+            Q(published_snapshot__home_team=team.pk)
+            | Q(published_snapshot__away_team=team.pk)
+            | Q(published_snapshot__isnull=True, home_team=team)
+            | Q(published_snapshot__isnull=True, away_team=team),
+            stage__league=team.league,
+            is_bye=False,
+        )
+        .select_related(*related)
+    )
+    return [m for m in published_view(candidates) if team.pk in (m.home_team_id, m.away_team_id)]
+
+
+def published_runs(rows):
+    """The runs teams and the public may see: Rescue keeps ``Stage.status`` for now (V6, decided
+    2026-11-03), so its runs are still gated by the stage's draft status. Soccer no longer reads
+    it. The team calendar, the team's Coming up and the public pages all read this."""
+    return rows.exclude(stage__status=Stage.Status.DRAFT)
 
 @dataclass(frozen=True)
 class TeamAppointment:
@@ -34,27 +60,11 @@ class TeamAppointment:
 
 def team_schedule(team, *, include_results=False, public=False):
     rows = []
-    # Teams, the public page and the calendar feed see published matches only (2026-11-03);
-    # internal ones are for staff. No stage status is read for Soccer any more.
-    # They read the published snapshot, not the working values (2026-11-04): staff may be
-    # rearranging. The JSON lookups pre-select the matches whose snapshot names the team.
-    candidates = (
-        Match.objects.published()
-        .filter(
-            Q(published_snapshot__home_team=team.pk)
-            | Q(published_snapshot__away_team=team.pk)
-            | Q(published_snapshot__isnull=True, home_team=team)
-            | Q(published_snapshot__isnull=True, away_team=team),
-            stage__league=team.league,
-            is_bye=False,
-        )
-        .select_related("stage__league", "field", "home_team", "away_team")
-    )
+    # No stage status is read for Soccer any more.
     matches = [
         m
-        for m in published_view(candidates)
-        if team.pk in (m.home_team_id, m.away_team_id)
-        and not (public and m.status == Match.Status.CANCELLED)
+        for m in team_matches(team, "stage__league", "field", "home_team", "away_team")
+        if not (public and m.status == Match.Status.CANCELLED)
     ]
     for match in matches:
         # An empty slot reads "Winner SF1", or "Opponent to be decided" when the match hides
@@ -96,8 +106,6 @@ def team_schedule(team, *, include_results=False, public=False):
         )
     rows.extend(_event_rows(team, public=public))
     rows.extend(_planned_rounds(team, public=public, include_results=include_results))
-    from core.public_calendar import published_runs
-
     # Teams and the public alike never see the runs of a draft stage (one rule, one place).
     runs = published_runs(
         RescueRun.objects.filter(team=team, stage__league=team.league)
