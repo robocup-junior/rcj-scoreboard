@@ -164,7 +164,7 @@ def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
     """Public tournaments, plus the caller's own (linked, :func:`is_linked_to`), their
     regions' (region admins) or every one (site admins).
 
-    A private tournament the caller has no link to answers 404, as for a visitor.
+    A private tournament the caller has no link to answers 404 (signed out: the sign-in page).
     Internal pages stay behind capabilities (``staff_snapshot``).
     """
     user = _resolve_principal(user_or_token)

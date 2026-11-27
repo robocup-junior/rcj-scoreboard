@@ -603,7 +603,7 @@ class TestDecide:
             url,
             method="post",
             data={"decision": "decline"},
-            anon=404,
+            anon="login",
             viewer=404,
             referee=403,  # a referee decides only holding a role of the sport (Ruling AW)
             scorer=302,  # the results desk holds the Soccer committee, which decides soccer

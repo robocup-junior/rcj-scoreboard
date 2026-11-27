@@ -164,7 +164,7 @@ def test_adding_the_lines_is_for_hosts_only(client_for, started):
         _url("setup_breaks_add", started),
         method="post",
         data={"line": ["lunch"]},
-        anon=404,
+        anon="login",
         viewer=404,
         scorer=403,
     )
@@ -267,7 +267,7 @@ def test_inspection_warns_when_leagues_were_skipped(host_client, started):
 
 def test_the_inspection_page_is_for_those_who_configure_leagues(client_for, started):
     assert_access(
-        client_for, _setup_inspection_url(started), anon=404, viewer=404, referee=403, host=200
+        client_for, _setup_inspection_url(started), anon="login", viewer=404, referee=403, host=200
     )
 
 

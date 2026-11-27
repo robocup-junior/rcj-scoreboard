@@ -16,7 +16,9 @@ this table and the code disagree.
   published, never a stage ranking), the full schedule, a team's schedule, the display, the volunteer
   request and join pages (`core.mixins.PUBLIC_PAGES`). Every other page (stage pages, All
   matches, team, field and referee pages, ...) answers them 404; people with a role or link
-  keep the pages their role needs (decided 2026-11-19).
+  keep the pages their role needs (decided 2026-11-19). A signed-out visitor gets the sign-in
+  page instead of that 404, and of the 404 of a private or unknown tournament, so a session that
+  ended leads back to the page (#570); a fetch call gets a JSON 401 (`core.sign_in`).
 - **Per match.** `Match.visibility` and `Match.hide_placeholders`. Publishing or unpublishing a
   round or a stage is a bulk action over its matches (`soccer.publish.matches`); nothing is stored
   per round or stage. `Match.published_at` is the change marker (set on publish and republish,

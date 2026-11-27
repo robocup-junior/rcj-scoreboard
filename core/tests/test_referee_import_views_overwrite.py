@@ -235,7 +235,7 @@ _MORE_IMPORT_ACCESS = {
     "region_admin": 200,
     "foreign_admin": 404,
     "superuser": 200,
-    "inactive_host": 404,
+    "inactive_host": "login",
     "soccer.inspector": 403,
     "rescue.judge": 403,
     "referee": 403,

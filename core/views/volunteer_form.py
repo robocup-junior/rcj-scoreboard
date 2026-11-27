@@ -60,14 +60,13 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     allow_when_archived = True
 
     def dispatch(self, request, *args, **kwargs):
+        self.ensure_visible(request)  # first: a missing slug must answer like a private one
         if self.tournament.uses_slot_manager:
             # Volunteers apply in the slot manager: this page points there, for everyone.
-            self.ensure_visible(request)
             return self._render(slot_manager=True, slot_manager_url=slot_manager_url())
         # Closed reads the same for everyone, so a stale printed QR code says so before
         # the sign-in round trip through the visitor's inbox.
         if not request.user.is_authenticated and not self.tournament.accepts_volunteer_requests:
-            self.ensure_visible(request)
             return self._render(status=404, closed=True)
         return super().dispatch(request, *args, **kwargs)
 

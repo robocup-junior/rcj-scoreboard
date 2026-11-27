@@ -318,7 +318,7 @@ def test_confirm_rechecks_windows_against_current_tournament_dates(host_client, 
 
 # Same gate as the referee roster: ``referees.manage`` in soccer.
 _IMPORT_ACCESS = {
-    "anon": 404,
+    "anon": "login",
     "referee": 403,
     "rescue.committee": 403,
     "soccer.committee": 200,

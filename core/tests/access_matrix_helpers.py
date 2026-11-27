@@ -684,9 +684,10 @@ def _gate_outcome(
             return Outcome.ALLOW
         return Outcome.NOT_FOUND
     if not caller.sees(public):
-        return Outcome.NOT_FOUND
+        return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:
-        return Outcome.NOT_FOUND  # closed to the public, on a public tournament too
+        # closed to the public, on a public tournament too
+        return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
     if (
         klass == "member"
         and issubclass(route.view, LeagueScopedMixin)

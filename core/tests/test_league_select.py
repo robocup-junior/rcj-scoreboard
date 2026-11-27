@@ -80,8 +80,8 @@ def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
 
 def test_access(client_for, tournament):
     url = _url(tournament)
-    assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200, region_admin=200)
-    assert_access(client_for, url, method="post", anon=404, viewer=404, scorer=403, host=302)
+    assert_access(client_for, url, anon="login", viewer=404, scorer=403, host=200, region_admin=200)
+    assert_access(client_for, url, method="post", anon="login", viewer=404, scorer=403, host=302)
 
 
 def test_get_shows_soccer_and_rescue_enabled_and_onstage_coming_soon(host_client, tournament):

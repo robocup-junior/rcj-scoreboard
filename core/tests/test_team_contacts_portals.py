@@ -391,7 +391,9 @@ def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, p
     assert b"12:00" in response.content and run.field.name.encode() in response.content
     public_tournament.is_public = False
     public_tournament.save()
-    assert client.get(url).status_code == 404
+    response = client.get(url)  # signed out: sign in first (#570), nothing of the page
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={url}"
 
 
 def test_soccer_schedule_orders_upcoming_and_shows_own_results(client, user, public_tournament):

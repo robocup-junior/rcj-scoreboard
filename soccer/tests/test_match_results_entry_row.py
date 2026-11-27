@@ -103,7 +103,7 @@ def test_entry_row_fragment_404s_for_unknown_and_foreign_codes(scorer_client, to
 
 def test_entry_row_fragment_access(client_for, match, tournament):
     url = _entry_row_url(tournament, match.code)
-    assert_access(client_for, url, anon=404, viewer=404, scorer=200, host=200)
+    assert_access(client_for, url, anon="login", viewer=404, scorer=200, host=200)
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
     assert_access(client_for, url, anon="login", viewer=403, scorer=200)
