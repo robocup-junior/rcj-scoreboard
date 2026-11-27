@@ -530,25 +530,9 @@ def test_schedule_ignores_cross_league_bad_data_and_cancelled_public_events(publ
     # Raw imports can bypass model validation. Never display the foreign stage.
     schedule = team_schedule(team, public=True)
     assert not schedule["upcoming"] and not schedule["unscheduled"] and not schedule["past"]
-    private_schedule = team_schedule(team, include_results=True)
+    private_schedule = team_schedule(team)
     assert len(private_schedule["past"]) == 1
     assert private_schedule["past"][0].round == f"Match {cancelled.sequence}"
-
-
-def test_private_recent_score_has_linked_team_first(user, league):
-    from core.team_schedule import team_schedule
-
-    team = TeamFactory(league=league)
-    MatchFactory(
-        stage=StageFactory(league=league),
-        away_team=team,
-        status="completed",
-        home_goals=12,
-        away_goals=3,
-        reported_by=user,
-        reported_at=timezone.now(),
-    )
-    assert team_schedule(team, include_results=True)["past"][0].result == "3 : 12"
 
 
 def test_contact_form_existing_duplicate_has_readable_error(host_client, contact_team, user):

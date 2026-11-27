@@ -12,7 +12,6 @@ from core.visibility import Visibility
 from rescue.models import RescueRun
 from soccer.models import Match
 from soccer.published import published_view
-from soccer.scoring import match_counted_goals
 
 
 def team_matches(team, *related) -> list:
@@ -49,9 +48,9 @@ class TeamAppointment:
     venue: str
     stage: str
     round: str
-    status: str
     finished: bool
-    result: str = ""
+    # Only a calendar item says something here ("Cancelled").
+    status: str = ""
     # For the calendar export (#411): when it ends and a stable id; the pages ignore both.
     ends: datetime | None = None
     key: str = ""
@@ -59,7 +58,7 @@ class TeamAppointment:
     kind: str = "match"
 
 
-def team_schedule(team, *, include_results=False, public=False):
+def team_schedule(team, *, public=False):
     rows = []
     # No stage status is read for Soccer any more.
     matches = [
@@ -71,22 +70,6 @@ def team_schedule(team, *, include_results=False, public=False):
         # An empty slot reads "Winner SF1", or "Opponent to be decided" when the match hides
         # its placeholders; a known opponent always shows.
         opponent_side = "away" if match.home_team_id == team.pk else "home"
-        result = ""
-        if (
-            include_results
-            and match.status in Match.REPORTED_STATUSES
-            and match.home_goals is not None
-        ):
-            own_goals, opponent_goals = (
-                (match.home_goals, match.away_goals)
-                if match.home_team_id == team.pk
-                else (match.away_goals, match.home_goals)
-            )
-            result = f"{own_goals} : {opponent_goals}"
-            counted = match_counted_goals(match, match.stage.league.goal_diff_cap)
-            if counted is not None and counted != (match.home_goals, match.away_goals):
-                own_c, opp_c = counted if match.home_team_id == team.pk else counted[::-1]
-                result += f" (counts as {own_c} : {opp_c})"
         rows.append(
             TeamAppointment(
                 when=match.scheduled_start,
@@ -94,19 +77,17 @@ def team_schedule(team, *, include_results=False, public=False):
                 venue=match.field.name if match.field else "Field to be confirmed",
                 stage=match.stage.name,
                 round=f"Match {match.sequence}",
-                status=match.status_label if include_results else "",
                 finished=(
                     match.scheduled_start is not None and match.scheduled_start < timezone.now()
                 )
                 if public
                 else match.status in Match.TERMINAL_STATUSES,
-                result=result,
                 ends=_match_end(match),
                 key=f"match-{match.pk}",
             )
         )
     rows.extend(_event_rows(team, public=public))
-    rows.extend(_planned_rounds(team, public=public, include_results=include_results))
+    rows.extend(_planned_rounds(team, public=public))
     # Teams and the public alike never see the runs of a draft stage (one rule, one place).
     runs = published_runs(
         RescueRun.objects.filter(team=team, stage__league=team.league)
@@ -121,7 +102,6 @@ def team_schedule(team, *, include_results=False, public=False):
         )
         if public:
             finished = run.start_time is not None and run.start_time < timezone.now()
-        result = str(run.score) if include_results and run.status == RescueRun.Status.SIGNED else ""
         rows.append(
             TeamAppointment(
                 when=run.start_time,
@@ -129,9 +109,7 @@ def team_schedule(team, *, include_results=False, public=False):
                 venue=run.field.name,
                 stage=run.stage.name,
                 round=run.round.name if run.round else "",
-                status=run.get_status_display() if include_results else "",
                 finished=finished,
-                result=result,
                 ends=_run_end(run),
                 key=f"run-{run.pk}",
             )
@@ -188,7 +166,7 @@ def _event_rows(team, *, public):
     return rows
 
 
-def _planned_rounds(team, *, public, include_results):
+def _planned_rounds(team, *, public):
     """Swiss rounds planned ahead that the team will play in: a window, not an opponent.
 
     "Round 3 · between 10:00 and 11:30, opponent and field to be decided". Without times
@@ -225,7 +203,6 @@ def _planned_rounds(team, *, public, include_results):
                     venue="To be decided",
                     stage=round_.stage.name,
                     round=f"{label} (not yet scheduled)",
-                    status="Pairing pending" if include_results else "",
                     finished=False,
                 )
             )
@@ -242,7 +219,6 @@ def _planned_rounds(team, *, public, include_results):
                 round=(
                     f"{label} · between {first.astimezone(tz):%H:%M} and {last.astimezone(tz):%H:%M}"
                 ),
-                status="Pairing pending" if include_results else "",
                 finished=public and last < timezone.now(),
                 ends=last,
                 key=f"round-{round_.pk}",

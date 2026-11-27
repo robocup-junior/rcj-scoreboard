@@ -308,7 +308,7 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                 handed_in=[r for r in rows if r["status"]["key"] not in OPEN_STATUSES],
                 required_count=len(required),
                 handed_in_count=len(handed_in),
-                events=team_schedule(self.team, include_results=True)["upcoming"][:OVERVIEW_EVENTS],
+                events=team_schedule(self.team)["upcoming"][:OVERVIEW_EVENTS],
                 new_file_count=sum(f.is_new for f in files_for_visitor(self.team, request.user)),
                 # Staff viewing as the team must not switch their own emails by accident.
                 notify=None if self.viewing_as_staff else own_toggle(request.user, self.tournament),
