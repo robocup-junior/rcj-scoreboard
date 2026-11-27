@@ -187,6 +187,7 @@ NOT_ENTITY: dict[str, str] = {
             "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
             "calendar/_by_bar.html:experience": "experience level of a referee (People view filter): a short list",
             "calendar/_component.html:Day": "a day of the tournament, not an entity: user-requested compact drop-down (round 3)",
+            "calendar/_readonly.html:Day": "the read-only calendar's copy of calendar/_component.html:Day: a day of the tournament, not an entity",
             "calendar/_component.html:Show by": "a view mode (location, people, team), not an entity: user-requested compact drop-down (round 3)",
             "field/types.html:new_group": "group of a new field type (soccer or rescue): a short list",
             "locations/add.html:group": "a location group to add (soccer field, rescue field, room), not an entity: user-requested compact drop-down (round 3)",
