@@ -411,7 +411,8 @@ class TeamEvent(models.Model):
     def without_seats(self, snapshot: dict | None) -> dict | None:
         """``snapshot`` without today's seated people: seats are staff information, so taking or
         freeing one (also for someone named at the last Publish) is never a change for teams."""
-        from core.people.service import split_key, without_people
+        from core.people.audience import without_people
+        from core.people.service import split_key
 
         if not snapshot:
             return snapshot

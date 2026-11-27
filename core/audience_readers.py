@@ -279,7 +279,7 @@ def with_seats(event, audience: dict) -> dict:
     keys = event.seat_keys() if hasattr(event, "seat_keys") else []
     if not keys:
         return audience
-    from core.people.service import with_people
+    from core.people.audience import with_people
 
     return with_people(audience, keys)
 
