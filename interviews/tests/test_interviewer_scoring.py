@@ -133,7 +133,7 @@ def test_archived_tournament_refuses_saves(interviewer_client, interview, team, 
     assert not InterviewScore.objects.exists()
 
 
-def test_a_removed_role_closes_the_score_page_but_keeps_the_assignment(
+def test_a_removed_role_closes_the_score_page_and_drops_the_assignment(
     interviewer_client, interviewer, interview, team, tournament
 ):
     assert interviewer_client.get(_url(interview, team)).status_code == 200
@@ -142,4 +142,6 @@ def test_a_removed_role_closes_the_score_page_but_keeps_the_assignment(
 
     # With no role left they no longer see the tournament at all.
     assert interviewer_client.get(_url(interview, team)).status_code == 404
-    assert InterviewAssignment.objects.filter(interview=interview, interviewer=interviewer).exists()
+    assert not InterviewAssignment.objects.filter(
+        interview=interview, interviewer=interviewer
+    ).exists()
