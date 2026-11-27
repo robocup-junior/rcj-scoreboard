@@ -11,6 +11,19 @@ from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS
 from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
 from core.teams.contacts import linked_teams
 
+# The page sign-in or ``/`` last sent this browser to, so ``/`` sends it to each active tournament
+# once. A browser-session cookie, not the session: anonymous visitors and bots hit ``/`` too, and
+# a session row per hit is never cleaned up.
+LANDED_COOKIE = "landed"
+
+
+def mark_landed(response, url: str):
+    """Remember on ``response`` that this browser was sent to ``url`` (``LANDED_COOKIE``)."""
+    response.set_cookie(
+        LANDED_COOKIE, url, httponly=True, samesite="Lax", secure=settings.SESSION_COOKIE_SECURE
+    )
+    return response
+
 
 def member_portal_url(user) -> str | None:
     """The team portal when the user's only link is one ``member`` contact row and they hold no

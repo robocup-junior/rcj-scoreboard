@@ -63,8 +63,10 @@ from core.web.crud import (
     UniqueRaceMixin,
 )
 from core.web.landing import (
+    LANDED_COOKIE,
     active_tournament_url,
     interview_todo_lines,
+    mark_landed,
     review_todo_lines,
     team_cards,
     tournament_cards,
@@ -72,15 +74,12 @@ from core.web.landing import (
 )
 from core.web.nav import NextUrlMixin
 
-# Set once ``/`` has sent this session to the active tournament; Home then stays reachable.
-SESSION_LANDED_KEY = "landed_on_active_tournament"
-
 
 class HomeView(TemplateView):
     """``/``: the caller's tasks, then the visible tournaments as cards in two groups.
 
-    While a tournament is active (``active_tournament``), the first ``/`` of a session that
-    does not come from a page of this site goes to its dashboard instead."""
+    While a tournament is active (``active_tournament``), a ``/`` that does not come from a page
+    of this site goes to its dashboard instead, once per tournament (``LANDED_COOKIE``)."""
 
     template_name = "home.html"
 
@@ -90,11 +89,11 @@ class HomeView(TemplateView):
         )
         if (
             not from_inside
-            and not request.session.get(SESSION_LANDED_KEY)
             and (url := active_tournament_url(request.user))
+            and request.COOKIES.get(LANDED_COOKIE) != url
         ):
-            request.session[SESSION_LANDED_KEY] = True
-            return redirect(url)
+            # A HEAD (a link preview, a monitor) doesn't use up the one redirect.
+            return mark_landed(redirect(url), url) if request.method == "GET" else redirect(url)
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):

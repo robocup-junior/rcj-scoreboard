@@ -53,6 +53,15 @@ def test_next_wins_over_the_active_tournament(client):
     assert _verify(client, user, _challenge(client))["Location"] == "/accounts/settings/"
 
 
+def test_sign_in_lands_in_the_tournament_and_counts_as_the_landing(client):
+    cache.clear()  # the login rate limit
+    tournament = _live()
+    user = UserFactory()
+    client.post(LOGIN_URL, {"email": user.email})
+    assert _verify(client, user, _challenge(client))["Location"] == _dashboard(tournament)
+    assert client.get(HOME).status_code == 200
+
+
 def test_a_private_tournament_is_only_used_for_its_members(client):
     tournament = _live(is_public=False)
     assert client.get(HOME).status_code == 200
@@ -98,6 +107,23 @@ def test_root_lands_in_the_tournament_once_then_home_stays_reachable(client, sig
     response = client.get(HOME)
     assert response.status_code == 302
     assert response["Location"] == _dashboard(tournament)
+    assert client.get(HOME).status_code == 200
+
+
+def test_a_head_request_does_not_use_up_the_landing(client):
+    tournament = _live()
+    assert client.head(HOME)["Location"] == _dashboard(tournament)
+    assert client.get(HOME)["Location"] == _dashboard(tournament)
+    assert client.get(HOME).status_code == 200
+
+
+def test_the_next_active_tournament_lands_once_more(client):
+    first = _live()
+    assert client.get(HOME)["Location"] == _dashboard(first)
+    first.is_archived = True
+    first.save()
+    second = _live()
+    assert client.get(HOME)["Location"] == _dashboard(second)
     assert client.get(HOME).status_code == 200
 
 

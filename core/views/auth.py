@@ -31,7 +31,7 @@ from sesame.utils import get_query_string, get_user
 
 from core.people.service import link_people
 from core.ratelimit import client_ip
-from core.web.landing import post_login_url
+from core.web.landing import mark_landed, post_login_url
 from core.web.nav import safe_next_url
 
 User = get_user_model()
@@ -222,7 +222,11 @@ def verify_view(request):
     next_url = request.session.pop(SESSION_NEXT_KEY, None)
     login(request, user)
     link_people(user)
-    return HttpResponseRedirect(next_url or post_login_url(user))
+    if next_url:
+        return HttpResponseRedirect(next_url)
+    # Where sign-in lands counts as the one landing: a ``/`` right after it stays on Home.
+    url = post_login_url(user)
+    return mark_landed(HttpResponseRedirect(url), url)
 
 
 @require_http_methods(["POST"])
