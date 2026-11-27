@@ -294,9 +294,9 @@
 .cal2-prop .tm { margin-left: .3rem; opacity: .75; }
 .cal2-prop-rs { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
 
-/* A cancelled calendar item (W3-A17, the pre-filled W3-FU-3 look): faded and struck through, with a red pill. */
-.cal2-ev.cancelled { opacity: .5; background-image: none; }
-.cal2-ev.cancelled b { text-decoration: line-through; }
+/* A cancelled calendar item (W3-A17, the pre-filled W3-FU-3 look), or a team's cancelled match or run (#178): faded and struck through, with a red pill. */
+.cal2-ev.cancelled, .cal2-m.cancelled { opacity: .5; background-image: none; }
+.cal2-ev.cancelled b, .cal2-m.cancelled b { text-decoration: line-through; }
 .cal2-row.is-cancelled { opacity: .55; }
 .cal2-row.is-cancelled .cal2-title a { text-decoration: line-through; }
 .cal2-pill.cx { background: #fbe4e2; color: #8a1c14; border-color: #b3261e; }
