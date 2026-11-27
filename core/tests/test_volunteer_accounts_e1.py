@@ -55,9 +55,9 @@ _HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
 
 @pytest.mark.parametrize("role", ["anon", "viewer", "referee", "soccer.inspector"])
 def test_below_committee_dashboard_has_no_fields_link(client_for, public_t, role):
-    """The hero keeps Full schedule; Fields & rooms is a committee page-head button."""
+    """The calendar card replaces the hero's Full schedule; Fields & rooms is a committee button."""
     body = _dash(client_for(role), public_t)
-    assert "Full schedule" in body
+    assert 'id="tournament-calendar"' in body
     assert reverse("tournament:locations", kwargs={"slug": public_t.slug}) not in body
 
 

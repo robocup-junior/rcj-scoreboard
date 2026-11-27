@@ -43,7 +43,6 @@
   </div>
   <div class="team-portal-stack">
     {% card title="Coming up" id="portal-events" %}
-      {% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'portal:schedule' slug=tournament.slug team_pk=team.pk %}">Full schedule</a>{% endcard_actions %}
       {% if events %}
         <ul class="team-event-list">
           {% for row in events %}
@@ -56,6 +55,9 @@
       {% else %}
         {% card_empty "Nothing is scheduled yet." %}
       {% endif %}
+    {% endcard %}
+    {% card title="Calendar" id="portal-calendar" %}
+      {% include "calendar/_readonly.html" with cal=calendar_card %}
     {% endcard %}
     {% include "portal/_stay_up_to_date.html" %}
   </div>

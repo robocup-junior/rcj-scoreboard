@@ -113,6 +113,14 @@ UNLINKED: dict[str, str] = {
         "file download: linked from the team's Files page per file (templates/portal/files.html)"
     ),
     "tournament:calendar_data": ("data feed: JSON for the calendar component"),
+    "tournament:public_calendar": (
+        "data feed: JSON of the read-only calendar on the dashboard and league page "
+        "(core/calendar/public.py public_data), fetched by the calendar script"
+    ),
+    "portal:calendar_data": (
+        "data feed: JSON of the read-only calendar on the team portal's Overview "
+        "(core/calendar/public.py team_data), fetched by the calendar script"
+    ),
     "tournament:calendar_marks": (
         "data feed: JSON of the painted hours for the calendar component"
     ),

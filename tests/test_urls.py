@@ -479,6 +479,7 @@ EXPECTED_GATES = {
         "tournament:dashboard",
         "tournament:entry_list",
         "tournament:league_detail",
+        "tournament:public_calendar",
         "tournament:league_list",
         "tournament:referee_detail",
         "tournament:referee_list",
@@ -495,7 +496,7 @@ EXPECTED_GATES = {
     "TeamPortalMixin": {
         "portal:documents",
         "portal:files",
-        "portal:schedule",
+        "portal:calendar_data",
         "portal:cabinet_file",
         "portal:calendar",
         "portal:document",
