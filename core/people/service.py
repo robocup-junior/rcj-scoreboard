@@ -42,7 +42,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core.people.models import Person, Role, RoleAssignment
-from core.roles import REVIEWER_ROLE_KEYS, ROLES, Sport
+from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, Sport
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +98,15 @@ def _sync_reviewer_rows_of(person) -> None:
         sync_reviewer_rows(person, role, revoked=revoked)
 
 
+def _sync_interview_assignments_of(person, old_user_id=None) -> None:
+    """Drop interview assignments ``person`` (or their old account) no longer may hold."""
+    from interviews.models import drop_lost_interview_assignments
+
+    if old_user_id:
+        drop_lost_interview_assignments(person, old_user_id)
+    drop_lost_interview_assignments(person)
+
+
 def set_status(person, status: str, *, by) -> None:
     """Approve or decline ``person`` (or send them back to ``applied``), recording who decided
     and when; their reviewer rows follow. Setting the status they have changes nothing."""
@@ -108,6 +117,7 @@ def set_status(person, status: str, *, by) -> None:
     person.decided_at = timezone.now()
     person.save(update_fields=["status", "decided_by", "decided_at"])
     _sync_reviewer_rows_of(person)
+    _sync_interview_assignments_of(person)
 
 
 def person_for(user, tournament, *, by=None) -> Person:
@@ -179,9 +189,11 @@ def set_account(person, user) -> None:
         drop_reviewer_rows(person)
     else:
         move_reviewer_rows(person, user)
+    old_user_id = person.user_id
     person.user = user
     person.save(update_fields=["user"])
     _sync_reviewer_rows_of(person)
+    _sync_interview_assignments_of(person, old_user_id)
 
 
 def review_drop_warning(person) -> str:
@@ -889,6 +901,7 @@ def merge_into_builtin(role, key: str, *, by) -> list[tuple]:
 
 REFEREE = "referee"
 JUDGE = "rescue.judge"
+INTERVIEWER = "interviewer"
 STAFF_LABEL = "Staff"
 #: A run needs one judge (built in, not stored).
 RUN_NEEDS = ({"role": JUDGE, "label": "Judge", "count": 1},)
@@ -914,6 +927,9 @@ def role_key(label: str) -> str:
     that role's label (with or without its sport), else the slug of the label."""
     text = " ".join((label or "").split())
     lowered = text.lower()
+    # The calendar's generic Interviewer seat predates the sport-specific scoring roles.
+    if lowered == INTERVIEWER:
+        return INTERVIEWER
     for key, role in ROLES.items():
         if lowered in (role.label.lower(), role.display_label.lower()):
             return key
@@ -1019,6 +1035,14 @@ def offers(tournament, roles) -> dict[str, list[SeatPerson]]:
             role__permission__in=staff,
         ).values_list("person__user_id", "role__permission"):
             held[user_id].add(role)
+    if INTERVIEWER in out:
+        # The generic Interviewer seat takes the sport interviewers too: Schedule seats them.
+        for user_id in held_permissions(
+            person__tournament=tournament,
+            person__user__isnull=False,
+            role__permission__in=INTERVIEWER_ROLE_KEYS,
+        ).values_list("person__user_id", flat=True):
+            held[user_id].add(INTERVIEWER)
     custom = {role for role in out if role and role != REFEREE and role not in ROLES}
     if custom:
         for user_id, name in RoleAssignment.objects.filter(
@@ -1129,66 +1153,3 @@ def staffing(item_needs, assigned) -> list[dict]:
     for role, names in by_role.items():
         out.append({"role": role, "label": role_label(role), "names": names, "missing": 0})
     return out
-
-
-# --- People in an audience -----------------------------------------------------------------
-
-
-def _referee_sections(audience):
-    return [s for s in audience.get("sections", ()) if s.get("kind") == "referees"]
-
-
-def with_people(audience: dict, people) -> dict:
-    """``audience`` naming every one of ``people`` (``SeatPerson`` keys or ``SeatPerson``s): whoever
-    runs an item is told about it and has it on their schedule."""
-    from core.audience import empty
-
-    a = {**(audience or empty())}
-    a["sections"] = [dict(s) for s in a.get("sections", ())]
-    users = set(a.get("people", ()))
-    referees = set()
-    for person in people:
-        found = split_key(getattr(person, "key", person))
-        if found is None:
-            continue
-        (users if found[0] == "user" else referees).add(found[1])
-    a["people"] = sorted(users)
-    if referees:
-        sections = _referee_sections(a)
-        if sections:
-            section = sections[0]
-        else:
-            section = {
-                "kind": "referees",
-                "discipline": "soccer",
-                "all": False,
-                "leagues": [],
-                "people": [],
-            }
-            a["sections"].append(section)
-        section["people"] = sorted(set(section.get("people", ())) | referees)
-    return a
-
-
-def without_people(audience: dict, keys) -> dict:
-    """``audience`` without the named ``keys`` (the item's seated people, edited in their own
-    rows); a referee section left naming nobody goes."""
-    from core.audience import empty
-
-    a = {**(audience or empty())}
-    users, referees = set(), set()
-    for key in keys:
-        found = split_key(key)
-        if found is not None:
-            (users if found[0] == "user" else referees).add(found[1])
-    a["people"] = [u for u in a.get("people", ()) if u not in users]
-    sections = []
-    for section in a.get("sections", ()):
-        section = dict(section)
-        if section.get("kind") == "referees" and "people" in section:
-            section["people"] = [r for r in section["people"] if r not in referees]
-            if not (section.get("all") or section.get("leagues") or section["people"]):
-                continue
-        sections.append(section)
-    a["sections"] = sections
-    return a

@@ -12,6 +12,7 @@ from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, Person, Team, TournamentMembership, User
 from core.numbering import natural_name_key
+from core.people import audience as people_audience
 from core.people import service as people
 from core.team_events.categories import categories_of, default_scheduling
 from core.team_events.models import AVOID, VENUE_KINDS, TeamEvent
@@ -155,7 +156,7 @@ class _PeopleRows:
             self.people_initial = [(role, person.key) for role, person in seated]
             if not self.is_bound and self.initial.get("audience") is not None:
                 # The seated people are edited in their rows, not in the audience tree.
-                self.initial["audience"] = people.without_people(
+                self.initial["audience"] = people_audience.without_people(
                     self.initial["audience"], [key for _role, key in self.people_initial]
                 )
         self.people_role_choices = list(roles.items())
@@ -194,7 +195,9 @@ class _PeopleRows:
     def _with_people(self, data: dict) -> dict:
         if self.people is None:
             return data
-        data["audience"] = people.with_people(data["audience"], [p for _r, p in self.people])
+        data["audience"] = people_audience.with_people(
+            data["audience"], [p for _r, p in self.people]
+        )
         data["staff_roles"] = {p.key: role for role, p in self.people}
         return data
 

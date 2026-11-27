@@ -109,7 +109,7 @@ class RescueRound(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(480)],
         help_text=(
             "How long a run of this round takes on the schedule, in minutes. The schedule "
-            "generator sets it; team events use it to see whether they overlap a run."
+            "generator sets it; calendar items use it to see whether they overlap a run."
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)

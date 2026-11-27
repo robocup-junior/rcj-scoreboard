@@ -9,6 +9,7 @@ from core.views.applications import _ApplicationDeciderMixin
 from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
+from interviews.score_views import _ScoreMixin
 from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
 
@@ -37,6 +38,7 @@ GATES = (
     TeamPortalMixin,
     _ReviewerOrHostRequiredMixin,
     _ReviewerRequiredMixin,
+    _ScoreMixin,
     _ApplicationDeciderMixin,
     _PeerRolesGate,
     mixins.CapabilityRequiredMixin,
@@ -74,6 +76,22 @@ EXPECTED_GATES = {
         "inspection:hub",
         "inspection:checklists",
         "inspection:checklist_edit",
+    },
+    "CapabilityRequiredMixin(INTERVIEWS_CONFIGURE; has_required_role=InterviewsScopeMixin)": {
+        "interviews:hub",
+        "interviews:assignments",
+        "interviews:status",
+        "interviews:schedule",
+        "interviews:templates",
+        "interviews:template_new",
+        "interviews:template_edit",
+        "interviews:template_delete",
+        "interviews:interview_add",
+        "interviews:interview_edit",
+        "interviews:interview_delete",
+        "interviews:team",
+        "interviews:score_reopen",
+        "interviews:conflict_clear",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "tournament:todo_dismiss",
@@ -115,11 +133,13 @@ EXPECTED_GATES = {
         "rescue:ranking_overall",
         "rescue:ranking_runs",
         "rescue:ranking_documents",
+        "rescue:ranking_interviews",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=soccer)": {
         "soccer:ranking_overall",
         "soccer:ranking_matches",
         "soccer:ranking_documents",
+        "soccer:ranking_interviews",
     },
     "CapabilityRequiredMixin(REFEREES_MANAGE; sport=soccer)": {
         "tournament:calendar_referees_paint",
@@ -401,6 +421,13 @@ EXPECTED_GATES = {
         "documents:review_ask_reopen",
         "documents:review_conflict",
     },
+    "_ScoreMixin": {
+        "interviews:score",
+        "interviews:score_save",
+        "interviews:score_submit",
+        "interviews:score_conflict",
+        "interviews:score_ask_reopen",
+    },
     "_ApplicationDeciderMixin": {
         "tournament:application_decide",
     },
@@ -484,6 +511,10 @@ EXPECTED_GATES = {
     "SiteAdminRequiredMixin": {
         "inspection:library",
         "inspection:library_edit",
+        "interviews:library",
+        "interviews:library_new",
+        "interviews:library_edit",
+        "interviews:library_delete",
         "documents:type_edit",
         "documents:types",
         "documents:types_export",
@@ -513,6 +544,7 @@ EXPECTED_GATES = {
         "core:shortlink_redirect",
         "documents:answer_image",  # the image key in the URL is the credential
         "documents:my_reviews",  # signed in with a reviewer row (404 for anyone else)
+        "interviews:my_interviews",  # signed in holding interviews.score (404 for anyone else)
         "healthz",
         "referee_app_link",
         "soccer_api:match_detail",

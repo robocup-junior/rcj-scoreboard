@@ -1,0 +1,63 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The Interviews tab (interviews.hub.HubView): a collapsible card per league listing its interviews, "Add interview" (empty or from a template). #}
+{% block page_title %}Interviews · {% endblock %}
+{% block tournament_heading %}Interviews{% endblock %}
+{% block tournament_actions %}{% if my_interviews_url %}<a class="btn btn-outline-secondary" href="{{ my_interviews_url }}">My interviews</a>{% endif %}{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Interviews" %}
+{% for row in rows %}
+{% with pk=row.league.pk|stringformat:"s" %}
+{% card title=row.league.abbrev subtitle=row.league.name id="league-"|add:pk collapsible=True remember=True %}
+  {% card_pills %}
+    {% if not row.items %}<span class="pill warn">No interview yet</span>
+    {% else %}<span class="muted">{{ row.items|length }} interview{{ row.items|length|pluralize }}</span>{% endif %}
+  {% endcard_pills %}
+  <div>
+    {% if row.items %}
+    <div class="table-responsive">
+      <table class="table stack">
+        <thead><tr><th scope="col">Interview</th><th scope="col">Settings</th><th scope="col">Points</th><th scope="col">Scores</th><th scope="col"></th></tr></thead>
+        <tbody>
+        {% for item in row.items %}{% with i=item.interview %}
+          <tr>
+            <th scope="row" data-label="Interview">{{ i.name }}{% if i.template and i.template.name != i.name %} <span class="muted">(from {{ i.template.name }})</span>{% endif %}</th>
+            <td data-label="Settings" class="muted">{{ i.interviewers_per_team }} interviewer{{ i.interviewers_per_team|pluralize }} per team &middot; {{ i.duration_minutes }} min &middot; {{ i.teams_per_interview }} team{{ i.teams_per_interview|pluralize }} per interview{% if i.mix_leagues %}, leagues may mix{% endif %} &middot; buffers {{ i.buffer_before_minutes }}/{{ i.buffer_after_minutes }} min &middot; {% if i.counts_toward_ranking %}counts toward the ranking{% else %}review only{% endif %}</td>
+            <td data-label="Points" class="muted">{% if item.points %}{{ item.points }}{% else %}<span class="pill warn">No rubric yet</span>{% endif %}</td>
+            <td data-label="Scores">{% if item.expected and item.done >= item.expected %}<span class="pill ok">{{ item.done }} of {{ item.expected }} submitted</span>{% else %}<span class="pill warn">{{ item.done }} of {{ item.expected }} submitted</span>{% endif %}</td>
+            <td data-label="" class="text-nowrap"><div class="d-flex gap-2 align-items-center">
+              <a class="btn btn-sm btn-outline-secondary" href="{{ item.edit_url }}">Edit</a>
+              {% if not tournament.is_archived %}
+              <form method="post" action="{% url 'interviews:interview_delete' slug=tournament.slug pk=i.pk %}{{ sport_query }}" class="d-inline" data-confirm="Delete {{ i.name }} from {{ row.league.abbrev }}? Its rubric, its interviewers and every score and comment are deleted too." data-confirm-label="Delete the interview" data-confirm-danger>{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Delete</button></form>
+              {% endif %}
+            </div></td>
+          </tr>
+        {% endwith %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% elif tournament.is_archived %}
+      {% card_empty "No interview." %}
+    {% endif %}
+    {% if not tournament.is_archived %}
+    <form method="get" action="{{ add_url }}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add an interview to {{ row.league.abbrev }}">
+      {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
+      <input type="hidden" name="league" value="{{ row.league.pk }}">
+      <div><label class="form-label" for="add-template-{{ row.league.pk }}">Add interview</label>
+        <select class="form-select" id="add-template-{{ row.league.pk }}" name="template">
+          <option value="">An empty interview</option>
+          {% for t in row.templates %}<option value="{{ t.pk }}">From template: {{ t.name }}</option>{% endfor %}
+        </select></div>
+      <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
+        <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty interview"></div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">Add interview</button>
+    </form>
+    {% endif %}
+  </div>
+{% endcard %}
+{% endwith %}
+{% empty %}
+  {% card title="Leagues" flush=True %}{% card_empty "There are no leagues with interviews here yet." %}{% endcard %}
+{% endfor %}
+{% endblock %}

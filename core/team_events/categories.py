@@ -56,7 +56,7 @@ SEED = (
         "Interview",
         _TEAMS,
         public=True,
-        needs=({"role": "interviewer", "label": "Interviewer", "count": 2},),
+        needs=({"role": people.INTERVIEWER, "label": "Interviewer", "count": 2},),
     ),
     Seed("technical_challenge", "Technical challenge", _TEAMS, public=True),
     Seed("presentation", "Presentation", _TEAMS, public=True),

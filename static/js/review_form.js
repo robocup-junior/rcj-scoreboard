@@ -44,7 +44,8 @@
 
   /** `send(key, value)` for createAutosave: POST one item as JSON, answer {status, data}. The
    * newest version the page shows (`options.version()`, optional) goes along, so the server can
-   * refuse the save that would record a version the reviewer never saw. */
+   * refuse the save that would record a version the reviewer never saw. `options.noLonger`
+   * (optional, the page's data-no-longer) words the "not assigned any more" stop. */
   function buildSend(options) {
     return function (key, value) {
       var kind = key.charAt(0) === "q" ? "score" : "comment";
@@ -58,7 +59,7 @@
           // Not about the value, and trying again cannot help: stop saving (createAutosave
           // stops on 409) and say why. Only the server's own JSON 403 means "not assigned";
           // a CSRF failure is an HTML 403 and is retried like an expired session.
-          if (res.status === 403 && isJson(res.response)) return { status: 409, data: { error: NO_LONGER } };
+          if (res.status === 403 && isJson(res.response)) return { status: 409, data: { error: options.noLonger || NO_LONGER } };
           if (res.status === 423) return { status: 409, data: { error: ARCHIVED } };
           return res;
         });
@@ -99,8 +100,8 @@
     return scale.indexOf(n) !== -1 ? n : null;
   }
 
-  /** What the Submit pop-up says. o: {missing: [{title, block_title}], progress: {scored, total}}
-   * -> {title, body, lines, action, cancel, blocked} */
+  /** What the Submit pop-up says. o: {missing: [{title, block_title}], progress: {scored, total},
+   * title (optional, the page's data-submit-title)} -> {title, body, lines, action, cancel, blocked} */
   function submitDialog(o) {
     if (o.missing.length) {
       return {
@@ -117,7 +118,7 @@
       };
     }
     return {
-      title: "Submit this review?",
+      title: o.title || "Submit this review?",
       body: ["An organizer can reopen it if you need a change."],
       lines: [],
       action: "Submit",
@@ -197,6 +198,7 @@
         csrf: function () { return root.rcj.csrf(); },
         version: function () { return form.dataset.version || null; },
         keepalive: function () { return leaving; },
+        noLonger: form.dataset.noLonger,
       }),
       getDelay: function () { return 1; },
       setTimer: function (fn, ms) { return setTimeout(fn, ms); },
@@ -390,7 +392,7 @@
 
     // Asks with the pop-up; resolves true when the reviewer confirms (never when blocked).
     function askSubmit(missing) {
-      var ui = submitDialog({ missing: missing, progress: progress() });
+      var ui = submitDialog({ missing: missing, progress: progress(), title: form.dataset.submitTitle });
       var ask = root.rcj.dialog.ask({
         title: ui.title, body: ui.body, lines: ui.lines, action: ui.action, cancel: ui.cancel,
         tone: ui.blocked ? "red" : undefined, modal: true, actionDisabled: ui.blocked,

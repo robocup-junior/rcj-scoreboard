@@ -33,7 +33,7 @@ pytestmark = pytest.mark.django_db
 ALL = set(ROLES)
 DEFAULTS = {key for key, role in ROLES.items() if not role.committee}
 # What a soccer committee may give, and what it gives by default (never the referee role).
-SOCCER_PEER = {"soccer.inspector", "soccer.reviewer"}
+SOCCER_PEER = {"soccer.inspector", "soccer.reviewer", "soccer.interviewer"}
 SOCCER_DEFAULTS = SOCCER_PEER
 
 

@@ -81,6 +81,7 @@ from inspection.tests.factories import (
     PhotoFactory,
     RobotFactory,
 )
+from interviews.tests.factories import InterviewFactory, InterviewTemplateFactory
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -319,6 +320,9 @@ class World:
     answer_image: object
     review_file: dict  # sport -> an uploaded file of that sport's team for the sport's document
     cabinet_file: object  # a rescue team's Cabinet folder file
+    interview: dict  # sport -> the interview of that sport's league
+    interview_template: object  # a tournament template for soccer
+    site_interview_template: object  # a template of the site interview library
 
 
 def _team_event(tournament, league, team):
@@ -452,6 +456,9 @@ def build_world(public: bool) -> World:
         site_checklist=ChecklistTemplateFactory(tournament=None),
         review_file=review_file,
         cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),
+        interview={SOCCER: InterviewFactory(league=so), RESCUE: InterviewFactory(league=rl)},
+        interview_template=InterviewTemplateFactory(tournament=tournament, audience=SOCCER),
+        site_interview_template=InterviewTemplateFactory(tournament=None),
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
             question_id="q",
@@ -464,6 +471,8 @@ def build_world(public: bool) -> World:
 _PK_KINDS = [
     ("/documents/types/<int:pk>/", "doc_type"),
     ("/documents/<int:pk>/", "item"),
+    ("/interviews/templates/<int:pk>/", "interview_template"),
+    ("/interviews/<int:pk>/", "interview"),
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
@@ -528,6 +537,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "contact_kind": world.contact_kind,
             "item": world.item[sport],
             "doc_type": world.doc_type,
+            "interview": world.interview[sport],
+            "interview_template": world.interview_template,
         }[kind].pk
 
     values = {
@@ -648,10 +659,19 @@ def expected_outcome(
     outcome = _gate_outcome(route, caller, method, public=public, sport=sport, world=world)
     if outcome is Outcome.ALLOW and method == "POST" and route.name in EMPTY_POST_404:
         return Outcome.NOT_FOUND
+    rule = EXCEPTIONS.get(route.name)
+    if (
+        outcome is Outcome.ALLOW
+        and rule
+        and rule.assigned_only
+        and hasattr(route.view, method.lower())
+    ):
+        return Outcome.FORBIDDEN
     if (
         outcome is Outcome.ALLOW
         and route.name in OBJECT_SPORT_404
         and (method == "GET" or route.name in OBJECT_SPORT_404_ON_POST)
+        and hasattr(route.view, method.lower())  # else a 405 before the object is read
     ):
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
@@ -721,7 +741,7 @@ def _gate_outcome(
     if (
         route.name in NEEDS_HUB_SPORT
         and not caller.everything
-        and not any(Cap.LEAGUE_CONFIGURE in caller.caps(sp) for sp in HUB_SPORTS)
+        and not any(CAPABILITIES[route.name].cap(method) in caller.caps(sp) for sp in HUB_SPORTS)
     ):
         return Outcome.FORBIDDEN
     return Outcome.ALLOW
