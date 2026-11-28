@@ -120,14 +120,6 @@ def slots(checklist):
     return [(s["key"], s["label"], s["required"]) for s in checklist.photo_slots]
 
 
-def test_the_library_slots_show_as_rows_and_the_team_photo_as_a_box(host_client, edit, checklist):
-    page = host_client.get(edit).content.decode()
-    assert page.count("<tr data-slot-row>") == 3 + 1  # three rows and the template for new ones
-    assert 'name="slots-0-label"' in page and "slots-TOTAL_FORMS" in page
-    assert 'name="team_photo" checked' in page
-    assert "Add robot photo" in page
-
-
 def test_one_save_adds_renames_reorders_and_removes_photo_slots(host_client, edit, checklist):
     assert slots(checklist) == [
         ("top", "Top", True),

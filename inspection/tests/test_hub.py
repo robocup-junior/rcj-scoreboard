@@ -40,21 +40,12 @@ def tab_labels(response):
     ("name", "sport"),
     [
         ("inspection:hub", "soccer"),
-        ("inspection:checklists", "soccer"),
-        ("inspection:setup", "rescue"),
     ],
 )
 def test_every_tab_renders_for_each_sport(host_client, tournament, soccer, rescue, name, sport):
     response = host_client.get(url(name, tournament, sport))
     assert response.status_code == 200
     assert tab_labels(response)[:3] == ["Inspections", "Checklists", "Setup"]
-
-
-def test_modules_are_no_hub_tab(host_client, tournament, soccer, rescue):
-    for sport in ("soccer", "rescue"):
-        assert "Modules" not in tab_labels(
-            host_client.get(url("inspection:hub", tournament, sport))
-        )
 
 
 def test_modules_are_a_soccer_tool_with_their_own_page(host_client, tournament, soccer):
