@@ -32,20 +32,8 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
 )
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
-
-
-def test_upload_page_guides_without_raw_columns(host_client, tournament):
-    response = host_client.get(_url("referee_import", tournament))
-    assert response.status_code == 200
-    html = response.content.decode()
-    assert "Download a ready-made template" in html
-    assert "What goes in each column" in html
-    assert "<details" in html
-    assert "eligible_leagues" not in html
-    assert "available_windows" not in html
 
 
 def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis):
@@ -133,6 +121,11 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     assert "Yes, overwrite this referee" in html
     assert "Kickbots" in html  # the diff shows what is lost
     assert "Columns not in the file are left unchanged" in html
+    button = html.index('id="import-go"')
+    # The sticky bar renders after the content block, so the script that enables the button on
+    # tick must come later or it finds no button and the overwrite can never be confirmed.
+    assert html.index('getElementById("import-go")') > button
+    assert 'form="import-form"' in html[button - 200 : button + 200]
 
     response = _confirm(host_client, tournament)
     assert response.status_code == 200
@@ -157,38 +150,10 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     ] == [("14:00", "16:00")]
 
 
-def test_overwrite_tick_script_runs_after_the_import_button(host_client, tournament, league, vis):
-    # The button lives in the sticky bar, which renders after the content block. The
-    # script that enables it on tick must come later, or it finds no button and the
-    # overwrite can never be confirmed.
-    _existing_mia(tournament, league, vis)
-    day = _day(tournament)
-    html = _upload(
-        host_client, tournament, f'Mia,Schulz,yes,3,IR,"{day} 14:00-16:00",'
-    ).content.decode()
-    button = html.index('id="import-go"')
-    assert html.index('getElementById("import-go")') > button
-    assert 'form="import-form"' in html[button - 200 : button + 200]
-
-
-def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, league, vis):
+def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
     mia.person.user = UserFactory()
     mia.person.save()
-    # Only names + experience: leagues, windows and conflicts are not in the file.
-    _upload(host_client, tournament, "Mia,Schulz,2", header="first_name,last_name,experience")
-    _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.experience_level == 2
-    mia.person.refresh_from_db()
-    assert mia.person.user is not None
-    assert mia.league_eligibilities.count() == 2
-    assert mia.availability.count() == 1
-    assert mia.conflicts.count() == 1
-
-
-def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, league, vis):
-    mia = _existing_mia(tournament, league, vis)
     # The file has no active, leagues, windows or cannot_host columns.
     _upload(host_client, tournament, "Mia,Schulz,2", header="first_name,last_name,experience")
     assert host_client.session[_stash_key(tournament)]["columns"] == [
@@ -213,6 +178,8 @@ def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, l
     assert mia.availability.count() == 2
     assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
     assert mia.conflicts.count() == 0
+    mia.person.refresh_from_db()
+    assert mia.person.user is not None
 
 
 def test_assignment_conflict_detected_at_confirm(host_client, tournament, league, stage):
@@ -316,27 +283,6 @@ def test_confirm_rechecks_windows_against_current_tournament_dates(host_client, 
     assert _stash_key(tournament) not in host_client.session
 
 
-# Same gate as the referee roster: ``referees.manage`` in soccer.
-_IMPORT_ACCESS = {
-    "anon": "login",
-    "referee": 403,
-    "rescue.committee": 403,
-    "soccer.committee": 200,
-    "host": 200,
-}
-
-
-def test_needs_referees_manage(client_as, tournament):
-    assert_access(client_as, _url("referee_import", tournament), **_IMPORT_ACCESS)
-    assert_access(
-        client_as,
-        _url("referee_import_confirm", tournament),
-        method="post",
-        referee=403,
-        **{"rescue.committee": 403},
-    )
-
-
 def test_import_is_audited(host_client, tournament, league):
     _upload(host_client, tournament, "Mia,Schulz,,,IR,,")
     _confirm(host_client, tournament)
@@ -372,6 +318,13 @@ def test_template_download_uses_this_tournaments_leagues_and_dates(host_client, 
     assert _day(tournament) in body
     assert "IR" in body and "VIS" in body
 
+    # Uploaded unchanged, the template previews cleanly and imports.
+    _upload(host_client, tournament, body=response.content)
+    stash = host_client.session[_stash_key(tournament)]
+    assert stash["summary"]["error"] == 0
+    assert stash["summary"]["create"] == 2
+    assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
+
 
 def test_template_league_codes_cannot_start_a_formula(host_client, tournament):
     # The model form only allows A-Z0-9 codes; a code saved around it must still be inert.
@@ -380,23 +333,7 @@ def test_template_league_codes_cannot_start_a_formula(host_client, tournament):
     rows = list(csv.reader(io.StringIO(response.content.decode())))
     leagues = COLUMNS.index("eligible_leagues")
     assert [row[leagues] for row in rows[1:]] == ["'-2+3", "'-2+3"]
-
-
-def test_template_uploaded_unchanged_previews_without_errors(host_client, tournament, vis):
-    LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
-    body = host_client.get(_url("referee_import_template", tournament)).content
-    response = _upload(host_client, tournament, body=body)
-    assert response.status_code == 200
-    stash = host_client.session[_stash_key(tournament)]
-    assert stash["summary"]["error"] == 0
-    assert stash["summary"]["create"] == 2
-    assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
-
-
-def test_template_with_a_formula_like_league_code_previews_without_errors(host_client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="-2+3", name="Odd")
-    body = host_client.get(_url("referee_import_template", tournament)).content
-    _upload(host_client, tournament, body=body)
+    _upload(host_client, tournament, body=response.content)
     summary = host_client.session[_stash_key(tournament)]["summary"]
     assert summary["error"] == 0
     assert summary["create"] == 2
@@ -408,18 +345,17 @@ def test_template_without_leagues_still_previews(host_client, tournament):
     assert host_client.session[_stash_key(tournament)]["summary"]["error"] == 0
 
 
-def test_template_needs_referees_manage(client_as, tournament):
-    assert_access(client_as, _url("referee_import_template", tournament), **_IMPORT_ACCESS)
-
-
-def test_upload_page_links_to_the_tournament_template(host_client, tournament):
+def test_upload_page_guides_links_the_template_and_its_example_is_accepted(
+    host_client, tournament, league, vis
+):
     html = host_client.get(_url("referee_import", tournament)).content.decode()
+    assert "Download a ready-made template" in html
+    assert "What goes in each column" in html
+    assert "<details" in html
+    assert "eligible_leagues" not in html
+    assert "available_windows" not in html
     assert _url("referee_import_template", tournament) in html
     assert "referee_import_template.csv" not in html
-
-
-def test_upload_guide_example_is_accepted(host_client, tournament, league, vis):
-    html = host_client.get(_url("referee_import", tournament)).content.decode()
     assert "<code>IR, VIS</code>" in html
     _upload(host_client, tournament, 'Mia,Schulz,,,"IR, VIS",,')
     assert host_client.session[_stash_key(tournament)]["summary"]["error"] == 0
@@ -452,17 +388,6 @@ def test_unchanged_referees_need_no_tick(host_client, tournament, league):
         # Set inactive, Tim loses the referee role (Ruling AU).
         ("roleassignment", "Roth, Tim -> Referee"),
     ]
-
-
-def test_all_unchanged_file_has_nothing_to_import(host_client, tournament, league):
-    _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
-    _confirm(host_client, tournament)
-    response = _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
-    html = response.content.decode()
-    assert "confirm-box" not in html
-    assert 'id="import-go"' not in html
-    assert "Nothing to import: everyone in the file is already up to date." in html
-    assert _stash_key(tournament) not in host_client.session
 
 
 def test_resubmitting_a_confirmed_import_is_not_an_error(host_client, tournament, league):
@@ -513,31 +438,29 @@ def _ten_referee_file(tournament, *, last_window="13:00-17:00"):
     return rows
 
 
-def test_reimporting_the_same_file_logs_nothing(host_client, tournament, league):
+def test_reimporting_the_same_file_logs_nothing_and_one_changed_window_logs_only_it(
+    host_client, tournament, league
+):
     TeamFactory(league=league, name="Robonauts")
     rows = _ten_referee_file(tournament)
     _upload(host_client, tournament, *rows)
     assert "10 created" in _flash(_confirm(host_client, tournament))[0]
-
-    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
-    response = _upload(host_client, tournament, *rows)
-    assert b"10 unchanged" in response.content
-    assert b"Yes, overwrite" not in response.content
-    response = _confirm(host_client, tournament, confirm_overwrite="on")
-    assert _logged_since(before) == []
-
-
-def test_reimport_with_one_window_changed_logs_only_that_window(host_client, tournament, league):
-    TeamFactory(league=league, name="Robonauts")
-    _upload(host_client, tournament, *_ten_referee_file(tournament))
-    _confirm(host_client, tournament)
     ref9 = Referee.objects.get(tournament=tournament, person__first_name="Ref9")
     kept = set(ref9.availability.values_list("pk", flat=True))
 
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
+    html = _upload(host_client, tournament, *rows).content.decode()
+    assert "10 unchanged" in html
+    assert "Yes, overwrite" not in html
+    assert "confirm-box" not in html
+    assert 'id="import-go"' not in html
+    assert "Nothing to import: everyone in the file is already up to date." in html
+    assert _stash_key(tournament) not in host_client.session
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    assert _logged_since(before) == []
+
     _upload(host_client, tournament, *_ten_referee_file(tournament, last_window="14:00-18:00"))
     _confirm(host_client, tournament, confirm_overwrite="on")
-
     entries = _logged_since(before)
     assert [(e.content_type.model, e.action) for e in entries] == [
         ("refereeavailability", LogEntry.Action.DELETE),

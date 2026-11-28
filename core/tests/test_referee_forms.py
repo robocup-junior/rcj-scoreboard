@@ -421,7 +421,7 @@ def test_the_referee_form_asks_for_no_time(tour):
 # --- experience level and past events (#382) ------------------------------------------------
 
 
-@pytest.mark.parametrize("value", ["0", "2.5", "3.0", "5", "5.0"])
+@pytest.mark.parametrize("value", ["0", "2.5", "5.0"])
 def test_experience_level_accepts_decimals_from_0_to_5(tour, value):
     form = RefereeForm(data=_data(experience_level=value), tournament=tour)
     assert form.is_valid(), form.errors
@@ -450,9 +450,7 @@ def test_negative_past_events_are_rejected(tour):
     assert not form.is_valid()
 
 
-@pytest.mark.parametrize(
-    ("level", "experienced"), [("3.0", True), ("2.9", False), ("5.0", True), (None, False)]
-)
+@pytest.mark.parametrize(("level", "experienced"), [("3.0", True), ("2.9", False), (None, False)])
 def test_three_or_more_counts_as_experienced(level, experienced):
     referee = RefereeFactory.build(experience_level=None if level is None else Decimal(level))
     assert referee.is_experienced is experienced

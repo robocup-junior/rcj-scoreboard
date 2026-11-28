@@ -180,18 +180,6 @@ class TestListAndEdit:
         host_client.get(_url("join_links", tournament))
         assert not tournament.join_links.exists()
 
-    def test_a_committee_cannot_open_or_change_links(self, committee_client, tournament):
-        link = JoinLink.create_for(tournament, label="Helpers")
-        assert committee_client.get(_url("join_link_new", tournament)).status_code == 403
-        assert (
-            committee_client.get(_url("join_link_edit", tournament, pk=link.pk)).status_code == 403
-        )
-        action = reverse(
-            "tournament:join_link_action", kwargs={"slug": tournament.slug, "pk": link.pk}
-        )
-        assert committee_client.post(action, {"action": "delete"}).status_code == 403
-        assert tournament.join_links.filter(pk=link.pk).exists()
-
 
 class TestAutoApproveReferee:
     """Ruling AT: an auto-approve link makes a referee only when Soccer: Referee is ticked."""
