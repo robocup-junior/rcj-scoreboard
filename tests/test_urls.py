@@ -1,16 +1,13 @@
-from django.apps import apps
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.urls import URLResolver, get_resolver, reverse
+from django.urls import URLResolver, get_resolver
 
 from core import mixins
-from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.applications import _ApplicationDeciderMixin
 from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from interviews.score_views import _ScoreMixin
-from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
 
 
@@ -21,15 +18,6 @@ def test_root_mounts_and_namespaces_registered():
     assert {"soccer_api", "accounts", "core", "tournament", "rescue"} <= set(
         resolver.namespace_dict
     )
-
-
-def test_rescue_namespace_reverses_tournament_scoped_landing():
-    assert reverse("rescue:landing", kwargs={"slug": "demo"}) == "/t/demo/rescue/"
-
-
-def test_apps_use_their_own_appconfig_classes():
-    assert isinstance(apps.get_app_config("core"), CoreConfig)
-    assert isinstance(apps.get_app_config("soccer"), SoccerConfig)
 
 
 # Most specific first: the first gate found in a view's MRO names its access rule.

@@ -31,6 +31,7 @@ _SWEEP_PREFIXES = (
     "test_reachability",
     "test_role_link_crawl",
     "test_choosers_are_picklists",
+    "test_glossary_words",  # scans every source and renders ~25 pages; wording, not behaviour
 )
 _MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
 
@@ -40,6 +41,9 @@ def pytest_collection_modifyitems(items):
     for item in items:
         name = item.path.name
         cls = item.cls.__name__ if item.cls else ""
+        # Cheap per-push smoke of the matrix: every new route must be classified.
+        if item.name == "test_every_route_is_classified":
+            continue
         if (
             name.startswith(_SWEEP_PREFIXES)
             or _MIGRATION_FILE.search(name)
