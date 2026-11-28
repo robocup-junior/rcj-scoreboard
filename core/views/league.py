@@ -529,14 +529,9 @@ class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             return f"{reason} A league can be deleted only while it has none of these."
         return None
 
-    def post(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        if request.POST.get("confirm") != "1":
-            if blocked := self.check_deletable():
-                return self.refuse(blocked)
-            if _setup_summary(self.object):
-                return self.render_to_response(self.get_context_data(object=self.object))
-        return super().post(request, *args, **kwargs)
+    def ask_first(self):
+        # Under the same locks as the delete, so setup added mid-click is still asked about.
+        return self.request.POST.get("confirm") != "1" and bool(_setup_summary(self.object))
 
     def get_success_url(self):
         # ``next``: opened from the Leagues page or a sport overview, the user goes back there.
