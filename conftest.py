@@ -20,7 +20,7 @@ def pytest_configure():
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
-# The exhaustive route sweeps, the link crawls and the migration tests are slow, and check
+# The exhaustive route sweeps, the link crawls, the glossary scan and the migration tests are slow, and check
 # routing, permissions, navigation and data migrations rather than features. `addopts`
 # deselects them (`-m "not sweep"`); the nightly `sweeps` workflow (`-m sweep`) runs them.
 # The two route sweeps are split over several files, so files are matched by prefix
@@ -42,7 +42,7 @@ def pytest_collection_modifyitems(items):
         name = item.path.name
         cls = item.cls.__name__ if item.cls else ""
         # Cheap per-push smoke of the matrix: every new route must be classified.
-        if item.name == "test_every_route_is_classified":
+        if item.originalname == "test_every_route_is_classified":
             continue
         if (
             name.startswith(_SWEEP_PREFIXES)

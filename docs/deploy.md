@@ -155,13 +155,22 @@ fresh initial migrations (core `0001`, `0002`; one `0001` per other app) plus co
 templates and the two Activity log indexes). The schema they build is the one the old chain
 built, apart from index, constraint and sequence names (see the PR). An existing database keeps
 its tables and data; only its `django_migrations` rows change. Without that change `migrate`
-refuses to start (`InconsistentMigrationHistory`).
+fails on core `0002_initial` (`column ... already exists`).
 
 1. Before merging, check the running stack has every old migration applied (the last ones are
-   core `0085`, rescue `0023`, interviews `0001`): on the Docker host,
+   core `0085`, soccer `0070`, rescue `0023`, documents `0002`, inspection `0001`, interviews `0001`): on the Docker host,
    `docker exec <web> python manage.py showmigrations | grep '\[ \]'` prints nothing. (`<web>`
    and `<db>` are the stack's containers, as in the commands above; a Portainer stack has no
    compose file in the host's working directory, so `docker compose exec` does not work there.)
+   Also check both Activity log indexes exist and are valid, because core `0003` only creates
+   a missing one, in the blocking way, inside start-up:
+   `docker exec <db> psql -U rcj -d rcj_scoreboard -c "SELECT c.relname, i.indisvalid FROM
+   pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname IN
+   ('core_logentry_tournament_ts', 'core_logentry_involves_gin');"` must list both with `t`.
+   If one is missing or `f`, build it by hand first in `psql` (drop an invalid leftover with
+   `DROP INDEX CONCURRENTLY <name>;`), as in the core `0058` note below; the tournament index is
+   `CREATE INDEX CONCURRENTLY core_logentry_tournament_ts ON auditlog_logentry
+   ((additional_data -> 'tournament_id'), "timestamp" DESC);`.
 2. Rewrite the rows (one transaction; the old rows stay in a backup table):
 
    ```sh
@@ -171,10 +180,10 @@ refuses to start (`InconsistentMigrationHistory`).
    DELETE FROM django_migrations
      WHERE app IN ('core', 'soccer', 'rescue', 'documents', 'inspection', 'interviews');
    INSERT INTO django_migrations (app, name, applied) VALUES
-     ('core', '0001_initial', now()), ('core', '0002_initial', now()),
-     ('soccer', '0001_initial', now()), ('rescue', '0001_initial', now()),
-     ('documents', '0001_initial', now()), ('inspection', '0001_initial', now()),
-     ('interviews', '0001_initial', now());
+     ('core', '0001_initial', CURRENT_TIMESTAMP), ('core', '0002_initial', CURRENT_TIMESTAMP),
+     ('soccer', '0001_initial', CURRENT_TIMESTAMP), ('rescue', '0001_initial', CURRENT_TIMESTAMP),
+     ('documents', '0001_initial', CURRENT_TIMESTAMP), ('inspection', '0001_initial', CURRENT_TIMESTAMP),
+     ('interviews', '0001_initial', CURRENT_TIMESTAMP);
    COMMIT;"
    ```
 
@@ -193,8 +202,9 @@ To go back to the old code instead: restore the rows from the backup table
 (`DELETE FROM django_migrations; INSERT INTO django_migrations SELECT * FROM
 django_migrations_before_reset;`) before the old code starts.
 
-Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`),
-or drop the database and run `migrate` (plus `seed_demo` for the demo tournament). Test
+Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`;
+for the default SQLite `db.sqlite3` run it via `uv run python manage.py dbshell`),
+or drop the database (SQLite: delete `db.sqlite3`) and run `migrate` (plus `seed_demo` for the demo tournament). Test
 databases kept by `--reuse-db` (local SQLite `test_db.sqlite3*`, or `test_*` on Postgres): run
 pytest once with `--create-db`.
 

@@ -1,6 +1,5 @@
 """The visibility matrix (decision #24): every kind of thing against every output, asserted
-on the real readers. ``docs/visibility-matrix.md`` holds the same table; a test keeps the two
-in step."""
+on the real readers. ``docs/visibility-matrix.md`` holds the same table, kept in step by hand."""
 
 import datetime as dt
 

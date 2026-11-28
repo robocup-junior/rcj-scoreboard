@@ -6,14 +6,14 @@ on:
 
 # A newer push to the same branch (or PR) cancels the run it supersedes, so the shared
 # self-hosted runner only works on the latest commit. Main keeps one group per commit, so
-# its runs (which may deploy) are never cancelled or queued behind each other.
+# its runs (which may deploy) are never cancelled (their tests jobs queue one at a time).
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # A PR merged with its branch up to date lands on main with exactly the tree its branch push
-  # already tested (merge commit or squash alike), so rerunning the ~20 min suite there only
+  # already tested (merge commit or squash alike), so rerunning the ~12 min suite there only
   # delays the deploy. Look for a push run of this workflow on a commit with the same tree
   # whose lint-and-test passed; if there is one, main skips lint-and-test and deploys right
   # away. Any other main
@@ -120,8 +120,9 @@ jobs:
       group: ci-tests-${{ github.ref == 'refs/heads/main' && 'main' || 'branches' }}
       cancel-in-progress: false
       queue: max
-    # A hung job would hold the whole line (default limit: 6 h); the suite takes ~12 min.
-    timeout-minutes: 40
+    # A hung job would hold the whole line (default limit: 6 h); the suite takes ~12 min alone,
+    # ~32 min beside another tests job (a main run may overlap one branch run).
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
 
@@ -197,7 +198,7 @@ jobs:
           done
 
       # DATABASE_URL is exported to $GITHUB_ENV by "Start Postgres".
-      # The `sweep` tests (route sweeps, link crawls, migration tests) run nightly in
+      # The `sweep` tests (route sweeps, link crawls, glossary scan, migration tests) run nightly in
       # sweeps.yml; addopts in pyproject.toml deselects them here.
       # loadgroup keeps an xdist_group (a file sharing one expensive fixture) on one worker.
       - name: pytest
@@ -234,7 +235,7 @@ jobs:
   # Whether browser-smoke can be affected. It is skipped only when every changed file is one no
   # page depends on: Markdown, docs/, a unit-test module (`<app>/tests/test_*.py`, not
   # tests/browser) or another workflow. Branch pushes compare against their merge base with
-  # main; main always runs it. A skipped job counts as passed, so if browser-smoke becomes a
+  # main; main runs it when it runs the suite. A skipped job counts as passed, so if browser-smoke becomes a
   # required check, this list is what it trusts.
   browser-paths:
     if: >-
