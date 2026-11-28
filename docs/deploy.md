@@ -188,7 +188,9 @@ To go back to the old code instead: restore the rows from the backup table
 django_migrations_before_reset;`) before the old code starts.
 
 Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`),
-or drop the database and run `migrate` (plus `seed_demo` for the demo tournament).
+or drop the database and run `migrate` (plus `seed_demo` for the demo tournament). Test
+databases kept by `--reuse-db` (local SQLite `test_db.sqlite3*`, or `test_*` on Postgres): run
+pytest once with `--create-db`.
 
 ## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
 

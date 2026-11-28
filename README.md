@@ -144,7 +144,8 @@ Without `DATABASE_URL` the tests use SQLite in `test_db.sqlite3*` files
 (one per xdist worker), kept between runs by `--reuse-db`. New
 migrations apply on their own; add `--create-db` after editing or
 rolling back a migration, or when a flushed database misses
-data-migration rows.
+data-migration rows. A test database kept from before the migration reset (#556) fails with
+"duplicate column name"; run once with `--create-db`.
 
 ### Browser smoke tests
 
