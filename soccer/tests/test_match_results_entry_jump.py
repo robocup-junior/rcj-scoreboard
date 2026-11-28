@@ -8,7 +8,7 @@ from core.tests.factories import LeagueFactory, StageFactory
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import _edit_url, _entry_row_url, _grid_url
 from soccer.tests.match_results_entry_helpers import match as match
-from tests.helpers import assert_access
+from tests.helpers import assert_access, get_home
 
 pytestmark = pytest.mark.django_db
 
@@ -144,7 +144,7 @@ def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament,
 
 
 def test_topbar_jump_hidden_outside_a_tournament(scorer_client, tournament):
-    topbar = _topbar(scorer_client, "/")
+    topbar = _topbar_of(get_home(scorer_client))
 
     assert "kbar" not in topbar
     assert "Jump to" not in topbar
