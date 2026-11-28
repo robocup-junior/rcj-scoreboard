@@ -31,7 +31,7 @@ from sesame.utils import get_query_string, get_user
 
 from core.people.service import link_people
 from core.ratelimit import client_ip
-from core.web.landing import active_tournament_url, mark_landed, post_login_url
+from core.web.landing import landing_tournament_url, mark_landed, post_login_url
 from core.web.nav import safe_next_url
 
 User = get_user_model()
@@ -225,13 +225,13 @@ def verify_view(request):
     if next_url:
         response = HttpResponseRedirect(next_url)
         if urlsplit(next_url).path == reverse("core:home") and (
-            active_url := active_tournament_url(user)
+            landing_url := landing_tournament_url(user)
         ):
-            return mark_landed(response, active_url)
+            return mark_landed(response, landing_url)
         return response
     # Where sign-in lands counts as the one landing: a ``/`` right after it stays on Home.
     url = post_login_url(user)
-    return mark_landed(HttpResponseRedirect(url), active_tournament_url(user) or url)
+    return mark_landed(HttpResponseRedirect(url), landing_tournament_url(user) or url)
 
 
 @require_http_methods(["POST"])
