@@ -44,7 +44,7 @@ class World:
         self.fields = [
             RescueFieldFactory(tournament=self.t, name=f"F{i + 1}") for i in range(fields)
         ]
-        self.maps = [RescueMapFactory(stage=self.stage, name=f"M{i + 1}") for i in range(rounds)]
+        self.maps = [RescueMapFactory(stage=self.stage, name=f"Map {i + 1}") for i in range(rounds)]
         self.client = client
         client.force_login(_staff(self.t, "rescue.committee"))
 
@@ -97,7 +97,7 @@ def test_rounds_belong_to_their_stage_with_their_own_count_and_run_length(client
     )
     # A generated run lasts its own round's run length.
     w.rounds = list(w.stage.rescue_rounds.order_by("name"))[:2]
-    w.maps = [RescueMapFactory(stage=w.stage, name=f"M{n}") for n in (1, 2)]
+    w.maps = [RescueMapFactory(stage=w.stage, name=f"Map {n}") for n in (1, 2)]
     w.rounds[1].slot_minutes = 30
     w.rounds[1].save()
     lengths = {
@@ -112,7 +112,7 @@ def test_rounds_belong_to_their_stage_with_their_own_count_and_run_length(client
 
 def test_a_round_with_runs_is_not_deleted(client):
     w = World(client)
-    RescueRunFactory(stage=w.stage, round=w.rounds[0], field=w.fields[0])
+    RescueRunFactory(stage=w.stage, round=w.rounds[0], field=w.fields[0], map=w.maps[0])
     client.post(w.url, {"action": "delete_round", "round": w.rounds[0].pk})
     client.post(w.url, {"action": "delete_round", "round": w.rounds[1].pk})
     assert list(w.stage.rescue_rounds.values_list("name", flat=True)) == ["R1"]
@@ -205,7 +205,7 @@ def test_a_judge_seated_while_scheduling_and_later_and_two_runs_at_once_are_flag
 def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client):
     w = World(client)
     header = "Round,Team,Map,Field,StartTime,NormalizationGroupId\n"
-    good = io.BytesIO((header + f"R1,Team 0,M1,F1,{DAY}T10:00,1\n").encode())
+    good = io.BytesIO((header + f"R1,Team 0,Map 1,F1,{DAY}T10:00,1\n").encode())
     good.name = "runs.csv"
     items = _items(client.post(w.url, {"action": "import_csv", "file": good}))
     assert not RescueRun.objects.exists()
@@ -213,7 +213,7 @@ def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client
     run = RescueRun.objects.get()
     assert (run.round, run.team.name, run.start_time) == (w.rounds[0], "Team 0", w.at(10))
 
-    bad = io.BytesIO((header + f"R9,Nobody,M1,F1,{DAY}T10:00,1\n").encode())
+    bad = io.BytesIO((header + f"R9,Nobody,Map 1,F1,{DAY}T10:00,1\n").encode())
     bad.name = "runs.csv"
     response = client.post(w.url, {"action": "import_csv", "file": bad})
     assert response.status_code == 400
