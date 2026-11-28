@@ -237,7 +237,7 @@ class RescueRunsView(
             "probe": self.probe,
             "save": self.save,
             "assign_judge": self.assign_judge,
-            "delete": self.delete,
+            "delete": self.delete_runs,
         }.get(action)
         if handler is None:
             raise Http404
@@ -447,7 +447,7 @@ class RescueRunsView(
             messages.warning(request, "Judge busy: " + " ".join(dict.fromkeys(clashes)))
         return redirect(self.page_url())
 
-    def delete(self, request, stage):
+    def delete_runs(self, request, stage):
         """Delete the ticked runs that have not been played; played runs carry a result."""
         selected = self.selected(request, stage)
         count = selected.count()

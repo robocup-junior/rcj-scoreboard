@@ -49,10 +49,16 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     def has_required_role(self, user, tournament) -> bool:
         """Result staff, or the judge seated on this run (as a match's referee enters its
         result, ``soccer.views.match_edit.MatchEditAccessMixin``)."""
+        # Filtered by the URL's ids, not ``self.stage``: a stage of another league answers the
+        # gate's 403 first, as for anyone without the right.
         return (
             super().has_required_role(user, tournament)
             or RunPerson.objects.filter(
-                run_id=self.kwargs.get("run_pk"), run__stage=self.stage, user=user, role=JUDGE
+                run_id=self.kwargs.get("run_pk"),
+                run__stage_id=self.kwargs.get("pk"),
+                run__stage__league=self.league,
+                user=user,
+                role=JUDGE,
             ).exists()
         )
 
