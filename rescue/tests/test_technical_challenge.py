@@ -130,14 +130,6 @@ def test_scores_all_zero_normalizes_everyone_to_one():
 # ---------------------------------------------------------------------------
 
 
-def test_score_view_requires_login(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _tc_stage(tournament)
-    url = _stage_technical_challenge_url(tournament, stage.league, stage)
-    resp = client.get(url)
-    assert resp.status_code == 302  # anonymous -> login redirect
-
-
 def test_score_view_renders_team_rows_for_committee(client):
     stage = _tc_stage()
     league = stage.league

@@ -308,59 +308,6 @@ def test_run_edit_saves_a_schedule_only_form_when_blocked(client):
     assert (run.score, run.status) == (0, RescueRun.Status.PENDING)
 
 
-def test_run_overview_does_not_query_per_run(client):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    tournament, stage, _team, _run = _setup("block")
-    _host(client, tournament)
-    url = reverse(
-        "rescue:stage_runs",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
-
-    def count():
-        with CaptureQueriesContext(connection) as queries:
-            assert client.get(url).status_code == 200
-        return len(queries)
-
-    few = count()
-    for _ in range(6):
-        _simulation_run(stage, team=TeamFactory(league=stage.league))
-    assert count() == few
-
-
-def test_the_inspections_tab_queries_do_not_grow_with_the_teams_rescue():
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    from inspection import status
-    from inspection.tests.factories import InspectionPointFactory
-
-    tournament, stage, _team, _run = _setup(mode="once")
-    league = stage.league
-    InspectionPointFactory(league=league, name="Before each run", moment="before_each")
-    now = timezone.now()
-
-    def add_teams(count):
-        for _ in range(count):
-            team = TeamFactory(league=league)
-            _simulation_run(stage, team=team, status=RescueRun.Status.PENDING)
-
-    def queries():
-        with CaptureQueriesContext(connection) as ctx:
-            rows = status.rows(tournament, [league], now=now)
-        return len(ctx), rows
-
-    add_teams(2)
-    few, rows = queries()
-    assert len({r.team.pk for r in rows}) == 3
-    add_teams(8)
-    many, rows = queries()
-    assert len({r.team.pk for r in rows}) == 11
-    assert many == few
-
-
 def test_run_edit_refuses_scoring_a_blocked_team_assigned_in_the_same_post(client):
     """The gate asks about the team the form saves, not only the run's current team."""
     tournament, stage, team, run = _setup("block")

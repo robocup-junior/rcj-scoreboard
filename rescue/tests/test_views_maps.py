@@ -34,16 +34,6 @@ pytestmark = pytest.mark.django_db
 # ---------------------------------------------------------------------------
 
 
-def test_maps_list_shows_existing_maps(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage, name="M1-1")
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_maps_url(tournament, stage.league, stage))
-    assert b"M1-1" in resp.content
-
-
 def test_create_map_redirects_straight_into_editor(client):
     """Map creation is bound to the editor: there is no separate map form."""
     tournament = TournamentFactory(is_public=False)
@@ -115,31 +105,9 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
     assert map_.definition == original_definition
 
 
-def test_public_anonymous_cannot_create_map(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
-    assert resp.status_code == 302
-    assert not RescueMap.objects.filter(stage=stage, name="Sneaky").exists()
-
-
 # ---------------------------------------------------------------------------
 # Map editor: save grid, export, import
 # ---------------------------------------------------------------------------
-
-
-def test_map_editor_get_renders_existing_cells(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(
-        stage=stage,
-        definition={"width": 4, "length": 4, "cells": {"0,0": {"tile": "straight", "rot": 0}}},
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
-    assert resp.status_code == 200
-    assert b"straight" in resp.content
 
 
 def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):

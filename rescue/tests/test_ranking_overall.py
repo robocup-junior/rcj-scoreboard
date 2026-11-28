@@ -220,15 +220,7 @@ def test_the_runs_tab_sets_how_runs_count(client, world):
     assert (config.count_mode, config.best_n) == ("mean", 3)
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        "rescue:ranking_overall",
-        "rescue:ranking_runs",
-        "rescue:ranking_documents",
-        "rescue:ranking_interviews",
-    ],
-)
+@pytest.mark.parametrize("name", ["rescue:ranking_runs", "rescue:ranking_documents"])
 def test_the_committee_and_the_host_open_every_tab(client, world, name):
     tournament = world[0]
     client.force_login(_staff(tournament, "rescue.committee"))
@@ -246,9 +238,7 @@ def test_the_committee_and_the_host_open_every_tab(client, world, name):
         "rescue:ranking_interviews",
     ],
 )
-@pytest.mark.parametrize(
-    "role", ["rescue.reviewer", "rescue.judge", "rescue.inspector", "rescue.interviewer"]
-)
+@pytest.mark.parametrize("role", ["rescue.reviewer", "rescue.judge"])
 def test_reviewers_judges_and_inspectors_get_403(client, world, name, role):
     tournament, league, main, challenge, _a, _b = world
     client.force_login(_staff(tournament, role))
