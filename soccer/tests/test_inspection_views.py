@@ -537,7 +537,7 @@ class TestModuleTeamSelect:
         assert Module.objects.get(mac_address="AA:AA:AA:AA:AA:AA").team == team
         page = html(committee_client.get(url))
         assert team.name in page
-        assert f'<optgroup label="{team.league.name}">' in page
+        assert f'<span class="pl-title">{team.league.name} ({team.league.abbrev})</span>' in page
 
     def test_team_of_another_tournament_is_not_offered(self, committee_client, profile, team):
         tournament = team.league.tournament

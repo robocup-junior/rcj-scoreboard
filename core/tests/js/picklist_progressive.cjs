@@ -23,7 +23,7 @@ list.parentNode = parent;
 const boxes = ['1', '2'].map(value => Object.assign(new Element({name: 'conflict_teams'}), {value, name: 'conflict_teams', checked: value === '2'}));
 const rows = ['Gamma (Lindenschule)', 'Beta (Other school)'].map((text, i) => {
   const row = new Element(); row.textContent = text;
-  row.nodes = {'input[type="checkbox"]': boxes[i], 'label, .form-check-label': row};
+  row.nodes = {'input[type="checkbox"], input[type="radio"]': boxes[i], 'label, .form-check-label': row};
   boxes[i].closest = () => row; boxes[i].matches = () => true;
   return row;
 });
@@ -33,7 +33,7 @@ const groups = ['Soccer Entry', 'Rescue'].map((text, i) => {
   group.contains = row => row === rows[i];
   return group;
 });
-list.nodes = {'input[type="checkbox"][name]': boxes[0]};
+list.nodes = {'input[type="checkbox"][name], input[type="radio"][name]': boxes[0]};
 list.querySelectorAll = k => {
   if (k === '[data-pl-row]') return rows;
   if (k === '[data-pl-group]') return groups;
