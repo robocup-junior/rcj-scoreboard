@@ -85,7 +85,6 @@ ALLOWED_SINGLE: dict[str, str] = {
     # A run has one judge: the Runs page's bulk Judge select and the preview's per-run one, as the
     # run page's Judge select.
     "tpl:templates/rescue/run_overview.html:judge": "a run has one judge, as on the run page",
-    "route:rescue:stage_runs.judge": "a run has one judge, as on the run page",
     # MV-1 a: stays single.
     "tpl:templates/tournament/dashboard.html:team": "public team finder (user OK 2026-11-18): the plain "
     "select under team_finder.js, kept so the finder works without JavaScript",
