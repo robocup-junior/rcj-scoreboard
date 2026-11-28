@@ -255,3 +255,32 @@ def test_the_seated_judge_opens_the_judge_screen_of_their_run_only(client):
 
     assert client.get(judge_url(seated)).status_code == 200
     assert client.get(judge_url(other)).status_code == 403
+
+
+def test_the_seated_judge_scores_their_run_and_stays_on_its_judge_screen(client):
+    t = TournamentFactory(is_public=False)
+    stage = _run_stage(t, stage_type="simulation")
+    run = RescueRunFactory(stage=stage, map=None, field=RescueFieldFactory(tournament=t))
+    jo = UserFactory()
+    give_permission(jo, t, "rescue.judge")
+    RunPerson.objects.create(run=run, user=jo, role="rescue.judge")
+    client.force_login(jo)
+    url = reverse(
+        "rescue:stage_run_judge_simulation",
+        kwargs={"slug": t.slug, "abbrev": stage.league.abbrev, "pk": stage.pk, "run_pk": run.pk},
+    )
+
+    scored = client.post(url, {"score": 340, "minutes": 7, "seconds": 23})
+
+    run.refresh_from_db()
+    assert (run.status, run.score) == (RescueRun.Status.SCORED, 340)
+    # Back to the judge screen (the judge has no Runs page), which opens.
+    assert scored.status_code == 302 and scored["Location"] == url
+    assert client.get(url).status_code == 200
+    # Once signed it is locked: the judge is sent back to the screen, nothing changes.
+    run.status = RescueRun.Status.SIGNED
+    run.save()
+    again = client.post(url, {"score": 1, "minutes": 0, "seconds": 0})
+    assert again.status_code == 302 and again["Location"] == url
+    run.refresh_from_db()
+    assert run.score == 340
