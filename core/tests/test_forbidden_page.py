@@ -9,7 +9,7 @@ from django.utils import timezone
 from core.models import MailTemplate
 from core.tests.factories import UserFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import get_home, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -67,7 +67,7 @@ def test_top_bar_names_the_signed_in_account(client, tournament):
     """The email is rendered in full; CSS may truncate or hide it, so the title names it too."""
     host = make_caller("host", tournament)
     client.force_login(host)
-    body = client.get(reverse("core:home")).content.decode()
+    body = get_home(client).content.decode()
     assert f'<div class="topbar-account" title="{host.email}">' in body
     assert f'<span class="topbar-account-email">{host.email}</span>' in body
 

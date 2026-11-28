@@ -33,6 +33,7 @@ from core.views.volunteer_form import VolunteerFormView
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import (
     assert_access,
+    get_home,
     give_permission,
 )
 
@@ -501,7 +502,7 @@ class TestHomeShowsPendingRequest:
     def test_requester_sees_the_pending_state(self, client):
         request = make_applicant()
         client.force_login(request.user)
-        html = client.get(reverse("core:home")).content.decode()
+        html = get_home(client).content.decode()
         assert "Waiting for approval" in html
         assert request.tournament.name in html
 
