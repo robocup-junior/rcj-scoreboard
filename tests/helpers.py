@@ -23,6 +23,12 @@ def assert_access(client_for, url, *, method="get", data=None, **expected):
             assert response.status_code == want, (role, response.status_code, want)
 
 
+def get_home(client):
+    """``/`` as reached from a page of the site (a same-site Referer): always Home, never the
+    landing tournament ``/`` sends a fresh visit to (core/tests/test_active_tournament.py)."""
+    return client.get("/", headers={"referer": "http://testserver/"})
+
+
 def run_node(script, *args, cwd=None):
     """Run node and return the JSON it printed (``None`` when it printed nothing).
 

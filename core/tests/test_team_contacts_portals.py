@@ -20,6 +20,7 @@ from rescue.tests.factories import (
 )
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
+from tests.helpers import get_home
 
 pytestmark = pytest.mark.django_db
 
@@ -279,7 +280,7 @@ def test_home_lists_only_current_contacts_teams(client, user, contact_team):
     second = TeamFactory(league=contact_team.league)
     second.contacts.create(email=user.email)
     client.force_login(user)
-    response = client.get(reverse("core:home"))
+    response = get_home(client)
     assert response.status_code == 200
     assert (
         contact_team.name.encode() in response.content and second.name.encode() in response.content
@@ -287,7 +288,7 @@ def test_home_lists_only_current_contacts_teams(client, user, contact_team):
     assert other.name.encode() not in response.content
     assert b"Private mentor" not in response.content
     contact_team.contacts.all().delete()
-    assert contact_team.name.encode() not in client.get(reverse("core:home")).content
+    assert contact_team.name.encode() not in get_home(client).content
 
 
 def test_my_teams_is_gone(client, user, contact_team):

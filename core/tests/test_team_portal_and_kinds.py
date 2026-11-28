@@ -13,6 +13,7 @@ from core.models import ContactKind
 from core.teams import contact_kinds
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from core.tests.test_team_contact_messaging import _contact, _edit_url, _post
+from tests.helpers import get_home
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +34,7 @@ def test_the_home_card_opens_the_portal_of_every_kind_of_team(client, user, tour
     team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="onstage"))
     team.contacts.create(email=user.email, kind="mentor")
     client.force_login(user)
-    body = client.get(reverse("core:home")).content.decode()
+    body = get_home(client).content.decode()
     assert f"/team/{team.pk}/" in body
 
 

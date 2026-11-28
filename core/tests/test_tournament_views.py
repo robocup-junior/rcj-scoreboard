@@ -26,7 +26,7 @@ from core.tests.factories import (
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
+from tests.helpers import assert_access, get_home
 
 pytestmark = pytest.mark.django_db
 
@@ -49,7 +49,7 @@ class TestHomeView:
         TournamentFactory(is_public=True, name="Public One")
         TournamentFactory(is_public=False, name="Unrelated Private")
         client.force_login(host)
-        body = client.get("/").content
+        body = get_home(client).content
         assert tournament.name.encode() in body
         assert b"Public One" in body
         assert b"Unrelated Private" not in body

@@ -21,7 +21,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from core.web.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
-from tests.helpers import give_permission
+from tests.helpers import get_home, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -306,7 +306,8 @@ def test_topbar_enter_results_button_on_pages_extending_base_directly(scorer_cli
 
 
 def test_topbar_enter_results_button_needs_a_tournament(host_client):
-    assert TOPBAR_BUTTON not in topbar_html(host_client, HOME)
+    html = get_home(host_client).content.decode()
+    assert TOPBAR_BUTTON not in html[html.index('<header class="topbar"') : html.index("</header>")]
 
 
 SPORT_ORDER = reverse("core:sport_order")

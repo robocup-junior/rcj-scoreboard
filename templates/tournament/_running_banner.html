@@ -1,0 +1,15 @@
+{# Other active tournaments (nav_extras.running_banner); one warns, several name each other. #}
+{% if others %}
+  {% if here_live %}
+    <div id="running-banner" class="alert alert-warning" role="status">
+      <strong>Several tournaments are running now.</strong>
+      You're in {{ tournament.name }}; also running:
+      {% for other in others %}<a class="alert-link" href="{% url 'tournament:dashboard' slug=other.slug %}">{{ other.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+    </div>
+  {% else %}
+    <div id="running-banner" class="alert alert-warning" role="status">
+      <strong>{% for other in others %}<a class="alert-link" href="{% url 'tournament:dashboard' slug=other.slug %}">{{ other.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %} {{ others|length|pluralize:"is,are" }} running now.</strong>
+      You're in {{ tournament.name }}.
+    </div>
+  {% endif %}
+{% endif %}
