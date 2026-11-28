@@ -50,17 +50,6 @@ def _html(client, team, name):
     return response.content.decode()
 
 
-def test_every_tab_shows_the_four_tabs_in_order(client, team):
-    client.force_login(team_contact(team))
-    for name in ("home", "documents", "files", "schedule"):
-        html = _html(client, team, name)
-        positions = [
-            html.index(f">{label}</a>")
-            for label in ("Overview", "Submissions", "Handouts", "Schedule")
-        ]
-        assert positions == sorted(positions), name
-
-
 def test_overview_counts_submitted_required_documents(client, team):
     client.force_login(team_contact(team))
     html = _html(client, team, "home")

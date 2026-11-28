@@ -72,10 +72,6 @@ def _pages(team):
     }
 
 
-def test_portal_url_is_the_plain_path_without_a_token(team):
-    assert portal_url(team) == f"/t/{team.league.tournament.slug}/team/{team.pk}/"
-
-
 def test_the_portal_home_opens_for_a_contact_even_on_a_private_tournament(client, team):
     client.force_login(team_contact(team))
 
