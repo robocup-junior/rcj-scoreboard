@@ -797,7 +797,7 @@ def _delete_target(name, league):
         url = reverse(
             f"tournament:{name}", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
         )
-        return league, url, {"confirm_abbrev": league.abbrev}
+        return league, url, {"confirm": "1"}
     if name == "team_delete":
         team = TeamFactory(league=league)
         kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": team.pk}

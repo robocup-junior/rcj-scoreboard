@@ -5,7 +5,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import pairwise
+from itertools import groupby, pairwise
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
@@ -41,6 +42,7 @@ from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.web.nav import NextUrlMixin
 from rescue.league_provisioning import ADDABLE_STAGES, free_stage_name, provision_rescue_league
 from rescue.publishing import overall_published, published_stages
+from soccer.league_provisioning import provision_catalog_league
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     Match,
@@ -110,7 +112,15 @@ class LeagueListView(PublicOrMemberMixin, ListView):
     context_object_name = "leagues"
 
     def get_queryset(self):
-        return self.tournament.leagues.order_by("order", "name")
+        leagues = list(
+            _with_usage(self.tournament.leagues.all())
+            .annotate(stage_count=Count("stages", distinct=True))
+            .order_by("order", "name")
+        )
+        for league in leagues:
+            league.sport = SPORTS_BY_KEY.get(league.league_type)
+            league.in_use = _in_use(league)  # why Delete is off, shown in the row
+        return leagues
 
 
 class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
@@ -134,6 +144,7 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
 # Create and reorder lock the tournament (the order parent): they re-check the archive
 # on the locked row (#213).
 class LeagueCreateView(
+    NextUrlMixin,
     TournamentLockedPostMixin,
     CapabilityRequiredMixin,
     _LeagueOrderMixin,
@@ -141,31 +152,96 @@ class LeagueCreateView(
     _LeagueFormMixin,
     CreateView,
 ):
+    """Add league: an own league, or one pre-filled from a catalog league (``?template=``).
+
+    The template is a GET parameter, so the form's POST (to the same address) carries it too.
+    """
+
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
-    submit_label = "Create"
+    submit_label = "Add league"
 
     def get_form_title(self):
-        return "New league"
+        return "Add league"
 
-    def get_form_kwargs(self):
+    def _sport(self):
         # ``?sport=``: opened from that sport's overview, the new league plays it.
         sport = self.request.GET.get("sport")
+        return sport if sport in League.Type.values else None
+
+    @cached_property
+    def template_rows(self) -> list[_PickerRow]:
+        """The catalog leagues the template drop-down offers (on POST, read under the lock)."""
+        sport = self._sport()
+        rows = _picker_rows(self.tournament)[0]
+        return [row for row in rows if sport is None or row.entry.league_type == sport]
+
+    def template_entry(self) -> CatalogLeague | None:
+        key = self.request.GET.get("template")
+        return next((r.entry for r in self.template_rows if r.entry.key == key and r.addable), None)
+
+    def get_initial(self):
+        entry = self.template_entry()
+        if entry is None:
+            return super().get_initial()
         return {
-            **super().get_form_kwargs(),
-            "sport": sport if sport in League.Type.values else None,
+            **super().get_initial(),
+            "name": entry.name,
+            "abbrev": entry.abbrev,
+            "league_type": entry.league_type,
+            # shortcut: a standard field type the organizers deleted shows as None here (ticking
+            # restores it, TP-10); restore it on save if hosts ask for that.
+            "table_type": entry.table_type,
+            "bye_home_goals": entry.bye_home_goals,
+            "rescue_subleague": entry.subleague,
         }
 
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "sport": self._sport()}
+
+    def get_context_data(self, **kwargs):
+        groups = groupby(self.template_rows, key=lambda row: row.entry.league_type)
+        return super().get_context_data(
+            template_groups=[(League.Type(key).label, list(rows)) for key, rows in groups],
+            template_key=self.request.GET.get("template", ""),
+            **kwargs,
+        )
+
+    def get_success_url(self):
+        return self.get_next_url() or super().get_success_url()
+
+    def get_cancel_url(self):
+        return self.get_next_url() or super().get_cancel_url()
+
     def form_valid(self, form):
+        entry = self.template_entry()
+        if self.request.GET.get("template") and entry is None:
+            # Taken since the page loaded: a catalog league is never added twice.
+            form.add_error(None, "This standard league is already in the tournament.")
+            return self.form_invalid(form)
+        data = form.cleaned_data
+        if entry and (data["league_type"], data.get("rescue_subleague") or "") == (
+            entry.league_type,
+            entry.subleague,
+        ):
+            # Still that league (a new name or code is fine): it counts as the catalog's.
+            form.instance.catalog_key = entry.key
+        else:
+            entry = None
         form.instance.tournament = self.tournament
         with transaction.atomic():
             response = super().form_valid(form)
             if self.object is not None and self.object.league_type == League.Type.RESCUE:
                 # A Rescue league's subleague fully determines the stages it needs.
                 provision_rescue_league(self.object, form.cleaned_data["rescue_subleague"])
-        if self.object is not None and wizard.on_step(self.request, self.tournament, "leagues"):
+            elif self.object is not None and entry is not None:
+                provision_catalog_league(self.object, entry)  # its inspection, as ticking did
+        if self.object is None:
+            return response
+        if wizard.on_step(self.request, self.tournament, "leagues"):
             # In the wizard, a new league counts as the Leagues step's save: carry on, as
             # Continue does (W-14).
             return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
+        messages.success(self.request, f"Added {self.object.abbrev}, {self.object.name}.")
         return response
 
 
@@ -427,41 +503,43 @@ class LeagueUpdateView(
 
 
 class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
+    """Delete a league without data; one with setup (stages, ...) is confirmed first, listing it.
+
+    The same rules as unticking on the picker: ``_in_use`` refuses, ``_setup_summary`` asks.
+    """
+
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
-    confirm_field = "confirm_abbrev"
+    template_name = "league/confirm_delete.html"
     submit_label = "Delete league"
 
     def get_object(self, queryset=None):
         return self.league
 
-    def get_confirm_value(self):
-        return self.object.abbrev
-
-    def normalize_confirm(self, typed):
-        return typed.strip().upper()
-
     def get_confirm_heading(self):
         return f"Delete league: {self.object.abbrev} — {self.object.name}"
 
-    def get_confirm_warning(self):
-        return (
-            f"Deleting this league also removes its {self.object.stages.count()} stage(s) "
-            f"and any teams registered to it (currently: {self.object.teams.count()})."
-        )
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(setup=_setup_summary(self.object), **kwargs)
 
     def check_deletable(self):
-        # Runs under the league row lock, so a team cannot be added between
-        # this check and the cascade.
-        team_count = self.object.teams.count()
-        if team_count:
-            return (
-                f"This league has {team_count} team(s). Remove teams first, "
-                "or withdraw them, before deleting the league."
-            )
+        # Runs under the league row lock (ConfirmDeleteView), so no team arrives before the
+        # cascade.
+        reason = _in_use(_with_usage(League.objects.filter(pk=self.object.pk)).get())
+        if reason:
+            return f"{reason} A league can be deleted only while it has none of these."
         return None
 
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if request.POST.get("confirm") != "1":
+            if blocked := self.check_deletable():
+                return self.refuse(blocked)
+            if _setup_summary(self.object):
+                return self.render_to_response(self.get_context_data(object=self.object))
+        return super().post(request, *args, **kwargs)
+
     def get_success_url(self):
-        # ``next``: opened from a sport overview, the user goes back there.
+        # ``next``: opened from the Leagues page or a sport overview, the user goes back there.
         return self.get_next_url() or reverse(
             "tournament:league_list", kwargs={"slug": self.tournament.slug}
         )
@@ -489,6 +567,11 @@ class _PickerRow:
     @property
     def disabled(self) -> bool:
         return not self.entry.selectable or bool(self.blocked)
+
+    @property
+    def addable(self) -> bool:
+        """Whether Add league may create this catalog league: selectable, not there, name free."""
+        return self.entry.selectable and self.league is None and not self.blocked
 
     @property
     def note(self) -> str:
@@ -628,7 +711,9 @@ def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League
 
 
 class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
-    """Tick catalog leagues to create them; untick an unused one to delete it.
+    """The setup wizard's Leagues step: tick catalog leagues to create them; untick an unused
+    one to delete it. Outside the wizard, Add league and Delete on the Leagues page do this,
+    so the page sends the host there.
 
     Disabled rows (other apps, leagues in use, taken names) never change, so a
     tampered POST for them is ignored. Custom leagues are listed read-only.
@@ -660,6 +745,11 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
     def _template_label(self) -> str:
         template = setup_templates.load(self.tournament.setup_template)
         return template.label if template else ""
+
+    def get(self, request, *args, **kwargs):
+        if not wizard.bar_open(self.tournament):
+            return redirect("tournament:league_list", slug=self.tournament.slug)
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, ticked=None, errors=(), **kwargs):
         preticked = self._template_ticks() if ticked is None else None

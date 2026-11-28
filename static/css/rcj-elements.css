@@ -381,6 +381,30 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   gap: 10px;
   align-items: center;
 }
+/* The Leagues page: one grid for every row, so codes, names and numbers line up in columns. */
+.leagues-grid .league-line {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 110px 80px 80px;
+  column-gap: 14px;
+}
+.leagues-grid.can-manage .league-line { grid-template-columns: 14px 64px minmax(0, 1fr) 110px 80px 80px 300px; }
+.leagues-grid .league-line:hover { background: none; }
+.league-grip { font-family: 'Geist Mono', monospace; color: var(--mute); cursor: grab; user-select: none; }
+.leagues-grid .league-name { text-decoration: none; }
+.leagues-grid .league-name:hover { color: var(--accent); }
+.league-stats { display: contents; color: var(--ink-2); font-size: 13px; }
+.league-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.league-why { color: var(--mute); font-size: 12px; text-align: right; }
+@media screen and (max-width: 760px) {
+  .league-hint { display: none; }
+  .leagues-grid .league-line { grid-template-columns: 58px minmax(0, 1fr); column-gap: 10px; row-gap: 4px; }
+  .leagues-grid.can-manage .league-line { grid-template-columns: 12px 58px minmax(0, 1fr); }
+  .league-grip, .league-code { grid-row: span 2; }
+  .league-stats { display: flex; flex-wrap: wrap; gap: 0 4px; grid-column: -2 / -1; font-size: 12.5px; }
+  .league-stats > span + span::before { content: "·"; margin-right: 4px; }
+  .league-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 10px; }
+  .league-why { text-align: left; }
+}
 
 /* Grouped table rows */
 .table tr.group-head > td {

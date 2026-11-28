@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from core.league_catalog import CATALOG
 from core.models import League, Stage
+from core.setup import wizard
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -56,6 +57,12 @@ def _save(client, tournament, ticked=(), page=None, confirm=False):
         data[name].append(value)
     extra = {"confirm_removal": "1"} if confirm else {}
     return client.post(_url(tournament), {**data, "leagues": list(ticked), **extra})
+
+
+@pytest.fixture(autouse=True)
+def _wizard_runs(tournament):
+    """The picker is the setup wizard's Leagues step: it is there while the wizard runs."""
+    wizard.enable(tournament)
 
 
 def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
@@ -412,22 +419,10 @@ def test_a_create_race_re_renders_instead_of_500(host_client, tournament, monkey
     assert _abbrevs(tournament) == []
 
 
-@pytest.mark.parametrize("page", ["tournament:league_list", "tournament:dashboard"])
-def test_league_pages_link_to_the_picker_for_hosts(client_for, tournament, page):
-    url = reverse(page, kwargs={"slug": tournament.slug})
-    picker = _url(tournament).encode()
-    assert picker in client_for("host").get(url).content
-    assert picker not in client_for("scorer").get(url).content
-
-
-@pytest.mark.parametrize("page", ["tournament:league_list", "tournament:dashboard"])
-def test_the_picker_is_the_primary_league_action(host_client, tournament, page):
-    body = host_client.get(reverse(page, kwargs={"slug": tournament.slug})).content.decode()
-    primary_links = re.findall(r'<a class="[^"]*\bbtn-primary\b[^"]*"\s+href="([^"]+)"', body)
-    assert _url(tournament) in primary_links
-    assert reverse("tournament:league_create", kwargs={"slug": tournament.slug}) not in (
-        primary_links
-    )
+def test_outside_the_wizard_the_picker_sends_the_host_to_the_leagues_page(host_client, tournament):
+    wizard.close(tournament)
+    response = host_client.get(_url(tournament))
+    assert response.url == reverse("tournament:league_list", kwargs={"slug": tournament.slug})
 
 
 @pytest.mark.parametrize(

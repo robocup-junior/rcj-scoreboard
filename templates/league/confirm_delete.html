@@ -1,0 +1,15 @@
+{% extends "crud/confirm_delete.html" %}
+{# LeagueDeleteView: ``setup`` lists what goes with the league besides itself, e.g. ["3 stages"]. #}
+
+{% block confirm_warning %}
+  <strong>This action cannot be undone.</strong>
+  {% if setup %}
+    Deleting {{ object.abbrev }} also removes its setup:
+    <ul class="mb-0 mt-1">{% for part in setup %}<li>{{ part }}</li>{% endfor %}</ul>
+  {% endif %}
+{% endblock %}
+
+{% block confirm_form_extra %}
+  {% include "_next_field.html" %}
+  <input type="hidden" name="confirm" value="1">
+{% endblock %}

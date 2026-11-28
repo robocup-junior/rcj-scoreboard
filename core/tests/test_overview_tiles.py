@@ -237,7 +237,7 @@ def test_delete_from_an_overview_returns_to_it(soccer):
     )
     cancel = re.search(r'href="([^"]+)">Cancel<', client.get(delete).content.decode()).group(1)
     assert html.unescape(cancel) == overview
-    assert client.post(delete, {"confirm_abbrev": "BBQ"}).url == overview
+    assert client.post(delete, {"confirm": "1"}).url == overview
     assert not tournament.leagues.filter(abbrev="BBQ").exists()
 
 
@@ -287,9 +287,9 @@ def test_new_league_from_a_sport_overview_offers_only_that_sport():
     client = _client("host", tournament)
     overview = client.get(reverse("rescue:landing", kwargs={"slug": tournament.slug}))
     create = html.unescape(
-        re.search(
-            r'href="([^"]*/leagues/new/[^"]*)">\+ New league<', overview.content.decode()
-        ).group(1)
+        re.search(r'href="([^"]*/leagues/new/[^"]*)">Add league<', overview.content.decode()).group(
+            1
+        )
     )
     assert _league_types(client.get(create).content.decode()) == ["rescue"]
     # A forged soccer pick is refused; the rescue one creates a rescue league.
@@ -405,7 +405,7 @@ def test_onstage_has_an_overview_with_its_squares_and_league_actions():
         assert client.get(url).status_code == 200, label
     assert "Stage Stars" in client.get(squares["Teams"]).content.decode()
     body = page.content.decode()
-    create = re.search(r'href="([^"]*/leagues/new/[^"]*)">\+ New league<', body).group(1)
+    create = re.search(r'href="([^"]*/leagues/new/[^"]*)">Add league<', body).group(1)
     assert html.unescape(create).endswith("?sport=onstage")
     delete = _delete_link(body, "league_delete", slug=tournament.slug, abbrev="OSQ")
     assert client.get(delete).status_code == 200
