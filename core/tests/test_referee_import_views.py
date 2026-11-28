@@ -150,6 +150,22 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     ] == [("14:00", "16:00")]
 
 
+def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, league, vis):
+    mia = _existing_mia(tournament, league, vis)
+    mia.person.user = UserFactory()
+    mia.person.save()
+    # Only names + experience: leagues, windows and conflicts are not in the file.
+    _upload(host_client, tournament, "Mia,Schulz,2", header="first_name,last_name,experience")
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert mia.experience_level == 2
+    mia.person.refresh_from_db()
+    assert mia.person.user is not None
+    assert mia.league_eligibilities.count() == 2
+    assert mia.availability.count() == 1
+    assert mia.conflicts.count() == 1
+
+
 def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
     mia.person.user = UserFactory()

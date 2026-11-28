@@ -720,6 +720,7 @@ class TestDashboardInvite:
             ("referee", True),
             ("region_admin", True),  # not a member; hosts' Referees page has it
             ("viewer", False),
+            ("anon", False),
         ],
     )
     def test_members_see_it(self, client_for, public_tournament, code, role, shown):
