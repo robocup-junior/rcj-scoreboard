@@ -17,6 +17,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League
 from core.roles import Cap
+from core.web.widgets import league_label
 from soccer.models import Match
 from soccer.stages import series
 
@@ -76,6 +77,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 rows = series.rows_for(league)
             if not rows:
                 rows = [series.Row(name="", kind=series.SWISS)]
+            sources = series.copy_sources(league)
             sections.append(
                 {
                     "league": league,
@@ -91,7 +93,16 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                         for i, row in enumerate(rows)
                     ],
                     "error": (self.errors or {}).get(league.abbrev, ""),
-                    "copy_sources": series.copy_sources(league),
+                    "copy_sources": sources,
+                    "copy_options": [(o.abbrev, league_label(o)) for o in sources],
+                    # The one choice has no "none" row, so the first league stands unless a preview names one.
+                    "copy_selected": (
+                        self.copy_source
+                        if self.copy_previews and league.abbrev in self.copy_previews
+                        else sources[0].abbrev
+                        if sources
+                        else ""
+                    ),
                     "copy_preview": (self.copy_previews or {}).get(league.abbrev),
                     "teams": league.teams.count(),
                     "rounds_hint": series.suggested_rounds(league.teams.count()),

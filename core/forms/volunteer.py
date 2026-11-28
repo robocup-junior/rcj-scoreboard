@@ -99,6 +99,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         ]
         self.fields["sport"].choices = _sport_choices()
         league_field = self.fields["league"]
+        league_field.widget = PickList(single=True, label="League")
         league_field.queryset = tournament.leagues.all()
         league_field.empty_label = "— general role (no league) —"
         league_field.label_from_instance = league_label

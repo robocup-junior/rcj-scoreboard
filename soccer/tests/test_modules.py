@@ -1,5 +1,7 @@
 """Modules: MAC normalisation, validation and tournament scoping."""
 
+import re
+
 import pytest
 from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
@@ -45,3 +47,15 @@ def test_module_form_accepts_unseparated_mac():
 
 def test_module_is_audited():
     assert Module in auditlog.get_models()
+
+
+def test_module_team_is_a_single_choice_pick_list_that_saves_the_team():
+    team = TeamFactory()
+    tournament = team.league.tournament
+    form = ModuleForm({"mac_address": MAC, "team": team.pk}, tournament=tournament)
+    assert form.is_valid(), form.errors
+    assert form.save(commit=False).team == team
+    html = " ".join(str(form["team"]).split())
+    assert "data-picklist" in html and 'type="radio"' in html
+    assert re.search(rf'value="{team.pk}"[^>]*checked', html)
+    assert "No team" in html  # optional: the none row stays

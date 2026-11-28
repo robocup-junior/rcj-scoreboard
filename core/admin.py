@@ -25,6 +25,7 @@ from core.models import (
     _leagues_error,
 )
 from core.teams.contact_retention import purge_unconsented_messaging
+from core.web.widgets import PickList
 
 User = get_user_model()
 
@@ -289,6 +290,18 @@ class _FieldAdminForm(forms.ModelForm):
     class Meta:
         model = Field
         fields = ["tournament", "name", "short_name", "leagues"]
+        widgets = {
+            "leagues": PickList(
+                group_by=lambda league: league.tournament.name, search_label="Search leagues"
+            )
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        leagues = self.fields["leagues"]
+        leagues.queryset = leagues.queryset.select_related("tournament")
+        if len({lg.tournament_id for lg in leagues.queryset}) < 2:
+            leagues.widget.group_by = None  # one tournament: headings add nothing
 
     def clean(self):
         cleaned = super().clean()
@@ -308,7 +321,6 @@ class FieldModelAdmin(admin.ModelAdmin):
     list_select_related = ("tournament",)
     search_fields = ("name", "short_name", "tournament__name")
     autocomplete_fields = ("tournament",)
-    filter_horizontal = ("leagues",)
     readonly_fields = ("created_at",)
 
     def save_model(self, request, obj, form, change):

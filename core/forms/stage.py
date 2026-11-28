@@ -7,6 +7,7 @@ from django.db import transaction
 
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Stage, StageEntry, Team
+from core.web.widgets import PickList, team_league_group
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
     KNOCKOUT_BRACKET,
@@ -366,6 +367,9 @@ class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
     class Meta:
         model = StageEntry
         fields = ["team", "group", "seed"]
+        widgets = {
+            "team": PickList(single=True, group_by=team_league_group, label="Team"),
+        }
 
     def __init__(self, *args, stage, **kwargs):
         super().__init__(*args, **kwargs)
@@ -376,6 +380,7 @@ class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
         else:
             self.fields["team"].queryset = (
                 Team.objects.filter(league=stage.league)
+                .select_related("league")
                 .exclude(stage_entries__stage=stage)
                 .order_by("name")
             )

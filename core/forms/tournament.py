@@ -1,5 +1,3 @@
-import json
-
 from django import forms
 from django.conf import settings
 
@@ -228,6 +226,10 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
 
     class Meta(TournamentSettingsForm.Meta):
         fields = ["region", *_SETTINGS_FIELDS]
+        widgets = {
+            **TournamentSettingsForm.Meta.widgets,
+            "region": PickList(single=True, label="Region"),
+        }
 
     start_from = forms.ChoiceField(
         label="Start from",
@@ -269,13 +271,11 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         # Hooks for js/tournament_create.js. The browser-timezone default is
         # fresh-form only, so a re-render keeps the zone the user picked.
         self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
+        self.timezone_aliases = None
         if not self.is_bound and not self.initial.get("timezone"):
-            tz = self.fields["timezone"]
-            tz.widget.attrs["data-browser-timezone-default"] = ""
             # Legacy names browsers still report (Asia/Calcutta) that the list lacks.
-            aliases = timezone_aliases(value for value, _ in tz.choices)
-            if aliases:
-                tz.widget.attrs["data-timezone-aliases"] = json.dumps(aliases)
+            zones = (zone for _, group in self.fields["timezone"].choices for zone, _ in group)
+            self.timezone_aliases = timezone_aliases(zones)
 
 
 class OrganizerRequestForm(forms.ModelForm):
@@ -296,6 +296,7 @@ class OrganizerRequestForm(forms.ModelForm):
         labels = {"name": "Tournament name", "message": "Message to the region admins"}
         help_texts = {"slug": "Short web address for the tournament, e.g. german-open-2026."}
         widgets = {
+            "region": PickList(single=True, label="Region"),
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),

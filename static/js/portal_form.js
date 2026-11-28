@@ -143,7 +143,7 @@
     if (type === "url") return card.querySelector("input[type=url]").value.trim();
     if (type === "choice") {
       return Array.prototype.map.call(
-        card.querySelectorAll("[data-widget=picker] input:checked"), function (i) { return i.value; }
+        card.querySelectorAll("[data-widget=picker] input[name]:checked"), function (i) { return i.value; }
       );
     }
     const on = card.querySelector(".portal-chip.is-on");
@@ -170,10 +170,12 @@
     }
     if (type === "choice") {
       const keys = Array.isArray(value) ? value : (text ? [text] : []);
-      card.querySelectorAll("[data-widget=picker] input").forEach(function (i) {
+      const root = card.querySelector("[data-picklist]");
+      if (root && root.picklist) { root.picklist.set(keys); return; }
+      card.querySelectorAll("[data-widget=picker] input[name]").forEach(function (i) {
         i.checked = keys.indexOf(i.value) !== -1;
       });
-      card.querySelector("[data-widget=picker] input").dispatchEvent(new Event("change", { bubbles: true }));
+      card.querySelector("[data-widget=picker] input[name]").dispatchEvent(new Event("change", { bubbles: true }));
       return;
     }
     card.querySelectorAll(".portal-chip").forEach(function (chip) {
@@ -246,8 +248,9 @@
         if (chip) return chip.textContent.trim();
         const opt = card.querySelector('select[data-widget=dropdown] option[value="' + key + '"]');
         if (opt) return opt.textContent.trim();
-        const pick = card.querySelector('[data-widget=picker] input[value="' + key + '"]');
-        return pick ? pick.parentNode.textContent.trim() : String(key);
+        const pick = card.querySelector('[data-widget=picker] input[name][value="' + key + '"]');
+        const row = pick && pick.closest("[data-pl-row]");
+        return row ? row.textContent.trim() : String(key);
       };
       return (Array.isArray(value) ? value : [value]).map(labelOf).join(", ");
     }
@@ -270,7 +273,7 @@
 
     function lock(message) {
       form.classList.add("is-closed");
-      form.querySelectorAll("button[data-value], [data-widget=upload] button, select, input:not([data-share])").forEach(function (el) { el.disabled = true; });
+      form.querySelectorAll("button[data-value], [data-widget=upload] button, .pl-clear, select, input:not([data-share])").forEach(function (el) { el.disabled = true; });
       form.querySelectorAll("textarea").forEach(function (area) { if (area._quill) area._quill.enable(false); });
       if (submitButton) submitButton.disabled = true;
       setStatus("failed", "⚠ " + message + " Your unsaved text stays on screen so you can copy it.");
@@ -386,9 +389,6 @@
         }
         updateTotal();
         change(card, false);
-      } else if (type === "choice" && e.target.closest("[data-widget=picker]")) {
-        limitPicks(e.target.closest("[data-widget=picker]"));
-        change(card, true);
       } else if (e.target.matches("select[data-widget=dropdown]")) {
         change(card, true);
       } else if (e.target.classList && e.target.classList.contains("portal-chip")) {
@@ -422,23 +422,22 @@
       if (card) setAnswered(card, e.detail.answered);
     });
 
-    // ---- pickers: search, "up to N"
+    // ---- pickers: "up to N" (the pick list has its own search and fires picklist:change once per pick)
     function limitPicks(picker) {
       const max = parseInt(picker.dataset.max, 10) || 1;
-      const inputs = picker.querySelectorAll("input[type=checkbox]");
-      const picked = picker.querySelectorAll("input:checked").length;
+      const inputs = picker.querySelectorAll("input[name][type=checkbox]");
+      const picked = picker.querySelectorAll("input[name]:checked").length;
       inputs.forEach(function (i) { i.disabled = !i.checked && picked >= max; });
       const hint = picker.querySelector("[data-picker-hint]");
       if (hint && inputs.length) hint.textContent = "Picked " + picked + " of " + max + ".";
     }
     form.querySelectorAll("[data-widget=picker]").forEach(limitPicks);
-    form.querySelectorAll("[data-picker-search]").forEach(function (box) {
-      box.addEventListener("input", function () {
-        const needle = box.value.trim().toLowerCase();
-        box.closest("[data-widget=picker]").querySelectorAll("li").forEach(function (li) {
-          li.hidden = needle !== "" && li.dataset.search.indexOf(needle) === -1;
-        });
-      });
+    form.addEventListener("picklist:change", function (e) {
+      const card = e.target.closest("[data-question]");
+      const picker = e.target.closest("[data-widget=picker]");
+      if (!card || !picker || card.dataset.type !== "choice" || form.classList.contains("is-closed")) return;
+      limitPicks(picker);
+      change(card, true);
     });
 
     // ---- the document's character total (when it has a limit)

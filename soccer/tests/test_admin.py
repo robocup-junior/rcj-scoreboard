@@ -212,3 +212,15 @@ def test_admin_refuses_conflict_with_upcoming_assigned_match(admin_client):
     response = admin_client.post(reverse("admin:soccer_refereeteamconflict_add"), data)
     assert response.status_code == 302
     assert RefereeTeamConflict.objects.count() == 1
+
+
+def test_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
+    team = TeamFactory()
+    ref = factories.RefereeFactory(tournament=team.league.tournament)
+    url = reverse("admin:soccer_refereeteamconflict_add")
+    page = admin_client.get(url).content.decode()
+    assert "data-picklist" in page and 'type="radio"' in page and "picklist.js" in page
+    response = admin_client.post(url, {"referee": ref.pk, "team": team.pk, "reason": "x"})
+    assert response.status_code == 302
+    conflict = RefereeTeamConflict.objects.get()
+    assert (conflict.referee, conflict.team) == (ref, team)

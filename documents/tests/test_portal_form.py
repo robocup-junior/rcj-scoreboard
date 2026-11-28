@@ -241,3 +241,49 @@ def test_the_shipped_submit_script_warns_closes_and_words_the_dialog():
     assert state["afterSleep"] == [10, "deadline"]
     assert state["unboundFlush"] == [["a", "typed"]]
     assert state["previewLong"] == 141 and state["previewEmpty"] == "(empty)"
+
+
+def test_a_single_choice_question_is_a_radio_pick_list_that_saves_and_submits(client):
+    tournament = TournamentFactory(is_public=False)
+    team = TeamFactory(league=make_rescue_league(tournament), name="Voters")
+    blocks = [
+        {
+            "block_id": "b1",
+            "title": "Vote",
+            "questions": [
+                {
+                    "question_id": "q_vote",
+                    "type": "choice",
+                    "title": "Best team",
+                    "required": True,
+                    "max_choices": 1,
+                    "options": [{"key": "a", "label": "Alpha"}, {"key": "b", "label": "Beta"}],
+                }
+            ],
+        }
+    ]
+    document = DocumentFactory(league=team.league, name="Vote", blocks=blocks)
+    client.force_login(team_contact(team))
+    url = team_document_url(tournament, team, document)
+
+    # A vote is stored as the list of picked keys, as the script posts it.
+    saved = client.post(
+        team_document_url(tournament, team, document, "answer"),
+        json.dumps({"question_id": "q_vote", "value": ["b"], "base_revision": ""}),
+        content_type="application/json",
+    )
+    assert saved.status_code == 200
+    html = client.get(url).content.decode()
+    assert "data-picklist" in html and 'type="radio" name="q_vote"' in html
+    assert 'type="checkbox" name="q_vote"' not in html
+    assert re.search(r'<input[^>]*type="radio"[^>]*value="b"[^>]* checked', html) or re.search(
+        r'<input[^>]*value="b"[^>]*type="radio"[^>]* checked', html
+    )
+
+    submitted = client.post(
+        team_document_url(tournament, team, document, "submit"),
+        json.dumps({"share": False}),
+        content_type="application/json",
+    )
+    assert submitted.status_code == 200
+    assert Submission.objects.get(team=team, document=document).answers["q_vote"] == ["b"]

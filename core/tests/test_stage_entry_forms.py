@@ -1,5 +1,7 @@
 """StageEntryForm."""
 
+import re
+
 import pytest
 
 from core.forms.stage import StageEntryForm
@@ -32,3 +34,10 @@ def test_save_pins_stage(stage):
     entry = form.save()
     assert (entry.stage, entry.team, entry.group, entry.seed) == (stage, team, 2, 7)
     assert entry.status == StageEntry.Status.ACTIVE
+
+
+def test_team_is_a_single_choice_pick_list_with_the_current_team_checked(stage):
+    team = TeamFactory(league=stage.league)
+    html = str(StageEntryForm(stage=stage, data={"team": team.pk})["team"])
+    assert "data-picklist" in html
+    assert re.search(rf'type="radio" name="team" value="{team.pk}"[^>]*checked', html)

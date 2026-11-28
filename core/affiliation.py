@@ -164,7 +164,8 @@ def add_regions_fields(form, instance_regions) -> None:
     form.fields["home_region"] = forms.ChoiceField(
         required=False,
         label="Home region",
-        choices=[("", "---------"), *choices],
+        choices=[("", "No home region"), *choices],
+        widget=PickList(single=True, rows=6, label="Home region"),
         initial=home_region(instance_regions),
         help_text="Used for grouping and counting. Staff only.",
     )

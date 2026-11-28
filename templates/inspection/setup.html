@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui picklist_tags %}
 {% comment %}
   The Setup tab (inspection.setup_views.InspectionSetupView), the wizard's Inspection step and the
   same page outside the wizard: one block per league, its robots per team, what a missing
@@ -23,7 +23,7 @@
     <div class="my-2"><label><input type="radio" name="target" value="existing" checked> an existing point</label>
       <select name="existing" class="form-select form-select-sm d-inline-block w-auto">{% for pk, text in assign.points %}<option value="{{ pk }}">{{ text }}</option>{% endfor %}</select></div>
     <div class="my-2"><label><input type="radio" name="target" value="new"> a new point</label>
-      <select name="new_league" class="form-select form-select-sm d-inline-block w-auto">{% for lg in assign.leagues %}<option value="{{ lg.abbrev }}">{{ lg.abbrev }}</option>{% endfor %}</select>
+      {% picklist "new_league" assign.leagues selected=assign.league_selected single=True label="League of the new point" %}
       <input type="text" name="new_name" class="form-control form-control-sm d-inline-block w-auto" placeholder="Name, e.g. After repairs">
       <select name="new_moment" class="form-select form-select-sm d-inline-block w-auto">{% for value, label in moments %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
     <button type="submit" class="btn btn-primary btn-sm">Assign</button>

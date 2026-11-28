@@ -1,7 +1,7 @@
 """Home, dashboard and tournament create / edit / delete views."""
 
 import datetime
-import json
+import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -355,23 +355,39 @@ class TestTournamentCreateView:
         client.force_login(region_admin)
         body = client.get(CREATE_URL).content
         assert b'data-slugify-from="name"' in body
-        assert b"data-browser-timezone-default" in body
+        assert b'id="timezone-aliases"' in body
         assert b"js/tournament_create.js" in body
+
+    def test_region_and_timezone_are_single_choice_picklists(
+        self, client, region_admin, tournament
+    ):
+        client.force_login(region_admin)
+        body = client.get(CREATE_URL).content.decode()
+        assert '<select name="region"' not in body and '<select name="timezone"' not in body
+        assert f'type="radio" name="region" value="{tournament.region}"' in body
+        assert 'type="radio" name="timezone" value="Europe/Berlin"' in body
+        assert 'name="timezone" value=""' not in body  # required: no "none" row
+        client.post(CREATE_URL, _create_payload(tournament.region, timezone="Asia/Tokyo"))
+        created = Tournament.objects.get(slug="my-tournament")
+        assert (created.region, created.timezone) == (tournament.region, "Asia/Tokyo")
 
     @pytest.fixture
     def debian_slim_zones(self, monkeypatch):
         """The zone list without the legacy names, as on Debian without tzdata-legacy."""
         field = TournamentCreateForm.base_fields["timezone"]
         legacy = ("Asia/Calcutta", "America/Buenos_Aires", "US/Eastern")
-        monkeypatch.setattr(field, "choices", [c for c in field.choices if c[0] not in legacy])
+        monkeypatch.setattr(
+            field,
+            "choices",
+            [(area, [z for z in zones if z[0] not in legacy]) for area, zones in field.choices],
+        )
 
     def test_fresh_form_tells_the_browser_script_the_canonical_zone(
         self, client, region_admin, debian_slim_zones
     ):
         # js/tournament_create.js pre-fills aliases["Asia/Calcutta"] when the list lacks it.
         client.force_login(region_admin)
-        attrs = client.get(CREATE_URL).context["form"].fields["timezone"].widget.attrs
-        aliases = json.loads(attrs["data-timezone-aliases"])
+        aliases = client.get(CREATE_URL).context["form"].timezone_aliases
         assert aliases["Asia/Calcutta"] == "Asia/Kolkata"
         assert aliases["America/Buenos_Aires"] == "America/Argentina/Buenos_Aires"
         assert aliases["US/Eastern"] == "America/New_York"
@@ -397,32 +413,34 @@ class TestTournamentCreateView:
         payload = _create_payload(tournament.region, slug=tournament.slug)
         body = client.post(CREATE_URL, payload).content
         assert b'data-slugify-from="name"' in body
-        assert b"data-browser-timezone-default" not in body
+        assert b"timezone-aliases" not in body
 
     def test_region_picker_carries_timezones_and_keeps_its_order(self, client):
         # js/tournament_create.js regroups the options; without JS the order is unchanged.
         client.force_login(UserFactory(is_superuser=True, is_staff=True))
         response = client.get(CREATE_URL)
-        attrs = response.context["form"].fields["region"].widget.attrs
-        zones = json.loads(attrs["data-region-timezones"])
+        zones = response.context["form"].region_timezones
         assert zones["Europe/Berlin"] == ["germany"]
         assert zones["America/Sao_Paulo"] == ["brazil"]
         body = response.content.decode()
-        assert "<optgroup" not in body
-        positions = [body.index(f'<option value="{slug}"') for slug, _ in region_choices()]
+        assert '<select name="region"' not in body
+        positions = [
+            body.index(f'type="radio" name="region" value="{slug}"')
+            for slug, _ in region_choices()
+            if slug
+        ]
         assert positions == sorted(positions)
 
     def test_region_timezones_cover_only_the_admins_regions(self, client):
         grant = RegionAdminFactory(region="germany")
         client.force_login(grant.user)
-        attrs = client.get(CREATE_URL).context["form"].fields["region"].widget.attrs
-        zones = json.loads(attrs["data-region-timezones"])
+        zones = client.get(CREATE_URL).context["form"].region_timezones
         assert set(map(tuple, zones.values())) == {("germany",)}
 
     def test_no_region_timezones_without_a_country_region(self, client, region_admin):
         # The fixture tournament is in Global, which has no countries.
         client.force_login(region_admin)
-        assert b"data-region-timezones" not in client.get(CREATE_URL).content
+        assert b"region-timezones" not in client.get(CREATE_URL).content
 
     def test_re_render_keeps_the_chosen_region(self, client):
         grant = RegionAdminFactory(region="germany")
@@ -430,13 +448,13 @@ class TestTournamentCreateView:
         client.force_login(grant.user)
         response = client.post(CREATE_URL, _create_payload("brazil", slug="Invalid Slug!"))
         assert response.status_code == 400
-        assert b'<option value="brazil" selected>' in response.content
-        assert b"data-region-timezones" in response.content
+        assert re.search(rb'name="region" value="brazil"[^>]*checked', response.content)
+        assert b'id="region-timezones"' in response.content
 
     def test_update_form_has_no_create_hints(self):
         form = TournamentUpdateForm(instance=TournamentFactory())
         assert "data-slugify-from" not in form.fields["slug"].widget.attrs
-        assert "data-browser-timezone-default" not in form.fields["timezone"].widget.attrs
+        assert not hasattr(form, "timezone_aliases")
 
 
 def _update_payload(tournament, **overrides):

@@ -1,24 +1,9 @@
 from django import forms
 
 from core.models import Team
+from core.web.widgets import PickList, team_league_group
 from soccer.models import Module
 from soccer.modules import normalize_mac
-
-
-class _TeamsByLeagueIterator(forms.models.ModelChoiceIterator):
-    """Teams as optgroups, one per league."""
-
-    def __iter__(self):
-        if self.field.empty_label is not None:
-            yield ("", self.field.empty_label)
-        groups = {}
-        for team in self.queryset:
-            groups.setdefault(team.league.name, []).append(self.choice(team))
-        yield from groups.items()
-
-
-class TeamByLeagueField(forms.ModelChoiceField):
-    iterator = _TeamsByLeagueIterator
 
 
 class ModuleForm(forms.ModelForm):
@@ -27,7 +12,9 @@ class ModuleForm(forms.ModelForm):
     class Meta:
         model = Module
         fields = ["mac_address", "team", "label"]
-        field_classes = {"team": TeamByLeagueField}
+        widgets = {
+            "team": PickList(single=True, group_by=team_league_group, label="Team"),
+        }
 
     def __init__(self, *args, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
