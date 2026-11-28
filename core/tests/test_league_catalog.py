@@ -5,6 +5,7 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from core.league_catalog import (
+    CATALOG,
     SOCCER_LEAGUES,
     catalog_entry_by_name,
     catalog_entry_for,
@@ -41,6 +42,11 @@ def test_names_and_retired_names_match(name, key):
 def test_matching_is_exact_not_fuzzy():
     assert catalog_entry_by_name("Soccer Entry") is None
     assert catalog_entry_by_name("Soccer Lightweight 2") is None
+
+
+def test_aliases_are_unique_across_the_catalog():
+    names = [n.casefold() for e in CATALOG for n in (e.name, *e.aliases)]
+    assert len(names) == len(set(names))
 
 
 @pytest.mark.django_db
