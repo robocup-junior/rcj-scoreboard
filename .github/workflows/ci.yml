@@ -120,6 +120,8 @@ jobs:
       group: ci-tests-${{ github.ref == 'refs/heads/main' && 'main' || 'branches' }}
       cancel-in-progress: false
       queue: max
+    # A hung job would hold the whole line (default limit: 6 h); the suite takes ~12 min.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
 
