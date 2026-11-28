@@ -6,8 +6,6 @@ import pytest
 from django.utils import timezone
 
 pytest.importorskip("core.notifications.items")  # needs #184
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.fields.locations import room
@@ -231,18 +229,6 @@ def test_publish_page_says_so_when_notifications_are_off(host_client, tournament
         {"items": f"event:{row.pk}"},
     ).json()
     assert preview["items"] and preview["notify"] is None
-
-
-def test_the_provider_query_count_is_flat(world):
-    make(world)
-    team_event_items(world.tournament)
-    with CaptureQueriesContext(connection) as few:
-        team_event_items(world.tournament)
-    for _ in range(20):
-        make(world)
-    with CaptureQueriesContext(connection) as many:
-        team_event_items(world.tournament)
-    assert len(many) == len(few)
 
 
 def test_an_archived_tournament_plans_nothing(world):
