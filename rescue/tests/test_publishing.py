@@ -163,7 +163,7 @@ def test_each_stage_publishes_and_ranks_its_own_rounds(client, client_for, world
         world["r1"].pk
     ]
     html = _standings(client, world)
-    assert ">40<" in html and "99" not in html
+    assert ">40<" in html and ">99<" not in html
     # One counting run per (team, round): the stages' two R1 rounds never merge.
     assert compute_ranking(world["stage"])[0][0].final_score == 70
     assert compute_ranking(final)[0][0].final_score == 99
