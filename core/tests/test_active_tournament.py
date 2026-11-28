@@ -62,6 +62,27 @@ def test_sign_in_lands_in_the_tournament_and_counts_as_the_landing(client):
     assert client.get(HOME).status_code == 200
 
 
+def test_reviewer_sign_in_counts_as_the_active_tournament_landing(client):
+    from core.tests.test_landing import _my_reviews, _reviewer
+
+    cache.clear()
+    tournament = _live()
+    user, _, _ = _reviewer(tournament)
+    client.post(LOGIN_URL, {"email": user.email})
+    assert _verify(client, user, _challenge(client))["Location"] == _my_reviews(tournament)
+    assert client.get(HOME).status_code == 200
+
+
+@pytest.mark.parametrize("next_url", ["/", "/?view=all", "http://testserver/"])
+def test_next_home_is_not_overridden_by_the_active_tournament(client, next_url):
+    cache.clear()
+    _live()
+    user = UserFactory()
+    client.post(LOGIN_URL, {"email": user.email, "next": next_url})
+    assert _verify(client, user, _challenge(client))["Location"] == next_url
+    assert client.get(next_url).status_code == 200
+
+
 def test_a_private_tournament_is_only_used_for_its_members(client):
     tournament = _live(is_public=False)
     assert client.get(HOME).status_code == 200
