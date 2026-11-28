@@ -422,10 +422,10 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
 def _import_named(
     collection, model, entity, competition_id, tournament, stats, *, strict, group=None
 ):
-    """CMS ``Round``/``Field`` (competition.js roundSchema/fieldSchema) ->
-    RescueRound/rescue-group core.Field. Tournament-scoped, no league -- matches the
-    source exactly. With ``group`` (fields) the row is looked up in that group only; a name
-    already used by a location of another group stops the import."""
+    """CMS ``Field`` (competition.js fieldSchema) -> rescue-group core.Field.
+    Tournament-scoped, no league -- matches the source exactly. With ``group`` the row is
+    looked up in that group only; a name already used by a location of another group stops
+    the import."""
     objs_by_id = {}
     for doc in collection.find({"competition": competition_id}):
         name = (doc.get("name") or "").strip()
@@ -447,6 +447,19 @@ def _import_named(
         _record_upsert(stats, entity, created)
         objs_by_id[doc["_id"]] = obj
     return objs_by_id
+
+
+def _round_names(collection, competition_id, stats, *, strict):
+    """CMS ``Round`` (roundSchema) is per competition; here a round belongs to a stage, so only
+    the names are read now and ``_import_runs`` creates the round in each run's stage."""
+    names = {}
+    for doc in collection.find({"competition": competition_id}):
+        name = (doc.get("name") or "").strip()
+        if not name:
+            _handle_row_error(stats, strict, "round", f"round {doc['_id']}: blank/missing name.")
+            continue
+        names[doc["_id"]] = name
+    return names
 
 
 def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, strict):
@@ -650,7 +663,7 @@ def _import_maze_maps(db, competition_id, stages_by_code, stats, *, strict):
 def _import_runs(
     collection,
     competition_id,
-    rounds_by_id,
+    round_names,
     fields_by_id,
     maps_by_id,
     teams_by_id,
@@ -670,14 +683,14 @@ def _import_runs(
     """
     for doc in collection.find({"competition": competition_id}):
         run_ref = str(doc["_id"])
-        round_obj = rounds_by_id.get(doc.get("round"))
+        round_name = round_names.get(doc.get("round"))
         field_obj = fields_by_id.get(doc.get("field"))
         map_obj = maps_by_id.get(doc.get("map"))
         team_ref = doc.get("team")
         team_obj = teams_by_id.get(team_ref) if team_ref else None
 
         missing = []
-        if round_obj is None:
+        if round_name is None:
             missing.append(f"round={doc.get('round')}")
         if field_obj is None:
             missing.append(f"field={doc.get('field')}")
@@ -693,6 +706,12 @@ def _import_runs(
                 f"run {run_ref}: unresolved reference(s) -- {', '.join(missing)}.",
             )
             continue
+
+        round_obj, round_created = RescueRound.objects.get_or_create(
+            stage=map_obj.stage, name=round_name
+        )
+        if round_created:
+            _record_upsert(stats, "round", True)
 
         time_doc = doc.get("time") or {}
         time_seconds = max(int(time_doc.get("minutes", 0) or 0), 0) * 60 + max(
@@ -844,9 +863,7 @@ class Command(BaseCommand):
             stages_by_code = _import_stages(leagues_by_code, created_codes, stats, strict=strict)
             _import_ranking_configs(competition_doc, stages_by_code, stats)
 
-            rounds_by_id = _import_named(
-                db.rounds, RescueRound, "round", competition_id, tournament, stats, strict=strict
-            )
+            round_names = _round_names(db.rounds, competition_id, stats, strict=strict)
             fields_by_id = _import_named(
                 db.fields,
                 Field,
@@ -869,7 +886,7 @@ class Command(BaseCommand):
             _import_runs(
                 db.lineruns,
                 competition_id,
-                rounds_by_id,
+                round_names,
                 fields_by_id,
                 maps_by_id,
                 teams_by_id,
@@ -880,7 +897,7 @@ class Command(BaseCommand):
             _import_runs(
                 db.mazeruns,
                 competition_id,
-                rounds_by_id,
+                round_names,
                 fields_by_id,
                 maps_by_id,
                 teams_by_id,

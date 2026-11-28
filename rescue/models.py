@@ -2,12 +2,12 @@
 
 Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
 
-- ``RescueRound`` and the rescue fields (``core.Field`` rows with
-  ``group="rescue"``) are **tournament-scoped**, shared across every league
-  and stage in a tournament. This matches the source CMS exactly:
-  ``Round``/``Field`` there carry only a ``competition`` FK and a ``name``
-  -- no league or stage at all. The same "R1"/"F1" is reused by Line, Maze,
-  and Simulation runs alike.
+- ``RescueRound`` is **stage-scoped**: each Rescue stage plans its own rounds
+  (Main competition: 3 of 12 min; Technical Challenge: 1 of 20 min), so the
+  same "R1" can exist in several stages with its own run length.
+- The rescue fields (``core.Field`` rows with ``group="rescue"``) stay
+  **tournament-scoped**, shared across every league and stage in a tournament
+  (the source CMS ``Field`` carries only a ``competition`` FK and a ``name``).
 - ``RescueMap`` stays **stage-scoped**. Maps are genuinely per-league in the
   source (``lineMap.league``), and a Rescue league's "Main competition"
   stage is the natural owner of its maps in the target model.
@@ -96,13 +96,10 @@ class RescueLeagueConfig(models.Model):
 
 
 class RescueRound(models.Model):
-    """A named competition round (e.g. "R1"), shared across a tournament's
-    Rescue leagues/stages. Mirrors the source CMS ``Round`` model exactly:
-    no league/stage scope, just a unique name per tournament."""
+    """A named round (e.g. "R1") of one Rescue stage, with its own run length. The tournament
+    is ``stage.league.tournament``."""
 
-    tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="rescue_rounds"
-    )
+    stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_rounds")
     name = models.CharField(max_length=80)
     slot_minutes = models.PositiveSmallIntegerField(
         default=12,
@@ -115,15 +112,18 @@ class RescueRound(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["tournament", "name"]
+        ordering = ["stage", "name"]
         constraints = [
-            models.UniqueConstraint(
-                fields=["tournament", "name"], name="rescue_round_tournament_name_uniq"
-            ),
+            models.UniqueConstraint(fields=["stage", "name"], name="rescue_round_stage_name_uniq"),
         ]
 
     def __str__(self):
-        return f"{self.tournament}: {self.name}"
+        return f"{self.stage}: {self.name}"
+
+    def clean(self):
+        super().clean()
+        if self.stage_id:
+            _validate_run_stage(self.stage)
 
 
 class RescueMap(models.Model):
@@ -298,8 +298,8 @@ class RescueRun(models.Model):
             raise ValidationError({"field": "Choose one of the tournament's rescue fields."})
         if self.map_id and self.stage_id and self.map.stage_id != self.stage_id:
             raise ValidationError({"map": "Map must belong to the same stage as the run."})
-        if self.round_id and tournament_id and self.round.tournament_id != tournament_id:
-            raise ValidationError({"round": "Round must belong to the same tournament as the run."})
+        if self.round_id and self.stage_id and self.round.stage_id != self.stage_id:
+            raise ValidationError({"round": "Round must belong to the run's stage."})
         if self.stage_id:
             if self.stage.stage_type in MAP_STAGE_TYPES and not self.map_id:
                 raise ValidationError({"map": "Map is required for Line/Maze runs."})
@@ -407,7 +407,7 @@ class RescuePublishedRound(models.Model):
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
 for _model, _path, _options in (
-    (RescueRound, "tournament", {}),
+    (RescueRound, "stage__league__tournament", {}),
     (RescueMap, "stage__league__tournament", {}),
     # ``version`` is the optimistic-lock counter bumped on every save; logging it is noise.
     (RescueRun, "stage__league__tournament", {"exclude_fields": ["version"]}),

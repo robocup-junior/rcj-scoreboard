@@ -1,123 +1,29 @@
-"""Rescue run views: the run overview, run editing and the inspection confirm step."""
+"""Rescue run views: run editing and the inspection confirm step (the runs list is the Runs
+page, ``rescue.views.schedule``)."""
 
 import copy
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.core.paginator import Paginator
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.generic import TemplateView, View
+from django.views.generic import View
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.models import Field
 from core.roles import Cap
 from core.web.nav import safe_next_url
 from inspection.gate_views import confirm_conditions_post
 from inspection.rules import block_message
 from rescue.forms import RescueRunForm
 from rescue.inspection_gate import KIND
-from rescue.models import RescueRound, RescueRun
+from rescue.models import RescueRun
 from rescue.run_writes import lock_run, run_version
 from rescue.views.guards import (
-    _is_map_stage,
     _require_rescue_stage,
     _require_run_stage,
-    _tournament_names,
 )
-from rescue.views.maps import PLAYED_RUN_STATUSES
-
-
-class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
-    """Filterable run browser, replacing the source CMS's single giant
-    list+add-form page (migration plan Phase 3a-D2)."""
-
-    required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_EDIT}
-
-    template_name = "rescue/run_overview.html"
-    paginate_by = 50
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        runs = RescueRun.objects.filter(stage=stage).select_related(
-            "round", "team", "field", "map", "stage__league__tournament"
-        )
-
-        round_filter = self.request.GET.getlist("round")
-        field_filter = self.request.GET.getlist("field")
-        team_query = self.request.GET.get("team", "").strip()
-        status_filter = self.request.GET.get("status", "").strip()
-
-        if round_filter:
-            runs = runs.filter(round__name__in=round_filter)
-        if field_filter:
-            runs = runs.filter(field__name__in=field_filter)
-        if team_query:
-            runs = runs.filter(team__name__icontains=team_query)
-        if status_filter:
-            runs = runs.filter(status=status_filter)
-
-        paginator = Paginator(runs, self.paginate_by)
-        page = paginator.get_page(self.request.GET.get("page"))
-        blocks = KIND.blocks(page.object_list)
-        from core.people import service as people
-
-        seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
-        for run in page.object_list:
-            clearance = blocks.get(run.pk, [None])[0]
-            run.inspection_pill = (
-                None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
-            )
-            run.judges = ", ".join(
-                person.name for role, person in seated.get(run.pk, []) if role == people.JUDGE
-            )
-
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "league": stage.league,
-                "stage": stage,
-                "has_maps": _is_map_stage(stage),
-                "page": page,
-                "runs": page.object_list,
-                "played_statuses": PLAYED_RUN_STATUSES,
-                "status_choices": RescueRun.Status.choices,
-                "round_names": _tournament_names(RescueRound, stage),
-                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
-                "selected_rounds": round_filter,
-                "selected_fields": field_filter,
-                "team_query": team_query,
-                "selected_status": status_filter,
-            }
-        )
-        return ctx
-
-    def post(self, request, *args, **kwargs):
-        """Bulk-delete selected runs that have not been played. Played runs
-        (``PLAYED_RUN_STATUSES``) carry a result, so they are skipped and
-        counted in the message instead of being deleted."""
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        ids = request.POST.getlist("run_id")
-        with transaction.atomic():
-            selected = RescueRun.objects.filter(stage=stage, pk__in=ids)
-            selected_count = selected.count()
-            _total, per_model = selected.exclude(status__in=PLAYED_RUN_STATUSES).delete()
-        deleted = per_model.get(RescueRun._meta.label, 0)
-        skipped = selected_count - deleted
-        messages.success(request, f"Deleted {deleted} run(s).")
-        if skipped:
-            messages.warning(
-                request,
-                f"Skipped {skipped} played run(s) (running, scored or signed); "
-                "played runs are not deleted.",
-            )
-        return redirect(
-            "rescue:stage_runs", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
-        )
-
 
 _PLAY_FIELDS = ("status", "score", "time_seconds", "adjustment")
 

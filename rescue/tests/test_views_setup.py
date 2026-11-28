@@ -1,4 +1,4 @@
-"""Rescue setup pages: landing, rounds and fields, stage hub and stage create."""
+"""Rescue setup pages: landing, fields, stage hub and stage create."""
 
 import pytest
 from django.urls import reverse
@@ -6,7 +6,7 @@ from django.urls import reverse
 from core.models import Field, League, Stage, TournamentMembership
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
-from rescue.models import RescueRound, RescueRun
+from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
     _error_messages,
@@ -16,17 +16,12 @@ from rescue.tests.views_helpers import (
     _rescue_league,
     _run_stage,
     _runs_url,
-    _schedule_url,
     _staff,
     _stage_create_url,
     _stage_url,
 )
 
 pytestmark = pytest.mark.django_db
-
-
-def _rounds_url(tournament):
-    return reverse("rescue:rounds", kwargs={"slug": tournament.slug})
 
 
 def _fields_url(tournament):
@@ -66,33 +61,8 @@ def test_landing_offers_new_league_to_league_managers_only(client, host):
 
 
 # ---------------------------------------------------------------------------
-# Rounds / Fields CRUD (tournament-scoped)
+# Fields CRUD (tournament-scoped)
 # ---------------------------------------------------------------------------
-
-
-def test_host_can_add_and_delete_round(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(_rounds_url(tournament), {"name": "R1"})
-    assert resp.status_code in (302, 303)
-    round_ = RescueRound.objects.get(tournament=tournament, name="R1")
-
-    resp = client.post(
-        reverse("rescue:round_delete", kwargs={"slug": tournament.slug, "pk": round_.pk})
-    )
-    assert resp.status_code in (302, 303)
-    assert not RescueRound.objects.filter(pk=round_.pk).exists()
-
-
-def test_round_name_unique_per_tournament_surfaces_form_error(client):
-    tournament = TournamentFactory(is_public=False)
-    RescueRoundFactory(tournament=tournament, name="R1")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(_rounds_url(tournament), {"name": "R1"})
-    assert resp.status_code == 400
-    assert RescueRound.objects.filter(tournament=tournament, name="R1").count() == 1
 
 
 def test_host_can_add_and_delete_field(client):
@@ -111,11 +81,10 @@ def test_host_can_add_and_delete_field(client):
     assert not Field.objects.filter(pk=field.pk).exists()
 
 
-def test_rounds_and_fields_shared_across_leagues(client):
-    """A round/field created once is visible from every league's schedule
+def test_fields_shared_across_leagues(client):
+    """A field created once is visible from every league's schedule
     generator in the same tournament (source CMS parity)."""
     tournament = TournamentFactory(is_public=False)
-    RescueRoundFactory(tournament=tournament, name="R1")
     RescueFieldFactory(tournament=tournament, name="F1")
     line_stage = _run_stage(
         tournament, RESCUE_STAGE_TYPE_LINE, league=_rescue_league(tournament, abbrev="LIN")
@@ -126,9 +95,8 @@ def test_rounds_and_fields_shared_across_leagues(client):
     client.force_login(_staff(tournament, "rescue.committee"))
 
     for stage, league in [(line_stage, line_stage.league), (maze_stage, maze_stage.league)]:
-        resp = client.get(_schedule_url(tournament, league, stage))
+        resp = client.get(_runs_url(tournament, league, stage))
         html = resp.content.decode()
-        assert "R1" in html
         assert "F1" in html
 
 
@@ -137,7 +105,7 @@ def test_rounds_and_fields_shared_across_leagues(client):
 # ---------------------------------------------------------------------------
 
 
-def test_stage_hub_links_to_maps_schedule_runs(client):
+def test_stage_hub_links_to_maps_and_runs(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     client.force_login(_staff(tournament, "rescue.committee"))
@@ -146,7 +114,6 @@ def test_stage_hub_links_to_maps_schedule_runs(client):
     html = resp.content.decode()
     assert resp.status_code == 200
     assert _maps_url(tournament, stage.league, stage).encode() in resp.content
-    assert _schedule_url(tournament, stage.league, stage).encode() in resp.content
     assert _runs_url(tournament, stage.league, stage).encode() in resp.content
     assert "Run monitor" not in html  # old cluttered-list copy must be gone
 
@@ -230,20 +197,13 @@ def test_sidebar_routes_rescue_stage_to_rescue_and_exposes_rescue_landing(client
 # ---------------------------------------------------------------------------
 
 
-def test_round_and_field_delete_refused_when_pending_run_references_them(client):
+def test_field_delete_refused_when_pending_run_references_it(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    round_ = RescueRoundFactory(tournament=tournament)
+    round_ = RescueRoundFactory(stage=stage)
     field = RescueFieldFactory(tournament=tournament)
     RescueRunFactory(stage=stage, round=round_, field=field, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        reverse("rescue:round_delete", kwargs={"slug": tournament.slug, "pk": round_.pk})
-    )
-    assert resp.status_code in (302, 303)
-    assert _error_messages(resp)
-    assert RescueRound.objects.filter(pk=round_.pk).exists()
 
     resp = client.post(_fields_url(tournament), {"action": "delete", "pk": field.pk})
     assert resp.status_code in (302, 303)

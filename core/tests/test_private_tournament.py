@@ -64,7 +64,6 @@ def _read_urls(world, sport="soccer"):
 def _internal_urls(world):
     scope = {"slug": world["slug"]}
     return [
-        reverse("rescue:rounds", kwargs=scope),
         reverse("tournament:edit", kwargs=scope),
         reverse("tournament:people", kwargs=scope),
         reverse("tournament:activity", kwargs=scope),

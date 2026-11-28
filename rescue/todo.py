@@ -41,7 +41,7 @@ class RunStats:
 @dataclass
 class RescueData:
     fields: int
-    rounds: int
+    rounds: set[int]  # stage ids with at least one round
     finished_maps: set[int]  # stage ids with a finished map
     ranking_configs: set[int]  # stage ids with ranking settings
     runs: dict[int, RunStats]
@@ -74,7 +74,9 @@ def load(ctx: TodoContext) -> RescueData:
         )
     return RescueData(
         fields=Field.objects.filter(tournament=ctx.tournament, group=Field.Group.RESCUE).count(),
-        rounds=RescueRound.objects.filter(tournament=ctx.tournament).count(),
+        rounds=set(
+            RescueRound.objects.filter(stage_id__in=stage_ids).values_list("stage_id", flat=True)
+        ),
         finished_maps=set(
             RescueMap.objects.filter(stage_id__in=stage_ids, is_finished=True).values_list(
                 "stage_id", flat=True
@@ -113,20 +115,6 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         due=ctx.event_start,
         done=data.fields > 0,
         step="fields",
-    )
-    add(
-        key="tournament:rescue_rounds",
-        league=None,
-        stage=None,
-        phase=PHASE_SETUP + 1,
-        title="Rescue rounds",
-        hint=f"{data.rounds} round{'s' if data.rounds != 1 else ''} so far.",
-        url=reverse("rescue:rounds", kwargs={"slug": slug}),
-        cap=Cap.TOURNAMENT_SETTINGS,  # host-only here: other sports' committees get a 403 there
-        required=True,
-        due=ctx.event_start,
-        done=data.rounds > 0,
-        step="rounds",
     )
     team_count = ctx.team_counts.get(league.pk, 0)
     add(
@@ -186,8 +174,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             "schedule_runs",
             2,
             title=f"Schedule the runs of {stage.name}",
-            hint="",
-            url=reverse("rescue:stage_schedule", kwargs=kw),
+            hint="" if stage.pk in data.rounds else "Set up the rounds first.",
+            url=reverse("rescue:stage_runs", kwargs=kw),
             cap=Cap.SCHEDULE_EDIT,
             required=True,
             due=stats.first_start or ctx.event_start,

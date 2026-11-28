@@ -20,7 +20,6 @@ from rescue.tests.views_helpers import (
     _maps_url,
     _run_stage,
     _runs_url,
-    _schedule_url,
     _staff,
     _stage_url,
 )
@@ -47,7 +46,6 @@ ROUTES = {
     "map_editor": lambda t, s, m: _map_editor_url(t, s.league, s, m),
     "map_export": lambda t, s, m: _map_export_url(t, s.league, s, m),
     "maps_pdf": lambda t, s, m: _maps_pdf_url(t, s.league, s),
-    "schedule": lambda t, s, m: _schedule_url(t, s.league, s),
     "runs": lambda t, s, m: _runs_url(t, s.league, s),
 }
 
@@ -95,8 +93,6 @@ def test_non_staff_post_changes_nothing(client, actor):
     resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
     assert resp.status_code == expected
     resp = client.post(_map_editor_url(tournament, stage.league, stage, map_), {"name": "X"})
-    assert resp.status_code == expected
-    resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
     assert resp.status_code == expected
     resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run.pk]})
     assert resp.status_code == expected
@@ -180,7 +176,6 @@ def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plai
 def _staff_links(tournament, stage):
     return [
         _maps_url(tournament, stage.league, stage),
-        _schedule_url(tournament, stage.league, stage),
         _runs_url(tournament, stage.league, stage),
     ]
 

@@ -17,10 +17,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.people.service import JUDGE
 from core.roles import Cap
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
-from rescue.models import RescueRun
+from rescue.models import RescueRun, RunPerson
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
 from rescue.views.guards import _require_rescue_stage
 
@@ -44,6 +45,16 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     """
 
     required_caps = Cap.RESULTS_ENTER
+
+    def has_required_role(self, user, tournament) -> bool:
+        """Result staff, or the judge seated on this run (as a match's referee enters its
+        result, ``soccer.views.match_edit.MatchEditAccessMixin``)."""
+        return (
+            super().has_required_role(user, tournament)
+            or RunPerson.objects.filter(
+                run_id=self.kwargs.get("run_pk"), run__stage=self.stage, user=user, role=JUDGE
+            ).exists()
+        )
 
     stage_type: str
     judge_url_name: str
@@ -94,12 +105,15 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         return payload if isinstance(payload, dict) else None
 
     def _save_scored(self, request, stage, run, **fields):
-        """Set ``fields`` on ``run``, mark it SCORED and redirect to the run list."""
+        """Set ``fields`` on ``run``, mark it SCORED and redirect to the run list (a seated judge
+        without the list: back to the run's judge screen, now locked)."""
         for name, value in fields.items():
             setattr(run, name, value)
         run.status = RescueRun.Status.SCORED
         run.save(update_fields=[*fields, "status", "updated_at"])
         messages.success(request, "Run scored.")
+        if not self.holds(Cap.SCHEDULE_VIEW):
+            return self._judge_redirect(stage, run)
         return redirect(
             "rescue:stage_runs",
             slug=self.tournament.slug,
@@ -115,6 +129,8 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "run": run,
             "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
+            # A seated judge without the Runs page gets no Cancel link to it.
+            "can_list": self.holds(Cap.SCHEDULE_VIEW),
             **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
             **extra,
         }

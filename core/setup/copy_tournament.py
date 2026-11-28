@@ -235,6 +235,13 @@ def _copy_rescue(source, target, leagues, report) -> None:
                     count_mode=ranking.count_mode,
                     best_n=ranking.best_n,
                 )
+        for row in RescueRound.objects.filter(stage__league=config.league).select_related("stage"):
+            twin = copy.stages.filter(name=row.stage.name).first()
+            if twin is not None:
+                RescueRound.objects.get_or_create(
+                    stage=twin, name=row.name, defaults={"slot_minutes": row.slot_minutes}
+                )
+                report.add("rescue rounds")
         publishing = RescuePublishing.objects.filter(league=config.league).first()
         if publishing is not None:
             RescuePublishing.objects.create(
@@ -242,9 +249,6 @@ def _copy_rescue(source, target, leagues, report) -> None:
                 score_display=publishing.score_display,
                 rerun_rule=publishing.rerun_rule,
             )
-    for row in RescueRound.objects.filter(tournament=source):
-        RescueRound.objects.create(tournament=target, name=row.name, slot_minutes=row.slot_minutes)
-        report.add("rescue rounds")
     _copy_ranking_settings(source, target, leagues)
 
 

@@ -44,51 +44,39 @@ class RescueStageForm(forms.ModelForm):
         fields = ["name", "stage_type"]
 
 
-class _TournamentNamedForm(forms.ModelForm):
-    """Name a tournament-scoped row, rejecting a name already taken in the
-    tournament. Subclasses set ``Meta.model`` and the ``noun`` used in the
-    error message."""
-
-    noun = ""
-
-    def __init__(self, *args, tournament, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tournament = tournament
-
-    def clean_name(self):
-        name = self.cleaned_data["name"]
-        exists = (
-            self._meta.model.objects.filter(tournament=self.tournament, name=name)
-            .exclude(pk=self.instance.pk)
-            .exists()
-        )
-        if exists:
-            raise forms.ValidationError(f'{self.noun} "{name}" already exists in this tournament.')
-        return name
-
-    def save(self, commit=True):
-        self.instance.tournament = self.tournament
-        return super().save(commit=commit)
-
-
-class RescueRoundForm(_TournamentNamedForm):
-    """Add a tournament-wide round (e.g. "R1"). Shared by every Rescue
-    league/stage in the tournament -- see ``rescue.models.RescueRound``."""
-
-    noun = "Round"
+class RescueRoundForm(forms.ModelForm):
+    """Rename a round of a stage or change its run length (the Runs page's Rounds card)."""
 
     class Meta:
         model = RescueRound
         fields = ["name", "slot_minutes"]
         labels = {"slot_minutes": "Run length (minutes)"}
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["slot_minutes"].required = False
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        taken = RescueRound.objects.filter(stage_id=self.instance.stage_id, name=name)
+        if taken.exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError(f'Round "{name}" already exists in this stage.')
+        return name
 
-    def clean_slot_minutes(self):
-        value = self.cleaned_data.get("slot_minutes")
-        return RescueRound._meta.get_field("slot_minutes").default if value is None else value
+
+class RescueRoundsForm(forms.Form):
+    """Add ``count`` rounds of one run length to a stage, named on from its highest "R<n>"."""
+
+    count = forms.IntegerField(min_value=1, max_value=20, initial=3, label="Rounds")
+    slot_minutes = forms.IntegerField(
+        min_value=1, max_value=480, initial=12, label="Run length (minutes)"
+    )
+
+    def save(self, stage) -> list[RescueRound]:
+        names = stage.rescue_rounds.values_list("name", flat=True)
+        last = max((int(n[1:]) for n in names if n[:1] == "R" and n[1:].isdigit()), default=0)
+        return [
+            RescueRound.objects.create(
+                stage=stage, name=f"R{last + i}", slot_minutes=self.cleaned_data["slot_minutes"]
+            )
+            for i in range(1, self.cleaned_data["count"] + 1)
+        ]
 
 
 class RescueMapCreateForm(forms.ModelForm):
@@ -650,10 +638,7 @@ class RescueRunForm(forms.ModelForm):
         self.stage = stage
         if stage.stage_type not in RUN_STAGE_TYPES:
             raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
-        tournament = stage.league.tournament
-        self.fields["round"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
-            "name"
-        )
+        self.fields["round"].queryset = stage.rescue_rounds.order_by("name")
         self.fields["round"].required = False
         self.fields["team"].queryset = stage.league.teams.order_by("name")
         self.fields["team"].required = False
@@ -710,49 +695,72 @@ class RescuePublishingForm(forms.ModelForm):
 
 
 class RescueScheduleGeneratorForm(forms.Form):
-    """Configuration for the bulk schedule generator (Bulk Registration ->
-    Generator tab in the source CMS)."""
+    """Configuration for the bulk schedule generator (the Runs page's Generate tab). Each round
+    brings its own run length; every selected field gets runs. ``judges`` (optional, people
+    holding the Rescue judge role) are seated one per field, in turn."""
 
-    teams = forms.ModelMultipleChoiceField(queryset=Team.objects.none(), widget=PickList)
-    rounds = forms.ModelMultipleChoiceField(queryset=RescueRound.objects.none())
-    fields_ = forms.ModelMultipleChoiceField(queryset=Field.objects.none(), label="Fields")
-    maps = forms.ModelMultipleChoiceField(queryset=RescueMap.objects.none(), required=False)
-    days = forms.IntegerField(min_value=1, initial=1)
-    slot_minutes = forms.IntegerField(min_value=1, initial=12)
-    small_break_multiplier = forms.IntegerField(min_value=0, initial=3)
-    lunch_minutes = forms.IntegerField(min_value=0, initial=90)
+    teams = forms.ModelMultipleChoiceField(
+        queryset=Team.objects.none(), widget=PickList(rows=8, noun="teams selected")
+    )
+    rounds = forms.ModelMultipleChoiceField(
+        queryset=RescueRound.objects.none(), widget=PickList(rows=6, noun="rounds selected")
+    )
+    fields_ = forms.ModelMultipleChoiceField(
+        queryset=Field.objects.none(),
+        label="Fields",
+        widget=PickList(rows=6, noun="fields selected"),
+    )
+    maps = forms.ModelMultipleChoiceField(
+        queryset=RescueMap.objects.none(),
+        required=False,
+        widget=PickList(rows=6, noun="maps selected"),
+    )
+    judges = forms.MultipleChoiceField(
+        required=False,
+        widget=PickList(rows=6, noun="judges selected"),
+        help_text="Optional. Each field gets one of them, in turn; change it per run afterwards.",
+    )
+    small_break_multiplier = forms.IntegerField(
+        min_value=0, initial=3, label="Break between rounds (in run lengths)"
+    )
+    lunch_minutes = forms.IntegerField(
+        min_value=0, initial=90, label="Break after the second round (minutes)"
+    )
     #: Read and shown in the tournament's timezone (see ``__init__``).
-    start_time = forms.DateTimeField()
+    start_time = forms.DateTimeField(label="First run")
     schedule_mode = forms.ChoiceField(
-        choices=SCHEDULE_MODE_CHOICES, initial=SCHEDULE_MODE_SCRAMBLED
+        choices=SCHEDULE_MODE_CHOICES, initial=SCHEDULE_MODE_SCRAMBLED, label="Mode"
     )
 
-    def __init__(self, *args, stage, **kwargs):
+    def __init__(self, *args, stage, judges=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.stage = stage
         tournament = stage.league.tournament
         localize_datetime_fields(self, tournament, "start_time")
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
-        self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
-            "name"
-        )
+        self.fields["rounds"].queryset = stage.rescue_rounds.order_by("name")
         # Like auto-place, the generator never uses a test field.
         self.fields["fields_"].queryset = (
             Field.usable_by(stage.league).filter(is_test=False).order_by("name")
         )
-        self.fields["rounds"].label_from_instance = lambda obj: obj.name
+        self.fields["rounds"].label_from_instance = lambda obj: (
+            f"{obj.name} · {obj.slot_minutes} min"
+        )
         self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
-        # Default ``label_from_instance`` renders ``RescueMap.__str__``
-        # ("<stage name> (<league name>): <map name>") -- redundant and
-        # too wide for this select's column here, since every option is
-        # already scoped to this one stage. Show just the map name.
+        # Every option is of this one stage: the map's name is enough.
         self.fields["maps"].label_from_instance = lambda obj: obj.name
+        self.fields["judges"].choices = sorted(
+            (judges or {}).items(), key=lambda c: c[1].casefold()
+        )
+        for name in ("teams", "rounds", "fields_"):
+            self.fields[name].initial = list(
+                self.fields[name].queryset.values_list("pk", flat=True)
+            )
 
     def clean(self):
         cleaned = super().clean()
         rounds = cleaned.get("rounds")
         maps = cleaned.get("maps")
-        fields_qs = cleaned.get("fields_")
         if self.stage.stage_type in MAP_STAGE_TYPES and rounds is not None and maps is not None:
             if not maps:
                 self.add_error("maps", "Select at least one map.")
@@ -760,21 +768,6 @@ class RescueScheduleGeneratorForm(forms.Form):
                 self.add_error(
                     "rounds", "Number of selected rounds must match number of selected maps."
                 )
-        if rounds is not None and fields_qs:
-            if len(rounds) % len(fields_qs) != 0:
-                self.add_error(
-                    "rounds",
-                    "For a valid schedule, the number of rounds must be divisible by "
-                    "the number of selected fields.",
-                )
-            else:
-                expected_days = len(rounds) // len(fields_qs)
-                days = cleaned.get("days")
-                if days is not None and days != expected_days:
-                    self.add_error(
-                        "days",
-                        f"Selected days ({days}) must equal rounds / fields ({expected_days}).",
-                    )
         return cleaned
 
 

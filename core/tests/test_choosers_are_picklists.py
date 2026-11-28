@@ -82,13 +82,18 @@ ALLOWED_SINGLE: dict[str, str] = {
     # D-1: "a match is on one table" (MV-1 a, the Match schedule table row; page12 frag-A:116).
     "form:MatchScheduleForm.field": f"{_D} D-1: the match schedule's Table select; a match is on one table",
     "route:soccer:match_schedule.field": f"{_D} D-1: the match schedule's Table select",
+    # A run has one judge: the Runs page's bulk Judge select and the preview's per-run one, as the
+    # run page's Judge select.
+    "tpl:templates/rescue/run_overview.html:judge": "a run has one judge, as on the run page",
+    "route:rescue:stage_runs.judge": "a run has one judge, as on the run page",
     # MV-1 a: stays single.
     "tpl:templates/tournament/dashboard.html:team": "public team finder (user OK 2026-11-18): the plain "
     "select under team_finder.js, kept so the finder works without JavaScript",
 }
 
 ALLOWED_TEXT: dict[str, str] = {
-    "route:rescue:stage_runs.team": "W3-FU-6 FU6-NEW-RESCUE-NEW: convert after Rescue approval",
+    "route:rescue:stage_runs.q": "the runs list's team-name search, like the other filter bars' searches",
+    "tpl:templates/rescue/_run_filter_controls.html:q": "the runs list's team-name search, like the other filter bars' searches",
     "tpl:templates/activity/_filter_controls.html:match": f"{_D} D-7: a match code typed in, not a search over a list",
     "route:tournament:activity.match": f"{_D} D-7: a match code typed in",
     "tpl:templates/mail/outgoing.html:q": f"{_D} D-9: searches mail text (subject, any address)",
@@ -199,8 +204,8 @@ NOT_ENTITY: dict[str, str] = {
             "notifications/_reminder_rows.html:{{ name }}__unit": "unit of a reminder (minutes, hours, days)",
             "rescue/judge_line.html:select": "kind of victim or zone in the judge's screen",
             "rescue/_map_save_as_modal.html:target_stage": "a stage, not an entity of the list",
-            "rescue/run_overview.html:round": f"{_D} C-13 note: rounds are not an entity of the list",
-            "rescue/run_overview.html:status": "run status",
+            "rescue/_run_filter_controls.html:round": f"{_D} C-13 note: rounds are not an entity of the list",
+            "rescue/_run_filter_controls.html:status": "run status",
             "setup/stage_series.html:{{ prefix }}intake": "how a stage takes its teams",
             "setup/stage_series.html:{{ prefix }}kind": "kind of stage",
             "setup/stage_series.html:{{ prefix }}legs": "number of legs",
@@ -325,17 +330,9 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CALF-6",
         "none (Rescue proposal X-12)",
         "Rescue proposal CH-1 / X-12 (not built)",
-        "Rescue run overview: native multi-select of arenas",
-        _P + "rescue/run_overview.html:field",
+        "Rescue runs list: native select of fields in the filter bar",
+        _P + "rescue/_run_filter_controls.html:field",
         "route:rescue:stage_runs.field",
-    ),
-    "C-13": _gap(
-        "CALF-6",
-        "none (Rescue proposal X-12)",
-        "Rescue proposal CH-1 / X-12 (not built)",
-        "Rescue schedule generator: native multi-select of arenas",
-        "form:RescueScheduleGeneratorForm.fields_",
-        "route:rescue:stage_schedule.fields_",
     ),
     "C-15": _gap(
         "CALF-6, WZ-09",

@@ -124,7 +124,6 @@ def source():
         leagues=[sir],
     )
     LeagueInspectionFactory(league=sir, category="infrared", robots_per_team=2, mode="every_game")
-    RescueRoundFactory(tournament=t, name="R1")
     RescueFieldFactory(tournament=t, name="Arena 1")
     template = InterviewTemplateFactory(tournament=t, name="Our interview")
     interview = InterviewFactory(
@@ -213,9 +212,6 @@ def test_the_setup_is_copied_and_remapped(source):
     source_point = source.leagues.get(abbrev="SIR").inspection_points.get()
     assert source_point.checklist != point.checklist
     assert report.counts["inspection points"] == 1 and report.counts["checklists"] == 1
-    assert list(RescueRound.objects.filter(tournament=target).values_list("name", flat=True)) == [
-        "R1"
-    ]
     interview = Interview.objects.get(league=sir)
     assert (interview.name, interview.interviewers_per_team) == ("Team talk", 3)
     assert (interview.template.name, interview.template.tournament) == ("Our interview", target)
@@ -531,7 +527,9 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     RescueRankingConfig.objects.create(
         stage=maze.stages.get(name="Main competition"), count_mode="mean", best_n=3
     )
-    RescueRoundFactory(tournament=src, name="Round 1")
+    RescueRoundFactory(stage=maze.stages.get(name="Main competition"), name="Round 1")
+    RescueRoundFactory(stage=line.stages.get(name="Main competition"), name="Round 1")
+    RescueRoundFactory(stage=line.stages.get(name="Main competition"), name="Round 2")
     RescueFieldFactory(tournament=src, name="Arena A")
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     report = copy_setup(src, target)
@@ -545,7 +543,11 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
         assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
     ranking = copies["RME"].stages.get(name="Main competition").rescue_ranking_config
     assert ranking.best_n == 3
-    assert RescueRound.objects.filter(tournament=target, name="Round 1").exists()
+    assert {
+        (r.stage.league.abbrev, r.name)
+        for r in RescueRound.objects.filter(stage__league__tournament=target)
+    } == {("RME", "Round 1"), ("RL", "Round 1"), ("RL", "Round 2")}
+    assert report.counts["rescue rounds"] == 3
     assert Field.objects.filter(tournament=target, name="Arena A", group="rescue").exists()
     assert report.counts["leagues"] == 2
     # The copy is its own: the source keeps its league, stages and config.

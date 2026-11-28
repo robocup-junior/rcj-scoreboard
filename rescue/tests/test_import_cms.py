@@ -225,7 +225,7 @@ def test_full_import_creates_expected_rows(mongo_fixture):
     assert line_alpha.regions == ["germany"]
     assert line_alpha.external_ref["cms_team_code"] == "LA1"
 
-    assert RescueRound.objects.filter(tournament=tournament, name="R1").exists()
+    assert RescueRound.objects.filter(stage=line_stage, name="R1").exists()
     assert Field.objects.filter(tournament=tournament, name="Field A", group="rescue").exists()
 
     line_map = RescueMap.objects.get(stage=line_stage, name="Line Map 1")

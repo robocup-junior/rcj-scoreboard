@@ -1,4 +1,4 @@
-"""Tests for rescue models: tournament-scoped Round/Field, stage-scoped Map,
+"""Tests for rescue models: stage-scoped Round/Map, tournament-scoped Field,
 and RescueRun's cross-model validation."""
 
 import pytest
@@ -19,27 +19,22 @@ def _run_stage(tournament=None, stage_type=RESCUE_STAGE_TYPE_LINE):
 
 
 class TestRescueRound:
-    def test_unique_per_tournament(self):
-        tournament = TournamentFactory()
-        RescueRound.objects.create(tournament=tournament, name="R1")
+    def test_unique_per_stage(self):
+        stage = _run_stage()
+        RescueRound.objects.create(stage=stage, name="R1")
         with pytest.raises(IntegrityError):
-            RescueRound.objects.create(tournament=tournament, name="R1")
+            RescueRound.objects.create(stage=stage, name="R1")
 
-    def test_same_name_allowed_across_tournaments(self):
-        RescueRound.objects.create(tournament=TournamentFactory(), name="R1")
-        # Different tournament -> no collision.
-        RescueRound.objects.create(tournament=TournamentFactory(), name="R1")
+    def test_same_name_allowed_in_two_stages(self):
+        tournament = TournamentFactory()
+        RescueRound.objects.create(stage=_run_stage(tournament), name="R1")
+        RescueRound.objects.create(stage=_run_stage(tournament, RESCUE_STAGE_TYPE_MAZE), name="R1")
         assert RescueRound.objects.filter(name="R1").count() == 2
 
-    def test_shared_across_leagues_in_same_tournament(self):
-        """A round is not league-scoped: two leagues in the same tournament
-        can both reference the same RescueRound row."""
-        tournament = TournamentFactory()
-        round_ = RescueRoundFactory(tournament=tournament)
-        line_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_LINE)
-        maze_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_MAZE)
-        assert round_.tournament_id == line_stage.league.tournament_id
-        assert round_.tournament_id == maze_stage.league.tournament_id
+    def test_rejects_non_run_stage(self):
+        stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
+        with pytest.raises(ValidationError):
+            RescueRound(stage=stage, name="R1").full_clean()
 
 
 class TestRescueMap:
@@ -72,13 +67,13 @@ class TestRescueMap:
 
 
 class TestRescueRun:
-    def test_round_must_belong_to_stage_tournament(self):
+    def test_round_must_belong_to_the_runs_stage(self):
         stage = _run_stage()
-        other_round = RescueRoundFactory()  # different tournament
+        other_round = RescueRoundFactory(stage=_run_stage(stage.league.tournament))
         field = RescueFieldFactory(tournament=stage.league.tournament)
         map_ = RescueMapFactory(stage=stage)
         run = RescueRun(stage=stage, round=other_round, field=field, map=map_)
-        with pytest.raises(ValidationError, match="tournament"):
+        with pytest.raises(ValidationError, match="run's stage"):
             run.full_clean(exclude=["field", "map"])
 
     def test_field_must_belong_to_stage_tournament(self):

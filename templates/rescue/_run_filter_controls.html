@@ -1,0 +1,27 @@
+{# The filters of a Rescue stage's runs list (rescue.views.schedule.RescueRunsView), inside templates/_saved_filter_bar.html. #}
+<div>
+  <label for="runs-round">Round</label>
+  <select class="form-select form-select-sm{% if filters.round %} set{% endif %}" id="runs-round" name="round">
+    <option value="">All rounds</option>
+    {% for value, name in round_choices %}<option value="{{ value }}"{% if value == filters.round %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="runs-field">Field</label>
+  <select class="form-select form-select-sm{% if filters.field %} set{% endif %}" id="runs-field" name="field">
+    <option value="">All fields</option>
+    {% for value, name in field_choices %}<option value="{{ value }}"{% if value == filters.field %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="runs-status">Status</label>
+  <select class="form-select form-select-sm{% if filters.status %} set{% endif %}" id="runs-status" name="status">
+    <option value="">All</option>
+    {% for value, label in status_choices %}<option value="{{ value }}"{% if value == filters.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="runs-q">Team</label>
+  <input class="form-control form-control-sm{% if filters.q %} set{% endif %}" id="runs-q" type="search" name="q" value="{{ filters.q|default:'' }}" placeholder="Search by name" autocomplete="off">
+</div>
+<div class="fbar-cats"><input type="hidden" name="judge" value=""><label><input class="form-check-input" type="checkbox" name="judge" value="none"{% if filters.judge %} checked{% endif %}> Without a judge only</label></div>

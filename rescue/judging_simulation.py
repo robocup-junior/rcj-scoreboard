@@ -38,6 +38,7 @@ from django import forms
 from django.contrib import messages
 from django.shortcuts import redirect, render
 
+from core.roles import Cap
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging import SIMULATION_MAX_TIME_SECONDS, calculate_simulation_score
 from rescue.judging_views import JudgeRunViewBase
@@ -89,6 +90,8 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
             f"This run is {run.get_status_display()} and can no longer be judged "
             "here. Use the manual edit form for corrections.",
         )
+        if not self.holds(Cap.SCHEDULE_VIEW):
+            return self._judge_redirect(stage, run)
         return redirect(
             "rescue:stage_runs",
             slug=self.tournament.slug,

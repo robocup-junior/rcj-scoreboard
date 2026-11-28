@@ -23,7 +23,7 @@ from core.tests.factories import (
     TeamFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from rescue.models import RescueRound, RescueRun
+from rescue.models import RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import RescueRunFactory
 from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
@@ -160,13 +160,6 @@ def test_fixture_generation_refuses_an_archive_that_commits_while_it_waits(stage
 def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
     exc = race(stage.league.tournament, lambda: _raised(lambda: auto_seed_from_source(stage)))
     assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
-
-
-def test_rescue_round_add_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
-    url = reverse("rescue:rounds", kwargs={"slug": tournament.slug})
-    response = race(tournament, lambda: host_client.post(url, {"name": "Late 1"}))
-    assert response.status_code == 423
-    assert not RescueRound.objects.filter(tournament=tournament).exists()
 
 
 def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):

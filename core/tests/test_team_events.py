@@ -421,7 +421,7 @@ def rescue_world(tournament):
 def _run(tournament, world, *, slot_minutes, start_hour=10, start_minute=0):
     from rescue.tests.factories import RescueRunFactory
 
-    round_ = world["round_factory"](tournament=tournament, slot_minutes=slot_minutes)
+    round_ = world["round_factory"](stage=world["stage"], slot_minutes=slot_minutes)
     return RescueRunFactory(
         stage=world["stage"],
         team=world["team"],

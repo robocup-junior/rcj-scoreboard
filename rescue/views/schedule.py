@@ -1,303 +1,463 @@
-"""Rescue schedule generation: the CSV Import and Generator tabs."""
+"""The Rescue stage's Runs page: its rounds, the schedule (generate or import, preview on the
+calendar, drag, save) and the runs list with bulk judge assignment, on one page.
+
+Nothing of a preview is written before Save: Generate and Import render the proposed runs
+(``rescue.schedule_plan``), a drag on the small calendar asks ``probe`` for the checks again, and
+Save posts the rows as shown. Every POST runs under the tournament lock.
+"""
 
 import csv
 import io
-from contextlib import nullcontext
+import json
 from datetime import datetime
 
-from auditlog.models import LogEntry
 from django.contrib import messages
-from django.db import transaction
-from django.http import Http404
-from django.shortcuts import redirect
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.db.models import Count, ProtectedError
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.utils import timezone
-from django.utils.dateformat import format as date_format
+from django.utils.html import format_html
 from django.views.generic import TemplateView
 
-from core.activity.audit import created_changes, import_context, log_bulk
-from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
+from core.calendar.busy import holds
+from core.calendar.component import mini_context
+from core.concurrency import Stale
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.models import Field, tournament_tz
+from core.models import Field, User, tournament_tz
+from core.people import service as people
 from core.roles import Cap
 from core.teams.csv_import import ParsedImport, decode_upload
-from rescue.forms import RescueCsvImportForm, RescueScheduleGeneratorForm
-from rescue.models import RescueRound, RescueRun
-from rescue.schedule_generator import generate_schedule
-from rescue.views.guards import (
-    _is_map_stage,
-    _require_rescue_stage,
-    _require_run_stage,
-    _tournament_names,
+from core.web.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    resolve_filters,
 )
+from core.web.ui import tab_list
+from rescue import schedule_plan as plan
+from rescue.calendar_moves import commit_run_move, judge_lines
+from rescue.forms import (
+    RescueCsvImportForm,
+    RescueRoundForm,
+    RescueRoundsForm,
+    RescueScheduleGeneratorForm,
+)
+from rescue.inspection_gate import KIND
+from rescue.models import RescueRound, RescueRun
+from rescue.schedule_fit import calendar_fit
+from rescue.schedule_generator import generate_schedule
+from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
+from rescue.views.maps import PLAYED_RUN_STATUSES
 
-_SESSION_PREVIEW_KEY = "rescue_schedule_preview"
+PAGE_SIZE = 50
+TABS = (("generate", "Generate"), ("csv", "Import CSV"))
 
 
-class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
-    """Bulk schedule creation: CSV Import + Generator tabs, both funnelling
-    into the same preview -> execute commit step (migration plan Phase
-    3a-D1). The preview lists every team, map and field."""
+def _minutes(moment) -> int:
+    return moment.hour * 60 + moment.minute
+
+
+class RescueRunsView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, TemplateView
+):
+    """GET: the page. POST ``action``: ``add_rounds``, ``edit_round``, ``delete_round``,
+    ``generate`` and ``import_csv`` (render the preview), ``probe`` (the checks of the posted
+    rows, JSON), ``save``, ``assign_judge`` and ``delete`` (the ticked runs)."""
 
     required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_EDIT}
+    template_name = "rescue/run_overview.html"
 
-    template_name = "rescue/schedule.html"
+    @property
+    def run_stage(self):
+        return _require_run_stage(_require_rescue_stage(self.stage))
 
-    def _session_key(self, stage):
-        return f"{_SESSION_PREVIEW_KEY}:{stage.pk}"
+    def page_url(self, **query) -> str:
+        url = reverse(
+            "rescue:stage_runs",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.league.abbrev,
+                "pk": self.stage.pk,
+            },
+        )
+        return url + (f"?tab={query['tab']}" if query.get("tab") else "")
 
-    def _imported_key(self, stage):
-        """Set while the stashed preview came from a CSV (its runs are logged as imported)."""
-        return f"{self._session_key(stage)}:csv"
+    # -- the page --------------------------------------------------------------------
 
-    def _schedule_redirect(self, stage):
-        return redirect(
-            "rescue:stage_schedule",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
+    def filter_spec(self, stage) -> FilterSpec:
+        rounds = {str(pk) for pk in stage.rescue_rounds.values_list("pk", flat=True)}
+        fields = {str(pk) for pk in self.field_names()}
+        statuses = dict(RescueRun.Status.choices)
+        return FilterSpec(
+            key=f"rescue_runs:{stage.pk}",
+            fields={
+                "round": lambda v: v if v in rounds else None,
+                "field": lambda v: v if v in fields else None,
+                "status": lambda v: v if v in statuses else None,
+                "judge": lambda v: v if v == "none" else None,
+                "q": clean_text,
+            },
+        )
+
+    def field_names(self) -> dict[int, str]:
+        return dict(
+            Field.objects.filter(tournament=self.tournament, group=Field.Group.RESCUE)
+            .order_by("name")
+            .values_list("pk", "name")
         )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
+        stage = self.run_stage
+        judges = plan.judges_of(self.tournament)
+        tab = kwargs.get("tab") or self.request.GET.get("tab", "generate")
+        tab = tab if tab in dict(TABS) else "generate"
         ctx.update(
-            {
-                "tournament": self.tournament,
-                "league": stage.league,
-                "stage": stage,
-                "has_maps": _is_map_stage(stage),
-                "tab": kwargs.get("tab") or self.request.GET.get("tab", "generator"),
-                "generator_form": kwargs.get("generator_form")
-                or RescueScheduleGeneratorForm(stage=stage),
-                "csv_form": kwargs.get("csv_form") or RescueCsvImportForm(),
-                "preview": self._preview_rows(stage),
-                "round_names": _tournament_names(RescueRound, stage),
-                "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
-                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
-            }
+            tournament=self.tournament,
+            league=stage.league,
+            stage=stage,
+            has_maps=_is_map_stage(stage),
+            can_edit=Cap.SCHEDULE_EDIT in self.staff.caps(stage.league)
+            and not self.tournament.is_archived,
+            rounds=stage.rescue_rounds.annotate(run_count=Count("runs")).order_by("name"),
+            rounds_form=kwargs.get("rounds_form") or RescueRoundsForm(),
+            generator_form=kwargs.get("generator_form")
+            or RescueScheduleGeneratorForm(stage=stage, judges=judges),
+            csv_form=kwargs.get("csv_form") or RescueCsvImportForm(),
+            tab=tab,
+            schedule_tabs=tab_list(tab, [(k, label, f"?tab={k}") for k, label in TABS]),
+            map_names=list(stage.rescue_maps.values_list("name", flat=True)),
+            judges=sorted(judges.items(), key=lambda j: j[1].casefold()),
         )
+        ctx.update(self.runs_context(stage))
+        if kwargs.get("planned") is not None:
+            ctx.update(self.preview_context(kwargs["planned"], kwargs.get("source", "")))
         return ctx
 
-    def _preview_rows(self, stage):
-        """The stashed preview with each start shown in the tournament's timezone."""
-        rows = self.request.session.get(self._session_key(stage))
-        if not rows:
-            return rows
-        tz = tournament_tz(self.tournament)
-        return [
-            {
-                **r,
-                "start_display": date_format(
-                    datetime.fromisoformat(r["start_time"]).astimezone(tz), "D j M H:i"
+    def runs_context(self, stage) -> dict:
+        spec = self.filter_spec(stage)
+        state = resolve_filters(self.request, self.tournament, spec)
+        values = state.values
+        every = RescueRun.objects.filter(stage=stage)
+        runs = every.select_related("round", "team", "field", "map", "stage__league__tournament")
+        if "round" in values:
+            runs = runs.filter(round_id=values["round"])
+        if "field" in values:
+            runs = runs.filter(field_id=values["field"])
+        if "status" in values:
+            runs = runs.filter(status=values["status"])
+        if "q" in values:
+            runs = runs.filter(team__name__icontains=values["q"])
+        if "judge" in values:
+            runs = runs.exclude(people__role=people.JUDGE)
+        page = Paginator(runs, PAGE_SIZE).get_page(self.request.GET.get("page"))
+        blocks = KIND.blocks(page.object_list)
+        seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
+        busy = plan.double_booked(self.tournament)
+        for run in page.object_list:
+            clearance = blocks.get(run.pk, [None])[0]
+            run.inspection_pill = (
+                None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
+            )
+            run.judges = ", ".join(
+                person.name for role, person in seated.get(run.pk, []) if role == people.JUDGE
+            )
+            run.judge_busy = run.pk in busy
+        rounds = dict(stage.rescue_rounds.values_list("pk", "name"))
+        fields = self.field_names()
+        query = self.request.GET.copy()
+        query.pop("page", None)
+        return {
+            **filter_bar_context(
+                spec,
+                state,
+                shown=page.paginator.count,
+                total=every.count(),
+                noun="run",
+                q_label="Team",
+                choices=(
+                    ("round", "Round", {str(k): v for k, v in rounds.items()}),
+                    ("field", "Field", {str(k): v for k, v in fields.items()}),
+                    ("status", "Status", dict(RescueRun.Status.choices)),
+                    ("judge", "Judge", {"none": "nobody yet"}),
                 ),
-            }
-            for r in rows
-        ]
+            ),
+            "filters": values,
+            "round_choices": [(str(k), v) for k, v in rounds.items()],
+            "field_choices": [(str(k), v) for k, v in fields.items()],
+            "status_choices": RescueRun.Status.choices,
+            "page": page,
+            "page_query": query.urlencode(),
+            "runs": page.object_list,
+            "played_statuses": PLAYED_RUN_STATUSES,
+        }
 
-    def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        action = request.POST.get("action")
-        if action == "generate":
-            return self._generate(request, stage)
-        if action == "import_csv":
-            return self._import_csv(request, stage)
-        if action == "execute":
-            return self._execute(request, stage)
-        raise Http404
+    def preview_context(self, planned, source) -> dict:
+        planned.sort(key=lambda p: (p.start, p.field.name, p.field.pk))
+        items = plan.to_json(self.tournament, planned)
+        tz = tournament_tz(self.tournament)
+        first = planned[0] if planned else None
+        calendar = {}
+        if first is not None:
+            start, end = first.start.astimezone(tz), first.end.astimezone(tz)
+            calendar = mini_context(
+                self.tournament,
+                self.staff,
+                day=start.date().isoformat(),
+                days=sorted({p.start.astimezone(tz).date().isoformat() for p in planned}),
+                start=_minutes(start),
+                end=_minutes(end),
+                held=[first.field.pk],
+            )
+        return {
+            **calendar,
+            "planned": list(zip(planned, items, strict=True)),
+            "items_json": json.dumps(items),
+            "plan_data": {"items": items, "groups": ["rescue"]},
+            "source": source,
+            "warned": sum(1 for p in planned if p.reasons),
+        }
 
-    def _generate(self, request, stage):
-        form = RescueScheduleGeneratorForm(request.POST, stage=stage)
+    # -- POST ------------------------------------------------------------------------
+
+    def locked_post(self, request, *args, **kwargs):
+        stage = self.run_stage
+        # plan_preview.js posts the Save form with probe=1 to ask for the checks only.
+        action = "probe" if request.POST.get("probe") == "1" else request.POST.get("action")
+        handler = {
+            "add_rounds": self.add_rounds,
+            "edit_round": self.edit_round,
+            "delete_round": self.delete_round,
+            "generate": self.generate,
+            "import_csv": self.import_csv,
+            "probe": self.probe,
+            "save": self.save,
+            "assign_judge": self.assign_judge,
+            "delete": self.delete,
+        }.get(action)
+        if handler is None:
+            raise Http404
+        return handler(request, stage)
+
+    def add_rounds(self, request, stage):
+        form = RescueRoundsForm(request.POST)
         if not form.is_valid():
-            ctx = self.get_context_data(generator_form=form, tab="generator")
-            return self.render_to_response(ctx, status=400)
-        data = form.cleaned_data
+            return self.render_to_response(self.get_context_data(rounds_form=form), status=400)
+        added = form.save(stage)
+        messages.success(request, f"Added {', '.join(r.name for r in added)}.")
+        return redirect(self.page_url())
+
+    def edit_round(self, request, stage):
+        round_ = get_object_or_404(RescueRound, pk=request.POST.get("round"), stage=stage)
+        form = RescueRoundForm(request.POST, instance=round_)
+        if form.is_valid():
+            form.save()
+            messages.success(request, f"Saved {round_.name}.")
+        else:
+            messages.error(request, " ".join(e for errs in form.errors.values() for e in errs))
+        return redirect(self.page_url())
+
+    def delete_round(self, request, stage):
+        round_ = get_object_or_404(RescueRound, pk=request.POST.get("round"), stage=stage)
         try:
-            runs = generate_schedule(
-                teams=[t.name for t in data["teams"]],
-                rounds=[r.name for r in data["rounds"]],
-                fields=[f.name for f in data["fields_"]],
+            round_.delete()
+        except ProtectedError:
+            messages.error(request, f"{round_.name} has runs, so it is not deleted.")
+        else:
+            messages.success(request, f"Deleted {round_.name}.")
+        return redirect(self.page_url())
+
+    def generate(self, request, stage):
+        judges = plan.judges_of(self.tournament)
+        form = RescueScheduleGeneratorForm(request.POST, stage=stage, judges=judges)
+        if not form.is_valid():
+            return self.render_to_response(self.get_context_data(generator_form=form), status=400)
+        data = form.cleaned_data
+        rounds, fields, teams = list(data["rounds"]), list(data["fields_"]), list(data["teams"])
+        try:
+            generated = generate_schedule(
+                teams=[t.name for t in teams],
+                rounds=[r.name for r in rounds],
+                fields=[f.name for f in fields],
                 maps=[m.name for m in data["maps"]],
-                days=data["days"],
-                slot_minutes=data["slot_minutes"],
+                slot_minutes=[r.slot_minutes for r in rounds],
                 small_break_multiplier=data["small_break_multiplier"],
                 lunch_minutes=data["lunch_minutes"],
                 start_time=data["start_time"],
                 schedule_mode=data["schedule_mode"],
                 require_maps=_is_map_stage(stage),
+                fit=calendar_fit(stage, teams, fields),
             )
         except ValueError as exc:
             form.add_error(None, str(exc))
-            ctx = self.get_context_data(generator_form=form, tab="generator")
-            return self.render_to_response(ctx, status=400)
+            return self.render_to_response(self.get_context_data(generator_form=form), status=400)
+        picked = User.objects.in_bulk([int(pk) for pk in data["judges"]])
+        seated = [picked[int(pk)] for pk in data["judges"]]
+        by_field = {f.name: seated[i % len(seated)] for i, f in enumerate(fields)} if seated else {}
+        planned = plan.from_generated(stage, generated, by_field)
+        plan.check(stage, planned)
+        return self.render_to_response(self.get_context_data(planned=planned, source="generated"))
 
-        preview = [
-            {
-                "round": r.round_name,
-                "team": r.team_name,
-                "map": r.map_name,
-                "field": r.field_name,
-                "start_time": r.start_time.isoformat(),
-                "normalization_group": r.normalization_group,
-            }
-            for r in runs
-        ]
-        request.session[self._session_key(stage)] = preview
-        request.session[self._slot_key(stage)] = data["slot_minutes"]
-        request.session.pop(self._imported_key(stage), None)
-        messages.info(request, f"Generated {len(preview)} runs. Review, then Execute to commit.")
-        return self._schedule_redirect(stage)
-
-    def _import_csv(self, request, stage):
+    def import_csv(self, request, stage):
         form = RescueCsvImportForm(request.POST, request.FILES)
-        if not form.is_valid():
+
+        def refuse(error):
+            form.add_error("file", error)
             ctx = self.get_context_data(csv_form=form, tab="csv")
             return self.render_to_response(ctx, status=400)
+
+        if not form.is_valid():
+            return self.render_to_response(
+                self.get_context_data(csv_form=form, tab="csv"), status=400
+            )
         raw = decode_upload(request.FILES["file"])
         if isinstance(raw, ParsedImport):
-            form.add_error("file", " ".join(raw.file_errors))
-            ctx = self.get_context_data(csv_form=form, tab="csv")
-            return self.render_to_response(ctx, status=400)
+            return refuse(" ".join(raw.file_errors))
         reader = csv.DictReader(io.StringIO(raw))
-        base_columns = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}
-        expected = base_columns | {"Map"} if _is_map_stage(stage) else base_columns
+        expected = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}
+        if _is_map_stage(stage):
+            expected.add("Map")
         if not expected.issubset(set(reader.fieldnames or [])):
-            form.add_error(
-                "file",
-                "CSV must have columns: " + ", ".join(sorted(expected)),
-            )
-            ctx = self.get_context_data(csv_form=form, tab="csv")
-            return self.render_to_response(ctx, status=400)
-
+            return refuse("CSV must have columns: " + ", ".join(sorted(expected)))
         tz = tournament_tz(self.tournament)
-        preview = []
-        errors = []
-        for i, row in enumerate(reader, start=2):
+        rows, errors = [], []
+        for number, row in enumerate(reader, start=2):
             start_raw = (row.get("StartTime") or "").strip()
             try:
                 start = datetime.fromisoformat(start_raw)
             except ValueError:
-                errors.append(f"Row {i}: invalid StartTime {start_raw!r} (use ISO 8601).")
+                errors.append(f"Row {number}: invalid StartTime {start_raw!r} (use ISO 8601).")
                 continue
             if timezone.is_naive(start):
                 start = timezone.make_aware(start, tz)
-            preview.append(
-                {
-                    "round": (row.get("Round") or "").strip(),
-                    "team": (row.get("Team") or "").strip(),
-                    "map": (row.get("Map") or "").strip(),
-                    "field": (row.get("Field") or "").strip(),
-                    "start_time": start.isoformat(),
-                    "normalization_group": (row.get("NormalizationGroupId") or "").strip(),
-                }
-            )
-        if errors:
-            form.add_error("file", " ".join(errors[:5]))
-            ctx = self.get_context_data(csv_form=form, tab="csv")
-            return self.render_to_response(ctx, status=400)
-
-        request.session[self._session_key(stage)] = preview
-        request.session.pop(self._slot_key(stage), None)
-        request.session[self._imported_key(stage)] = True
-        messages.info(request, f"Parsed {len(preview)} rows. Review, then Execute to commit.")
-        return self._schedule_redirect(stage)
-
-    def _slot_key(self, stage):
-        return f"{self._session_key(stage)}:slot"
-
-    def _record_slot_length(self, request, stage, preview):
-        """A generated schedule's slot length becomes its rounds' run length (the one team
-        events check overlaps against). An imported schedule carries none and changes nothing."""
-        minutes = request.session.get(self._slot_key(stage))
-        if not minutes:
-            return
-        names = {row["round"] for row in preview}
-        for round_ in RescueRound.objects.filter(
-            tournament=self.tournament, name__in=names
-        ).exclude(slot_minutes=minutes):
-            round_.slot_minutes = minutes
-            round_.save(update_fields=["slot_minutes"])
-
-    def _execute(self, request, stage):
-        key = self._session_key(stage)
-        preview = request.session.get(key)
-        if not preview:
-            messages.error(request, "Nothing to execute -- generate or import a schedule first.")
-            return self._schedule_redirect(stage)
-
-        imported = request.session.get(self._imported_key(stage), False)
-        marker = import_context("rescue_csv") if imported else nullcontext()
-        with marker, transaction.atomic():
-            lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
-            tournament_id = stage.league.tournament_id
-            rounds_by_name = {
-                r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
-            }
-            fields_by_name = {
-                f.name: f
-                for f in Field.objects.filter(tournament_id=tournament_id, group=Field.Group.RESCUE)
-            }
-            usable = set(
-                Field.usable_by(stage.league).filter(is_test=False).values_list("pk", flat=True)
-            )
-            maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
-            teams_by_name = {t.name: t for t in stage.league.teams.all()}
-            stage_needs_map = _is_map_stage(stage)
-
-            to_create = []
-            skipped = []
-            for row in preview:
-                field = fields_by_name.get(row["field"])
-                map_ = maps_by_name.get(row["map"]) if row["map"] else None
-                round_ = rounds_by_name.get(row["round"]) if row["round"] else None
-                team = teams_by_name.get(row["team"]) if row["team"] else None
-                reasons = []
-                if field is None:
-                    reasons.append(f"unknown field '{row['field']}'")
-                elif field.is_test:
-                    reasons.append(f"'{field.name}' is a test field")
-                elif field.pk not in usable:
-                    reasons.append(f"{stage.league.abbrev} may not use field '{field.name}'")
-                if stage_needs_map and map_ is None:
-                    reasons.append(f"unknown map '{row['map']}'")
-                if row["round"] and round_ is None:
-                    reasons.append(f"unknown round '{row['round']}'")
-                if row["team"] and team is None:
-                    reasons.append(f"unknown team '{row['team']}'")
-                if reasons:
-                    skipped.append(f"row {len(skipped) + len(to_create) + 1}: {', '.join(reasons)}")
-                    continue
-                to_create.append(
-                    RescueRun(
-                        stage=stage,
-                        round=round_,
-                        team=team,
-                        field=field,
-                        map=map_,
-                        start_time=row["start_time"],
-                        normalization_group=str(row["normalization_group"]),
-                    )
+            cell = {k: (row.get(k) or "").strip() for k in ("Round", "Team", "Map", "Field")}
+            rows.append(
+                (
+                    number,
+                    {
+                        "round": cell["Round"],
+                        "team": cell["Team"],
+                        "map": cell["Map"],
+                        "field": cell["Field"],
+                        "start": start,
+                        "group": (row.get("NormalizationGroupId") or "").strip(),
+                    },
                 )
-
-            RescueRun.objects.bulk_create(to_create)
-            log_bulk(
-                to_create,
-                action=LogEntry.Action.CREATE,
-                actor=request.user,
-                changes_for=created_changes,
             )
-            self._record_slot_length(request, stage, preview)
-            del request.session[key]
-            request.session.pop(self._slot_key(stage), None)
-            request.session.pop(self._imported_key(stage), None)
+        planned, unknown = plan.from_rows(stage, rows)
+        errors += unknown
+        if errors:
+            return refuse(" ".join(errors[:5]))
+        if not planned:
+            return refuse("The CSV has no runs.")
+        plan.check(stage, planned)
+        return self.render_to_response(
+            self.get_context_data(planned=planned, source="csv", tab="csv")
+        )
 
-        if skipped:
+    def probe(self, request, stage):
+        try:
+            planned = plan.parse(stage, request.POST.get("items", ""))
+        except plan.PlanError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        plan.check(stage, planned)
+        return JsonResponse({"items": plan.to_json(self.tournament, planned)})
+
+    def save(self, request, stage):
+        source = request.POST.get("source", "")
+        try:
+            planned = plan.parse(stage, request.POST.get("items", ""))
+        except plan.PlanError as exc:
+            messages.error(request, str(exc))
+            return redirect(self.page_url())
+        try:
+            runs = plan.save(stage, planned, actor=request.user, imported=source == "csv")
+        except plan.PlanError as exc:
+            messages.error(request, f"Nothing was saved. {exc}")
+            plan.check(stage, planned)
+            ctx = self.get_context_data(planned=planned, source=source)
+            return self.render_to_response(ctx, status=400)
+        unjudged = sum(1 for p in planned if p.judge is None)
+        messages.success(
+            request,
+            format_html(
+                "Saved {} run{}.{}",
+                len(runs),
+                "" if len(runs) == 1 else "s",
+                f" {unjudged} without a judge yet." if unjudged else "",
+            ),
+        )
+        return redirect(self.page_url())
+
+    def selected(self, request, stage):
+        return RescueRun.objects.filter(stage=stage, pk__in=request.POST.getlist("run_id"))
+
+    def assign_judge(self, request, stage):
+        """Seat the chosen judge (or nobody) on the ticked runs, then say where the judge is
+        busy then (another run, a match they referee, a calendar item seat). Not refused."""
+        judges = plan.judges_of(self.tournament)
+        raw = request.POST.get("judge", "")
+        if raw and (not raw.isdigit() or int(raw) not in judges):
+            messages.error(request, "Choose a person holding the Rescue judge role.")
+            return redirect(self.page_url())
+        user = User.objects.get(pk=int(raw)) if raw else None
+        runs = list(self.selected(request, stage).select_related("round", "map", "team", "field"))
+        clashes, stale, invalid = [], [], []
+        for run in runs:
+            # The version the list showed: a run changed since then is left alone.
+            shown = request.POST.get(f"version_{run.pk}", "")
+            try:
+                fresh = commit_run_move(
+                    run,
+                    int(shown) if shown.isdigit() else run.version,
+                    run.start_time,
+                    run.field,
+                    judge=user.pk if user else None,
+                )
+            except Stale:
+                stale.append(run)
+                continue
+            except ValidationError as exc:
+                invalid.append(f"{plan.label_of(run)}: {' '.join(exc.messages)}")
+                continue
+            if user is None or fresh.start_time is None:
+                continue
+            end = fresh.start_time + run.length
+            held = holds(
+                self.tournament, fresh.start_time, end, user_ids=[user.pk], exclude_runs={run.pk}
+            )
+            for line in judge_lines(self.tournament, {user.pk: user}, fresh.start_time, end, held):
+                clashes.append(f"{plan.label_of(run)}: {line}")
+        done = len(runs) - len(stale) - len(invalid)
+        who = judges[user.pk] if user else "Nobody"
+        messages.success(request, f"{who} judges {done} run{'' if done == 1 else 's'} now.")
+        if stale:
+            messages.error(
+                request,
+                f"{len(stale)} run(s) changed after the list was shown and were left as they "
+                "are. Reload and try again.",
+            )
+        if invalid:
+            messages.error(request, "Not saved: " + " ".join(invalid))
+        if clashes:
+            messages.warning(request, "Judge busy: " + " ".join(dict.fromkeys(clashes)))
+        return redirect(self.page_url())
+
+    def delete(self, request, stage):
+        """Delete the ticked runs that have not been played; played runs carry a result."""
+        selected = self.selected(request, stage)
+        count = selected.count()
+        _total, per_model = selected.exclude(status__in=PLAYED_RUN_STATUSES).delete()
+        deleted = per_model.get(RescueRun._meta.label, 0)
+        messages.success(request, f"Deleted {deleted} run(s).")
+        if count - deleted:
             messages.warning(
                 request,
-                f"Committed {len(to_create)} runs. Skipped {len(skipped)} rows: "
-                + "; ".join(skipped),
+                f"Skipped {count - deleted} played run(s) (running, scored or signed); "
+                "played runs are not deleted.",
             )
-        else:
-            messages.success(request, f"Committed {len(to_create)} runs.")
-        return redirect(
-            "rescue:stage_runs", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
-        )
+        return redirect(self.page_url())

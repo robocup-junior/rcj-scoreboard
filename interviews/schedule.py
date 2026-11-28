@@ -549,7 +549,7 @@ def preview(
 
 def slots_json(tournament, slots: list[Slot]) -> list[dict]:
     """The slots for the page, in local time: what ``apply`` reads back (``interviews``,
-    ``teams``, ``room``, ``start``, ``end``) plus the name, the check's ``level`` and
+    ``teams``, ``table`` (the room), ``start``, ``end``) plus the name, the check's ``level`` and
     ``reasons``, and the time and room in words."""
     tz = tournament_tz(tournament)
     out = []
@@ -559,7 +559,7 @@ def slots_json(tournament, slots: list[Slot]) -> list[dict]:
             {
                 "interviews": [i.pk for i in slot.interviews],
                 "teams": [t.pk for t in slot.teams],
-                "room": slot.room.pk,
+                "table": slot.room.pk,
                 "start": f"{start:%Y-%m-%dT%H:%M}",
                 "end": f"{end:%Y-%m-%dT%H:%M}",
                 "name": slot.name,
@@ -595,7 +595,7 @@ def _parse(tournament, interviews, raw: str) -> list[Slot]:
                 raise TypeError
             group = [by_pk[int(pk)] for pk in row["interviews"]]
             members = [teams[int(pk)] for pk in row["teams"]]
-            room = rooms[int(row["room"])]
+            room = rooms[int(row["table"])]
             start, end = (
                 datetime.datetime.fromisoformat(row[k]).replace(tzinfo=tz) for k in ("start", "end")
             )

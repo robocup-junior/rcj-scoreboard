@@ -17,41 +17,66 @@ from rescue.schedule_generator import (
 
 def test_validate_requires_teams_rounds_fields():
     with pytest.raises(ValueError, match="at least one team"):
-        validate_schedule_inputs(teams=[], rounds=["R1"], fields=["F1"], maps=["M1"], days=1)
+        validate_schedule_inputs(teams=[], rounds=["R1"], fields=["F1"], maps=["M1"])
 
 
 def test_validate_requires_maps():
     with pytest.raises(ValueError, match="at least one map"):
-        validate_schedule_inputs(teams=["A"], rounds=["R1"], fields=["F1"], maps=[], days=1)
+        validate_schedule_inputs(teams=["A"], rounds=["R1"], fields=["F1"], maps=[])
 
 
 def test_validate_rounds_must_match_maps_count():
     with pytest.raises(ValueError, match="rounds must match"):
-        validate_schedule_inputs(
-            teams=["A"], rounds=["R1", "R2"], fields=["F1"], maps=["M1"], days=2
+        validate_schedule_inputs(teams=["A"], rounds=["R1", "R2"], fields=["F1"], maps=["M1"])
+
+
+@pytest.mark.parametrize(("n_rounds", "n_fields"), [(3, 4), (5, 2), (4, 3)])
+def test_rounds_need_not_divide_by_fields_and_every_field_is_used(n_rounds, n_fields):
+    teams = [f"T{i}" for i in range(8)]
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=teams,
+            rounds=[f"R{i}" for i in range(n_rounds)],
+            fields=[f"F{i}" for i in range(n_fields)],
+            maps=[f"M{i}" for i in range(n_rounds)],
+            days=None,
+            slot_minutes=[12] * n_rounds,
         )
+    )
+    assert {r.field_name for r in runs} == {f"F{i}" for i in range(n_fields)}
+    for team in teams:
+        assert sorted(r.round_name for r in runs if r.team_name == team) == sorted(
+            f"R{i}" for i in range(n_rounds)
+        )
+    starts = [(r.team_name, r.start_time) for r in runs]
+    assert len(starts) == len(set(starts))
 
 
-def test_validate_rounds_must_be_divisible_by_fields():
-    with pytest.raises(ValueError, match="divisible by"):
+def test_validate_needs_one_run_length_per_round():
+    with pytest.raises(ValueError, match="one run length per round"):
         validate_schedule_inputs(
             teams=["A"],
-            rounds=["R1", "R2", "R3"],
-            fields=["F1", "F2"],
-            maps=["M1", "M2", "M3"],
-            days=1,
+            rounds=["R1", "R2"],
+            fields=["F1"],
+            maps=["M1", "M2"],
+            slot_minutes=[10],
         )
 
 
-def test_validate_days_must_equal_rounds_over_fields():
-    with pytest.raises(ValueError, match=r"Selected days \(1\) must equal rounds / fields \(2\)"):
-        validate_schedule_inputs(
-            teams=["A"],
-            rounds=["R1", "R2", "R3", "R4"],
+def test_each_round_advances_by_its_own_minutes():
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=["A", "B"],
+            rounds=["R1", "R2"],
             fields=["F1", "F2"],
-            maps=["M1", "M2", "M3", "M4"],
+            maps=["M1", "M2"],
             days=1,
+            slot_minutes=[10, 20],
+            small_break_multiplier=2,
         )
+    )
+    # R1 at 9:00 (10 min), break 2 x 10 min, R2 at 9:30.
+    assert sorted({r.start_time.minute for r in runs}) == [0, 30]
 
 
 def _base_kwargs(**overrides):
@@ -61,7 +86,7 @@ def _base_kwargs(**overrides):
         fields=["F1", "F2"],
         maps=["M1", "M2", "M3", "M4"],
         days=2,
-        slot_minutes=12,
+        slot_minutes=[12] * 4,
         small_break_multiplier=3,
         lunch_minutes=90,
         start_time=datetime(2026, 7, 17, 9, 0),
@@ -118,7 +143,7 @@ def test_generate_schedule_keeps_slot_length_across_dst_change(start):
             fields=["F1"],
             maps=["M1"],
             days=1,
-            slot_minutes=30,
+            slot_minutes=[30],
             start_time=start,
         )
     )
@@ -150,6 +175,7 @@ def test_generate_schedule_next_day_start_is_a_real_local_time_across_dst_gap(
             fields=["F1"],
             maps=["M1", "M2"],
             days=2,
+            slot_minutes=[12, 12],
             start_time=datetime(2027, 3, 27, *first_day_start, tzinfo=berlin),
         )
     )
@@ -157,3 +183,26 @@ def test_generate_schedule_next_day_start_is_a_real_local_time_across_dst_gap(
     stored = datetime.fromisoformat(day_two.isoformat()).astimezone(berlin)
     assert stored.replace(tzinfo=None) == day_two.replace(tzinfo=None)
     assert (stored.hour, stored.minute) == expected_day_two
+
+
+def test_a_round_the_calendar_pushes_into_the_next_morning_skips_no_day():
+    day_one = datetime(2026, 7, 17, 9, tzinfo=UTC)
+    day_two = datetime(2026, 7, 18, 9, 30, tzinfo=UTC)
+    runs = generate_schedule(
+        teams=["A", "B"],
+        rounds=["R1", "R2"],
+        fields=["F1"],
+        maps=[],
+        slot_minutes=[12, 12],
+        small_break_multiplier=0,
+        lunch_minutes=0,
+        start_time=day_one,
+        require_maps=False,
+        rng=random.Random(0),
+        # Day one is taken: the calendar pushes R1 into day two's morning.
+        fit=lambda start, length, pairs: max(start, day_two),
+    )
+    assert {r.start_time.date() for r in runs} == {day_two.date()}
+    assert min(r.start_time for r in runs if r.round_name == "R2") == datetime(
+        2026, 7, 18, 10, tzinfo=UTC
+    )

@@ -200,7 +200,7 @@ The People and Messages groups fold like the sport groups below
 
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
-every league of the sport shares (Rescue: Rounds, Fields, Inspection, Interviews,
+every league of the sport shares (Rescue: Fields, Inspection, Interviews,
 Ranking, Documents, Cabinet, People; OnStage: Teams, Schedule, Fields & rooms,
 People, Documents, Cabinet; Soccer: Enter results, Schedule, Referees, Modules,
 Ranking, Inspection, Interviews, Documents, Cabinet, People), each gated on one

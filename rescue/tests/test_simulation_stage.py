@@ -10,7 +10,6 @@ the specific Simulation cross-cuts those files' Line/Maze-focused fixtures
 don't exercise.
 """
 
-import io
 from datetime import datetime
 
 import pytest
@@ -22,7 +21,7 @@ from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
 from rescue.run_writes import run_version
 from rescue.schedule_generator import generate_schedule
-from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
+from rescue.tests.factories import RescueFieldFactory
 from rescue.tests.views_helpers import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
@@ -86,7 +85,7 @@ def test_generate_schedule_without_maps_leaves_map_name_blank():
         fields=["F1", "F2"],
         maps=[],
         days=2,
-        slot_minutes=12,
+        slot_minutes=[12] * 4,
         small_break_multiplier=3,
         lunch_minutes=90,
         start_time=datetime(2026, 7, 17, 9, 0),
@@ -158,95 +157,9 @@ def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client)
         )
     )
     assert resp.status_code == 200
-    assert b"Schedule" in resp.content
+    assert b"schedule" in resp.content
     assert b"Run overview" not in resp.content  # sanity: not the runs page itself
     assert b">Maps<" not in resp.content
-
-
-# ---------------------------------------------------------------------------
-# Schedule generator/CSV/execute end-to-end for Simulation (no maps)
-# ---------------------------------------------------------------------------
-
-
-def test_generator_creates_simulation_runs_without_selecting_maps(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _sim_stage(tournament)
-    teams = [TeamFactory(league=stage.league, name=f"Team{i}") for i in range(4)]
-    rounds = [RescueRoundFactory(tournament=tournament, name=f"R{i}") for i in range(4)]
-    fields = [RescueFieldFactory(tournament=tournament, name=f"F{i}") for i in range(2)]
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    schedule_url = _url("stage_schedule", tournament, stage.league, pk=stage.pk)
-    resp = client.post(
-        schedule_url,
-        {
-            "action": "generate",
-            "teams": [t.pk for t in teams],
-            "rounds": [r.pk for r in rounds],
-            "fields_": [f.pk for f in fields],
-            "days": 2,
-            "slot_minutes": 12,
-            "small_break_multiplier": 3,
-            "lunch_minutes": 90,
-            "start_time": "2026-07-17T09:00",
-            "schedule_mode": "scrambled",
-        },
-    )
-    assert resp.status_code in (302, 303), resp.content
-    assert RescueRun.objects.filter(stage=stage).count() == 0
-
-    resp = client.post(schedule_url, {"action": "execute"})
-    assert resp.status_code in (302, 303)
-    runs = list(RescueRun.objects.filter(stage=stage))
-    assert len(runs) == 16
-    assert all(r.map_id is None for r in runs)
-
-
-def test_csv_import_without_map_column_creates_simulation_runs(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _sim_stage(tournament)
-    team = TeamFactory(league=stage.league, name="Team0")
-    round_ = RescueRoundFactory(tournament=tournament, name="R1")
-    field = RescueFieldFactory(tournament=tournament, name="F1")
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    csv_content = (
-        "Round,Team,Field,StartTime,NormalizationGroupId\n"
-        f"{round_.name},{team.name},{field.name},2026-07-17T09:00,1\n"
-    ).encode()
-    upload = io.BytesIO(csv_content)
-    upload.name = "schedule.csv"
-
-    schedule_url = _url("stage_schedule", tournament, stage.league, pk=stage.pk)
-    resp = client.post(schedule_url, {"action": "import_csv", "file": upload})
-    assert resp.status_code in (302, 303), resp.content
-
-    resp = client.post(schedule_url, {"action": "execute"})
-    assert resp.status_code in (302, 303)
-    run = RescueRun.objects.get(stage=stage)
-    assert run.team == team
-    assert run.field == field
-    assert run.map_id is None
-
-
-def test_csv_import_missing_map_column_still_required_for_line_stage(client):
-    """The Map column stays mandatory for a Line/Maze stage even though it
-    is now optional for Simulation -- confirms the two paths didn't get
-    conflated."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    upload = io.BytesIO(
-        b"Round,Team,Field,StartTime,NormalizationGroupId\nR1,TeamA,F1,2026-07-17T09:00,1\n"
-    )
-    upload.name = "bad.csv"
-    resp = client.post(
-        _url("stage_schedule", tournament, stage.league, pk=stage.pk),
-        {"action": "import_csv", "file": upload},
-    )
-    assert resp.status_code == 400
-    assert b"must have columns" in resp.content
 
 
 # ---------------------------------------------------------------------------

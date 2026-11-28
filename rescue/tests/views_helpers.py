@@ -73,13 +73,6 @@ def _map_import_url(tournament, league, stage, map_):
     )
 
 
-def _schedule_url(tournament, league, stage):
-    return reverse(
-        "rescue:stage_schedule",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-
-
 def _runs_url(tournament, league, stage):
     return reverse(
         "rescue:stage_runs",

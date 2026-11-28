@@ -182,10 +182,15 @@ class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
             rows=list(zip(plan.slots, items, strict=True)),
             items_json=json.dumps(items),
             hidden=[(n, v) for n in FIELDS for v in form.data.getlist(n)],
-            # The calendar shows the rooms and the fields of the planned interviews' sports.
+            # The calendar shows the rooms, other locations and the fields of the planned
+            # interviews' sports (static/js/plan_preview.js reads ``groups``).
             plan_data={
                 "items": items,
-                "sports": sorted({i.league.league_type for s in plan.slots for i in s.interviews}),
+                "groups": [
+                    "room",
+                    "other",
+                    *sorted({i.league.league_type for s in plan.slots for i in s.interviews}),
+                ],
             },
         )
         return ctx

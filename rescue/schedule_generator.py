@@ -16,11 +16,16 @@ flow used by the view can render a ``GeneratedRun`` preview before anything
 is persisted, matching the source CMS's "Generate Schedule" -> "Execution"
 split and the CatiGoal-import preview/commit pattern already used elsewhere
 in this app.
+
+``slot_minutes`` gives each round its own run length. ``fit`` (optional) is asked, before the
+runs of one start time are placed, for the earliest start at or after the cursor where those
+``(team, field)`` pairs fit; with ``None`` the times are the plain grid.
 """
 
 from __future__ import annotations
 
 import random
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -61,14 +66,15 @@ def generate_schedule(
     rounds: list[str],
     fields: list[str],
     maps: list[str],
-    days: int,
-    slot_minutes: int,
+    days: int | None = None,
+    slot_minutes: Sequence[int],
     small_break_multiplier: int,
     lunch_minutes: int,
     start_time: datetime,
     schedule_mode: str = SCHEDULE_MODE_SCRAMBLED,
     require_maps: bool = True,
     rng: random.Random | None = None,
+    fit: Callable[[datetime, timedelta, list[tuple[str, str]]], datetime] | None = None,
 ) -> list[GeneratedRun]:
     """Return the generated run list. Callers must run
     :func:`validate_schedule_inputs` first (also invoked here defensively).
@@ -87,14 +93,16 @@ def generate_schedule(
         rounds=rounds,
         fields=fields,
         maps=maps,
-        days=days,
+        slot_minutes=slot_minutes,
         require_maps=require_maps,
     )
     rng = rng or random.Random()
 
     num_fields = len(fields)
     num_rounds = len(rounds)
-    rounds_per_day = num_rounds // days
+    if days is None:
+        days = -(-num_rounds // num_fields)
+    rounds_per_day = -(-num_rounds // days)
 
     shuffled_teams = list(teams)
     rng.shuffle(shuffled_teams)
@@ -107,6 +115,7 @@ def generate_schedule(
     start = start_time
     original_hour, original_minute = start_time.hour, start_time.minute
     day_count = 0
+    day = start_time  # the planned day; ``fit`` may push its last round into the next one
 
     for r in range(num_rounds):
         # Rotate each field-column by one team so a different team visits
@@ -122,13 +131,16 @@ def generate_schedule(
         shifted_columns = columns[shift_count:] + columns[:shift_count]
         max_len = max((len(c) for c in columns), default=0)
 
+        length = timedelta(minutes=slot_minutes[r])
         for slot in range(max_len):
-            for idx in range(num_fields):
-                column = shifted_columns[idx]
-                team_name = column[slot] if slot < len(column) else ""
-                if not team_name:
-                    continue
-
+            occupied = [
+                (idx, shifted_columns[idx][slot])
+                for idx in range(num_fields)
+                if slot < len(shifted_columns[idx]) and shifted_columns[idx][slot]
+            ]
+            if fit is not None and occupied:
+                start = fit(start, length, [(team, fields[idx]) for idx, team in occupied])
+            for idx, team_name in occupied:
                 if schedule_mode == SCHEDULE_MODE_FIXED_MAP:
                     norm_id = r + 1
                     map_name = maps[r] if maps else ""
@@ -146,7 +158,7 @@ def generate_schedule(
                         normalization_group=norm_id,
                     )
                 )
-            start = _after(start, timedelta(minutes=slot_minutes))
+            start = _after(start, length)
 
         is_last_round_of_day = (r + 1) % rounds_per_day == 0
         is_last_round_overall = r == num_rounds - 1
@@ -154,13 +166,14 @@ def generate_schedule(
             if (r + 1) % rounds_per_day == 2:
                 start = _after(start, timedelta(minutes=lunch_minutes))
             else:
-                start = _after(start, timedelta(minutes=slot_minutes * small_break_multiplier))
+                start = _after(start, length * small_break_multiplier)
         elif not is_last_round_overall:
-            next_day = start + timedelta(days=1)
-            next_day = next_day.replace(
+            # The morning after the planned day; a cursor the calendar already pushed past it
+            # carries on from where it is, so no day is skipped.
+            morning = (day + timedelta(days=1)).replace(
                 hour=original_hour, minute=original_minute, second=0, microsecond=0
-            )
-            start = next_day + timedelta(hours=1)
+            ) + timedelta(hours=1)
+            start = day = max(start, morning)
             if start.tzinfo is not None:
                 # The wall-clock target can fall in a spring-forward gap; a
                 # UTC round trip moves it to the real instant the stored run
@@ -177,7 +190,7 @@ def validate_schedule_inputs(
     rounds: list[str],
     fields: list[str],
     maps: list[str],
-    days: int,
+    slot_minutes: Sequence[int] | None = None,
     require_maps: bool = True,
 ) -> None:
     """Raise :class:`ValueError` with the same messages as the source CMS's
@@ -189,11 +202,5 @@ def validate_schedule_inputs(
             raise ValueError("Please select at least one map.")
         if len(rounds) != len(maps):
             raise ValueError("Number of selected rounds must match number of selected maps.")
-    if len(rounds) % len(fields) != 0:
-        raise ValueError(
-            "For a valid schedule, the number of rounds must be divisible by the "
-            "number of selected fields."
-        )
-    expected_days = len(rounds) // len(fields)
-    if days != expected_days:
-        raise ValueError(f"Selected days ({days}) must equal rounds / fields ({expected_days}).")
+    if slot_minutes is not None and len(slot_minutes) != len(rounds):
+        raise ValueError("Give one run length per round.")

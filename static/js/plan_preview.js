@@ -1,17 +1,21 @@
-/* The Schedule tab's preview (templates/interviews/schedule.html): the planned interviews as the
- * proposed layer of the small calendar (calendar/_mini.html, calendar_app.js in window mode), every
- * planned day side by side, next to the rooms and the fields of their sports. A drag there fires
- * "rcj-proposed-change": the moved time and room go into the slots Schedule posts (the form's
- * "items" input), and the page asks the server for the calendar's checks again (POST probe=1,
- * interviews.schedule_views.ScheduleView), shown on the items and in the table.
+/* A planner's preview on the small calendar (calendar/_mini.html, calendar_app.js in window mode):
+ * the interview Schedule tab (templates/interviews/schedule.html) and the Rescue stage's Runs page
+ * (templates/rescue/run_overview.html). The planned slots are the proposed layer, every planned day
+ * side by side, next to the location groups the page names. A drag there fires
+ * "rcj-proposed-change": the moved time and location go into the slots the page posts (the
+ * [data-plan-form] form's "items" input), and the page asks the server for its checks again (POST
+ * probe=1), shown on the items and in the table (tr[data-slot]). A control in a row with
+ * data-slot-field="<key>" (a judge pick) sets that key of its slot and checks again too.
+ *
+ * #plan-data: {items: [{start, end, table, label, level, reasons, when, where, ...}], groups: [...]}.
  */
 (() => {
   'use strict';
   const cal = window.RCJCalendar, data = document.getElementById('plan-data');
   if (!cal || !data) return;
-  const { items: slots, sports } = JSON.parse(data.textContent);
+  const { items: slots, groups } = JSON.parse(data.textContent);
   if (!slots.length) return;
-  const form = document.querySelector('[data-interview-plan]');
+  const form = document.querySelector('[data-plan-form]');
   const input = form && form.querySelector('input[name="items"]');
   const status = document.querySelector('[data-plan-status]');
   const caption = document.querySelector('[data-mini-caption]');
@@ -22,22 +26,20 @@
   const say = (text) => { if (status) status.textContent = text; };
   const proposed = () => slots.map((s, n) => ({
     id: -(n + 1), name: s.label, day: s.start.slice(0, 10), start: minutes(s.start), end: minutes(s.end),
-    tables: [s.room], level: s.level, reasons: s.reasons,
+    tables: [s.table], level: s.level, reasons: s.reasons,
   }));
 
-  // The window: every planned day, an hour around the planned times, the planned rooms plus every
-  // room, other location and field of the interviews' sports (empty columns draw narrow), and the
-  // Calendar items lane when an item of those days holds no location. On a narrow screen the
-  // grid scrolls sideways to the first planned interview.
+  // The window: every planned day, an hour around the planned times, the planned locations plus
+  // every location of the page's groups (empty columns draw narrow), and the Calendar items lane
+  // when an item of those days holds no location. On a narrow screen the grid scrolls sideways to
+  // the first planned slot.
   function frame() {
     const items = proposed();
     const days = [...new Set(items.map((i) => i.day))].sort();
     const from = Math.max(0, Math.floor((Math.min(...items.map((i) => i.start)) - MARGIN) / 15) * 15);
     const to = Math.min(1440, Math.ceil((Math.max(...items.map((i) => i.end)) + MARGIN) / 15) * 15);
     const held = new Set(items.map((i) => i.tables[0]));
-    const tables = cal.data().tables
-      .filter((t) => held.has(t.id) || t.group === 'room' || t.group === 'other' || sports.includes(t.group))
-      .map((t) => t.id);
+    const tables = cal.data().tables.filter((t) => held.has(t.id) || groups.includes(t.group)).map((t) => t.id);
     // calendar_app.js puts an item in the lane when it holds no card column (cardsIn).
     const lane = cal.data().events.some((e) => (e.venue || !(e.held || []).length) && e.segments.some((s) => days.includes(s.day)));
     cal.setProposed(items);
@@ -64,7 +66,7 @@
   }
 
   let seq = 0;
-  const unchecked = new Set(); // slots moved since the last check that came back
+  const unchecked = new Set(); // slots changed since the last check that came back
   async function check() {
     if (input) input.value = JSON.stringify(slots);
     if (!form) return;
@@ -74,18 +76,19 @@
     body.set('probe', '1');
     let r = null, j = {};
     try {
-      r = await fetch(form.action, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      // getAttribute: an <input name="action"> in the form shadows form.action.
+      r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' } });
       j = await r.json();
     } catch (e) { /* offline, or an answer that is not JSON: said below */ }
-    if (mine !== seq) return; // a newer drag is being checked
+    if (mine !== seq) return; // a newer change is being checked
     if (!r || !r.ok || !Array.isArray(j.items)) {
-      // Schedule saves past warnings, so a moved slot must not keep its old "no warnings".
-      const reason = 'Not checked at its new time. Move it again or Preview again.';
+      // Saving goes past warnings, so a changed slot must not keep its old "no warnings".
+      const reason = 'Not checked after the change. Change it again or preview again.';
       unchecked.forEach((n) => Object.assign(slots[n], { level: 'amber', reasons: [reason] }));
       cal.setProposed(proposed());
       if (input) input.value = JSON.stringify(slots);
       fill();
-      say((j && j.error) || 'The checks could not be run. Move the interview again or Preview again.');
+      say((j && j.error) || 'The checks could not be run. Change it again or preview again.');
       return;
     }
     unchecked.clear();
@@ -94,7 +97,7 @@
     if (input) input.value = JSON.stringify(slots);
     fill();
     const warned = slots.filter((s) => s.reasons.length).length;
-    say(warned ? warned + ' interview' + (warned === 1 ? ' has' : 's have') + ' warnings.' : 'Checked: no warnings.');
+    say(warned ? 'Checked: ' + warned + ' of ' + slots.length + ' with warnings.' : 'Checked: no warnings.');
   }
 
   addEventListener('rcj-proposed-change', (e) => {
@@ -104,8 +107,15 @@
       unchecked.add(-p.id - 1);
       s.start = p.day + 'T' + hhmm(p.start);
       s.end = p.day + 'T' + hhmm(Math.min(p.end, 1439)); // an item ends on its own day ("24:00" is no time)
-      if ((p.tables || []).length) s.room = p.tables[0];
+      if ((p.tables || []).length) s.table = p.tables[0];
     }
+    check();
+  });
+  document.addEventListener('change', (e) => {
+    const control = e.target.closest('[data-slot-field]'), row = control && control.closest('tr[data-slot]');
+    if (!row || !slots[+row.dataset.slot]) return;
+    slots[+row.dataset.slot][control.dataset.slotField] = control.value;
+    unchecked.add(+row.dataset.slot);
     check();
   });
   frame();

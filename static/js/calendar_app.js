@@ -452,12 +452,14 @@
   const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
     .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
   function cardBody(it, start, title, px, w = 99) {
-    const tm = hhmm(start), teams = teamsText(it), ppl = peopleLine(it.people);
+    // A run reads "R2 · Line Followers" (its code is the round, never its number) on one line.
+    const run = it.kind === 'run', tm = hhmm(start), teams = run ? title + ' · ' + teamsText(it) : teamsText(it), ppl = peopleLine(it.people);
+    if (run) title = '';
     const line = (cls, ...kids) => h('div', { class: cls }, ...kids);
     const first = w < 50 ? [line('c1 solo', h('b', {}, tm))] : null;
     if (px < 17) return first || [line('c1', h('b', {}, tm), ' ', teams || title)];
     if (first) return first.concat(line('c2', teams || title), ppl ? line('c3', ...ppl) : null);
-    if (px < 38) return [line('c1', h('b', {}, tm), ' ', teams || title), ppl ? line('c3', ...ppl) : teams ? line('c2', title) : null];
+    if (px < 38) return [line('c1', h('b', {}, tm), ' ', teams || title), ppl ? line('c3', ...ppl) : teams && title ? line('c2', title) : null];
     return [line('c1 solo', h('b', {}, tm + ' ' + title)), teams ? line('c2', teams) : null, ppl ? line('c3', ...ppl) : null];
   }
 

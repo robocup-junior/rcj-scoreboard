@@ -229,18 +229,27 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
         for event in events_overlapping(tournament, [team.pk], start, end):
             amber(TEAM, f"{team.name} is in the calendar item {event.name} then.")
 
-    if users:
-        for hold in held:
-            for user_id in sorted(hold.user_ids & set(users)):
-                name = _name(users[user_id])
-                if hold.kind == "run":
-                    amber(JUDGE, f"{name} is already on run {hold.pk} then.")
-                else:
-                    amber(JUDGE, f"{name} referees {hold.label} then.")
-        for name, user_id in seats_overlapping(tournament, users, start, end):
-            amber(JUDGE, f"{_name(users[user_id])} is in the calendar item {name} then.")
+    for line in judge_lines(tournament, users, start, end, held):
+        amber(JUDGE, line)
     verdict.soft = list(dict.fromkeys(verdict.soft))
     return verdict
+
+
+def judge_lines(tournament, users, start, end, held) -> list[str]:
+    """What keeps the judges ``users`` (``{user id: user}``) busy during ``[start, end)``: the
+    runs and matches among ``held`` (``core.calendar.busy.holds`` of that span) they are on, and
+    the calendar items seating them. The run move check and bulk judge assignment share it."""
+    lines = []
+    for hold in held:
+        for user_id in sorted(hold.user_ids & set(users)):
+            name = _name(users[user_id])
+            if hold.kind == "run":
+                lines.append(f"{name} is already on run {hold.pk} then.")
+            else:
+                lines.append(f"{name} referees {hold.label} then.")
+    for name, user_id in seats_overlapping(tournament, users, start, end):
+        lines.append(f"{_name(users[user_id])} is in the calendar item {name} then.")
+    return lines
 
 
 def _name(user) -> str:

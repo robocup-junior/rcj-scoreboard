@@ -240,7 +240,7 @@ def test_a_run_and_an_interview_side_by_side_warn_the_same_both_ways(host_client
     """One run length everywhere (``RescueRun.length``): the round's slot, or with no round the
     map's duration; either way 15 minutes here, so an interview at 10:12 clashes."""
     if length_from == "round slot":
-        w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=15)
+        w.run.round = RescueRoundFactory(stage=w.run.stage, slot_minutes=15)
     else:
         w.run.map.duration_seconds = 15 * 60
         w.run.map.save()
@@ -317,7 +317,7 @@ def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(
 
 
 def test_the_card_is_as_long_as_the_round_slot(host, w):
-    w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=20)
+    w.run.round = RescueRoundFactory(stage=w.run.stage, slot_minutes=20)
     w.run.save()
     assert shown(host, w.t, w.run)["dur"] == 20
 
