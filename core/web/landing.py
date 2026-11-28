@@ -87,15 +87,40 @@ def live_tournaments(user) -> list:
     ]
 
 
+def hosted_tournament(user):
+    """The tournament a host lands in: among the non-archived ones ``user`` hosts, the active
+    one (several: the earliest to start), else the nearest upcoming one, else the most recent
+    past one. None when they host none."""
+    from core.models import Tournament, tournament_tz
+
+    if not user.is_authenticated:
+        return None
+    hosted = Tournament.objects.filter(
+        memberships__user=user,
+        memberships__role=TournamentMembership.Role.HOST,
+        is_archived=False,
+    ).order_by("start_date", "name")
+    by_status = {"live": [], "upcoming": [], "past": []}
+    for tournament in hosted:
+        today = datetime.now(tournament_tz(tournament)).date()
+        by_status[tournament_status(tournament, today)[0]].append(tournament)
+    if by_status["live"] or by_status["upcoming"]:
+        return (by_status["live"] or by_status["upcoming"])[0]
+    return max(by_status["past"], key=lambda t: t.end_date, default=None)
+
+
 def landing_tournament(user):
     """Where sign-in and ``/`` take ``user``, else None (Home):
 
-    1. the one non-archived tournament the user is linked to (``linked_tournaments``; admin
+    1. a host: their hosted tournament (``hosted_tournament``);
+    2. the one non-archived tournament the user is linked to (``linked_tournaments``; admin
        rights alone are no link), active or not: it is their home screen;
-    2. else the active one (``live_tournaments``): with several, the user's own; still not
+    3. else the active one (``live_tournaments``): with several, the user's own; still not
        exactly one: None."""
     from core.scopes import linked_tournaments
 
+    if hosted := hosted_tournament(user):
+        return hosted
     own = list(linked_tournaments(user).filter(is_archived=False))
     if len(own) == 1:
         return own[0]
@@ -105,20 +130,27 @@ def landing_tournament(user):
     return live[0] if len(live) == 1 else None
 
 
+def _dashboard_url(tournament) -> str:
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+
+
 def landing_tournament_url(user) -> str | None:
     """The dashboard of ``landing_tournament(user)``, or None."""
     tournament = landing_tournament(user)
-    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) if tournament else None
+    return _dashboard_url(tournament) if tournament else None
 
 
 def post_login_url(user) -> str:
-    """The team portal for a member of exactly one team with no other role
-    (``member_portal_url``); My reviews when the user's only role is document reviewer in
-    exactly one tournament, My interviews when it is interviewer there; else (a user who is also
-    a host, staff, team contact, referee or admin, or both reviewer and interviewer, too) the
-    dashboard of ``landing_tournament``; else ``settings.LOGIN_REDIRECT_URL``."""
+    """A host's tournament (``hosted_tournament``) first; then the team portal for a member of
+    exactly one team with no other role (``member_portal_url``); My reviews when the user's only
+    role is document reviewer in exactly one tournament, My interviews when it is interviewer
+    there; else (a user who is also staff, team contact, referee or admin, or both reviewer and
+    interviewer, too) the dashboard of ``landing_tournament``; else
+    ``settings.LOGIN_REDIRECT_URL``."""
     from documents.models import Reviewer
 
+    if hosted := hosted_tournament(user):
+        return _dashboard_url(hosted)
     if url := member_portal_url(user):
         return url
     reviewing = set(

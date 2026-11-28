@@ -57,13 +57,15 @@ def tournament_timezone(parser, token):
 @register.inclusion_tag("tournament/_running_banner.html", takes_context=True)
 def running_banner(context, tournament):
     """Names the other active tournaments (``live_tournaments``) the caller may see, so they
-    notice working in the wrong one. None in an archived tournament: it is read-only."""
+    notice working in the wrong one. Only for a caller who can change something here (any
+    staff capability, the shell's ``nav_caps``); none for the public or read-only view, and
+    none in an archived tournament: it is read-only."""
     from datetime import datetime
 
     from core.models import tournament_tz
     from core.web.landing import live_tournaments, tournament_status
 
-    if tournament.is_archived:
+    if tournament.is_archived or not context.get("nav_caps"):
         return {}
     others = [t for t in live_tournaments(context["request"].user) if t.pk != tournament.pk]
     today = datetime.now(tournament_tz(tournament)).date()
