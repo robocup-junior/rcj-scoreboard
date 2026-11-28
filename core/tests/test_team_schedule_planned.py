@@ -30,10 +30,10 @@ def test_unscheduled_planned_rounds_are_listed_as_not_yet_scheduled():
     generate_swiss_round(stage)
     team = _team_of(stage)
     # Planned rounds show once their matches are published; an internal round shows nothing.
-    assert team_schedule(team, include_results=True)["unscheduled"] == []
+    assert team_schedule(team)["unscheduled"] == []
     publish_stage(stage)
 
-    schedule = team_schedule(team, include_results=True)
+    schedule = team_schedule(team)
 
     rounds = [
         r.round for r in schedule["unscheduled"] if "Round" in r.round and "not yet" in r.round

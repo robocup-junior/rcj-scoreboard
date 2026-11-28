@@ -217,6 +217,7 @@ PUBLIC_PAGES = frozenset(
     {
         "tournament:dashboard",
         "tournament:league_detail",
+        "tournament:public_calendar",  # the read-only calendar's items (core.calendar.public)
         "tournament:team_schedule",  # Find your team
         "tournament:team_follow",  # the team schedule's Follow form
         "soccer:landing",
