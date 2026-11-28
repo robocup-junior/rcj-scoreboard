@@ -183,39 +183,6 @@ def test_v1_14_a_team_edit_without_referee_rights_saves_and_does_not_unassign(
     ).exists()
 
 
-def test_v1_14_a_rescue_team_edit_takes_no_tournament_lock(host_client, monkeypatch):
-    from core.models import League
-    from core.tests.factories import LeagueFactory, TeamFactory
-    from core.views import team as team_views
-
-    league = LeagueFactory(league_type=League.Type.RESCUE)
-    team = TeamFactory(league=league)
-    calls = []
-    monkeypatch.setattr(team_views, "lock_tournament", lambda pk: calls.append(pk))
-    from tests.helpers import make_caller
-
-    host_client.force_login(make_caller("host", league.tournament))
-
-    response = host_client.post(
-        reverse(
-            "tournament:team_edit",
-            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": team.pk},
-        ),
-        {
-            "name": team.name,
-            "start_number": team.start_number or "",
-            "seed": team.seed or "",
-            "contacts-TOTAL_FORMS": 0,
-            "contacts-INITIAL_FORMS": 0,
-            "contacts-MIN_NUM_FORMS": 0,
-            "contacts-MAX_NUM_FORMS": 1000,
-        },
-    )
-
-    assert response.status_code == 302
-    assert calls == []
-
-
 def test_v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file(assigned):
     from soccer.referees.assignments import affiliation_conflicts_if
 

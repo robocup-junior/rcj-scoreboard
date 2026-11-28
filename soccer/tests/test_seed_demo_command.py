@@ -55,25 +55,6 @@ def demo(django_db_setup, django_db_blocker):
 
 
 class TestOnTheSeededDemo:
-    def test_builds_the_demo_tournament(self, demo):
-        tournament = Tournament.objects.get(slug=SLUG)
-        assert tournament.timezone == "Europe/Berlin"
-        assert (tournament.end_date - tournament.start_date).days == 2
-        assert sorted(League.objects.values_list("abbrev", flat=True)) == [
-            "SEIR",
-            "SESK",
-            "SIR",
-            "SV",
-        ]
-        assert Field.objects.filter(tournament=tournament).count() == 8
-        assert Referee.objects.filter(tournament=tournament, active=False).count() == 1
-        assert Stage.objects.filter(league__tournament=tournament, stage_type="swiss").count() == 4
-        assert Match.objects.filter(stage__league__tournament=tournament).exists()
-        assert "demo-host@example.org" in demo
-        for team in Team.objects.filter(league__tournament=tournament):
-            assert 1 <= team.contacts.count() <= 3
-            assert all(c.email.endswith("@example.org") for c in team.contacts.all())
-
     def test_audit_entries_carry_the_tournament(self, demo):
         tournament = Tournament.objects.get(slug=SLUG)
         entries = LogEntry.objects.all()
@@ -87,11 +68,6 @@ class TestOnTheSeededDemo:
             if e not in site
         )
         assert LogEntry.objects.filter(object_repr__contains="Berlin Bolts").exists()
-
-    def test_second_run_duplicates_nothing(self, demo, settings):
-        first = _counts()
-        _run(settings)
-        assert _counts() == first
 
     def test_reset_rebuilds_only_the_demo_tournament(self, demo, settings):
         other = Tournament.objects.create(

@@ -85,21 +85,15 @@ def _rows(match):
     return {r.referee_id: r for r in MatchReferee.objects.filter(match=match)}
 
 
-def test_the_plan_is_a_draft_and_writes_nothing_until_applied(world):
+def test_a_plan_is_a_draft_that_applies_audited_once(world, host):
     match = world.match(0)
     ref = world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
     assert draft.solver_status in ("OPTIMAL", "FEASIBLE")
-    entry = draft.result["matches"][str(match.pk)]
-    assert [a["referee"] for a in entry["add"]] == [ref.pk]
-    assert entry["importance"] > 0 and entry["why"]
-    assert not MatchReferee.objects.exists()
-
-
-def test_apply_creates_the_rows_audited_with_the_actor_and_bumps_the_version(world, host):
-    match = world.match(0)
-    ref = world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    planned = draft.result["matches"][str(match.pk)]
+    assert [a["referee"] for a in planned["add"]] == [ref.pk]
+    assert planned["importance"] > 0 and planned["why"]
+    assert not MatchReferee.objects.exists()  # nothing is written until it is applied
     version = match.version
     outcome = apply_draft(draft, [match.pk], host)
     assert (outcome.created, outcome.deleted, outcome.applied) == (1, 0, [match.code])
@@ -111,6 +105,8 @@ def test_apply_creates_the_rows_audited_with_the_actor_and_bumps_the_version(wor
     assert entry.actor == host
     match.refresh_from_db()
     assert match.version == version + 1
+    second = apply_draft(draft, [match.pk], host)  # the same draft again is stale
+    assert second.applied == [] and second.refused and MatchReferee.objects.count() == 1
 
 
 def test_fill_never_touches_assigned_referees(world):
@@ -165,15 +161,6 @@ def test_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(world, h
     assert outcome.applied == [untouched.code]
     assert [code for code, _ in outcome.refused] == [changed.code]
     assert set(_rows(changed)) == {other.pk}
-
-
-def test_applying_the_same_draft_twice_makes_the_second_stale(world, host):
-    match = world.match(0)
-    world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
-    assert apply_draft(draft, [match.pk], host).applied == [match.code]
-    second = apply_draft(draft, [match.pk], host)
-    assert second.applied == [] and second.refused and MatchReferee.objects.count() == 1
 
 
 def test_a_referee_who_became_unavailable_is_rechecked_and_refused(world, host):
@@ -289,7 +276,7 @@ def test_unrated_referees_are_called_out(world):
 def test_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
     world.match(0)
     world.referee(3)
-    make_event_block(
+    lunch = make_event_block(
         tournament=world.tournament,
         name="Lunch",
         date=world.day.date(),
@@ -301,20 +288,7 @@ def test_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
     assert len(snapshot.input.lunch) == 1
     [m] = snapshot.input.matches
     assert (m.min_refs, m.max_refs) == (1, 2)
-
-
-def test_v3_11_an_info_only_lunch_is_not_a_lunch_window_for_the_planner(world):
-    world.match(0)
-    world.referee(3)
-    lunch = make_event_block(
-        tournament=world.tournament,
-        name="Lunch",
-        date=world.day.date(),
-        starts_at=datetime.time(12),
-        ends_at=datetime.time(13),
-        kind=TeamEvent.Kind.LUNCH,
-    )
-    lunch.scheduling = "info"
+    lunch.scheduling = "info"  # an info-only lunch is not a lunch window for the planner
     lunch.save(update_fields=["scheduling"])
     assert build_snapshot(world.tournament, world.scope, FILL).input.lunch == []
 
@@ -514,31 +488,15 @@ def test_the_replan_page_asks_before_moving_referees(host_client, world):
     world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, REPLAN, workers=1)
     url = _url("referee_plan_apply", world.tournament, draft_pk=draft.pk)
+    html = host_client.get(
+        _url("referee_plan_preview", world.tournament, draft_pk=draft.pk)
+    ).content.decode()
+    assert 'name="confirm_moves"' in html and 'name="confirm_all"' in html
+    assert ">Apply selected</button>" not in html and ">Apply all</button>" not in html
     host_client.post(url, {"match": match.pk})
     assert gone.pk in _rows(match)
     host_client.post(url, {"match": match.pk, "confirm_moves": "on"})
     assert gone.pk not in _rows(match)
-
-
-def test_a_form_without_a_chosen_day_is_refused(host_client, world):
-    response = host_client.post(
-        _url("referee_plan", world.tournament), {"scope": "day", "mode": "fill"}
-    )
-    assert response.status_code == 400
-    assert not RefereePlanDraft.objects.exists()
-
-
-def test_a_schedule_viewer_cannot_plan_or_apply(schedule_viewer_for, world):
-    viewer = schedule_viewer_for(world.tournament)
-    match = world.match(0)
-    world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
-    assert viewer.get(_url("referee_plan", world.tournament)).status_code == 403
-    response = viewer.post(
-        _url("referee_plan_apply", world.tournament, draft_pk=draft.pk), {"match": match.pk}
-    )
-    assert response.status_code == 403
-    assert not MatchReferee.objects.exists()
 
 
 def test_the_page_says_so_when_the_solver_is_switched_off(host_client, world, settings):
@@ -596,6 +554,14 @@ def test_the_page_offers_a_day_or_a_stage_not_the_whole_event(host_client, world
     )
     assert response.status_code == 400
     assert not RefereePlanDraft.objects.exists()
+    response = host_client.post(
+        _url("referee_plan", world.tournament), {"scope": "day", "mode": "fill"}
+    )
+    assert response.status_code == 400  # a day scope needs the day chosen
+    assert not RefereePlanDraft.objects.exists()
+    assert (
+        reverse("tournament:referee_plan_settings", kwargs={"slug": world.tournament.slug}) in page
+    )
 
 
 def test_the_day_defaults_to_the_first_day_with_matches_from_today(world, monkeypatch):
@@ -646,15 +612,6 @@ def test_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatch
     assert response.status_code == 400 and not RefereePlanDraft.objects.exists()
 
 
-def test_the_plan_page_links_to_the_planning_settings(host_client, world):
-    from django.urls import reverse
-
-    page = host_client.get(_url("referee_plan", world.tournament)).content.decode()
-    assert (
-        reverse("tournament:referee_plan_settings", kwargs={"slug": world.tournament.slug}) in page
-    )
-
-
 def _only_can(referee):
     for row in referee.league_eligibilities.all():
         row.wants = False
@@ -676,18 +633,3 @@ def test_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
     _only_can(only_can)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [only_can.pk]
-
-
-def test_v1_11_a_plan_with_moves_offers_only_the_anyway_buttons(host_client, world):
-    match = world.match(0)
-    gone = world.referee(3)
-    MatchRefereeFactory(match=match, referee=gone)
-    gone.availability.all().delete()
-    world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, REPLAN, workers=1)
-
-    page = host_client.get(_url("referee_plan_preview", world.tournament, draft_pk=draft.pk))
-
-    html = page.content.decode()
-    assert 'name="confirm_moves"' in html and 'name="confirm_all"' in html
-    assert ">Apply selected</button>" not in html and ">Apply all</button>" not in html

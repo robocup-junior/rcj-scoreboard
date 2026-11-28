@@ -55,9 +55,10 @@ class TestPreviewThenCommitIntoPlannedKnockoutRows:
         config = {"se_bracket_size": 8, "third_place_match": True, **config}
         return make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=6, **config)[0]
 
-    def test_the_preview_names_the_rows_it_fills_and_the_rows_it_deletes(self):
+    def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_referees(self):
         stage = self._stage()
         before = _scheduled_plan(stage)
+        referees = {m.code: MatchReferee.objects.filter(match=m).count() for m in before.values()}
 
         proposal = plan_fixtures(stage)
 
@@ -73,14 +74,6 @@ class TestPreviewThenCommitIntoPlannedKnockoutRows:
         assert {m.code: _kept(m) for m in Match.objects.filter(stage=stage)} == {
             code: _kept(m) for code, m in before.items()
         }
-
-    def test_committing_fills_the_planned_rows_and_keeps_times_tables_and_referees(self):
-        stage = self._stage()
-        before = _scheduled_plan(stage)
-        referees = {m.code: MatchReferee.objects.filter(match=m).count() for m in before.values()}
-        proposal = plan_fixtures(stage)
-        filled = {m.code for m in proposal.matches if m.fills is not None}
-        dropped = {row.code for row in proposal.dropped}
 
         matches = commit_proposal(stage, fingerprint=proposal.fingerprint())
 
@@ -221,33 +214,28 @@ class TestSwissWithPlannedRoundsThroughTheProposal:
         _play(StageRound.objects.get(stage=stage, index=1))
         return stage
 
-    def test_round_one_through_the_proposal_plans_the_later_rounds(self):
+    def test_round_one_plans_the_later_rounds_and_the_next_round_fills_them_keeping_slots(self):
         stage = self._paired_round_one()
 
+        # Round 1 through the proposal planned rounds 2 and 3 ahead.
         for index in (2, 3):
             rows = _rows(stage, index)
             assert len(rows) == 2 and all(m.is_pairing_pending for m in rows)
         assert StageRound.objects.get(stage=stage, index=2).paired_at is None
 
-    def test_the_next_round_previews_the_planned_rows_it_fills(self):
-        stage = self._paired_round_one()
-        planned = _rows(stage, 2)
-
-        proposal = plan_fixtures(stage)
-
-        assert proposal.round_index == 2 and proposal.later_rounds == 0
-        assert proposal.fills_count == 2 and not proposal.dropped
-        assert {m.fills for m in proposal.matches} == {m.pk for m in planned}
-        assert [m.code for m in proposal.matches] == [m.code for m in planned]
-        assert all(row["keeps"] for row in proposal.rows())
-
-    def test_committing_pairs_into_the_planned_rows_and_keeps_their_slots(self):
-        stage = self._paired_round_one()
-        planned = {m.pk: _kept(m) for m in _rows(stage, 2)}
+        # The next round's preview names the planned rows it fills.
+        planned_rows = _rows(stage, 2)
+        planned = {m.pk: _kept(m) for m in planned_rows}
         assert all(start for _pk, start, _field in planned.values())
         total = Match.objects.filter(stage=stage).count()
         proposal = plan_fixtures(stage)
+        assert proposal.round_index == 2 and proposal.later_rounds == 0
+        assert proposal.fills_count == 2 and not proposal.dropped
+        assert {m.fills for m in proposal.matches} == {m.pk for m in planned_rows}
+        assert [m.code for m in proposal.matches] == [m.code for m in planned_rows]
+        assert all(row["keeps"] for row in proposal.rows())
 
+        # Committing pairs into those rows and keeps their slots.
         round_ = commit_proposal(stage, fingerprint=proposal.fingerprint())
 
         assert round_.index == 2 and round_.paired_at is not None
