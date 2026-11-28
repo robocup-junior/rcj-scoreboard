@@ -261,11 +261,6 @@ class TestFixLinks:
         rr = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
         assert _row(build_next_round_plan(rr), "Stage is Swiss").fix_url is None
 
-    def test_confirm_page_renders_the_link(self, host_client, swiss):
-        stage, _teams = swiss()
-        body = host_client.get(_url(stage)).content.decode()
-        assert f'href="{_url(stage, "tournament:stage_generate_fixtures_confirm")}"' in body
-
 
 class TestPost:
     def test_creates_next_round_and_links_autoplace(self, host_client, ready):

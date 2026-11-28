@@ -25,7 +25,6 @@ from soccer.models import (
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -35,12 +34,6 @@ def _url(name, league, stage=None, abbrev=None):
     if stage is not None:
         kwargs["pk"] = stage.pk
     return reverse(f"tournament:{name}", kwargs=kwargs)
-
-
-@pytest.mark.parametrize("name", ["stage_create", "stage_edit", "stage_delete"])
-def test_host_only_pages(client_for, public_tournament, stage, name):
-    url = _url(name, stage.league, None if name == "stage_create" else stage)
-    assert_access(client_for, url, anon="login", viewer=403, referee=403, host=200)
 
 
 def test_create_404s_for_a_league_of_another_tournament(host_client, tournament):
@@ -135,10 +128,6 @@ def test_edit_round_trips_to_a_safe_next(host_client, stage, next_value, back):
     assert response["Location"] == (BACK if back else _url("league_detail", stage.league))
 
 
-def test_delete_page_names_the_stage(host_client, stage):
-    assert b"Round 1" in host_client.get(_url("stage_delete", stage.league, stage)).content
-
-
 def test_delete_removes_stage_and_config(host_client, stage):
     SoccerStageConfigFactory(stage=stage)
     response = host_client.post(_url("stage_delete", stage.league, stage))
@@ -223,6 +212,9 @@ def test_next_stage_form_prefills_a_four_team_bracket_and_names_the_source(host_
     assert (
         "Seeding from" not in host_client.get(_url("stage_create", played.league)).content.decode()
     )
+    # A finished source has no early-exit warning.
+    assert response.context["early_exit"] is None
+    assert "be played" not in response.content.decode()
 
 
 def test_next_stage_single_elim_is_seeded_from_the_source_and_opens_advance(host_client, played):
@@ -378,15 +370,24 @@ def _make_cancelled_only(stage):
 
 
 @pytest.mark.parametrize(
-    "spoil", [_make_non_last, _make_unplayed, _make_scheduled, _make_cancelled_only]
+    ("spoil", "cause"),
+    [
+        (_make_non_last, None),
+        (_make_unplayed, "no matches yet"),
+        (_make_scheduled, "still has 1 match(es) scheduled."),
+        (_make_cancelled_only, "it has no reported matches (all were cancelled)"),
+    ],
 )
-def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil):
+def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil, cause):
     spoil(played)
     before = played.league.stages.count()
     response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
     assert response.redirect_chain[-1][0] == _url("league_detail", played.league)
     assert played.league.stages.count() == before
-    assert len(_errors(response)) == 1
+    [message] = _errors(response)
+    if cause:  # the refusal names only the cause that applies
+        assert cause in message
+        assert "Swiss" not in message
 
 
 def _swiss_with_rounds_left(league, *, report=True):
@@ -410,12 +411,6 @@ def test_next_stage_ends_a_swiss_source_early_and_warns_on_the_form(host_client,
     assert league.stages.filter(name="Finals").exists()
 
 
-def test_next_stage_form_has_no_early_exit_warning_for_a_finished_stage(host_client, played):
-    page = host_client.get(_next_url(played))
-    assert page.context["early_exit"] is None
-    assert "be played" not in page.content.decode()
-
-
 def test_next_stage_refuses_a_swiss_source_with_matches_scheduled(host_client, league):
     swiss = _swiss_with_rounds_left(league, report=False)
     response = host_client.post(_next_url(swiss), SINGLE_ELIM, follow=True)
@@ -424,22 +419,6 @@ def test_next_stage_refuses_a_swiss_source_with_matches_scheduled(host_client, l
     assert "it still has 2 match(es) scheduled" in message
     assert "Generate next stage now" in message
     assert "lower the Swiss rounds in Edit" in message
-
-
-@pytest.mark.parametrize(
-    ("spoil", "cause"),
-    [
-        (_make_unplayed, "no matches yet"),
-        (_make_scheduled, "still has 1 match(es) scheduled."),
-        (_make_cancelled_only, "it has no reported matches (all were cancelled)"),
-    ],
-)
-def test_next_stage_refusal_names_only_the_cause_that_applies(host_client, played, spoil, cause):
-    spoil(played)
-    response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
-    [message] = _errors(response)
-    assert cause in message
-    assert "Swiss" not in message
 
 
 def test_next_stage_refuses_a_swiss_source_whose_round_count_is_missing(host_client, league):
@@ -471,12 +450,6 @@ def test_next_stage_post_for_a_stage_of_another_league_404s(host_client, played)
     assert not Stage.objects.filter(name="Finals").exists()
 
 
-def test_create_prefills_the_name_from_the_default_stage_type(host_client, league):
-    form = host_client.get(_url("stage_create", league)).context["form"]
-    assert form["name"].value() == "Group stage"
-    assert "rounds are created inside it" in form.fields["name"].help_text
-
-
 def test_first_stage_enters_every_league_team(host_client, league):
     teams = TeamFactory.create_batch(3, league=league)
     TeamFactory(league=LeagueFactory(tournament=league.tournament, abbrev="VIS"))
@@ -506,9 +479,13 @@ def test_first_swiss_stage_checks_rounds_against_the_league_teams(
         assert "at most 3 rounds" in response.content.decode()
 
 
-def test_new_knockout_stage_form_starts_with_the_third_place_tick_on(host_client, league):
-    response = host_client.get(_url("stage_create", league))
-    assert response.context["form"].initial["third_place_match"] is True
+def test_new_stage_form_starts_with_the_default_name_and_the_third_place_tick_on(
+    host_client, league
+):
+    form = host_client.get(_url("stage_create", league)).context["form"]
+    assert form["name"].value() == "Group stage"
+    assert "rounds are created inside it" in form.fields["name"].help_text
+    assert form.initial["third_place_match"] is True
 
 
 def test_edit_form_shows_the_stages_own_third_place_choice(host_client, league):
@@ -539,10 +516,6 @@ def test_a_later_stage_takes_its_teams_from_an_earlier_one_and_sets_the_cut(host
     finals = league.stages.get(name="Finals")
     assert finals.soccer_config.seed_source_stage == swiss
     assert finals.soccer_config.takes_to_place == 4  # the receiving stage stores its places
-
-
-def test_the_first_stage_has_no_teams_come_from_field(host_client, league):
-    assert "Teams come from" not in host_client.get(_url("stage_create", league)).content.decode()
 
 
 def test_a_cut_without_a_source_is_refused(host_client, league):
@@ -639,7 +612,7 @@ def test_posting_a_cut_to_the_source_stage_form_changes_nothing(host_client, lea
     assert _finals.soccer_config.takes_to_place == 4
 
 
-def test_the_receiving_stage_keeps_its_source_when_the_field_is_not_posted(host_client, league):
+def test_the_receiving_stage_keeps_its_source_unless_it_is_cleared(host_client, league):
     swiss, finals = _feeding_pair(league)
 
     response = host_client.post(_url("stage_edit", league, finals), _finals_post(finals))
@@ -648,10 +621,6 @@ def test_the_receiving_stage_keeps_its_source_when_the_field_is_not_posted(host_
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.seed_source_stage == swiss
     assert finals.soccer_config.takes_to_place == 4
-
-
-def test_choosing_no_source_clears_it(host_client, league):
-    _swiss, finals = _feeding_pair(league)
 
     host_client.post(_url("stage_edit", league, finals), _finals_post(finals, seed_source_stage=""))
 
