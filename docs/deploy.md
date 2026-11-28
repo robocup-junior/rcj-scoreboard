@@ -158,12 +158,14 @@ its tables and data; only its `django_migrations` rows change. Without that chan
 refuses to start (`InconsistentMigrationHistory`).
 
 1. Before merging, check the running stack has every old migration applied (the last ones are
-   core `0085`, rescue `0023`, interviews `0001`):
-   `docker compose exec web python manage.py showmigrations | grep '\[ \]'` prints nothing.
+   core `0085`, rescue `0023`, interviews `0001`): on the Docker host,
+   `docker exec <web> python manage.py showmigrations | grep '\[ \]'` prints nothing. (`<web>`
+   and `<db>` are the stack's containers, as in the commands above; a Portainer stack has no
+   compose file in the host's working directory, so `docker compose exec` does not work there.)
 2. Rewrite the rows (one transaction; the old rows stay in a backup table):
 
    ```sh
-   docker compose exec db psql -U rcj -d rcj_scoreboard -v ON_ERROR_STOP=1 -c "
+   docker exec <db> psql -U rcj -d rcj_scoreboard -v ON_ERROR_STOP=1 -c "
    BEGIN;
    CREATE TABLE django_migrations_before_reset AS SELECT * FROM django_migrations;
    DELETE FROM django_migrations
@@ -176,12 +178,16 @@ refuses to start (`InconsistentMigrationHistory`).
    COMMIT;"
    ```
 
-   Do it right before merging: the running old code never reads these rows, but an old
-   container that restarts after this step fails its `migrate`.
+   Do it right before merging, and merge nothing else until this release is deployed: the
+   running old code never reads these rows, but an old container that restarts after this step
+   (a redeploy of another main commit, a host reboot) fails its `migrate`.
 3. Merge. On start, `migrate` applies only core `0003`: it keeps the existing system mail
    templates and finds both indexes already there.
 4. Check: `showmigrations | grep '\[ \]'` prints nothing again. Once all is well,
    `DROP TABLE django_migrations_before_reset;`.
+
+Release notes below that name migrations by number (core `0058`, `0083`, ...) mean the chain
+before this reset; those migrations are now part of the initial ones.
 
 To go back to the old code instead: restore the rows from the backup table
 (`DELETE FROM django_migrations; INSERT INTO django_migrations SELECT * FROM

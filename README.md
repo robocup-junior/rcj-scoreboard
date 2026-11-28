@@ -175,6 +175,9 @@ and `playwright==` in the `browser` group of `pyproject.toml` together, then `uv
 CI runs this as the `browser-smoke` job in `.github/workflows/ci.yml`, with
 `continue-on-error: true` for now. To make it required, remove that line and add
 `browser-smoke` to the required status checks in the branch protection rules.
+A branch push whose changed files are all Markdown, `docs/`, unit-test modules
+(`<app>/tests/test_*.py`) or the other workflows skips it (the `browser-paths` job); `main`
+always runs it.
 
 ## Production deployment
 
