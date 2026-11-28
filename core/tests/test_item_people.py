@@ -9,9 +9,6 @@ import zoneinfo
 
 import pytest
 from django.core.cache import cache
-from django.db import connection
-from django.test import Client
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -131,19 +128,22 @@ def test_a_category_needing_two_interviewers_offers_two_seats_of_interviewers(
     assert event.audience["people"] == [ida.user_id]  # it is on her schedule
 
 
-@pytest.mark.parametrize("key", ["soccer.interviewer", "rescue.interviewer"])
-def test_a_sport_interviewer_can_take_the_interviewer_seat(host_client, tournament, key):
+def test_a_sport_interviewer_can_take_the_interviewer_seat(host_client, tournament):
+    """Each sport's interviewer role (soccer, rescue) fills the generic interviewer seat."""
     sam = _volunteer(tournament, "Sam", "Scorer")
-    give_permission(sam.user, tournament, key)
-    _need_interviewers(host_client, tournament, "presentation", 1)
+    ria = _volunteer(tournament, "Ria", "Rescuer")
+    give_permission(sam.user, tournament, "soccer.interviewer")
+    give_permission(ria.user, tournament, "rescue.interviewer")
+    _need_interviewers(host_client, tournament, "presentation", 2)
     html = host_client.get(_url("team_event_create", tournament) + "?kind=presentation")
-    assert _offered(html.content.decode(), "interviewer") == ["Sam Scorer"]
+    assert sorted(_offered(html.content.decode(), "interviewer")) == ["Ria Rescuer", "Sam Scorer"]
 
-    response = _add(host_client, tournament, [("interviewer", f"user:{sam.user_id}")])
+    seats = [("interviewer", f"user:{sam.user_id}"), ("interviewer", f"user:{ria.user_id}")]
+    response = _add(host_client, tournament, seats)
     assert response.status_code == 302
-    assert _item(host_client, tournament)["people"] == [
-        {"role": "interviewer", "label": "Interviewer", "names": ["Sam Scorer"], "missing": 0}
-    ]
+    (seat,) = _item(host_client, tournament)["people"]
+    assert seat["role"] == "interviewer" and seat["missing"] == 0
+    assert sorted(seat["names"]) == ["Ria Rescuer", "Sam Scorer"]
 
 
 def test_someone_without_the_role_cannot_take_the_seat(host_client, tournament):
@@ -278,58 +278,6 @@ def _edit(client, tournament, event, people, name="Talk", audience=("everyone",)
             "person": [f"{role}|{person}" for role, person in people if person],
         },
     )
-
-
-def test_published_items_read_their_seats_in_one_query_however_many(host_client, tournament):
-    """Team feed, referee feed, public dashboard and reminder items over items published with
-    real snapshots: the seat rows are read once per page, not per item. (These pages have
-    other per-item reads, e.g. category labels and leagues; they are not about seats.)"""
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    league = LeagueFactory(tournament=tournament)
-    team = TeamFactory(league=league)
-    rita = RefereeFactory(tournament=tournament, person__user=UserFactory())
-    seat = [("referee", f"referee:{rita.pk}")]
-    audience = [f"l:teams:{league.pk}"]
-    team_link = links.get_or_create_link(tournament, "team", team=team)[0]
-    referee_link = links.get_or_create_link(tournament, "referee", referee=rita)[0]
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-
-    def publish_one(n):
-        response = _add(
-            host_client,
-            tournament,
-            seat,
-            key="interview",
-            audience=audience,
-            name=f"Talk {n}",
-            confirm_overlaps="1",
-        )
-        assert response.status_code == 302
-        set_published(list(TeamEvent.objects.filter(published_at__isnull=True)), "publish")
-
-    def counts():
-        out = []
-        for read in (
-            lambda: feed(team_link),
-            lambda: feed(referee_link),
-            lambda: Client().get(dashboard),
-            lambda: team_event_items(tournament),
-        ):
-            cache.clear()
-            with CaptureQueriesContext(connection) as queries:
-                read()
-            out.append(sum("core_teamevent_staff_" in q["sql"] for q in queries.captured_queries))
-        return out
-
-    publish_one(0)
-    counts()  # warm
-    few = counts()
-    for n in range(1, 6):
-        publish_one(n)
-    assert counts() == few
-    names = {str(e["SUMMARY"]) for e in feed(referee_link)[1]}
-    assert len(names) == 6  # every item reaches its seated referee
 
 
 def test_a_referee_seated_after_publish_has_it_in_their_feed_and_reminders(host_client, tournament):

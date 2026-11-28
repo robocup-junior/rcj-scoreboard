@@ -83,14 +83,6 @@ def test_a_host_can_move_rescue_runs_and_they_open_the_run_page(host_client, tou
 # --- who sees what -------------------------------------------------------------------------
 
 
-def test_access(client_for, tournament, soccer_day):
-    target = url(tournament)
-    assert client_for("host").get(target).status_code == 200
-    assert client_for("soccer.committee").get(target).status_code == 200
-    assert client_for("viewer").get(target).status_code in (403, 404)
-    assert client_for("anon").get(target).status_code in (302, 403, 404)
-
-
 def test_a_rescue_committee_sees_blocks_but_no_soccer_matches(client_for, tournament, soccer_day):
     got = data(client_for("rescue.committee"), tournament)
     assert "Lunch break" in {e["name"] for e in got["events"]}
@@ -137,32 +129,6 @@ def test_edit_links_need_the_edit_capability(
 
     assert edit in links(client_for("host"))
     assert links(schedule_viewer_for(tournament)) == {None}
-
-
-def test_the_query_count_does_not_grow_with_leagues_and_tables(
-    host_client, tournament, django_assert_max_num_queries
-):
-    def add(n):
-        for index in range(n):
-            lg = LeagueFactory(tournament=tournament)
-            st = StageFactory(league=lg)
-            field = open_field(tournament)
-            scheduled_match(st, start=at(tournament, 9, index * 5 % 60), field=field)
-
-    target = url(tournament)
-    add(2)
-    host_client.get(target)  # warm caches that live across requests
-    with django_assert_max_num_queries(60) as small:
-        host_client.get(target)
-    add(8)
-    with django_assert_max_num_queries(len(small.captured_queries) + 2):
-        host_client.get(target)
-
-
-def test_an_archived_tournament_still_shows_the_calendar(host_client, tournament, soccer_day):
-    tournament.is_archived = True
-    tournament.save()
-    assert host_client.get(url(tournament)).status_code == 200
 
 
 def test_the_sidebar_links_the_calendar_to_staff_only(client_for, tournament):

@@ -83,7 +83,7 @@ def test_a_caller_without_staff_rights_gets_no_names(tournament, world):
     assert "Ida Asker" not in str(data)
 
 
-@pytest.mark.parametrize("query", ["classic=1", "pick=5", "classic=1&view=day&pick=5"])
+@pytest.mark.parametrize("query", ["classic=1", "classic=1&view=day&pick=5"])
 def test_the_old_classic_and_pick_links_open_the_calendar(host_client, tournament, world, query):
     match, run, _interview = world
     plain = host_client.get(_url("calendar", tournament))

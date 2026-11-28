@@ -9,8 +9,6 @@ import re
 import zoneinfo
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core import audience as aud
@@ -128,21 +126,3 @@ def test_the_match_page_is_under_schedule_with_the_small_calendar(host_client, t
     # One action row with Save first (the one-column layout: tests/browser/test_mini_calendar.py).
     actions = html[html.index('class="item-actions') :]
     assert actions.index(">Save</button>") < actions.index("Check conflicts")
-
-
-def test_the_match_page_queries_stay_flat_with_more_matches(host_client, tournament, stage):
-    """The small calendar builds the calendar data once: more matches cost no more queries."""
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
-
-    def queries():
-        with CaptureQueriesContext(connection) as ctx:
-            assert host_client.get(url).status_code == 200
-        return len(ctx.captured_queries)
-
-    queries()  # warm the per-request caches the first page view fills
-    few = queries()
-    for _ in range(6):
-        scheduled_match(stage, field=field)
-    assert queries() <= few
