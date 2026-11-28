@@ -1,4 +1,4 @@
-"""The active tournament (#220): sign-in and ``/`` land in it while it is happening."""
+"""Where sign-in and ``/`` land (#220): the user's one own tournament, else the active one."""
 
 import datetime
 from zoneinfo import ZoneInfo
@@ -85,6 +85,60 @@ def test_two_active_tournaments_pick_the_members_one_or_stay_home():
 def test_an_archived_tournament_is_not_used():
     _live(is_archived=True)
     assert post_login_url(UserFactory()) == settings.LOGIN_REDIRECT_URL
+
+
+def test_one_own_tournament_is_the_landing_even_when_not_active(client):
+    cache.clear()  # the login rate limit
+    own = TournamentFactory()  # starts in 30 days
+    host = _member(own)
+    assert post_login_url(host) == _dashboard(own)
+    _live()  # an unrelated one running now doesn't change it
+    client.post(LOGIN_URL, {"email": host.email})
+    assert _verify(client, host, _challenge(client))["Location"] == _dashboard(own)
+    assert client.get(HOME).status_code == 200
+
+
+def test_next_wins_over_the_own_tournament(client):
+    cache.clear()  # the login rate limit
+    host = _member(TournamentFactory())
+    client.post(LOGIN_URL, {"email": host.email, "next": "/accounts/settings/"})
+    assert _verify(client, host, _challenge(client))["Location"] == "/accounts/settings/"
+
+
+def test_one_own_tournament_is_where_root_lands_once(client):
+    own = TournamentFactory()
+    client.force_login(_member(own))
+    assert client.get(HOME)["Location"] == _dashboard(own)
+    assert client.get(HOME).status_code == 200
+
+
+def test_two_own_tournaments_fall_back_to_the_active_one():
+    user = _member(TournamentFactory())
+    _member(TournamentFactory(), user)
+    assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
+    running = _live()
+    assert post_login_url(user) == _dashboard(running)
+
+
+def test_an_archived_own_tournament_does_not_count():
+    running = _live(is_public=False)
+    user = _member(running)
+    _member(TournamentFactory(is_archived=True), user)
+    assert post_login_url(user) == _dashboard(running)
+    running.is_archived = True
+    running.save()
+    assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
+
+
+def test_admin_rights_are_no_own_tournament():
+    admin = UserFactory(is_superuser=True)
+    TournamentFactory(is_public=False)
+    assert post_login_url(admin) == settings.LOGIN_REDIRECT_URL
+    running = _live()
+    assert post_login_url(admin) == _dashboard(running)
+    own = TournamentFactory()
+    _member(own, admin)
+    assert post_login_url(admin) == _dashboard(own)
 
 
 def test_the_day_boundary_is_the_tournaments_own():

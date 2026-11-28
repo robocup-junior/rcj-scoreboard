@@ -87,31 +87,36 @@ def live_tournaments(user) -> list:
     ]
 
 
-def active_tournament(user):
-    """The user's active tournament (``live_tournaments``), else None. Several live: the
-    user's own (linked) one; still not exactly one: None, the caller stays on Home."""
+def landing_tournament(user):
+    """Where sign-in and ``/`` take ``user``, else None (Home):
+
+    1. the one non-archived tournament the user is linked to (``linked_tournaments``; admin
+       rights alone are no link), active or not: it is their home screen;
+    2. else the active one (``live_tournaments``): with several, the user's own; still not
+       exactly one: None."""
     from core.scopes import linked_tournaments
 
+    own = list(linked_tournaments(user).filter(is_archived=False))
+    if len(own) == 1:
+        return own[0]
     live = live_tournaments(user)
     if len(live) > 1:
-        own = set(linked_tournaments(user).values_list("pk", flat=True))
-        live = [t for t in live if t.pk in own]
+        live = [t for t in live if t in own]
     return live[0] if len(live) == 1 else None
 
 
-def active_tournament_url(user) -> str | None:
-    """The dashboard of ``active_tournament(user)``, or None."""
-    tournament = active_tournament(user)
+def landing_tournament_url(user) -> str | None:
+    """The dashboard of ``landing_tournament(user)``, or None."""
+    tournament = landing_tournament(user)
     return reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) if tournament else None
 
 
 def post_login_url(user) -> str:
     """The team portal for a member of exactly one team with no other role
     (``member_portal_url``); My reviews when the user's only role is document reviewer in
-    exactly one tournament, My interviews when it is interviewer there (a user who is also a
-    host, staff, team contact, referee or admin, or both reviewer and interviewer, keeps the home
-    page, which lists everything); else the active tournament's dashboard
-    (``active_tournament``); else ``settings.LOGIN_REDIRECT_URL``."""
+    exactly one tournament, My interviews when it is interviewer there; else (a user who is also
+    a host, staff, team contact, referee or admin, or both reviewer and interviewer, too) the
+    dashboard of ``landing_tournament``; else ``settings.LOGIN_REDIRECT_URL``."""
     from documents.models import Reviewer
 
     if url := member_portal_url(user):
@@ -136,7 +141,7 @@ def post_login_url(user) -> str:
         or linked_teams(user).exists()
         or user.person_records.filter(referee__isnull=False).exists()
     ):
-        return active_tournament_url(user) or settings.LOGIN_REDIRECT_URL
+        return landing_tournament_url(user) or settings.LOGIN_REDIRECT_URL
     page = "documents:my_reviews" if reviewing else "interviews:my_interviews"
     return reverse(page, kwargs={"slug": next(iter(tournaments))})
 

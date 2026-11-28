@@ -28,7 +28,7 @@ from core.tests.factories import (
 from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import assert_access, give_permission, held_keys, link_keys, roles
+from tests.helpers import assert_access, get_home, give_permission, held_keys, link_keys, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -180,7 +180,7 @@ class TestJoinPage:
         host = TournamentMembershipFactory(tournament=tournament, role="host").user
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         client.force_login(host)
-        html = client.get(reverse("core:home")).content.decode()
+        html = get_home(client).content.decode()
         assert '<div class="alert alert-info"' in html
         assert f"Grace Hopper joined {tournament.name} as a referee." in html
         assert "alert-danger" not in html

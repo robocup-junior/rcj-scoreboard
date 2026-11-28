@@ -64,8 +64,8 @@ from core.web.crud import (
 )
 from core.web.landing import (
     LANDED_COOKIE,
-    active_tournament_url,
     interview_todo_lines,
+    landing_tournament_url,
     mark_landed,
     review_todo_lines,
     team_cards,
@@ -78,8 +78,9 @@ from core.web.nav import NextUrlMixin
 class HomeView(TemplateView):
     """``/``: the caller's tasks, then the visible tournaments as cards in two groups.
 
-    While a tournament is active (``active_tournament``), a ``/`` that does not come from a page
-    of this site goes to its dashboard instead, once per tournament (``LANDED_COOKIE``)."""
+    When the caller has a landing tournament (``landing_tournament``: their one own tournament,
+    else the active one), a ``/`` that does not come from a page of this site goes to its
+    dashboard instead, once per tournament (``LANDED_COOKIE``)."""
 
     template_name = "home.html"
 
@@ -89,7 +90,7 @@ class HomeView(TemplateView):
         )
         if (
             not from_inside
-            and (url := active_tournament_url(request.user))
+            and (url := landing_tournament_url(request.user))
             and request.COOKIES.get(LANDED_COOKIE) != url
         ):
             # A HEAD (a link preview, a monitor) doesn't use up the one redirect.

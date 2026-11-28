@@ -1,4 +1,4 @@
-"""Where a reviewer lands after signing in, and the home page's review line."""
+"""Where a user lands after signing in, and the home page's review line."""
 
 import datetime
 
@@ -30,7 +30,7 @@ from documents.tests.factories import (
     SubmissionFactory,
 )
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import get_home, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -43,6 +43,10 @@ def _reviewer(tournament=None):
 
 def _my_reviews(tournament):
     return reverse("documents:my_reviews", kwargs={"slug": tournament.slug})
+
+
+def _dashboard(tournament):
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
 def test_only_reviewer_lands_on_my_reviews():
@@ -61,7 +65,9 @@ def test_no_reviewer_row_lands_on_the_default():
 
 
 @pytest.mark.parametrize("extra", ["host", "grant", "contact", "referee", "two", "admin"])
-def test_any_other_role_keeps_the_default(extra):
+def test_any_other_role_lands_in_the_one_own_tournament(extra):
+    """Not My reviews: the dashboard of the user's one tournament (an admin's too; admin
+    rights are no link), or Home with two."""
     user, tournament, league = _reviewer()
     if extra == "host":
         TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
@@ -76,7 +82,8 @@ def test_any_other_role_keeps_the_default(extra):
     elif extra == "admin":
         user.is_superuser = True
         user.save()
-    assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
+    expected = settings.LOGIN_REDIRECT_URL if extra == "two" else _dashboard(tournament)
+    assert post_login_url(user) == expected
 
 
 def _member(user, tournament=None, kind="member"):
@@ -112,7 +119,9 @@ def test_a_member_with_one_team_lands_in_the_portal():
         "archived tournament",
     ],
 )
-def test_who_stays_on_home(case):
+def test_who_does_not_land_in_the_portal(case):
+    """Any other role or link: the dashboard of the user's one non-archived tournament, active
+    or not; with two own tournaments, none left or only an archived one: Home."""
     user = UserFactory()
     team = _member(user, kind="mentor" if case == "mentor" else "member")
     if case == "two_tournaments":
@@ -147,7 +156,10 @@ def test_who_stays_on_home(case):
         else:
             tournament.start_date = tournament.end_date = datetime.date(2020, 1, 1)
         tournament.save()
-    assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
+    if case in ("two_tournaments", "removed", "archived tournament"):
+        assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
+    else:
+        assert post_login_url(user) == _dashboard(team.league.tournament)
 
 
 def test_verify_lands_on_my_reviews_and_next_wins(client):
@@ -189,7 +201,7 @@ def test_home_says_how_many_reviews_are_left(client):
     document = _teams_to_review(league, user, 4, submitted=1)
     client.force_login(user)
 
-    html = client.get("/").content.decode()
+    html = get_home(client).content.decode()
 
     assert "You have 3 reviews to do" in html
     assert "changed" not in html.split("data-review-todo")[1].split("</a>")[0]
@@ -198,7 +210,7 @@ def test_home_says_how_many_reviews_are_left(client):
     # One team resubmitted since the review: it is a "changed" review to do.
     submission = document.submissions.get(team__name="T0")
     submission.record_version(at=timezone.now())
-    html = client.get("/").content.decode()
+    html = get_home(client).content.decode()
     assert "You have 4 reviews to do &middot; 1 changed" in html
 
 
@@ -206,20 +218,20 @@ def test_home_uses_the_singular_and_has_no_line_at_zero(client):
     user, _, league = _reviewer()
     _teams_to_review(league, user, 1)
     client.force_login(user)
-    assert "You have 1 review to do" in client.get("/").content.decode()
+    assert "You have 1 review to do" in get_home(client).content.decode()
 
 
 def test_home_has_no_line_when_nothing_is_left(client):
     user, _, league = _reviewer()
     _teams_to_review(league, user, 2, submitted=2)
     client.force_login(user)
-    assert "data-review-todo" not in client.get("/").content.decode()
+    assert "data-review-todo" not in get_home(client).content.decode()
 
 
 def test_home_has_no_line_for_a_host_without_reviewer_rows(client):
     tournament = TournamentFactory(is_public=False)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    assert "data-review-todo" not in client.get("/").content.decode()
+    assert "data-review-todo" not in get_home(client).content.decode()
 
 
 def test_home_has_no_line_for_an_archived_tournament(client):
@@ -228,4 +240,4 @@ def test_home_has_no_line_for_an_archived_tournament(client):
     tournament.is_archived = True
     tournament.save()
     client.force_login(user)
-    assert "data-review-todo" not in client.get("/").content.decode()
+    assert "data-review-todo" not in get_home(client).content.decode()
