@@ -3,7 +3,8 @@ name: ci
 on:
   push:
     # Branch pushes only: a pushed tag (e.g. a release for PR screenshots) would start a full run.
-    tags-ignore: ["**"]
+    # (A tags-ignore filter alone would stop branch pushes too.)
+    branches: ["**"]
   pull_request:
 
 # A newer push to the same branch (or PR) cancels the run it supersedes, so the shared
