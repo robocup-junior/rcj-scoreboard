@@ -123,19 +123,6 @@ def test_expansion_is_audited(tourney):
     assert any(e.changes.get("status") == ["scheduled", "sent"] for e in entries)
 
 
-def test_a_rule_mailing_waits_until_the_evaluator_exists(tourney):
-    now = timezone.now()
-    mailing = scheduled(tourney, send_at=now, recipient_rule={"audience": {}})
-    mailing.fixed = False
-    mailing.save()
-    try:
-        import core.mail.recipients  # noqa: F401
-    except ImportError:
-        assert outbox.expand_due_mailings(now) == 0
-        mailing.refresh_from_db()
-        assert mailing.status == Mailing.Status.SCHEDULED
-
-
 def test_an_archived_tournament_is_not_expanded(tourney):
     now = timezone.now()
     scheduled(tourney, send_at=now)

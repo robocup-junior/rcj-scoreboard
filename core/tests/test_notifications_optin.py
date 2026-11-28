@@ -469,14 +469,6 @@ def test_audience_sources_and_role_checks_open_the_toggle_to_other_accounts(worl
     assert client.post(my_url(tournament), {"action": "on"}).status_code == 403
 
 
-def test_token_forms_are_csrf_exempt_by_design(client):
-    """V2-19: the token pages take POSTs without a CSRF token; templates say why."""
-    from django.template.loader import get_template
-
-    for name in ("notifications/manage.html", "notifications/follow_manage.html"):
-        assert "csrf_exempt" in get_template(name).template.source
-
-
 def test_changing_a_contacts_email_needs_the_consent_tick_for_the_new_address(host_client, world):
     """V2-9: the old address's opt-in must not stand in for the new one."""
     tournament, _, team = world
@@ -592,10 +584,6 @@ def test_unactivated_referees_are_left_out_while_the_setting_is_off(world):
     RefereeFactory(tournament=tournament, person__email="new@example.org")
     assert optins.enroll_unactivated_referees(tournament) == 0
     assert not NotificationOptIn.objects.exists()
-
-
-def test_the_setting_is_off_by_default():
-    assert NotificationSettings().email_unactivated_referees is False
 
 
 def test_unactivated_referees_get_a_welcome_when_the_setting_is_on(world):

@@ -300,30 +300,31 @@ def _mail_surface(client, world, delivery, surface):
     )
 
 
-@pytest.mark.parametrize("role", ["soccer.committee", "host"])
-@pytest.mark.parametrize("surface", ["outgoing", "detail"])
 @pytest.mark.parametrize("also_contact", [False, True])
 def test_real_public_follow_confirmation_is_private_in_rendered_mail_views(
-    client, world, privacy_clock, role, surface, also_contact
+    client, world, privacy_clock, also_contact
 ):
     if also_contact:
         world.team.contacts.create(email="visitor@example.test", kind="mentor")
         optins.record_optin(world.tournament, "visitor@example.test", source="self")
     _subscription, delivery = _request_real_follow(client, world, "visitor@example.test")
-    client.force_login(make_caller(role, world.tournament))
 
-    response = _mail_surface(client, world, delivery, surface)
-
-    if role == "host":
-        assert response.status_code == 200 and b"visitor@example.test" in response.content
-        if surface == "detail":
-            assert delivery.tracking_token.encode() in response.content
-    elif surface == "detail":
-        assert response.status_code == 404
-        assert delivery.tracking_token.encode() not in response.content
-    else:
-        assert response.status_code == 200
-        assert b"visitor@example.test" not in response.content
+    for role in ("soccer.committee", "host"):
+        client.force_login(make_caller(role, world.tournament))
+        for surface in ("outgoing", "detail"):
+            response = _mail_surface(client, world, delivery, surface)
+            where = (role, surface)
+            if role == "host":
+                assert response.status_code == 200, where
+                assert b"visitor@example.test" in response.content, where
+                if surface == "detail":
+                    assert delivery.tracking_token.encode() in response.content, where
+            elif surface == "detail":
+                assert response.status_code == 404, where
+                assert delivery.tracking_token.encode() not in response.content, where
+            else:
+                assert response.status_code == 200, where
+                assert b"visitor@example.test" not in response.content, where
 
 
 def _public_follow_match(world):
@@ -337,14 +338,12 @@ def _public_follow_match(world):
     )
 
 
-@pytest.mark.parametrize("role", ["soccer.committee", "host"])
-@pytest.mark.parametrize("surface", ["outgoing", "detail"])
-@pytest.mark.parametrize("kind", ["change", "reminder"])
+# role x kind x surface share one planned world: the loops below check all eight on it.
 @pytest.mark.parametrize(
     "contact_scope", ["none", "same_team", "same_sport", "former_contact", "other_sport"]
 )
 def test_real_follower_notifications_are_private_without_hiding_contact_mail(
-    client, world, privacy_clock, role, surface, kind, contact_scope
+    client, world, privacy_clock, contact_scope
 ):
     email = "visitor@example.test" if contact_scope == "none" else "both@example.test"
     subscription, _confirmation = _request_real_follow(client, world, email, confirm=True)
@@ -377,34 +376,38 @@ def test_real_follower_notifications_are_private_without_hiding_contact_mail(
         world.team.contacts.filter(
             email=email
         ).delete()  # sent ordinary mail retains its sport scope
-    delivery = OutboundEmail.objects.get(kind=kind, to_email=email)
-    assert delivery.sport == ("" if contact_scope == "other_sport" else world.league.league_type)
-    assert set(delivery.teams.values_list("pk", flat=True)) == team_ids
-    if contact_scope == "none":
-        assert delivery.payload["manage_path"].startswith("/notify/follow/")
-        assert subscription.token in delivery.plain_body
-    else:
-        assert delivery.payload["manage_path"].startswith("/notify/")
-        assert not delivery.payload["manage_path"].startswith("/notify/follow/")
-        assert subscription.token not in delivery.plain_body
-    client.force_login(make_caller(role, world.tournament))
+    for kind in ("change", "reminder"):
+        delivery = OutboundEmail.objects.get(kind=kind, to_email=email)
+        assert delivery.sport == (
+            "" if contact_scope == "other_sport" else world.league.league_type
+        )
+        assert set(delivery.teams.values_list("pk", flat=True)) == team_ids
+        if contact_scope == "none":
+            assert delivery.payload["manage_path"].startswith("/notify/follow/")
+            assert subscription.token in delivery.plain_body
+        else:
+            assert delivery.payload["manage_path"].startswith("/notify/")
+            assert not delivery.payload["manage_path"].startswith("/notify/follow/")
+            assert subscription.token not in delivery.plain_body
+        for role in ("soccer.committee", "host"):
+            client.force_login(make_caller(role, world.tournament))
+            for surface in ("outgoing", "detail"):
+                response = _mail_surface(client, world, delivery, surface)
+                where = (kind, role, surface)
+                if role == "host" or contact_scope in ("same_team", "same_sport", "former_contact"):
+                    assert response.status_code == 200, where
+                    assert email.encode() in response.content, where
+                elif surface == "detail":
+                    assert response.status_code == 404, where
+                    assert subscription.token.encode() not in response.content, where
+                else:
+                    assert response.status_code == 200, where
+                    assert email.encode() not in response.content, where
 
-    response = _mail_surface(client, world, delivery, surface)
 
-    if role == "host" or contact_scope in ("same_team", "same_sport", "former_contact"):
-        assert response.status_code == 200 and email.encode() in response.content
-    elif surface == "detail":
-        assert response.status_code == 404
-        assert subscription.token.encode() not in response.content
-    else:
-        assert response.status_code == 200
-        assert email.encode() not in response.content
-
-
-@pytest.mark.parametrize("role", ["soccer.committee", "host"])
 @pytest.mark.parametrize("private_contact_elsewhere", [False, True])
 def test_future_reminder_rows_hide_private_followers_and_keep_a_contact_at_the_same_address(
-    client, world, privacy_clock, role, private_contact_elsewhere
+    client, world, privacy_clock, private_contact_elsewhere
 ):
     private, _delivery = _request_real_follow(client, world, "visitor@example.test", confirm=True)
     if private_contact_elsewhere:
@@ -420,22 +423,25 @@ def test_future_reminder_rows_hide_private_followers_and_keep_a_contact_at_the_s
     plan_tournament(world.tournament, privacy_clock.now)
     before = OutboundEmail.objects.count()
     assert not OutboundEmail.objects.filter(kind="reminder").exists()
-    client.force_login(make_caller(role, world.tournament))
 
-    response = client.get(
-        reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
-        {"type": "reminder"},
-    )
+    for role in ("soccer.committee", "host"):
+        client.force_login(make_caller(role, world.tournament))
+        response = client.get(
+            reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
+            {"type": "reminder"},
+        )
 
-    assert response.status_code == 200
-    [reminder] = [r for r in response.context["future"] if r.source == "reminder"]
-    assert reminder.pk is None and not reminder.can_open  # dry run, no invented detail route
-    assert contact.email.encode() in response.content and contact.email in reminder.to
-    if role == "host":
-        assert private.email.encode() in response.content and private.email in reminder.to
-    else:
-        assert private.email.encode() not in response.content and private.email not in reminder.to
-    assert OutboundEmail.objects.count() == before
+        assert response.status_code == 200, role
+        [reminder] = [r for r in response.context["future"] if r.source == "reminder"]
+        assert reminder.pk is None and not reminder.can_open  # dry run, no invented detail route
+        assert contact.email.encode() in response.content, role
+        assert contact.email in reminder.to, role
+        if role == "host":
+            assert private.email.encode() in response.content and private.email in reminder.to
+        else:
+            assert private.email.encode() not in response.content, role
+            assert private.email not in reminder.to, role
+        assert OutboundEmail.objects.count() == before
 
 
 def _confirmed_then_unsubscribed(client, world):

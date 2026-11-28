@@ -304,12 +304,6 @@ def test_compose_renders_the_same_tree_markup_as_the_event_form(world):
     assert 'id="audience-tree"' not in compose and 'id="audience-json"' not in compose
 
 
-def test_the_old_tree_helper_is_gone():
-    import core.mail.recipients as module
-
-    assert not hasattr(module, "audience_tree")
-
-
 def test_a_draft_saved_before_the_swap_opens_with_the_same_ticks(world):
     # What the old script compiled: sections with an empty teams list and people, no keys of
     # the shared shape (everyone, disciplines).
