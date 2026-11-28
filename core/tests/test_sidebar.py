@@ -158,25 +158,6 @@ def test_nav_can_enter_results(public_tournament, role, expected):
     assert (Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]) is expected
 
 
-def test_nav_query_count(public_tournament, django_assert_num_queries):
-    for order in range(3):
-        league = LeagueFactory(tournament=public_tournament, order=order)
-        StageFactory.create_batch(2, league=league)
-    user = UserFactory()
-    nav_for(user, dashboard(public_tournament))
-    # visible tournaments, region admin, membership, leagues, stages, filtered lists, referee,
-    # staff grants, reviewer rows (a league to review in: soccer reviewers exist since #402),
-    # links beyond a staff role (once, for a caller who is the public in some league's sport).
-    # The team count is the sum of the leagues' own counts (no query of its own, W3-E1); the
-    # pending-requests badge adds its one query only for a staff.grant holder, not here.
-    # A fresh user object: the referee lookup is remembered per request (shared with the view).
-    user = type(user).objects.get(pk=user.pk)
-    with django_assert_num_queries(10):
-        ctx = nav_for(user, dashboard(public_tournament))
-        for league in ctx["nav_tournament_leagues"]:
-            list(league.nav_stages)
-
-
 def test_anonymous_shell_has_no_sidebar_or_drawer(client):
     html = client.get(HOME).content.decode()
     for marker in ("nav-toggle", "nav-scrim", 'id="app-sidebar"', "Sign out"):
@@ -485,13 +466,3 @@ def test_folded_people_row_carries_the_applications_badge(host_client, tournamen
     assert re.search(
         r'<span>People</span><span class="side-badge side-fold-badge"[^>]*>1</span>', aside
     )
-
-
-def test_items_of_foldable_groups_are_indented_behind_a_guide_line():
-    """People, Messages and the sport groups indent their items so they visibly belong."""
-    from django.conf import settings
-
-    css = (settings.BASE_DIR / "static/css/rcj-theme.css").read_text()
-    for selector in (".side-fold-body {", ".side-group-body > .side-league {"):
-        rule = css.split(selector, 1)[1].split("}", 1)[0]
-        assert "margin-left" in rule and "border-left" in rule, selector

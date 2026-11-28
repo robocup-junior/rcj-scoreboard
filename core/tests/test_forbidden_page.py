@@ -37,13 +37,6 @@ def test_tournament_create_sends_non_admins_to_the_organizer_request(client, tou
     assert response["Location"] == reverse("core:organizer_request_create")
 
 
-def test_tournament_create_does_not_show_stale_site_admin_advice(client, tournament):
-    client.force_login(make_caller("viewer", tournament))
-    response = client.get("/tournaments/new/")
-    assert response.status_code == 302
-    assert response["Location"] == reverse("core:organizer_request_create")
-
-
 def test_403_for_a_site_admin_page_points_to_a_site_admin(client):
     client.force_login(UserFactory())
     response = client.get(reverse("core:shortlink_list"))
