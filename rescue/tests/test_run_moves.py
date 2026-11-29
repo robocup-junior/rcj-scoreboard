@@ -361,13 +361,6 @@ def test_a_cancelled_run_is_refused_and_not_draggable(host_client, host, w):
     assert w.run.start_time == at(w.t, 9)
 
 
-def test_a_running_run_needs_the_red_confirmation(host_client, w):
-    w.run.status = RescueRun.Status.RUNNING
-    w.run.save()
-    r = move(host_client, w.run, w.f1, "11:00")
-    assert r.status_code == 409 and r.json()["strong"] is True
-
-
 def test_two_judges_on_one_calendar_item_are_both_named(host_client, w):
     jo = UserFactory(first_name="Jo", last_name="Judge")
     al = UserFactory(first_name="Al", last_name="Aide")

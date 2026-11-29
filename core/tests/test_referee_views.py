@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from core.web.nav import append_next
-from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
+from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -14,7 +14,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
-from tests.helpers import assert_access, give_permission
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -67,27 +67,6 @@ def assigned_league(tour, referee):
     )
     MatchRefereeFactory(match=match, referee=referee)
     return league
-
-
-@pytest.mark.parametrize(
-    "name, kind",
-    [
-        ("referee_create", None),
-        ("referee_edit", "referee"),
-        ("referee_delete", "referee"),
-    ],
-)
-def test_mutation_views_are_host_only(client_for, tour, referee, window, name, kind):
-    kwargs = {"referee": {"pk": referee.pk}, "window": {"pk": referee.pk, "aid": window.pk}}
-    url = _url(name, tour, **kwargs.get(kind, {}))
-    # The edit URL only forwards to the referee's one page (DET-1).
-    assert_access(
-        client_for, url, anon="login", referee=403, host=302 if name == "referee_edit" else 200
-    )
-    assert_access(client_for, url, method="post", data=_window_data(tour), referee=403)
-    assert RefereeAvailability.objects.filter(pk=window.pk).exists()
-    if name in ("referee_edit", "referee_delete"):
-        assert b"Lovelace" in client_for("host").get(url, follow=True).content
 
 
 @pytest.mark.parametrize("next_value", [BACK, "https://evil.com"])

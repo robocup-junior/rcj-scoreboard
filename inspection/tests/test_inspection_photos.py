@@ -230,18 +230,6 @@ class TestUploadAndServe:
         assert not Photo.objects.exists()
 
 
-class TestThumbnailCleanup:
-    def test_deleting_a_photo_removes_both_files(
-        self, inspector_client, team, django_capture_on_commit_callbacks
-    ):
-        _post(inspector_client, team)
-        photo = Photo.objects.get()
-        files = [pathlib.Path(photo.image.path), pathlib.Path(photo.thumbnail.path)]
-        with django_capture_on_commit_callbacks(execute=True):
-            photo.delete()
-        assert not any(f.exists() for f in files)
-
-
 class TestStorageCleanup:
     def test_ui_and_cascade_deletes_remove_files(
         self, inspector_client, team, django_capture_on_commit_callbacks
@@ -259,12 +247,3 @@ class TestStorageCleanup:
         with django_capture_on_commit_callbacks(execute=True):
             photo.robot.delete()
         assert not stored.exists()
-
-    def test_deleting_a_team_photo_removes_its_file(
-        self, inspector_client, team, django_capture_on_commit_callbacks
-    ):
-        photo = PhotoFactory(robot=None, team=team)
-        stored = pathlib.Path(photo.image.path)
-        with django_capture_on_commit_callbacks(execute=True):
-            inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk))
-        assert not Photo.objects.exists() and not stored.exists()

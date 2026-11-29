@@ -6,10 +6,8 @@ import re
 import pytest
 
 # Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
-# ci_shard splits the run into CI_SHARD="<index>/<count>" parts for parallel CI jobs.
 pytest_plugins = [
     "tests.audit_guard",
-    "tests.ci_shard",
     "inspection.tests.fixtures",
     "interviews.tests.fixtures",
 ]
@@ -22,7 +20,7 @@ def pytest_configure():
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
-# The exhaustive route sweeps, the link crawls and the migration tests are slow, and check
+# The exhaustive route sweeps, the link crawls, the glossary scan and the migration tests are slow, and check
 # routing, permissions, navigation and data migrations rather than features. `addopts`
 # deselects them (`-m "not sweep"`); the nightly `sweeps` workflow (`-m sweep`) runs them.
 # The two route sweeps are split over several files, so files are matched by prefix
@@ -33,6 +31,7 @@ _SWEEP_PREFIXES = (
     "test_reachability",
     "test_role_link_crawl",
     "test_choosers_are_picklists",
+    "test_glossary_words",  # scans every source and renders ~25 pages; wording, not behaviour
 )
 _MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
 
@@ -42,6 +41,9 @@ def pytest_collection_modifyitems(items):
     for item in items:
         name = item.path.name
         cls = item.cls.__name__ if item.cls else ""
+        # Cheap per-push smoke of the matrix: every new route must be classified.
+        if item.originalname == "test_every_route_is_classified":
+            continue
         if (
             name.startswith(_SWEEP_PREFIXES)
             or _MIGRATION_FILE.search(name)
@@ -81,7 +83,7 @@ def tournament(db):
 
 @pytest.fixture
 def system_mail_templates(db):
-    """Ensure the system MailTemplate rows seeded by migration 0022 exist.
+    """Ensure the system MailTemplate rows seeded by migration core 0003 exist.
 
     Data-migration rows are wiped by any ``transaction=True`` test's flush, so later
     tests on the same worker would find none. This calls the migration's own seeding
@@ -93,8 +95,8 @@ def system_mail_templates(db):
 
     from tests.audit_guard import unlogged_writes
 
-    seed = importlib.import_module("core.migrations.0022_seed_system_mail_templates")
-    with unlogged_writes("system templates are seeded by migration 0022, which logs no entries"):
+    seed = importlib.import_module("core.migrations.0003_system_mail_templates_and_log_indexes")
+    with unlogged_writes("system templates are seeded by migration 0003, which logs no entries"):
         seed.seed_system_mail_templates(apps, None)
 
 

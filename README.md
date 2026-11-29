@@ -120,20 +120,21 @@ stack (below).
 ## Tests and linting
 
 ```sh
-uv run pytest -n auto       # the CI gate, parallel (sweeps deselected)
+uv run pytest -n auto --dist loadgroup   # the CI gate, parallel (sweeps deselected)
 uv run pytest -n auto -m sweep   # only the sweeps
 uv run ruff check .
 uv run ruff format --check .
+uv run python manage.py makemigrations --check --dry-run
 ```
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
 checks on every commit; CI (`.github/workflows/ci.yml`) runs the same
-gate on every push and PR. The exhaustive route sweeps, link crawls
-and migration tests (marker `sweep`, set in `conftest.py`) are
+gate on every push and PR. The exhaustive route sweeps, link crawls,
+the glossary scan and migration tests (marker `sweep`, set in `conftest.py`) are
 deselected by default and run nightly in
 `.github/workflows/sweeps.yml`; start that workflow by hand ("Run
-workflow", any branch) after changing routes, permissions, navigation
-or migrations. Running a sweep file directly needs `-m sweep`.
+workflow", any branch) after changing routes, permissions, navigation,
+user-facing wording or migrations. Running a sweep file directly needs `-m sweep`.
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
@@ -144,7 +145,8 @@ Without `DATABASE_URL` the tests use SQLite in `test_db.sqlite3*` files
 (one per xdist worker), kept between runs by `--reuse-db`. New
 migrations apply on their own; add `--create-db` after editing or
 rolling back a migration, or when a flushed database misses
-data-migration rows.
+data-migration rows. A test database kept from before the migration reset (#556) fails with
+"duplicate column name"; run once with `--create-db`.
 
 ### Browser smoke tests
 
@@ -174,6 +176,9 @@ and `playwright==` in the `browser` group of `pyproject.toml` together, then `uv
 CI runs this as the `browser-smoke` job in `.github/workflows/ci.yml`, with
 `continue-on-error: true` for now. To make it required, remove that line and add
 `browser-smoke` to the required status checks in the branch protection rules.
+A branch push whose changed files are all Markdown, `docs/`, unit-test modules
+(`<app>/tests/test_*.py`) or the other workflows skips it (the `browser-paths` job); `main` runs it
+when it runs the suite (not when `tested-tree` finds the tree already tested).
 
 ## Production deployment
 

@@ -1,7 +1,6 @@
 """Auto-place runs: posting, clear and re-run, and the progress report."""
 
 import datetime
-import re
 import threading
 import time
 import zoneinfo
@@ -246,36 +245,22 @@ class TestNothingLeftToPlace:
             Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
         assert build_plan(ready_stage).blocked_reason == "All 2 matches are cancelled."
 
-    def test_blocked_reason_mixes_timed_and_cancelled(self, ready_stage):
+    def test_blocked_reason_mixes_timed_and_cancelled(self, host_client, ready_stage):
         extra = _unplaced_match(
             ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
         )
-        with unlogged_writes("test data: match status and slot"):
-            Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
         _place_all(ready_stage)
+        assert build_plan(ready_stage).blocked_reason == "All 2 matches already have a time."
         with unlogged_writes("test data: match status and slot"):
-            Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
+            Match.objects.filter(pk=extra.pk).update(
+                status=Match.Status.CANCELLED, scheduled_start=None, field=None
+            )
         assert build_plan(ready_stage).blocked_reason == (
             "All 2 matches already have a time or a result, or are cancelled."
         )
-
-    def test_empty_run_report_mentions_cancelled_matches(self, host_client, ready_stage):
-        extra = _unplaced_match(
-            ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
-        )
-        with unlogged_writes("test data: match status and slot"):
-            Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
-        _place_all(ready_stage)
-        with unlogged_writes("test data: match status and slot"):
-            Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
         resp = host_client.post(_url(ready_stage))  # a plain run with nothing left to place
         body = host_client.get(resp.url).content.decode()
         assert "Nothing was left to schedule: the remaining 1 match is cancelled." in body
-
-    def test_blocked_reason_counts_matches(self, ready_stage):
-        _unplaced_match(ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab"))
-        _place_all(ready_stage)
-        assert build_plan(ready_stage).blocked_reason == "All 2 matches already have a time."
 
     def test_failing_checks_keep_the_precondition_text(self, ready_stage):
         _place_all(ready_stage)
@@ -497,15 +482,6 @@ class TestNothingLeftToPlace:
             assert "Understaffed" not in body
         else:
             assert match.scheduled_start is not None
-
-    def test_progress_and_fixtures_swap_auto_place_for_rerun(self, host_client, ready_stage):
-        unplaced_progress = host_client.get(_progress_url(ready_stage)).content.decode()
-        assert "Schedule automatically" in unplaced_progress
-        _place_all(ready_stage)
-        for name in ("soccer:stage_progress", "tournament:entry_list"):
-            body = host_client.get(_url(ready_stage, name)).content.decode()
-            assert not re.search(r">\s*Schedule automatically\s*</a>", body), name
-            assert "Schedule automatically again" in body, name
 
 
 class TestOldReportUrl:

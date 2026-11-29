@@ -415,16 +415,6 @@ def test_a_committee_sees_and_deletes_only_its_own_drafts(client, world):
     assert not Mailing.objects.filter(pk=own.pk).exists()
 
 
-def test_the_filters_are_pick_list_popovers(world):
-    page = html(world)
-    for field in ("team", "league", "category", "type", "status"):
-        assert f'id="f-{field}"' in page and f'name="{field}"' in page
-    assert "data-picklist" in page
-    # Teams are grouped under their league.
-    assert world.home.name in page and world.league.name in page
-    assert "<select" not in page.split('id="outgoing-filters"', 1)[1].split("</form>", 1)[0]
-
-
 def test_each_filter_takes_several_values(world):
     stored(world, kind="reminder", to_email="r@example.test")
     stored(world, kind="change", to_email="c@example.test")

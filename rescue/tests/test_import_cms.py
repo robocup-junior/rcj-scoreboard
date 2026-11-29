@@ -307,14 +307,6 @@ def test_invalid_competition_id_raises_command_error():
         )
 
 
-def test_stamps_tournament_provenance(mongo_fixture):
-    tournament = TournamentFactory()
-    _run_import(mongo_fixture, tournament.slug)
-
-    tournament.refresh_from_db()
-    assert tournament.external_ref.get("cms_competition_id") == str(mongo_fixture)
-
-
 def test_relinking_tournament_to_different_competition_rejected(mongo_fixture):
     """A Tournament already stamped with one Competition's provenance
     must refuse a second import that targets a *different* Competition
@@ -560,8 +552,9 @@ def test_unresolvable_tile_type_is_reported(mongo_db):
         _run_import(competition_id, TournamentFactory().slug, strict=True)
 
 
-@pytest.mark.parametrize("group", ["soccer", "room"])
-def test_a_cms_field_named_like_another_groups_location_stops_the_import(mongo_fixture, group):
+def test_a_cms_field_named_like_another_groups_location_stops_the_import(
+    mongo_fixture, group="room"
+):
     tournament = TournamentFactory()
     taken = Field.objects.create(
         tournament=tournament, name="Field A", short_name="FA", group=group

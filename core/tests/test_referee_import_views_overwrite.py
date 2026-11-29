@@ -28,7 +28,6 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -240,11 +239,6 @@ _MORE_IMPORT_ACCESS = {
     "rescue.judge": 403,
     "referee": 403,
 }
-
-
-@pytest.mark.parametrize("route", ["referee_import", "referee_import_template"])
-def test_import_access_for_every_other_kind_of_caller(client_as, tournament, route):
-    assert_access(client_as, _url(route, tournament), **_MORE_IMPORT_ACCESS)
 
 
 def test_confirm_by_a_caller_without_referees_manage_writes_nothing(

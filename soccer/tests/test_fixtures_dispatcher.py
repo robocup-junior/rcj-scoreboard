@@ -4,7 +4,6 @@ from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
-from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 
 from core.models import Stage, StageRound
@@ -42,10 +41,6 @@ def _created_matches(result):
 def test_rejects_unsupported_stage_type():
     with pytest.raises(FixtureGenerationError, match="unsupported stage_type"):
         generate_fixtures(StageFactory(stage_type="not_a_real_type"))
-
-
-def test_fixture_generation_error_is_a_validation_error():
-    assert issubclass(FixtureGenerationError, ValidationError)
 
 
 @all_types

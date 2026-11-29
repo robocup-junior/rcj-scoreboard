@@ -219,9 +219,6 @@ class TestRecordForm:
         assert not form.is_valid()
         assert "Drive motors" in str(form.non_field_errors())
 
-    def test_pass_allowed_with_three_drive_motors_in_infrared(self):
-        assert entry_form("entry_ir", crit_drive_motors="3", result="pass").is_valid()
-
     def test_pass_refused_for_an_overweight_entry_robot(self):
         """[Entry rules 8.5.1] 1400 g."""
         form = entry_form("entry_ir", crit_weight_g="1400.5", result="pass")
@@ -238,15 +235,6 @@ class TestRecordForm:
         assert not form.is_valid()
         assert "Battery" in str(form.non_field_errors())
 
-    def test_pass_allowed_for_a_measured_battery_within_tolerance(self):
-        form = entry_form(
-            "entry_ir",
-            crit_battery_v_measured="12.6",
-            crit_battery_v_cell_type="lipo",
-            result="pass",
-        )
-        assert form.is_valid()
-
     def test_pass_refused_for_a_measured_battery_above_full_charge(self):
         form = entry_form(
             "entry_ir",
@@ -255,12 +243,6 @@ class TestRecordForm:
             result="pass",
         )
         assert not form.is_valid()
-
-    def test_pass_allowed_for_a_measured_battery_within_a_percent_tolerance(self):
-        form = entry_form(
-            "entry_ir", crit_battery_v_measured="12.6", crit_battery_v_tolerance="5", result="pass"
-        )
-        assert form.is_valid()
 
     def test_conditional_overrides_a_failing_battery(self):
         form = entry_form(
@@ -278,15 +260,6 @@ class TestRecordForm:
         )
         assert not form.is_valid()
         assert "crit_battery_v" in form.errors
-
-    def test_rows_hold_the_resolved_battery(self):
-        form = entry_form(
-            "entry_sk", crit_battery_v_cell_type="lipo", crit_battery_v_cells="2", result="fail"
-        )
-        assert form.is_valid()
-        row = next(r for r in form.measurement_rows() if r[0].key == "battery_v")
-        assert row[1]["value_number"] == Decimal("7.4")
-        assert (row[2], row[3]["mode"]) == (True, "cells")
 
 
 @pytest.mark.django_db

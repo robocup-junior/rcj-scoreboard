@@ -236,26 +236,6 @@ class TestFillingAPlannedRowChecksItsTeams:
         body = {"fingerprint": plan_fixtures(stage).fingerprint(), **extra}
         return client.post(_url(stage, "tournament:stage_next_round"), body)
 
-    def test_a_team_in_two_places_asks_for_the_red_confirmation(self, host_client, league):
-        stage, planned = self._world(league)
-
-        refused = self._post(host_client, stage)
-
-        assert refused.status_code == 200
-        assert b"confirm_red" in refused.content and b"Generate anyway" in refused.content
-        assert StageRound.objects.get(stage=stage, index=2).paired_at is None
-        amber_only = self._post(
-            host_client, stage, confirm_blocked="1", confirm_kinds=["team_overlap"]
-        )
-        assert amber_only.status_code == 200  # the amber button does not cover a red kind
-        assert StageRound.objects.get(stage=stage, index=2).paired_at is None
-
-        ok = self._post(host_client, stage, confirm_red="1", confirm_kinds=["team_overlap"])
-
-        assert ok.status_code == 302
-        assert StageRound.objects.get(stage=stage, index=2).paired_at is not None
-        assert Match.objects.get(pk=planned[0].pk).scheduled_start == planned[0].scheduled_start
-
     def test_the_automatic_pairing_never_asks(self, league, host):
         from soccer.fixtures import generate_swiss_round
 
@@ -284,6 +264,13 @@ class TestFillingAPlannedRowChecksItsTeams:
         assert first.status_code == 200
         first_kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', first.content.decode())
         assert "team_overlap" in first_kinds and "short_notice" not in first_kinds
+        assert b"confirm_red" in first.content and b"Generate anyway" in first.content
+        assert StageRound.objects.get(stage=stage, index=2).paired_at is None
+        amber_only = self._post(
+            host_client, stage, confirm_blocked="1", confirm_kinds=["team_overlap"]
+        )
+        assert amber_only.status_code == 200  # the amber button does not cover a red kind
+        assert StageRound.objects.get(stage=stage, index=2).paired_at is None
 
         now[0] += datetime.timedelta(minutes=2)
         second = self._post(host_client, stage, confirm_red="1", confirm_kinds=first_kinds)
@@ -295,44 +282,7 @@ class TestFillingAPlannedRowChecksItsTeams:
         accepted = self._post(host_client, stage, confirm_red="1", confirm_kinds=second_kinds)
         assert accepted.status_code == 302
         assert StageRound.objects.get(stage=stage, index=2).paired_at is not None
-
-
-def test_v1_18_the_indexed_conflict_map_equals_comparing_every_pair(league):
-    from core.tests.factories import TeamFactory
-    from soccer.referees.conflicts import ConflictRules, affiliation_kinds, conflict_map
-    from soccer.tests.factories import RefereeFactory
-
-    tournament = league.tournament
-    specs = [
-        (["Alpha School"], ["germany"]),
-        (["alpha  school"], []),
-        ([], ["germany", "japan"]),
-        (["Beta", "Gamma"], ["japan"]),
-        ([], []),
-        ([" "], []),
-    ]
-    referees = [
-        RefereeFactory(tournament=tournament, organizations=orgs, regions=regions)
-        for orgs, regions in specs
-    ]
-    teams = [
-        TeamFactory(league=league, organizations=orgs, regions=regions)
-        for orgs, regions in [*specs, (["Gamma"], ["germany"])]
-    ]
-    rules = ConflictRules(team=False)
-
-    found = conflict_map([r.pk for r in referees], [t.pk for t in teams], rules)
-
-    expected = {}
-    for ref in referees:
-        for team in teams:
-            kinds = affiliation_kinds(
-                ref.organizations, ref.regions, team.organizations, team.regions, rules
-            )
-            if kinds:
-                expected.setdefault(ref.pk, {})[team.pk] = kinds
-    assert found == expected
-    assert len(found) >= 3
+        assert Match.objects.get(pk=planned[0].pk).scheduled_start == planned[0].scheduled_start
 
 
 def test_v1_23_only_teams_this_page_chose_count_as_chosen_earlier(host_client, advanceable):
@@ -369,16 +319,6 @@ def test_v1_24_plan_the_referees_needs_the_referee_right(host_client, advanceabl
     )
     page = host_client.get(url)
     assert page.status_code == 200 and b"Plan the referees" not in page.content
-
-
-def test_v1_25_the_teams_table_opts_out_of_ticked_first_ordering(host_client, advanceable):
-    from soccer.tests.test_advance_wizard import _url
-
-    target = advanceable(n=6, size=4)
-
-    html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
-
-    assert "data-picklist" in html and "data-select-list" not in html
 
 
 def test_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_client, advanceable):

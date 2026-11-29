@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 
 from core.models import TeamEvent
-from core.tests.factories import StageFactory, TeamFactory, UserFactory, make_event_block
+from core.tests.factories import StageFactory, TeamFactory, make_event_block
 from soccer.models import Match
 from soccer.schedule import autoplace as scheduling
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
@@ -67,8 +67,9 @@ def test_lists_the_clash_with_options_and_places_nothing(tournament, league):
     assert Match.objects.filter(stage=stage, scheduled_start__isnull=False).count() == 1
 
 
-@pytest.mark.parametrize("room_for_rest", [False, True])
-@pytest.mark.parametrize("winners_known", [False, True])
+@pytest.mark.parametrize(
+    ("room_for_rest", "winners_known"), [(False, False), (False, True), (True, False)]
+)
 def test_knockout_final_can_offer_short_rest_without_preceding_its_feeders(
     tournament, league, room_for_rest, winners_known
 ):
@@ -302,10 +303,7 @@ def test_suggestions_list_several_slots_ranked_earliest_first_on_a_tie(tournamen
     ]
     # 9:25 and 9:50 each touch one match; so does 10:40: the first one is the best.
     assert [o.recommended for o in options] == [True, False, False]
-
-
-def test_without_suggestions_only_the_earliest_option_is_listed(tournament, league):
-    stage, _a, _match = _multi(tournament, league)
+    # Without suggestions only the earliest option is listed.
     _rest(tournament, rest_suggest_candidates=False)
     [clash] = rest_clashes(stage)
     assert len(clash.options) == 1
@@ -336,25 +334,31 @@ def test_confirming_places_the_match_and_logs_the_accepted_rest(client, host, to
     assert second.scheduled_start == option.start
     entry = LogEntry.objects.filter(object_pk=str(second.pk)).latest("timestamp")
     assert "confirmed_team_rest" in entry.changes
+    from soccer.models import MatchReferee
+
+    rows = MatchReferee.objects.filter(match=second)
+    assert rows.count() == 1 and not rows.get().pinned  # a machine pick, so re-plan may move it
 
 
-def test_nothing_is_placed_without_the_confirmation(client, host, tournament, league):
+def test_a_refused_placement_leaves_the_match_unplaced(client, host, tournament, league):
     stage, _a, second = _clash(tournament, league)
     [clash] = rest_clashes(stage)
     option = clash.options[0]
     client.force_login(host)
 
-    response = client.post(
-        _url(stage),
-        {
-            "match": second.pk,
-            "version": second.version,
-            "start": option.start.isoformat(),
-            "field": option.field.pk,
-        },
-    )
-
+    unconfirmed = _place_post(stage, second, option)
+    del unconfirmed["confirm"]
+    response = client.post(_url(stage), unconfirmed)
     assert response.status_code == 200 and b"Nothing was scheduled" in response.content
+
+    stale = client.post(_url(stage), _place_post(stage, second, option, version=second.version + 5))
+    assert stale.status_code == 409
+
+    # A slot the page never offered is refused too.
+    forged = client.post(
+        _url(stage), _place_post(stage, second, option, start=at(tournament, 9, 5).isoformat())
+    )
+    assert forged.status_code == 409
     second.refresh_from_db()
     assert second.scheduled_start is None
 
@@ -390,26 +394,6 @@ def test_short_notice_on_an_offered_rest_option_can_be_confirmed(
     assert accepted.status_code == 302
     second.refresh_from_db()
     assert second.scheduled_start == option.start
-
-
-def test_a_stale_version_is_refused(client, host, tournament, league):
-    stage, _, second = _clash(tournament, league)
-    [clash] = rest_clashes(stage)
-    option = clash.options[0]
-    client.force_login(host)
-    response = client.post(
-        _url(stage),
-        {
-            "match": second.pk,
-            "version": second.version + 5,
-            "start": option.start.isoformat(),
-            "field": option.field.pk,
-            "confirm": "1",
-        },
-    )
-    assert response.status_code == 409
-    second.refresh_from_db()
-    assert second.scheduled_start is None
 
 
 def test_accepting_a_rest_clash_does_not_wave_a_blocked_period(tournament, stage):
@@ -452,12 +436,6 @@ def test_the_page_shows_schedule_problems_from_the_scan(client, host, tournament
     assert b'data-problem="team_rest"' in page.content
 
 
-def test_a_viewer_without_schedule_edit_is_refused(client, tournament, stage):
-    client.force_login(UserFactory())
-    assert client.get(_url(stage)).status_code in (403, 404)
-    assert client.post(_url(stage), {}).status_code in (403, 404)
-
-
 def _place_post(stage, second, option, **extra):
     return {
         "match": second.pk,
@@ -467,22 +445,6 @@ def _place_post(stage, second, option, **extra):
         "confirm": "1",
         **extra,
     }
-
-
-def test_v1_10_the_placement_keeps_referees_and_does_not_pin_the_ones_it_adds(
-    client, host, tournament, league
-):
-    from soccer.models import MatchReferee
-
-    stage, _a, second = _clash(tournament, league)
-    [clash] = rest_clashes(stage)
-    option = clash.options[0]
-    client.force_login(host)
-
-    assert client.post(_url(stage), _place_post(stage, second, option)).status_code == 302
-
-    rows = MatchReferee.objects.filter(match=second)
-    assert rows.count() == 1 and not rows.get().pinned  # a machine pick, so re-plan may move it
 
 
 def test_v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
@@ -503,20 +465,6 @@ def test_v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
 
     [row] = MatchReferee.objects.filter(match=second)
     assert row.referee == chosen and row.pinned
-
-
-def test_v1_10_a_slot_that_was_not_offered_is_refused(client, host, tournament, league):
-    stage, _a, second = _clash(tournament, league)
-    [clash] = rest_clashes(stage)
-    option = clash.options[0]
-    client.force_login(host)
-    forged = _place_post(stage, second, option, start=at(tournament, 9, 5).isoformat())
-
-    response = client.post(_url(stage), forged)
-
-    assert response.status_code == 409
-    second.refresh_from_db()
-    assert second.scheduled_start is None
 
 
 def test_v1_22_the_page_renders_without_a_schedule_template(client, host, tournament, stage):

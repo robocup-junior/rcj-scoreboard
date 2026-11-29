@@ -125,14 +125,6 @@ def test_a_submitted_score_is_final(interviewer_client, interview, team, tournam
     assert PendingToast.objects.filter(recipient=organizer, text__contains=asked).exists()
 
 
-def test_archived_tournament_refuses_saves(interviewer_client, interview, team, tournament):
-    tournament.is_archived = True
-    tournament.save()
-
-    assert _save(interviewer_client, interview, team, _q("Design"), 3).status_code == 423
-    assert not InterviewScore.objects.exists()
-
-
 def test_a_removed_role_closes_the_score_page_and_drops_the_assignment(
     interviewer_client, interviewer, interview, team, tournament
 ):

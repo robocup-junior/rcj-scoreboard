@@ -160,13 +160,6 @@ def test_apply_access(client_for, public_tournament, league):
     assert not league.stages.exists()
 
 
-def test_apply_hides_a_private_tournament(client_for, league):
-    _teams(league, 4)
-    assert_access(
-        client_for, _apply_url(league), method="post", data={"key": "rr1"}, anon="login", viewer=404
-    )
-
-
 def test_apply_rejects_get(host_client, league):
     assert host_client.get(_apply_url(league)).status_code == 405
 

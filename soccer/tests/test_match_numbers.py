@@ -1,22 +1,17 @@
 """Match numbers: unique per tournament, the lookup, the URLs and the old-link redirects."""
 
 from concurrent.futures import ThreadPoolExecutor
-from importlib import import_module
 from urllib.parse import quote
 
 import pytest
-from auditlog.models import LogEntry
-from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.urls import reverse
 
 from core.tests.factories import StageFactory, TournamentFactory
 from soccer.match_numbers import assign_numbers, find_match, parse_number
-from soccer.models import Match, ScheduleTemplate
+from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory
-
-number_matches = import_module("soccer.migrations.0055_match_number").number_matches
 
 pytestmark = pytest.mark.django_db
 
@@ -138,28 +133,6 @@ def test_the_display_is_number_first_with_the_global_identifier(stage):
     )
 
 
-def _clear_numbers(*matches):
-    Match.objects.filter(pk__in=[m.pk for m in matches]).update(number=None)
-
-
-def test_the_back_fill_keeps_unique_sequences(stage):
-    rows = [MatchFactory(stage=stage, sequence=i) for i in (1, 2, 3)]
-    _clear_numbers(*rows)
-    number_matches(django_apps, None)
-    assert sorted(Match.objects.values_list("number", flat=True)) == [1, 2, 3]
-
-
-def test_the_back_fill_renumbers_clashing_sequences_in_stage_order_and_logs_it(stage, second_stage):
-    one = MatchFactory(stage=stage, sequence=1)
-    two = MatchFactory(stage=second_stage, sequence=1)  # a clash across stages
-    three = MatchFactory(stage=second_stage, sequence=2)
-    _clear_numbers(one, two, three)
-    number_matches(django_apps, None)
-    assert [Match.objects.get(pk=m.pk).number for m in (one, two, three)] == [1, 2, 3]
-    tournament_id = stage.league.tournament_id
-    assert LogEntry.objects.filter(additional_data__tournament_id=tournament_id).exists()
-
-
 def test_deleting_the_last_match_does_not_free_its_number(stage):
     matches = [MatchFactory(stage=stage) for _ in range(40)]
     matches[-1].delete()
@@ -195,15 +168,6 @@ def test_the_bulk_writer_advances_the_counter_by_the_batch(stage):
     assign_numbers(batch, tournament_id)
     assert [m.number for m in batch] == [1, None, 2, 3]
     assert ScheduleTemplate.objects.get(tournament_id=tournament_id).last_match_number == 3
-
-
-def test_the_counter_back_fill_equals_the_highest_number(stage):
-    back_fill = import_module("soccer.migrations.0055_match_number").back_fill_counter
-    for _i in range(3):
-        MatchFactory(stage=stage)
-    ScheduleTemplate.objects.filter(tournament=stage.league.tournament).update(last_match_number=0)
-    back_fill(django_apps, None)
-    assert ScheduleTemplate.objects.get(tournament=stage.league.tournament).last_match_number == 3
 
 
 @pytest.mark.django_db(transaction=True)

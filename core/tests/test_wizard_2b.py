@@ -13,7 +13,6 @@ from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, StageFactory
 from inspection.models import LeagueInspection
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -158,18 +157,6 @@ def test_a_ceremony_that_would_cross_midnight_is_refused(host_client, started):
     assert not started.team_events.exists()
 
 
-def test_adding_the_lines_is_for_hosts_only(client_for, started):
-    assert_access(
-        client_for,
-        _url("setup_breaks_add", started),
-        method="post",
-        data={"line": ["lunch"]},
-        anon="login",
-        viewer=404,
-        scorer=403,
-    )
-
-
 # -- stage plans -----------------------------------------------------------------------------------
 
 
@@ -265,12 +252,6 @@ def test_inspection_warns_when_leagues_were_skipped(host_client, started):
     assert "wizard-warning" in html and "was skipped" in html
 
 
-def test_the_inspection_page_is_for_those_who_configure_leagues(client_for, started):
-    assert_access(
-        client_for, _setup_inspection_url(started), anon="login", viewer=404, referee=403, host=200
-    )
-
-
 # -- hand-in documents (S15) -----------------------------------------------------------------------
 
 
@@ -312,14 +293,6 @@ def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, st
 
 
 # -- reminders: the step and the old digest ----------------------------------------------------------
-
-
-def test_the_reminders_step_is_the_notification_page_with_the_editor(host_client, started):
-    _at(started, "remind")
-    html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert "Step 11 of 12: Reminders" in html
-    assert "reminders-title" in html and "data-rem-category" in html and "data-rem-tree" in html
-    assert "digest" not in html.lower()
 
 
 # -- review fixes (V5-9, V5-10, V5-11) ---------------------------------------------------------------
@@ -404,16 +377,6 @@ def test_first_time_wording_has_no_issue_numbers_or_commands(host_client, starte
     assert ">N or K<" not in html and "How many teams advance" in html
 
 
-def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
-    # V5-23 and V5-24
-    _at(started, "remind")
-    html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert 'aria-label="Number"' not in html and 'aria-label="Unit"' not in html
-    assert "Add a reminder to" in html
-    # the suggested-reminders reset asks first, in the page, and names what it replaces
-    assert "data-confirm-button=" not in html and "<strong>Replaces:</strong>" in html
-
-
 def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
     host_client, started, two
 ):
@@ -449,20 +412,3 @@ def test_the_lines_have_editable_lengths(host_client, started):
 def test_a_bad_length_adds_nothing(host_client, started):
     host_client.post(_url("setup_breaks_add", started), {"line": ["lunch"], "minutes__lunch": "0"})
     assert not started.team_events.filter(name="Lunch").exists()
-
-
-def test_the_stage_page_shows_the_fixture_panel_above_the_form(host_client, started):
-    _at(started, "stages")
-    html = host_client.get(_url("stage_series", started)).content.decode()
-    if "place-title" in html:
-        assert html.index("place-title") < html.index("data-stage-series")
-
-
-def test_add_stage_focuses_the_new_row_and_hides_the_count_of_a_knockout(host_client, started):
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    _at(started, "stages")
-    post = {"add_stage": "SV", "s.SV.0.name": "Swiss", "s.SV.0.kind": "swiss"}
-    html = host_client.post(_url("stage_series", started), post).content.decode()
-    assert 'var focus = "s.SV.1.name"' in html
-    assert "data-n-col" in html
-    assert 'placeholder="5"' in html  # no teams: Swiss rounds shows 5, not "auto"

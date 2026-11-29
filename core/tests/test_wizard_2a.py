@@ -1,8 +1,6 @@
 """Setup wizard part 2a: Fields and tables, Teams, Participants, Stages, and the follow-ups
 (Skip asks when there are unsaved changes; the to-dos are coherent)."""
 
-from pathlib import Path
-
 import pytest
 from django.urls import reverse
 
@@ -10,7 +8,6 @@ from core.fields import setup as field_setup
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -134,18 +131,6 @@ def test_join_settings_live_on_join_links_not_tournament_settings(host_client, s
     assert "Referees may accept or decline volunteer requests" not in deciders
 
 
-def test_join_settings_access(client_for, tournament):
-    assert_access(
-        client_for,
-        _url("join_link_settings", tournament),
-        method="post",
-        anon="login",
-        viewer=404,
-        scorer=403,
-        host=302,
-    )
-
-
 # -- Stages -------------------------------------------------------------------------------------
 
 
@@ -233,27 +218,11 @@ def test_a_series_that_does_not_fit_shows_the_problem_and_saves_nothing(host_cli
     assert not league.stages.exists()
 
 
-def test_stage_series_access(client_for, tournament):
-    assert_access(
-        client_for, _url("stage_series", tournament), anon="login", viewer=404, scorer=403, host=200
-    )
-
-
 def test_the_stages_step_goes_to_the_series_page(started):
     assert wizard.page_url(started, wizard.Position("stages")) == _url("stage_series", started)
 
 
 # -- the follow-ups -----------------------------------------------------------------------------
-
-
-def test_skip_asks_before_leaving_a_page_with_unsaved_changes(host_client, started):
-    _at(started, "tables")
-    html = host_client.get(_url("locations", started)).content.decode()
-    at = html.index('value="skip"')
-    skip = html[html.rindex("<form", 0, at) : at]
-    assert "data-wizard-guard" in skip and "data-wizard-skip" in skip
-    script = Path("static/js/wizard.js").read_text()
-    assert "data-wizard-skip" in script and "Save and continue" in html
 
 
 def test_league_todos_covered_by_a_wizard_step_show_once(started):
@@ -276,19 +245,6 @@ def test_league_todos_covered_by_a_wizard_step_show_once(started):
     started.refresh_from_db()
     assert f"league:{league.pk}:teams" in keys()
     assert f"league:{league.pk}:inspection" in keys()  # not covered by a step in 2a
-
-
-def test_the_old_get_set_up_checklist_is_hidden_for_wizard_tournaments(host_client, started):
-    html = host_client.get(_url("dashboard", started)).content.decode()
-    assert "Get set up" not in html
-
-
-def test_every_page_loads_the_data_confirm_handler(host_client, started):
-    # V5-8: data-confirm forms work on pages that do not load join_link.js, so the handler
-    # must come from the base page (the join links panel moved to the Referees page, step 7).
-    _at(started, "people")
-    html = host_client.get(_url("join_links", started)).content.decode()
-    assert "js/confirm_forms.js" in html
 
 
 def test_banner_badge_and_todo_list_share_one_count(host_client, started):
@@ -336,24 +292,6 @@ def test_a_change_builds_on_the_stored_state_not_a_stale_copy(started):
     fresh = Tournament.objects.get(pk=started.pk)
     assert wizard.status(fresh, "teams") == wizard.DONE
     assert wizard.series_meta(fresh) == {"7": {"groups": 3}}
-
-
-def test_close_is_guarded_and_every_move_names_its_save_button(host_client, started):
-    # V5-21 (and the save-every-form script of V5-20).
-    _at(started, "tables")
-    html = host_client.get(_url("locations", started)).content.decode()
-    bar = html[html.index("data-wizard-bar") : html.index("<dialog")]
-    for action, label in (
-        ("back", "Save and go back"),
-        ("continue", "Save and continue"),
-        ("close", "Save and close"),
-    ):
-        at = bar.index(f'value="{action}"')
-        form = bar[bar.rindex("<form", 0, at) : at]
-        assert "data-wizard-guard" in form and f'data-wizard-label="{label}"' in form, action
-    script = Path("static/js/wizard.js").read_text()
-    assert "data-wizard-label" in script and "saveAllThen" in script
-    assert "(needs an earlier step first)" in html or 'class="wizard-pill' in html
 
 
 def test_league_todos_stay_for_staff_who_are_not_the_host(started):

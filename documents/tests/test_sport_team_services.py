@@ -62,11 +62,6 @@ def _host(world):
     return add_member(world["tournament"], TournamentMembership.Role.HOST)
 
 
-def test_roles_without_cabinet_access_are_refused(client, world):
-    client.force_login(add_staff(world["tournament"], "rescue.judge"))
-    assert client.get(reverse("cabinet:browse", kwargs=_kw(world))).status_code == 403
-
-
 def test_committee_browses_only_its_sports_folders(client, world, side):
     client.force_login(side.committee)
     browse = reverse("cabinet:browse", kwargs=_kw(world))

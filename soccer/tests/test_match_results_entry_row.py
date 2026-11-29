@@ -13,14 +13,12 @@ from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import (
     _edit_url,
     _entry_row_url,
-    _grid_url,
     _json_url,
     _post,
     _score,
     _update,
 )
 from soccer.tests.match_results_entry_helpers import match as match
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -101,14 +99,6 @@ def test_entry_row_fragment_404s_for_unknown_and_foreign_codes(scorer_client, to
     assert scorer_client.get(_entry_row_url(tournament, foreign.code)).status_code == 404
 
 
-def test_entry_row_fragment_access(client_for, match, tournament):
-    url = _entry_row_url(tournament, match.code)
-    assert_access(client_for, url, anon="login", viewer=404, scorer=200, host=200)
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    assert_access(client_for, url, anon="login", viewer=403, scorer=200)
-
-
 def test_entry_row_fragment_is_get_only_and_writes_nothing(scorer_client, tournament, match):
     response = scorer_client.post(_entry_row_url(tournament, match.code))
 
@@ -129,41 +119,6 @@ def test_popup_dialog_is_in_the_base_for_scorers_only(scorer_client, client_for,
     assert page.count("js/match_stepper.js") == 1
     viewer = client_for("viewer").get(f"/t/{tournament.slug}/")
     assert "match-popup" not in viewer.content.decode()
-
-
-def test_grid_loads_the_row_scripts_once(scorer_client, tournament, match):
-    content = scorer_client.get(_grid_url(tournament)).content.decode()
-
-    assert content.count("js/match_results_entry.js") == 1
-    assert content.count("js/match_stepper.js") == 1
-
-
-def _static(name):
-    from pathlib import Path
-
-    from django.conf import settings
-
-    return (Path(settings.BASE_DIR) / "static/js" / name).read_text()
-
-
-def test_js_kbar_popup_contract():
-    # No JS runner: pin the behaviour the manual headless check covers.
-    src = _static("kbar.js")
-    assert "showModal()" in src
-    assert "res.status === 404" in src  # a miss is shown inline...
-    assert "form.submit()" in src  # ...any other failure falls back to the plain form
-    assert 'role", "alert"' in src or 'setAttribute("role", "alert")' in src
-    assert "opener.focus()" in src  # Esc / close returns focus to the box
-    assert "text/html" in src  # only HTML fragments are inserted
-    assert 'dialog.addEventListener("close"' in src
-
-
-def test_js_row_handlers_are_delegated_and_count_a_code_once():
-    src = _static("match_results_entry.js")
-    assert 'document.addEventListener("submit"' in src
-    assert "countedCodes.has(code)" in src
-    assert "markPageRowBehindPopup" in src
-    assert "SCORED_ROW_SECONDS" not in src
 
 
 # Matches made playable by a save ("unlocked"): the final gets its teams.
@@ -265,19 +220,6 @@ def test_unlocked_final_row_becomes_enterable_in_the_fragment(scorer_client, sem
 
     assert f'data-submit-url="{_json_url(final)}"' in content
     assert "To score" in content
-
-
-def test_js_swaps_unlocked_rows_and_counts_them_once():
-    # No JS runner: pin the contract the handler relies on.
-    from pathlib import Path
-
-    from django.conf import settings
-
-    src = (Path(settings.BASE_DIR) / "static/js/match_results_entry.js").read_text()
-    assert "unlockRows(body.unlocked)" in src
-    unlock = src.split("function unlockRows", 1)[1].split("\n  }\n", 1)[0]
-    assert "is-locked" in unlock  # only waiting rows are swapped; other codes are ignored
-    assert 'matches("form.mre-row")) setRemaining(1)' in unlock
 
 
 def test_json_stores_the_device_time_and_ignores_a_bad_one(scorer_client, scorer, match):

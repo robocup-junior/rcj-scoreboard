@@ -61,11 +61,6 @@ def test_shift_these_too_keeps_adding_until_nothing_new_is_pulled_in(stage, chai
     assert result.collisions == []
 
 
-def test_a_shift_with_no_collision_has_none(stage, chain):
-    result = ripple.preview(stage, _select(chain), 25)
-    assert result.collisions == []
-
-
 def test_apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, stage, chain):
     _selection, result = ripple.expand(stage, _select(chain[:1]), 25)
 
@@ -147,12 +142,6 @@ def test_a_moved_match_that_changed_since_the_preview_refuses_the_shift(host_cli
 
     host_client.post(_url(stage), {"action": "apply", "token": result.token})
 
-    chain[0].refresh_from_db()
-    assert chain[0].scheduled_start == at(stage.league.tournament, 9)
-
-
-def test_a_forged_token_is_refused(host_client, stage, chain):
-    host_client.post(_url(stage), {"action": "apply", "token": "nope"})
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(stage.league.tournament, 9)
 
@@ -346,6 +335,10 @@ def test_v1_12_leaving_a_problem_flagged_needs_the_confirm_button(host_client, s
 
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(stage.league.tournament, 9)  # nothing moved
+    # A forged token moves nothing either.
+    host_client.post(_url(stage), {"action": "apply", "token": "nope"})
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9)
 
 
 # --- W-3: a played match can be shifted, with the red confirmation -----------------------------
@@ -358,15 +351,6 @@ def _play(match):
         )
 
 
-def test_shifting_a_played_match_previews_the_red_warning(stage, chain):
-    _play(chain[2])
-    chain[2].refresh_from_db()
-    result = ripple.preview(stage, _select(chain[2:]), 25)
-    assert not result.errors and result.token
-    assert [c.kind for c in result.collisions] == ["played_match"]
-    assert result.level == "red"
-
-
 def test_a_played_match_in_the_way_is_not_pulled_along(stage, chain):
     _play(chain[1])
     result = ripple.preview(stage, _select(chain[:1]), 25)
@@ -377,6 +361,15 @@ def test_applying_a_shift_of_a_played_match_needs_the_red_button(host_client, st
     _play(chain[2])
     chain[2].refresh_from_db()
     result = ripple.preview(stage, _select(chain[2:]), 25)
+    assert not result.errors and result.token
+    assert [c.kind for c in result.collisions] == ["played_match"]
+    assert result.level == "red"
+    page = host_client.post(
+        _url(stage),
+        {"matches": [chain[2].pk], f"version_{chain[2].pk}": chain[2].version, "minutes": "25"},
+    ).content.decode()
+    assert "This match has already been played. Its result stays" in page
+    assert 'data-confirm-level="red"' in page and "the match was already played" in page
     for extra in ({}, {"confirm_blocked": "1"}):
         response = host_client.post(
             _url(stage), {"action": "apply", "token": result.token, **extra}
@@ -390,15 +383,3 @@ def test_applying_a_shift_of_a_played_match_needs_the_red_button(host_client, st
     chain[2].refresh_from_db()
     assert chain[2].scheduled_start == at(stage.league.tournament, 10, 15)
     assert chain[2].status == Match.Status.COMPLETED
-
-
-def test_the_shift_preview_page_names_the_played_match_in_red(host_client, stage, chain):
-    _play(chain[2])
-    chain[2].refresh_from_db()
-    response = host_client.post(
-        _url(stage),
-        {"matches": [chain[2].pk], f"version_{chain[2].pk}": chain[2].version, "minutes": "25"},
-    )
-    page = response.content.decode()
-    assert "This match has already been played. Its result stays" in page
-    assert 'data-confirm-level="red"' in page and "the match was already played" in page

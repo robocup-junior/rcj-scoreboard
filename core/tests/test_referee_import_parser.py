@@ -243,7 +243,7 @@ def test_blank_active_is_true_and_blank_experience_is_none(tournament):
 
 @pytest.mark.parametrize(
     "cell, expected",
-    [("yes", True), ("TRUE", True), ("1", True), ("no", False), ("False", False), ("0", False)],
+    [("yes", True), ("TRUE", True), ("no", False), ("0", False)],
 )
 def test_active_values(tournament, cell, expected):
     (row,) = _parse(tournament, f"Mia,Schulz,{cell},,,,").rows

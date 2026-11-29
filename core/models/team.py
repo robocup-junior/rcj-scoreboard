@@ -1,7 +1,6 @@
 """Teams, their contacts and the tournament's contact kinds."""
 
 import re
-import secrets
 
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -10,11 +9,6 @@ from django.db.models.functions import Lower
 from core.affiliation import home_region, validate_organizations, validate_regions
 from core.models.league import League
 from core.models.tournament import Tournament
-
-
-def new_portal_token() -> str:
-    """Kept for migration 0064, which names it; teams no longer have a portal token."""
-    return secrets.token_urlsafe(32)
 
 
 class Team(models.Model):

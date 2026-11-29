@@ -10,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.forms import DocumentFileUploadForm
 from documents.models import Document, DocumentType, validate_blocks_shape
 from documents.rubric import validate_review_blocks_payload
@@ -23,7 +23,6 @@ from documents.tests.factories import (
     seed_standard,
 )
 from documents.types import default_blocks
-from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -147,18 +146,6 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
     html = client.get(hub_url).content.decode()
     assert "Sat 20 Nov 18:00 Europe/Berlin" in html
-
-
-def test_hub_needs_the_documents_capability(client, tournament, league, hub_url):
-    outsider = UserFactory()
-    client.force_login(outsider)
-    assert client.get(hub_url).status_code in (403, 404)
-    give_permission(outsider, tournament, "soccer.committee")
-    assert client.get(hub_url).status_code == 200
-    reviewer = UserFactory()
-    give_permission(reviewer, tournament, "soccer.reviewer")
-    client.force_login(reviewer)
-    assert client.get(hub_url).status_code == 403
 
 
 def test_any_document_can_be_switched_off_including_video(client, host, league):

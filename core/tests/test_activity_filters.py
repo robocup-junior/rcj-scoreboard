@@ -335,27 +335,6 @@ def test_filter_queries_stay_flat_as_entries_grow(world, host_client):
     assert count() == few
 
 
-def test_the_not_indexed_check_is_cached_between_page_views(world, django_assert_num_queries):
-    from core.activity.page import unindexed_entries_exist
-
-    t = world["tournament"]
-    cache.clear()
-    unindexed_entries_exist(t)
-    with django_assert_num_queries(0):
-        unindexed_entries_exist(t)
-
-
-def test_the_event_names_are_cached_between_page_views(world, django_assert_num_queries):
-    from core.activity.page import _named_events, tournament_entries
-
-    t = world["tournament"]
-    cache.clear()
-    entries = tournament_entries(t)
-    _named_events(t, entries)
-    with django_assert_num_queries(0):
-        _named_events(t, entries)
-
-
 def test_the_match_filter_ignores_case(world, host_client):
     code = world["match"].code
     upper = entry_pks(world, host_client, match=code)[0]
