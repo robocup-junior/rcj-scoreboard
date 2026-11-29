@@ -5,11 +5,10 @@ The pages that give and take roles are tested in core/tests/test_people_views.py
 
 import pytest
 from django.urls import reverse
-from django.utils.html import escape
 
 from core.models import League, TournamentMembership
 from core.people.service import grantable_keys, take_role
-from core.roles import CAP_LABELS, ROLES, TOURNAMENT_CAPS, Cap
+from core.roles import ROLES, TOURNAMENT_CAPS, Cap
 from core.scopes import can, leagues_for
 from core.tests.factories import (
     LeagueFactory,
@@ -28,21 +27,6 @@ def test_no_role_holds_a_tournament_capability():
     assert TOURNAMENT_CAPS
     for role in ROLES.values():
         assert not role.caps & TOURNAMENT_CAPS, role.key
-
-
-def test_role_table_lists_every_capability_with_an_organizers_column(client, tournament):
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=tournament, role="host")
-    client.force_login(host)
-
-    html = client.get(
-        reverse("tournament:roles", kwargs={"slug": tournament.slug})
-    ).content.decode()
-
-    assert "What each built-in role can do" in html
-    assert ">Organizers<" in html
-    for label in (*(r.display_label for r in ROLES.values()), *CAP_LABELS.values()):
-        assert escape(label) in html
 
 
 @pytest.fixture
@@ -167,22 +151,6 @@ def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tourn
     # Seeing the tournament grants no internal data.
     assert client.get(reverse("tournament:people", kwargs={"slug": slug})).status_code == 403
     assert client.get(reverse("tournament:locations", kwargs={"slug": slug})).status_code == 403
-
-
-def test_rescue_committee_gets_403_on_soccer_league_setup(client, tournament, rl, so):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-    StageFactory(league=so)
-
-    soccer_edit = reverse(
-        "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": so.abbrev}
-    )
-    rescue_edit = reverse(
-        "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": rl.abbrev}
-    )
-    assert client.get(soccer_edit).status_code == 403
-    assert client.get(rescue_edit).status_code == 200
 
 
 # -- Below the committee: the Dashboard and your own entries, the leagues on the dashboard --

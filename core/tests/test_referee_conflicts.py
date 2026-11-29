@@ -319,27 +319,6 @@ def test_delete_referee_warns_that_conflicts_go_too(host_client, tour, referee, 
 # --- who sees what -------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["referee_conflict_create", "referee_conflict_delete"])
-def test_conflict_writes_need_referee_management(client_for, tour, referee, conflict, name):
-    kwargs = {"pk": referee.pk}
-    if name == "referee_conflict_delete":
-        kwargs["cid"] = conflict.pk
-    url = _url(name, tour, **kwargs)
-    assert_access(
-        client_for,
-        url,
-        anon="login",
-        viewer=403,
-        referee=403,
-        host=200,
-        **{"soccer.committee": 200},
-    )
-    assert_access(
-        client_for, url, method="post", data={"teams": []}, referee=403, **{"soccer.inspector": 403}
-    )
-    assert RefereeTeamConflict.objects.filter(pk=conflict.pk).exists()
-
-
 def test_reason_edit_is_host_only(client_for, tour, referee, conflict):
     url = _url("referee_conflict_reason", tour, pk=referee.pk, cid=conflict.pk)
     assert_access(

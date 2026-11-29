@@ -55,16 +55,9 @@ def test_the_planner_lists_interview_entries_as_events_and_no_matches():
     sample = next(e for e in plan.events if e.number == 216)
     assert sample.name == "Interview 1: > AIR <" and sample.place == "Interview"
     assert plan.summary()["events"]["create"] == len(numbers)
-
-
-def test_a_friendly_match_is_still_not_an_event():
-    plan, _ = plan_for()
+    # A friendly match is not an event, and a dropped bracket placeholder never becomes one.
     friendly = [m.number for m in feed(SLUG).matches if "friendly" in m.league_stage.lower()]
     assert friendly and not {e.number for e in plan.events} & set(friendly)
-
-
-def test_a_bracket_placeholder_is_still_dropped():
-    plan, _ = plan_for()
     assert any(w.kind == "placeholder_dropped" for w in plan.warnings)
     assert not any(e.number in {m.sequence for m in plan.matches} for e in plan.events)
 
@@ -90,14 +83,25 @@ def test_import_creates_team_less_or_linked_drafts_in_a_room_and_no_notice():
     assert sample.ends_at - sample.starts_at == __import__("datetime").timedelta(minutes=40)
     assert Match.objects.exclude(external_ref={}).count() > 0
     assert Team.objects.exists()
+    # Each interview names the real team in its competitive league, not a copy in the pseudo-league.
+    sample_team = sample.teams.get()
+    assert sample_team.name == "AIR" and sample_team.league.name == "Lightweight"
+    assert sample_team.external_ref["catigoal"]["id"] == 2134
+    attached = [(e, t) for e in events for t in e.teams.all()]
+    assert len({t.league_id for _e, t in attached}) > 1 or len(attached) > 1
+    for event, team in attached:
+        assert team.name.lower() in event.name.lower()
+        assert team.league.tournament_id == event.tournament_id
 
 
 def test_reimport_changes_nothing_and_duplicates_nothing():
     run()
     count = TeamEvent.objects.count()
+    rooms = set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True))
     result = run()
     assert TeamEvent.objects.count() == count
     assert result.created["events"] == 0 and result.updated["events"] == 0
+    assert set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True)) == rooms
     plan, _ = plan_for()
     assert {e.action for e in plan.events} == {Action.SKIP}
 
@@ -117,34 +121,30 @@ def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams
 
 def test_a_hand_edited_event_is_never_overwritten_and_is_listed():
     run()
+    rooms = set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True))
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)
     event.fields.set([room(event.tournament, "Room Z")])
     event.save()
-    result = run(edit_matches=republish(216, pitch="Room 9"))
+    rooms.add(event.fields.get().pk)
+    # A second event hand-edited by name (not by room) is protected the same way.
+    other_number = next(n for n in interview_numbers() if n != 216)
+    renamed = TeamEvent.objects.get(external_ref__catigoal__number=other_number)
+    renamed.name = "Hand edited"
+    renamed.save()
+
+    def republish_both(payload):
+        republish(216, pitch="Room 9")(payload)
+        republish(other_number, pitch="Room 42")(payload)
+
+    result = run(edit_matches=republish_both)
     event.refresh_from_db()
+    renamed.refresh_from_db()
     assert event.place_label == "Room Z"
+    assert renamed.name == "Hand edited" and renamed.place_label != "Room 42"
     assert result.updated["events"] == 0
-    assert any(w.kind == "event_hand_edited" for w in result.warnings)
-
-
-def test_an_imported_interview_attaches_the_real_team_it_names():
-    run()
-    sample = TeamEvent.objects.get(external_ref__catigoal__number=216)
-    (attached,) = sample.teams.all()
-    assert attached.name == "AIR"
-    # The real team in its competitive league, not a copy in the interview pseudo-league.
-    assert attached.league.name == "Lightweight"
-    assert not League.objects.filter(name__icontains="interview").exists()
-    assert attached.external_ref["catigoal"]["id"] == 2134
-
-
-def test_interviews_of_teams_from_different_leagues_each_attach_their_own_team():
-    run()
-    attached = [(e, t) for e in TeamEvent.objects.all() for t in e.teams.all()]
-    assert len({t.league_id for _e, t in attached}) > 1 or len(attached) > 1
-    for event, team in attached:
-        assert team.name.lower() in event.name.lower()
-        assert team.league.tournament_id == event.tournament_id
+    assert sum(w.kind == "event_hand_edited" for w in result.warnings) == 2
+    # The refused republishes make no room of their own.
+    assert set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True)) == rooms
 
 
 def test_an_interview_whose_team_is_not_found_is_listed_and_left_without_one():
@@ -157,15 +157,3 @@ def test_an_interview_whose_team_is_not_found_is_listed_and_left_without_one():
     assert any(w.kind == "event_team_unmatched" for w in plan.warnings)
     event = next(e for e in plan.events if e.number == 216)
     assert event.team_cids == ()
-
-
-def test_an_unchanged_or_refused_import_makes_no_room():
-    run()
-    rooms = set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True))
-    assert run().updated["events"] == 0  # unchanged
-    event = TeamEvent.objects.get(external_ref__catigoal__number=216)
-    event.name = "Hand edited"
-    event.save()
-    result = run(edit_matches=republish(216, pitch="Room 42"))
-    assert any(w.kind == "event_hand_edited" for w in result.warnings)
-    assert set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True)) == rooms

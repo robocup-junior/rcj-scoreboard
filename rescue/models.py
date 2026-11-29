@@ -14,7 +14,6 @@ Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
 """
 
 import datetime
-import secrets
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -51,11 +50,6 @@ def _validate_map_stage(stage):
 def _validate_run_stage(stage):
     if stage.league_app != "rescue" or stage.stage_type not in RUN_STAGE_TYPES:
         raise ValidationError("Rescue runs are only available for Line/Maze/Simulation stages.")
-
-
-def _generate_access_token():
-    """Kept for migration 0001, which names it; the token itself now lives on core.Team."""
-    return secrets.token_urlsafe(32)
 
 
 class RescueLeagueConfig(models.Model):

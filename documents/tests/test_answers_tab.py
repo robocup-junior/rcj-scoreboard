@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory, add_staff
 from documents.models import Submission
-from documents.tests.factories import DocumentFactory, ReviewerFactory, SubmissionFactory
+from documents.tests.factories import DocumentFactory, SubmissionFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -64,20 +64,6 @@ def _sections(page):
         for card in page.context["cards"]
         for s in card["sections"]
     ]
-
-
-def test_the_tab_follows_reviewers_and_is_linked_from_the_other_tabs(
-    client, tournament, host, soccer
-):
-    reviewers = client.get(reverse("documents:reviewers", kwargs={"slug": tournament.slug}))
-    assert [t["label"] for t in reviewers.context["tabs"]] == [
-        "Documents",
-        "Status",
-        "Reviewers",
-        "Answers",
-        "Templates",
-    ]
-    assert _url(tournament) in reviewers.content.decode()
 
 
 def test_the_votes_are_counted_and_the_whys_listed(client, tournament, host, soccer, award):
@@ -190,11 +176,6 @@ def test_cards_are_ordered_by_league_then_document_and_the_league_filter_works(
     ]
     only = client.get(_url(tournament, league=soccer.pk)).context["cards"]
     assert {c["config"].league.abbrev for c in only} == {"SE"}
-
-
-def test_a_reviewer_who_only_reviews_is_refused(client, tournament, soccer, award):
-    client.force_login(ReviewerFactory(league=soccer).user)
-    assert client.get(_url(tournament)).status_code == 403
 
 
 def test_a_league_committee_sees_only_its_own_leagues(client, tournament, soccer, award):

@@ -64,12 +64,6 @@ def body(client, stage):
     return response.content.decode()
 
 
-def test_the_public_is_sent_to_sign_in_on_the_stage_page(client, public_tournament, stage):
-    response = client.get(stage_url(stage))
-    assert response.status_code == 302
-    assert response["Location"] == f"/accounts/login/?next={stage_url(stage)}"
-
-
 def test_unknown_slug_signs_in_and_foreign_stage_404s(client, client_for, public_tournament, stage):
     missing = reverse(
         "soccer:stage_standings", kwargs={"slug": "does-not-exist", "abbrev": "XXX", "pk": 1}

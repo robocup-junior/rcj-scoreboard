@@ -196,7 +196,9 @@ class TestRefereeRule:
         assert frozen_stage.soccer_config.referees_per_match is None
         assert frozen_stage.league.tournament.schedule_template.referees_per_match == 1
 
-    def test_failing_referee_check_offers_placing_without_referees(self, host_client, ready_stage):
+    def test_failing_referee_check_offers_placing_without_referees(
+        self, host_client, ready_stage, league
+    ):
         _drop_referees(ready_stage)
         body = host_client.get(_url(ready_stage)).content.decode()
         # No referee exists yet: one tournament-level hint, no warning on every match (W-26).
@@ -229,18 +231,16 @@ class TestRefereeRule:
         assert "set for this stage only (the tournament default is 1)" in body
         assert "Use the tournament default" in body
         assert "Change the tournament default" in body
-
-    def test_other_stages_keep_the_tournament_default(self, host_client, ready_stage, league):
-        _drop_referees(ready_stage)
-        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        # The change is audit logged.
+        entry = LogEntry.objects.get_for_object(ready_stage.soccer_config).latest("pk")
+        assert entry.changes_dict["referees_per_match"] == ["None", "0"]
+        assert entry.additional_data["tournament_id"] == ready_stage.league.tournament_id
+        # Other stages keep the tournament default.
         other = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
         SoccerStageConfig.objects.create(stage=other, rr_legs=1)
         assert build_plan(other).required_referee_count == 1
         assert build_plan(other).referee_count_source == "tournament"
-
-    def test_stage_override_is_used_by_the_run(self, host_client, ready_stage):
-        _drop_referees(ready_stage)
-        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        # The stage override is used by the run.
         host_client.post(_url(ready_stage))
         match = Match.objects.get(stage=ready_stage)
         assert match.scheduled_start is not None
@@ -252,14 +252,6 @@ class TestRefereeRule:
         assert resp.url == _url(ready_stage)
         assert SoccerStageConfig.objects.get(stage=ready_stage).referees_per_match is None
         assert build_plan(ready_stage).required_referee_count == 1
-
-    def test_the_change_is_audit_logged(self, host_client, ready_stage):
-
-        _drop_referees(ready_stage)
-        host_client.post(_url(ready_stage), {"action": "without_referees"})
-        entry = LogEntry.objects.get_for_object(ready_stage.soccer_config).latest("pk")
-        assert entry.changes_dict["referees_per_match"] == ["None", "0"]
-        assert entry.additional_data["tournament_id"] == ready_stage.league.tournament_id
 
 
 def test_insufficient_referee_detail_names_field_and_slot():

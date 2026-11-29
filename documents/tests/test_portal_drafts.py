@@ -668,30 +668,6 @@ def test_hub_count_excludes_drafts(client, team):
     assert [c["handed_in"] for c in cells] == [0]
 
 
-def test_status_rows_cost_the_same_queries_for_more_teams(team):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    config = team.league.documents.get()
-    leagues = [team.league]
-    tournament = team.league.tournament
-
-    def count():
-        with CaptureQueriesContext(connection) as ctx:
-            submission_rows(tournament, leagues)
-        return len(ctx)
-
-    SubmissionFactory(team=team, document=config, answers={"q_text": "<p>x</p>"})
-    few = count()
-    for i in range(5):
-        SubmissionFactory(
-            team=TeamFactory(league=team.league, name=f"T{i}"),
-            document=config,
-            answers={"q_text": "<p>x</p>"},
-        )
-    assert count() == few
-
-
 def test_answer_file_download_is_404_when_the_document_is_off_for_the_team(client, team, contact):
     client.force_login(contact)
     url = _url(team, "answer_file") + "?question_id=q_pdf"

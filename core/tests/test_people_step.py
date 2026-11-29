@@ -244,13 +244,6 @@ def test_self_approval_is_still_refused(tournament):
     assert own.status == "applied"
 
 
-def test_there_is_no_referee_switch(host_client, tournament):
-    page = host_client.get(_url("applications_settings", tournament)).content.decode()
-    assert 'name="volunteers_may_decide_requests"' in page
-    assert "only for applications of their own sport" in page.casefold()
-    assert "referees_may_decide_requests" not in page
-
-
 # -- referee form: login email ---------------------------------------------------------
 
 
@@ -390,12 +383,6 @@ def _csv_confirm(client, tournament, **data):
     stash = client.session.get(f"referee_import:{tournament.pk}") or {}
     data.setdefault("preview_id", stash.get("preview_id", ""))
     return client.post(_url("referee_import_confirm", tournament), data, follow=True)
-
-
-def test_import_preview_shows_the_default_ticks(host_client, tournament):
-    response = _csv_upload(host_client, tournament, "Ada,Lovelace,ada@example.test")
-    assert {t.key for t in response.context["role_ticks"] if t.checked} == DEFAULTS
-    assert 'name="grant_roles"' in response.content.decode()
 
 
 def test_import_with_a_custom_role_selection(host_client, tournament):

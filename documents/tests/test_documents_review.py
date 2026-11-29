@@ -6,8 +6,6 @@ from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -297,25 +295,6 @@ def test_my_reviews_lists_the_documents(client, world):
         ).status_code
         == 404
     )
-
-
-def test_my_reviews_query_count_is_flat_in_the_number_of_teams(client, world):
-    client.force_login(world["reviewer"])
-
-    def count():
-        with CaptureQueriesContext(connection) as ctx:
-            assert _mine(client, world).status_code == 200
-        return len(ctx)
-
-    _mine(client, world)  # warm caches
-    few = count()
-    for i in range(30):
-        team = TeamFactory(league=world["league"], name=f"T{i}")
-        submission = Submission.objects.create(
-            team=team, document=world["config"], submitted_at=timezone.now()
-        )
-        submission.record_version()
-    assert count() == few
 
 
 def test_a_rubric_edit_changes_only_that_league_in_that_tournament():

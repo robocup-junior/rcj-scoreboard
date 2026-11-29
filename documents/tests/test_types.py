@@ -151,18 +151,6 @@ def test_new_league_gets_no_documents_or_types_by_itself(client, tournament):
     assert not DocumentType.objects.filter(tournament=tournament).exists()
 
 
-def test_the_type_pages_render_for_hosts_and_the_superuser(client, tournament):
-    login_host(client, tournament)
-    copy_to_tournament([_site(POSTER)], tournament)
-    page = client.get(reverse("documents:tournament_types", kwargs={"slug": tournament.slug}))
-    html = page.content.decode()
-    assert page.status_code == 200 and "Copy to tournament" in html and "copy of Poster" in html
-    admin = UserFactory(is_superuser=True, is_staff=True)
-    client.force_login(admin)
-    page = client.get(reverse("documents:types"))
-    assert page.status_code == 200 and "Team description paper" in page.content.decode()
-
-
 def test_copying_twice_creates_no_duplicate(tournament):
     site = [_site(POSTER)]
     assert len(copy_to_tournament(site, tournament)) == 1

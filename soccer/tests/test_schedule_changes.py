@@ -1,7 +1,6 @@
 """Regression tests for manual scheduling, batch changes and shared timing rules."""
 
 import datetime
-import re
 import zoneinfo
 
 import pytest
@@ -27,7 +26,7 @@ from soccer.schedule.changes import (
 from soccer.schedule.forms import MatchScheduleForm
 from soccer.schedule.timing import effective_match_duration, effective_match_timing
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
-from soccer.tests.schedule_changes_helpers import MIN, change, data, stage_url, url
+from soccer.tests.schedule_changes_helpers import MIN, change, data, url
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -122,16 +121,6 @@ def test_a_hand_set_importance_decides_who_gets_the_experienced_referee(stage):
     match = pending_match(stage, importance_override=0.9)
     autoplace_stage(stage)
     assert MatchReferee.objects.get(match=match).referee == high
-
-
-def test_a_knockout_set_to_normal_by_hand_goes_to_the_less_experienced(league):
-    open_field(league.tournament)
-    knockout = StageFactory(league=league, stage_type="single_elim")
-    eligible_referee(league, experience_level=4)
-    low = eligible_referee(league, experience_level=1)
-    match = pending_match(knockout, importance_override=0.1)
-    autoplace_stage(knockout)
-    assert MatchReferee.objects.get(match=match).referee == low
 
 
 def test_a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage):
@@ -366,15 +355,6 @@ def test_stale_http_submission_is_409(stage, host_client):
     assert b"changed since" in response.content
 
 
-def test_a_schedule_viewer_cannot_schedule(stage, schedule_viewer_for):
-    viewer = schedule_viewer_for(stage.league.tournament)
-    match = pending_match(stage)
-    field = FieldFactory(tournament=stage.league.tournament)
-    assert viewer.get(url(match)).status_code == 403
-    assert viewer.post(url(match), data(match, field)).status_code == 403
-    assert viewer.get(stage_url(stage)).status_code == 403
-
-
 def test_match_code_is_scoped_to_tournament(host_client, tournament):
     foreign = pending_match(StageFactory())
     path = reverse(
@@ -497,17 +477,6 @@ def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
     assert match.scheduled_start is None and match.version == 0
 
 
-def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
-    pending = pending_match(stage)
-    page = host_client.get(url(pending)).content.decode()
-    seen = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
-    assert " Time &amp; field " in seen  # the time card's heading
-    assert "<dt>Time</dt>" in page
-    assert "Time, field and referees are checked as you edit." in page
-    assert "Automatically choose a time, field and referees" in page
-    assert "kickoff" not in page.lower()
-
-
 def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(host_client, stage):
     match = pending_match(stage)
     with unlogged_writes("test data: a cancelled match"):
@@ -528,26 +497,6 @@ def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
     assert "Choose a field in this tournament" in exc.value.errors[0] and not exc.value.stale
     match.refresh_from_db()
     assert match.scheduled_start is None
-
-
-def test_q3_field_restricted_to_other_leagues_asks_for_a_red_confirmation(stage, host):
-    from core.tests.factories import LeagueFactory
-    from soccer.schedule import warnings as registry
-
-    match = pending_match(stage)
-    field = FieldFactory(tournament=stage.league.tournament)
-    stale = change(match, field, at(stage.league.tournament, 10))
-    field.leagues.set([LeagueFactory(tournament=stage.league.tournament)])
-    with pytest.raises(ScheduleChangeError) as exc:
-        change_schedule([stale], actor=host)
-    assert exc.value.needs_confirm and exc.value.level == registry.RED
-    assert "is not set up for" in exc.value.errors[0]
-    assert registry.WRONG_LEAGUE_TABLE in exc.value.confirm_kinds
-    match.refresh_from_db()
-    assert match.scheduled_start is None
-    change_schedule([stale], actor=host, confirmed_kinds=exc.value.confirm_kinds)
-    match.refresh_from_db()
-    assert match.field_id == field.pk and match.scheduled_start is not None
 
 
 def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_client):

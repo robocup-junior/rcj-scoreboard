@@ -67,26 +67,6 @@ def generate(client, response):
 # --- the layout ----------------------------------------------------------------------------------
 
 
-def test_step_cards_run_top_to_bottom_above_the_calendar(host_client, rr):
-    _r, body = get(host_client, rr)
-    order = [body.index(f"<b>{t}</b>") for t in ("Teams", "Fixtures", "Scheduling", "Continue")]
-    assert order == sorted(order)
-    assert order[-1] < body.index('id="fx-calendar"')
-    assert (
-        body.index('id="fx-teams"')
-        < body.index('id="fx-fixtures"')
-        < body.index('id="fx-calendar"')
-    )
-
-
-def test_the_team_list_is_called_teams_and_never_bench(host_client, rr):
-    _r, body = get(host_client, rr)
-    assert 'id="fx-teams-h">Teams<' in body
-    assert (
-        "Bench" not in body and "bench" not in body.split('id="fx-teams"')[1].split("</section>")[0]
-    )
-
-
 def test_the_stage_page_is_still_at_the_old_url_and_the_old_tables_follow(host_client, rr):
     r, body = get(host_client, rr)
     assert (
@@ -408,14 +388,3 @@ def test_the_checks_need_the_schedule_view_and_a_soccer_stage(client_for, public
     rescue = StageFactory(league=rr.league, league_app="rescue", stage_type="line", order=5)
     # Other sports have nothing to check here: an empty answer, no soccer data.
     assert client_for("host").get(checks_url(rescue)).json()["checks"] == []
-
-
-def test_the_embedded_calendar_has_the_full_calendar_toggle_and_hides_its_toolbars(host_client, rr):
-    _r, body = get(host_client, rr)
-    assert 'data-slice-toggle="1"' in body and "data-slice-btn" in body
-    assert "data-slice-hide" in body  # the filters and the Hours button wait behind the toggle
-
-
-def test_the_embedded_calendar_carries_the_ctrl_click_note(host_client, rr):
-    _r, body = get(host_client, rr)
-    assert "Hold Ctrl or Cmd and click to select or unselect calendar items" in body

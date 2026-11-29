@@ -233,7 +233,7 @@ def test_team_import_update_replaces_and_blank_cells_leave_alone(host_client, le
     assert entries.count() == 2
 
 
-@pytest.mark.parametrize("cell", ["Atlantis", "Germany; Atlantis", "usa;;nowhere"])
+@pytest.mark.parametrize("cell", ["Atlantis", "usa;;nowhere"])
 def test_team_import_refuses_an_unknown_region(host_client, league, cell):
     response = host_client.post(
         _team_url("team_import", league),

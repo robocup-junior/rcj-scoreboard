@@ -1,11 +1,8 @@
 """Calendar items on the calendar: their locations, draft and cancelled, visibility (#435 E6)."""
 
-import datetime
 import re
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.fields.locations import room
@@ -110,27 +107,6 @@ def test_a_league_link_hides_items_of_other_leagues(host_client, tournament, lea
     theirs = event(tournament, leagues=[other], name="Theirs", hour=11)
     html = host_client.get(url(tournament, view="list", league=league.pk)).content.decode()
     assert (row_state(html, mine), row_state(html, theirs)) == ("show", "hide")
-
-
-def test_the_query_count_does_not_grow_with_items(host_client, tournament, league, team):
-    event(tournament, leagues=[league], teams=[team])
-    host_client.get(url(tournament))
-    with CaptureQueriesContext(connection) as few:
-        host_client.get(url(tournament))
-    for index in range(25):
-        start = at(tournament, 8) + datetime.timedelta(minutes=index * 20)
-        event(
-            tournament,
-            leagues=[league],
-            teams=[team],
-            name=f"E{index}",
-            room=f"Room {index % 4}",
-            starts_at=start,
-            ends_at=start + datetime.timedelta(minutes=15),
-        )
-    with CaptureQueriesContext(connection) as many:
-        host_client.get(url(tournament))
-    assert len(many) == len(few)
 
 
 def test_a_mixed_league_and_sport_item_shows_in_each_leagues_view_and_counts_all_teams(

@@ -713,6 +713,8 @@ def _crawl(client, world, sports_by_abbrev):
     prefix = f"/t/{world.tournament.slug}/"
     start = prefix
     queue = deque([(start, 0)])
+    # Every fetch is a link followed on a page of the site, so ``/`` is Home, not the landing.
+    client.defaults["HTTP_REFERER"] = "http://testserver/"
     seen = {start}
     linked: set = set()
     requests = 0

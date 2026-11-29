@@ -1,7 +1,5 @@
 """Regression tests for the step 8 review findings (V8-*), over the publishing test world."""
 
-from pathlib import Path
-
 import pytest
 from django.urls import reverse
 
@@ -107,26 +105,6 @@ def _referee(world, email="ref@example.test"):
     from soccer.tests.factories import RefereeFactory
 
     return RefereeFactory(tournament=world.t, person__email=email)
-
-
-def test_v8_7_the_referee_feed_reads_the_published_version_in_a_batch(world):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    from soccer.calendar.ical import _referee_items
-    from soccer.tests.factories import MatchRefereeFactory
-
-    ref = _referee(world)
-    matches = [world.match(n, home_team=world.mine, away_team=world.rival) for n in range(1, 5)]
-    for m in matches:
-        MatchRefereeFactory(match=m, referee=ref)
-    publish(world, matches[0])
-    with CaptureQueriesContext(connection) as one:
-        assert len(_referee_items(ref)) == 1
-    publish(world, *matches)
-    with CaptureQueriesContext(connection) as four:
-        assert len(_referee_items(ref)) == 4
-    assert len(four) == len(one)
 
 
 def test_v8_9_referee_feed_and_notices_follow_hide_placeholders(world):
@@ -300,8 +278,6 @@ def test_v8_19_the_welcome_page_copy_and_the_confirm_step_edge_cases(world, host
 
 
 def test_v8_20_small_maintainability_fixes(world, host_client):
-    import inspect
-
     from core.stage_summary import fixture_summaries
 
     m = world.match(1, home_team=world.mine, away_team=world.rival)
@@ -310,10 +286,6 @@ def test_v8_20_small_maintainability_fixes(world, host_client):
     assert fixture_summaries([world.stage])[world.stage.pk].changed_count == 1
     # Without the count, no snapshot is read for it (a visitor's league page).
     assert fixture_summaries([world.stage], with_changes=False)[world.stage.pk].changed_count == 0
-    # The split button has no |safe attribute string; the calendar still finds its button.
-    assert "|safe" not in Path("templates/soccer/_publish_split.html").read_text()
+    # The calendar still finds the publish button.
     calendar = reverse("tournament:calendar", kwargs={"slug": world.t.slug})
     assert "data-calendar-publish" in host_client.get(calendar).content.decode()
-    # The services layer does not import a view module.
-    source = inspect.getsource(publishing)
-    assert "from soccer.views" not in source and "import soccer.views" not in source

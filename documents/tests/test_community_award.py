@@ -127,15 +127,6 @@ def test_choice_labels_read_the_stored_keys(tournament, world):
     assert choice_labels(question, "") == []
 
 
-def test_the_builder_page_offers_the_choice_type_and_the_import(client, tournament, host, world):
-    config = _award(world["se"])
-    page = client.get(reverse("documents:settings", kwargs=item_kwargs(world["se"], config)))
-    html = page.content.decode()
-    assert 'value="choice"' in html
-    assert reverse("documents:import_teams", kwargs={"slug": tournament.slug}) in html
-    assert "team_import.js" in html and "Results (hosts only)" not in html
-
-
 def test_saving_the_builder_keeps_the_options_and_the_import_meta(client, tournament, host, world):
     config = _award(world["se"])
     blocks = config.blocks

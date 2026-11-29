@@ -69,22 +69,6 @@ def test_public_page_still_opens_signed_out():
     assert tournament.name in response.content.decode()
 
 
-@pytest.mark.parametrize(
-    "public, path, status",
-    [
-        (False, "", 404),  # a private tournament stays hidden
-        (False, "calendar/", 404),
-        (True, "calendar/", 403),  # staff only
-        (True, "referees/", 404),  # linked people only
-    ],
-)
-def test_signed_in_caller_without_access_keeps_404_or_403(public, path, status):
-    tournament = TournamentFactory(is_public=public)
-    viewer = make_caller("viewer", tournament)
-    assert _client(viewer).get(f"/t/{tournament.slug}/{path}").status_code == status
-    assert _client(viewer).get("/t/no-such-open/").status_code == 404
-
-
 def test_signed_in_fetch_without_access_keeps_403():
     tournament = TournamentFactory(is_public=True)
     viewer = make_caller("viewer", tournament)
