@@ -11,5 +11,6 @@
 
 {% block confirm_form_extra %}
   {% include "_next_field.html" %}
-  <input type="hidden" name="confirm" value="1">
+  {# Only the setup shown here is confirmed: setup added after a page without it is asked about. #}
+  {% if setup %}<input type="hidden" name="confirm" value="1">{% endif %}
 {% endblock %}

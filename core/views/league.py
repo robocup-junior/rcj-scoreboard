@@ -154,7 +154,8 @@ class LeagueCreateView(
 ):
     """Add league: an own league, or one pre-filled from a catalog league (``?template=``).
 
-    The template is a GET parameter, so the form's POST (to the same address) carries it too.
+    The form's POST carries the template it was filled from in a hidden field, only when that
+    league could be added; a page opened for a league already there saves an own league.
     """
 
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
@@ -176,7 +177,8 @@ class LeagueCreateView(
         return [row for row in rows if sport is None or row.entry.league_type == sport]
 
     def template_entry(self) -> CatalogLeague | None:
-        key = self.request.GET.get("template")
+        data = self.request.POST if self.request.method == "POST" else self.request.GET
+        key = data.get("template")
         return next((r.entry for r in self.template_rows if r.entry.key == key and r.addable), None)
 
     def get_initial(self):
@@ -203,6 +205,7 @@ class LeagueCreateView(
         return super().get_context_data(
             template_groups=[(League.Type(key).label, list(rows)) for key, rows in groups],
             template_key=self.request.GET.get("template", ""),
+            template_entry=self.template_entry(),
             **kwargs,
         )
 
@@ -214,7 +217,7 @@ class LeagueCreateView(
 
     def form_valid(self, form):
         entry = self.template_entry()
-        if self.request.GET.get("template") and entry is None:
+        if self.request.POST.get("template") and entry is None:
             # Taken since the page loaded: a catalog league is never added twice.
             form.add_error(None, "This standard league is already in the tournament.")
             return self.form_invalid(form)

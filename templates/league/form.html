@@ -34,6 +34,7 @@
 {% endblock %}
 
 {% block form_fields %}
+  {% if template_entry %}<input type="hidden" name="template" value="{{ template_entry.key }}">{% endif %}
   <fieldset class="setup-section">
     <legend>League details</legend>
     <div class="setup-grid">

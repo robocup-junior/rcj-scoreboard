@@ -184,14 +184,17 @@ def test_add_league_from_a_template_fills_the_form_and_keeps_the_hosts_edits(
     host_client, tournament
 ):
     url = f"{_create_url(tournament)}?template=soccer_infrared"
-    initial = host_client.get(url).context["form"].initial
+    page = host_client.get(url)
+    initial = page.context["form"].initial
     assert [initial[k] for k in ("name", "abbrev", "league_type", "table_type")] == [
         "Soccer Infrared",
         "SIR",
         "soccer",
         "2v2",
     ]
-    host_client.post(url, _soccer(name="Infrared Cup", abbrev="SIR", table_type="2v2"))
+    assert '<input type="hidden" name="template" value="soccer_infrared">' in page.content.decode()
+    data = _soccer(name="Infrared Cup", abbrev="SIR", table_type="2v2")
+    host_client.post(url, {**data, "template": "soccer_infrared"})
     league = tournament.leagues.get()
     assert (league.name, league.abbrev, league.catalog_key, league.table_type) == (
         "Infrared Cup",
@@ -228,9 +231,17 @@ def test_a_standard_league_already_in_the_tournament_cannot_be_added_twice(host_
     assert re.search(r'<option value="soccer_infrared" disabled>[^<]*already added', text)
     assert re.search(r'<option value="onstage" disabled>[^<]*coming soon', text)
     assert "name" not in page.context["form"].initial
-    response = host_client.post(url, _soccer(name="Infrared again", abbrev="SIR2"))
+    assert 'type="hidden" name="template"' not in text  # this page saves an own league
+    # A page filled in from it before it was added (another tab) is refused on save.
+    data = _soccer(name="Infrared again", abbrev="SIR2")
+    response = host_client.post(url, {**data, "template": "soccer_infrared"})
     assert response.status_code == 400
+    assert "already in the tournament" in response.content.decode()
     assert tournament.leagues.count() == 1
+    # The page it was refused on saves the host's own league.
+    assert 'type="hidden" name="template"' not in response.content.decode()
+    assert host_client.post(url, _soccer(name="Junior Cup", abbrev="JC")).status_code == 302
+    assert tournament.leagues.get(abbrev="JC").catalog_key == ""
 
 
 @pytest.mark.parametrize("origin", ["league_list", "league_detail"])
@@ -314,11 +325,22 @@ def test_deleting_a_league_with_setup_asks_first_and_lists_what_goes(host_client
     url = _league_url("league_delete", league)
     asked = host_client.post(url, {"next": _list_url(league.tournament)})
     assert asked.status_code == 200
-    assert "<li>1 stage</li>" in asked.content.decode()
+    page = asked.content.decode()
+    assert "<li>1 stage</li>" in page
+    assert '<input type="hidden" name="confirm" value="1">' in page
     assert league.tournament.leagues.exists()
     response = host_client.post(url, {"next": _list_url(league.tournament), "confirm": "1"})
     assert response["Location"] == _list_url(league.tournament)
     assert not league.tournament.leagues.exists()
+
+
+def test_setup_added_after_the_delete_page_loaded_is_asked_about(host_client, league):
+    url = _league_url("league_delete", league)
+    assert 'name="confirm"' not in host_client.get(url).content.decode()  # no setup shown
+    StageFactory(league=league)  # another organizer adds a stage before the click
+    asked = host_client.post(url, {"next": _list_url(league.tournament)})
+    assert "<li>1 stage</li>" in asked.content.decode()
+    assert league.tournament.leagues.exists()
 
 
 def test_delete_refuses_league_with_teams(host_client, league):
