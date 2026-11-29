@@ -73,8 +73,8 @@ class PickList(forms.CheckboxSelectMultiple):
     ``submit``       False keeps the popover from submitting its form on close (a pick inside a
                      form that other buttons submit); its Apply then only closes it.
     ``single``       one value: radio rows (see the module docstring).
-    ``label``        the accessible name of a single list (its ``radiogroup``) when no
-                     fieldset legend names it, e.g. a list rendered by ``{% picklist %}``.
+    ``label``        the accessible name of a single list (its ``radiogroup``); a fieldset
+                     legend names the fieldset, not the group, so every single list sets it.
     """
 
     template_name = "widgets/picklist.html"

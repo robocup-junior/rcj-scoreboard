@@ -197,6 +197,9 @@ def test_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
     url = reverse("admin:soccer_refereeteamconflict_add")
     page = admin_client.get(url).content.decode()
     assert "data-picklist" in page and 'type="radio"' in page and "picklist.js" in page
+    # no "+" popup: it could not add its new row to a pick list
+    assert 'id="add_id_referee"' not in page and 'id="add_id_team"' not in page
+    assert 'role="radiogroup" aria-label="Referee"' in page
     response = admin_client.post(url, {"referee": ref.pk, "team": team.pk, "reason": "x"})
     assert response.status_code == 302
     conflict = RefereeTeamConflict.objects.get()

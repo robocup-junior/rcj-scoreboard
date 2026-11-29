@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.db import models
 
-from core.admin import FrozenOneToOneMixin
+from core.admin import FrozenOneToOneMixin, PickListAdminMixin
 from core.models import TournamentMembership
 from core.web.widgets import PickList, league_group
 from soccer.models import (
@@ -184,11 +184,13 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
                 single=True,
                 group_by=lambda referee: referee.tournament.name,
                 search_label="Search referees",
+                label="Referee",
             ),
             "team": PickList(
                 single=True,
                 group_by=lambda team: (team.league.tournament.name, league_group(team.league)),
                 search_label="Search teams",
+                label="Team",
             ),
         }
 
@@ -221,7 +223,7 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
 
 
 @admin.register(RefereeTeamConflict)
-class RefereeTeamConflictAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
+class RefereeTeamConflictAdmin(PickListAdminMixin, HostOnlyFieldMixin, admin.ModelAdmin):
     form = RefereeTeamConflictAdminForm
     host_only_field = "reason"  # may carry relationship PII: never listed/searched
     list_display = ("referee", "team")

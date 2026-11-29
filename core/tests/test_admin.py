@@ -236,6 +236,7 @@ def test_field_admin_leagues_picklist_renders_and_saves(admin_client):
     url = reverse("admin:core_field_change", args=[field.pk])
     page = admin_client.get(url).content.decode()
     assert "data-picklist" in page and 'type="checkbox"' in page and "picklist.js" in page
+    assert 'id="add_id_tournament"' in page and 'id="add_id_leagues"' not in page
     data = {"tournament": field.tournament_id, "name": field.name, "short_name": field.short_name}
     assert admin_client.post(url, {**data, "leagues": [league.pk]}).status_code == 302
     assert list(field.leagues.all()) == [league]

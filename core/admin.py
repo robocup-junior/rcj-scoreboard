@@ -284,6 +284,17 @@ class TeamModelAdmin(admin.ModelAdmin):
     )
 
 
+class PickListAdminMixin:
+    """No add/change/delete links beside a PickList: RelatedObjectLookups.js only refreshes a
+    <select>, so a popup-added row would not show up."""
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        formfield = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if formfield and isinstance(getattr(formfield.widget, "widget", None), PickList):
+            formfield.widget = formfield.widget.widget  # unwrap RelatedFieldWidgetWrapper
+        return formfield
+
+
 class _FieldAdminForm(forms.ModelForm):
     """The load-bearing leagues check; the picker narrowing below is UX only."""
 
@@ -314,7 +325,7 @@ class _FieldAdminForm(forms.ModelForm):
 
 
 @admin.register(Field)
-class FieldModelAdmin(admin.ModelAdmin):
+class FieldModelAdmin(PickListAdminMixin, admin.ModelAdmin):
     form = _FieldAdminForm
     list_display = ("name", "short_name", "tournament")
     list_filter = ("tournament",)
