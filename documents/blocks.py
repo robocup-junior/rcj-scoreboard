@@ -137,8 +137,6 @@ def render_blocks(config, submission, version=None):
                 entry["pick_many"] = (question.get("max_choices") or 1) > 1
                 entry["pick_single"] = not entry["pick_many"]
                 entry["pick_choices"] = [(o["key"], o["label"]) for o in entry["options"]]
-                first = (entry["picked"] or [""])[0]
-                entry["pick_selected"] = entry["picked"] if entry["pick_many"] else first
             questions.append(entry)
         blocks.append({**block, "questions": questions})
     return blocks

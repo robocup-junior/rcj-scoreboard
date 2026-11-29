@@ -163,7 +163,7 @@
                     <div class="muted">No options to choose from.</div>
                   {% else %}
                     <div class="portal-picker" data-widget="picker" data-max="{{ question.max_choices|default:1 }}">
-                      {% picklist question.question_id question.pick_choices selected=question.pick_selected single=question.pick_single label=question.title id="q-"|add:question.question_id %}
+                      {% picklist question.question_id question.pick_choices selected=question.picked single=question.pick_single label=question.title id="q-"|add:question.question_id %}
                       <p class="form-text" data-picker-hint>{% if question.pick_many %}Pick up to {{ question.max_choices }}.{% else %}Pick one.{% endif %}</p>
                     </div>
                   {% endif %}

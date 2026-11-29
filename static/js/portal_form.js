@@ -170,12 +170,7 @@
     }
     if (type === "choice") {
       const keys = Array.isArray(value) ? value : (text ? [text] : []);
-      const root = card.querySelector("[data-picklist]");
-      if (root && root.picklist) { root.picklist.set(keys); return; }
-      card.querySelectorAll("[data-widget=picker] input[name]").forEach(function (i) {
-        i.checked = keys.indexOf(i.value) !== -1;
-      });
-      card.querySelector("[data-widget=picker] input[name]").dispatchEvent(new Event("change", { bubbles: true }));
+      card.querySelector("[data-picklist]").picklist.set(keys);
       return;
     }
     card.querySelectorAll(".portal-chip").forEach(function (chip) {
