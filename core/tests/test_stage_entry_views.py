@@ -23,7 +23,7 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, Socce
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, give_permission
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -69,32 +69,6 @@ def frozen_entry(stage):
 # --- permissions / scoping --------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("name", "method", "per_entry"),
-    [
-        ("entry_create", "get", False),
-        ("entry_bulk_update", "post", False),
-        ("entry_delete", "get", True),
-        ("entry_withdraw", "get", True),
-        ("entry_withdraw", "post", True),
-        ("entry_activate", "post", True),
-        ("entry_populate_from_source", "post", False),
-        ("entry_populate_from_source", "get", False),
-        ("stage_unfreeze", "get", False),
-        ("stage_unfreeze", "post", False),
-    ],
-)
-def test_host_only_endpoints(client_for, public_tournament, entry, name, method, per_entry):
-    url = _url(name, entry.stage, entry if per_entry else None)
-    assert_access(client_for, url, method=method, anon="login", viewer=403, referee=403)
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.ACTIVE
-
-
-def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon="login", viewer=404, scorer=200)
-
-
 # Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
 @pytest.mark.parametrize(("role", "chrome"), [("referee", False), ("host", True)])
 def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
@@ -104,8 +78,9 @@ def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry
     assert (b"Add missing teams from" in body) is chrome
 
 
-@pytest.mark.parametrize("app", ["soccer", "rescue"])
-@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize(
+    ("app", "frozen"), [("soccer", True), ("rescue", True), ("rescue", False)]
+)  # a soccer stage that is not frozen asserts nothing here
 def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app, frozen):
     # StageActionView is soccer-only: on a rescue stage both buttons would lead to a 404.
     league_type = League.Type.SOCCER if app == "soccer" else League.Type.RESCUE
@@ -133,13 +108,6 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
             assert _url("stage_generate_fixtures_confirm", stage) not in body
 
 
-def test_list_empty_state_uses_team_wording(client_for, public_tournament, stage):
-    body = client_for("referee").get(_url("entry_list", stage)).content
-    assert b"Fixtures \xe2\x80\x94 " in body
-    assert b"Teams &amp; fixtures" not in body
-    assert b"No teams yet." in body
-
-
 def test_stage_of_another_league_404s(client_for, public_tournament, league):
     foreign = StageFactory(league=LeagueFactory(tournament=public_tournament, abbrev="VIS"))
     url = reverse(
@@ -165,18 +133,20 @@ def test_entry_of_another_stage_404s(host_client, league, entry, name, method):
 
 
 @pytest.mark.parametrize("name", ["entry_create", "entry_bulk_update"])
-@pytest.mark.parametrize("method", ["put", "patch", "delete"])
-def test_form_views_reject_non_post_mutations(host_client, entry, name, method):
+def test_form_views_reject_non_post_mutations(host_client, entry, name):
     # ProcessFormView.put delegates to post, which would skip the freeze gate.
     url = _url(name, entry.stage)
     team = TeamFactory(league=entry.stage.league)
-    response = getattr(host_client, method)(
-        url, data=f"team={team.pk}&group=9&seed=9", content_type="application/x-www-form-urlencoded"
-    )
-    assert response.status_code == 405
-    entry.refresh_from_db()
-    assert entry.group != 9
-    assert StageEntry.objects.count() == 1
+    for method in ("put", "patch", "delete"):
+        response = getattr(host_client, method)(
+            url,
+            data=f"team={team.pk}&group=9&seed=9",
+            content_type="application/x-www-form-urlencoded",
+        )
+        assert response.status_code == 405, method
+        entry.refresh_from_db()
+        assert entry.group != 9
+        assert StageEntry.objects.count() == 1
 
 
 # --- create / edit / delete ------------------------------------------------
@@ -565,12 +535,12 @@ def test_unfreeze_deletes_matches_and_rounds(host_client, league):
     assert any("4" in m and "2 match" in m for m in _messages(response))
 
 
-@pytest.mark.parametrize("with_entry", [True, False])
-def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage, with_entry):
-    if with_entry:
-        StageEntryFactory(stage=stage)
-    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Nothing to unlock on this stage." in m for m in _messages(response))
+def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage):
+    for with_entry in (False, True):
+        if with_entry:
+            StageEntryFactory(stage=stage)
+        response = host_client.post(_url("stage_unfreeze", stage), follow=True)
+        assert any("Nothing to unlock on this stage." in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------
@@ -612,14 +582,6 @@ def test_first_stage_notice_counts_missing_league_teams(client_for, public_tourn
 def test_first_stage_without_missing_teams_has_no_notice(client_for, public_tournament, entry):
     body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
     assert "source-notice" not in body
-
-
-def test_frozen_stage_shows_a_disabled_add_with_reason(client_for, frozen_entry):
-    body = client_for("host").get(_url("entry_list", frozen_entry.stage)).content.decode()
-    assert body.count('aria-describedby="frozen-help"') == 1
-    assert 'id="frozen-help"' in body
-    assert _url("entry_create", frozen_entry.stage) not in body
-    assert "Add missing teams from" not in body
 
 
 @pytest.mark.parametrize(

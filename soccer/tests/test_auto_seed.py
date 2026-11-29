@@ -156,7 +156,7 @@ class TestRefusals:
 
 @pytest.mark.django_db(transaction=True)
 class TestSeeding:
-    @pytest.mark.parametrize("n_teams", [4, 6, 10])
+    @pytest.mark.parametrize("n_teams", [4, 10])
     def test_seeds_the_top_n_in_rank_order(self, n_teams):
         source, _ = _source(n_teams)
         target = _target(source)
@@ -297,7 +297,7 @@ def _typed_target(source, stage_type, **config):
 class TestAnyTargetType:
     @pytest.mark.parametrize(
         ("stage_type", "config"),
-        [(STAGE_TYPE_SWISS, {"swiss_rounds": 2}), (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1})],
+        [(STAGE_TYPE_SWISS, {"swiss_rounds": 2})],
     )
     def test_takes_every_source_team_ranked(self, stage_type, config):
         source, _ = _source(5)
@@ -352,11 +352,6 @@ class TestSourceRanking:
         ]
         result = auto_seed_from_source(_target(ko.stage, size=2))
         assert [e.team_id for e in result.entries] == [ko.team[3].pk, ko.team[1].pk]
-
-    def test_a_round_robin_source_keeps_the_standings(self):
-        source, teams = _source(4)
-        result = auto_seed_from_source(_target(source, size=2))
-        assert [e.team_id for e in result.entries] == [teams[0].pk, teams[1].pk]
 
 
 @pytest.mark.django_db

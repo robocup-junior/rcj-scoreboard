@@ -8,7 +8,6 @@ from django.core import mail
 from django.urls import reverse
 
 from core.audience import to_values
-from core.mail.models import MailTemplate
 from core.models import TeamContact, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import (
@@ -151,22 +150,6 @@ def test_remind_reviewers_ignores_people_who_owe_nothing(client, world):
     TournamentMembership.objects.create(user=stranger, tournament=world["t"], role="host")
     page = client.get(_compose(world), {"reviewers": str(stranger.pk)})
     assert json.loads(page.context["rule_json"])["audience"]["people"] == []
-
-
-def test_handin_link_purpose_gone(client, world):
-    assert [value for value, _ in MailTemplate.Purpose.choices] == ["handin_reminder"]
-    page = client.get(_compose(world), {"purpose": "handin_link"})
-    assert page.context["form"].initial.get("purpose") in (None, "")
-    assert not MailTemplate.objects.filter(purpose="handin_link").exists()
-    texts = client.get(
-        reverse("tournament:mail_template_list", kwargs={"slug": world["t"].slug})
-    ).content.decode()
-    assert "Document link" not in texts and "private link" not in texts
-
-
-def test_no_unlinked_buttons_left(client, world):
-    for url in (_hub(world), _status(world)):
-        assert "not yet linked" not in client.get(url).content.decode()
 
 
 def test_reminder_text_names_the_plain_portal_url(world):

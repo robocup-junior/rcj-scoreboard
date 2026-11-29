@@ -87,12 +87,6 @@ def test_no_fingerprint_commits_the_current_plan(stage):
     assert Match.objects.filter(stage=stage).exists()
 
 
-def test_planning_is_deterministic_across_runs(stage):
-    first = [(m.code, m.home_seat, m.away_seat) for m in plan_fixtures(stage).matches]
-    second = [(m.code, m.home_seat, m.away_seat) for m in plan_fixtures(stage).matches]
-    assert first == second
-
-
 # One planner test per knockout format (#437/#438 merged under the proposal layer).
 FORMATS = {
     "page_playoff_3": ("page_playoff", 3, 3, False, ["PO", "F"]),

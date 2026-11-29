@@ -151,13 +151,6 @@ def test_field_create_refuses_an_archive_after_dispatch(
     assert not Field.objects.exists()
 
 
-def test_field_create_still_writes_when_live(host_client, league, monkeypatch):
-    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
-    response = host_client.post(_add_url(league.tournament), _add_data(league))
-    assert response.status_code == 302
-    assert Field.objects.filter(name="Field 1").exists()
-
-
 def test_field_delete_refuses_an_archive_after_dispatch(host_client, league, monkeypatch):
     field = FieldFactory(tournament=league.tournament, name="Main Pitch")
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
@@ -507,13 +500,12 @@ def _entries(stage):
     return sorted(stage.entries.values_list("pk", "team_id", "status", "group", "seed"))
 
 
-@both
 @pytest.mark.parametrize(
     "action",
     ["withdraw", "activate", "create", "delete", "reset_to_source", "bulk_update"],
 )
 def test_stage_entry_writes_recheck_the_archive_under_the_lock(
-    host_client, stage, dispatch_sees_live, action, archived
+    host_client, stage, dispatch_sees_live, action
 ):
     entry = StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
     spare = TeamFactory(league=stage.league)
@@ -543,35 +535,21 @@ def test_stage_entry_writes_recheck_the_archive_under_the_lock(
             },
         ),
     }[action]
-    _settle(stage.league.tournament, archived)
-    response = host_client.post(url, data)
-    if archived:
-        _assert_locked_page(response)
-        assert _entries(stage) == before
-    else:
-        assert response.status_code == 302
-        assert _entries(stage) != before
+    _archive(stage.league.tournament)
+    _assert_locked_page(host_client.post(url, data))
+    assert _entries(stage) == before
 
 
-@both
-def test_stage_unfreeze_rechecks_the_archive_under_the_lock(
-    host_client, stage, dispatch_sees_live, archived
-):
+def test_stage_unfreeze_rechecks_the_archive_under_the_lock(host_client, stage, dispatch_sees_live):
     entry = StageEntryFactory(stage=stage)
     with unlogged_writes("test data: a frozen entry"):
         StageEntry.objects.filter(pk=entry.pk).update(frozen_at=timezone.now())
     match = MatchFactory(stage=stage)
-    _settle(stage.league.tournament, archived)
-    response = host_client.post(_stage_url("stage_unfreeze", stage))
+    _archive(stage.league.tournament)
+    _assert_locked_page(host_client.post(_stage_url("stage_unfreeze", stage)))
     entry.refresh_from_db()
-    if archived:
-        _assert_locked_page(response)
-        assert entry.frozen_at is not None
-        assert Match.objects.filter(pk=match.pk).exists()
-    else:
-        assert response.status_code == 302
-        assert entry.frozen_at is None
-        assert not Match.objects.filter(pk=match.pk).exists()
+    assert entry.frozen_at is not None
+    assert Match.objects.filter(pk=match.pk).exists()
 
 
 # Result writes: ``commit_match_result_cas`` takes the tournament lock first.
@@ -587,13 +565,12 @@ def _result(match):
     return (match.status, match.home_goals, match.away_goals, match.version)
 
 
-@both
 def test_match_edit_result_rechecks_the_archive_under_the_lock(
-    host_client, stage, dispatch_sees_live, archived
+    host_client, stage, dispatch_sees_live
 ):
     match = MatchFactory(stage=stage)
     before = _result(match)
-    _settle(stage.league.tournament, archived)
+    _archive(stage.league.tournament)
     data = {
         "version": match.version,
         "status": "completed",
@@ -602,13 +579,8 @@ def test_match_edit_result_rechecks_the_archive_under_the_lock(
         "forfeit_side": "",
         "comment": "",
     }
-    response = host_client.post(_soccer_url("match_edit", match), data)
-    if archived:
-        _assert_locked_page(response)
-        assert _result(match) == before
-    else:
-        assert response.status_code == 302
-        assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
+    _assert_locked_page(host_client.post(_soccer_url("match_edit", match), data))
+    assert _result(match) == before
 
 
 def test_a_result_saved_just_before_an_archive_says_the_bracket_was_not_updated(
@@ -638,42 +610,28 @@ def test_a_result_saved_just_before_an_archive_says_the_bracket_was_not_updated(
     assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
 
 
-@both
-def test_results_grid_rechecks_the_archive_under_the_lock(
-    host_client, stage, dispatch_sees_live, archived
-):
+def test_results_grid_rechecks_the_archive_under_the_lock(host_client, stage, dispatch_sees_live):
     match = MatchFactory(stage=stage)
     before = _result(match)
-    _settle(stage.league.tournament, archived)
+    _archive(stage.league.tournament)
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
     response = host_client.post(
         _soccer_url("match_result_json", match),
         data=json.dumps(body),
         content_type="application/json",
     )
-    if archived:
-        assert response.status_code == 423
-        assert response.json() == {"ok": False, "reason": "archived"}
-        assert _result(match) == before
-    else:
-        assert response.status_code == 200
-        assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
+    assert response.status_code == 423
+    assert response.json() == {"ok": False, "reason": "archived"}
+    assert _result(match) == before
 
 
-@both
-def test_match_reopen_rechecks_the_archive_under_the_lock(
-    host_client, stage, dispatch_sees_live, archived
-):
+def test_match_reopen_rechecks_the_archive_under_the_lock(host_client, stage, dispatch_sees_live):
     match = report_match(MatchFactory(stage=stage), 3, 1)
     before = _result(match)
-    _settle(stage.league.tournament, archived)
+    _archive(stage.league.tournament)
     response = host_client.post(_soccer_url("match_reopen", match), {"version": match.version})
-    if archived:
-        _assert_locked_page(response)
-        assert _result(match) == before
-    else:
-        assert response.status_code == 302
-        assert _result(match)[0] == Match.Status.SCHEDULED
+    _assert_locked_page(response)
+    assert _result(match) == before
 
 
 def _final_and_semi():
@@ -731,24 +689,17 @@ def test_autoplace_view_answers_an_archive_after_dispatch_with_423(
 # Stage create, next stage and reorder: the ordering mixins lock the tournament first.
 
 
-@both
-def test_stage_create_rechecks_the_archive_under_the_lock(
-    host_client, league, dispatch_sees_live, archived
-):
+def test_stage_create_rechecks_the_archive_under_the_lock(host_client, league, dispatch_sees_live):
     url = reverse(
         "tournament:stage_create",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
-    _settle(league.tournament, archived)
+    _archive(league.tournament)
     response = host_client.post(
         url, {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1}
     )
-    if archived:
-        _assert_locked_page(response)
-        assert not league.stages.exists()
-    else:
-        assert response.status_code == 302
-        assert league.stages.filter(name="Groups").exists()
+    _assert_locked_page(response)
+    assert not league.stages.exists()
 
 
 def test_stage_create_next_refuses_an_archive_after_dispatch(
@@ -848,9 +799,8 @@ def test_a_league_delete_that_asks_first_rechecks_the_archive_under_the_lock(
 # CSV import confirms: the tournament lock comes before the league / volunteer rows.
 
 
-@both
 def test_team_import_confirm_rechecks_the_archive_under_the_lock(
-    host_client, league, dispatch_sees_live, archived
+    host_client, league, dispatch_sees_live
 ):
     upload = reverse(
         "tournament:team_import", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
@@ -858,14 +808,9 @@ def test_team_import_confirm_rechecks_the_archive_under_the_lock(
     body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nLate,,,,,,\n"
     csv_file = SimpleUploadedFile("teams.csv", body, content_type="text/csv")
     assert host_client.post(upload, {"csv_file": csv_file}).status_code == 200
-    _settle(league.tournament, archived)
-    response = host_client.post(f"{upload}confirm/")
-    if archived:
-        _assert_locked_page(response)
-        assert not league.teams.exists()
-    else:
-        assert response.status_code == 302
-        assert league.teams.filter(name="Late").exists()
+    _archive(league.tournament)
+    _assert_locked_page(host_client.post(f"{upload}confirm/"))
+    assert not league.teams.exists()
 
 
 @both

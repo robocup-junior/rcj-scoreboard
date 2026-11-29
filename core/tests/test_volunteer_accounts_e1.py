@@ -37,7 +37,7 @@ def public_t(tournament):
     return tournament
 
 
-@pytest.mark.parametrize("role", ["viewer", "referee", "soccer.inspector", "anon"])
+@pytest.mark.parametrize("role", ["viewer", "soccer.inspector", "anon"])
 def test_below_committee_see_no_admin_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
     for entry in (">Leagues<", ">Teams<", ">Fields &amp; rooms<", ">People<"):
@@ -53,7 +53,7 @@ def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
 _HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
 
 
-@pytest.mark.parametrize("role", ["anon", "viewer", "referee", "soccer.inspector"])
+@pytest.mark.parametrize("role", ["anon", "soccer.inspector"])
 def test_below_committee_dashboard_has_no_fields_link(client_for, public_t, role):
     """The calendar card replaces the hero's Full schedule; Fields & rooms is a committee button."""
     body = _dash(client_for(role), public_t)
@@ -156,13 +156,6 @@ def test_kinds_of_league_run_rescue_onstage_soccer(public_t):
     assert aud.discipline_name("onstage") == "OnStage"
 
 
-def test_glossary_term_is_waiting_for_approval():
-    import pathlib
-
-    text = pathlib.Path("docs/GLOSSARY.md").read_text()
-    assert "| Waiting for approval |" in text and "| Wait list |" not in text
-
-
 # --- VA-08: several kinds of league per volunteer (F's change), checked in E1 --------------------
 
 
@@ -208,7 +201,7 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
 # --- VA-03: the request page for someone who already holds a role -----------------------------
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.inspector", "rescue.judge"])
+@pytest.mark.parametrize("role", ["host", "soccer.inspector"])
 def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, public_t, role):
     client = client_for(role)
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_t.slug})

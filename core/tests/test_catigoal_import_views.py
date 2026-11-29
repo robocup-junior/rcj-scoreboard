@@ -114,26 +114,35 @@ class TestForm:
 
 
 class TestPreviewConfirm:
-    @pytest.mark.parametrize("import_scores", [False, True])
-    def test_preview_then_confirm_imports(self, client, region, import_scores):
-        extra = {"import_scores": "on"} if import_scores else {}
-        resp = client.post(PREVIEW_URL, _form(region, **extra))
+    def test_preview_then_confirm_imports(self, client, region):
+        resp = client.post(PREVIEW_URL, _form(region))
         page = resp.content.decode()
         assert resp.status_code == 200 and "Confirm import" in page
-        assert ("Importing results" in page) is import_scores
-        assert client.session[SESSION_KEY]["import_scores"] is import_scores
-
-        assert client.post(CONFIRM_URL).status_code == 302
-        t = Tournament.objects.get(slug="rcje26")
-        assert Match.objects.filter(stage__league__tournament=t).count() == 140
-        assert _completed(t).exists() is import_scores
-        assert SESSION_KEY not in client.session
-
-    def test_preview_confirm_says_what_is_replaced(self, client, region):
-        page = client.post(PREVIEW_URL, _form(region)).content.decode()
+        assert "Importing results" not in page
+        assert client.session[SESSION_KEY]["import_scores"] is False
         assert "<strong>Replaces:</strong>" in page
         assert "nothing that already exists here" in page
         assert "what CatiGoal publishes now" in page and "new rows added" in page
+
+        resp = client.post(CONFIRM_URL, follow=True)
+        assert resp.redirect_chain
+        t = Tournament.objects.get(slug="rcje26")
+        assert Match.objects.filter(stage__league__tournament=t).count() == 140
+        assert not _completed(t).exists()
+        assert SESSION_KEY not in client.session
+        assert TestInterviewNotice.NOTICE not in _flashed(resp)
+
+    def test_scores_are_imported_when_asked_and_a_refresh_remembers_it(self, client, region):
+        resp = client.post(PREVIEW_URL, _form(region, import_scores="on"))
+        assert "Importing results" in resp.content.decode()
+        assert client.session[SESSION_KEY]["import_scores"] is True
+        assert client.post(CONFIRM_URL).status_code == 302
+        t = Tournament.objects.get(slug="rcje26")
+        assert _completed(t).exists()
+        assert t.external_ref["catigoal"]["import_scores"] is True
+        _completed(t).update(status=Match.Status.SCHEDULED)
+        client.post(_refresh_url(t))
+        assert _completed(t).exists()
 
     def test_replace_confirm_text_names_updated_rows(self):
         from soccer.catigoal.plan import Action, Plan, PlannedTeam
@@ -243,11 +252,6 @@ class TestInterviewNotice:
         assert self.NOTICE in _flashed(resp)
         assert TeamEvent.objects.filter(kind="interview").exists()
 
-    def test_an_import_without_interviews_does_not(self, client, region):
-        client.post(PREVIEW_URL, _form(region))
-        resp = client.post(CONFIRM_URL, follow=True)
-        assert self.NOTICE not in _flashed(resp)
-
 
 class TestRefresh:
     def test_refresh_is_idempotent_and_picks_up_changes(self, client, region, monkeypatch):
@@ -288,13 +292,6 @@ class TestRefresh:
         assert any("Match 1 " in m and "imported without a field" in m for m in flashed)
         match.refresh_from_db()
         assert match.field_id is None
-
-    def test_refresh_remembers_import_scores(self, client, region):
-        t = _import(client, region, import_scores="on")
-        _completed(t).update(status=Match.Status.SCHEDULED)
-        assert t.external_ref["catigoal"]["import_scores"] is True
-        client.post(_refresh_url(t))
-        assert _completed(t).exists()
 
     def test_refresh_of_a_hand_built_tournament_is_refused(self, client, region):
         t = TournamentFactory(region=region)

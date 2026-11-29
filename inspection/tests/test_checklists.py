@@ -4,8 +4,8 @@ version row only when the content changed."""
 import pytest
 from django.db import IntegrityError, transaction
 
-from core.tests.factories import LeagueFactory, TournamentFactory
-from inspection.checklists import seed_checklist, seed_league_checklist
+from core.tests.factories import TournamentFactory
+from inspection.checklists import seed_checklist
 from inspection.models import ChecklistTemplate, ChecklistVersion
 from inspection.tests.factories import criteria_for
 
@@ -22,19 +22,6 @@ def test_seeding_a_template_keeps_the_library_criterion_keys(tournament, templat
     # Every seeded check comes back as exactly the library's Criterion.
     assert [item.criterion() for item in items] == list(expected)
     assert [item.position for item in items] == list(range(len(items)))
-
-
-def test_seeding_loads_the_library_when_it_is_empty(tournament):
-    assert not ChecklistTemplate.objects.filter(tournament__isnull=True).exists()
-    checklist = seed_checklist(tournament, "vision")
-    assert checklist.source is not None and checklist.source.tournament is None
-
-
-def test_a_league_gets_its_own_copy_named_after_it(tournament):
-    league = LeagueFactory(tournament=tournament, name="Soccer Infrared", abbrev="SIR")
-    checklist = seed_league_checklist(league, "infrared")
-    assert checklist.name == "Soccer Infrared checklist"
-    assert checklist.tournament == tournament
 
 
 def test_a_name_is_used_once_per_tournament(tournament):

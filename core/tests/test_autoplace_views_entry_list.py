@@ -26,15 +26,10 @@ class TestEntryListCta:
     def test_shown_to_host_once_frozen_with_matches(self, host_client, frozen_stage):
         assert b">Schedule automatically</a>" in self._body(host_client, frozen_stage)
 
-    def test_hidden_once_every_match_has_a_time(self, host_client, ready_stage):
-        _place_all(ready_stage)
-        assert not re.search(
-            rb">\s*Schedule automatically\s*</a>", self._body(host_client, ready_stage)
-        )
-
     def test_rerun_link_replaces_it_once_every_match_has_a_time(self, host_client, ready_stage):
         _place_all(ready_stage)
         body = self._body(host_client, ready_stage)
+        assert not re.search(rb">\s*Schedule automatically\s*</a>", body)
         assert (
             body.count(b"Schedule automatically again") == 1
         )  # the Auto-place button of the calendar box
@@ -78,18 +73,15 @@ class TestFromTheFixturesPage:
     def _page(self, stage):
         return _url(stage, "tournament:entry_list")
 
-    def test_the_button_names_the_page_to_come_back_to(self, host_client, ready_stage):
-        body = host_client.get(self._page(ready_stage)).content.decode()
-        assert f'href="{_url(ready_stage)}?next={quote(self._page(ready_stage))}"' in body
-
-    def test_confirm_page_cancels_and_posts_back_to_the_page(self, host_client, ready_stage):
+    def test_the_button_and_confirm_and_post_go_back_to_the_page_with_a_message(
+        self, host_client, ready_stage
+    ):
         page = self._page(ready_stage)
-        resp = host_client.get(_url(ready_stage), {"next": page})
-        assert resp.context["cancel_url"] == page
-        assert f'<input type="hidden" name="next" value="{page}">' in resp.content.decode()
-
-    def test_post_places_and_returns_to_the_page_with_a_message(self, host_client, ready_stage):
-        page = self._page(ready_stage)
+        body = host_client.get(page).content.decode()
+        assert f'href="{_url(ready_stage)}?next={quote(page)}"' in body
+        confirm = host_client.get(_url(ready_stage), {"next": page})
+        assert confirm.context["cancel_url"] == page
+        assert f'<input type="hidden" name="next" value="{page}">' in confirm.content.decode()
         resp = host_client.post(_url(ready_stage), {"next": page}, follow=True)
         assert resp.redirect_chain[-1][0] == page
         assert Match.objects.get(stage=ready_stage).scheduled_start is not None
@@ -130,25 +122,19 @@ class TestOneRound:
         )
         return ready_stage, first.pk, second.pk
 
-    def test_the_confirm_page_offers_the_rounds_and_previews_the_picked_one(
+    def test_the_confirm_page_offers_the_rounds_and_posting_places_the_picked_round(
         self, host_client, two_rounds
     ):
-        stage, first, _second = two_rounds
+        stage, first, second = two_rounds
         body = host_client.get(_url(stage)).content.decode()
         assert "Round 1 only (1 match)" in body and "Round 2 only (1 match)" in body
         plan = build_plan(stage, 1)
         assert plan.pending_match_count == 1
         assert [p.match_pk for p in plan.proposed_placed] == [first]
         assert build_plan(stage).pending_match_count == 2
-
-    def test_posting_a_round_places_only_that_round(self, host_client, two_rounds):
-        stage, first, second = two_rounds
         host_client.post(_url(stage) + "?round=1")
         assert Match.objects.get(pk=first).scheduled_start is not None
         assert Match.objects.get(pk=second).scheduled_start is None
-
-    def test_without_a_round_the_whole_stage_is_placed(self, host_client, two_rounds):
-        stage, first, second = two_rounds
+        # Without a round, the rest of the stage is placed.
         host_client.post(_url(stage))
-        assert Match.objects.get(pk=first).scheduled_start is not None
         assert Match.objects.get(pk=second).scheduled_start is not None

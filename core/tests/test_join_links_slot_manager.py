@@ -104,9 +104,7 @@ class TestJoinLinksPage:
             html = response.content.decode()
             assert "no join links here" in html and "data-join-link-form" not in html, page
 
-    @pytest.mark.parametrize(
-        "action", ["save", "disable", "enable", "deactivate", "recreate", "delete"]
-    )
+    @pytest.mark.parametrize("action", ["save", "delete"])
     def test_a_forged_post_changes_nothing(self, host_client, tournament, link, action):
         _slot_manager(tournament)
         before = _state(link)

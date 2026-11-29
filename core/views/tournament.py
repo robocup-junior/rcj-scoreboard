@@ -9,6 +9,7 @@ from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
@@ -62,7 +63,10 @@ from core.web.crud import (
     UniqueRaceMixin,
 )
 from core.web.landing import (
+    LANDED_COOKIE,
     interview_todo_lines,
+    landing_tournament_url,
+    mark_landed,
     review_todo_lines,
     team_cards,
     tournament_cards,
@@ -72,9 +76,26 @@ from core.web.nav import NextUrlMixin
 
 
 class HomeView(TemplateView):
-    """``/``: the caller's tasks, then the visible tournaments as cards in two groups."""
+    """``/``: the caller's tasks, then the visible tournaments as cards in two groups.
+
+    When the caller has a landing tournament (``landing_tournament``: their one own tournament,
+    else the active one), a ``/`` that does not come from a page of this site goes to its
+    dashboard instead, once per tournament (``LANDED_COOKIE``)."""
 
     template_name = "home.html"
+
+    def get(self, request, *args, **kwargs):
+        from_inside = url_has_allowed_host_and_scheme(
+            request.headers.get("referer"), allowed_hosts={request.get_host()}
+        )
+        if (
+            not from_inside
+            and (url := landing_tournament_url(request.user))
+            and request.COOKIES.get(LANDED_COOKIE) != url
+        ):
+            # A HEAD (a link preview, a monitor) doesn't use up the one redirect.
+            return mark_landed(redirect(url), url) if request.method == "GET" else redirect(url)
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

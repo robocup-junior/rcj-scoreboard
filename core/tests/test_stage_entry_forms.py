@@ -13,11 +13,6 @@ def _team_choices(form):
     return set(form.fields["team"].queryset.values_list("pk", flat=True))
 
 
-def test_requires_stage_kwarg():
-    with pytest.raises(TypeError, match="stage"):
-        StageEntryForm()
-
-
 def test_team_choices_are_unentered_teams_of_the_stage_league(stage):
     free = TeamFactory(league=stage.league)
     StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))

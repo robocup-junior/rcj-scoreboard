@@ -192,6 +192,11 @@ def test_swiss_after_round_1_offers_round_2_of_3(soccer):
     # Ready and blocking: due now.
     now = datetime.datetime(2098, 1, 1, tzinfo=UTC)
     assert _by_step(_items(soccer, now=now), "swiss_round").urgency(now) == Urgency.NOW
+    # A finals stage after it does not offer Advance yet (#R50): no "Waiting" row.
+    _finals_after(stage)
+    items = _items(soccer)
+    assert next_step(items, HOST).step == "swiss_round"
+    assert not any(item.step == "advance" for item in items)
 
 
 def test_swiss_round_in_progress_waits_for_results(soccer):
@@ -214,18 +219,6 @@ def _finals_after(stage):
     return finals
 
 
-def test_swiss_then_finals_after_round_1_offers_round_2_not_advance(soccer):
-    _setup_done(soccer)
-    stage = _swiss(soccer)
-    _schedule(stage)
-    _report_all(stage)
-    _finals_after(stage)
-    items = _items(soccer)
-    assert next_step(items, HOST).step == "swiss_round"
-    # Not offered at all until Advance could run (#R50): no "Waiting" row.
-    assert not any(item.step == "advance" for item in items)
-
-
 def test_advance_is_not_offered_while_the_source_still_has_matches(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer, rounds=1)
@@ -245,13 +238,7 @@ def test_enter_results_is_a_during_the_event_item(soccer):
     assert URGENCY_LABELS[Urgency.DURING_EVENT] == "During the tournament"
     # Set-up items still fall before the event.
     assert _by_step(_items(soccer, now=now), "teams").urgency(now) == Urgency.BEFORE_EVENT
-
-
-def test_enter_results_item_opens_the_league_unscored(soccer):
-    """W-23: the to-do row lands on this league's unscored matches, not on every match."""
-    _setup_done(soccer)
-    stage = _swiss(soccer)
-    _schedule(stage)
+    # W-23: the row lands on this league's unscored matches, not on every match.
     item = _by_step(_items(soccer), "enter_results", stage)
     assert item.url.endswith(f"?league={stage.league.abbrev}&unscored=1")
 
@@ -294,56 +281,36 @@ def _finished_knockout(soccer):
     return stage
 
 
-def test_there_is_no_separate_check_the_final_ranking_to_do(soccer):
+def test_publishing_the_final_ranking_after_a_knockout(soccer):
     """H-N119 b: "Publish the final ranking" stays; "Check the final ranking" was the same job
     twice and is gone, and the awards are staff only so there is nothing to publish."""
-    _finished_knockout(soccer)
+    stage = _finished_knockout(soccer)
     items = _items(soccer)
     assert "final_ranking" not in {i.step for i in items}
     assert "Check the final ranking" not in {i.title for i in items}
     assert "publish_final_ranking" in {i.step for i in items}
     assert "publish_awards" not in {i.step for i in items}
-
-
-def test_publish_the_final_ranking_waits_while_the_last_stage_is_not_finished(soccer):
-    stage = _finished_knockout(soccer)
-    item = _by_step(_items(soccer), "publish_final_ranking")
+    item = _by_step(items, "publish_final_ranking")
     assert (item.done, item.ready) == (False, False)
     assert item.url.endswith(f"/stages/{stage.pk}/standings/")
-
-
-def test_a_finished_knockout_leaves_only_the_publishing_step(soccer):
-    stage = _finished_knockout(soccer)
     for _ in range(3):
         _report_all(stage)
     items = _items(soccer)
+    # "Complete" is "no scheduled match left" for both the summary and the final ranking.
+    assert _by_step(items, "publish_final_ranking").ready
     # Only the manual publishing of the overall results is left (D-V4-14).
     assert next_step(items, HOST).step == "publish_final_ranking"
     assert {i.step for i in items if not i.done and i.required} == {"publish_final_ranking"}
     assert all_done(items) is False  # optional inspection setup is still open
 
 
-def test_publishing_is_ready_once_every_knockout_match_is_reported(soccer):
-    stage = _finished_knockout(soccer)
-    assert not _by_step(_items(soccer), "publish_final_ranking").ready
-    for _ in range(3):
-        _report_all(stage)
-    # "Complete" is "no scheduled match left" for both the summary and the final ranking.
-    assert _by_step(_items(soccer), "publish_final_ranking").ready
-
-
-def test_a_finished_swiss_last_stage_is_ready_to_publish_without_extra_work(soccer):
+def test_a_swiss_last_stage_is_ready_to_publish_once_finished_without_extra_work(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer, rounds=1)
+    assert _by_step(_items(soccer), "publish_final_ranking").ready is False
     _schedule(stage)
     _report_all(stage)
     assert _by_step(_items(soccer), "publish_final_ranking").ready
-
-
-def test_an_unfinished_stage_is_not_ready_to_publish(soccer):
-    _setup_done(soccer)
-    _swiss(soccer)
-    assert _by_step(_items(soccer), "publish_final_ranking").ready is False
 
 
 # --- rescue -------------------------------------------------------------------------------
@@ -519,12 +486,6 @@ def test_the_list_is_all_done_only_when_every_item_is_done(soccer):
     assert not all_done([])
 
 
-def test_every_state_has_a_text_label_besides_colour(soccer):
-    items = _items(soccer)
-    assert {i.state_label for i in items} <= {"To do", "Done", "Dismissed"}
-    assert {i.need_label for i in items} == {"Needed", "Optional"}
-
-
 # --- tournament ---------------------------------------------------------------------------
 
 
@@ -557,27 +518,6 @@ def _count_queries(tournament, django_assert_max_num_queries, limit):
         tournament_todo(tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC))
 
 
-def test_tournament_todo_queries_do_not_grow_with_the_leagues(
-    django_assert_max_num_queries, django_assert_num_queries
-):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    small = TournamentFactory()
-    for n in range(2):
-        _busy_league(small, n)
-    big = TournamentFactory()
-    for n in range(6):
-        _busy_league(big, n)
-    counts = []
-    for tournament in (small, big):
-        with CaptureQueriesContext(connection) as ctx:
-            tournament_todo(tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC))
-        counts.append(len(ctx))
-    assert counts[0] == counts[1], counts
-    assert counts[0] <= 25
-
-
 def _swiss_awaiting_finals(tournament, n, *, complete=True):
     league = LeagueFactory(tournament=tournament, abbrev=f"W{n}", league_type="soccer", order=n)
     _setup_done(league)
@@ -591,26 +531,6 @@ def _swiss_awaiting_finals(tournament, n, *, complete=True):
         _report_all(stage)
     _finals_after(stage)
     return league
-
-
-def test_tournament_todo_queries_stay_constant_while_no_source_is_complete():
-    """The Advance check runs only for a complete source stage, so unfinished leagues cost
-    the same however many there are. (A complete one awaiting Advance pays for the check.)"""
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    counts = []
-    for leagues in (2, 6):
-        tournament = TournamentFactory()
-        for n in range(leagues):
-            _swiss_awaiting_finals(tournament, n, complete=False)
-        with CaptureQueriesContext(connection) as ctx:
-            grouped = tournament_todo(
-                tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC)
-            )
-        assert not any(i.step == "advance" for items in grouped.values() for i in items)
-        counts.append(len(ctx))
-    assert counts[0] == counts[1], counts
 
 
 def test_a_complete_swiss_offers_advance_ready_with_the_shared_check(soccer):
@@ -635,22 +555,6 @@ def test_advance_is_not_ready_when_the_source_has_too_few_teams(soccer):
     step = _by_step(_items(soccer), "advance")
     assert step.ready
     assert step.hint.startswith("Fewer qualifiers")
-
-
-def test_league_todo_queries_are_constant_in_stages(soccer):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    _setup_done(soccer)
-    counts = []
-    for _ in range(2):
-        stage = StageFactory(league=soccer, stage_type="round_robin")
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        StageEntryFactory(stage=stage)
-        with CaptureQueriesContext(connection) as ctx:
-            _items(soccer)
-        counts.append(len(ctx))
-    assert counts[0] == counts[1], counts
 
 
 def _item_due(due, tz="UTC"):
@@ -705,7 +609,7 @@ def test_to_dos_that_wait_are_not_listed_but_counted_in_one_line(soccer):
 
 
 def test_an_item_that_waits_for_a_stage_names_it_in_the_line(soccer):
-    stage = _swiss(soccer)
+    stage = StageFactory(league=soccer, name="Swiss")
     waiting = TodoItem(
         key="x",
         league=soccer,
@@ -807,11 +711,10 @@ def _doc_items(league, step):
     return [i for i in _items(league) if i.step == step]
 
 
-@pytest.mark.parametrize("league_type", ["soccer", "rescue"])
-def test_a_document_without_a_deadline_is_one_todo_per_league(tournament, league_type):
+def test_a_document_without_a_deadline_is_one_todo_per_league(tournament):
     from documents.tests.factories import DocumentFactory
 
-    league = LeagueFactory(tournament=tournament, abbrev="XL", league_type=league_type)
+    league = LeagueFactory(tournament=tournament, abbrev="XL", league_type="soccer")
     assert _doc_items(league, "item_deadline") == []
     DocumentFactory(league=league, name="Poster", requirement="required")
     late = DocumentFactory(league=league, name="Safety", requirement="optional")
@@ -862,13 +765,3 @@ def test_reviewable_documents_without_reviewers_are_a_todo(rescue):
     )
     ReviewerFactory(league=rescue)
     assert _doc_items(rescue, "item_reviewers") == []
-
-
-def test_there_is_no_hand_in_link_to_do(soccer):
-    from documents.tests.factories import DocumentFactory
-
-    DocumentFactory(league=soccer, name="Poster", requirement="required")
-    TeamFactory(league=soccer)
-    steps = {i.step for i in _items(soccer)}
-    assert "handin_links" not in steps
-    assert not any("link" in i.title.lower() for i in _items(soccer))

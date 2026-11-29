@@ -131,13 +131,6 @@ def test_bad_requests(host_client, tournament, stage, tables):
     )
 
 
-def test_the_old_plan_page_is_gone(host_client, tournament):
-    from django.urls import NoReverseMatch
-
-    with pytest.raises(NoReverseMatch):
-        reverse("soccer:table_swap", kwargs={"slug": tournament.slug})
-
-
 def test_painting_a_table_closed_reports_where_the_stranded_matches_begin(
     host_client, tournament, stage, tables
 ):

@@ -144,8 +144,9 @@ def test_reviewer_scores_on_desktop(browser, live_server, world):
     q_design, q_code, q_ten = world["questions"]
 
     # The home page says how many reviews wait and links to My reviews (the post-login redirect to
-    # it is covered by core's landing tests); "Next to review" opens the first team.
-    page.goto("/")
+    # it is covered by core's landing tests); "Next to review" opens the first team. From a page
+    # of the site, so `/` stays Home instead of landing in the reviewer's one tournament.
+    page.goto("/", referer=f"{live_server.url}/")
     page.get_by_role("link", name=re.compile("You have 3 reviews to do")).click()
     expect(page).to_have_url(re.compile(r"/documents/my-reviews/"))
     expect(page.get_by_text("Not started").first).to_be_visible()

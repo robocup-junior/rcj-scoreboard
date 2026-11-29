@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.test_sidebar import sidebar_html
+from tests.helpers import get_home
 
 pytestmark = pytest.mark.django_db
 
@@ -73,5 +74,5 @@ def test_committee_sidebar_keeps_the_tournament_pages(client_for, public_tournam
 
 
 def test_home_has_no_sidebar_below_the_committee(client_for):
-    assert '<aside class="sidebar"' not in client_for("referee").get("/").content.decode()
-    assert '<aside class="sidebar"' in client_for("host").get("/").content.decode()
+    assert '<aside class="sidebar"' not in get_home(client_for("referee")).content.decode()
+    assert '<aside class="sidebar"' in get_home(client_for("host")).content.decode()

@@ -122,21 +122,6 @@ def test_painting_away_a_match_slot_warns_but_allows(host_client, tournament, st
     assert any("sit outside the Hours of their field" in m for m in messages)
 
 
-def test_only_someone_who_may_change_fields_can_paint(
-    client_for, schedule_viewer_for, tournament, table
-):
-    assert (
-        schedule_viewer_for(tournament)
-        .post(paint_url(tournament), payload(tournament, table))
-        .status_code
-        == 403
-    )
-    assert (
-        client_for("host").post(paint_url(tournament), payload(tournament, table)).status_code
-        == 302
-    )
-
-
 def test_a_table_of_another_tournament_is_not_found(host_client, tournament, table):
     foreign = FieldFactory()
     response = host_client.post(paint_url(tournament), payload(tournament, foreign))

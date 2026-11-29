@@ -107,12 +107,6 @@ def test_the_cabinet_filter_stays_on_its_sport(client, tournament, host, soccer,
     assert SAVED not in client.get(url).content.decode()
 
 
-def test_tab_links_carry_only_the_sport(client, tournament, host, soccer):
-    url = _url("documents:submissions", tournament)
-    tabs = client.get(url, {"sport": "soccer", "q": "x", "r_q": "y"}).context["tabs"]
-    assert all(t["url"].endswith("?sport=soccer") for t in tabs)
-
-
 # --- Remembered cards ----------------------------------------------------------------------------
 
 

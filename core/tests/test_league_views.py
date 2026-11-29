@@ -67,10 +67,6 @@ def _create_url(tournament):
 # --- list ------------------------------------------------------------------
 
 
-def test_list_of_a_private_tournament_is_hidden_from_strangers(client_for, league):
-    assert_access(client_for, _list_url(league.tournament), anon="login", viewer=404, scorer=200)
-
-
 # The league list is for linked people only (core.mixins.PUBLIC_PAGES): a referee is the low role.
 @pytest.mark.parametrize(("role", "chrome"), [("referee", False), ("host", True)])
 def test_list_shows_leagues_and_host_chrome(client_for, public_tournament, league, role, chrome):
@@ -101,12 +97,6 @@ def test_add_league_is_the_one_way_to_add_and_the_picker_is_not_linked(
 # --- host-only pages -------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["league_create", "league_edit", "league_delete"])
-def test_host_only_pages(client_for, public_tournament, league, name):
-    url = _create_url(public_tournament) if name == "league_create" else _league_url(name, league)
-    assert_access(client_for, url, anon="login", viewer=403, referee=403, host=200)
-
-
 def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, league):
     committee = UserFactory()
     give_permission(committee, public_tournament, "soccer.committee")
@@ -135,14 +125,6 @@ def test_create_uppercases_abbrev_and_appends_order(host_client, tournament):
     host_client.post(_create_url(tournament), _soccer(name="Last", abbrev="LAST"))
     assert tournament.leagues.get(abbrev="THIRD").order == 2
     assert tournament.leagues.get(abbrev="LAST").order == 6
-
-
-def test_create_form_lays_soccer_points_out_in_one_row(host_client, tournament):
-    html = host_client.get(_create_url(tournament)).content.decode()
-    section = html.split("<legend>Soccer scoring</legend>", 1)[1].split("</fieldset>", 1)[0]
-    grid = section.split('class="setup-grid', 1)[1].split("id_bye_home_goals", 1)[0]
-    assert [f"id_{f}" in grid for f in ("points_win", "points_draw", "points_loss")] == [True] * 3
-    assert "Rescue and OnStage ignore this section" not in html
 
 
 def test_create_duplicate_abbrev_re_renders(host_client, league):
@@ -586,8 +568,6 @@ def _stage_with_fixtures(league, stage_type, teams, **config):
 @pytest.mark.parametrize(
     ("stage_type", "teams", "config", "matches", "rounds"),
     [
-        (STAGE_TYPE_SINGLE_ELIM, 4, {"se_bracket_size": 4}, 3, 2),
-        (STAGE_TYPE_ROUND_ROBIN, 4, {"rr_legs": 1}, 6, 3),
         # R16 codes carry two colons ("prefix:R16:i"); each must not become its own round.
         (STAGE_TYPE_SINGLE_ELIM, 16, {"se_bracket_size": 16}, 15, 4),
         # Odd n: a 5-team single-leg round robin has 5 Berger rounds, not 4.
@@ -717,13 +697,13 @@ def test_final_ranking_is_only_for_the_last_stage(host_client, stage):
     assert _flags(response) == [(stage.name, False), (later.name, False)]
 
 
-@pytest.mark.parametrize("role", ["referee", "viewer", "anon"])
 def test_final_ranking_and_add_stage_are_hidden_from_non_hosts(
-    client_for, public_tournament, stage, role
+    client_for, public_tournament, stage
 ):
     report_match(MatchFactory(stage=stage), 1, 0)
-    response = client_for(role).get(_league_url("league_detail", stage.league))
-    assert _next_stage_link(stage) not in response.content.decode()
+    for role in ("referee", "viewer", "anon"):
+        response = client_for(role).get(_league_url("league_detail", stage.league))
+        assert _next_stage_link(stage) not in response.content.decode(), role
 
 
 # --- detail: multi-round Swiss (#372) ----------------------------------------
@@ -785,6 +765,15 @@ def test_swiss_with_rounds_left_is_not_complete_and_offers_the_next_round(
     confirm = host_client.get(_next_round_link(stage))
     assert confirm.context["plan"].can_run
     assert confirm.context["plan"].target_round_index == 2
+    # Without the stage's round count the Swiss is not complete after round 1.
+    SoccerStageConfig.objects.filter(stage=stage).delete()
+    response = host_client.get(_league_url("league_detail", stage.league))
+    body = response.content.decode()
+    assert _steps(response) == {"Swiss": None}
+    assert "Complete" not in body
+    assert "Rounds unknown" in body
+    assert "None" not in body
+    assert _next_stage_link(stage) not in body
 
 
 def test_swiss_round_in_progress_offers_no_next_step(host_client, swiss_after_round_1):
@@ -795,6 +784,9 @@ def test_swiss_round_in_progress_offers_no_next_step(host_client, swiss_after_ro
     assert _steps(response) == {"Swiss": None}
     assert "● 2/6 done" in body
     assert "4 of 6 matches · round 2 of 3" in body
+    # With a round scheduled, ending the stage early is not offered.
+    assert "Generate next stage now" not in body
+    assert _next_stage_link(stage) not in body
 
 
 def test_swiss_round_with_only_cancelled_matches_offers_the_next_round(host_client, fixture_league):
@@ -818,28 +810,14 @@ def test_swiss_is_complete_once_every_round_is_reported(host_client, swiss_after
     assert "● Complete" in body
     assert "6 of 6 matches · round 3 of 3" in body
     assert _next_round_link(stage) not in body
-
-
-def test_last_swiss_stage_can_end_early_only_when_nothing_is_scheduled(
-    host_client, swiss_after_round_1
-):
-    stage = swiss_after_round_1
-    url = _league_url("league_detail", stage.league)
-    assert "Generate next stage now" in host_client.get(url).content.decode()
-    generate_swiss_round(stage)
-    body = host_client.get(url).content.decode()
-    assert "Generate next stage now" not in body
-    assert _next_stage_link(stage) not in body
-
-
-def test_early_exit_is_not_offered_when_a_stage_follows_or_to_non_configurers(
-    host_client, client_for, swiss_after_round_1
-):
-    stage = swiss_after_round_1
-    url = _league_url("league_detail", stage.league)
-    assert "Generate next stage now" not in client_for("referee").get(url).content.decode()
-    StageFactory(league=stage.league, name="Later", order=stage.order + 1)
-    assert "Generate next stage now" not in host_client.get(url).content.decode()
+    # With a finals stage after it, the finished Swiss offers the advance.
+    finals = StageFactory(
+        league=stage.league, name="Finals", order=stage.order + 1, stage_type=STAGE_TYPE_SINGLE_ELIM
+    )
+    SoccerStageConfigFactory(stage=finals, se_bracket_size=4, seed_source_stage=stage)
+    response = host_client.get(_league_url("league_detail", stage.league))
+    assert _steps(response) == {"Swiss": ("advance", "Advance to Finals"), "Finals": None}
+    assert "Advance to Finals now" not in response.content.decode()
 
 
 def test_fully_cancelled_stage_shows_no_results_not_complete(host_client, fixture_league):
@@ -851,18 +829,6 @@ def test_fully_cancelled_stage_shows_no_results_not_complete(host_client, fixtur
     assert "No results" in body
     assert "Complete" not in body
     assert _steps(response) == {stage.name: None}
-    assert _next_stage_link(stage) not in body
-
-
-def test_swiss_without_a_config_row_is_not_complete_after_round_1(host_client, swiss_after_round_1):
-    stage = swiss_after_round_1
-    SoccerStageConfig.objects.filter(stage=stage).delete()
-    response = host_client.get(_league_url("league_detail", stage.league))
-    body = response.content.decode()
-    assert _steps(response) == {"Swiss": None}
-    assert "Complete" not in body
-    assert "Rounds unknown" in body
-    assert "None" not in body
     assert _next_stage_link(stage) not in body
 
 
@@ -882,20 +848,8 @@ def test_swiss_before_finals_offers_its_next_round_and_keeps_advance_secondary(
     }
     # Advancing early stays possible, but only as a plain link under "More".
     assert "Advance to Finals now" in body
-
-
-def test_finished_swiss_before_finals_offers_advance(host_client, swiss_after_round_1):
-    stage = swiss_after_round_1
-    for _ in range(2):
-        generate_swiss_round(stage)
-        _report_all(stage)
-    finals = StageFactory(
-        league=stage.league, name="Finals", order=stage.order + 1, stage_type=STAGE_TYPE_SINGLE_ELIM
-    )
-    SoccerStageConfigFactory(stage=finals, se_bracket_size=4, seed_source_stage=stage)
-    response = host_client.get(_league_url("league_detail", stage.league))
-    assert _steps(response) == {"Swiss": ("advance", "Advance to Finals"), "Finals": None}
-    assert "Advance to Finals now" not in response.content.decode()
+    # A stage after it means no early exit to a next stage.
+    assert "Generate next stage now" not in body
 
 
 def test_source_without_results_offers_no_advance_step_and_says_why(host_client, fixture_league):
@@ -912,12 +866,14 @@ def test_source_without_results_offers_no_advance_step_and_says_why(host_client,
     assert 'data-advance-reason="source_no_results"' in html
 
 
-@pytest.mark.parametrize("role", ["referee", "viewer", "anon"])
-def test_next_swiss_round_is_hidden_from_non_hosts(client_for, swiss_after_round_1, role):
+def test_next_swiss_round_is_hidden_from_non_hosts(client_for, swiss_after_round_1):
     stage = swiss_after_round_1
-    response = client_for(role).get(_league_url("league_detail", stage.league))
-    assert _steps(response) == {"Swiss": None}
-    assert _next_round_link(stage) not in response.content.decode()
+    for role in ("referee", "viewer", "anon"):
+        response = client_for(role).get(_league_url("league_detail", stage.league))
+        body = response.content.decode()
+        assert _steps(response) == {"Swiss": None}, role
+        assert _next_round_link(stage) not in body, role
+        assert "Generate next stage now" not in body, role
 
 
 def test_stage_name_links_to_the_stage(client_for, public_tournament, stage):

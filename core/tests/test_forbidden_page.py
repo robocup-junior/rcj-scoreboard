@@ -9,7 +9,7 @@ from django.utils import timezone
 from core.models import MailTemplate
 from core.tests.factories import UserFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import get_home, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -31,13 +31,6 @@ def test_403_names_account_role_and_way_back(client, tournament, league):
 
 
 def test_tournament_create_sends_non_admins_to_the_organizer_request(client, tournament):
-    client.force_login(make_caller("viewer", tournament))
-    response = client.get("/tournaments/new/")
-    assert response.status_code == 302
-    assert response["Location"] == reverse("core:organizer_request_create")
-
-
-def test_tournament_create_does_not_show_stale_site_admin_advice(client, tournament):
     client.force_login(make_caller("viewer", tournament))
     response = client.get("/tournaments/new/")
     assert response.status_code == 302
@@ -67,7 +60,7 @@ def test_top_bar_names_the_signed_in_account(client, tournament):
     """The email is rendered in full; CSS may truncate or hide it, so the title names it too."""
     host = make_caller("host", tournament)
     client.force_login(host)
-    body = client.get(reverse("core:home")).content.decode()
+    body = get_home(client).content.decode()
     assert f'<div class="topbar-account" title="{host.email}">' in body
     assert f'<span class="topbar-account-email">{host.email}</span>' in body
 

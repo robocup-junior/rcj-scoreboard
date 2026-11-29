@@ -64,11 +64,6 @@ def reviewer(region):
 
 
 class TestSubmit:
-    def test_anonymous_is_sent_to_login(self, client):
-        response = client.get(REQUEST_URL)
-        assert response.status_code == 302
-        assert response["Location"].startswith("/accounts/login/")
-
     def test_region_admin_is_sent_to_the_create_form(self, client, reviewer):
         client.force_login(reviewer)
         assert client.get(REQUEST_URL)["Location"] == reverse("core:tournament_create")

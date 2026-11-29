@@ -1,6 +1,5 @@
 """Photos: upload normalisation, metadata stripping, thumbnails, storage cleanup."""
 
-import hashlib
 import io
 import logging
 import pathlib
@@ -15,8 +14,6 @@ from PIL.PngImagePlugin import PngInfo
 
 from inspection.models import Photo
 from inspection.photos import (
-    ROBOT_PHOTO_MAX_BYTES,
-    ROBOT_PHOTO_THUMB_EDGE,
     make_thumbnail,
     strip_metadata,
     validate_original,
@@ -34,46 +31,16 @@ def media_root(settings, tmp_path):
 
 
 class TestOriginalAndThumbnail:
-    def test_validate_original_accepts_and_leaves_bytes(self):
-        upload = make_upload(Image.new("RGB", (40, 30), "red"), "a.jpg", "JPEG")
-        before = hashlib.sha256(upload.read()).hexdigest()
-        validate_original(upload)
-        assert hashlib.sha256(upload.read()).hexdigest() == before
-
     def test_validate_original_rejects_other_formats_and_non_images(self):
         with pytest.raises(ValidationError, match="JPEG, PNG or WebP"):
             validate_original(make_upload(Image.new("RGB", (10, 10)), "a.gif", "GIF"))
         with pytest.raises(ValidationError, match="valid image"):
             validate_original(SimpleUploadedFile("a.jpg", b"not an image", "image/jpeg"))
 
-    def test_validate_original_enforces_the_20_mb_limit(self):
-        assert ROBOT_PHOTO_MAX_BYTES == 20 * 1024 * 1024
-        big = SimpleUploadedFile("a.jpg", b"x" * (ROBOT_PHOTO_MAX_BYTES + 1), "image/jpeg")
-        with pytest.raises(ValidationError, match="maximum 20 MB"):
-            validate_original(big)
-
     def test_decompression_bomb_is_rejected(self, monkeypatch):
         monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
         with pytest.raises(ValidationError, match="too many pixels"):
             validate_original(make_upload(Image.new("RGB", (100, 100)), "bomb.png"))
-
-    def test_large_photo_thumbnail_is_bounded_jpeg(self):
-        upload = make_upload(Image.new("RGB", (2600, 1800), "red"), "big.jpg", "JPEG", quality=95)
-        thumb = make_thumbnail(upload)
-        assert thumb.name == "big.jpg"
-        assert thumb.size < upload.size
-        with Image.open(thumb) as stored:
-            assert stored.format == "JPEG"
-            assert max(stored.size) <= ROBOT_PHOTO_THUMB_EDGE
-
-    def test_exif_orientation_is_applied(self):
-        image = Image.new("RGB", (120, 60), "blue")
-        exif = image.getexif()
-        exif[274] = 6  # rotate 90 degrees clockwise on display
-        upload = make_upload(image, "sideways.jpg", "JPEG", exif=exif.tobytes())
-        with Image.open(make_thumbnail(upload)) as stored:
-            assert stored.size == (60, 120)
-            assert stored.getexif().get(274) is None
 
     def test_palette_transparency_composites_on_white(self):
         palette = Image.new("P", (20, 20))

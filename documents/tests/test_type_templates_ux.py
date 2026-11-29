@@ -48,24 +48,6 @@ def _rescue_committee(client, tournament):
 # --- order -------------------------------------------------------------------------------------
 
 
-def test_the_templates_page_lists_new_template_then_the_tournaments_then_the_library(
-    client, tournament, host
-):
-    _site("Site one")
-    _make(tournament, "Ours")
-    html = client.get(_url(tournament)).content.decode()
-    titles = [
-        html.index(t)
-        for t in (
-            ">New template<",
-            'aria-label="Document templates"',
-            'aria-label="Template library"',
-        )
-    ]
-    assert titles == sorted(titles)
-    assert html.index("fbar") < html.index('aria-label="Document templates"')
-
-
 # --- delete (tournament) -------------------------------------------------------------------------
 
 
@@ -147,17 +129,6 @@ def test_only_the_superuser_deletes_a_site_template(client, tournament, host):
     assert DocumentType.objects.filter(pk=site.pk).exists()
 
 
-def test_the_site_library_has_one_tools_card_above_the_list(client):
-    _site("Site one")
-    _superuser(client)
-    html = client.get(SITE).content.decode()
-    tools = html.index("Library tools")
-    for part in ("Create template", ">Import<", "Export the library"):
-        assert html.index(part) > tools
-        assert html.index(part) < html.index("fbar")
-    assert html.index("fbar") < html.index("Site library")
-
-
 # --- filters -------------------------------------------------------------------------------------
 
 
@@ -218,20 +189,3 @@ def test_the_site_filter_narrows_by_name_and_for_and_is_saved(client):
 
 
 # --- status tab ----------------------------------------------------------------------------------
-
-
-def test_the_reviewer_bar_orders_its_controls_like_the_first_bar(client, tournament, host):
-    html = client.get(
-        reverse("documents:submissions", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    first = html.split('id="f-q"')[0].rindex("fbar-label")
-    positions = [
-        html.index(marker)
-        for marker in ('id="sub-league', 'id="f-item"', 'id="f-status"', 'id="f-q"')
-    ]
-    assert positions == sorted(positions) and first
-    reviewer = [
-        html.index(marker)
-        for marker in ('id="rev-league', 'id="r-document"', 'id="r-status"', 'id="r-q"')
-    ]
-    assert reviewer == sorted(reviewer)

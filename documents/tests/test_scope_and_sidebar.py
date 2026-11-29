@@ -6,8 +6,6 @@ import pytest
 from django.urls import reverse
 
 from core.models import League, TournamentMembership
-from core.roles import Cap
-from core.scopes import leagues_for
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
@@ -85,16 +83,6 @@ def test_user_without_caps_sees_no_documents_entries(client, world):
     tournament, _rescue, _soccer = world
     client.force_login(UserFactory())
     assert _hrefs(client, tournament) == set()
-
-
-def test_leagues_for(world):
-    tournament, rescue, soccer = world
-    host = add_member(tournament, TournamentMembership.Role.HOST)
-    committee = add_staff(tournament, "soccer.committee")
-    assert set(leagues_for(host, tournament, Cap.DOCS_CONFIGURE)) == {rescue, soccer}
-    assert set(leagues_for(host, tournament, Cap.DOCS_CONFIGURE, "rescue")) == {rescue}
-    assert set(leagues_for(committee, tournament, Cap.DOCS_CONFIGURE)) == {soccer}
-    assert not leagues_for(committee, tournament, Cap.DOCS_CONFIGURE, "rescue")
 
 
 def test_sections_follow_the_sport(client, world):

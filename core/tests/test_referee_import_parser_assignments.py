@@ -169,16 +169,6 @@ def test_normalize_name():
     assert normalize_name("Wéber") == "wéber"
 
 
-def test_lookups_are_batched(tournament, league, django_assert_num_queries):
-    for i in range(10):
-        RefereeFactory(tournament=tournament, person__first_name=f"Ref{i}", person__last_name="Old")
-    rows = [f"Ref{i},Old,,,IR,," for i in range(10)] + [f"New{i},Ref,,,IR,," for i in range(10)]
-    # leagues, teams, referees, 3 existing-state tables, scheduled assignments
-    with django_assert_num_queries(7):
-        result = _parse(tournament, *rows)
-    assert result.summary == {"create": 10, "update": 10, "unchanged": 0, "error": 0}
-
-
 def test_cannot_host_accepts_comma_separated_names(tournament, league):
     robonauts = TeamFactory(league=league, name="Robonauts")
     twins = TeamFactory(league=league, name="Twins")

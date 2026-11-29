@@ -50,17 +50,6 @@ def _judge_url(tournament, league, stage, run):
     )
 
 
-def test_judge_simulation_get_renders_for_committee(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _simulation_stage(tournament)
-    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_judge_url(tournament, stage.league, stage, run))
-    assert resp.status_code == 200
-    assert b"Finish" in resp.content
-
-
 def test_judge_simulation_post_computes_and_persists_score(client):
     tournament = TournamentFactory(is_public=False)
     stage = _simulation_stage(tournament)

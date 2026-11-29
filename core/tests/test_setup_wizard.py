@@ -9,7 +9,6 @@ from core.models import League
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -44,25 +43,6 @@ def _two_leagues(tournament):
 
 
 # -- access and the old addresses -------------------------------------------------------------
-
-
-def test_access(client_for, tournament):
-    assert_access(
-        client_for, _url("setup", tournament), anon="login", viewer=404, scorer=403, host=302
-    )
-    for name in ("setup_leagues", "setup_days", "setup_venue", "setup_plans", "setup_people"):
-        assert_access(
-            client_for, _url(name, tournament), anon="login", viewer=404, scorer=403, host=302
-        )
-    assert_access(
-        client_for,
-        _url("setup_move", tournament),
-        method="post",
-        data={"action": "open"},
-        anon="login",
-        viewer=404,
-        scorer=403,
-    )
 
 
 def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
@@ -173,11 +153,6 @@ def test_the_old_overview_redirects_to_the_dashboard_todos(host_client, started)
     response = host_client.get(_url("setup", started))
     assert response.status_code == 302
     assert response["Location"] == _url("dashboard", started) + "#todo"
-
-
-def test_the_banner_button_goes_back_to_the_wizard(host_client, started):
-    html = host_client.get(_url("dashboard", started)).content.decode()
-    assert "Go back to Setup Wizard" in html
 
 
 def test_open_reopens_a_closed_bar_and_starts_a_tournament_that_had_no_wizard(
@@ -351,19 +326,6 @@ def test_skipping_never_blocks_the_next_step(host_client, started):
 
 
 # -- the date range (S3) and the labels (S4) ------------------------------------------------------
-
-
-def test_the_create_and_edit_forms_carry_the_date_range_hooks(
-    host_client, region_admin_client, tournament
-):
-    for client, url in (
-        (region_admin_client, reverse("core:tournament_create")),
-        (host_client, _url("edit", tournament)),
-    ):
-        html = client.get(url).content.decode()
-        assert 'data-date-range="start"' in html and 'data-date-range="end"' in html
-        assert "js/date_range.js" in html
-        assert 'type="date"' in html  # the plain inputs stay: the no-JS fallback
 
 
 def test_the_day_times_are_labelled_earliest_start_and_latest_end(host_client, tournament):

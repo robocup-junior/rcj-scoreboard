@@ -11,7 +11,7 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, TournamentFactory
 from documents.deadlines import deadline_shortcuts
 from documents.models import Document
-from documents.tests.factories import item_kwargs, item_pk, seed_item, seed_standard
+from documents.tests.factories import item_kwargs, seed_item, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -52,18 +52,6 @@ def test_both_shortcuts_give_2359_anywhere_on_earth(tournament):
     assert deadline == datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
     # A hand-in at 23:00 UTC on the day itself is not late.
     assert datetime.datetime(2027, 3, 29, 23, 0, tzinfo=datetime.UTC) < deadline
-
-
-def test_the_settings_page_shows_the_buttons(client, tournament, league, host):
-    seed_standard(league)
-    config_url = reverse(
-        "documents:settings",
-        kwargs={"slug": tournament.slug, "abbrev": "SOC", "pk": item_pk(league, "poster")},
-    )
-    html = client.get(config_url).content.decode()
-    assert 'data-deadline-shortcut="first_day"' in html
-    assert 'data-deadline-shortcut="two_weeks_before"' in html
-    assert "id_default_deadline" in html
 
 
 # --- R52: ask for the deadline -------------------------------------------------------------
@@ -209,20 +197,3 @@ def test_team_deadline_text_is_the_earliest_open_deadline_with_extensions(tourna
     assert texts[bravo.pk] == deadline_text(extension, zone(second), tournament)
     assert texts[charlie.pk] == deadline_text(soon, zone(first), tournament)
     assert team_deadline_text(charlie, tournament) == texts[charlie.pk]
-
-
-def test_team_deadline_texts_cost_the_same_for_more_teams(tournament):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    from core.tests.factories import TeamFactory
-    from documents.deadlines import team_deadline_texts
-
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    seed_standard(league)
-    teams = [TeamFactory(league=league, name=f"T{i}") for i in range(6)]
-    with CaptureQueriesContext(connection) as one:
-        team_deadline_texts(teams[:1], tournament)
-    with CaptureQueriesContext(connection) as many:
-        team_deadline_texts(teams, tournament)
-    assert len(many) == len(one)

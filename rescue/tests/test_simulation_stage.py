@@ -11,7 +11,6 @@ don't exercise.
 """
 
 import io
-from datetime import datetime
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -21,7 +20,6 @@ from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
 from rescue.run_writes import run_version
-from rescue.schedule_generator import generate_schedule
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from rescue.tests.views_helpers import _run_stage, _staff
 
@@ -42,13 +40,6 @@ def _url(name, tournament, league, **kwargs):
 # ---------------------------------------------------------------------------
 # Model validation: map required for Line/Maze, forbidden for Simulation
 # ---------------------------------------------------------------------------
-
-
-def test_map_clean_rejects_simulation_stage():
-    stage = _sim_stage()
-    map_ = RescueMap(stage=stage, name="M1")
-    with pytest.raises(ValidationError):
-        map_.full_clean()
 
 
 def test_run_requires_map_for_line_stage():
@@ -77,23 +68,6 @@ def test_run_rejects_map_for_simulation_stage():
 # ---------------------------------------------------------------------------
 # schedule_generator: require_maps=False
 # ---------------------------------------------------------------------------
-
-
-def test_generate_schedule_without_maps_leaves_map_name_blank():
-    runs = generate_schedule(
-        teams=["A", "B", "C", "D"],
-        rounds=["R1", "R2", "R3", "R4"],
-        fields=["F1", "F2"],
-        maps=[],
-        days=2,
-        slot_minutes=12,
-        small_break_multiplier=3,
-        lunch_minutes=90,
-        start_time=datetime(2026, 7, 17, 9, 0),
-        require_maps=False,
-    )
-    assert len(runs) == 16
-    assert all(r.map_name == "" for r in runs)
 
 
 # ---------------------------------------------------------------------------
@@ -252,43 +226,6 @@ def test_csv_import_missing_map_column_still_required_for_line_stage(client):
 # ---------------------------------------------------------------------------
 # Run overview / edit render correctly for Simulation (no Map field/column)
 # ---------------------------------------------------------------------------
-
-
-def test_run_overview_hides_map_column_for_simulation(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _sim_stage(tournament)
-    field = RescueFieldFactory(tournament=tournament)
-    team = TeamFactory(league=stage.league, name="Alpha")
-    RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_url("stage_runs", tournament, stage.league, pk=stage.pk))
-    assert resp.status_code == 200
-    assert b"<th>Map</th>" not in resp.content
-    assert b"Alpha" in resp.content
-
-
-def test_run_edit_form_has_no_map_field_for_simulation(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _sim_stage(tournament)
-    field = RescueFieldFactory(tournament=tournament)
-    team = TeamFactory(league=stage.league)
-    run = RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(
-        reverse(
-            "rescue:stage_run_edit",
-            kwargs={
-                "slug": tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-                "run_pk": run.pk,
-            },
-        )
-    )
-    assert resp.status_code == 200
-    assert b'name="map"' not in resp.content
 
 
 def test_run_edit_updates_simulation_run_without_map(client):

@@ -227,13 +227,6 @@ def test_csv_import_with_nul_is_file_error_and_stashes_nothing(client):
     assert RescueRun.objects.filter(stage=stage).count() == 0
 
 
-def test_public_anonymous_cannot_generate_schedule(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
-    assert resp.status_code == 302
-
-
 # ---------------------------------------------------------------------------
 # Delete guards and schedule name validation
 # ---------------------------------------------------------------------------

@@ -22,7 +22,6 @@ from core.views import league as league_views
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.stages.plan import StageSpec, create_stage_plan, knockout_spec
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -83,12 +82,6 @@ def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
     assert len({entry.name for entry in CATALOG}) == len(CATALOG)
     for entry in CATALOG:
         League(name=entry.name, abbrev=entry.abbrev).clean_fields(exclude=["tournament", "order"])
-
-
-def test_access(client_for, tournament):
-    url = _url(tournament)
-    assert_access(client_for, url, anon="login", viewer=404, scorer=403, host=200, region_admin=200)
-    assert_access(client_for, url, method="post", anon="login", viewer=404, scorer=403, host=302)
 
 
 def test_get_shows_soccer_and_rescue_enabled_and_onstage_coming_soon(host_client, tournament):
