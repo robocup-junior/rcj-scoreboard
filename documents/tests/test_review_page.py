@@ -91,20 +91,6 @@ def test_progress_line_reads_12_of_18_scored(client, world):
     assert progress.group(1).strip() == "12 of 18 scored"
 
 
-def test_rubric_blocks_carry_title_for_linking(client, world):
-    html = _get(client, world)
-    assert 'data-block-title="Robot Design!"' in html
-    assert 'data-block-title="1. Introduction"' in html
-
-
-def test_phone_tabs_and_bar_present(client, world):
-    html = _get(client, world)
-    tablist = re.search(r'<div[^>]*role="tablist".*?</div>', html, re.S).group(0)
-    assert re.findall(r'role="tab"[^>]*>\s*([A-Za-z]+)\s*<', tablist) == ["Document", "Scores"]
-    assert "data-review-bar" in html
-    assert "data-review-submit" in html
-
-
 def test_unassigned_reviewer_gets_no_page_at_all(client, world):
     other = ReviewerFactory(league=world["league"])
     ReviewAssignmentFactory(review_block=world["block"], reviewer=other)

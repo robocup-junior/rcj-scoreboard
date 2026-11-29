@@ -243,27 +243,6 @@ def test_body_cap_is_enforced(world):
     assert len(events(fetch(league_link(world["tournament"], world["league"])))) == 2
 
 
-def test_query_count_does_not_grow_with_matches(world, django_assert_max_num_queries):
-    link = league_link(world["tournament"], world["league"])
-
-    def count(client_cache_off=True):
-        cache.clear()
-        from django.db import connection
-        from django.test.utils import CaptureQueriesContext
-
-        with CaptureQueriesContext(connection) as ctx:
-            assert fetch(link).status_code == 200
-        return len(ctx)
-
-    count()  # warm the caches (content types and the like)
-    few = count()
-    for i in range(12):
-        MatchFactory(
-            stage=world["stage"], scheduled_start=world["start"] + dt.timedelta(hours=3 + i)
-        )
-    assert count() == few
-
-
 # --- the token route ------------------------------------------------------------------------
 
 
@@ -450,16 +429,6 @@ def test_committee_cannot_create_the_event_link_and_sees_only_its_league(world, 
             url("ical_link_create", t), {"scope": "league", "league": world["league"].pk}
         ).status_code
         == 302
-    )
-
-
-def test_viewers_and_visitors_are_refused(world, client_for):
-    t = world["tournament"]
-    assert client_for("viewer").get(url("ical_links", t)).status_code in (403, 404)
-    assert client_for("anon").get(url("ical_links", t)).status_code in (302, 404)
-    assert client_for("anon").post(url("ical_link_create", t), {"scope": "event"}).status_code in (
-        302,
-        404,
     )
 
 

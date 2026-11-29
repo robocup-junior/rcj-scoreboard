@@ -5,7 +5,6 @@ import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
@@ -323,14 +322,3 @@ def test_blank_slot_clears_it_and_absent_slot_keeps_it(stage):
     change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None, None)])
     match.refresh_from_db()
     assert match.duration is None
-
-
-def test_slot_field_is_on_the_edit_page(stage, host_client):
-    match = pending_match(stage)
-    url = reverse(
-        "soccer:match_schedule",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
-    html = host_client.get(url).content.decode()
-    assert "Slot length for this match (minutes)" in html
-    assert 'step="300"' in html

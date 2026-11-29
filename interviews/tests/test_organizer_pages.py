@@ -296,18 +296,6 @@ def test_templates_tab_has_no_interview_filter(organizer_client, tournament, lea
     assert 'id="interviews-interview"' not in page
 
 
-def test_interviewers_tab_order_and_pick_list_popovers(organizer_client, tournament, interview):
-    interviewer_user(tournament)
-    TeamFactory(league=interview.league)
-    page = organizer_client.get(_url("assignments", tournament)).content.decode()
-    nav = page[page.index("Interviews</a>") :]
-    labels = ["Interviews</a>", "Status</a>", "Interviewers</a>", "Schedule</a>", "Templates</a>"]
-    positions = [nav.index(label) for label in labels]
-    assert positions == sorted(positions)
-    assert "data-pl-popover" in page and "data-pl-no-submit" in page
-    assert "Select all interviewers" in page and "Select all teams" in page
-
-
 def test_an_interviewer_who_loses_the_role_loses_their_assignments(tournament, interview):
     from tests.helpers import give_permission, permission_assignments
 

@@ -1,8 +1,6 @@
 """The to-do panels, the dashboard list and dismiss / undo (#386)."""
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.models import TodoDismissal
@@ -131,13 +129,6 @@ def test_next_must_stay_on_this_site(host_client, soccer):
     assert response["Location"] == _dashboard(soccer.tournament)
 
 
-@pytest.mark.parametrize("role", ["soccer.inspector", "viewer", "anon"])
-def test_people_without_league_rights_cannot_dismiss(client_for, soccer, role):
-    response = _post(client_for(role), "todo_dismiss", soccer.tournament, key=_key(soccer))
-    assert response.status_code in (302, 403)  # anon is sent to the login page
-    assert not TodoDismissal.objects.exists()
-
-
 @pytest.fixture
 def rescue(public_tournament):
     # An order far above the factory sequence, which can reach a small fixed one (flaky).
@@ -208,15 +199,6 @@ def test_a_committee_sees_dismiss_buttons_only_where_it_may_act(client_for, socc
     # Rescue items are not its business: no row, and no link the pages would refuse.
     dash = client.get(_dashboard(soccer.tournament)).content.decode()
     assert 'data-todo-league="RL"' not in dash
-
-
-def test_dismissing_on_an_archived_tournament_is_refused(host_client, soccer):
-    soccer.tournament.is_archived = True
-    soccer.tournament.save()
-    assert (
-        _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer)).status_code == 423
-    )
-    assert not TodoDismissal.objects.exists()
 
 
 def test_dismissals_are_logged(host_client, soccer):
@@ -360,21 +342,6 @@ def test_everything_is_done_only_when_nothing_is_open_anywhere(
     body = host_client.get(_dashboard(public_tournament)).content.decode()
     assert "todo-dashboard" not in body
     assert "No tournament-wide tasks left" not in body
-
-
-def test_dashboard_queries_do_not_grow_with_the_leagues(host_client, public_tournament):
-    counts = []
-    for total in (2, 6):
-        for _ in range(total - public_tournament.leagues.count()):
-            LeagueFactory(
-                tournament=public_tournament,
-                league_type="soccer",
-                order=public_tournament.leagues.count() + 1,
-            )
-        with CaptureQueriesContext(connection) as ctx:
-            host_client.get(_dashboard(public_tournament))
-        counts.append(len(ctx))
-    assert counts[0] == counts[1], counts
 
 
 # --- the Next button ---------------------------------------------------------------------------

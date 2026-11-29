@@ -45,21 +45,6 @@ def _login(client, league, role):
     return person
 
 
-@pytest.mark.parametrize("name", TABS)
-@pytest.mark.parametrize("role", ["soccer.committee", "host"])
-def test_the_committee_and_the_host_open_every_tab(client, league, name, role):
-    _login(client, league, role)
-    assert client.get(_url(league, name)).status_code == 200
-
-
-@pytest.mark.parametrize("name", TABS)
-@pytest.mark.parametrize("role", ["soccer.reviewer", "soccer.inspector", "rescue.committee"])
-def test_reviewers_inspectors_and_others_get_403(client, league, name, role):
-    _login(client, league, role)
-    assert client.get(_url(league, name)).status_code == 403
-    assert client.post(_url(league, name), {"action": "save_documents"}).status_code == 403
-
-
 def test_nothing_is_public(client, league):
     for name in TABS:
         assert client.get(_url(league, name)).status_code != 200

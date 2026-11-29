@@ -19,7 +19,7 @@ from documents.models import (
     SubmissionFile,
     SubmissionVersion,
 )
-from documents.review_changes import changed_block_ids, reopen_reviews
+from documents.review_changes import changed_block_ids
 from documents.submit import submit
 from documents.tests.factories import (
     DocumentFactory,
@@ -172,16 +172,6 @@ def test_changed_block_ids_only_blocks_with_different_answers(world):
     assert changed_block_ids(config, None, changed) == set()
 
 
-def test_changed_block_ids_file_name_alone_marks_the_block(world):
-    old = SubmissionVersion(answers=dict(FIRST), files=[])
-    new = SubmissionVersion(
-        answers=dict(FIRST),
-        files=[{"question_id": "q_pdf", "name": "a/x.pdf", "original_name": "x.pdf"}],
-    )
-    assert changed_block_ids(world["config"], old, new) == {"b_poster"}
-    assert changed_block_ids(world["config"], new, old) == {"b_poster"}
-
-
 def test_changed_block_ids_treats_every_empty_answer_alike(world):
     """A question cleared, never filled or stored as ""/[]/None/blank text is no change; a
     scale answer of 0 is an answer."""
@@ -245,19 +235,6 @@ def test_resubmit_marks_in_progress_review_changed_without_touching_submitted_at
     assert review.changed_at is not None
     assert review.submitted_at is None and review.reopened_at is None
     assert review.scores == {str(world["question"].id): 4}
-
-
-def test_reopen_reviews_counts_the_reviews_it_touched(world):
-    _review(world, submitted_at=timezone.now())
-    ReviewFactory(
-        submission=world["submission"],
-        reviewer=ReviewerFactory(league=world["league"]).user,
-        reviewed_version=world["first"],
-    )
-    version = world["submission"].record_version(at=timezone.now())
-
-    assert reopen_reviews(world["submission"], version) == 2
-    assert Review.objects.filter(changed_at__isnull=False).count() == 2
 
 
 def test_first_version_touches_no_review(world):

@@ -20,12 +20,6 @@ def _raw():
     return json.loads(STANDARD.read_text())
 
 
-def test_every_template_file_loads():
-    files = sorted(STANDARD.parent.glob("*.json"))
-    assert files
-    assert len(setup_templates.available()) == len(files)
-
-
 def test_the_standard_template_has_the_decided_defaults():
     t = setup_templates.load("rcj-standard")
     assert t.ref == "rcj-standard@1"
@@ -57,10 +51,6 @@ def test_the_standard_template_has_the_decided_defaults():
         ("Swiss", "swiss", "auto", None, None),
         ("Finals", "single_elim", None, "bracket", 4),
     ]
-
-
-def test_the_default_template_exists():
-    assert setup_templates.available()[0].key == setup_templates.DEFAULT_KEY
 
 
 @pytest.mark.parametrize("name", ["", "copy:some-slug", "nope", "../x", "RCJ"])

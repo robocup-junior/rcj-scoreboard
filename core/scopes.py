@@ -103,6 +103,13 @@ def _own_q(user: User) -> Q:
     return own
 
 
+def linked_tournaments(user_or_token) -> QuerySet[Tournament]:
+    """The tournaments the caller is linked to (the links of :func:`is_linked_to`; admin
+    rights alone are no link), in one query."""
+    user = _resolve_principal(user_or_token)
+    return Tournament.objects.filter(_own_q(user)) if user else Tournament.objects.none()
+
+
 def is_linked_to(user_or_token, slug: str) -> bool:
     """The caller would see tournament ``slug`` were it private: a link (host, a role with a
     permission (committee included), reviewer, referee, volunteer, team contact or a pending

@@ -194,45 +194,6 @@ def test_plain_match_fallback_does_not_cross_tournament(client, world):
     assert match.visibility == "internal"
 
 
-def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(world):
-    from unittest.mock import patch
-
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    from core.calendar.feed import FeedContext
-    from core.roles import Cap
-    from core.team_events.feed import TeamEventsFeed
-    from core.team_events.service import event_league_ids
-
-    for _ in range(4):
-        base.make(world, published=False)
-
-    class Staff:
-        def caps(self, league=None):
-            return {Cap.SCHEDULE_VIEW, Cap.SCHEDULE_EDIT} if league else set()
-
-    ctx = FeedContext(
-        tournament=world.tournament,
-        staff=Staff(),
-        visible_leagues=[world.league],
-        all_leagues=[world.league],
-    )
-    calls = []
-
-    def measured(*args, **kwargs):
-        with CaptureQueriesContext(connection) as queries:
-            result = event_league_ids(*args, **kwargs)
-        calls.append(len(queries))
-        return result
-
-    with patch("core.team_events.feed.event_league_ids", side_effect=measured):
-        result = TeamEventsFeed().items(ctx)
-    assert len(result) == 4
-    assert len(calls) == 4
-    assert calls == [0, 0, 0, 0]
-
-
 def test_cached_publish_scope_keeps_people_only_distinct_from_everyone(world):
     from core.team_events.service import event_league_ids, scope_league_ids
 

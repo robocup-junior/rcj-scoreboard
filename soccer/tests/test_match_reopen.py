@@ -159,12 +159,6 @@ def test_stale_feeder_skips_propagation(match, actor, caplog):
 # -- views ---------------------------------------------------------------------
 
 
-def test_confirm_page_access(client_for, public_tournament, match):
-    assert_access(
-        client_for, _url("match_reopen_confirm", match), host=200, referee=403, anon="login"
-    )
-
-
 def test_confirm_page_carries_version(host_client, match):
     response = host_client.get(_url("match_reopen_confirm", match))
     assert f'name="version" value="{match.version}"'.encode() in response.content

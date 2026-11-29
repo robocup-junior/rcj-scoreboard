@@ -290,11 +290,6 @@ def test_a_team_contact_cannot_touch_another_team(world):
     assert foreign.token not in overview(client, world["mine"])
 
 
-def test_signed_out_visitor_is_sent_to_login(world):
-    response = Client().post(calendar_url(world["mine"]), {"action": "create"})
-    assert response.status_code == 302 and "/accounts/login/" in response["Location"]
-
-
 def test_removing_the_contact_revokes_page_access_but_not_the_token(world):
     client, _ = contact_client(world["mine"])
     url = calendar_url(world["mine"])

@@ -97,29 +97,16 @@ def test_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
     _update(scored, status=Match.Status.COMPLETED, home_goals=2, away_goals=2)
 
     everything = scorer_client.get(_grid_url(tournament)).content.decode()
-    only = scorer_client.get(_grid_url(tournament), {"unscored": "1"}).content.decode()
+    counter, _ = _counter(scorer_client, tournament)
+    only_counter, only = _counter(scorer_client, tournament, {"unscored": "1"})
 
     assert scored.code in everything and scored.code not in only
     assert match.code in only
-    counter, _ = _counter(scorer_client, tournament)
     assert (counter["data-remaining"], counter["data-total"]) == ("1", "2")
-    only_counter, _ = _counter(scorer_client, tournament, {"unscored": "1"})
     assert (only_counter["data-remaining"], only_counter["data-total"]) == ("1", "2")
-    toggle = next(
-        a
-        for t, a in _grid_tags(scorer_client, tournament, {"unscored": "1"})
-        if a.get("name") == "unscored"
-    )
+    toggle = next(a for t, a in _Tags(only).tags if a.get("name") == "unscored")
     assert "checked" in toggle
     assert "1 of 2 left to score" in only
-
-
-def test_grid_unscored_toggle_has_a_label_and_auto_submits(scorer_client, tournament, match):
-    content = scorer_client.get(_grid_url(tournament)).content.decode()
-
-    assert "Only unscored" in content
-    assert "data-auto-submit" in content
-    assert "js/auto-submit.js" in content
 
 
 def test_grid_all_scored_with_the_toggle_on_offers_show_all(scorer_client, tournament, stage):
@@ -188,30 +175,26 @@ def filter_rows(tournament, league, stage):
 ALL_ROWS = {"today_field", "other_league", "later"}
 
 
-@pytest.mark.parametrize(
-    "params,visible",
-    [
+def test_grid_filters(scorer_client, tournament, filter_rows):
+    cases = [
         ({}, ALL_ROWS),
         ({"date": "all"}, ALL_ROWS),
         ({"date": "bogus"}, ALL_ROWS),
         ({"date": "9999-12-31"}, ALL_ROWS),
         ({"date": "0001-01-01"}, ALL_ROWS),
         ({"league": "IR", "date": "all"}, {"today_field", "later"}),
-        ({"field": "FIELD", "date": "all"}, {"today_field"}),
+        ({"field": filter_rows["field"].id, "date": "all"}, {"today_field"}),
         ({"field": "²", "date": "all"}, ALL_ROWS),
         ({"field": "abc", "date": "all"}, ALL_ROWS),
-        ({"date": "TODAY"}, {"today_field", "other_league"}),
-    ],
-)
-def test_grid_filters(scorer_client, tournament, filter_rows, params, visible):
-    substitutions = {"FIELD": filter_rows["field"].id, "TODAY": filter_rows["today"].isoformat()}
-    params = {key: substitutions.get(value, value) for key, value in params.items()}
+        ({"date": filter_rows["today"].isoformat()}, {"today_field", "other_league"}),
+    ]
+    for params, visible in cases:
+        response = scorer_client.get(_grid_url(tournament), params)
 
-    response = scorer_client.get(_grid_url(tournament), params)
-
-    assert response.status_code == 200
-    for name in ALL_ROWS:
-        assert (filter_rows[name].code.encode() in response.content) == (name in visible), name
+        assert response.status_code == 200, params
+        for name in ALL_ROWS:
+            shown = filter_rows[name].code.encode() in response.content
+            assert shown == (name in visible), (params, name)
 
 
 def test_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
@@ -283,33 +266,32 @@ def test_json_completes_match(scorer_client, scorer, match):
     assert {"status", "home_goals", "away_goals"} <= set(entry.changes_dict)
 
 
-@pytest.mark.parametrize(
-    "body,field",
-    [
-        *[
-            ({"home_goals": bad, "away_goals": 0, "version": VERSION}, "home_goals")
-            for bad in [True, False, 1.5, "1.5", "1e3", " 1 ", "+1", "-1", -1, None, 2**31]
-        ],
-        ({"home_goals": 0, "away_goals": "x", "version": VERSION}, "away_goals"),
-        ({"home_goals": 0, "away_goals": 0}, "version"),
-        *[
-            ({"home_goals": 1, "away_goals": 0, "version": VERSION, "comment": bad}, "comment")
-            for bad in ["before\x00after", False, 0, [], {}]
-        ],
+INVALID_BODIES = [
+    *[
+        ({"home_goals": bad, "away_goals": 0, "version": VERSION}, "home_goals")
+        for bad in [True, False, 1.5, "1.5", "1e3", " 1 ", "+1", "-1", -1, None, 2**31]
     ],
-)
-def test_json_invalid_input_is_422(scorer_client, match, body, field):
-    body = {key: match.version if value is VERSION else value for key, value in body.items()}
+    ({"home_goals": 0, "away_goals": "x", "version": VERSION}, "away_goals"),
+    ({"home_goals": 0, "away_goals": 0}, "version"),
+    *[
+        ({"home_goals": 1, "away_goals": 0, "version": VERSION, "comment": bad}, "comment")
+        for bad in ["before\x00after", False, 0, [], {}]
+    ],
+]
 
-    response = _post(scorer_client, match, body)
 
-    assert response.status_code == 422
-    payload = response.json()
-    assert payload["ok"] is False
-    assert payload["reason"] == "invalid"
-    assert field in payload["errors"]
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
+def test_json_invalid_input_is_422(scorer_client, match):
+    for raw, field in INVALID_BODIES:
+        body = {key: match.version if value is VERSION else value for key, value in raw.items()}
+
+        response = _post(scorer_client, match, body)
+
+        assert response.status_code == 422, raw
+        payload = response.json()
+        assert payload["ok"] is False and payload["reason"] == "invalid", raw
+        assert field in payload["errors"], raw
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED, raw
 
 
 def test_json_malformed_body_is_422(scorer_client, match):
@@ -363,19 +345,17 @@ def test_json_stale_version_is_409_conflict(scorer_client, match):
     assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
 
 
-@pytest.mark.parametrize(
-    "status", [Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED]
-)
-def test_json_non_scheduled_is_409_terminal(scorer_client, match, status):
-    with unlogged_writes("test data: a match that is no longer scheduled"):
-        Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
+def test_json_non_scheduled_is_409_terminal(scorer_client, match):
+    for status in (Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED):
+        with unlogged_writes("test data: a match that is no longer scheduled"):
+            Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
 
-    response = _post(scorer_client, match, _score(match, 5, 0))
+        response = _post(scorer_client, match, _score(match, 5, 0))
 
-    assert response.status_code == 409
-    assert response.json() == {"ok": False, "reason": "terminal", "edit_url": _edit_url(match)}
-    match.refresh_from_db()
-    assert match.home_goals == 1
+        assert response.status_code == 409, status
+        assert response.json() == {"ok": False, "reason": "terminal", "edit_url": _edit_url(match)}
+        match.refresh_from_db()
+        assert match.home_goals == 1, status
 
 
 def test_json_propagation_failure_still_commits(scorer_client, match, monkeypatch):

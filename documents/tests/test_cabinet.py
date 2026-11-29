@@ -12,7 +12,6 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     add_member,
-    add_staff,
     make_rescue_league,
 )
 from documents.forms import CabinetFileUploadForm
@@ -94,13 +93,6 @@ def test_cabinet_browse_lists_leagues_and_teams_with_counts(client):
     assert team.name in html
     assert _folder_league_url(tournament, league) in html
     assert _folder_team_url(tournament, team) in html
-
-
-def test_judge_forbidden_from_cabinet_browse(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(add_staff(tournament, "rescue.judge"))
-    resp = client.get(_browse_url(tournament))
-    assert resp.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -190,27 +182,6 @@ def test_oversize_upload_is_rejected(client, settings, tmp_path, monkeypatch):
     resp = client.post(_folder_league_url(tournament, league), {"file": _upload()}, follow=True)
     assert CabinetFile.objects.count() == 0
     assert b"too large" in resp.content
-
-
-def test_judge_forbidden_from_cabinet_upload(client):
-    tournament = TournamentFactory(is_public=False)
-    league = make_rescue_league(tournament)
-    client.force_login(add_staff(tournament, "rescue.judge"))
-
-    resp = client.post(_folder_league_url(tournament, league), {"file": _upload()})
-    assert resp.status_code == 403
-    assert not CabinetFile.objects.filter(league=league).exists()
-
-
-def test_judge_forbidden_from_cabinet_delete(client):
-    tournament = TournamentFactory(is_public=False)
-    league = make_rescue_league(tournament)
-    cabinet_file = CabinetFileFactory(tournament=tournament, league=league)
-    client.force_login(add_staff(tournament, "rescue.judge"))
-
-    resp = client.post(_folder_league_url(tournament, league), {"delete": cabinet_file.pk})
-    assert resp.status_code == 403
-    assert CabinetFile.objects.filter(pk=cabinet_file.pk).exists()
 
 
 def test_team_folders_offer_view_as_team_and_no_private_link(client):

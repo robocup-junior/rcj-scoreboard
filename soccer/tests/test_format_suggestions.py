@@ -171,10 +171,10 @@ def test_third_place_match_is_optional():
     assert without.stages[1].match_count == 3
 
 
-@pytest.mark.parametrize("n", range(2, 41))
-def test_keys_are_unique(n):
-    keys = [s.key for s in suggest_formats(n, 2, 600, 30)]
-    assert len(keys) == len(set(keys))
+def test_keys_are_unique():
+    for n in range(2, 41):
+        keys = [s.key for s in suggest_formats(n, 2, 600, 30)]
+        assert len(keys) == len(set(keys)), n
 
 
 def test_keys_do_not_depend_on_field_time():

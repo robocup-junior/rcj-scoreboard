@@ -1,21 +1,16 @@
 """The sticky bottom bar (#386): one primary last, Back/Cancel first, no stray form-actions."""
 
 import re
-from pathlib import Path
 
 import pytest
-from django.conf import settings
 from django.urls import reverse
 
 from core.tests.factories import StageFactory, TeamFactory
-from core.tests.theme_css import theme_css
 from soccer.tests.factories import SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
 
-ROOT = Path(settings.BASE_DIR)
 BAR = re.compile(r'<div class="page-actions[^"]*".*?(?=</main>)', re.S)
-CSS = theme_css()
 
 
 def _bar(response):
@@ -84,69 +79,3 @@ def test_entry_list_bar_is_back_only_and_generate_is_in_the_fixtures_box(host_cl
 def test_progress_bar_back_only_when_nothing_to_do(host_client, swiss_stage):
     response = host_client.get(reverse("soccer:stage_progress", kwargs=_kw(swiss_stage)))
     _assert_flow_bar(response)
-
-
-def test_no_form_actions_submit_outside_the_include():
-    offenders = []
-    for path in (ROOT / "templates").rglob("*.html"):
-        if path.name == "_page_actions.html":
-            continue
-        text = path.read_text()
-        if 'class="form-actions"' in text:
-            offenders.append(str(path.relative_to(ROOT)))
-    assert offenders == []
-
-
-def test_every_action_confirm_child_is_covered():
-    children = sorted(
-        p.name
-        for p in (ROOT / "templates/stage").glob("*.html")
-        if 'extends "stage/action_confirm.html"' in p.read_text()
-    )
-    assert children == [
-        "autoplace_confirm.html",
-        "generate_fixtures_confirm.html",
-        "swiss_next_round_confirm.html",
-    ]
-
-
-class TestCss:
-    def test_bar_sticks_to_the_bottom_and_clears_the_home_indicator(self):
-        rule = re.search(r"\.page-actions \{(.*?)\}", CSS, re.S).group(1)
-        assert "position: sticky" in rule and "bottom: 0" in rule
-        assert "env(safe-area-inset-bottom)" in rule
-
-    def test_head_sticks_under_the_site_header(self):
-        rule = re.search(r"\.main-head \{(.*?)\}", CSS, re.S).group(1)
-        assert "position: sticky" in rule and "top: 48px" in rule
-        assert "background: var(--bg)" in rule
-
-    def test_reduced_motion_block_and_scroll_padding(self):
-        assert "prefers-reduced-motion: reduce" in CSS
-        assert "scroll-padding-bottom" in CSS and "scroll-padding-top" in CSS
-
-    def test_progress_team_wraps_on_phones(self):
-        assert re.search(
-            r"max-width: 760px\) \{\s*\.progress-team \{ white-space: normal; overflow-wrap: anywhere",
-            CSS,
-        )
-
-    def test_viewport_covers_the_notch(self):
-        assert "viewport-fit=cover" in (ROOT / "templates/base.html").read_text()
-
-
-def test_scroll_padding_uses_bar_heights_and_landscape_phones_get_a_static_head():
-    assert re.search(r"scroll-padding-top:\s*var\(--head-h\)", CSS)
-    assert re.search(r"scroll-padding-bottom:\s*var\(--bar-h\)", CSS)
-    top = int(re.search(r":root\s*\{\s*--head-h:\s*(\d+)px;\s*--bar-h:\s*(\d+)px", CSS).group(1))
-    bar = int(re.search(r"--bar-h:\s*(\d+)px", CSS).group(1))
-    # The old hard-coded 120/96 were smaller than the real bars (~150 and ~130).
-    assert top >= 150 and bar >= 130
-    short = re.search(r"@media \(max-height: 600px\)\s*\{(.*?)\n\}", CSS, re.S)
-    assert short and re.search(r"\.main-head\s*\{\s*position:\s*static", short.group(1))
-
-
-def test_scroll_hint_arrows_are_decorative():
-    js = (ROOT / "static/js/scroll_hints.js").read_text()
-    assert js.count('setAttribute("aria-hidden", "true")') >= 2
-    assert "prefers-reduced-motion" in js

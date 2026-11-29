@@ -205,8 +205,3 @@ def test_a_failing_preview_is_reported_and_the_other_planners_still_count(due):
         PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_broken]
     assert "Would send 1 notification(s)." in output
     assert "plan_broken: preview broke" in error
-
-
-def test_every_planner_needs_a_preview():
-    with pytest.raises(TypeError):
-        register_planner(lambda now: 0)

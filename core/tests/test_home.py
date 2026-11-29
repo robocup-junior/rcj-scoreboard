@@ -6,6 +6,7 @@ import pytest
 
 from core.tests.factories import TournamentFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import get_home
 
 pytestmark = pytest.mark.django_db
 
@@ -31,7 +32,7 @@ def test_linked_user_sees_their_private_tournament_with_role_once(client):
     RefereeFactory(tournament=mine, person__user=user)
     TournamentFactory(is_public=True, name="Open Cup")
     client.force_login(user)
-    html = client.get("/").content.decode()
+    html = get_home(client).content.decode()
     yours = _section(html, "yours")
     assert "Club Cup" in yours and ">Referee<" in yours
     assert "Open Cup" not in yours
@@ -68,7 +69,7 @@ def test_home_lists_each_linked_team_with_its_tournament_and_portal(client):
     for team in teams:
         team.contacts.create(email=user.email.upper(), kind="mentor")
     client.force_login(user)
-    yours = _section(client.get("/").content.decode(), "teams")
+    yours = _section(get_home(client).content.decode(), "teams")
     for text in ("Bolts", "Sparks", "Old Private Cup", "Open Cup", "Finished"):
         assert text in yours
     for team in teams:
@@ -98,4 +99,5 @@ def test_a_current_team_card_shows_its_next_published_item(client):
         name="Team interview",
     )
     client.force_login(user)
-    assert "Next: Team interview" in " ".join(client.get("/").content.decode().split())
+    home = get_home(client)
+    assert "Next: Team interview" in " ".join(home.content.decode().split())

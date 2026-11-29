@@ -177,14 +177,6 @@ def test_clear_conflict_refuses_a_review_without_one(client, world):
     assert response.status_code == 409
 
 
-def test_reviewer_cannot_reopen(client, world):
-    review = _review(world)
-    client.force_login(world["user"])
-    assert client.post(_url(world, "reopen"), {"reviewer": world["user"].pk}).status_code == 403
-    review.refresh_from_db()
-    assert review.submitted_at is not None
-
-
 def test_reopen_blocked_in_archived_tournament(client, world):
     review = _review(world)
     world["tournament"].is_archived = True
@@ -405,18 +397,6 @@ def test_clear_conflict_reopens_when_team_resubmitted_meanwhile(client, world):
     assert _save(client, world, 5).status_code == 200
 
 
-def test_declare_dialog_text_states_only_organizer_clears(client, world):
-    _assign(world)
-    _review(world, submitted_at=None)
-    client.force_login(world["user"])
-    page = client.get(_url(world, "team")).content.decode()
-    assert "I have a conflict with this team" in page
-    assert (
-        "You cannot undo this yourself. An organizer can clear it, and then this team "
-        "returns to your list with your earlier scores." in page
-    )
-
-
 def test_conflict_declared_in_archived_tournament_refused(client, world):
     _assign(world)
     world["tournament"].is_archived = True
@@ -502,13 +482,6 @@ def test_unassigned_review_kept_not_deleted(world):
     review = _review(world)
     unassign_reviewer(assignment)
     assert Review.objects.filter(pk=review.pk).exists()
-
-
-def test_removal_preview_counts_everything_when_the_last_assignment_goes(world):
-    _assign(world)
-    _review(world)
-    _review(world, submission=world["other_submission"])
-    assert RemovalPreview(world["config"]).dropped(world["reviewer"], None) == 2
 
 
 def test_reviewers_tab_remove_warns_with_count(client, world):

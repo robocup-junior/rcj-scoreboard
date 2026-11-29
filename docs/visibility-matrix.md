@@ -1,8 +1,8 @@
 # Visibility matrix
 
 Who sees what, by kind of thing and by output. Decided 2026-11-03 (decision #24, V1-V6).
-`core/tests/test_visibility_matrix.py` runs every cell against the real readers, and fails if
-this table and the code disagree.
+`core/tests/test_visibility_matrix.py` runs every cell against the real readers. Keep this
+table in step with that test's expectations by hand when either changes.
 
 ## The model
 

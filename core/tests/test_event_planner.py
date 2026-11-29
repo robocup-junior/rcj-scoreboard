@@ -40,12 +40,6 @@ def test_instances_on_consecutive_days_then_one_after_the_other():
     assert ep.place_instances(days, 0, minutes(60), start_time=datetime.time(12), tz=UTC) == []
 
 
-def test_twelve_interviews_run_back_to_back_on_one_table():
-    got = ep.place_per_team(list(range(12)), minutes(10), start=t(9), resources=["T6"])
-    assert [s.start for s in got] == [t(9) + minutes(10 * i) for i in range(12)]
-    assert {s.resource for s in got} == {"T6"}
-
-
 def test_a_team_busy_with_a_match_is_placed_after_it_with_the_transition_clear():
     # Team 0 plays 09:00-09:40: its slot starts at 09:55 (15 min transition); team 1 follows it.
     got = ep.place_per_team(

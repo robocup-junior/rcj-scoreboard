@@ -2,7 +2,7 @@
 
 The words of the user interface, the e-mails and the documentation. One word per thing. Before a mockup, a plan or a change introduces a new term, check this list and reuse an entry where one fits. A new term is added here, with the ruling that settled it.
 
-**The "Banned" column is checked by `core/tests/test_glossary_words.py`.** The test reads this file and fails, with file and line, when a banned word or phrase appears in user-facing text: template text and attributes (`templates/**`, not `templates/rescue/**`), strings in `core/**/*.py` and `soccer/**/*.py`, string literals in `static/js/*.js`, and `core/setup/setup_templates/*.json`; and again on the rendered HTML of about 25 pages.
+**The "Banned" column is checked by `core/tests/test_glossary_words.py`** (nightly `sweeps` workflow, or locally with `-m sweep`). The test reads this file and fails, with file and line, when a banned word or phrase appears in user-facing text: template text and attributes (`templates/**`, not `templates/rescue/**`), strings in `core/**/*.py` and `soccer/**/*.py`, string literals in `static/js/*.js`, and `core/setup/setup_templates/*.json`; and again on the rendered HTML of about 25 pages.
 
 How to write a Banned cell:
 - Each banned word or phrase is in backticks, separated by commas. Matching ignores case and respects word boundaries.
@@ -78,6 +78,8 @@ How to write a Banned cell:
 | field type | What kind a field is: Soccer 1v1, Soccer 2v2, Line, Maze, or a type the organizers add; set per sport. Rooms and other locations have none. | - | calendar round 2, 2026-11-19 |
 | Fields & rooms | The page (and its sidebar entry, per sport) where fields, rooms and other locations are added, renamed and deleted, with their field types, hours and venue-wide calendar items. | - | calendar round 2, 2026-11-19 |
 | small calendar | The window on a match's, run's or calendar item's page that shows where it sits among its neighbours; dragging in it changes its time. | - | calendar round 2, 2026-11-19 |
+| Active tournament | A tournament that is happening: today, on its own time zone's calendar, lies between its first and last day, and it isn't archived. No manual flag. The other tournaments' pages say it is running, to people who can change them. | - | #220 |
+| landing tournament | Where sign-in and the first visit to Home take a user: for a host, a tournament they host (the active one, else the nearest upcoming, else the most recent past); else the one non-archived tournament they are linked to (admin rights are no link), active or not; else the active tournament (their own one when several are active). Archived ones never count. None: Home. | - | #220 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.
