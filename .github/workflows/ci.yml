@@ -2,18 +2,21 @@ name: ci
 
 on:
   push:
+    # Branch pushes only: a pushed tag (e.g. a release for PR screenshots) would start a full run.
+    # (A tags-ignore filter alone would stop branch pushes too.)
+    branches: ["**"]
   pull_request:
 
 # A newer push to the same branch (or PR) cancels the run it supersedes, so the shared
 # self-hosted runner only works on the latest commit. Main keeps one group per commit, so
-# its runs (which may deploy) are never cancelled or queued behind each other.
+# its runs (which may deploy) are never cancelled (their tests jobs queue one at a time).
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # A PR merged with its branch up to date lands on main with exactly the tree its branch push
-  # already tested (merge commit or squash alike), so rerunning the ~20 min suite there only
+  # already tested (merge commit or squash alike), so rerunning the ~12 min suite there only
   # delays the deploy. Look for a push run of this workflow on a commit with the same tree
   # whose lint-and-test passed; if there is one, main skips lint-and-test and deploys right
   # away. Any other main
@@ -61,7 +64,7 @@ jobs:
             core.setOutput('tested', 'false');
 
   # The gate is split so its parts run side by side: ruff on its own (fails in about a
-  # minute), and the non-sweep tests in three shards (CI_SHARD, tests/ci_shard.py).
+  # minute), and the non-sweep tests in one job on all cores.
   # `lint-and-test` below only collects their results, so branch protection, tested-tree
   # and the jobs that wait for the gate keep their check name.
   lint:
@@ -95,6 +98,13 @@ jobs:
       - name: file size limit
         run: uv run python scripts/check_file_size.py
 
+      # Fails when a model change has no migration (local SQLite, no Postgres needed).
+      - name: makemigrations --check
+        env:
+          DJANGO_SECRET_KEY: ci-not-a-real-secret-key
+          DEBUG: "1"
+        run: uv run python manage.py makemigrations --check --dry-run
+
   tests:
     needs: tested-tree
     if: >-
@@ -103,11 +113,19 @@ jobs:
       && (github.event_name == 'push'
           || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
-    strategy:
-      # One red shard must not hide the others' failures.
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
+    # One job with every core: xdist balances all tests over all workers, and one red test
+    # still lets the rest run, so every failure shows.
+    # One tests job at a time on the shared host: a second push waits in line instead of
+    # splitting the CPUs with the first (two at once took 32 min each instead of 12).
+    # Main has its own line, so a deploy never waits behind queued branch runs; a main run
+    # can overlap at most one branch tests job. browser-smoke has its own group (see there).
+    concurrency:
+      group: ci-tests-${{ github.ref == 'refs/heads/main' && 'main' || 'branches' }}
+      cancel-in-progress: false
+      queue: max
+    # A hung job would hold the whole line (default limit: 6 h); the suite takes ~12 min alone,
+    # ~32 min beside another tests job (a main run may overlap one branch run).
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
 
@@ -128,7 +146,7 @@ jobs:
       # this persistent runner.
       - name: Start Postgres
         run: |
-          NAME="rcj-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}"
+          NAME="rcj-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}"
           echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
           docker rm -f -v "$NAME" 2>/dev/null || true
           # First network the runner's own container is attached to.
@@ -137,11 +155,13 @@ jobs:
           echo "Using docker network: $NET"
           # The default superuser has CREATEDB, which pytest-django
           # needs to create the per-xdist-worker test databases.
+          # Throwaway test data: the data dir lives in memory and nothing waits for disk.
           docker run -d --name "$NAME" --network "$NET" \
+            --tmpfs /var/lib/postgresql/data \
             -e POSTGRES_USER=postgres \
             -e POSTGRES_PASSWORD=postgres \
             -e POSTGRES_DB=rcj_scoreboard_ci \
-            postgres:16
+            postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           # Poll over TCP: the image's first-boot init server answers on the unix
           # socket only, so a socket check reports ready before the real server is up.
           for i in $(seq 1 60); do
@@ -163,17 +183,29 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
-      # DATABASE_URL is exported to $GITHUB_ENV by "Start Postgres".
-      # The `sweep` tests (route sweeps, link crawls, migration tests) run nightly in
-      # sweeps.yml; addopts in pyproject.toml deselects them here.
-      # The three shards share the runner host's CPUs, so each takes a third of them.
-      - name: pytest (shard ${{ matrix.shard }} of 3)
-        env:
-          CI_SHARD: ${{ matrix.shard }}/3
+      # Migrate one test database and copy it for every other xdist worker; pytest's --reuse-db
+      # (addopts) then finds each worker's database ready (pytest-django names them
+      # test_<NAME>_gw<N>). Six workers migrating side by side took ~1 min each on a busy host.
+      - name: Test databases
         run: |
-          WORKERS=$(( $(nproc) / 3 ))
-          [ "$WORKERS" -ge 1 ] || WORKERS=1
-          uv run pytest -v -n "$WORKERS"
+          WORKERS=$(nproc)
+          echo "WORKERS=$WORKERS" >> "$GITHUB_ENV"
+          docker exec "$PG_CONTAINER" psql -U postgres -d rcj_scoreboard_ci -qc \
+            "CREATE DATABASE test_rcj_scoreboard_ci_gw0"
+          DATABASE_URL="${DATABASE_URL%/*}/test_rcj_scoreboard_ci_gw0" \
+            DJANGO_SECRET_KEY=ci-not-a-real-secret-key DEBUG=1 \
+            uv run python manage.py migrate --noinput -v0
+          for i in $(seq 1 $((WORKERS - 1))); do
+            docker exec "$PG_CONTAINER" psql -U postgres -d rcj_scoreboard_ci -qc \
+              "CREATE DATABASE test_rcj_scoreboard_ci_gw$i TEMPLATE test_rcj_scoreboard_ci_gw0"
+          done
+
+      # DATABASE_URL is exported to $GITHUB_ENV by "Start Postgres".
+      # The `sweep` tests (route sweeps, link crawls, glossary scan, migration tests) run nightly in
+      # sweeps.yml; addopts in pyproject.toml deselects them here.
+      # loadgroup keeps an xdist_group (a file sharing one expensive fixture) on one worker.
+      - name: pytest
+        run: uv run pytest -v -n "$WORKERS" --dist loadgroup
 
       - name: Stop Postgres
         if: always()
@@ -198,20 +230,57 @@ jobs:
           || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
     steps:
-      - name: Lint and every test shard passed
+      - name: Lint and the tests passed
         run: |
           echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}"
           test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
+
+  # Whether browser-smoke can be affected. It is skipped only when every changed file is one no
+  # page depends on: Markdown, docs/, a unit-test module (`<app>/tests/test_*.py`, not
+  # tests/browser) or another workflow. Branch pushes compare against their merge base with
+  # main; main runs it when it runs the suite. A skipped job counts as passed, so if browser-smoke becomes a
+  # required check, this list is what it trusts.
+  browser-paths:
+    if: >-
+      github.event_name == 'push'
+      || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ] || ! base=$(git merge-base "$BASE" HEAD); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$base" HEAD)
+          echo "$changed"
+          safe='\.md$|^docs/|^([a-z_]+/)?tests/test_[^/]*\.py$'
+          safe+='|^\.github/workflows/(sweeps|assign-linked-issues)\.yml$'
+          if grep -vqE "$safe" <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs, unit tests or other workflows changed; browser-smoke is skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
   # Non-blocking for now: continue-on-error keeps a red run from failing the workflow or the PR
   # check. To make it required, delete `continue-on-error` below and add "browser-smoke" to the
   # required checks in the branch protection rules (see README, "Browser smoke tests").
   browser-smoke:
-    needs: lint-and-test
+    needs: [lint-and-test, browser-paths]
     # lint-and-test needs tested-tree, which is skipped off main; without this explicit
-    # condition the implicit success() would skip this job too.
-    if: ${{ !cancelled() && needs.lint-and-test.result == 'success' }}
+    # condition the implicit success() would skip this job too. A failed browser-paths runs it.
+    if: >-
+      !cancelled() && needs.lint-and-test.result == 'success'
+      && needs.browser-paths.outputs.run != 'false'
     runs-on: [self-hosted, linux, x64, portainer, docker]
     # One browser-smoke job at a time across all branches: the runners share one host's CPUs.
     concurrency:
@@ -235,10 +304,11 @@ jobs:
             --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
           echo "Using docker network: $NET"
           docker run -d --name "$NAME" --network "$NET" \
+            --tmpfs /var/lib/postgresql/data \
             -e POSTGRES_USER=postgres \
             -e POSTGRES_PASSWORD=postgres \
             -e POSTGRES_DB=rcj_scoreboard_ci \
-            postgres:16
+            postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           for i in $(seq 1 60); do
             if docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci >/dev/null 2>&1; then
               break

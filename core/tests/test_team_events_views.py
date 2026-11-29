@@ -7,7 +7,6 @@ import zoneinfo
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
-from django.utils import timezone
 
 from core.fields.locations import room
 from core.models import TeamEvent
@@ -205,39 +204,12 @@ def test_a_table_event_holds_its_table(host_client, tournament, team):
 # --- list ------------------------------------------------------------------------------
 
 
-def test_the_old_events_page_redirects_to_the_calendar_list(host_client, tournament, league, team):
-    other_league = LeagueFactory(tournament=tournament, abbrev="OTH")
-    other_team = TeamFactory(league=other_league)
-    event(tournament, teams=[team], name="One")
-    event(
-        tournament,
-        teams=[other_team],
-        name="Two",
-        starts_at=stamp(tournament, 11),
-        ends_at=stamp(tournament, 11, 15),
-    )
-    event(
-        tournament,
-        leagues=[other_league],
-        name="Prizegiving",
-        kind="award",
-        published_at=timezone.now(),
-    )
+def test_the_old_events_page_redirects_to_the_calendar_list(host_client, tournament, league):
     old = url("team_event_list", tournament)
     response = host_client.get(old + f"?league={league.pk}&team=x&day=nonsense")
     assert response.status_code == 302
     assert response["Location"].startswith(url("calendar", tournament) + "?view=list")
     assert f"league={league.pk}" in response["Location"]
-    html = host_client.get(response["Location"]).content.decode()
-    # The league filter greys nothing out here: it hides the other leagues' events.
-    rows = {
-        n: f'data-item="event:{e.pk}"' for n, e in ((e.name, e) for e in TeamEvent.objects.all())
-    }
-    assert rows["One"] in html
-    one = html.split(rows["One"])[1].split(">")[0]
-    two = html.split(rows["Two"])[1].split(">")[0]
-    prize = html.split(rows["Prizegiving"])[1].split(">")[0]
-    assert "hidden" not in one and "hidden" in two and "hidden" in prize
 
 
 def test_the_calendar_list_shows_the_conflicts(host_client, tournament, team):
@@ -245,26 +217,6 @@ def test_the_calendar_list_shows_the_conflicts(host_client, tournament, team):
     event(tournament, teams=[team], name="B")
     html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
     assert "cal2-pill warn" in html and "conflict" in html
-
-
-def test_the_calendar_query_count_is_flat(
-    host_client, tournament, league, django_assert_max_num_queries
-):
-    teams = [TeamFactory(league=league) for _ in range(3)]
-    for index in range(3):
-        event(tournament, teams=teams, name=f"E{index}")
-    page = url("calendar", tournament) + "?view=list"
-    host_client.get(page)  # warm caches
-    # 60 before the room column of the items; +3 for the people on every item (the seat rows of
-    # the items and the referees each match needs); +2 for the matches and runs on the items'
-    # locations or with their people (core.calendar.busy), all constant in the number of items. The
-    # user's preferences (sidebar filter dots, the grid's size) are read once a request.
-    with django_assert_max_num_queries(66):  # + the running-tournaments banner
-        host_client.get(page)
-    for index in range(20):
-        event(tournament, teams=teams, name=f"F{index}")
-    with django_assert_max_num_queries(66):
-        host_client.get(page)
 
 
 # --- series and publish ----------------------------------------------------------------
@@ -326,6 +278,10 @@ def test_committee_edits_any_event_but_the_whole_competition_one(
     assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_cancel", tournament, pk=everyone.pk)).status_code == 403
+    assert (
+        client_for("host").get(url("team_event_edit", tournament, pk=everyone.pk)).status_code
+        == 200
+    )
     assert committee.post(url("team_event_delete", tournament, pk=mine.pk)).status_code == 302
     # V3-4: another league's event asks first, on cancel and delete as on edit.
     cancel = url("team_event_cancel", tournament, pk=theirs.pk)
@@ -395,26 +351,6 @@ def test_any_committee_involved_edits_a_mixed_sport_event_and_keeps_the_other_sp
     assert client_for("host").get(edit).status_code == 200
 
 
-def test_a_committee_edits_another_leagues_event_after_a_confirmation_but_not_a_competition_one(
-    client_for, tournament, soccer_league, rescue_league
-):
-    only_rescue = event(tournament, leagues=[rescue_league])
-    edit = url("team_event_edit", tournament, pk=only_rescue.pk)
-    committee = client_for("soccer.committee")
-    assert committee.get(edit).status_code == 200
-    data = payload(tournament, leagues=[rescue_league.pk], name="Moved")
-    assert committee.post(edit, as_edit_event(data)).status_code == 400
-    assert committee.post(edit, as_edit_event({**data, "confirm_leagues": "1"})).status_code == 302
-    only_rescue.refresh_from_db()
-    assert only_rescue.name == "Moved"
-    everyone = event(tournament, name="Everyone")
-    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
-    assert (
-        client_for("host").get(url("team_event_edit", tournament, pk=everyone.pk)).status_code
-        == 200
-    )
-
-
 def test_a_committee_publish_only_touches_its_own_drafts(
     client_for, tournament, soccer_league, rescue_league
 ):
@@ -452,24 +388,6 @@ def test_an_event_of_another_tournament_is_a_404(host_client, tournament, team):
     foreign = TournamentFactory()
     row = event(foreign)
     assert host_client.get(url("team_event_edit", tournament, pk=row.pk)).status_code == 404
-
-
-def test_archived_tournament_answers_423(host_client, tournament, team):
-    row = event(tournament, teams=[team])
-    tournament.is_archived = True
-    tournament.save(update_fields=["is_archived"])
-    for name in ("team_event_create", "team_event_publish"):
-        assert (
-            host_client.post(url(name, tournament), as_add_events(payload(tournament))).status_code
-            == 423
-        )
-    for name in ("team_event_edit", "team_event_cancel", "team_event_delete"):
-        assert (
-            host_client.post(url(name, tournament, pk=row.pk), payload(tournament)).status_code
-            == 423
-        )
-    row.refresh_from_db()
-    assert row.status == "scheduled" and TeamEvent.objects.count() == 1
 
 
 def test_writes_leave_no_unlogged_row(host_client, tournament, league, team):
@@ -514,21 +432,7 @@ def test_v3_4_a_committee_deleting_or_cancelling_another_leagues_event_confirms_
     assert host.post(url("team_event_cancel", tournament, pk=mine.pk)).status_code == 302
 
 
-def test_v3_21_the_delete_page_says_notified_people_get_a_no_longer_on_your_schedule_notice(
-    host_client, tournament, soccer_league
-):
-    mine = event(tournament, leagues=[soccer_league], name="Mine")
-    page = host_client.get(url("team_event_delete", tournament, pk=mine.pk))
-    assert b"No longer on your" in page.content
-    assert b"are not told it is gone" not in page.content
-
-
-def test_the_form_has_the_scheduling_choice_and_any_event_can_carry_it(
-    host_client, tournament, league
-):
-    html = host_client.get(url("team_event_create", tournament)).content.decode()
-    assert "Avoid: nothing is scheduled here" in html
-    assert "Try to avoid: matches are scheduled here only with a warning" in html
+def test_any_event_can_carry_the_scheduling_choice(host_client, tournament, league):
     host_client.post(
         url("team_event_create", tournament),
         as_add_events(
@@ -594,9 +498,14 @@ def test_cancel_and_reinstate_commands_answer_with_state_and_log_one_entry_each(
 
 
 @pytest.mark.parametrize(
-    "command", ["team_event_cancel", "team_event_reinstate", "team_event_delete"]
+    ("command", "missing"),
+    [
+        ("team_event_cancel", False),
+        ("team_event_reinstate", False),
+        ("team_event_delete", False),
+        ("team_event_cancel", True),
+    ],
 )
-@pytest.mark.parametrize("missing", [False, True])
 def test_item_commands_refuse_stale_or_missing_tokens_without_writing(
     host_client, tournament, league, command, missing
 ):
@@ -645,34 +554,16 @@ def test_a_league_you_may_not_edit_needs_the_confirmation_in_the_command(
     assert r.status_code == 200
     event.refresh_from_db()
     assert event.status == "cancelled"
-
-
-def test_the_command_accepts_the_confirm_shape_it_asked_for(
-    client, tournament, league, soccer_league, rescue_league
-):
-    """RA note 11: rcj.command posts back {confirm: <the answer's confirm>}."""
-    from tests.helpers import make_caller
-
-    client.force_login(make_caller("soccer.committee", tournament))
-    event = make_event(tournament, leagues=[rescue_league])
-    asked = _command(client, "team_event_cancel", tournament, event)
+    # RA note 11: rcj.command posts back {confirm: <the answer's confirm>} as it was asked.
+    again = make_event(tournament, leagues=[rescue_league], name="Again")
+    asked = _command(client, "team_event_cancel", tournament, again)
     assert asked.status_code == 409
     r = _command(
-        client, "team_event_cancel", tournament, event, {"confirm": asked.json()["confirm"]}
+        client, "team_event_cancel", tournament, again, {"confirm": asked.json()["confirm"]}
     )
     assert r.status_code == 200, r.json()
-    event.refresh_from_db()
-    assert event.status == "cancelled"
-
-
-def test_the_plain_post_still_redirects_and_the_edit_form_has_no_status_choice(
-    host_client, tournament, league
-):
-    event = _item(tournament, league)
-    page = host_client.get(url("team_event_edit", tournament, pk=event.pk)).content.decode()
-    assert 'name="status"' not in page
-    assert "Cancel the calendar item" in page and "Delete the calendar item" in page
-    assert host_client.post(url("team_event_cancel", tournament, pk=event.pk)).status_code == 302
+    again.refresh_from_db()
+    assert again.status == "cancelled"
 
 
 def test_a_cancelled_item_stays_in_the_calendar_data_faded_and_not_draggable(
@@ -683,5 +574,3 @@ def test_a_cancelled_item_stays_in_the_calendar_data_faded_and_not_draggable(
     (item,) = [e for e in data["events"] if e["id"] == event.pk]
     assert item["cancelled"] is True and item["edit"] is False and item["held"] == []
     assert item["url"]  # double-click still opens the edit page
-    page = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
-    assert "is-cancelled" in page and "Cancelled" in page

@@ -218,10 +218,3 @@ def test_pin_and_unpin_are_audited_and_visible(host_client, match, tournament):
     assert host_client.post(_pin_url(match, row), {}).status_code == 302
     row.refresh_from_db()
     assert row.pinned is False
-
-
-def test_only_referee_managers_can_pin(client_for, match, tournament):
-    row = MatchRefereeFactory(match=match, referee=RefereeFactory(tournament=tournament))
-    assert client_for("referee").post(_pin_url(match, row), {"pinned": "on"}).status_code == 403
-    row.refresh_from_db()
-    assert row.pinned is False

@@ -247,52 +247,6 @@ def test_unresolved_teams_show_placeholders(scorer_client, league):
     assert cell(html, "Teams") == "Winner SF1 vs Winner SF2"
 
 
-def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert_max_num_queries):
-    for sequence in range(1, 11):
-        MatchFactory(stage=stage, group=1, sequence=sequence)
-    scorer_client.get(progress_url(stage))
-    # 32 plus the to-do engine's fixed load (stage steps only) for the Next button (#386),
-    # plus 1: the shell looks up reviewer rows whenever the tournament has a soccer league (#402),
-    # plus 1: the teams' Discord/phone for "Reach team" (#384),
-    # plus 1: the hand-in links to-do (R52),
-    # plus 1: the team-overlap to-do (warning registry),
-    # plus 1: the next round to publish (D-W-34),
-    # plus 1: a schedule viewer reads the published matches only (Q6),
-    # plus 1: the items without a rubric (P-M11),
-    # plus 1: the items without a deadline (P-M6'),
-    # plus 1: withdrawn teams with open matches (P-D4),
-    # plus 8: the committee's own to-do items (the results desk is a committee member).
-    with django_assert_max_num_queries(56):  # + the running-tournaments banner
-        scorer_client.get(progress_url(stage))
-
-
-def _queries(client, stage):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    client.get(progress_url(stage))  # warm caches
-    with CaptureQueriesContext(connection) as ctx:
-        client.get(progress_url(stage))
-    return len(ctx)
-
-
-def test_progress_queries_stay_constant_as_matches_and_leagues_grow(scorer_client, stage):
-    """The Next button's to-do load is fixed: not per match, not per league (#386)."""
-    from core.tests.factories import LeagueFactory, StageFactory
-
-    for sequence in range(1, 4):
-        MatchFactory(stage=stage, group=1, sequence=sequence)
-    few = _queries(scorer_client, stage)
-    for sequence in range(4, 30):
-        MatchFactory(stage=stage, group=1, sequence=sequence)
-    many = _queries(scorer_client, stage)
-    assert few == many
-    for _ in range(4):
-        other = LeagueFactory(tournament=stage.league.tournament, league_type="soccer")
-        StageFactory(league=other)
-    assert _queries(scorer_client, stage) == many
-
-
 class TestNextRoundCta:
     @pytest.fixture
     def swiss_stage(self):

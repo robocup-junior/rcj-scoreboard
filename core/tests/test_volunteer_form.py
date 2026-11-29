@@ -32,7 +32,6 @@ from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
 from core.views.volunteer_form import VolunteerFormView
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import (
-    assert_access,
     get_home,
     give_permission,
 )
@@ -102,21 +101,16 @@ class TestAccess:
         assert back["Location"] == url
         assert b'name="wish_roles_' in client.get(url).content
 
-    def test_private_tournament_is_hidden_from_strangers(self, client_for, tournament):
-        # Signed-in outsiders cannot tell it exists; anonymous callers are sent to sign in.
-        assert_access(client_for, _url(tournament), anon="login", viewer=404, referee=302, host=404)
-
     @pytest.mark.parametrize("state", ["setting_off", "archived"])
-    @pytest.mark.parametrize("method", ["get", "post"])
-    def test_closed_tournament_shows_closed_page(
-        self, client, volunteer, public_tournament, runner, state, method
+    def test_closed_tournament_refuses_a_post(
+        self, client, volunteer, public_tournament, runner, state
     ):
         if state == "setting_off":
             public_tournament.accept_volunteer_requests = False
         else:
             public_tournament.is_archived = True
         public_tournament.save()
-        response = getattr(client, method)(_url(public_tournament), _payload(**_wishes(runner)))
+        response = client.post(_url(public_tournament), _payload(**_wishes(runner)))
         assert response.status_code == 404
         assert b"not taking volunteer requests" in response.content
         assert b'name="first_name"' not in response.content
@@ -141,11 +135,6 @@ class TestAccess:
 
 
 class TestForm:
-    def test_breadcrumb_ends_in_application_once(self, client, volunteer, public_tournament):
-        html = client.get(_url(public_tournament)).content.decode()
-        assert html.count('<span class="cur">Volunteer</span>') == 1
-        assert '<span class="cur">Application</span>' in html
-
     def test_prefills_names_and_offers_the_roles_and_days(
         self, client, volunteer, public_tournament, runner
     ):
@@ -231,12 +220,6 @@ class TestForm:
         assert not Person.objects.filter(user=volunteer).exists()
         assert not PendingToast.objects.exists()
 
-    def test_a_first_wish_is_required(self, client, volunteer, public_tournament):
-        response = client.post(_url(public_tournament), _payload())
-        assert response.status_code == 200
-        assert "wish_roles" in response.context["form"].errors
-        assert not Person.objects.exists()
-
     def test_wishes_keep_the_typed_order(self, client, volunteer, public_tournament, runner):
         """Without the script the ranks are typed; gaps and the POST order do not matter."""
         referee = referee_role(public_tournament)
@@ -247,35 +230,27 @@ class TestForm:
         person = Person.objects.get(user=volunteer)
         assert [wish["role_name"] for wish in person.preferred_roles] == ["Referee", "Runner"]
 
-    def test_languages_come_from_the_list(self, client, volunteer, public_tournament, runner):
-        response = client.post(
-            _url(public_tournament), _payload(**_wishes(runner), languages=["Klingon"])
-        )
-        assert "languages" in response.context["form"].errors
-        assert not Person.objects.exists()
-
-    def test_a_foreign_role_or_day_is_rejected(self, client, volunteer, public_tournament, runner):
-        response = client.post(
-            _url(public_tournament),
-            _payload(
-                **_wishes(RoleFactory()),
-                days_available=[
-                    (public_tournament.end_date + datetime.timedelta(days=1)).isoformat()
-                ],
+    def test_bad_values_are_refused_and_save_nothing(
+        self, client, volunteer, public_tournament, runner
+    ):
+        after_end = (public_tournament.end_date + datetime.timedelta(days=1)).isoformat()
+        cases = [
+            (_payload(), {"wish_roles"}),  # a first wish is required
+            (_payload(**_wishes(runner), languages=["Klingon"]), {"languages"}),
+            (
+                _payload(**_wishes(RoleFactory()), days_available=[after_end]),
+                {"wish_roles", "days_available"},  # a foreign role, a day after the tournament
             ),
-        )
-        errors = response.context["form"].errors
-        assert "wish_roles" in errors and "days_available" in errors
-        assert not Person.objects.exists()
-
-    def test_age_and_note_are_capped(self, client, volunteer, public_tournament, runner):
-        response = client.post(
-            _url(public_tournament),
-            _payload(**_wishes(runner), age="9", application_note="x" * 1001),
-        )
-        errors = response.context["form"].errors
-        assert "age" in errors and "application_note" in errors
-        assert not Person.objects.exists()
+            (
+                _payload(**_wishes(runner), age="9", application_note="x" * 1001),
+                {"age", "application_note"},
+            ),
+        ]
+        for data, fields in cases:
+            response = client.post(_url(public_tournament), data)
+            assert response.status_code == 200
+            assert fields <= set(response.context["form"].errors), fields
+            assert not Person.objects.exists()
 
 
 class TestStatus:
@@ -326,13 +301,11 @@ class TestStatus:
         assert response.status_code == 200
         assert "volunteer_request" in response.context
 
-    @pytest.mark.parametrize("method", ["get", "post"])
-    def test_a_linked_referee_goes_to_my_matches(
-        self, client, volunteer, public_tournament, method
-    ):
+    def test_a_linked_referee_goes_to_my_matches(self, client, volunteer, public_tournament):
         RefereeFactory(tournament=public_tournament, person__user=volunteer)
-        response = getattr(client, method)(_url(public_tournament), _payload())
-        assert response["Location"] == _my_matches(public_tournament)
+        for method in ("get", "post"):
+            response = getattr(client, method)(_url(public_tournament), _payload())
+            assert response["Location"] == _my_matches(public_tournament), method
         assert not Person.objects.filter(status="applied").exists()  # no application made
 
     def test_an_approved_referee_sees_the_approval(self, client, volunteer, public_tournament):
@@ -488,16 +461,6 @@ class TestRateLimit:
             assert client.post(_url(public_tournament), _payload()).status_code == 200
 
 
-def _referee_list(tournament):
-    return reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-
-
-class TestApprovalExplainsRoles:
-    def test_an_empty_list_says_hosts_can_add_referees_themselves(self, client_for, tournament):
-        html = client_for("host").get(_referee_list(tournament)).content.decode()
-        assert "Add one yourself" in html and "share a join link" in html
-
-
 class TestHomeShowsPendingRequest:
     def test_requester_sees_the_pending_state(self, client):
         request = make_applicant()
@@ -533,7 +496,7 @@ class TestTournamentPage:
         url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         return client.get(url).content.decode()
 
-    @pytest.mark.parametrize("role", ["anon", "viewer"])
+    @pytest.mark.parametrize("role", ["anon"])
     def test_everyone_without_a_role_sees_it_on_a_public_tournament(
         self, client_for, public_tournament, role
     ):
@@ -557,20 +520,23 @@ class TestTournamentPage:
         # The league card opens its full standings.
         assert html.index(f'href="{league_url}"') < html.index('id="volunteer-title"')
 
-    @pytest.mark.parametrize("state", ["private", "setting_off", "archived"])
-    def test_hidden_while_requests_are_closed(self, client_for, public_tournament, state):
-        if state == "private":
-            public_tournament.is_public = False
-        elif state == "setting_off":
-            public_tournament.accept_volunteer_requests = False
-        else:
-            public_tournament.is_archived = True
-        public_tournament.save()
-        html = self._html(client_for("anon"), public_tournament)
-        assert 'id="volunteer-title"' not in html
-        assert _url(public_tournament) not in html
-        assert 'class="join-qr-svg"' not in html
-        assert "js/join_link.js" not in html
+    def test_hidden_while_requests_are_closed(self, client_for, public_tournament):
+        anon = client_for("anon")
+        for field, closed in (
+            ("is_public", False),
+            ("accept_volunteer_requests", False),
+            ("is_archived", True),
+        ):
+            was = getattr(public_tournament, field)
+            setattr(public_tournament, field, closed)
+            public_tournament.save()
+            html = self._html(anon, public_tournament)
+            assert 'id="volunteer-title"' not in html, field
+            assert _url(public_tournament) not in html, field
+            assert 'class="join-qr-svg"' not in html, field
+            assert "js/join_link.js" not in html, field
+            setattr(public_tournament, field, was)
+            public_tournament.save()
 
     def test_hidden_from_people_with_a_role(self, client_for, public_tournament):
         JoinLink.create_for(public_tournament)

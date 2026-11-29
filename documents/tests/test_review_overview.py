@@ -54,7 +54,9 @@ def world():
 def _reviewer(world, name):
     reviewer = ReviewerFactory(league=world["league"])
     reviewer.user.first_name = name
-    reviewer.user.save(update_fields=["first_name"])
+    # Columns are ordered by email; factory emails carry a sequence number ("user9" > "user10").
+    reviewer.user.email = f"{name.lower()}@example.test"
+    reviewer.user.save(update_fields=["first_name", "email"])
     assign_reviewer(world["block"], reviewer)
     return reviewer
 

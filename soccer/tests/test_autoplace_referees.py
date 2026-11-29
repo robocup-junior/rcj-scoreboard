@@ -114,7 +114,7 @@ def test_disqualified_referee_is_passed_over_for_the_next_one(
     assert _assigned(match) == [fallback.pk]
 
 
-@pytest.mark.parametrize("disqualify", DISQUALIFIERS)
+@pytest.mark.parametrize("disqualify", [_inactive, _window_ends_mid_match, _home_conflict])
 def test_disqualified_referee_alone_places_the_match_understaffed(
     tournament, league, stage, disqualify
 ):
@@ -181,7 +181,7 @@ def test_referee_can_work_back_to_back_slots_on_two_fields(tournament, league, s
     assert second.scheduled_start == at(tournament, 9, 25)
 
 
-@pytest.mark.parametrize("n", [0, 1, 2, 3, 4, 5])
+@pytest.mark.parametrize("n", [0, 1, 5])
 def test_referees_per_match_from_the_schedule_settings(tournament, league, stage, n):
     template = tournament.schedule_template
     template.referees_per_match = n

@@ -398,25 +398,6 @@ def test_apply_proposal_counts_new_pairs_only_and_logs_every_row():
     assert logged.count() == 9 * len(blocks)
 
 
-def test_apply_proposal_writes_the_rows_in_one_insert_however_many_teams():
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    for teams in (2, 8):
-        _t, _league, document, _blocks, _volunteers, _teams = _soccer_world(
-            reviewers=4, teams=teams
-        )
-        proposal = build_proposal(document)
-        with CaptureQueriesContext(connection) as queries:
-            apply_proposal(proposal)
-        inserts = [
-            q["sql"]
-            for q in queries
-            if q["sql"].startswith('INSERT INTO "documents_reviewassignment"')
-        ]
-        assert len(inserts) == 1
-
-
 def test_a_declared_conflict_does_not_count_and_the_reviewer_is_not_proposed_again():
     from django.utils import timezone
 

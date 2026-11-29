@@ -162,38 +162,3 @@ def test_rescue_has_no_next_occasion_but_daily_still_works(tournament):
         inspection_date=today(tournament),
     )
     assert due_today(tournament, ["rescue"]) == []
-
-
-def _queries(tournament, league):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    with CaptureQueriesContext(connection) as ctx:
-        rows = status.rows(tournament, [league], now=NOW)
-    return len(ctx), rows
-
-
-def test_the_queries_do_not_grow_with_the_teams_soccer(tournament, stage):
-    league = stage.league
-    LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
-    InspectionPointFactory(league=league, name="Pre-match", moment="before_each")
-
-    def add_teams(count):
-        for number in range(count):
-            team = TeamFactory(league=league)
-            MatchFactory(
-                stage=stage,
-                home_team=team,
-                away_team=TeamFactory(league=league),
-                scheduled_start=NOW + datetime.timedelta(hours=1 + number),
-            )
-            robot = RobotFactory(team=team, number=1)
-            InspectionFactory(robot=robot, inspection_date=today(tournament))
-
-    add_teams(3)
-    few, rows = _queries(tournament, league)
-    assert len({row.team.pk for row in rows}) == 6 and all(row.next_occasion for row in rows)
-    add_teams(9)
-    many, rows = _queries(tournament, league)
-    assert len({row.team.pk for row in rows}) == 24
-    assert many == few

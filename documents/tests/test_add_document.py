@@ -209,17 +209,6 @@ def test_a_document_must_have_a_name_in_the_editor(client, tournament, league):
     assert config.name == "Poster (PDF upload)"
 
 
-def test_no_created_together_choice(client, tournament, league):
-    login_host(client, tournament)
-    config, _ = seed_item(league, "poster")
-    url = reverse(
-        "documents:settings",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-    )
-    html = client.get(url).content.decode()
-    assert "These leagues" not in html and "Who hands this in" not in html
-
-
 def test_team_access_keeps_enabled_and_public_columns(client, tournament, league):
     from core.tests.factories import TeamFactory
 

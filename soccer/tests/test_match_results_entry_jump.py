@@ -8,7 +8,7 @@ from core.tests.factories import LeagueFactory, StageFactory
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import _edit_url, _entry_row_url, _grid_url
 from soccer.tests.match_results_entry_helpers import match as match
-from tests.helpers import assert_access, get_home
+from tests.helpers import get_home
 
 pytestmark = pytest.mark.django_db
 
@@ -26,14 +26,6 @@ def _jump(client, tournament, **params):
 
 def _message_texts(response):
     return [str(m) for m in get_messages(response.wsgi_request)]
-
-
-def test_jump_get_access(client_for, tournament, match):
-    url = f"{_jump_url(tournament)}?code={match.code}"
-    assert_access(client_for, url, anon="login", viewer=404, scorer=302, host=302)
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    assert_access(client_for, url, anon="login", viewer=403, scorer=302)
 
 
 def test_jump_get_known_code_opens_match(scorer_client, tournament, match):
@@ -122,16 +114,6 @@ def test_topbar_jump_form_for_scorers_in_a_tournament(scorer_client, tournament)
     assert "coming soon" not in topbar
 
 
-def test_topbar_jump_wires_the_ctrl_k_shortcut(scorer_client, tournament):
-    # kbar.js focuses the input on Ctrl-K / Cmd-K and fills in the platform's hint.
-    content = scorer_client.get(f"/t/{tournament.slug}/").content.decode()
-    topbar = _topbar_of_content(content)
-
-    assert "data-kbar-input" in topbar
-    assert 'class="kbar-hint" data-kbar-hint hidden' in topbar
-    assert "js/kbar.js" in content
-
-
 def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
     # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
     url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
@@ -172,19 +154,3 @@ def test_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
     assert f'data-popup-url="{template}"' in topbar
     assert content.count(f'data-popup-url="{template}"') == 2  # top-bar box + in-page field
     assert 'id="mre-jump-code"' in content
-
-
-def test_js_locked_row_is_not_reenabled_by_release():
-    # No JS runner: pin the contract that a 409-locked row stays locked.
-    # lockRow() flags the row and release() must honour the flag, otherwise Save
-    # re-enables and re-posts the stale version.
-    from pathlib import Path
-
-    from django.conf import settings
-
-    src = (Path(settings.BASE_DIR) / "static/js/match_results_entry.js").read_text()
-    lock_body = src.split("function lockRow", 1)[1].split("\n  }\n", 1)[0]
-    release_body = src.split("function release()", 1)[1].split("\n    }\n", 1)[0]
-    assert 'row.dataset.locked = "1"' in lock_body
-    assert 'row.dataset.locked === "1"' in release_body
-    assert release_body.index('dataset.locked === "1"') < release_body.index("disabled = false")

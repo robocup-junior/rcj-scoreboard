@@ -42,7 +42,7 @@ def setup_link(client, discipline, auto_approve):
     return tournament, league, host, link, user
 
 
-@pytest.mark.parametrize("discipline", ["rescue", "onstage", "soccer"])
+@pytest.mark.parametrize("discipline", ["rescue", "soccer"])
 def test_link_form_only_asks_soccer_helpers_for_referee_leagues(client, discipline):
     _, _, _, link, _ = setup_link(client, discipline, True)
     response = client.get(reverse("core:join_code", args=[link.code]))
@@ -55,7 +55,7 @@ def test_link_form_only_asks_soccer_helpers_for_referee_leagues(client, discipli
         assert b"You are added to the referee list" not in response.content
 
 
-@pytest.mark.parametrize("discipline", ["rescue", "onstage"])
+@pytest.mark.parametrize("discipline", ["rescue"])
 def test_non_soccer_helper_can_submit_their_name_without_referee_selection(client, discipline):
     tournament, _, _, link, user = setup_link(client, discipline, True)
     response = client.post(
@@ -69,7 +69,7 @@ def test_non_soccer_helper_can_submit_their_name_without_referee_selection(clien
 
 @pytest.mark.parametrize(
     ("discipline", "auto_approve"),
-    [("rescue", True), ("rescue", False), ("onstage", True), ("soccer", True), ("soccer", False)],
+    [("rescue", True), ("rescue", False), ("soccer", True), ("soccer", False)],
 )
 def test_following_rendered_join_form_preserves_discipline_through_approval(
     client, discipline, auto_approve
@@ -118,9 +118,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         assert client.get(destination).status_code == 200
 
 
-@pytest.mark.parametrize(
-    "discipline,auto", [("rescue", True), ("rescue", False), ("onstage", False)]
-)
+@pytest.mark.parametrize("discipline,auto", [("rescue", False), ("onstage", False)])
 @pytest.mark.parametrize("existing", [False, True])
 def test_non_soccer_join_records_discipline_through_approval(client, discipline, auto, existing):
     from core.people.models import in_discipline

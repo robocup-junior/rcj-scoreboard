@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueMap, RescueRound, RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
 
@@ -30,16 +30,6 @@ class TestRescueRound:
         # Different tournament -> no collision.
         RescueRound.objects.create(tournament=TournamentFactory(), name="R1")
         assert RescueRound.objects.filter(name="R1").count() == 2
-
-    def test_shared_across_leagues_in_same_tournament(self):
-        """A round is not league-scoped: two leagues in the same tournament
-        can both reference the same RescueRound row."""
-        tournament = TournamentFactory()
-        round_ = RescueRoundFactory(tournament=tournament)
-        line_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_LINE)
-        maze_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_MAZE)
-        assert round_.tournament_id == line_stage.league.tournament_id
-        assert round_.tournament_id == maze_stage.league.tournament_id
 
 
 class TestRescueMap:

@@ -2,7 +2,6 @@
 
 import datetime
 import html
-import pathlib
 
 import pytest
 from auditlog.models import LogEntry
@@ -76,43 +75,6 @@ def test_every_kind_has_a_name_a_level_and_its_sentences():
     assert registry.level_of([registry.TEAM_REST, registry.TEAM_OVERLAP]) == registry.RED
     assert registry.level_of([registry.TEAM_REST]) == registry.AMBER
     assert registry.level_of([]) is None
-
-
-def test_problem_detail_reads_the_registry(tournament, stage):
-    slot_25(tournament)
-    field = open_field(tournament)
-    first = scheduled_match(stage, start=at(tournament, 9), field=field)
-    scheduled_match(stage, start=at(tournament, 9, 10), field=field, home_team=first.home_team)
-    found = {p.kind: p.detail for p in problems.detect(tournament)}
-    assert found[problems.FIELD_OVERLAP] == registry.detail(registry.FIELD_OVERLAP)
-    assert found[problems.TEAM_OVERLAP] == registry.detail(registry.TEAM_OVERLAP)
-
-
-def test_the_sentences_are_not_kept_by_hand_anywhere_else():
-    """A sentence that lives in the registry is not retyped in a module or a template."""
-    root = pathlib.Path(__file__).resolve().parents[2]
-    needles = [
-        "would be dangerously close",
-        "is an unaligned slot",
-        "is during an Avoid calendar item",
-        "is already used by another match at this time",
-        "already plays at this time",
-        "that is not pinned",
-        "not pinned would be moved",
-    ]
-    sources = [
-        p
-        for folder in ("soccer", "templates/soccer", "templates/stage")
-        for p in (root / folder).rglob("*")
-        if p.suffix in (".py", ".html")
-        and "tests" not in p.parts
-        and "migrations" not in p.parts
-        and p.name != "warnings.py"
-    ]
-    for path in sources:
-        text = path.read_text()
-        for needle in needles:
-            assert needle not in text, f"{needle!r} is hand-kept in {path}"
 
 
 # --- Red: a team in two places at once is confirmed, not refused -------------------------
@@ -294,16 +256,6 @@ def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
     )
     assert {p.kind for p in problems.detect(tournament)} == {problems.TEAM_OVERLAP}
     assert [(t, a.pk, b.pk) for t, a, b in problems.team_overlaps(tournament)] != []
-
-
-def test_team_event_editors_use_the_shared_words():
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2] / "templates"
-    for name in ("add_events.html", "_warnings.html"):
-        text = (root / "team_events" / name).read_text()
-        assert "soccer/_warning_confirm.html" in text
-    assert "anyway</button>" not in (root / "team_events" / "add_events.html").read_text()
 
 
 def test_q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():

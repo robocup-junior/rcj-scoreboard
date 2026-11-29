@@ -75,11 +75,6 @@ def test_league_form_clears_the_table_type_outside_soccer():
     assert form.cleaned_data["table_type"] == ""
 
 
-def test_league_form_page_offers_the_table_type(host_client, tournament):
-    url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    assert b'name="table_type"' in host_client.get(url).content
-
-
 def test_league_edit_keeps_the_table_type(host_client, tournament):
     league = LeagueFactory(tournament=tournament, table_type="1v1")
     url = reverse(

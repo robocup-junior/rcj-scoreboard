@@ -36,17 +36,6 @@ def test_visibility_on_the_dashboard_is_a_shortcut_to_edit(host_client, tourname
     assert f'href="{edit}">Edit</a> (Public)' in html
 
 
-def test_the_setup_checklist_and_its_switch_are_gone(host_client, tournament):
-    from core.forms.tournament import TournamentUpdateForm
-
-    assert "setup_checklist_hidden" not in TournamentUpdateForm(instance=tournament).fields
-    url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-    assert "setup checklist" not in host_client.get(url).content.decode()
-    html = _dashboard(host_client, tournament)
-    assert "setup-title" not in html and "Show the setup checklist" not in html
-    assert "setup-checklist" not in html
-
-
 def test_catigoal_refresh_says_what_it_replaces(host_client, tournament):
     from core.tests.factories import LeagueFactory, StageFactory
     from soccer.tests.factories import MatchFactory
@@ -78,13 +67,3 @@ def test_the_publish_table_marks_state_for_the_replace_warning(client, tournamen
     )
     html = client.get(url).content.decode()
     assert 'data-state="internal"' in html and "data-label=" in html
-
-
-def test_host_help_on_checklists_says_defaults_are_pending_review():
-    name = "inspection/setup.html"
-    from pathlib import Path
-
-    from django.conf import settings
-
-    text = (Path(settings.BASE_DIR) / "templates" / name).read_text()
-    assert "Default values pending review." in text

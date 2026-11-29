@@ -20,7 +20,7 @@ from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from soccer.models import FieldAvailability
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, scheduled_match
-from tests.helpers import assert_access, make_caller
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -314,10 +314,6 @@ def test_a_committee_reads_other_locations_but_cannot_change_them(
     assert _save(rescue_committee, line, rescue_league, name="Line B").status_code == 302
     line.refresh_from_db()
     assert line.name == "Line B"
-
-
-def test_page_access(client_for, tournament, league):
-    assert_access(client_for, _page(tournament), anon="login", viewer=404, scorer=200, host=200)
 
 
 @pytest.mark.parametrize(

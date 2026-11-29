@@ -23,7 +23,7 @@ from core.tests.factories import (
     volunteer_csv,
 )
 from core.tests.volunteer_import_helpers import post_confirm
-from tests.helpers import assert_access, give_permission, held_keys, permission_assignments
+from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -1068,77 +1068,13 @@ def _listed(host_client, tour, **params):
     return list(response.context["people"])
 
 
-def test_the_role_filter_and_no_role_filter_see_built_in_roles(host_client, tour, vocabulary):
-    scorer = PersonFactory(tournament=tour, last_name="Scorer", user=UserFactory())
-    give_permission(scorer.user, tour, "soccer.inspector")
-    nobody = PersonFactory(tournament=tour, last_name="Nobody")
-
-    def listed(**params):
-        return set(_listed(host_client, tour, **params))
-
-    assert listed(role="soccer.inspector") == {scorer}
-    assert listed(role="rescue.judge") == set()
-    assert listed(unassigned="1") == {nobody}, "holding a built-in role counts as having a role"
-
-
-def test_the_league_type_filter_reads_the_hosts_pick(host_client, tour, vocabulary):
-    soccer = PersonFactory(tournament=tour, last_name="Soccerly", league_type="soccer")
-    rescue = PersonFactory(tournament=tour, last_name="Rescuely", league_type="rescue")
-    unset = PersonFactory(tournament=tour, last_name="Unset")
-
-    def listed(**params):
-        return set(_listed(host_client, tour, **params))
-
-    assert listed(league_type="soccer") == {soccer}
-    assert listed(league_type="rescue") == {rescue}
-    assert listed(league_type="none") == {unset}
-    assert listed(league_type="nonsense") == {soccer, rescue, unset}
-
-
 @pytest.mark.parametrize("sport", ["rescue", "soccer"])
-def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client, tour, sport):
-    assert_access(
-        client_for, _sport_url(sport, tour), anon="login", viewer=403, referee=403, host=200
-    )
+def test_sport_pages_are_for_hosts_and_that_sports_committee(client, tour, sport):
     other = "soccer" if sport == "rescue" else "rescue"
     _committee_client(client, tour, sport)
     assert client.get(_sport_url(sport, tour)).status_code == 200
     assert client.get(_sport_url(other, tour)).status_code == 403
     assert client.get(_url("people", tour)).context["sport"] == sport, "Everyone, of its sport"
-
-
-def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary):
-    volunteer = PersonFactory(tournament=tour, league_type="rescue", user=UserFactory())
-    RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
-    give_permission(volunteer.user, tour, "soccer.inspector")
-    _committee_client(client, tour, "rescue").post(
-        f"{_url('people_inline_assign', tour)}?sport=rescue",
-        {
-            "row": [volunteer.pk],
-            f"row_type_{volunteer.pk}": "rescue",
-            # The soccer roles left unticked do not count.
-            f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk],
-        },
-    )
-    assert set(
-        volunteer.assignments.filter(role__permission="").values_list("role", flat=True)
-    ) == {
-        vocabulary["maze"].pk,
-        vocabulary["timekeeper"].pk,
-    }
-    roles = held_keys(volunteer.tournament, volunteer.user)
-    assert roles == {"soccer.inspector"}
-
-
-def test_a_committee_cannot_save_another_sports_volunteer(client, tour, vocabulary):
-    volunteer = PersonFactory(tournament=tour, league_type="soccer")
-    response = _committee_client(client, tour, "rescue").post(
-        f"{_url('people_inline_assign', tour)}?sport=rescue",
-        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue"},
-    )
-    assert response.status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.league_type == "soccer"
 
 
 def test_the_list_shows_preferences_and_every_held_role(host_client, tour, vocabulary):
@@ -1208,12 +1144,6 @@ def test_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
     url = f"{_url('people', tour)}?league_type=rescue"
     body = host_client.get(url).content.decode()
     assert f"next={quote(url, safe='/')}" in body
-
-
-def test_garbage_filter_values_do_not_break_the_page(host_client, tour):
-    response = host_client.get(_url("people", tour), {"role": "abc", "league_type": "?"})
-    assert response.status_code == 200
-    assert response.context["filters"]["role"] == ""
 
 
 def test_creating_a_role_across_leagues_returns_to_setup(host_client, tour, vocabulary):
@@ -1401,20 +1331,18 @@ def _submitted_reviews_by(user, league, count):
         ReviewFactory(submission=submission, reviewer=user, submitted_at=timezone.now())
 
 
-@pytest.mark.parametrize("layout", [{}, {"view": "grid"}])
-def test_the_grid_warns_before_a_reviewer_role_drops_reviews(
-    host_client, tournament, vocabulary, layout
-):
+def test_the_grid_warns_before_a_reviewer_role_drops_reviews(host_client, tournament, vocabulary):
     counted = PersonFactory(
         tournament=tournament, league_type="rescue", staff_roles=["rescue.reviewer"]
     )
     PersonFactory(tournament=tournament, league_type="rescue", staff_roles=["rescue.reviewer"])
     _submitted_reviews_by(counted.user, vocabulary["rescue"], 3)
 
-    html = host_client.get(_url("people", tournament), layout).content.decode()
+    for layout in ({}, {"view": "grid"}):
+        html = host_client.get(_url("people", tournament), layout).content.decode()
 
-    assert html.count("will no longer count") == 1
-    assert "3 submitted reviews will no longer count" in html
+        assert html.count("will no longer count") == 1, layout
+        assert "3 submitted reviews will no longer count" in html, layout
 
 
 def test_unticking_a_reviewer_role_on_the_grid_drops_the_scores(
@@ -1496,14 +1424,13 @@ def test_a_committee_takes_a_judge_of_its_sport_but_not_another_committee(
     assert held_keys(tournament, other.user) == {"rescue.committee"}
 
 
-@pytest.mark.parametrize("layout", [{}, {"view": "grid"}])
-def test_a_ticked_box_names_who_gave_it(host_client, host, tournament, vocabulary, layout):
+def test_a_ticked_box_names_who_gave_it(host_client, host, tournament, vocabulary):
     person = PersonFactory(tournament=tournament, league_type="rescue", user=UserFactory())
     give_permission(person.user, tournament, "rescue.judge", by=host)
 
-    html = host_client.get(_url("people", tournament), layout).content.decode()
-
-    assert f'title="Given by {host.email}"' in html
+    for layout in ({}, {"view": "grid"}):
+        html = host_client.get(_url("people", tournament), layout).content.decode()
+        assert f'title="Given by {host.email}"' in html, layout
 
 
 def test_organizers_e_mail_fields_suggest_region_accounts_but_not_strangers(

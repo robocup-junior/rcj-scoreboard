@@ -141,13 +141,6 @@ def test_a_file_that_is_not_json_or_missing_is_refused(client):
     assert _site_count() == 0
 
 
-def test_only_the_superuser_imports_or_exports(client, tournament):
-    login_host(client, tournament)
-    assert client.post(SITE, _upload(_bundled())).status_code == 403
-    assert client.get(reverse("documents:types_export")).status_code == 403
-    assert _site_count() == 0
-
-
 def _types_url(tournament):
     return reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
 

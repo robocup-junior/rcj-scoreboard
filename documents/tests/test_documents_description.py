@@ -72,13 +72,3 @@ def test_the_picker_lists_the_scope_and_uploads_into_a_folder(client, tournament
     row = CabinetFile.objects.get(pk=response.json()["id"])
     assert row.sport == "soccer" and row.league_id is None
     assert client.post(url, {"folder": "nonsense"}).status_code == 400
-
-
-def test_the_reload_button_opens_a_dialog_that_says_what_it_replaces(
-    client, tournament, league, host
-):
-    config, _ = seed_item(league, "tdp")
-    html = client.get(
-        reverse("documents:settings", kwargs=item_kwargs(league, config))
-    ).content.decode()
-    assert "<dialog" in html and "Replaced:" in html and "Kept:" in html

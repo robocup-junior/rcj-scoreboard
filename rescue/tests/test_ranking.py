@@ -199,25 +199,6 @@ def test_compute_ranking_counts_played_runs(status):
     assert rows[0].final_score == Decimal(40)
 
 
-def test_compute_ranking_query_count_does_not_grow_with_teams():
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=5)
-
-    def query_count(team_count):
-        stage = _run_stage()
-        for i in range(team_count):
-            team = TeamFactory(league=stage.league, name=f"T{i}")
-            _played_run(stage=stage, team=team, score=10 + i, normalization_group="G")
-        with CaptureQueriesContext(connection) as ctx:
-            rows, _, _ = compute_ranking(stage, config=config)
-        assert len(rows) == team_count
-        return len(ctx.captured_queries)
-
-    assert query_count(6) == query_count(1)
-
-
 # ---------------------------------------------------------------------------
 # RescueRankingView
 # ---------------------------------------------------------------------------

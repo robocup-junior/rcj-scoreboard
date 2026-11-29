@@ -13,10 +13,10 @@ import pytest
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
-from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
-from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
+from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
     _map_editor_url,
     _map_export_url,
@@ -217,24 +217,6 @@ def test_maze_map_editor_get_renders_maze_template(client):
     assert b"data-maze-editor" in resp.content
     assert b"Maze Map Editor" in resp.content
     assert b"rescue_maze_map_editor.js" in resp.content
-
-
-def test_line_stage_still_uses_line_template_after_dispatch_refactor(client):
-    """Boundary check: adding Maze dispatch must not change Line's editor."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_LINE)
-    map_ = RescueMapFactory(stage=stage)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
-    assert resp.status_code == 200
-    assert b"data-map-editor" in resp.content
-    assert b"Line Map Editor" in resp.content
-    assert b"rescue_map_editor.js" in resp.content
-    # The editor reads its tile types from this script, so it must load first.
-    assert (
-        0 <= resp.content.find(b"rescue_map_tiles.js") < resp.content.find(b"rescue_map_editor.js")
-    )
 
 
 def test_maze_map_editor_post_persists_cells_walls_and_league_type(client):

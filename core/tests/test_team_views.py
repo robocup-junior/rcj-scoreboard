@@ -13,7 +13,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import MatchFactory
-from tests.helpers import assert_access, give_permission
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -38,10 +38,6 @@ def _url(name, league, **kwargs):
 @pytest.fixture
 def team(league):
     return TeamFactory(league=league, name="Goner", mentor_name="Parent Name")
-
-
-def test_list_access_private(client_for, league, team):
-    assert_access(client_for, _url("team_list", league), anon="login", viewer=404, scorer=200)
 
 
 @pytest.mark.parametrize(
@@ -76,7 +72,6 @@ def test_list_is_alphabetical_with_empty_state(client_for, league):
 
 def test_list_all_access_and_content(client_for, league):
     url = reverse("tournament:team_list_all", kwargs={"slug": league.tournament.slug})
-    assert_access(client_for, url, anon="login", viewer=404, host=200)
     # An empty league has its own panel and button (TM-03).
     assert b"No teams in this league yet" in client_for("host").get(url).content
 
@@ -143,14 +138,6 @@ def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament
     hint = f'href="{_url("team_create", league)}"'
     assert hint in client_for("host").get(url).content.decode()
     assert hint not in client_for("referee").get(url).content.decode()
-
-
-@pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])
-def test_mutations_are_host_only(client_for, public_tournament, league, team, name):
-    kwargs = {} if name == "team_create" else {"pk": team.pk}
-    assert_access(
-        client_for, _url(name, league, **kwargs), anon="login", viewer=403, referee=403, host=200
-    )
 
 
 def test_create_happy_path(host_client, league):

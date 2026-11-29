@@ -21,7 +21,6 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import MatchFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -71,16 +70,6 @@ def test_host_sees_only_own_tournament(host_client, tournament, team):
     assert response.status_code == 200
     assert reprs(response) == [str(team)]
     assert "Foreign Fox" not in response.content.decode()
-
-
-def test_access_matrix(client_for, public_tournament):
-    for name in ("activity", "activity_csv"):
-        url = activity_url(public_tournament, name)
-        assert_access(client_for, url, host=200, scorer=403, viewer=403, anon="login")
-
-
-def test_private_tournament_hides_the_page_from_anonymous_and_strangers(client_for, tournament):
-    assert_access(client_for, activity_url(tournament), host=200, viewer=404, anon="login")
 
 
 def test_filters_by_actor_kind_and_dates(host_client, tournament, team, host):

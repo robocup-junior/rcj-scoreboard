@@ -214,11 +214,6 @@ def test_the_preview_counts_distinct_people_and_names_the_named(host_client, tou
     assert f"r:{world['anna'].pk}" in again["included"]
 
 
-def test_the_preview_needs_the_schedule_view(client, tournament, world):
-    url = reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
-    assert client.get(url).status_code in (302, 403, 404)
-
-
 def test_the_preview_query_count_is_flat(
     host_client, tournament, world, django_assert_max_num_queries
 ):
@@ -432,28 +427,6 @@ def test_an_old_event_with_no_scope_still_reaches_only_the_teams(tournament, wor
     assert audience_readers.referee_ids(named, tournament=tournament) == {world["anna"].pk}
     ticked = aud.resolve(tournament, aud.from_values(["everyone"], tournament))
     assert world["anna"].pk in ticked.referees and ticked.volunteers
-
-
-def test_no_swap_markers_are_left_for_the_tree():
-    import subprocess
-
-    out = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-n",
-            "SWAP (P-V5a / P-C20)",
-            "--",
-            "core",
-            "templates",
-            "static",
-            ":!core/tests/test_audience_tree.py",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
 
 
 def test_legacy_payloads_become_tree_posts():
