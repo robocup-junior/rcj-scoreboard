@@ -105,19 +105,6 @@ def test_fields_shared_across_leagues(client):
 # ---------------------------------------------------------------------------
 
 
-def test_stage_hub_links_to_maps_and_runs(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_stage_url(tournament, stage.league, stage))
-    html = resp.content.decode()
-    assert resp.status_code == 200
-    assert _maps_url(tournament, stage.league, stage).encode() in resp.content
-    assert _runs_url(tournament, stage.league, stage).encode() in resp.content
-    assert "Run monitor" not in html  # old cluttered-list copy must be gone
-
-
 def test_stage_hub_non_run_stage_has_no_maps_schedule_runs_links(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)

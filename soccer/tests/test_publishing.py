@@ -7,7 +7,6 @@ import re
 
 import pytest
 from auditlog.models import LogEntry
-from django.conf import settings
 from django.core.cache import cache
 from django.test import Client, override_settings
 from django.urls import reverse
@@ -543,11 +542,3 @@ def test_the_schedule_page_links_to_publish(host_client, world):
     assert host_client.get(url("stage_schedule", world)).status_code == 302
     html = host_client.get(url("stage_progress", world)).content.decode()
     assert url("stage_publish", world) in html
-
-
-def test_the_publish_button_names_the_count_and_header_boxes_enable_it(host_client, world):
-    world.match(1, home_team=world.mine, away_team=world.rival)
-    html = host_client.get(url("stage_publish", world)).content.decode()
-    assert 'src="/static/js/publish_table.js"' in html or "publish_table.js" in html
-    script = (settings.BASE_DIR / "static/js/publish_table.js").read_text()
-    assert "(tick matches first)" in script and "selected)" in script

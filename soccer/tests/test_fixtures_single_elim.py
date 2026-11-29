@@ -8,26 +8,11 @@ from soccer.fixtures import FixtureGenerationError, generate_single_elim, plan_f
 from soccer.fixtures.single_elim import (
     MatchSpec,
     _bracket_plan,
-    _round_labels,
     bracket_round_count,
     plan_knockout,
 )
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES
 from soccer.tests.factories import make_soccer_stage
-
-
-@pytest.mark.parametrize(
-    ("round_size", "labels"),
-    [
-        (2, ["F"]),
-        (4, ["SF1", "SF2"]),
-        (8, ["QF1", "QF2", "QF3", "QF4"]),
-        (16, [f"R16:{i}" for i in range(1, 9)]),
-        (32, [f"R32:{i}" for i in range(1, 17)]),
-    ],
-)
-def test_round_labels(round_size, labels):
-    assert _round_labels(round_size=round_size) == labels
 
 
 def _labels(plan):

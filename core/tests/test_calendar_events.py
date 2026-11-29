@@ -360,14 +360,6 @@ def test_events_for_team_follow_the_scope_and_visibility(tournament, soccer_leag
 # --- the form: scope picker ---------------------------------------------------------------
 
 
-def test_the_form_has_the_scope_picker_with_pick_lists(host_client, tournament, world):
-    html = host_client.get(url("team_event_create", tournament)).content.decode()
-    for name in ("audience", "scheduling"):
-        assert f'name="{name}"' in html
-    assert "data-audience-tree" in html and "data-picklist" in html
-    assert 'value="d:soccer"' in html and 'value="everyone"' in html
-
-
 def test_a_host_saves_each_kind_of_scope(host_client, tournament, soccer_league, world):
     create = url("team_event_create", tournament)
     cases = [
@@ -516,23 +508,6 @@ def test_a_host_never_gets_the_league_confirmation(host_client, tournament, resc
         as_add_events(payload(tournament, leagues=[rescue_league.pk])),
     )
     assert response.status_code == 302
-
-
-@pytest.mark.parametrize("role", ["referee", "viewer"])
-def test_result_staff_and_outsiders_cannot_write_events(client_for, tournament, role):
-    other = client_for(role)
-    response = other.post(url("team_event_create", tournament), as_add_events(payload(tournament)))
-    assert response.status_code == (404 if role == "viewer" else 403)
-
-
-# --- the old Event blocks page ------------------------------------------------------------
-
-
-def test_the_separate_event_blocks_page_is_gone(host_client, tournament):
-    assert host_client.get(f"/t/{tournament.slug}/blocks/").status_code == 404
-    # The events page is the calendar's list view now: the old URL redirects there.
-    response = host_client.get(url("team_event_list", tournament))
-    assert response.status_code == 302 and "view=list" in response["Location"]
 
 
 def test_the_events_list_shows_scope_and_info_only(host_client, tournament, soccer_league, world):

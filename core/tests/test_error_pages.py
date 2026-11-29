@@ -16,10 +16,6 @@ def test_500_page_renders_without_a_request_or_context():
     assert "{%" not in html
 
 
-def test_404_page_renders():
-    assert "Page not found" in render_to_string("404.html")
-
-
 def test_unknown_url_shows_the_404_page(host_client, tournament):
     response = host_client.get(f"/t/{tournament.slug}/no-such-page/")
     assert response.status_code == 404

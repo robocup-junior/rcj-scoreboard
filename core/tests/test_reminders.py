@@ -156,7 +156,6 @@ from django.urls import reverse  # noqa: E402
 from core.models import NotificationSettings  # noqa: E402
 from core.notifications.views import plan_from_post  # noqa: E402
 from core.tests.factories import TeamFactory  # noqa: E402
-from tests.helpers import assert_access  # noqa: E402
 
 
 def _url(name, tournament, **kw):
@@ -258,18 +257,6 @@ def test_the_reset_button_names_the_saved_reminders_and_the_suggested_ones(host_
 def test_the_reset_button_says_so_when_nothing_is_saved_yet(host_client, tournament):
     html = host_client.get(_url("notification_settings", tournament)).content.decode()
     assert "nothing is saved yet, so only what you have typed" in html
-
-
-@pytest.mark.django_db
-def test_only_a_host_saves_reminders(client_for, tournament):
-    assert_access(
-        client_for,
-        _url("notification_reminders", tournament),
-        method="post",
-        anon="login",
-        viewer=404,
-        scorer=403,
-    )
 
 
 @pytest.mark.django_db

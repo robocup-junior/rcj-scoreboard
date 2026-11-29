@@ -20,27 +20,21 @@ seated while scheduling or later. Calendar run cards read "R2 · Line Followers"
   that stage (`save_published_rounds` only accepts rounds with runs in the stage). Publishing and
   ranking read rounds by id, so they need no change beyond the split.
 
-## Migration (`rescue/0024_rounds_per_stage`)
+## Schema change (folded into `rescue/0001_initial`)
 
-One self-contained migration (easy to fold into the initial one when #579's reset lands): schema
-change plus one RunPython. Its operations in order: `stage` added nullable, `tournament` made
-nullable, the `(tournament, name)` constraint dropped; the RunPython; then `tournament` removed,
-`stage` required, unique `(stage, name)`. The RunPython ends with `SET CONSTRAINTS ALL IMMEDIATE`
-on Postgres, so the schema steps after it never meet "pending trigger events".
+After the migration reset (#579) there are no new migration files until the first production
+deploy: `RescueRound.stage` and the unique `(stage, name)` constraint are part of rescue
+`0001_initial`. A database already migrated before this change is wiped, or brought over with a
+one-off script outside the repo (`demo-scenario/fixes/rounds-per-stage.py`; see
+`docs/deploy.md`). The script does what a data migration would:
 
-The RunPython (both ways, one `core.activity.migration_audit.summary` entry per tournament each
-way):
-   - forward: each tournament round goes to every stage that has a run in it or a published
-     row for it. The first such stage (lowest pk) keeps the row; each other stage gets a copy
-     (name, run length), and that stage's runs and published rows are repointed to the copy.
-     **A round without runs** is copied to every Rescue run stage (Line, Maze, Simulation) of
-     its tournament, so a tournament set up before the change keeps its rounds where the
-     generator now looks for them; with no run stage at all it is deleted (nothing could use
-     it). The audit note lists both.
-   - backward: rounds of one tournament with the same name merge into the lowest pk; runs and
-     published rows are repointed, the copies deleted, `tournament` filled from the stage. When
-     the copies had different run lengths, the longest wins (a run never shrinks under a
-     calendar item that it overlapped), and the note says so.
+- each tournament round goes to every stage that has a run in it or a published row for it. The
+  first such stage (lowest pk) keeps the row; each other stage gets a copy (name, run length),
+  and that stage's runs and published rows are repointed to the copy;
+- **a round without runs** is copied to every Rescue run stage (Line, Maze, Simulation) of its
+  tournament, so a tournament set up before the change keeps its rounds where the generator now
+  looks for them; with no run stage at all it is deleted (nothing could use it);
+- one Activity entry per tournament it changed.
 
 ## Page flow: the stage's Runs page (`rescue:stage_runs`)
 

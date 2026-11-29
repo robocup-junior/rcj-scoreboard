@@ -27,23 +27,6 @@ JULY_5 = datetime.date(2026, 7, 5)
 STAMP = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.UTC)
 
 
-def test_str_representations():
-    user = UserFactory(email="alice@example.test")
-    tournament = TournamentFactory(name="World Cup")
-    membership = TournamentMembershipFactory(user=user, tournament=tournament, role="host")
-    assert str(tournament) == "World Cup"
-    assert str(RegionAdminFactory(user=user, region="germany")) == "alice@example.test — Germany"
-    assert str(membership) == "alice@example.test — World Cup (Host)"
-
-
-def test_default_ordering_is_by_name():
-    created = ["Zebra", "Alpha", "Middle"]
-    for name in created:
-        TournamentFactory(name=name)
-    names = Tournament.objects.values_list("name", flat=True)
-    assert [name for name in names if name in created] == ["Alpha", "Middle", "Zebra"]
-
-
 @pytest.mark.parametrize(
     "field, overrides",
     [

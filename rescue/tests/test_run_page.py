@@ -117,12 +117,6 @@ def test_the_page_lists_the_teams_day_in_time_order(host_client, w):
     assert f'data-hide-item="run:{w.run.pk}"' in html
 
 
-def test_the_run_page_has_no_judge_this_run_button(host_client, w):
-    # Results are entered on the judge screens; the run page only plans the run.
-    html = host_client.get(page_url(w.run)).content.decode()
-    assert "Judge this run" not in html
-
-
 def test_saving_a_new_time_and_field_moves_the_run(host_client, host, w):
     w.t.timezone = "Asia/Tokyo"
     w.t.save()
@@ -231,20 +225,6 @@ def test_a_stale_page_is_refused(host_client, w):
     assert w.run.field == w.f1
 
 
-def test_the_calendar_and_the_runs_list_open_the_run_page(host_client, host, w):
-    from core.calendar.page import build_calendar_data
-    from core.mixins import staff_snapshot
-
-    data = build_calendar_data(w.t, staff_snapshot(host, w.t))
-    card = next(m for m in data["matches"] if m["kind"] == "run" and m["id"] == w.run.pk)
-    assert card["url"] == page_url(w.run)
-    runs = reverse(
-        "rescue:stage_runs",
-        kwargs={"slug": w.t.slug, "abbrev": w.stage.league.abbrev, "pk": w.stage.pk},
-    )
-    assert f'href="{page_url(w.run)}"' in host_client.get(runs).content.decode()
-
-
 class _Viewer:
     """Someone who may only view the schedule of every league (no drafts, decision Q6)."""
 
@@ -280,23 +260,6 @@ def test_a_schedule_viewer_sees_published_items_only_as_published(w):
     viewer = [row["title"] for row in team_day(w.run, _Viewer())]
     assert "Interview" in viewer
     assert "Interview (moved room)" not in viewer and "Robot check" not in viewer
-
-
-def test_a_host_sees_drafts_and_working_values(host, w):
-    from core.mixins import staff_snapshot
-    from rescue.run_page import team_day
-
-    draft = TeamEvent.objects.create(
-        tournament=w.t,
-        name="Robot check",
-        kind="interview",
-        starts_at=at(w.t, 12),
-        ends_at=at(w.t, 12, 15),
-    )
-    draft.teams.add(w.ann)
-
-    rows = team_day(w.run, staff_snapshot(host, w.t))
-    assert any(row["title"] == "Robot check" and row["staff_only"] for row in rows)
 
 
 def test_a_map_change_on_a_played_run_asks_the_stronger_confirmation(host_client, w):

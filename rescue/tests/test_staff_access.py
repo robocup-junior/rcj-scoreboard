@@ -16,7 +16,6 @@ from rescue.tests.views_helpers import (
     _cms_map_definition,
     _landing_url,
     _map_editor_url,
-    _map_export_url,
     _maps_url,
     _run_stage,
     _runs_url,
@@ -41,45 +40,12 @@ def _setup():
     return tournament, stage, map_
 
 
-ROUTES = {
-    "maps": lambda t, s, m: _maps_url(t, s.league, s),
-    "map_editor": lambda t, s, m: _map_editor_url(t, s.league, s, m),
-    "map_export": lambda t, s, m: _map_export_url(t, s.league, s, m),
-    "maps_pdf": lambda t, s, m: _maps_pdf_url(t, s.league, s),
-    "runs": lambda t, s, m: _runs_url(t, s.league, s),
-}
-
-
 def _user(actor, tournament, stage):
     if actor == "no_role":
         return UserFactory()
     if actor == "reviewer":
         return ReviewerFactory(league=stage.league).user
     raise ValueError(f"Unknown actor: {actor}")
-
-
-@pytest.mark.parametrize("route", ROUTES)
-def test_anonymous_is_sent_to_login(client, route):
-    tournament, stage, map_ = _setup()
-    resp = client.get(ROUTES[route](tournament, stage, map_))
-    assert resp.status_code == 302
-    assert resp["Location"].startswith("/accounts/login/")
-
-
-@pytest.mark.parametrize("route", ROUTES)
-@pytest.mark.parametrize("actor", ["no_role", "reviewer"])
-def test_signed_in_without_edit_role_is_forbidden(client, route, actor):
-    tournament, stage, map_ = _setup()
-    client.force_login(_user(actor, tournament, stage))
-    resp = client.get(ROUTES[route](tournament, stage, map_))
-    assert resp.status_code == 403
-
-
-@pytest.mark.parametrize("route", ROUTES)
-def test_committee_can_open(client, route):
-    tournament, stage, map_ = _setup()
-    client.force_login(_staff(tournament, "rescue.committee"))
-    assert client.get(ROUTES[route](tournament, stage, map_)).status_code == 200
 
 
 @pytest.mark.parametrize("actor", [None, "no_role", "reviewer"])

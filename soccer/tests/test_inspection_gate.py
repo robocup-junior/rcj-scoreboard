@@ -32,19 +32,6 @@ def at(hours):
     return dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours)
 
 
-def test_match_occasion_and_match_pk_round_trip(stage, team):
-    match = MatchFactory(stage=stage, home_team=team)
-    key = KIND.key(match)
-    assert key == f"match:{match.pk}"
-    assert KIND.pk(key) == match.pk
-    assert KIND.get(key).pk == match.pk and KIND.get("run:1") is None
-
-
-@pytest.mark.parametrize("key", ["run:3", "match:abc"])
-def test_match_pk_is_none_for_other_keys(key):
-    assert KIND.pk(key) is None
-
-
 class TestNextOccasion:
     def test_is_the_teams_next_scheduled_match(self, stage, team):
         MatchFactory(stage=stage, home_team=team, scheduled_start=at(-2))
@@ -102,13 +89,6 @@ def test_occasions_today_lists_the_teams_matches_of_the_day_in_time_order(stage,
     keys = [o.key for o in HOOKS.occasions_today(team, day)]
     assert keys == [KIND.key(early), KIND.key(late)]
     assert HOOKS.occasions_today(team, day)[0].label.endswith("at 09:00")
-
-
-def test_occasion_label(stage, team):
-    match = MatchFactory(stage=stage, home_team=team)
-    assert HOOKS.occasion_label(KIND.key(match)) == f"match {match.label}"
-    assert HOOKS.occasion_label("match:999999") == ""
-    assert HOOKS.occasion_label("run:1") == ""
 
 
 class TestOccasionError:

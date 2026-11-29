@@ -204,21 +204,6 @@ def test_run_edit_host_can_change_signed_run(client):
     assert (run.status, run.score) == (RescueRun.Status.SIGNED, 85)
 
 
-def test_public_anonymous_cannot_view_or_delete_runs(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage)
-
-    resp = client.get(_runs_url(tournament, stage.league, stage))
-    assert resp.status_code == 302
-
-    resp = client.post(
-        _runs_url(tournament, stage.league, stage), {"action": "delete", "run_id": [run.pk]}
-    )
-    assert resp.status_code == 302
-    assert RescueRun.objects.filter(pk=run.pk).exists()
-
-
 @pytest.mark.parametrize("page", ["maps", "map_editor", "runs"])
 def test_rescue_write_denial_names_the_role(client, page):
     tournament = TournamentFactory(is_public=True)

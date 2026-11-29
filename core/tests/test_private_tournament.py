@@ -14,7 +14,7 @@ from core.tests.factories import (
 )
 from documents.tests.factories import ReviewerFactory
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import get_home, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -125,7 +125,7 @@ def test_linked_person_sees_the_private_tournament(client, world, tournament, li
 
     for url in _read_urls(world, "rescue" if link in {"judge", "reviewer"} else "soccer"):
         assert client.get(url).status_code == 200, url
-    assert tournament.name in client.get("/").content.decode()
+    assert tournament.name in get_home(client).content.decode()
 
 
 def test_judge_is_refused_the_internal_pages_of_a_private_tournament(client, world, tournament):

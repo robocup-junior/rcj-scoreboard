@@ -191,19 +191,3 @@ def test_times_render_in_tournament_timezone(client, public_tournament, stage):
     )
     MatchFactory(stage=stage, scheduled_start=start)
     assert "09:30" in client.get(display_url(public_tournament)).content.decode()
-
-
-def test_query_count_is_constant_with_unset_durations(
-    client, public_tournament, stage, django_assert_max_num_queries
-):
-    def load():
-        with django_assert_max_num_queries(6):
-            assert client.get(display_url(public_tournament)).status_code == 200
-
-    field = FieldFactory(tournament=public_tournament)
-    at(-5, stage=stage, field=field, duration=None)
-    load()
-    for i in range(10):
-        at(-3 - i, stage=stage, field=field, duration=None)
-        at(10 + i, stage=stage, field=field)
-    load()

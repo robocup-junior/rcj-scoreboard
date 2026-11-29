@@ -36,7 +36,6 @@ from core.models.team import (
     ContactKind,
     Team,
     TeamContact,
-    new_portal_token,
     normalize_discord,
     normalize_phone,
 )
@@ -103,7 +102,6 @@ __all__ = [
     "_leagues_error",
     "default_tiebreak_order",
     "generate_join_code",
-    "new_portal_token",
     "normalize_discord",
     "normalize_join_code",
     "normalize_phone",

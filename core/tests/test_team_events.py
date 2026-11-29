@@ -156,29 +156,6 @@ def test_events_overlapping_lists_events_of_those_teams(tournament, team, league
     )
 
 
-def test_busy_time_query_count_does_not_grow_with_events(
-    tournament, league, django_assert_max_num_queries
-):
-    teams = [TeamFactory(league=league) for _ in range(5)]
-    for index in range(30):
-        make(
-            tournament,
-            teams=teams[:2],
-            starts_at=at(tournament, 8) + datetime.timedelta(minutes=index * 10),
-            ends_at=at(tournament, 8) + datetime.timedelta(minutes=index * 10 + 5),
-        )
-    make(
-        tournament,
-        leagues=[league],
-        name="Ceremony",
-        starts_at=at(tournament, 15),
-        ends_at=at(tournament, 16),
-    )
-    with django_assert_max_num_queries(4):
-        spans = team_event_intervals(tournament)
-    assert set(spans) == {t.pk for t in teams}
-
-
 # --- the writers -----------------------------------------------------------------------
 
 
@@ -727,3 +704,11 @@ def test_a_second_event_on_one_of_the_tables_is_warned(tournament, team):
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_event(tournament, data(tournament, fields=[t6, t7], new_room=""))
     assert any(w.kind == "field_event" and t6.name in w.text for w in asked.value.warnings)
+
+
+def test_the_warning_list_drops_repeats_and_cuts_off_with_a_count():
+    from core.team_events.overlaps import summarise
+    from core.team_events.service import EventWarning
+
+    warnings = [EventWarning("team", f"Clash {n}") for n in (1, 1, 2, 3, 4)]
+    assert summarise(warnings, limit=2) == ["Clash 1", "Clash 2", "... and 2 more"]

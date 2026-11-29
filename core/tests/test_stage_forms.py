@@ -93,12 +93,6 @@ def test_save_keeps_seeding_fields():
     )
 
 
-def test_edit_form_prefills_existing_config_value():
-    stage = StageFactory(stage_type=SE)
-    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=16)
-    assert StageForm(instance=stage).initial["se_bracket_size"] == "16"
-
-
 @pytest.mark.parametrize(
     ("stage_type", "extra", "name"),
     [
@@ -119,22 +113,11 @@ def test_typed_name_is_kept():
     assert form.cleaned_data["name"] == "X"
 
 
-def test_name_input_carries_the_per_type_defaults_for_js():
-    attrs = StageForm().fields["name"].widget.attrs
-    assert '"swiss": "Swiss"' in attrs["data-stage-name-defaults"]
-
-
 def test_edit_form_keeps_the_name_required_and_unsuggested():
     stage = StageFactory(stage_type=SWISS, name="Swiss")
     form = StageForm(data={"name": "", "stage_type": SE, "se_bracket_size": 4}, instance=stage)
     assert not form.is_valid()
     assert "name" in form.errors
-    assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs
-
-
-def test_rerendered_create_form_does_not_offer_the_js_name_swap():
-    form = StageForm(data={"name": "Swiss", "stage_type": SWISS})
-    assert not form.is_valid()
     assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs
 
 
@@ -237,14 +220,6 @@ def test_non_knockout_save_leaves_the_stored_third_place_choice():
     assert form.is_valid(), form.errors
     form.save()
     assert SoccerStageConfig.objects.get(stage=stage).third_place_match is False
-
-
-def test_edit_form_prefills_the_third_place_choice_from_the_config():
-    stage = StageFactory(stage_type=SE)
-    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4, third_place_match=False)
-    form = StageForm(instance=stage)
-    assert form.initial["third_place_match"] is False
-    assert not form.fields["third_place_match"].disabled
 
 
 def test_third_place_choice_is_locked_once_fixtures_exist():

@@ -4,7 +4,7 @@ entry; the Rescue overview's Documents tool stays with configurers."""
 import re
 
 import pytest
-from django.urls import NoReverseMatch, reverse
+from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TournamentMembership
@@ -182,11 +182,6 @@ def test_next_to_review_links_to_the_first_unfinished_team(client):
         reviewed_version=document.submissions.get(team__name="B").submitted_version(),
     )
     assert b"Next to review" not in client.get(_my_reviews_url(tournament)).content
-
-
-def test_the_queue_page_is_gone():
-    with pytest.raises(NoReverseMatch):
-        reverse("documents:review_queue", kwargs={"slug": "x", "abbrev": "A", "pk": 1})
 
 
 def test_a_draft_only_team_is_not_listed(client):

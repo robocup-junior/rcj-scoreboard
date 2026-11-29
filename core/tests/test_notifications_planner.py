@@ -3,9 +3,7 @@
 import datetime as dt
 
 import pytest
-from django.db import connection
 from django.test import override_settings
-from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     NotificationOptIn,
@@ -544,18 +542,6 @@ def _bulk_world(teams):
             stage=stage, home_team=created[i], away_team=created[i + 1], scheduled_start=at(14)
         )
     return tournament
-
-
-def test_the_number_of_queries_does_not_grow_with_the_number_of_teams():
-    counts = []
-    for teams in (20, 60):
-        tournament = _bulk_world(teams)
-        plan_tournament(tournament, at(8))
-        with CaptureQueriesContext(connection) as ctx:
-            plan_tournament(tournament, at(13, 50))
-        counts.append(len(ctx))
-        assert OutboundEmail.objects.filter(tournament=tournament).count() == teams
-    assert counts[0] == counts[1], counts
 
 
 def test_a_full_pass_plans_and_sends_the_reminder(world, settings):

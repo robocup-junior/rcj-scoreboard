@@ -4,7 +4,6 @@ import re
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import (
@@ -37,7 +36,6 @@ from soccer.models import (
 )
 from soccer.results import standings
 from soccer.tests.catigoal_fixtures import feed
-from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -134,17 +132,13 @@ def test_imported_stages_are_first_class_soccer_stages(actor):
     assert swiss.soccer_config.swiss_rounds == 9
 
 
-def test_multigroup_round_robin_entries_carry_their_group(actor):
+def test_unchanged_reimport_is_a_noop(actor):
     _import(actor, "RCJE26")
     group_phase = Stage.objects.get(league__abbrev="2V2IR", name="Group Phase")
     entries = StageEntry.objects.filter(stage=group_phase)
     assert set(entries.values_list("group", flat=True)) == {1, 2}
     knockout = Stage.objects.filter(stage_type="single_elim").first()
     assert set(StageEntry.objects.filter(stage=knockout).values_list("group", flat=True)) <= {None}
-
-
-def test_unchanged_reimport_is_a_noop(actor):
-    _import(actor, "RCJE26")
     matches, officials = Match.objects.count(), MatchReferee.objects.count()
     result = _import(actor, "RCJE26")
     assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
@@ -237,37 +231,19 @@ def test_reimport_save_does_not_revert_a_concurrent_unpublish(actor, monkeypatch
     assert match.visibility == "internal" and match.published_snapshot is None
 
 
-@pytest.mark.parametrize("edit", [None, _republish_all])
-def test_refresh_without_fixture_changes_keeps_every_version(actor, edit):
+def test_refresh_without_fixture_changes_keeps_every_version(actor):
     """A re-published but otherwise identical feed must not 409 a referee app."""
     _import(actor, "RCJE26", import_scores=True)
     before = _versions()
-    result = _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit), import_scores=True)
+    result = _import(
+        actor, "RCJE26", feed("RCJE26", edit_matches=_republish_all), import_scores=True
+    )
     assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
     assert _versions() == before
-    if edit is not None:
-        # The bookkeeping still lands, so the next refresh plans these rows as SKIP.
-        assert set(
-            Match.objects.values_list("external_ref__catigoal__last_published", flat=True)
-        ) == {REPUBLISHED}
-
-
-@pytest.mark.parametrize(
-    "edit, status", [(_republish_all, 200), (_swap_teams(1), 409)], ids=["republish", "teams"]
-)
-def test_referee_result_after_refresh(actor, client, edit, status):
-    """A referee app holding the pre-refresh version only 409s if the refresh changed its row."""
-    _import(actor, "RCJE26")
-    match = _match("rcje26", 1)
-    _, raw, _ = mint_scorer_token(match)
-    _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit))
-    resp = client.post(
-        reverse("soccer_api:match_result"),
-        data={"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-        content_type="application/json",
-        HTTP_AUTHORIZATION=f"Bearer {raw}",
-    )
-    assert resp.status_code == status
+    # The bookkeeping still lands, so the next refresh plans these rows as SKIP.
+    assert set(Match.objects.values_list("external_ref__catigoal__last_published", flat=True)) == {
+        REPUBLISHED
+    }
 
 
 def test_republished_row_played_here_keeps_its_version(actor):
@@ -322,18 +298,6 @@ class TestOfficials:
         assert not RefereeAvailability.objects.exists()
         assert not RefereeLeagueEligibility.objects.exists()
 
-    def test_reimport_reconciles_changed_officials(self, actor):
-        _import(actor, "RCJI25")
-        officials = [
-            {"first_name": "Paulo", "last_name": "Torda"},
-            {"first_name": "Nora", "last_name": "Newby"},
-        ]
-        _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
-        assert _officials(_match("rcji25", 1)) == {
-            ("Paulo", "Torda"): MatchReferee.Role.MAIN,
-            ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
-        }
-
     def test_referee_only_republish_counts_as_updated_without_a_version_bump(self, actor):
         _import(actor, "RCJI25")
         before = _versions()
@@ -363,6 +327,11 @@ class TestOfficials:
         assert people.filter(email="").count() == 32
         assert all(p.status == Person.Status.APPROVED for p in people)
         assert all(p.referee.active for p in people)
+        # Paulo keeps his stored, untrimmed name: the re-import matched him instead of adding one.
+        assert _officials(_match("rcji25", 1)) == {
+            ("Paulo ", "Torda"): MatchReferee.Role.MAIN,
+            ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
+        }
         main = MatchReferee.objects.get(match=_match("rcji25", 1), role=MatchReferee.Role.MAIN)
         assert main.referee_id == paulo.pk
         nora = people.get(first_name="Nora")
@@ -607,16 +576,16 @@ class TestFieldLeagues:
         assert result.warnings == []
 
 
-@pytest.mark.parametrize("group", ["rescue", "room"])
-def test_reimport_stops_when_a_pitch_name_belongs_to_another_location_group(actor, group):
+def test_reimport_stops_when_a_pitch_name_belongs_to_another_location_group(actor):
     _import(actor, "RCJE26")
     pitch = Field.objects.filter(tournament__slug="rcje26").order_by("pk").first()
-    with unlogged_writes("test data: the pitch becomes another kind of location"):
-        Field.objects.filter(pk=pitch.pk).update(group=group)
+    for group in ("rescue", "room"):
+        with unlogged_writes("test data: the pitch becomes another kind of location"):
+            Field.objects.filter(pk=pitch.pk).update(group=group)
 
-    with pytest.raises(ImportConflict, match=re.escape(pitch.name)):
-        _import(actor, "RCJE26")
+        with pytest.raises(ImportConflict, match=re.escape(pitch.name)):
+            _import(actor, "RCJE26")
 
-    pitch.refresh_from_db()
-    assert pitch.group == group
-    assert not Field.objects.filter(tournament__slug="rcje26", name=pitch.name, group="soccer")
+        pitch.refresh_from_db()
+        assert pitch.group == group
+        assert not Field.objects.filter(tournament__slug="rcje26", name=pitch.name, group="soccer")

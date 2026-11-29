@@ -11,7 +11,6 @@ from core.richtext import sanitize_host_html
 from core.tests.factories import TeamFactory, UserFactory
 from documents.forms import DocumentForm
 from documents.models import (
-    Document,
     ReviewAssignment,
     ReviewBlock,
     Reviewer,
@@ -22,12 +21,6 @@ from documents.tests.factories import SubmissionFactory, add_document, seed_item
 from documents.types import _fields_of, type_differences, update_from_template
 
 pytestmark = pytest.mark.django_db
-
-
-def test_the_diff_is_empty_right_after_seeding(league):
-    for key in ("tdp", "poster", "video"):
-        config, _ = seed_item(league, key)
-        assert type_differences(config) == []
 
 
 def test_a_changed_hand_in_is_named(league):
@@ -42,11 +35,6 @@ def test_a_type_made_unscored_differs_in_scoring(league):
     config.type.scoring = {**config.type.scoring, "unscored": True}
     config.type.save()
     assert "scoring" in type_differences(config)
-
-
-def test_a_custom_row_has_no_diff(league):
-    config = Document.objects.create(league=league, tournament=league.tournament, name="Safety")
-    assert type_differences(config) == []
 
 
 def test_saving_a_document_without_changes_keeps_it_matching_its_template(client, league):
@@ -221,13 +209,6 @@ def test_updating_a_part_returns_to_its_tab(client, league, host):
         _settings_url(config) + "?tab=blocks", {"action": "update_from_template", "part": "blocks"}
     )
     assert response["Location"].endswith("?tab=blocks")
-
-
-def test_the_editor_offers_one_update_button_per_tab(client, league, host):
-    config, _ = seed_item(league, "tdp")
-    html = client.get(_settings_url(config)).content.decode()
-    for label in ("general", "blocks", "rubric"):
-        assert f"Update {label} from template" in html
 
 
 def test_updating_from_the_template_keeps_reviewer_assignments_of_blocks_that_stay(league):

@@ -201,12 +201,6 @@ def test_widget_js_list_wins_and_may_be_empty():
     assert widget.value_omitted_from_data(_form_data(), {}, "tiebreak_order")
 
 
-def test_widget_renders_the_fallback_and_editor_hooks():
-    html = TiebreakOrderField().widget.render("tiebreak_order", ["head_to_head"], {"id": "id_t"})
-    assert "data-tiebreak-editor" in html and 'name="tiebreak_order__sent"' in html
-    assert 'id="id_t"' in html and 'name="tiebreak_order__pos_head_to_head" value="1"' in html
-
-
 def _league_form_data(league):
     return {
         "name": league.name,

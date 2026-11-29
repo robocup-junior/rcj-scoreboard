@@ -148,6 +148,77 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the rounds-per-stage release (#582)
+
+Rescue rounds belong to a stage now (`RescueRound.stage`, unique per stage). Until the first
+production deploy the change lives in rescue `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has rescue `0001` applied, and the app then
+fails on `rescue_rescueround.stage_id`. Such a database is either wiped (`down -v`, as the
+Portainer test stack is) or brought over, keeping its runs, by the one-off script kept with the
+demo scenario (`demo-scenario/fixes/rounds-per-stage.py`, run with `manage.py shell`): it splits
+each tournament round per stage that has runs in it, copies rounds without runs to every Rescue
+run stage, and writes an Activity entry per tournament.
+
+## Notes for the migration reset release (#556)
+
+The migrations of core, soccer, rescue, documents, inspection and interviews were replaced by
+fresh initial migrations (core `0001`, `0002`; one `0001` per other app) plus core `0003` (the system mail
+templates and the two Activity log indexes). The schema they build is the one the old chain
+built, apart from index, constraint and sequence names (see the PR). An existing database keeps
+its tables and data; only its `django_migrations` rows change. Without that change `migrate`
+fails on core `0002_initial` (`column ... already exists`).
+
+1. Before merging, check the running stack has every old migration applied (the last ones are
+   core `0085`, soccer `0070`, rescue `0023`, documents `0002`, inspection `0001`, interviews `0001`): on the Docker host,
+   `docker exec <web> python manage.py showmigrations | grep '\[ \]'` prints nothing. (`<web>`
+   and `<db>` are the stack's containers, as in the commands above; a Portainer stack has no
+   compose file in the host's working directory, so `docker compose exec` does not work there.)
+   Also check both Activity log indexes exist and are valid, because core `0003` only creates
+   a missing one, in the blocking way, inside start-up:
+   `docker exec <db> psql -U rcj -d rcj_scoreboard -c "SELECT c.relname, i.indisvalid FROM
+   pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname IN
+   ('core_logentry_tournament_ts', 'core_logentry_involves_gin');"` must list both with `t`.
+   If one is missing or `f`, build it by hand first in `psql` (drop an invalid leftover with
+   `DROP INDEX CONCURRENTLY <name>;`), as in the core `0058` note below; the tournament index is
+   `CREATE INDEX CONCURRENTLY core_logentry_tournament_ts ON auditlog_logentry
+   ((additional_data -> 'tournament_id'), "timestamp" DESC);`.
+2. Rewrite the rows (one transaction; the old rows stay in a backup table):
+
+   ```sh
+   docker exec <db> psql -U rcj -d rcj_scoreboard -v ON_ERROR_STOP=1 -c "
+   BEGIN;
+   CREATE TABLE django_migrations_before_reset AS SELECT * FROM django_migrations;
+   DELETE FROM django_migrations
+     WHERE app IN ('core', 'soccer', 'rescue', 'documents', 'inspection', 'interviews');
+   INSERT INTO django_migrations (app, name, applied) VALUES
+     ('core', '0001_initial', CURRENT_TIMESTAMP), ('core', '0002_initial', CURRENT_TIMESTAMP),
+     ('soccer', '0001_initial', CURRENT_TIMESTAMP), ('rescue', '0001_initial', CURRENT_TIMESTAMP),
+     ('documents', '0001_initial', CURRENT_TIMESTAMP), ('inspection', '0001_initial', CURRENT_TIMESTAMP),
+     ('interviews', '0001_initial', CURRENT_TIMESTAMP);
+   COMMIT;"
+   ```
+
+   Do it right before merging, and merge nothing else until this release is deployed: the
+   running old code never reads these rows, but an old container that restarts after this step
+   (a redeploy of another main commit, a host reboot) fails its `migrate`.
+3. Merge. On start, `migrate` applies only core `0003`: it keeps the existing system mail
+   templates and finds both indexes already there.
+4. Check: `showmigrations | grep '\[ \]'` prints nothing again. Once all is well,
+   `DROP TABLE django_migrations_before_reset;`.
+
+Release notes below that name migrations by number (core `0058`, `0083`, ...) mean the chain
+before this reset; those migrations are now part of the initial ones.
+
+To go back to the old code instead: restore the rows from the backup table
+(`DELETE FROM django_migrations; INSERT INTO django_migrations SELECT * FROM
+django_migrations_before_reset;`) before the old code starts.
+
+Local and demo databases: the same SQL (user and database from `compose.yml`: `-U rcj -d rcj`;
+for the default SQLite `db.sqlite3` run it via `uv run python manage.py dbshell`),
+or drop the database (SQLite: delete `db.sqlite3`) and run `migrate` (plus `seed_demo` for the demo tournament). Test
+databases kept by `--reuse-db` (local SQLite `test_db.sqlite3*`, or `test_*` on Postgres): run
+pytest once with `--create-db`.
+
 ## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
 
 - **Join links:** core `0060` drops `Tournament.join_code`. Printed QR codes and shared

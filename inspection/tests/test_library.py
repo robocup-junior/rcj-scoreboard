@@ -110,15 +110,6 @@ def test_library_card_copies_to_the_tournament(host_client, tournament):
     )
 
 
-def test_site_admins_edit_originals_from_the_library_card(admin_client, tournament):
-    import_bundled()
-    row = library_rows().get(name="Soccer Infrared")
-    page = admin_client.get(
-        reverse("inspection:checklists", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert reverse("inspection:library_edit", kwargs={"pk": row.pk}) in page
-
-
 def test_site_library_creates_a_template_and_filters(admin_client):
     import_bundled()
     response = admin_client.post(
@@ -181,27 +172,6 @@ def test_a_library_template_cannot_take_another_ones_name(admin_client):
     assert admin_client.post(edit, editor_data(row, name="Rescue Maze")).status_code == 400
     row.refresh_from_db()
     assert row.name == "Rescue Line"
-
-
-def test_updated_counts_only_rows_that_really_changed(admin_client):
-    import_bundled()
-    row = site_rows().get(name="Rescue Line")
-    item = row.items.get(key="battery_safe")
-    item.label = "Changed"
-    item.save()
-    assert import_bundled() == (0, 1)
-    assert import_bundled() == (0, 0)
-
-
-def test_an_admin_template_does_not_stop_the_bundled_ones_from_loading(tournament):
-    from core.tests.factories import LeagueFactory
-    from inspection.checklists import seed_league_checklist
-
-    ChecklistTemplate.objects.create(name="Mine", sport="soccer")
-    league = LeagueFactory(tournament=tournament, abbrev="SV", name="Vision league")
-    checklist = seed_league_checklist(league, "vision")
-    assert checklist.items.exists()
-    assert checklist.source.name == "Soccer Vision"
 
 
 def test_each_rescue_row_has_its_own_key_and_its_own_items(tournament):

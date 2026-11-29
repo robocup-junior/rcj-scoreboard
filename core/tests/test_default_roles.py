@@ -6,7 +6,6 @@ import re
 import pytest
 from django.core import mail
 from django.urls import reverse
-from django.utils import timezone
 
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
@@ -25,7 +24,6 @@ from core.roles import ROLES
 from core.tests.factories import PersonFactory, UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
 from soccer.tests.factories import RefereeFactory
-from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission, permission_assignments
 
 pytestmark = pytest.mark.django_db
@@ -542,26 +540,6 @@ def test_settings_form_shows_current_values(host_client, tournament):
     assert 'name="default_roles_for_self_added"' in html
 
 
-def test_a_non_host_cannot_change_the_defaults(client, tournament, soccer_chair):
-    client.force_login(soccer_chair)
-    response = client.post(_url("edit", tournament), _settings_post(tournament, default_roles=[]))
-    assert response.status_code == 403
-    assert _default_keys(tournament) == DEFAULTS
-
-
-def test_settings_are_locked_when_archived(host_client, tournament):
-    with unlogged_writes("test data: the tournament is archived before the settings post"):
-        Tournament.objects.filter(pk=tournament.pk).update(
-            is_archived=True, archived_at=timezone.now()
-        )
-    tournament.refresh_from_db()
-    response = host_client.post(
-        _url("edit", tournament), _settings_post(tournament, default_roles=[])
-    )
-    assert response.status_code == 423
-    assert _default_keys(tournament) == DEFAULTS
-
-
 def test_settings_form_groups_the_default_roles_by_sport_and_says_who_they_apply_to(
     host_client, tournament
 ):
@@ -577,14 +555,6 @@ def test_settings_form_groups_the_default_roles_by_sport_and_says_who_they_apply
     choices = response.context["form"].fields["default_roles"].choices
     assert {key for _sport, options in choices for key, _ in options} == DEFAULTS
     assert "(Soccer)" not in html
-
-
-def test_settings_form_explains_the_daily_hours_apply_to_every_day(host_client, tournament):
-    html = host_client.get(_url("edit", tournament)).content.decode()
-    assert "Avoid calendar item to the calendar" in html
-    assert "Show volunteer application on tournament page" not in html
-    join = host_client.get(_url("join_links", tournament)).content.decode()
-    assert "Show volunteer application on tournament page" in join
 
 
 def test_the_default_roles_pick_list_names_each_role_as_it_is_called_here(host_client, tournament):

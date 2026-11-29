@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from core.tests.factories import TeamFactory
 from interviews.models import InterviewAssignment
+from tests.helpers import get_home
 
 pytestmark = pytest.mark.django_db
 
@@ -20,7 +21,7 @@ def test_an_interviewer_finds_my_interviews(interviewer_client, interviewer, int
     ).content.decode()
     _, _, tasks = dashboard.partition("data-my-tasks")
     assert f'href="{my}"' in tasks.partition("</ul>")[0]
-    home = interviewer_client.get("/").content.decode()
+    home = get_home(interviewer_client).content.decode()
     assert "You have 2 teams to interview" in home
 
 

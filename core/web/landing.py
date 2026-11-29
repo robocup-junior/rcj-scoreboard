@@ -1,6 +1,6 @@
 """Where a user lands after signing in with no page asked for."""
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.urls import reverse
@@ -10,6 +10,19 @@ from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS
 from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
 from core.teams.contacts import linked_teams
+
+# The page sign-in or ``/`` last sent this browser to, so ``/`` sends it to each active tournament
+# once. A browser-session cookie, not the session: anonymous visitors and bots hit ``/`` too, and
+# a session row per hit is never cleaned up.
+LANDED_COOKIE = "landed"
+
+
+def mark_landed(response, url: str):
+    """Remember on ``response`` that this browser was sent to ``url`` (``LANDED_COOKIE``)."""
+    response.set_cookie(
+        LANDED_COOKIE, url, httponly=True, samesite="Lax", secure=settings.SESSION_COOKIE_SECURE
+    )
+    return response
 
 
 def member_portal_url(user) -> str | None:
@@ -50,14 +63,94 @@ def member_portal_url(user) -> str | None:
     return portal_url(team, tournament)
 
 
+def live_tournaments(user) -> list:
+    """The active tournaments ``user`` may see: happening today on their own calendar and not
+    archived; public ones, plus private ones the user is linked to (``linked_tournaments``;
+    admin rights alone don't count). Ordered by start date, then name."""
+    from django.db.models import Q
+
+    from core.models import Tournament, tournament_tz
+    from core.scopes import linked_tournaments
+
+    utc_today = datetime.now(UTC).date()
+    # Every zone's today lies within a day of UTC's; the exact check is per tournament below.
+    nearby = Tournament.objects.filter(
+        Q(is_public=True) | Q(pk__in=linked_tournaments(user)),
+        is_archived=False,
+        start_date__lte=utc_today + timedelta(days=1),
+        end_date__gte=utc_today - timedelta(days=1),
+    ).order_by("start_date", "name")
+    return [
+        t
+        for t in nearby
+        if tournament_status(t, datetime.now(tournament_tz(t)).date())[0] == "live"
+    ]
+
+
+def hosted_tournament(user):
+    """The tournament a host lands in: among the non-archived ones ``user`` hosts, the active
+    one (several: the earliest to start), else the nearest upcoming one, else the most recent
+    past one. None when they host none."""
+    from core.models import Tournament, tournament_tz
+
+    if not user.is_authenticated:
+        return None
+    hosted = Tournament.objects.filter(
+        memberships__user=user,
+        memberships__role=TournamentMembership.Role.HOST,
+        is_archived=False,
+    ).order_by("start_date", "name")
+    by_status = {"live": [], "upcoming": [], "past": []}
+    for tournament in hosted:
+        today = datetime.now(tournament_tz(tournament)).date()
+        by_status[tournament_status(tournament, today)[0]].append(tournament)
+    if by_status["live"] or by_status["upcoming"]:
+        return (by_status["live"] or by_status["upcoming"])[0]
+    return max(by_status["past"], key=lambda t: t.end_date, default=None)
+
+
+def landing_tournament(user):
+    """Where sign-in and ``/`` take ``user``, else None (Home):
+
+    1. a host: their hosted tournament (``hosted_tournament``);
+    2. the one non-archived tournament the user is linked to (``linked_tournaments``; admin
+       rights alone are no link), active or not: it is their home screen;
+    3. else the active one (``live_tournaments``): with several, the user's own; still not
+       exactly one: None."""
+    from core.scopes import linked_tournaments
+
+    if hosted := hosted_tournament(user):
+        return hosted
+    own = list(linked_tournaments(user).filter(is_archived=False))
+    if len(own) == 1:
+        return own[0]
+    live = live_tournaments(user)
+    if len(live) > 1:
+        live = [t for t in live if t in own]
+    return live[0] if len(live) == 1 else None
+
+
+def _dashboard_url(tournament) -> str:
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+
+
+def landing_tournament_url(user) -> str | None:
+    """The dashboard of ``landing_tournament(user)``, or None."""
+    tournament = landing_tournament(user)
+    return _dashboard_url(tournament) if tournament else None
+
+
 def post_login_url(user) -> str:
-    """The team portal for a member of exactly one team with no other role
-    (``member_portal_url``); My reviews when the user's only role is document reviewer in
-    exactly one tournament, My interviews when it is interviewer there (a user who is also a
-    host, staff, team contact, referee or admin, or both reviewer and interviewer, keeps the home
-    page, which lists everything); else ``settings.LOGIN_REDIRECT_URL``."""
+    """A host's tournament (``hosted_tournament``) first; then the team portal for a member of
+    exactly one team with no other role (``member_portal_url``); My reviews when the user's only
+    role is document reviewer in exactly one tournament, My interviews when it is interviewer
+    there; else (a user who is also staff, team contact, referee or admin, or both reviewer and
+    interviewer, too) the dashboard of ``landing_tournament``; else
+    ``settings.LOGIN_REDIRECT_URL``."""
     from documents.models import Reviewer
 
+    if hosted := hosted_tournament(user):
+        return _dashboard_url(hosted)
     if url := member_portal_url(user):
         return url
     reviewing = set(
@@ -80,7 +173,7 @@ def post_login_url(user) -> str:
         or linked_teams(user).exists()
         or user.person_records.filter(referee__isnull=False).exists()
     ):
-        return settings.LOGIN_REDIRECT_URL
+        return landing_tournament_url(user) or settings.LOGIN_REDIRECT_URL
     page = "documents:my_reviews" if reviewing else "interviews:my_interviews"
     return reverse(page, kwargs={"slug": next(iter(tournaments))})
 
