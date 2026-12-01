@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from core.forms.volunteer import VolunteerForm, VolunteerRoleCreateForm, VolunteerRoleForm
@@ -310,3 +312,15 @@ def test_one_discipline_has_no_warning_and_no_list(tournament):
     volunteer = _save(form)
     assert volunteer.disciplines == "" and volunteer.discipline_list == ["rescue"]
     assert form.discipline_warning() == ""
+
+
+def test_role_league_is_a_single_choice_pick_list_that_saves_the_league(tournament, vocabulary):
+    league = vocabulary["rescue"]
+    form = VolunteerRoleForm(
+        {"league": league.pk, "name": "Desk", "position": 0}, tournament=tournament
+    )
+    assert form.is_valid(), form.errors
+    assert form.save().league == league
+    html = str(form["league"])
+    assert "data-picklist" in html and 'type="radio"' in html
+    assert re.search(rf'value="{league.pk}"[^>]*checked', html)

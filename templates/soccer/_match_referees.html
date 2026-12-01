@@ -1,3 +1,4 @@
+{% load picklist_tags %}
 <section class="card mb-3">
   <div class="card-header">Referees</div>
   <div class="card-body">
@@ -45,17 +46,8 @@
     <form method="post" class="d-flex flex-wrap gap-2 align-items-end" action="{% url 'soccer:match_referee_assign' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
       <div>
-        <label class="form-label small mb-0">Referee</label>
-        <select name="referee" class="form-select form-select-sm" required>
-          <option value="">Choose…</option>
-          {% for choice in referee_section.assignable %}
-            {% if choice.conflict %}
-              <option value="{{ choice.referee.pk }}">{{ choice.referee }} — {{ choice.conflict }}</option>
-            {% else %}
-              <option value="{{ choice.referee.pk }}">{{ choice.referee }}</option>
-            {% endif %}
-          {% endfor %}
-        </select>
+        <span class="form-label small mb-0" aria-hidden="true">Referee</span>
+        {% picklist "referee" referee_section.referee_options single=True label="Referee" id="assign-referee" %}
       </div>
       <div>
         <label class="form-label small mb-0">Role</label>

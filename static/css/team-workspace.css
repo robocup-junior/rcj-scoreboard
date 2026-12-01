@@ -239,13 +239,7 @@
 .portal-chip:hover { border-color: var(--team-action); }
 .portal-chip.is-on { background: var(--team-action); border-color: var(--team-action); color: #fff; }
 .portal-picker { max-width: 480px; }
-.portal-picker-search { margin-bottom: 8px; }
-.portal-picker-list { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
-.portal-picker-list li { border-bottom: 1px solid var(--line); }
-.portal-picker-list li:last-child { border-bottom: 0; }
-.portal-picker-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; margin: 0; cursor: pointer; }
-.portal-picker-row input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--team-action); }
-.portal-picker-row input:checked + span { font-weight: 600; }
+.portal-picker .picklist .pl-row { min-height: 44px; }  /* a team votes on a phone: finger-sized rows */
 .portal-upload { max-width: 640px; }
 .portal-upload-current { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .portal-upload-current a { overflow-wrap: anywhere; font-weight: 500; }

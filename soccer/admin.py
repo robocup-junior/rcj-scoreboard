@@ -2,8 +2,9 @@ from django import forms
 from django.contrib import admin
 from django.db import models
 
-from core.admin import FrozenOneToOneMixin
+from core.admin import FrozenOneToOneMixin, PickListAdminMixin
 from core.models import TournamentMembership
+from core.web.widgets import PickList, league_group
 from soccer.models import (
     AwardScore,
     FieldAvailability,
@@ -178,6 +179,27 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
     class Meta:
         model = RefereeTeamConflict
         fields = ("referee", "team", "reason")
+        widgets = {
+            "referee": PickList(
+                single=True,
+                group_by=lambda referee: referee.tournament.name,
+                search_label="Search referees",
+                label="Referee",
+            ),
+            "team": PickList(
+                single=True,
+                group_by=lambda team: (team.league.tournament.name, league_group(team.league)),
+                search_label="Search teams",
+                label="Team",
+            ),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Rows span every tournament; the group_by callables read these relations.
+        referee, team = self.fields["referee"], self.fields["team"]
+        referee.queryset = referee.queryset.select_related("person", "tournament")
+        team.queryset = team.queryset.select_related("league__tournament")
 
     def clean(self):
         cleaned = super().clean()
@@ -201,14 +223,13 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
 
 
 @admin.register(RefereeTeamConflict)
-class RefereeTeamConflictAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
+class RefereeTeamConflictAdmin(PickListAdminMixin, HostOnlyFieldMixin, admin.ModelAdmin):
     form = RefereeTeamConflictAdminForm
     host_only_field = "reason"  # may carry relationship PII: never listed/searched
     list_display = ("referee", "team")
     list_filter = ("team__league__tournament",)
     list_select_related = ("referee", "team__league__tournament")
     search_fields = ("referee__person__last_name", "referee__person__first_name", "team__name")
-    autocomplete_fields = ("referee", "team")
     readonly_fields = ("created_at",)
 
     def tournament_id_of(self, obj):

@@ -25,6 +25,7 @@ from core.models import (
     _leagues_error,
 )
 from core.teams.contact_retention import purge_unconsented_messaging
+from core.web.widgets import PickList
 
 User = get_user_model()
 
@@ -283,12 +284,35 @@ class TeamModelAdmin(admin.ModelAdmin):
     )
 
 
+class PickListAdminMixin:
+    """No add/change/delete links beside a PickList: RelatedObjectLookups.js only refreshes a
+    <select>, so a popup-added row would not show up."""
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        formfield = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if formfield and isinstance(getattr(formfield.widget, "widget", None), PickList):
+            formfield.widget = formfield.widget.widget  # unwrap RelatedFieldWidgetWrapper
+        return formfield
+
+
 class _FieldAdminForm(forms.ModelForm):
     """The load-bearing leagues check; the picker narrowing below is UX only."""
 
     class Meta:
         model = Field
         fields = ["tournament", "name", "short_name", "leagues"]
+        widgets = {
+            "leagues": PickList(
+                group_by=lambda league: league.tournament.name, search_label="Search leagues"
+            )
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        leagues = self.fields["leagues"]
+        leagues.queryset = leagues.queryset.select_related("tournament")
+        if len({lg.tournament_id for lg in leagues.queryset}) < 2:
+            leagues.widget.group_by = None  # one tournament: headings add nothing
 
     def clean(self):
         cleaned = super().clean()
@@ -301,14 +325,13 @@ class _FieldAdminForm(forms.ModelForm):
 
 
 @admin.register(Field)
-class FieldModelAdmin(admin.ModelAdmin):
+class FieldModelAdmin(PickListAdminMixin, admin.ModelAdmin):
     form = _FieldAdminForm
     list_display = ("name", "short_name", "tournament")
     list_filter = ("tournament",)
     list_select_related = ("tournament",)
     search_fields = ("name", "short_name", "tournament__name")
     autocomplete_fields = ("tournament",)
-    filter_horizontal = ("leagues",)
     readonly_fields = ("created_at",)
 
     def save_model(self, request, obj, form, change):

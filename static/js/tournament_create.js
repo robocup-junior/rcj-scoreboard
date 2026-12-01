@@ -40,40 +40,40 @@
   }
 
   const zone = browserTimezone();
-  const tz = document.querySelector("[data-browser-timezone-default]");
-  if (tz) {
-    // Browsers may report a legacy name (Asia/Calcutta) that the list lacks; the
-    // server sends its canonical name (Asia/Kolkata) in data-timezone-aliases.
-    let aliases = {};
-    try {
-      aliases = JSON.parse(tz.dataset.timezoneAliases || "{}");
-    } catch (e) {}
-    const has = (value) => [...tz.options].some((option) => option.value === value);
-    const choice = has(zone) ? zone : aliases[zone];
-    if (choice && has(choice)) tz.value = choice;
+  const json = (id) => {
+    const el = document.getElementById(id);
+    return el ? JSON.parse(el.textContent) : null;
+  };
+  // The lists are PickLists (radios). picklist.js may or may not have set a list up yet
+  // (script order), so edit the rows in the DOM and tell the list if it is already running.
+  const radio = (name, value) =>
+    [...document.querySelectorAll(`input[type=radio][name="${name}"]`)].find((r) => r.value === value);
+  const refresh = (input) => {
+    const root = input && input.closest("[data-picklist]");
+    if (root && root.picklist) root.picklist.refresh();
+  };
+
+  // Present only on a fresh form (a re-render keeps the zone the user picked). Browsers may
+  // report a legacy name (Asia/Calcutta) that the list lacks; the server sends its canonical
+  // name (Asia/Kolkata) in the aliases.
+  const aliases = json("timezone-aliases");
+  if (aliases) {
+    const pick = radio("timezone", zone) || radio("timezone", aliases[zone]);
+    if (pick) {
+      pick.checked = true;
+      refresh(pick);
+    }
   }
 
-  // Move the matching regions into a "Suggested" group above the others, in
-  // their usual order. No option is dropped and the choice is kept; without a
-  // match (or without JS) the list stays as rendered.
-  const region = document.querySelector("[data-region-timezones]");
-  if (region) {
-    const slugs = JSON.parse(region.dataset.regionTimezones)[zone] || [];
-    const options = [...region.options].filter((option) => option.value !== "");
-    const suggested = options.filter((option) => slugs.includes(option.value));
-    if (suggested.length > 0 && suggested.length < options.length) {
-      const group = (label, items) => {
-        const optgroup = document.createElement("optgroup");
-        optgroup.label = label;
-        optgroup.append(...items);
-        return optgroup;
-      };
-      const chosen = region.value;
-      region.append(
-        group("Suggested for your time zone", suggested),
-        group("Other regions", options.filter((option) => !suggested.includes(option))),
-      );
-      region.value = chosen;
-    }
+  // List the regions of the browser's zone first, in their usual order. No row is dropped and
+  // the picked one stays checked; without a match (or without JS) the list is as rendered.
+  const slugs = (json("region-timezones") || {})[zone] || [];
+  const rows = [...document.querySelectorAll('input[type=radio][name="region"]')]
+    .filter((r) => r.value !== "")
+    .map((r) => r.closest("[data-pl-row]"));
+  const suggested = rows.filter((row) => slugs.includes(row.querySelector("input").value));
+  if (suggested.length > 0 && suggested.length < rows.length) {
+    rows[0].parentElement.prepend(...suggested);
+    refresh(rows[0].querySelector("input"));
   }
 })();

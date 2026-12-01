@@ -18,6 +18,7 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
+from core.web.widgets import league_label
 from inspection import points
 from inspection.hub import InspectionTabMixin
 from inspection.models import (
@@ -133,7 +134,13 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                 "league"
             )
         ]
-        return {"checklist": checklist, "points": existing, "leagues": leagues}
+        choices = [(lg.abbrev, league_label(lg)) for lg in leagues]
+        return {
+            "checklist": checklist,
+            "points": existing,
+            "leagues": choices,
+            "league_selected": choices[0][0] if choices else "",  # the old select posted the first
+        }
 
     def _page_url(self, abbrev=""):
         url = reverse("inspection:setup", kwargs={"slug": self.tournament.slug})

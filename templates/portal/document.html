@@ -1,6 +1,6 @@
 {% extends "portal/base.html" %}
 
-{% load static tz document_tags %}
+{% load static tz document_tags picklist_tags %}
 
 {% block portal_title %}{{ config.name }} · {% endblock %}
 
@@ -163,17 +163,7 @@
                     <div class="muted">No options to choose from.</div>
                   {% else %}
                     <div class="portal-picker" data-widget="picker" data-max="{{ question.max_choices|default:1 }}">
-                      {% if question.options|length > 6 %}<input type="search" class="form-control portal-picker-search" placeholder="Search&hellip;" aria-label="Search {{ question.title }}" data-picker-search>{% endif %}
-                      <ul class="portal-picker-list">
-                        {% for opt in question.options %}
-                          <li data-search="{{ opt.label|lower }}">
-                            <label class="portal-picker-row">
-                              <input class="form-check-input" type="{% if question.pick_many %}checkbox{% else %}radio{% endif %}" name="{{ question.question_id }}" value="{{ opt.key }}"{% if opt.key in question.picked %} checked{% endif %}>
-                              <span>{{ opt.label }}</span>
-                            </label>
-                          </li>
-                        {% endfor %}
-                      </ul>
+                      {% picklist question.question_id question.pick_choices selected=question.picked single=question.pick_single label=question.title id="q-"|add:question.question_id %}
                       <p class="form-text" data-picker-hint>{% if question.pick_many %}Pick up to {{ question.max_choices }}.{% else %}Pick one.{% endif %}</p>
                     </div>
                   {% endif %}

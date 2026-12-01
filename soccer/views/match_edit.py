@@ -211,7 +211,13 @@ class MatchEditView(MatchEditAccessMixin, View):
                     {"mr": mr, "warnings": assignment_warnings(match, mr.referee)}
                     for mr in assignees
                 ],
-                "assignable": choices,
+                "referee_options": [
+                    (
+                        c["referee"].pk,
+                        f"{c['referee']} — {c['conflict']}" if c["conflict"] else str(c["referee"]),
+                    )
+                    for c in choices
+                ],
                 "conflicted": [choice for choice in choices if choice["conflict"]],
                 "roles": MatchReferee.Role.choices,
                 "needs_referee": needs_referee(match, len(assignees), required),

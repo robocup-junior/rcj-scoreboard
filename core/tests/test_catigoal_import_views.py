@@ -1,7 +1,5 @@
 """CatiGoal web import (preview -> confirm), its form, and the tournament refresh button."""
 
-import json
-
 import pytest
 from django.urls import reverse
 
@@ -94,12 +92,13 @@ class TestForm:
         user = UserFactory(is_superuser=True, is_staff=True)
         client.force_login(user)
         response = client.get(PREVIEW_URL)
-        zones = json.loads(
-            response.context["form"].fields["region"].widget.attrs["data-region-timezones"]
-        )
-        assert zones["Europe/Berlin"] == ["germany"]
+        assert response.context["form"].region_timezones["Europe/Berlin"] == ["germany"]
         assert b"js/tournament_create.js" in response.content
-        assert b"data-region-timezones" in response.content
+        assert b'id="region-timezones"' in response.content
+        body = response.content.decode()
+        assert '<select name="region"' not in body and '<select name="timezone"' not in body
+        assert 'type="radio" name="region" value="germany"' in body
+        assert 'type="radio" name="timezone" value=""' in body  # optional: keeps a "none" row
 
     def test_access_and_page(self, client):
         resp = client.get(PREVIEW_URL)

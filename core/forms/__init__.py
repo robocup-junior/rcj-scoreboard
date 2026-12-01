@@ -1,4 +1,3 @@
-import json
 import zoneinfo
 
 from django import forms
@@ -7,11 +6,21 @@ from django.db.models import BLANK_CHOICE_DASH
 from core.concurrency import TokenFormMixin as TokenFormMixin
 from core.regions import canonical_timezone, region_choices, timezone_regions
 from core.scopes import can_create_tournament_in_region
+from core.web.widgets import PickList
 
 #: The image file types a picture upload accepts.
 PICTURE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
 
-TIMEZONE_CHOICES = sorted((tz, tz) for tz in zoneinfo.available_timezones())
+
+def _zones_by_area():
+    """Zone choices grouped by their area ("Europe/Berlin" is in "Europe"); "UTC" is in "Other"."""
+    areas: dict[str, list] = {}
+    for tz in sorted(zoneinfo.available_timezones()):
+        areas.setdefault(tz.partition("/")[0] if "/" in tz else "Other", []).append((tz, tz))
+    return list(areas.items())
+
+
+TIMEZONE_CHOICES = _zones_by_area()
 
 
 class TimezoneField(forms.ChoiceField):
@@ -19,6 +28,7 @@ class TimezoneField(forms.ChoiceField):
 
     def __init__(self, **kwargs):
         kwargs.setdefault("choices", TIMEZONE_CHOICES)
+        kwargs.setdefault("widget", PickList(single=True, rows=8, label="Time zone"))
         super().__init__(**kwargs)
 
     def to_python(self, value):
@@ -51,11 +61,8 @@ class RegionPickerMixin:
         self._user = user
         region = self.fields["region"]
         region.choices = admin_region_choices(user)
-        # Regions to suggest by browser timezone (js/tournament_create.js); on every render,
-        # as it keeps the choice.
-        zones = timezone_regions(slug for slug, _ in region.choices if slug)
-        if zones:
-            region.widget.attrs["data-region-timezones"] = json.dumps(zones)
+        # Regions to suggest by browser timezone (js/tournament_create.js, via json_script).
+        self.region_timezones = timezone_regions(slug for slug, _ in region.choices if slug)
 
     def clean_region(self):
         region = self.cleaned_data["region"]

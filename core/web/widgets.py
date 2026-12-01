@@ -1,10 +1,18 @@
-"""The pick list: the one multi-select of the app (``static/js/picklist.js``).
+"""The pick list: the one entity chooser of the app (``static/js/picklist.js``).
 
 Server side it is a ``CheckboxSelectMultiple`` with groups, so the POST shape stays
 ``name=1&name=2`` and every view keeps ``getlist`` / ``cleaned_data``. Groups may nest two
 levels deep (discipline, league). Ticking never reorders: the order is the order of the
 choices. The script adds search, sticky headings with "n of m", the count and Clear; without
 it the grouped checkbox list still works.
+
+Single mode (``single=True``)
+    radio rows: picking one replaces the previous pick and the form posts one value
+    (``name=7``), as for a ``ModelChoiceField``. Headings carry no tick. A choice with value
+    ``""`` (``ModelChoiceField``'s ``empty_label``, or a ``("", "None")`` the caller adds) is
+    the "none" row; it is left out when the field is required. Django keeps ``empty_label`` for
+    a radio widget only with ``blank=True`` (a model form gets it from a ``blank=True`` field).
+    Clear picks the "none" row and is not offered without one.
 
 Choices
     flat ``[(value, label), ...]``; grouped ``[(PickGroup("Soccer Entry (SE)"), [(value, label),
@@ -47,7 +55,7 @@ def _as_path(group):
 
 
 class PickList(forms.CheckboxSelectMultiple):
-    """Searchable, grouped checkbox list. See the module docstring.
+    """Searchable, grouped checkbox (or, ``single``, radio) list. See the module docstring.
 
     ``group``        ``"all"`` (default) or ``"value"``.
     ``group_by``     optional ``callable(instance) -> PickGroup | str | (outer, inner) | None``
@@ -64,10 +72,17 @@ class PickList(forms.CheckboxSelectMultiple):
     ``empty``        what the popover button says for an empty selection (default ``"all"``).
     ``submit``       False keeps the popover from submitting its form on close (a pick inside a
                      form that other buttons submit); its Apply then only closes it.
+    ``single``       one value: radio rows (see the module docstring).
+    ``label``        the accessible name of a single list (its ``radiogroup``); a fieldset
+                     legend names the fieldset, not the group, so every single list sets it.
     """
 
     template_name = "widgets/picklist.html"
     allow_multiple_selected = True
+
+    class Media:  # only Django admin renders form media; the app's pages load both in base.html
+        js = ("js/picklist.js",)
+        css = {"all": ("css/rcj-components.css",)}
 
     def __init__(
         self,
@@ -85,8 +100,13 @@ class PickList(forms.CheckboxSelectMultiple):
         popover="",
         empty="all",
         submit=True,
+        single=False,
+        label="",
     ):
         super().__init__(attrs, choices)
+        if single:
+            self.input_type = "radio"
+            self.allow_multiple_selected = False
         if group not in (GROUP_ALL, GROUP_VALUE):
             raise ValueError(f"group must be 'all' or 'value', not {group!r}")
         self.group = group
@@ -100,6 +120,8 @@ class PickList(forms.CheckboxSelectMultiple):
         self.popover = popover
         self.empty = empty
         self.submit = submit
+        self.single = single
+        self.label = label
 
     def __deepcopy__(self, memo):
         obj = super().__deepcopy__(memo)
@@ -111,6 +133,8 @@ class PickList(forms.CheckboxSelectMultiple):
     def _walk(self, choices, path):
         """Yield ``(path, value, label)`` for every row, flattening nested groups."""
         for value, label in choices:
+            if self.single and self.is_required and str(value) == "":
+                continue  # a required single list has no "none" row
             if isinstance(label, (list, tuple)):
                 yield from self._walk(label, (*path, *_as_path(value)))
                 continue
@@ -186,7 +210,8 @@ class PickList(forms.CheckboxSelectMultiple):
         return [(None, flat, 0)]
 
     def value_from_datadict(self, data, files, name):
-        # A blank value (a stale "All teams" option posted by an old form or a script) is "none".
+        # A blank value (a stale "All teams" option posted by an old form or a script) is "none";
+        # in single mode it is the "none" row and stays "", as a ModelChoiceField expects.
         values = super().value_from_datadict(data, files, name)
         if isinstance(values, (list, tuple)):
             return [v for v in values if v != ""]
@@ -195,7 +220,7 @@ class PickList(forms.CheckboxSelectMultiple):
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
         widget = context["widget"]
-        widget["tree"] = self.tree(name, value or [], widget["attrs"])
+        widget["tree"] = self.tree(name, widget["value"], widget["attrs"])
         widget["group_mode"] = self.group
         widget["noun"] = self.noun
         widget["noun_one"] = self.noun_one
@@ -204,6 +229,8 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["popover"] = self.popover
         widget["empty"] = self.empty
         widget["submit"] = self.submit
+        widget["single"] = self.single
+        widget["label"] = self.label
         return context
 
 
