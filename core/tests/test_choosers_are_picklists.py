@@ -216,6 +216,7 @@ NOT_ENTITY: dict[str, str] = {
             "documents/_status_controls.html:status": "documents port: hand-in status",
             "documents/hub.html:requirement": "documents port: Required / Optional / Off",
             "documents/hub.html:type": "documents port: a template to add a document from",
+            "league/form.html:template": "Add league's Start from: a standard RCJ league to fill the form in from, like documents/hub.html:type (the drop-down the user asked for, 2026-11-28)",
             "interviews/hub.html:template": "documents port: a template to add an interview from (user OK 2026-11-18)",
             "documents/hub.html:zone": "documents port: time zone of a deadline",
             "portal/document.html:Autosave delay": "team portal: 1 / 3 / 5 / 10 seconds, beside the save status (2026-11-13 team portal design)",
@@ -308,7 +309,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-D1-fu",
         "Choose leagues: hand-made checkbox per league",
         _P + "league/select.html:leagues",
-        "route:tournament:league_select.leagues",
     ),
     "C-20": _gap(
         "CALF-6, MV-1",

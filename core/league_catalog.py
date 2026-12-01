@@ -15,7 +15,7 @@ codes and never change once a league has one, and the agreed codes are still bei
 (#379, #308; the Rescue people confirm theirs). Change them here before they ship; nothing else
 refers to them.
 
-A Rescue row carries its ``subleague``. Ticking it creates the league exactly as New league does
+A Rescue row carries its ``subleague``. Ticking it creates the league exactly as Add league does
 (``rescue.league_provisioning``); there is no Rescue-specific setup in the wizard.
 
 A league is matched to its catalog row by ``League.catalog_key`` first, then by name, so a

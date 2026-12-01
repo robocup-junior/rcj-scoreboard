@@ -207,7 +207,7 @@ def test_saving_a_league_in_the_walk_goes_on_to_the_next_league(host_client, sta
 
 
 def test_new_league_inside_the_wizard_carries_on_to_the_next_step(host_client, started):
-    """W-14: saving + New league on the Leagues step goes on like Continue does."""
+    """W-14: saving Add league on the Leagues step goes on like Continue does."""
     data = {
         "name": "Infrared",
         "abbrev": "IR",
@@ -281,10 +281,10 @@ def test_the_leagues_step_preticks_the_four_soccer_leagues_and_saving_goes_to_th
     assert _fresh(started).setup_wizard["steps"]["leagues"] == "done"
 
 
-def test_without_a_template_or_outside_the_wizard_nothing_is_preticked(host_client, tournament):
+def test_without_a_template_or_off_the_leagues_step_nothing_is_preticked(host_client, tournament):
+    wizard.enable(tournament)  # the picker is there while the wizard runs, on any step
     rows = host_client.get(_url("league_select", tournament)).context["rows"]
     assert not any(row.checked for row in rows)
-    wizard.enable(tournament)
     wizard.go(tournament, wizard.Position("leagues"))
     rows = host_client.get(_url("league_select", tournament)).context["rows"]
     assert not any(row.checked for row in rows)

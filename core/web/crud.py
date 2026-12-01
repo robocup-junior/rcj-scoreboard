@@ -77,7 +77,8 @@ class ConfirmDeleteView(DeleteView):
     committed after dispatch's check refuses the delete (#213).
 
     Hooks: ``confirm_field`` + ``get_confirm_value()`` for typed confirmation,
-    ``check_deletable()`` returning a refusal message or ``None``,
+    ``check_deletable()`` returning a refusal message or ``None``, ``ask_first()``
+    (under the same locks) to show the confirm page again instead of deleting,
     ``get_cancel_url()``, ``get_confirm_heading()`` / ``get_confirm_warning()``
     / ``submit_label`` / ``get_breadcrumbs()`` for the page, and
     ``on_protected()`` for the PROTECT / RESTRICT response.
@@ -100,6 +101,9 @@ class ConfirmDeleteView(DeleteView):
 
     def check_deletable(self) -> str | None:
         return None
+
+    def ask_first(self) -> bool:
+        return False
 
     def get_cancel_url(self) -> str:
         return self.get_success_url()
@@ -148,6 +152,8 @@ class ConfirmDeleteView(DeleteView):
                 self.object = get_object_or_404(manager.select_for_update(), pk=self.object.pk)
                 blocked = self.check_deletable()
                 if blocked is None:
+                    if self.ask_first():
+                        return self.render_to_response(self.get_context_data(object=self.object))
                     return super().post(request, *args, **kwargs)
         except ProtectedError, RestrictedError:
             return self.on_protected()

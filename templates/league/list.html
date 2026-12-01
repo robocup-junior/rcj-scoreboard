@@ -1,40 +1,28 @@
 {% extends "tournament/_base_tournament.html" %}
-
-{% block tournament_actions %}
-  {% if "tournament.leagues.manage" in caps %}
-    <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
-    <a class="btn btn-outline-secondary btn-sm"
-       href="{% url 'tournament:league_create' slug=tournament.slug %}">New league</a>
-  {% endif %}
-{% endblock %}
+{% comment %}
+  The Leagues page (core.views.league.LeagueListView): one row per league, as the dashboard's
+  Leagues panel shows them, with sport, teams, stages and order. Managers drag the grips to
+  reorder (reorder.js), Add league opens the form with its catalog templates, and Delete is off
+  with the reason in the row while the league has data (league.in_use).
+{% endcomment %}
 
 {% block tournament_content %}
-<h2 class="h4 mb-3">Leagues</h2>
-
-{% if leagues %}
-  <ul class="list-group" id="league-list"
-      {% if "tournament.leagues.manage" in caps %}data-reorder-url="{% url 'tournament:league_reorder' slug=tournament.slug %}"{% endif %}>
-    {% for league in leagues %}
-      <li class="list-group-item d-flex justify-content-between align-items-center"
-          data-pk="{{ league.pk }}">
-        <span>
-          {% if "tournament.leagues.manage" in caps %}<i class="bi bi-grip-vertical text-muted me-2"></i>{% endif %}
-          <strong>{{ league.abbrev }}</strong> —
-          <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>
-        </span>
-        {% if "tournament.leagues.manage" in caps %}
-          <span class="btn-group btn-group-sm">
-            <a class="btn btn-outline-secondary"
-               href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">Edit</a>
-            <a class="btn btn-outline-danger"
-               href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}">Delete</a>
-          </span>
-        {% endif %}
-      </li>
-    {% endfor %}
-  </ul>
-{% else %}
-  <p class="text-muted">No leagues yet.</p>
-{% endif %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      Leagues <span class="muted">· {{ leagues|length }}{% if "tournament.leagues.manage" in caps and leagues|length > 1 %}<span class="league-hint"> · drag the grips to reorder</span>{% endif %}</span>
+    </div>
+    {% if "tournament.leagues.manage" in caps %}
+      <a class="btn btn-sm btn-primary text-nowrap"
+         href="{% url 'tournament:league_create' slug=tournament.slug %}?next={{ request.path|urlencode }}">Add league</a>
+    {% endif %}
+  </div>
+  {% if leagues %}
+    {% include "league/_list_rows.html" %}
+  {% else %}
+    <div class="panel-empty">
+      No leagues yet.{% if "tournament.leagues.manage" in caps %} Add league offers the standard RoboCupJunior leagues, or start an own one.{% endif %}
+    </div>
+  {% endif %}
+</div>
 {% endblock %}
