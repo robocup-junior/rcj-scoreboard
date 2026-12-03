@@ -89,7 +89,7 @@ entries are written with), `forms.py` (match forms), `modules.py` and
 
 | Package | What it holds |
 |---|---|
-| `rules/` | Scoring as data. A rule set says what earns points, when it counts and how the score is put together. `schema` (the definition and its validator), `engine` (pure: definition + observations -> score), `adapters/` (map and judge payload -> observations, one per league), `service` (a stage's rule set, scoring a run), `rescore`, `library` (the bundled site library and tournament copies), `editor` (reading a posted form into a draft) and `editor_page` (the tabs, cards and fields) and `views` (the editor, a stage's rules and its Rule sets tab, the site library). |
+| `rules/` | Scoring as data. A rule set says what earns points, when it counts and how the score is put together. `schema` (the definition and its validator), `map_items` (the map item types a rule set lists: the contract of a future map builder), `engine` (pure: definition + observations -> score), `adapters/` (map and judge payload -> observations, one per league), `service` (a stage's rule set, scoring a run), `rescore`, `library` (the bundled site library and tournament copies), `editor` (reading a posted form into a draft) and `editor_page` (the tabs, cards and fields) and `views` (the editor, a stage's rules and its Rule sets tab, the site library). |
 
 The judge views (`judging_*.py`) only collect the payload and call `rules.service.score_run`.
 The old per-league scoring functions live on only as the test oracle in

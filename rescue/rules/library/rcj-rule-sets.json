@@ -11,6 +11,57 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": null,
+        "map_items": [
+          {
+            "key": "gap",
+            "label": "Gap",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "intersection",
+            "label": "Intersection",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "obstacle",
+            "label": "Obstacle",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "seesaw",
+            "label": "Seesaw",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "where": "path",
+            "repeats": false,
+            "attributes": []
+          }
+        ],
         "counters": [
           {
             "key": "lop",
@@ -239,6 +290,57 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": null,
+        "map_items": [
+          {
+            "key": "gap",
+            "label": "Gap",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "intersection",
+            "label": "Intersection",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "obstacle",
+            "label": "Obstacle",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "seesaw",
+            "label": "Seesaw",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "where": "path",
+            "repeats": false,
+            "attributes": []
+          }
+        ],
         "counters": [
           {
             "key": "lop",
@@ -467,6 +569,87 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": null,
+        "map_items": [
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "steps",
+            "label": "Steps",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "blue",
+            "label": "Blue tile",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "victim",
+            "label": "Victim",
+            "where": "tile_edge",
+            "repeats": true,
+            "attributes": [
+              {
+                "key": "victim_class",
+                "label": "Victim type",
+                "set_by": "map",
+                "values": [
+                  {
+                    "key": "letter",
+                    "label": "Letter victim"
+                  },
+                  {
+                    "key": "other",
+                    "label": "Cognitive or coloured victim"
+                  }
+                ]
+              },
+              {
+                "key": "kits_allowed",
+                "label": "Rescue kits allowed",
+                "set_by": "map",
+                "number": true
+              },
+              {
+                "key": "tile_class",
+                "label": "Tile type",
+                "set_by": "judge",
+                "values": [
+                  {
+                    "key": "linear",
+                    "label": "Linear tile"
+                  },
+                  {
+                    "key": "floating",
+                    "label": "Floating tile"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
         "counters": [
           {
             "key": "lop",
@@ -658,13 +841,12 @@
             "key": "misidentification",
             "label": "Misidentified victims",
             "counter": "misidentification",
-            "points": -5,
-            "floor": "zero_total"
+            "points": -5
           }
         ],
         "final": {
           "rounding": "none",
-          "min": null,
+          "min": 0,
           "max": null,
           "raw_score": "final"
         }
@@ -680,6 +862,7 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": 600,
+        "map_items": [],
         "counters": [],
         "inputs": [
           {
@@ -724,6 +907,57 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": null,
+        "map_items": [
+          {
+            "key": "gap",
+            "label": "Gap",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "intersection",
+            "label": "Intersection",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "obstacle",
+            "label": "Obstacle",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "seesaw",
+            "label": "Seesaw",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "where": "path",
+            "repeats": false,
+            "attributes": []
+          }
+        ],
         "counters": [
           {
             "key": "lop",
@@ -952,6 +1186,87 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": null,
+        "map_items": [
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "steps",
+            "label": "Steps",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "blue",
+            "label": "Blue tile",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "victim",
+            "label": "Victim",
+            "where": "tile_edge",
+            "repeats": true,
+            "attributes": [
+              {
+                "key": "victim_class",
+                "label": "Victim type",
+                "set_by": "map",
+                "values": [
+                  {
+                    "key": "letter",
+                    "label": "Letter victim"
+                  },
+                  {
+                    "key": "other",
+                    "label": "Cognitive or coloured victim"
+                  }
+                ]
+              },
+              {
+                "key": "kits_allowed",
+                "label": "Rescue kits allowed",
+                "set_by": "map",
+                "number": true
+              },
+              {
+                "key": "tile_class",
+                "label": "Tile type",
+                "set_by": "judge",
+                "values": [
+                  {
+                    "key": "linear",
+                    "label": "Linear tile"
+                  },
+                  {
+                    "key": "floating",
+                    "label": "Floating tile"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
         "counters": [
           {
             "key": "lop",
@@ -1108,13 +1423,12 @@
             "key": "misidentification",
             "label": "Misidentified victims",
             "counter": "misidentification",
-            "points": -5,
-            "floor": "zero_total"
+            "points": -5
           }
         ],
         "final": {
           "rounding": "none",
-          "min": null,
+          "min": 0,
           "max": null,
           "raw_score": "final"
         }
@@ -1130,6 +1444,7 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": 540,
+        "map_items": [],
         "counters": [],
         "inputs": [
           {
@@ -1174,6 +1489,57 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": 480,
+        "map_items": [
+          {
+            "key": "gap",
+            "label": "Gap",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "intersection",
+            "label": "Intersection",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "obstacle",
+            "label": "Obstacle",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "seesaw",
+            "label": "Seesaw",
+            "where": "tile",
+            "repeats": true,
+            "attributes": []
+          },
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "where": "path",
+            "repeats": false,
+            "attributes": []
+          }
+        ],
         "counters": [
           {
             "key": "lop",
@@ -1287,7 +1653,7 @@
         "deductions": [],
         "final": {
           "rounding": "none",
-          "min": null,
+          "min": 0,
           "max": null,
           "raw_score": "final"
         }
@@ -1303,6 +1669,87 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": 480,
+        "map_items": [
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "steps",
+            "label": "Steps",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "blue",
+            "label": "Blue tile",
+            "where": "tile",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "victim",
+            "label": "Victim",
+            "where": "tile_edge",
+            "repeats": true,
+            "attributes": [
+              {
+                "key": "victim_class",
+                "label": "Victim type",
+                "set_by": "map",
+                "values": [
+                  {
+                    "key": "letter",
+                    "label": "Letter victim"
+                  },
+                  {
+                    "key": "other",
+                    "label": "Cognitive or coloured victim"
+                  }
+                ]
+              },
+              {
+                "key": "kits_allowed",
+                "label": "Rescue kits allowed",
+                "set_by": "map",
+                "number": true
+              },
+              {
+                "key": "tile_class",
+                "label": "Tile type",
+                "set_by": "judge",
+                "values": [
+                  {
+                    "key": "linear",
+                    "label": "Linear tile"
+                  },
+                  {
+                    "key": "floating",
+                    "label": "Floating tile"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
         "counters": [
           {
             "key": "misidentification",
@@ -1363,8 +1810,7 @@
             "key": "misidentification",
             "label": "Misidentification",
             "counter": "misidentification",
-            "points": -5,
-            "floor": "zero_total"
+            "points": -5
           }
         ],
         "final": {
@@ -1385,6 +1831,7 @@
       "definition": {
         "schema": 1,
         "time_limit_seconds": 360,
+        "map_items": [],
         "counters": [
           {
             "key": "lop",
@@ -1466,20 +1913,18 @@
             "key": "misidentification",
             "label": "Misidentification",
             "counter": "misidentification",
-            "points": -5,
-            "floor": "zero_total"
+            "points": -5
           },
           {
             "key": "lop",
             "label": "Lack of progress",
             "counter": "lop",
-            "points": -5,
-            "floor": "zero_total"
+            "points": -5
           }
         ],
         "final": {
           "rounding": "none",
-          "min": null,
+          "min": 0,
           "max": null,
           "raw_score": "final"
         }

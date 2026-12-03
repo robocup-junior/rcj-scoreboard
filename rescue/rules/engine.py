@@ -246,17 +246,22 @@ def evaluate(defn: dict, obs: Observations) -> Result:
         total = math.floor(total + (Fraction(1, 2) if isinstance(total, Fraction) else 0.5))
     for ded in defn["deductions"]:
         amount = _counter_total(obs, ded["counter"]) * ded["points"]
-        if ded.get("floor") == "zero_total":
-            amount = max(amount, -max(total, 0))
         total += amount
         if amount:
             breakdown.append(
                 {"element": ded["key"], "label": ded.get("label", ded["key"]), "points": amount}
             )
-    if final.get("min") is not None:
-        total = max(total, final["min"])
-    if final.get("max") is not None:
-        total = min(total, final["max"])
+    for bound, pick, label in (
+        ("min", max, "Lowest possible score"),
+        ("max", min, "Highest possible score"),
+    ):
+        if final.get(bound) is not None:
+            limited = pick(total, final[bound])
+            if limited != total:
+                breakdown.append(
+                    {"element": f"final_{bound}", "label": label, "points": _shown(limited - total)}
+                )
+            total = limited
     time_seconds = None
     if obs.time_seconds is not None:
         limit = defn.get("time_limit_seconds")

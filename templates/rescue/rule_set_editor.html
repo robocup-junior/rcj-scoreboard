@@ -81,7 +81,7 @@
       <p><button type="submit" name="action" value="add:{{ section.key }}" class="btn btn-outline-secondary">{{ section.add_label }}</button></p>
     {% endfor %}
     {% if tab.final %}
-      {% card id="final-0" title="Rounding and limits" %}
+      {% card id="final-0" title="Rounding and limits" subtitle=tab.final.summary %}
         {% if tab.final.problem %}<div class="alert alert-danger" role="alert">{{ tab.final.problem }}</div>{% endif %}
         {% include "rescue/_rule_groups.html" with groups=tab.final.groups %}
       {% endcard %}

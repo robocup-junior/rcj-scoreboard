@@ -12,9 +12,10 @@ import re
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 
+from rescue.rules.map_items import choice_attributes, source_type
 from rescue.rules.schema import validate_detailed
 
-SECTIONS = ("elements", "bonuses", "multipliers", "deductions", "counters", "inputs")
+SECTIONS = ("elements", "bonuses", "multipliers", "deductions", "map_items", "counters", "inputs")
 TABS = (
     ("elements", "Scoring elements", ("elements",),
      "Things that earn points, such as tiles, obstacles or victims. Each says where it comes from, what the judge records and how many points it gives."),
@@ -24,6 +25,8 @@ TABS = (
      "Factors the score is multiplied by after the bonuses."),
     ("deductions", "Deductions", ("deductions",),
      "Points taken off at the end for each count of something, such as a misidentified victim."),
+    ("map_items", "Map items", ("map_items",),
+     "What a map can carry: a speed bump, a ramp, a victim. Each says where it sits and what each one has, such as a victim's type. Scoring elements pick the map items they score; the maps follow these types."),
     ("counters", "Counters and inputs", ("counters", "inputs"),
      "What the judge records besides the elements. Counters are tallies, such as lack of progress; inputs are run-wide ticks or numbers, such as the exit bonus. Bonuses and deductions use them."),
     ("final", "Final score", (),
@@ -32,34 +35,15 @@ TABS = (
 TAB_KEYS = tuple(t[0] for t in TABS)
 ADD_LABELS = {
     "elements": "Add scoring element", "bonuses": "Add bonus", "multipliers": "Add multiplier",
-    "deductions": "Add deduction", "counters": "Add counter", "inputs": "Add input",
+    "deductions": "Add deduction", "map_items": "Add map item", "counters": "Add counter",
+    "inputs": "Add input",
 }  # fmt: skip
 NEW_LABELS = {
     "elements": "New scoring element", "bonuses": "New bonus", "multipliers": "New multiplier",
-    "deductions": "New deduction", "counters": "New counter", "inputs": "New input",
+    "deductions": "New deduction", "map_items": "New map item", "counters": "New counter",
+    "inputs": "New input",
 }  # fmt: skip
 
-SOURCES = {
-    "line": [
-        ("map_items:gap", "Gap tiles on the map"),
-        ("map_items:speedbump", "Speed bumps on the map"),
-        ("map_items:intersection", "Intersections on the map"),
-        ("map_items:ramp", "Ramps on the map"),
-        ("map_items:obstacle", "Obstacles on the map"),
-        ("map_items:seesaw", "Seesaws on the map"),
-        ("sections:checkpoints", "The stretches between checkpoints"),
-        ("sections:last", "The stretch after the last checkpoint"),
-    ],
-    "maze": [
-        ("map_items:checkpoint", "Checkpoints on the map"),
-        ("map_items:speedbump", "Speed bumps on the map"),
-        ("map_items:ramp", "Ramps on the map"),
-        ("map_items:steps", "Steps on the map"),
-        ("map_items:blue", "Blue tiles on the map"),
-        ("map_items:victim", "Victims on the map"),
-    ],
-    "simulation": [],
-}  # fmt: skip
 RUN_SOURCE = ("run", "Once per run")
 JUDGES = [
     ("check", "A tick: achieved or not"),
@@ -72,22 +56,6 @@ JUDGE_WORDS = {
     "count": "The judge enters how many",
     "visits": "The judge enters which visit it was",
     "choice": "The judge picks one of the choices",
-}
-MATCH_WORDS = {
-    "gap": "gap tiles", "speedbump": "speed bumps", "intersection": "intersections",
-    "ramp": "ramps", "obstacle": "obstacles", "seesaw": "seesaws", "checkpoint": "checkpoints",
-    "steps": "steps", "blue": "blue tiles", "victim": "victims",
-}  # fmt: skip
-#: Categories an item can carry, by league: key -> (label, ((value, label), ...)).
-ATTRS = {
-    "victim_class": ("Victim type", (("letter", "Letter victim"), ("other", "Cognitive or coloured victim"))),
-    "tile_class": ("Tile type", (("linear", "Linear tile"), ("floating", "Floating tile"))),
-}  # fmt: skip
-LEAGUE_ATTRS = {"line": (), "maze": ("victim_class", "tile_class"), "simulation": ()}
-BYCAT_CHOICES = {
-    "victim_class+tile_class": "Victim type and tile type",
-    "victim_class": "Victim type",
-    "tile_class": "Tile type",
 }
 ROUNDING = [("half_up", "Round to whole points, halves go up"), ("none", "Do not round")]
 RAW = [("final", "The final score"), ("before_multipliers", "The score before the multipliers")]
@@ -230,12 +198,13 @@ def _simple_cond(c) -> bool:
 
 
 def cond_rows(conds):
-    """``[(kind, number)]`` of the conditions the form shows; the others are kept as they are."""
+    """``[(kind, number)]``, one per condition. A condition the form has no field for (an "any of")
+    is a row of its own, ``keep:<its place>``, so it can be removed like the others."""
     rows = []
-    for c in conds:
+    for n, c in enumerate(conds):
         if not _simple_cond(c):
-            continue
-        if c == {"parent_achieved": True}:
+            rows.append((f"keep:{n}", ""))
+        elif c == {"parent_achieved": True}:
             rows.append(("parent_achieved", ""))
         elif c == {"total_positive": True}:
             rows.append(("total_positive", ""))
@@ -249,12 +218,16 @@ def cond_rows(conds):
 
 
 def read_conds(r: Reader, old, base):
-    out = [c for c in old if not _simple_cond(c)]
+    out = []
     for kind, n in r.rows(base, ("kind", "n")):
         if kind in ("parent_achieved", "total_positive"):
             out.append({kind: True})
         elif kind.startswith("input:"):
             out.append({"input": kind[6:]})
+        elif kind.startswith("keep:"):
+            place = int(kind[5:])
+            if place < len(old):
+                out.append(old[place])
         elif kind.startswith("counter:"):
             try:
                 out.append({"counter_at_least": {"of": kind[8:], "value": int(n or 1)}})
@@ -271,15 +244,15 @@ def read_element(d: dict, old: dict, definition: dict, league_type: str):
     el["source"] = source_dict(r.text("source") or source_value(old["source"]))
     el["judge"] = r.text("judge") or old.get("judge", "check")
     kind = r.text("points_kind") or points_kind(old["points"])
-    el["points"] = _read_points(r, kind, old["points"], league_type)
+    el["points"] = _read_points(r, kind, old["points"], definition, el["source"])
     _set(el, "times_map_count", r.flag("times_map_count"), False)
     if el["source"] == {"map_items": "ramp"}:
         if r.flag("count_unit"):
             el["count_unit"] = "consecutive_run"
         elif "count_unit" in old:
             el["count_unit"] = "instance"
-    if r.flag("max_kits") and league_type == "maze":
-        el["max_per_instance"] = {"by_attribute": "kits_allowed"}
+    if r.text("max_attr"):
+        el["max_per_instance"] = {"by_attribute": r.text("max_attr")}
     else:
         _set(el, "max_per_instance", r.int("max_per", "The limit per item"), None)
     _set(el, "max_total", r.int("max_total", "The limit for the whole run"), None)
@@ -316,7 +289,7 @@ def read_element(d: dict, old: dict, definition: dict, league_type: str):
     return el, r.errors
 
 
-def _read_points(r: Reader, kind: str, old, league_type: str):
+def _read_points(r: Reader, kind: str, old, definition: dict, source: dict):
     if kind == "fixed":
         return r.int("points_fixed", "The points", 0)
     if kind == "by_quantity":
@@ -342,10 +315,10 @@ def _read_points(r: Reader, kind: str, old, league_type: str):
         names = (
             list(old["by_attribute"])
             if isinstance(old, dict) and "by_attribute" in old
-            else list(LEAGUE_ATTRS[league_type])
+            else [a["key"] for a in choice_attributes(source_type(definition, source))]
         )
         table = {}
-        for *cats, pts in r.rows("cat", ("a", "b", "v")):
+        for *cats, pts in r.rows("cat", ("a", "b", "c", "v")):
             values = cats[: len(names)]
             if all(values):
                 table["|".join(values)] = r.int_cell("cat", pts or "0", "Points")
@@ -424,8 +397,39 @@ def read_deduction(d, old, definition, league_type):
     ded["label"] = r.text("label") or old.get("label", old["key"])
     ded["counter"] = r.text("counter") or old["counter"]
     ded["points"] = r.int("points", "The points each", 0)
-    ded["floor"] = "zero_total" if r.flag("floor") else None
     return ded, r.errors
+
+
+def read_map_item(d, old, definition, league_type):
+    r = Reader(d)
+    item = deepcopy(old)
+    item["label"] = r.text("label") or old["label"]
+    item["where"] = r.text("where") or old["where"]
+    item["repeats"] = r.flag("repeats")
+    prior = {a["key"]: a for a in old["attributes"]}
+    attrs: dict[str, dict] = {}  # by the key carried in the row
+    for name, value, set_by, akey, vkey in r.rows(
+        "attr", ("name", "value", "set_by", "akey", "vkey")
+    ):
+        if not name:
+            r.errors["attr"] = "Every row needs the name of its attribute."
+            continue
+        key = akey or next((k for k, a in prior.items() if a["label"] == name), "")
+        attr = next((a for a in attrs.values() if a["key"] == key and key), None)
+        if attr is None:
+            key = key or slug(name, {a["key"] for a in attrs.values()} | set(prior))
+            attr = attrs[key] = {
+                "key": key,
+                "label": name,
+                "set_by": set_by or prior.get(key, {}).get("set_by", "map"),
+            }
+        if value:
+            values = attr.setdefault("values", [])
+            taken = {v["key"] for v in values}
+            kept = vkey if vkey and vkey not in taken else slug(value, taken)
+            values.append({"key": kept, "label": value})
+    item["attributes"] = [a if "values" in a else {**a, "number": True} for a in attrs.values()]
+    return item, r.errors
 
 
 def read_counter(d, old, definition, league_type):
@@ -460,13 +464,16 @@ def read_final(d: dict, definition: dict):
 
 READERS = {
     "elements": read_element, "bonuses": read_bonus, "multipliers": read_multiplier,
-    "deductions": read_deduction, "counters": read_counter, "inputs": read_input,
+    "deductions": read_deduction, "map_items": read_map_item, "counters": read_counter,
+    "inputs": read_input,
 }  # fmt: skip
 
 
 def new_item(section: str, definition: dict) -> dict:
     label = NEW_LABELS[section]
     key = slug(label, {i["key"] for i in definition[section]})
+    if section == "map_items":
+        return {"key": key, "label": label, "where": "tile", "repeats": False, "attributes": []}
     if section == "counters":
         return {"key": key, "label": label, "scope": "run", "min": 0}
     if section == "inputs":
@@ -495,7 +502,7 @@ def new_item(section: str, definition: dict) -> dict:
     counters = definition["counters"]
     if not counters:
         raise CardError("Add a counter first: a deduction is taken for each count of something.")
-    return {"key": key, "label": label, "counter": counters[0]["key"], "points": -1, "floor": None}
+    return {"key": key, "label": label, "counter": counters[0]["key"], "points": -1}
 
 
 def uses(definition: dict, kind: str, key: str) -> list[str]:
@@ -578,6 +585,17 @@ def act(draft: dict, action: str, stored: dict | None = None) -> tuple[str, int 
         raise CardError("That item no longer exists.")
     if name == "remove":
         removed = items[i]
+        if section == "map_items":
+            users = [
+                e["label"]
+                for e in draft["elements"]
+                if e["source"] == {"map_items": removed["key"]}
+            ]
+            if users:
+                raise CardError(
+                    f"{removed['label']} is used by {', '.join(users)}. Change those first.",
+                    (section, i),
+                )
         if section in ("counters", "inputs"):
             users = uses(draft, section, removed["key"])
             if users:
@@ -630,7 +648,8 @@ def problems(draft: dict) -> tuple[dict, list[str]]:
 NOUNS = {
     "elements": ("scoring element", "scoring elements"), "bonuses": ("bonus", "bonuses"),
     "multipliers": ("multiplier", "multipliers"), "deductions": ("deduction", "deductions"),
-    "counters": ("counter", "counters"), "inputs": ("input", "inputs"),
+    "map_items": ("map item", "map items"), "counters": ("counter", "counters"),
+    "inputs": ("input", "inputs"),
 }  # fmt: skip
 
 

@@ -98,6 +98,7 @@ bit for bit; other multipliers use exact `Fraction` arithmetic.
 {
   "schema": 1,
   "time_limit_seconds": 480,          # null = no limit; Simulation 600 cap lives here
+  "map_items": [ ...see Map item types... ],
   "counters": [                       # judge-recorded numbers, no points by themselves
     {"key": "lop", "label": "Lack of progress", "scope": "section" | "run", "min": 0}
   ],
@@ -115,12 +116,55 @@ bit for bit; other multipliers use exact `Fraction` arithmetic.
 }
 ```
 
+### Map item types (the contract a map builder reads)
+
+A rule set lists the **map item types** its maps carry. A type names something *placed on the map*;
+a scoring element with `source: {"map_items": <key>}` scores the items of that type, and the key
+must be declared here (`schema.validate` refuses an element, or a table by category, that reads a
+type or attribute the rules do not have). The adapters map today's map JSON onto these types, so
+scoring is unchanged: the bundled keys equal the names the adapters already emit.
+
+```
+{"key": "victim", "label": "Victim",
+ "where": "tile" | "tile_edge" | "path" | "map",   # on a tile, on a tile edge, at a position along the
+                                                   # path (a Line checkpoint), or a count for the whole map
+ "repeats": true,                                  # a tile can hold several (a Maze tile: up to four victims)
+ "attributes": [                                   # what each item has; integers only
+   {"key": "victim_class", "label": "Victim type", "set_by": "map",
+    "values": [{"key": "letter", "label": "Letter victim"}, {"key": "other", "label": "Cognitive or coloured victim"}]},
+   {"key": "kits_allowed", "label": "Rescue kits allowed", "set_by": "map", "number": true},
+   {"key": "tile_class", "label": "Tile type", "set_by": "judge",
+    "values": [{"key": "linear", "label": "Linear tile"}, {"key": "floating", "label": "Floating tile"}]}]}
+```
+
+- An attribute is a choice of `values` or a whole `number`. `set_by: "map"` attributes come from the
+  map (a victim's type; the rescue kits its health status allows, derived from its rings);
+  `set_by: "judge"` attributes are recorded on the judge screen (a linear or floating tile).
+- Bundled types: Line: gap, speed bump, intersection, ramp, obstacle, seesaw (on a tile) and
+  checkpoint (along the path; the stretches between checkpoints are cut at it). Maze: checkpoint,
+  speed bump, ramp, steps, blue tile (on a tile) and victim (on a tile edge, with the attributes
+  above). Simulation has none.
+- **Judge-only things are not map items.** A rescue kit is deployed by the robot and counted by the
+  judge, so it is a child element of the victim (`source: {"children_of": "victim"}`, `judge:
+  "count"`): the judge screen shows its count field under each scored victim, capped by
+  `max_per_instance: {"by_attribute": "kits_allowed"}` (the kits the victim's health status allows)
+  and by `max_total` (the run cap). The editor says exactly that on the element: "Recorded by the
+  judge for each scored victim: Rescue kit, how many, at most as many as its rescue kits allowed".
+- **Palette and scoring (future map builder).** The palette of a stage's map builder is the map item
+  types of the stage's rule set, placed according to `where` and `repeats`, each with its
+  `set_by: "map"` attributes; scoring then follows from the elements that read those types. Today's
+  map editors keep working unchanged and are not driven by this list yet.
+- The editor has a **Map items** tab: add, edit (name, where it sits, several per tile, one row per
+  attribute value, "set by") and remove; a type an element uses cannot be removed (the message names
+  the elements), and an element's "Comes from" picks a type by its label. A type the current maps do
+  not carry matches nothing until a map builder places it.
+
 ### Element (points from the field)
 
 ```
 {
   "key": "gap", "label": "Gap tile", "group": "Hazards",
-  "source":  {"map_items": "gap"}             # instances from the map adapter
+  "source":  {"map_items": "gap"}             # items of a map item type declared in "map_items"
            | {"sections": "checkpoints"}      # Line: tiles between checkpoints
            | {"children_of": "victim_id"}     # rescue kits belong to a victim
            | {"run": true},                   # one per run (TC achievements)
@@ -198,9 +242,14 @@ read (`count`, `tiles`, `section`, `victim_class`, `tile_class` (judge-set per t
 ### Deduction
 
 ```
-{"key": "misidentification", "counter": "misidentification", "points": -5,
- "floor": "zero_total" | null}     # zero_total: never takes the total below 0
+{"key": "misidentification", "label": "Misidentified victims", "counter": "misidentification", "points": -5}
 ```
+
+A deduction has no limit of its own: floors and limits live on things that add up or compute (a
+bonus's `min`/`max`, a multiplier's `floor_milli`, and `final.min` / `final.max`). "The score is
+never below 0" is `final.min = 0`, applied after the deductions; `schema.validate` refuses any other
+key on a deduction. When the limit changes the total, the breakdown gets a "Lowest possible score"
+(or "Highest possible score") line with the difference.
 
 ### Assembly order (fixed, documented in the editor)
 

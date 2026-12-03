@@ -10,18 +10,13 @@ from contextvars import ContextVar
 from core.web.widgets import PickGroup
 from rescue.rules.editor import (
     ADD_LABELS,
-    ATTRS,
     JUDGE_WORDS,
     JUDGES,
-    LEAGUE_ATTRS,
-    MATCH_WORDS,
     RAW,
     ROUNDING,
     RUN_SOURCE,
-    SOURCES,
     TABS,
     Reader,
-    _simple_cond,
     cond_rows,
     from_milli,
     lower,
@@ -31,6 +26,14 @@ from rescue.rules.editor import (
     term_value,
     uses,
 )
+from rescue.rules.map_items import (
+    WHERE,
+    attribute_label,
+    choice_attributes,
+    number_attributes,
+    source_type,
+    type_by_key,
+)
 
 # --- words -------------------------------------------------------------------------------------------
 
@@ -38,7 +41,8 @@ from rescue.rules.editor import (
 def matches_text(el, definition) -> str:
     source = el["source"]
     if "map_items" in source:
-        return f"{MATCH_WORDS.get(source['map_items'], source['map_items'])} on the map"
+        item_type = type_by_key(definition, source["map_items"])
+        return f"{lower(item_type['label']) if item_type else 'a map item'} on the map"
     if "sections" in source:
         return (
             "the stretches between checkpoints"
@@ -49,7 +53,7 @@ def matches_text(el, definition) -> str:
         parent = next(
             (e for e in definition["elements"] if e["key"] == source["children_of"]), None
         )
-        return f"the items that belong to {parent['label'] if parent else 'another item'}"
+        return f"each scored {lower(parent['label']) if parent else 'item'}"
     return "once per run"
 
 
@@ -71,7 +75,7 @@ def element_summary(el, definition) -> str:
         )
     elif "by_attribute" in points:
         low, high = min(points["table"].values()), max(points["table"].values())
-        by = " and ".join(lower(ATTRS[a][0]) for a in points["by_attribute"] if a in ATTRS)
+        by = " and ".join(lower(attribute_label(definition, a)) for a in points["by_attribute"])
         text = f"{low} to {high} points, by {by}"
     else:
         text = "The number the judge types"
@@ -184,24 +188,51 @@ def _cond_cols(d, *, parent):
     ]
 
 
+def cond_words(cond, d) -> str:
+    """A condition the form has no field for, in words."""
+    inputs = {i["key"]: i["label"] for i in d["inputs"]}
+    counters = {c["key"]: c["label"] for c in d["counters"]}
+    if "any" in cond:
+        return "Any of: " + ", or ".join(cond_words(c, d) for c in cond["any"])
+    if "input" in cond:
+        return f"{inputs.get(cond['input'], 'An input')} is on"
+    if cond == {"total_positive": True}:
+        return "The score so far is above 0"
+    if cond == {"parent_achieved": True}:
+        return "The item it belongs to counted"
+    if "counter_at_least" in cond:
+        arg = cond["counter_at_least"]
+        name = counters.get(arg.get("of"), "A count")
+        return (
+            f"{name} is at least {arg['value']}"
+            if "value" in arg
+            else f"{name} reaches the number on the map"
+        )
+    return "A condition set by the library rules"
+
+
 def _conds_field(prefix, d, conds, label="", *, parent=False):
+    cols = _cond_cols(d, parent=parent)
     field = _rows(
-        prefix,
-        "cond",
-        label,
-        _cond_cols(d, parent=parent),
-        [list(r) for r in cond_rows(conds)],
-        add="Add a condition",
+        prefix, "cond", label, cols, [list(r) for r in cond_rows(conds)], add="Add a condition"
     )
-    if any(not _simple_cond(c) for c in conds):
-        field["help"] = "It also has conditions that are not shown here; they are kept as they are."
+    for row, (kind, _n) in zip(field["rows"], cond_rows(conds), strict=False):
+        if kind.startswith("keep:"):  # this row's list offers the condition it stands for
+            cell = row["cells"][0]
+            cell["choices"] = [*cell["choices"], (kind, cond_words(conds[int(kind[5:])], d))]
     return field
 
 
 def element_card(ctx, el, i, v):
     prefix, d, league = f"elements-{i}-", ctx.d, ctx.league
     kind, pts = points_kind(el["points"]), el["points"]
-    sources = [*SOURCES[league], RUN_SOURCE]
+    sources = [(f"map_items:{t['key']}", f"{t['label']} on the map") for t in d["map_items"]]
+    if any(t["key"] == "checkpoint" for t in d["map_items"]):
+        sources += [
+            ("sections:checkpoints", "The stretches between checkpoints"),
+            ("sections:last", "The stretch after the last checkpoint"),
+        ]
+    sources.append(RUN_SOURCE)
     sources += [
         (f"children_of:{e['key']}", f"Belongs to: {e['label']}")
         for e in d["elements"]
@@ -217,25 +248,32 @@ def element_card(ctx, el, i, v):
     ]
     if league == "line" or kind == "per_tile_by_attempt":
         kinds.append(("per_tile_by_attempt", "A list per tile, by attempt"))
-    if LEAGUE_ATTRS[league] or kind == "by_attribute":
+    item_type = source_type(d, el["source"])
+    cats = choice_attributes(item_type)
+    if cats or kind == "by_attribute":
         kinds.append(("by_attribute", "A table by category"))
     if ctx.number_inputs or kind == "from_input":
         kinds.append(("from_input", "A number the judge types"))
-    names = list(pts["by_attribute"]) if kind == "by_attribute" else list(LEAGUE_ATTRS[league])
+    names = list(pts["by_attribute"]) if kind == "by_attribute" else [a["key"] for a in cats]
+    by_key = {a["key"]: a for a in item_type.get("attributes", [])} if item_type else {}
     cat_cols = [
-        {"name": slot, "label": ATTRS[a][0], "kind": "pick", "choices": list(ATTRS[a][1])}
-        for slot, a in zip("ab", names, strict=False)
+        {
+            "name": slot,
+            "label": attribute_label(d, a),
+            "kind": "pick",
+            "choices": [(x["key"], x["label"]) for x in by_key.get(a, {}).get("values", [])],
+        }
+        for slot, a in zip("abc", names, strict=False)
     ] + [{"name": "v", "label": "Points", "kind": "number"}]
     cat_rows = (
         [[*key.split("|"), str(x)] for key, x in pts["table"].items()]
         if kind == "by_attribute"
         else []
     )
-    cat_rows = [r if len(names) == 2 else [*r[:-1], r[-1]] for r in cat_rows]
     mul = el.get("multiply_by_attribute")
     mul_choices = [
-        (PickGroup(ATTRS[a][0]), [(f"{a}|{val}", lab) for val, lab in ATTRS[a][1]])
-        for a in LEAGUE_ATTRS[league]
+        (PickGroup(a["label"]), [(f"{a['key']}|{x['key']}", x["label"]) for x in a["values"]])
+        for a in cats
     ]
     mul_rows = (
         [[f"{mul['attribute']}|{k}", from_milli(x)] for k, x in mul["table"].items()] if mul else []
@@ -376,14 +414,20 @@ def element_card(ctx, el, i, v):
             v("max_per", max_per if isinstance(max_per, int) else ""),
         )
     ]
-    if league == "maze":
+    limit_by = number_attributes(item_type)
+    if limit_by:
         limits.append(
             _field(
                 prefix,
-                "max_kits",
-                "Limited by what the victim allows (kits)",
-                "check",
-                v("max_kits", isinstance(max_per, dict)),
+                "max_attr",
+                "Or at most as many as",
+                "pick",
+                v("max_attr", max_per["by_attribute"] if isinstance(max_per, dict) else ""),
+                choices=[
+                    ("", "No limit from an attribute"),
+                    *((a["key"], a["label"]) for a in limit_by),
+                ],
+                help="Takes the number each item carries, such as the rescue kits a victim allows.",
             )
         )
     limits.append(
@@ -401,6 +445,8 @@ def element_card(ctx, el, i, v):
         ("Limits", limits),
         ("Only counts if", [_conds_field(prefix, d, el.get("requires", []), parent=True)]),
     ]
+    if "children_of" in el["source"]:
+        return groups, element_summary(el, d), child_note(el, d, item_type)
     how = (
         "The judge types the number"
         if kind == "from_input"
@@ -408,6 +454,25 @@ def element_card(ctx, el, i, v):
     )
     seen = f" · {ctx.counts[el['key']]}" if el["key"] in ctx.counts else ""
     return groups, element_summary(el, d), f"Matches {matches_text(el, d)}{seen} · {how}"
+
+
+def child_note(el, d, item_type) -> str:
+    """A judge-only thing (a rescue kit) is not on the map: the judge records it for each scored
+    item of its parent."""
+    parent = next(e for e in d["elements"] if e["key"] == el["source"]["children_of"])
+    what = {
+        "count": f"{el['label']}, how many",
+        "check": f"{el['label']}, ticked",
+        "visits": f"{el['label']}, which visit",
+        "choice": f"{el['label']}, one of the choices",
+    }.get(el.get("judge", "check"), el["label"])
+    text = f"Recorded by the judge for each scored {lower(parent['label'])}: {what}"
+    per = el.get("max_per_instance")
+    if isinstance(per, dict):
+        text += f", at most as many as its {lower(attribute_label(d, per['by_attribute']))}"
+    if el.get("max_total") is not None:
+        text += f", at most {el['max_total']} in a run"
+    return text
 
 
 def bonus_card(ctx, b, i, v):
@@ -474,6 +539,68 @@ def multiplier_card(ctx, m, i, v):
     return [("The multiplier", fields)], multiplier_summary(m), ""
 
 
+def map_item_card(ctx, item, i, v):
+    prefix, d = f"map_items-{i}-", ctx.d
+    rows = []
+    for attr in item["attributes"]:
+        for value in attr.get("values") or [{"label": ""}]:
+            rows.append(
+                [attr["label"], value["label"], attr["set_by"], attr["key"], value.get("key", "")]
+            )
+    groups = [
+        (
+            "The map item",
+            [
+                _field(prefix, "label", "Name", "text", v("label", item["label"])),
+                _field(
+                    prefix,
+                    "where",
+                    "Where it sits",
+                    "pick",
+                    v("where", item["where"]),
+                    choices=list(WHERE.items()),
+                ),
+                _field(
+                    prefix,
+                    "repeats",
+                    "A tile can hold several of them",
+                    "check",
+                    v("repeats", item["repeats"]),
+                ),
+            ],
+        ),
+        (
+            "What each one has",
+            [
+                _rows(
+                    prefix,
+                    "attr",
+                    "",
+                    [
+                        {"name": "name", "label": "Attribute", "kind": "text"},
+                        {"name": "value", "label": "Value", "kind": "text"},
+                        {
+                            "name": "set_by",
+                            "label": "Set by",
+                            "kind": "pick",
+                            "choices": [("map", "The map"), ("judge", "The judge")],
+                        },
+                        {"name": "akey", "label": "", "kind": "hidden"},
+                        {"name": "vkey", "label": "", "kind": "hidden"},
+                    ],
+                    rows,
+                    add="Add an attribute value",
+                    help="One row per value of a choice, such as a victim's type. Leave Value empty for a number. An attribute the judge sets, such as a linear or floating tile, is recorded on the judge screen.",
+                )
+            ],
+        ),
+    ]
+    users = [e["label"] for e in d["elements"] if e["source"] == {"map_items": item["key"]}]
+    summary = f"{WHERE[item['where']]}" + (", several per tile" if item["repeats"] else "")
+    note = f"Scored by: {', '.join(users)}" if users else "No scoring element uses it yet."
+    return groups, summary, note
+
+
 def deduction_card(ctx, ded, i, v):
     prefix = f"deductions-{i}-"
     groups = [
@@ -481,7 +608,6 @@ def deduction_card(ctx, ded, i, v):
             _field(prefix, "label", "Name", "text", v("label", ded.get("label", ded["key"]))),
             _field(prefix, "counter", "Taken for each count of", "pick", v("counter", ded["counter"]), choices=ctx.counter_choices),
             _field(prefix, "points", "Points for each", "number", v("points", ded["points"]), help="Use a negative number to take points off."),
-            _field(prefix, "floor", "Never take the score below 0", "check", v("floor", ded.get("floor") == "zero_total")),
         ])
     ]  # fmt: skip
     name = dict(ctx.counter_choices).get(ded["counter"], "count")
@@ -521,7 +647,8 @@ def input_card(ctx, item, i, v):
 
 CARD_BUILDERS = {
     "elements": element_card, "bonuses": bonus_card, "multipliers": multiplier_card,
-    "deductions": deduction_card, "counters": counter_card, "inputs": input_card,
+    "deductions": deduction_card,
+    "map_items": map_item_card, "counters": counter_card, "inputs": input_card,
 }  # fmt: skip
 
 
@@ -531,11 +658,23 @@ def final_groups(definition, v):
         ("", [
             _field(prefix, "rounding", "Rounding", "pick", v("rounding", final["rounding"]), choices=ROUNDING),
             _field(prefix, "raw_score", "The raw score shown with a run is", "pick", v("raw_score", final["raw_score"]), choices=RAW),
-            _field(prefix, "min", "Lowest score", "number", v("min", "" if final["min"] is None else final["min"])),
-            _field(prefix, "max", "Highest score", "number", v("max", "" if final["max"] is None else final["max"])),
+            _field(prefix, "min", "Lowest possible score", "number", v("min", "" if final["min"] is None else final["min"]), help="Applied after the deductions. 0 means the score is never below 0."),
+            _field(prefix, "max", "Highest possible score", "number", v("max", "" if final["max"] is None else final["max"])),
             _field(prefix, "time_limit", "Time limit in seconds", "number", v("time_limit", "" if definition.get("time_limit_seconds") is None else definition["time_limit_seconds"])),
         ])
     ]  # fmt: skip
+
+
+def final_summary(definition) -> str:
+    final = definition["final"]
+    parts = ["Rounded to whole points" if final["rounding"] == "half_up" else "Not rounded"]
+    if final["min"] is not None:
+        parts.append(
+            "Never below 0" if final["min"] == 0 else f"Lowest possible score {final['min']}"
+        )
+    if final["max"] is not None:
+        parts.append(f"Highest possible score {final['max']}")
+    return " · ".join(parts)
 
 
 def _values(data, prefix, shown):
@@ -598,6 +737,7 @@ def build(draft, league_type, *, data=None, errors=None, focus=None, counts=None
             final = {
                 "groups": [{"title": t, "fields": fs} for t, fs in groups],
                 "problem": errs.get("_card", ""),
+                "summary": final_summary(draft),
             }
         tabs.append(
             {

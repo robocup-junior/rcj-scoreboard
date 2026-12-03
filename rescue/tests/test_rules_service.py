@@ -108,14 +108,32 @@ def test_points_by_visit_use_the_last_value_for_later_visits():
     assert evaluate(_definition(elements=[blue]), obs).score == 30 + 10 + 0
 
 
-def test_a_deduction_never_takes_the_total_below_zero_when_asked():
+def test_the_lowest_possible_score_is_applied_after_the_deductions_and_shown_in_the_breakdown():
     definition = _definition(
         counters=[{"key": "mis", "label": "Mis", "scope": "run"}],
         elements=[_element("a", {"run": True}, 12)],
-        deductions=[{"key": "d", "counter": "mis", "points": -5, "floor": "zero_total"}],
+        deductions=[{"key": "d", "counter": "mis", "points": -5}],
+        final={"min": 0},
     )
     obs = Observations(instances={"run:a": [Instance("a", True)]}, counters={"mis": 5})
-    assert evaluate(definition, obs).score == 0
+    result = evaluate(definition, obs)
+    assert result.score == 0
+    assert result.breakdown[-1] == {
+        "element": "final_min",
+        "label": "Lowest possible score",
+        "points": 13,
+    }
+    assert evaluate({**definition, "final": {**definition["final"], "min": None}}, obs).score == -13
+
+
+def test_a_deduction_with_a_floor_of_its_own_is_refused():
+    definition = _definition(
+        counters=[{"key": "mis", "label": "Mis", "scope": "run"}],
+        deductions=[
+            {"key": "d", "label": "D", "counter": "mis", "points": -5, "floor": "zero_total"}
+        ],
+    )
+    assert any("setting these rules do not know" in p for p in validate(definition))
 
 
 def test_a_multiplier_is_exact_and_halves_round_up():
@@ -438,3 +456,48 @@ def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
         ).count()
         == 2
     )
+
+
+# --- map items ----------------------------------------------------------------------------------------
+
+
+def _with_item(**item):
+    return _definition(
+        map_items=[
+            {
+                "key": "tile",
+                "label": "Tile",
+                "where": "tile",
+                "repeats": False,
+                "attributes": [],
+                **item,
+            }
+        ],
+        elements=[_element("a", {"map_items": "tile"}, 1)],
+    )
+
+
+def test_an_element_must_come_from_a_map_item_the_rules_declare():
+    assert validate(_with_item()) == []
+    missing = _definition(elements=[_element("a", {"map_items": "ghost"}, 1)])
+    assert any("map item it comes from no longer exists" in p for p in validate(missing))
+
+
+def test_a_map_item_says_where_it_sits_and_each_attribute_is_a_choice_or_a_number():
+    assert any("choose where it sits" in p for p in validate(_with_item(where="nowhere")))
+    both = {
+        "key": "x",
+        "label": "X",
+        "set_by": "map",
+        "number": True,
+        "values": [{"key": "a", "label": "A"}],
+    }
+    assert any("either a choice or a number" in p for p in validate(_with_item(attributes=[both])))
+    nobody = {"key": "x", "label": "X", "number": True}
+    assert any("say who sets" in p for p in validate(_with_item(attributes=[nobody])))
+
+
+def test_a_table_by_category_may_only_read_attributes_of_the_map_item_it_scores():
+    definition = _with_item()
+    definition["elements"][0]["points"] = {"by_attribute": ["colour"], "table": {"red": 1}}
+    assert any("has no attribute 'colour'" in p for p in validate(definition))

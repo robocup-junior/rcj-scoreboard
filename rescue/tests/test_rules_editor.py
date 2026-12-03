@@ -375,3 +375,123 @@ def test_summaries_read_as_sentences():
     deduction = definition["deductions"][0]
     card = editor_page.build(definition, "maze")["tabs"][3]["sections"][0]["cards"][0]
     assert card["summary"] == f"{deduction['label']}: {deduction['points']} points each"
+
+
+def test_an_any_of_condition_is_a_row_that_can_be_removed():
+    definition = rule_set_for(_run_stage()).definition
+    index = next(i for i, b in enumerate(definition["bonuses"]) if b["key"] == "showed_up")
+    post = _fields(definition, "line")
+    row = post[f"bonuses-{index}-cond_0_kind"]
+    assert row == "keep:0"
+    kept, errors = editor.read_draft(definition, post, "line")
+    assert errors == {} and kept["bonuses"][index]["when"] == definition["bonuses"][index]["when"]
+    page = editor_page.build(definition, "line")
+    words = [
+        label
+        for tab in page["tabs"]
+        for s in tab["sections"]
+        for card in s["cards"]
+        for g in card["groups"]
+        for f in g["fields"]
+        if f["name"] == f"bonuses-{index}-cond"
+        for r in f["rows"][:1]
+        for _v, label in r["cells"][0]["choices"][-1:]
+    ]
+    assert words == ["Any of: Showed up is on, or The score so far is above 0"]
+    del post[f"bonuses-{index}-cond_0_kind"]
+    removed, _ = editor.read_draft(definition, post, "line")
+    assert removed["bonuses"][index]["when"] == []
+
+
+def test_a_deduction_has_no_floor_and_the_final_score_says_never_below_zero():
+    definition = rule_set_for(_run_stage(stage_type="maze")).definition
+    assert definition["final"]["min"] == 0
+    page = editor_page.build(definition, "maze")
+    names = [
+        f["name"]
+        for tab in page["tabs"]
+        for s in tab["sections"]
+        for c in s["cards"]
+        for g in c["groups"]
+        for f in g["fields"]
+        if c["section"] == "deductions"
+    ]
+    assert names and not any(n.endswith("-floor") for n in names)
+    assert "Never below 0" in page["tabs"][-1]["final"]["summary"]
+
+
+def _maze():
+    return rule_set_for(_run_stage(stage_type="maze")).definition
+
+
+def test_a_map_item_in_use_cannot_be_removed_and_the_message_names_what_uses_it():
+    draft = editor.deepcopy(_maze())
+    victim = next(i for i, t in enumerate(draft["map_items"]) if t["key"] == "victim")
+    with pytest.raises(editor.CardError, match="Victim is used by Victim") as caught:
+        editor.act(draft, f"remove:map_items:{victim}")
+    assert caught.value.at == ("map_items", victim)
+    editor.act(draft, "add:map_items")
+    last = len(draft["map_items"]) - 1
+    editor.act(draft, f"remove:map_items:{last}")
+    assert draft == _maze()
+
+
+def test_an_element_comes_from_a_map_item_picked_by_its_label_and_a_new_type_is_offered():
+    draft = editor.deepcopy(_maze())
+    editor.act(draft, "add:map_items")
+    page = editor_page.build(draft, "maze")
+    elements = next(t for t in page["tabs"] if t["key"] == "elements")
+    source = next(
+        f
+        for g in elements["sections"][0]["cards"][0]["groups"]
+        for f in g["fields"]
+        if f["name"].endswith("-source")
+    )
+    labels = [label for _value, label in source["choices"]]
+    assert "Victim on the map" in labels and "New map item on the map" in labels
+    assert not any("map_items:" in label for label in labels)
+
+
+def test_a_map_items_attributes_are_edited_as_rows_and_a_rename_keeps_the_key():
+    definition = _maze()
+    victim = next(i for i, t in enumerate(definition["map_items"]) if t["key"] == "victim")
+    p = f"map_items-{victim}-"
+    post = _fields(definition, "maze")
+    assert post[f"{p}attr_0_akey"] == "victim_class"
+    for n in (0, 1):  # the two rows of "Victim type", renamed
+        post[f"{p}attr_{n}_name"] = "Kind of victim"
+    post[f"{p}attr_9_name"] = "Weight"
+    post[f"{p}attr_9_set_by"] = "map"
+    draft, errors = editor.read_draft(definition, post, "maze")
+    assert errors == {}
+    attrs = {a["key"]: a for a in draft["map_items"][victim]["attributes"]}
+    assert attrs["victim_class"]["label"] == "Kind of victim"
+    assert [v["key"] for v in attrs["victim_class"]["values"]] == ["letter", "other"]
+    assert attrs["weight"] == {"key": "weight", "label": "Weight", "set_by": "map", "number": True}
+    assert editor.problems(draft) == ({}, [])
+    for n in (0, 1):  # take the attribute out: the victim's table by type has nothing to read
+        for cell in ("name", "value", "set_by", "akey", "vkey"):
+            post.pop(f"{p}attr_{n}_{cell}", None)
+    draft, _ = editor.read_draft(definition, post, "maze")
+    problems, _ = editor.problems(draft)
+    assert any("no attribute" in text for found in problems.values() for text in found.values())
+
+
+def test_the_rescue_kit_is_a_judge_count_under_each_scored_victim_and_not_a_map_item():
+    definition = _maze()
+    assert "rescue_kit" not in [t["key"] for t in definition["map_items"]]
+    kit = next(e for e in definition["elements"] if e["key"] == "rescue_kit")
+    assert kit["source"] == {"children_of": "victim"} and kit["judge"] == "count"
+    assert kit["max_per_instance"] == {"by_attribute": "kits_allowed"}
+    page = editor_page.build(definition, "maze")
+    note = next(
+        c["note"]
+        for t in page["tabs"]
+        for s in t["sections"]
+        for c in s["cards"]
+        if c["title"] == "Rescue kit"
+    )
+    assert note == (
+        "Recorded by the judge for each scored victim: Rescue kit, how many, "
+        "at most as many as its rescue kits allowed, at most 8 in a run"
+    )

@@ -9,15 +9,15 @@
 {% elif f.kind == "rows" %}
   <div data-rule-rows>
     {% if f.label %}<div class="form-label">{{ f.label }}</div>{% endif %}
-    <div class="rule-row rule-row-head" aria-hidden="true">{% for c in f.cols %}<div class="rule-cell rule-cell-{{ c.kind }}">{{ c.label }}</div>{% endfor %}<div class="rule-row-end"></div></div>
+    <div class="rule-row rule-row-head" aria-hidden="true">{% for c in f.cols %}{% if c.kind != "hidden" %}<div class="rule-cell rule-cell-{{ c.kind }}">{{ c.label }}</div>{% endif %}{% endfor %}<div class="rule-row-end"></div></div>
     {% for row in f.rows %}
     <div class="rule-row"{% if row.spare %} data-spare{% endif %}>
       {% for c in row.cells %}
-      <div class="rule-cell rule-cell-{{ c.kind }}"{% if c.show %} data-show-name="{{ c.show.name }}" data-show-prefix="{{ c.show.prefix }}"{% endif %}>
+      {% if c.kind == "hidden" %}<input type="hidden" name="{{ c.name }}" value="{{ c.value }}">{% else %}<div class="rule-cell rule-cell-{{ c.kind }}"{% if c.show %} data-show-name="{{ c.show.name }}" data-show-prefix="{{ c.show.prefix }}"{% endif %}>
         <span class="form-label d-block rule-cell-label">{{ c.label }}</span>
         {% if c.kind == "pick" %}{% picklist c.name c.choices selected=c.value single=True label=c.label submit=False empty="Choose" id=c.id %}
         {% else %}<input class="form-control" type="{% if c.kind == 'number' %}number{% else %}text{% endif %}" id="{{ c.id }}" name="{{ c.name }}" value="{{ c.value }}" aria-label="{{ c.label }}">{% endif %}
-      </div>
+      </div>{% endif %}
       {% endfor %}
       <div class="rule-row-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-row-remove hidden>Remove row</button></div>
     </div>
