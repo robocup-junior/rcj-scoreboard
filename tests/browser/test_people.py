@@ -74,8 +74,9 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     page.get_by_label("First name", exact=True).fill("Vera")
     page.get_by_label("Last name", exact=True).fill("Newcomer")
     page.get_by_role("button", name="Add Runner", exact=True).click()
-    page.get_by_role("button", name=f"Add {referee.label}", exact=True).click()
-    page.get_by_role("button", name=f"Move {referee.label} up", exact=True).click()
+    page.get_by_role("button", name="Add Soccer · Referee", exact=True).click()
+    page.get_by_role("button", name="Move Soccer · Referee up", exact=True).click()
+    page.locator('input[name="leagues"]').check()  # the referee card asks for a league
     page.get_by_label("English", exact=True).check()
     page.get_by_label("German", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
