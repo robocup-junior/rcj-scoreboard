@@ -513,14 +513,29 @@ def uses(definition: dict, kind: str, key: str) -> list[str]:
     return found
 
 
+def _shaped(loaded) -> bool:
+    """Whether ``loaded`` has the shape the editor reads: every section a list of items with a
+    key, and ``final`` an object. Whether the rules are sound is for Save to say."""
+    return (
+        isinstance(loaded, dict)
+        and isinstance(loaded.get("final"), dict)
+        and all(
+            isinstance(loaded.get(s), list)
+            and all(isinstance(i, dict) and isinstance(i.get("key"), str) for i in loaded[s])
+            for s in SECTIONS
+        )
+    )
+
+
 def base_of(definition: dict, data: dict) -> dict:
-    """The draft the posted form was made from: the page carries it (``draft``) so Add, Remove and
-    the arrows survive until Save. A draft that is missing or not sound is the stored rules."""
+    """The draft the posted form was made from: the page carries it (``draft``), sound or not, so
+    Add, Remove and the arrows survive a problem and the fields land on the items they came from.
+    A draft that is missing or cannot be read is the stored rules."""
     try:
         loaded = json.loads(data.get("draft") or "")
     except ValueError:
         return definition
-    return loaded if isinstance(loaded, dict) and not validate_detailed(loaded) else definition
+    return loaded if _shaped(loaded) else definition
 
 
 def read_draft(definition: dict, data: dict, league_type: str):

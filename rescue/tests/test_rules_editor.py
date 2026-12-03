@@ -289,3 +289,34 @@ def test_a_refused_table_cell_keeps_what_was_typed_in_it(client):
     page = resp.content.decode()
     assert resp.status_code == 400 and "Times must be whole numbers." in page
     assert 'name="bonuses-0-term_0_times" value="1.5"' in page
+
+
+def test_a_removal_survives_a_refused_save_and_the_fix_lands_on_the_right_items(client):
+    stage = _run_stage()
+    rule_set = rule_set_for(stage)
+    _host_client(client, stage.league.tournament)
+    url = _editor_url(stage, rule_set)
+    elements = rule_set.definition["elements"]
+    removed, kept = elements[0]["key"], elements[1]["key"]
+    post = {**_fields(rule_set.definition, "line"), "action": "remove:elements:0"}
+    draft = json.loads(client.post(url, post).context["draft_json"])
+    # A problem in the kept element: a points table that skips 2.
+    first = f"elements-0-"
+    post = {
+        **_fields(draft, "line"),
+        f"{first}points_kind": "by_quantity",
+        f"{first}qty_0_k": "1", f"{first}qty_0_v": "5",
+        f"{first}qty_1_k": "3", f"{first}qty_1_v": "9",
+    }  # fmt: skip
+    resp = client.post(url, post)
+    assert resp.status_code == 400
+    carried = json.loads(resp.context["draft_json"])
+    assert [e["key"] for e in carried["elements"]] == [e["key"] for e in draft["elements"]]
+    # Fix it and save the page as it now stands: the removal is stored and the table landed on
+    # the element it was typed for, not on its neighbour.
+    post = {**_fields(carried, "line"), f"{first}qty_1_k": "2"}
+    assert client.post(url, post).status_code == 302
+    rule_set.refresh_from_db()
+    saved = rule_set.definition["elements"]
+    assert removed not in [e["key"] for e in saved]
+    assert saved[0]["key"] == kept and saved[0]["points"] == {"by_quantity": {"1": 5, "2": 9}}
