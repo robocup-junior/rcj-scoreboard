@@ -1,5 +1,5 @@
 {% load picklist_tags %}{# The filters of the Rule sets tab and the site library, inside templates/_saved_filter_bar.html. A tournament has a League pick list (the rule sets its leagues score with); the site library, which has no leagues, has a League pick list of the kinds of league. #}
-{% if scope %}<div>{% include "_league_filter.html" with filter_id="rule-sets-league" %}</div>{% else %}
+{% if not scope %}
 <div>
   <span class="fbar-label">League</span>
   {% picklist "type" type_choices selected=selected_types popover="Leagues" noun="leagues selected" id="rule-sets-type" %}

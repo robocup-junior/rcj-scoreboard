@@ -120,7 +120,6 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
         "rescue:round_delete",
         "rescue:rounds",
-        "rescue:rule_sets",
         "rescue:rule_set_edit",
         "rescue:ranking_overall",
         "rescue:ranking_runs",

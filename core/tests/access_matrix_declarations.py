@@ -328,7 +328,6 @@ CAPABILITIES = {
     "onstage:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
-    "rescue:rule_sets": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),

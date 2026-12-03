@@ -422,36 +422,75 @@ def test_the_rules_card_offers_re_scoring_after_an_edit_and_the_tab_copies_from_
     assert b"1 run scored with version 1" in page.content
     assert b"Re-score with the current rules" in page.content
 
-    tab = reverse("rescue:rule_sets", kwargs={"slug": tournament.slug})
-    site = library.library_rows().get(name="Rescue Maze 2026")
-    client.post(tab, {"action": "copy_library", "rule_set": site.pk})
-    assert RescueRuleSet.objects.filter(tournament=tournament, source=site).exists()
+
+# --- the stage's Templates tab ----------------------------------------------------------------------------
 
 
-# --- the Rule sets tab and the site library --------------------------------------------------------------
+def _templates_url(stage):
+    return (
+        reverse(
+            "rescue:stage_rules",
+            kwargs={
+                "slug": stage.league.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+            },
+        )
+        + "?tab=templates"
+    )
 
 
-def test_a_new_rule_set_is_valid_and_opens_in_the_editor(client):
-    tournament = _run_stage().league.tournament
-    _host_client(client, tournament)
-    tab = reverse("rescue:rule_sets", kwargs={"slug": tournament.slug})
-    resp = client.post(tab, {"name": "Club cup", "league_type": "maze"})
-    row = RescueRuleSet.objects.get(tournament=tournament, name="Club cup")
-    assert resp.status_code == 302 and resp.url == _editor_url(tournament, row)
-    assert row.league_type == "maze" and validate(row.definition) == []
-    assert client.post(tab, {"name": "Club cup", "league_type": "maze"}).status_code == 302
-    assert RescueRuleSet.objects.filter(tournament=tournament, name="Club cup").count() == 1
-
-
-def test_the_name_filter_narrows_the_copies_and_the_library(client):
+def test_the_templates_tab_offers_only_rule_sets_that_fit_the_stage(client):
     stage = _run_stage()
+    _host_client(client, stage.league.tournament)
+    page = client.get(_templates_url(stage)).content.decode()
+    assert "Rescue Line 2024" in page  # same league, standard
+    for other in ("Rescue Maze 2026", "Rescue Line Entry 2026", "Technical Challenge 2026"):
+        assert other not in page
+    assert 'name="league"' not in page and 'name="league_type"' not in page
+
+
+def test_a_line_entry_stage_sees_only_the_entry_rules(client):
+    tournament = TournamentFactory()
+    league = _rescue_league(tournament)
+    provision_rescue_league(league, "line_entry")
+    stage = league.stages.get()
+    _host_client(client, tournament)
+    page = client.get(_templates_url(stage)).content.decode()
+    assert "Rescue Line Entry 2026" in page and "Rescue Line 2024" not in page
+
+
+def test_a_new_rule_set_from_a_stage_is_for_its_league_and_returns_to_the_stage(client):
+    stage = _run_stage(stage_type="maze")
     tournament = stage.league.tournament
     _host_client(client, tournament)
-    tab = reverse("rescue:rule_sets", kwargs={"slug": tournament.slug})
-    page = client.get(tab, {"q": "Maze"}).content.decode()
-    assert "Rescue Maze 2026" in page  # in the library
-    assert 'data-rule-set="' not in page  # the Line copy is filtered out
-    assert 'data-rule-set="' in client.get(tab, {"q": "Line"}).content.decode()
+    url = _templates_url(stage)
+    resp = client.post(url, {"name": "Club cup", "league_type": "line", "action": "create"})
+    assert resp.status_code == 302 and resp.url == url
+    row = RescueRuleSet.objects.get(tournament=tournament, name="Club cup")
+    assert (row.league_type, row.kind, row.variant) == ("maze", "standard", "")
+    assert validate(row.definition) == []
+    site = library.library_rows().get(name="Rescue Maze 2024")
+    resp = client.post(url, {"action": "copy_library", "rule_set": site.pk})
+    assert (
+        resp.url == url
+        and RescueRuleSet.objects.filter(tournament=tournament, source=site).exists()
+    )
+    wrong = library.library_rows().get(name="Rescue Line 2026")
+    assert client.post(url, {"action": "copy_library", "rule_set": wrong.pk}).status_code == 404
+
+
+def test_the_sport_section_has_no_rule_sets_entry_and_the_old_tournament_list_is_gone(client):
+    from django.urls import NoReverseMatch
+
+    with pytest.raises(NoReverseMatch):
+        reverse("rescue:rule_sets", kwargs={"slug": "x"})
+    stage = _run_stage()
+    _host_client(client, stage.league.tournament)
+    html = client.get(
+        reverse("rescue:landing", kwargs={"slug": stage.league.tournament.slug})
+    ).content.decode()
+    assert "rule-sets" not in html and ">Rule sets<" not in html
 
 
 def test_the_site_library_creates_loads_and_lists_for_site_admins(client, django_user_model):

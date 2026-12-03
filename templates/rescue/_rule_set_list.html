@@ -6,8 +6,7 @@
   <input type="hidden" name="action" value="create">
   <div><label class="form-label" for="new-rule-set-name">Name</label>
     <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" placeholder="Name" required></div>
-  <div><span class="fbar-label">For</span>
-    {% picklist "league_type" new_for_choices selected=new_for single=True label="For" id="new-rule-set-for" %}</div>
+  <p class="muted mb-2 align-self-center">For {{ fixed_label }}, the rules of this stage's league.</p>
   <button type="submit" class="btn btn-outline-secondary btn-field">Create rule set</button>
 </form>
 {% endcard %}

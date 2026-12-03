@@ -303,7 +303,6 @@ LOCKED = frozenset(
         "soccer:module_delete",
         "rescue:rounds",
         "rescue:round_delete",
-        "rescue:rule_sets",
         "rescue:rule_set_edit",
         "rescue:stage_rules",
         "rescue:stage_rescore",

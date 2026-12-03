@@ -30,7 +30,7 @@ class NoRuleSet(Exception):
     """The stage has no rule set (it was not provisioned)."""
 
 
-def _wanted_variant(stage) -> str:
+def wanted_variant(stage) -> str:
     from rescue.models import RescueLeagueConfig
 
     config = RescueLeagueConfig.objects.filter(league=stage.league).first()
@@ -55,7 +55,7 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
             league_type=stage.stage_type,
             kind=RescueRuleSet.Kind.STANDARD,
             year=DEFAULT_YEAR,
-            variant=_wanted_variant(stage),
+            variant=wanted_variant(stage),
         )
         .first()
     )

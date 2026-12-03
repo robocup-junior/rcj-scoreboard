@@ -17,27 +17,22 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.models import League
 from core.roles import Cap, Sport
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.nav import append_next, safe_next_url
-from core.web.picklists import league_filter_groups
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
-    leagues_cleaner,
     multi_cleaner,
     resolve_filters,
 )
 from core.web.ui import tab_list
-from rescue.league_provisioning import SUBLEAGUE_STAGE_TYPES
-from rescue.models import RescueLeagueConfig
 from rescue.rules import editor, library, preview, rescore
 from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.rules.schema import empty_definition
-from rescue.rules.service import NoRuleSet, rule_set_for
+from rescue.rules.service import NoRuleSet, rule_set_for, wanted_variant
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
 RULE_SETS_LIST = "rescue_rule_sets"
@@ -54,12 +49,6 @@ def _used_by(rows):
     return used
 
 
-def _league_types(leagues) -> set[str]:
-    """The rule set league types the Rescue ``leagues`` score with (Line Entry: line, ...)."""
-    configs = RescueLeagueConfig.objects.filter(league__in=leagues)
-    return {SUBLEAGUE_STAGE_TYPES[c.subleague] for c in configs}
-
-
 class RuleSetListMixin:
     """The list of the Rule sets tab (this tournament's copies and the library, shaped like the
     Checklists tab) and of the site library page (``tournament_scope`` None)."""
@@ -67,38 +56,25 @@ class RuleSetListMixin:
     template_name = "rescue/rule_sets.html"
     tournament_scope = None
     carry = ()
+    fixed: dict = {}  # tournament lists only: league_type, variant and kind the page is for
+    edit_after_create = True
 
     def library_edit_url(self, row):
         return reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
 
     def tournament_context(self):
+        """This tournament's rule sets and the library, narrowed to ``self.fixed``: the league
+        type, variant and kind of the stage the page is for."""
         tournament = self.tournament_scope
-        leagues = list(
-            League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE).order_by(
-                "order", "abbrev"
-            )
-        )
-        spec = FilterSpec(
-            key=RULE_SETS_LIST,
-            fields={
-                "q": clean_text,
-                "league": leagues_cleaner(tournament, within={lg.pk for lg in leagues}),
-            },
-            multi=frozenset({"league"}),
-            carry=self.carry,
-        )
+        spec = FilterSpec(key=RULE_SETS_LIST, fields={"q": clean_text}, carry=self.carry)
         state = resolve_filters(self.request, tournament, spec)
-        everything = RescueRuleSet.objects.filter(tournament=tournament, archived=False)
-        shown, library = everything, library_rows()
+        everything = RescueRuleSet.objects.filter(
+            tournament=tournament, archived=False, **self.fixed
+        )
+        shown, library = everything, library_rows().filter(**self.fixed)
         if "q" in state.values:
             shown = shown.filter(name__icontains=state.values["q"])
             library = library.filter(name__icontains=state.values["q"])
-        if "league" in state.values:
-            types = _league_types(state.values["league"])
-            shown, library = (
-                shown.filter(league_type__in=types),
-                library.filter(league_type__in=types),
-            )
         copies = {r.source_id: r for r in everything if r.source_id}
         rows = list(shown.select_related("source"))
         used = _used_by(rows)
@@ -116,13 +92,13 @@ class RuleSetListMixin:
                 {
                     "rule_set": r,
                     "copy": copies.get(r.pk),
-                    "copy_url": self.edit_url(copies[r.pk]) if r.pk in copies else "",
+                    "copy_url": append_next(self.edit_url(copies[r.pk]), here)
+                    if r.pk in copies
+                    else "",
                     "original_url": self.library_edit_url(r),
                 }
                 for r in library
             ],
-            "league_groups": league_filter_groups(leagues),
-            "selected_leagues": sorted(lg.pk for lg in state.values.get("league", [])),
             **filter_bar_context(
                 spec, state, shown=len(rows), total=everything.count(), noun="rule set"
             ),
@@ -159,6 +135,8 @@ class RuleSetListMixin:
 
     def list_context(self):
         base = {"scope": self.tournament_scope, "new_for_choices": LEAGUE_TYPES, "new_for": "line"}
+        if self.fixed:
+            base["fixed_label"] = RescueRuleSet.League(self.fixed["league_type"]).label
         if self.tournament_scope is None:
             return {**base, **self.site_context()}
         return {**base, **self.tournament_context(), "archived": self.tournament_scope.is_archived}
@@ -170,13 +148,15 @@ class RuleSetListMixin:
         pk = request.POST.get("rule_set")
         if action == "create":
             row = self.create_rule_set(request, self.tournament)
-            if row is None:
+            if row is None or not self.edit_after_create:
                 return back
             return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=row.pk)
         if action == "copy_library":
-            site = get_object_or_404(library_rows(), pk=pk)
+            site = get_object_or_404(library_rows().filter(**self.fixed), pk=pk)
             copy = library.copy_to_tournament([site], self.tournament)[0]
             messages.success(request, f"Copied {site.name} as {copy.name}.")
+            if not self.edit_after_create:
+                return back
             return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=copy.pk)
         row = get_object_or_404(RescueRuleSet, pk=pk, tournament=self.tournament, archived=False)
         if action == "copy":
@@ -203,7 +183,7 @@ class RuleSetListMixin:
 
     def create_rule_set(self, request, tournament):
         name = " ".join((request.POST.get("name") or "").split())[:120]
-        league_type = request.POST.get("league_type")
+        league_type = self.fixed.get("league_type") or request.POST.get("league_type")
         if not name or league_type not in dict(LEAGUE_TYPES):
             messages.error(request, "Give the new rule set a name and a league.")
             return None
@@ -215,40 +195,13 @@ class RuleSetListMixin:
             tournament=tournament,
             name=name,
             league_type=league_type,
+            variant=self.fixed.get("variant", ""),
+            kind=self.fixed.get("kind", RescueRuleSet.Kind.STANDARD),
             year=datetime.date.today().year,
             definition=empty_definition(),
         )
         messages.success(request, f"Created the rule set {row.name}.")
         return row
-
-
-class RuleSetsView(
-    TournamentLockedPostMixin, RuleSetListMixin, CapabilityRequiredMixin, TemplateView
-):
-    """The Rule sets tab: this tournament's rule sets and the site library to copy from."""
-
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    @property
-    def tournament_scope(self):
-        return self.tournament
-
-    def edit_url(self, row):
-        return reverse("rescue:rule_set_edit", kwargs={"slug": self.tournament.slug, "pk": row.pk})
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx.update(
-            self.list_context(),
-            tournament=self.tournament,
-            base_template="tournament/_base_tournament.html",
-            is_site_admin=self.request.user.is_superuser,
-        )
-        return ctx
-
-    def locked_post(self, request, *args, **kwargs):
-        return self.apply_action(request, redirect("rescue:rule_sets", slug=self.tournament.slug))
 
 
 class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
@@ -359,7 +312,23 @@ class RuleSetEditView(
         )
 
     def list_url(self):
-        return reverse("rescue:rule_sets", kwargs={"slug": self.tournament.slug})
+        """Back with no ``next``: the Templates tab of a stage using the rule set, else the
+        tournament's dashboard."""
+        link = self.rule_set().stage_links.select_related("stage__league").first()
+        if link is None:
+            return reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug})
+        stage = link.stage
+        return (
+            reverse(
+                "rescue:stage_rules",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "abbrev": stage.league.abbrev,
+                    "pk": stage.pk,
+                },
+            )
+            + "?tab=templates"
+        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -400,10 +369,21 @@ class StageRulesView(
     required_caps = Cap.LEAGUE_CONFIGURE
     template_name = "rescue/stage_rules.html"
     carry = ("tab",)
+    edit_after_create = False
 
     @property
     def tournament_scope(self):
         return self.tournament
+
+    @property
+    def fixed(self):
+        """The rule sets that fit this stage: its league type and variant, main competition."""
+        stage = self._stage()
+        return {
+            "league_type": stage.stage_type,
+            "variant": wanted_variant(stage),
+            "kind": RescueRuleSet.Kind.STANDARD,
+        }
 
     def _stage(self):
         return _require_run_stage(_require_rescue_stage(self.stage))

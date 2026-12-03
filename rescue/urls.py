@@ -157,7 +157,6 @@ urlpatterns = [
         judging_maze.RescueRunJudgeMazeView.as_view(),
         name="stage_run_judge_maze",
     ),
-    path("rescue/rule-sets/", rules_views.RuleSetsView.as_view(), name="rule_sets"),
     path("rescue/rule-sets/<int:pk>/", rules_views.RuleSetEditView.as_view(), name="rule_set_edit"),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/",

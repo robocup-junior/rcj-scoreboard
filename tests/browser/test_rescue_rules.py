@@ -1,5 +1,6 @@
 """Browser checks for the Rescue rule sets: the Rules card, the editor and the library copy."""
 
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory
@@ -82,10 +83,15 @@ def test_add_and_remove_an_element(host_page, smoke):
     expect(page.locator('input[name="label"][value="Bridge"]')).to_have_count(0)
 
 
-def test_copy_a_library_rule_set_to_the_tournament(host_page, smoke):
+def test_copy_a_library_rule_set_from_the_stage_templates_tab(host_page, smoke):
     page = host_page
-    _rescue_stage(smoke)
-    page.goto(f"/t/{smoke.tournament.slug}/rescue/rule-sets/")
-    row = page.locator("tr", has_text="Rescue Maze 2026")
+    stage = _rescue_stage(smoke)
+    rules = reverse(
+        "rescue:stage_rules",
+        kwargs={"slug": smoke.tournament.slug, "abbrev": "RSC", "pk": stage.pk},
+    )
+    page.goto(rules + "?tab=templates")
+    expect(page.get_by_text("Rescue Maze 2026")).to_have_count(0)  # not this stage's league
+    row = page.locator("tr", has_text="Rescue Line 2024")
     row.get_by_role("button", name="Copy to tournament").click()
-    expect(page.get_by_text("Copied Rescue Maze 2026")).to_be_visible()
+    expect(page.get_by_text("Copied Rescue Line 2024")).to_be_visible()
