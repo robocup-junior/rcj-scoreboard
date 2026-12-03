@@ -90,11 +90,15 @@ def test_a_filter_ticks_apply_at_once_with_no_apply_button(page):
     page.get_by_label("Soccer Lightweight (SL)").check()
     page.get_by_label("Rescue Line (RL)").check()
     expect(field).to_have_text("Leagues: 3 selected")
-    page.wait_for_function("window.submits.length === 2")  # two quick ticks: one submit
+    page.wait_for_function("window.submits.length === 3")  # every tick submits at once
     page.get_by_text("Outside").click()
     expect(panel).to_be_hidden()
     page.wait_for_timeout(400)
-    assert page.evaluate("window.submits") == ["league=1", "league=1&league=2&league=3"]
+    assert page.evaluate("window.submits") == [
+        "league=1",
+        "league=1&league=2",
+        "league=1&league=2&league=3",
+    ]
 
 
 def test_select_all_ticks_the_shown_rows_and_posts_only_the_values(page):
@@ -230,3 +234,38 @@ def test_the_activity_league_filter_applies_on_tick(host_page, smoke):
     field = page.locator("#fbar-league").locator("xpath=ancestor::*[@data-pl-popover][1]")
     expect(field.locator("[data-pl-pop-btn]")).to_have_text("Leagues: SMK")
     expect(field.locator("[data-pl-pop-panel]")).to_be_visible()  # reopened after the swap
+
+
+def test_a_tick_made_while_the_filter_swap_is_in_flight_is_not_lost(host_page, smoke):
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/activity/")
+    # Hold every swap fetch back, so the second tick lands while the first one's is out.
+    page.route(
+        "**/activity/?*",
+        lambda route: (
+            page.wait_for_timeout(1500) or route.continue_()
+            if route.request.headers.get("x-requested-with") == "tab-swap"
+            else route.continue_()
+        ),
+    )
+    field = page.locator("#fbar-team").locator("xpath=ancestor::*[@data-pl-popover][1]")
+    field.locator("[data-pl-pop-btn]").click()
+    boxes = field.locator("[data-pl-row] input[type=checkbox]")
+    first, second = boxes.nth(0).get_attribute("value"), boxes.nth(1).get_attribute("value")
+    boxes.nth(0).check()
+    page.wait_for_timeout(1600)  # the swap lands within the second tick's debounce
+    boxes.nth(1).check()
+    page.wait_for_timeout(4000)
+    assert f"team={first}" in page.url and f"team={second}" in page.url
+    field = page.locator("#fbar-team").locator("xpath=ancestor::*[@data-pl-popover][1]")
+    expect(field.locator("[data-pl-row] input:checked")).to_have_count(2)
+
+
+def test_a_list_in_a_hand_rendered_form_is_named_by_the_label_before_it(page):
+    rooms = PickList(choices=LEAGUES).render("rooms", [], {"id": "rooms"})
+    _mount(
+        page,
+        f'<form method="post"><div><span class="form-label d-block">Rooms</span>{rooms}</div></form>',
+    )
+    page.get_by_role("button", name=re.compile("^Rooms")).click()
+    expect(page.get_by_role("dialog", name="Rooms")).to_be_visible()

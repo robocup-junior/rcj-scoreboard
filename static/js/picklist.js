@@ -29,7 +29,7 @@
 // Esc and a click outside close it. Single: picking a row closes it and focus goes back to the
 // button; the arrow keys move the pick without closing. No Apply: in a
 // [data-auto-submit], [data-saved-filter] or [data-filter-swap] form (a filter, an inline row) a
-// pick submits the form at once, a tick 300 ms after the last one, through form.requestSubmit()
+// pick or tick submits the form at once, through form.requestSubmit()
 // (tab_swap.js updates a filter page in place and reopens the panel); a filter-bar list (popover=)
 // in another GET form submits when its panel closes after a change; any other form, GET or POST,
 // submits only with its own button; [data-pl-no-submit] (on the list or an ancestor, e.g. a form
@@ -337,14 +337,17 @@
     var filter = pop.hasAttribute("data-pl-filter");
     var single = !!list.querySelector('[data-pl-row] input[type="radio"]');
     var legend = pop.closest("fieldset") && pop.closest("fieldset").querySelector(":scope > legend");
-    var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "");
+    // A hand-rendered form names its list with a .form-label just before it.
+    var before = pop.previousElementSibling;
+    if (before && !before.matches(".form-label")) before = null;
+    var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "")
+      || (before ? before.textContent.trim() : "");
     var form = pop.closest("form");
     // Submits on a pick: a filter or auto-submit form, or a filter-bar list (popover=) in any GET
     // form (as it did on close before). Another GET form, such as "Add an interview", waits for its button.
     var live = !!form && form.matches(LIVE_FORM);
     var auto = !!form && !pop.closest("[data-pl-no-submit]")
       && (live || (filter && (form.getAttribute("method") || "get").toLowerCase() === "get"));
-    var timer = null;
     var keyMove = false;
 
     function key() {
@@ -366,7 +369,6 @@
     list.plShow = show;
 
     function submitIfChanged() {
-      clearTimeout(timer);
       if (!auto || key() === sent) return;
       sent = key();
       form.requestSubmit();
@@ -418,9 +420,9 @@
       setTimeout(function () { pop.plClose(true); }, 0); // after the native change
     });
     list.addEventListener("picklist:change", function () {
-      if (single || !live || !auto) return;
-      clearTimeout(timer);
-      timer = setTimeout(submitIfChanged, 300);
+      // Every tick submits at once: tab_swap.js lets the newest request win, and a tick
+      // held back for a debounce would be lost on a form swapped out meanwhile.
+      if (!single && live && auto) submitIfChanged();
     });
     panel.hidden = true;
     btn.hidden = false;
