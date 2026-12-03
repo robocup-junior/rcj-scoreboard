@@ -17,11 +17,12 @@ is persisted, matching the source CMS's "Generate Schedule" -> "Execution"
 split and the CatiGoal-import preview/commit pattern already used elsewhere
 in this app.
 
-``slot_minutes`` gives each round its own run length. ``fit`` (optional) is asked, before the
-runs of one start time are placed, for the earliest start at or after the cursor where those
-``(team, field)`` pairs fit; with ``None`` the times are the plain grid. ``break_minutes`` follow
-every round but a day's last; ``fit`` runs after the break, so calendar time it skips is never
-counted as break.
+``slot_minutes`` gives each round its own run length: a team's whole slot, so a round's runs
+follow back to back. ``fit`` (optional) is asked, before the runs of one start time are placed,
+for the earliest start at or after the cursor where those ``(team, field)`` pairs fit; with
+``None`` the times are the plain grid. After every round but a day's last the next one starts
+``break_minutes`` later, rounded up to 5 minutes; ``fit`` then moves it past an Avoid item, so
+Avoid time and break never stack.
 """
 
 from __future__ import annotations
@@ -60,6 +61,14 @@ def _after(moment: datetime, delta: timedelta) -> datetime:
     if moment.tzinfo is None:
         return moment + delta
     return (moment.astimezone(UTC) + delta).astimezone(moment.tzinfo)
+
+
+def _up_to_five(moment: datetime) -> datetime:
+    """``moment`` rounded up to the next multiple of 5 minutes (an exact multiple stays)."""
+    past = timedelta(
+        minutes=moment.minute % 5, seconds=moment.second, microseconds=moment.microsecond
+    )
+    return _after(moment, timedelta(minutes=5) - past) if past else moment
 
 
 def generate_schedule(
@@ -164,7 +173,7 @@ def generate_schedule(
         is_last_round_of_day = (r + 1) % rounds_per_day == 0
         is_last_round_overall = r == num_rounds - 1
         if not is_last_round_of_day:
-            start = _after(start, timedelta(minutes=break_minutes))
+            start = _up_to_five(_after(start, timedelta(minutes=break_minutes)))
         elif not is_last_round_overall:
             # The morning after the planned day; a cursor the calendar already pushed past it
             # carries on from where it is, so no day is skipped.

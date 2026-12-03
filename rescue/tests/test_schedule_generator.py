@@ -1,7 +1,7 @@
 """Unit tests for rescue.schedule_generator (pure, no DB)."""
 
 import random
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from itertools import pairwise
 from zoneinfo import ZoneInfo
 
@@ -109,6 +109,45 @@ def test_no_break_after_the_last_round_of_a_day():
     )
     # The next day starts at its usual morning time, not 600 minutes later.
     assert runs[1].start_time == datetime(2026, 7, 18, 10, 0)
+
+
+def _round_two(slot, **overrides):
+    runs = _one_lane(
+        rounds=["R1", "R2"],
+        days=1,
+        slot_minutes=[slot, 10],
+        break_minutes=15,
+        start_time=datetime(2026, 7, 17, 9, 0),
+        **overrides,
+    )
+    return runs[1].start_time.time()
+
+
+def test_the_next_round_starts_after_the_break_rounded_up_to_five_minutes():
+    assert _round_two(108) == time(11, 5)  # R1 ends 10:48, + 15 = 11:03
+    assert _round_two(105) == time(11, 0)  # R1 ends 10:45, + 15 = 11:00 stays
+
+
+def test_runs_of_a_round_are_back_to_back():
+    runs = _one_lane(
+        teams=["A", "B", "C"],
+        rounds=["R1"],
+        days=1,
+        slot_minutes=[12],
+        break_minutes=15,
+        start_time=datetime(2026, 7, 17, 9, 0),
+    )
+    assert [r.start_time.time() for r in runs] == [time(9, 0), time(9, 12), time(9, 24)]
+
+
+def test_an_avoid_item_after_the_round_wins_over_the_break_without_stacking():
+    avoid = (datetime(2026, 7, 17, 12, 5), datetime(2026, 7, 17, 13, 0))
+
+    def fit(start, length, pairs):  # as calendar_fit: past an Avoid item the slot overlaps
+        return avoid[1] if start < avoid[1] and avoid[0] < start + length else start
+
+    # R1 ends 12:00; 12:15 falls inside the Avoid item, so R2 starts at its end.
+    assert _round_two(180, fit=fit) == time(13, 0)
 
 
 def _base_kwargs(**overrides):
