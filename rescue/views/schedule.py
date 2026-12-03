@@ -90,7 +90,8 @@ class RescueRunsView(
 
     def filter_spec(self, stage) -> FilterSpec:
         rounds = {str(pk) for pk in stage.rescue_rounds.values_list("pk", flat=True)}
-        fields = {str(pk) for pk in self.field_names()}
+        fields = {str(pk) for pk in self.field_names(stage)}
+        teams = {str(pk) for pk in self.team_names(stage)}
         statuses = dict(RescueRun.Status.choices)
         return FilterSpec(
             key=f"rescue_runs:{stage.pk}",
@@ -99,16 +100,23 @@ class RescueRunsView(
                 "field": lambda v: v if v in fields else None,
                 "status": lambda v: v if v in statuses else None,
                 "judge": lambda v: v if v == "none" else None,
+                "team": lambda v: [t for t in v.split(",") if t in teams] or None,
                 "q": clean_text,
             },
+            multi=frozenset({"team"}),
         )
 
-    def field_names(self) -> dict[int, str]:
+    def field_names(self, stage) -> dict[int, str]:
+        """The fields this league plays on, as the generator's Fields list (no test field)."""
         return dict(
-            Field.objects.filter(tournament=self.tournament, group=Field.Group.RESCUE)
+            Field.usable_by(stage.league)
+            .filter(is_test=False)
             .order_by("name")
             .values_list("pk", "name")
         )
+
+    def team_names(self, stage) -> dict[int, str]:
+        return dict(stage.league.teams.order_by("name").values_list("pk", "name"))
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -149,6 +157,8 @@ class RescueRunsView(
             runs = runs.filter(round_id=values["round"])
         if "field" in values:
             runs = runs.filter(field_id=values["field"])
+        if "team" in values:
+            runs = runs.filter(team_id__in=values["team"])
         if "status" in values:
             runs = runs.filter(status=values["status"])
         if "q" in values:
@@ -169,7 +179,8 @@ class RescueRunsView(
             )
             run.judge_busy = run.pk in busy
         rounds = dict(stage.rescue_rounds.values_list("pk", "name"))
-        fields = self.field_names()
+        fields = self.field_names(stage)
+        teams = self.team_names(stage)
         query = self.request.GET.copy()
         query.pop("page", None)
         return {
@@ -179,10 +190,11 @@ class RescueRunsView(
                 shown=page.paginator.count,
                 total=every.count(),
                 noun="run",
-                q_label="Team",
+                q_label="Team name",
                 choices=(
                     ("round", "Round", {str(k): v for k, v in rounds.items()}),
                     ("field", "Field", {str(k): v for k, v in fields.items()}),
+                    ("team", "Teams", {str(k): v for k, v in teams.items()}),
                     ("status", "Status", dict(RescueRun.Status.choices)),
                     ("judge", "Judge", {"none": "nobody yet"}),
                 ),
@@ -190,6 +202,7 @@ class RescueRunsView(
             "filters": values,
             "round_choices": [("", "All rounds"), *((str(k), v) for k, v in rounds.items())],
             "field_choices": [("", "All fields"), *((str(k), v) for k, v in fields.items())],
+            "team_choices": [(str(k), v) for k, v in teams.items()],
             "status_choices": [("", "All"), *RescueRun.Status.choices],
             "page": page,
             "page_query": query.urlencode(),

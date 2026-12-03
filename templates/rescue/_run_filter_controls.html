@@ -12,7 +12,11 @@
   {% picklist "status" status_choices selected=filters.status single=True label="Status" id="runs-status" rows=5 %}
 </div>
 <div>
-  <label for="runs-q">Team</label>
+  <span class="form-label d-block">Teams</span>
+  {% picklist "team" team_choices selected=filters.team empty="All teams" label="Teams" noun="teams selected" id="runs-team" rows=6 %}
+</div>
+<div>
+  <label for="runs-q">Team name</label>
   <input class="form-control form-control-sm{% if filters.q %} set{% endif %}" id="runs-q" type="search" name="q" value="{{ filters.q|default:'' }}" placeholder="Search by name" autocomplete="off">
 </div>
 <div class="fbar-cats"><input type="hidden" name="judge" value=""><label><input class="form-check-input" type="checkbox" name="judge" value="none"{% if filters.judge %} checked{% endif %}> Without a judge only</label></div>

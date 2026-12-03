@@ -7,13 +7,19 @@ from core.mixins import role_denied_message
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from rescue.models import RescueRun
-from rescue.tests.factories import RescueMapFactory, RescueRoundFactory, RescueRunFactory
+from rescue.tests.factories import (
+    RescueFieldFactory,
+    RescueMapFactory,
+    RescueRoundFactory,
+    RescueRunFactory,
+)
 from rescue.tests.views_helpers import (
     _edit_version,
     _error_messages,
     _map_editor_url,
     _maps_url,
     _member,
+    _rescue_league,
     _run_edit_data,
     _run_edit_url,
     _run_stage,
@@ -47,6 +53,29 @@ def test_run_overview_filters_by_round_field_team(client):
     assert listed(round=round_a.pk) == ["Alpha"]
     assert listed(q="Bet") == ["Beta"]
     assert listed(judge="none") == ["Alpha", "Beta"]
+
+
+def test_run_filters_offer_only_this_leagues_fields_and_teams_and_narrow_by_team(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    other = _run_stage(tournament, league=_rescue_league(tournament, abbrev="RM")).league
+    mine = RescueFieldFactory(tournament=tournament, name="Line 1")
+    theirs = RescueFieldFactory(tournament=tournament, name="Maze 1")
+    theirs.leagues.set([other])
+    alpha = TeamFactory(league=stage.league, name="Alpha")
+    beta = TeamFactory(league=stage.league, name="Beta")
+    TeamFactory(league=other, name="Gamma")
+    RescueRunFactory(stage=stage, team=alpha, field=mine)
+    RescueRunFactory(stage=stage, team=beta, field=mine)
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _runs_url(tournament, stage.league, stage)
+
+    ctx = client.get(url).context
+    assert [name for _, name in ctx["field_choices"]] == ["All fields", "Line 1"]
+    assert [name for _, name in ctx["team_choices"]] == ["Alpha", "Beta"]
+    assert [r.team.name for r in client.get(url, {"team": alpha.pk}).context["runs"]] == ["Alpha"]
+    both = client.get(url, {"team": [alpha.pk, beta.pk]}).context["runs"]
+    assert sorted(r.team.name for r in both) == ["Alpha", "Beta"]
 
 
 def test_run_overview_paginates(client):
