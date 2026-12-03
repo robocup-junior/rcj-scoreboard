@@ -28,8 +28,10 @@
 // button; the arrow keys move the pick without closing. No Apply: in a GET form (a filter) or a
 // [data-auto-submit] form (an inline row) a pick submits the form at once, a tick 300 ms after
 // the last one, through form.requestSubmit() (tab_swap.js updates a filter page in place and
-// reopens the panel); a POST form submits only with its own button; [data-pl-no-submit] never
-// submits. A list that already sits in a <details> drop-down of its own stays open in it.
+// reopens the panel); a POST form submits only with its own button; [data-pl-no-submit] (on the
+// list or an ancestor, e.g. a form that submits on pick itself) never submits. A list that
+// already sits in a <details> drop-down of its own stays open in it. refresh() also picks up
+// rows a page added to the list.
 //
 // Events (bubbling from the container):
 //   picklist:change  detail {root, name, values, count}   once after any tick, group tick, Clear, set()
@@ -114,6 +116,9 @@
     }
 
     function refresh() {
+      // Rows a page added since (a new template in Mail) are searched and counted too.
+      rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
+      groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
       var query = search ? search.value.trim().toLowerCase() : "";
       rows.forEach(function (r) {
         var text = (r.textContent || "").toLowerCase();
@@ -294,7 +299,7 @@
     var legend = pop.closest("fieldset") && pop.closest("fieldset").querySelector(":scope > legend");
     var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "");
     var form = pop.closest("form");
-    var auto = !!form && !pop.hasAttribute("data-pl-no-submit")
+    var auto = !!form && !pop.closest("[data-pl-no-submit]")
       && (form.hasAttribute("data-auto-submit") || (form.getAttribute("method") || "get").toLowerCase() === "get");
     var timer = null;
     var keyMove = false;
