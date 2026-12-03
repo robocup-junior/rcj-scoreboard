@@ -18,7 +18,7 @@
       <input type="hidden" name="action" value="create">
       <div><label class="form-label" for="new-rule-set-name">New rule set</label>
         <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" required></div>
-      <div>{% picklist "league_type" new_for_choices selected=new_for single=True popover="For" label="For" submit=False id="new-rule-set-for" %}</div>
+      <div><span class="form-label d-block">For</span>{% picklist "league_type" new_for_choices selected=new_for single=True label="For" submit=False id="new-rule-set-for" %}</div>
       <button type="submit" class="btn btn-outline-secondary btn-field">Create rule set</button>
     </form>
     <form method="post" class="d-inline" aria-label="Load the bundled rule sets">{% csrf_token %}
@@ -44,7 +44,7 @@
         <tr data-rule-set="{{ r.pk }}">
           <td>{{ r.name }}{% if r.source_id %} <span class="muted">({% if r.source.name == r.name %}copy from the library{% else %}copy of {{ r.source.name }}{% endif %})</span>{% endif %}{% if r.pk == active_rule_set.pk %} <span class="pill ok">Used by this stage</span>{% endif %}</td>
           <td>{{ r.get_league_type_display }}</td>
-          <td>{{ r.get_kind_display }}</td>
+          <td>{% if r.kind == "standard" %}Competition{% else %}{{ r.get_kind_display }}{% endif %}</td>
           <td>{{ r.year }}</td>
           <td>{% if row.users %}{% for u in row.users %}{% if u.here %}{{ u.name }}{% else %}<a href="{{ u.url }}">{{ u.name }}</a>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}<span class="muted">no stage</span>{% endif %}</td>
           <td class="d-flex flex-wrap gap-2 align-items-center">
@@ -99,7 +99,7 @@
         <tr>
           <td>{{ t.name }}</td>
           <td>{{ t.get_league_type_display }}</td>
-          <td>{{ t.get_kind_display }}</td>
+          <td>{% if t.kind == "standard" %}Competition{% else %}{{ t.get_kind_display }}{% endif %}</td>
           <td>{{ t.year }}</td>
           <td class="d-flex flex-wrap gap-2">
             {% if row.copy %}
@@ -132,7 +132,7 @@
         <tr data-template="{{ entry.rule_set.pk }}">
           <td>{{ entry.rule_set.name }}</td>
           <td>{{ entry.rule_set.get_league_type_display }}</td>
-          <td>{{ entry.rule_set.get_kind_display }}</td>
+          <td>{% if entry.rule_set.kind == "standard" %}Competition{% else %}{{ entry.rule_set.get_kind_display }}{% endif %}</td>
           <td>{{ entry.rule_set.year }}</td>
           <td>{{ entry.rule_set.copy_count }}</td>
           <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}">Edit</a></td>

@@ -17,7 +17,7 @@ from rescue.rules.schema import validate_detailed
 SECTIONS = ("elements", "bonuses", "multipliers", "deductions", "counters", "inputs")
 TABS = (
     ("elements", "Scoring elements", ("elements",),
-     "Things that earn points: tiles, victims, rescue kits. Each says where it comes from, what the judge records and how many points it gives."),
+     "Things that earn points, such as tiles, obstacles or victims. Each says where it comes from, what the judge records and how many points it gives."),
     ("bonuses", "Bonuses", ("bonuses",),
      "Points added after the elements, such as the exit bonus. A bonus adds up counts and points of other items."),
     ("multipliers", "Multipliers", ("multipliers",),
@@ -27,7 +27,7 @@ TABS = (
     ("counters", "Counters and inputs", ("counters", "inputs"),
      "What the judge records besides the elements. Counters are tallies, such as lack of progress; inputs are run-wide ticks or numbers, such as the exit bonus. Bonuses and deductions use them."),
     ("final", "Final score", (),
-     "How the score is rounded and limited. The score is built in the order of the tabs: elements, bonuses, multipliers, rounding, deductions, then the lowest and highest score."),
+     "How the score is rounded and limited. Rounding comes after the multipliers and before the deductions; the lowest and highest score are applied last."),
 )  # fmt: skip
 TAB_KEYS = tuple(t[0] for t in TABS)
 ADD_LABELS = {
@@ -555,14 +555,21 @@ def read_draft(definition: dict, data: dict, league_type: str):
     return draft, errors
 
 
-def act(draft: dict, action: str) -> tuple[str, int | None] | None:
-    """Apply ``add:<section>``, ``remove:<section>:<i>``, ``up|down:<section>:<i>`` to ``draft``.
+def act(draft: dict, action: str, stored: dict | None = None) -> tuple[str, int | None] | None:
+    """Apply ``add:<section>``, ``remove:<section>:<i>``, ``up|down:<section>:<i>`` or
+    ``restore:<section>:<key>`` (an item of ``stored`` that the draft removed) to ``draft``.
     Returns ``(section, index)`` of the card to show, or None. Raises :class:`CardError`."""
     name, _, rest = action.partition(":")
     section, _, index = rest.partition(":")
-    if name not in ("add", "remove", "up", "down") or section not in SECTIONS:
+    if name not in ("add", "remove", "up", "down", "restore") or section not in SECTIONS:
         return None
     items = draft[section]
+    if name == "restore":
+        old = next((n for n, i in enumerate(stored[section]) if i["key"] == index), None)
+        if old is None or any(i["key"] == index for i in items):
+            return None
+        items.insert(min(old, len(items)), deepcopy(stored[section][old]))
+        return section, min(old, len(items) - 1)
     if name == "add":
         items.append(new_item(section, draft))
         return section, len(items) - 1
@@ -618,3 +625,36 @@ def problems(draft: dict) -> tuple[dict, list[str]]:
         else:
             page.append(message)
     return placed, page
+
+
+NOUNS = {
+    "elements": ("scoring element", "scoring elements"), "bonuses": ("bonus", "bonuses"),
+    "multipliers": ("multiplier", "multipliers"), "deductions": ("deduction", "deductions"),
+    "counters": ("counter", "counters"), "inputs": ("input", "inputs"),
+}  # fmt: skip
+
+
+def changes(stored: dict, draft: dict) -> tuple[list[str], list[dict]]:
+    """What the draft does to the stored rules, in words (``["1 scoring element removed", ...]``),
+    and the removed items as ``{"section", "key", "label"}`` so the page can offer to put them back."""
+    said, removed = [], []
+    for section in SECTIONS:
+        one, many = NOUNS[section]
+        old = {i["key"]: i for i in stored[section]}
+        new = {i["key"]: i for i in draft[section]}
+        gone = [k for k in old if k not in new]
+        added = [k for k in new if k not in old]
+        same = [k for k in new if k in old]
+        edited = [k for k in same if new[k] != old[k]]
+        moved = [k for k in old if k in new] != same
+        for n, what in ((len(added), "added"), (len(gone), "removed"), (len(edited), "changed")):
+            if n:
+                said.append(f"{n} {one if n == 1 else many} {what}")
+        if moved:
+            said.append(f"the order of the {many} changed")
+        removed += [{"section": section, "key": k, "label": old[k].get("label", k)} for k in gone]
+    if stored["final"] != draft["final"] or stored.get("time_limit_seconds") != draft.get(
+        "time_limit_seconds"
+    ):
+        said.append("the final score changed")
+    return said, removed

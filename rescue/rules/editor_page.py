@@ -49,7 +49,7 @@ def matches_text(el, definition) -> str:
         parent = next(
             (e for e in definition["elements"] if e["key"] == source["children_of"]), None
         )
-        return f"each {lower(parent['label']) if parent else 'item'} it belongs to"
+        return f"the items that belong to {parent['label'] if parent else 'another item'}"
     return "once per run"
 
 
@@ -88,17 +88,18 @@ def element_summary(el, definition) -> str:
 def bonus_summary(bonus, definition) -> str:
     names = {e["key"]: e["label"] for e in definition["elements"]}
     names.update({c["key"]: c["label"] for c in definition["counters"]})
-    parts = [str(bonus["constant"])] if bonus.get("constant") else []
+    pieces = [(bonus["constant"], str(abs(bonus["constant"])))] if bonus.get("constant") else []
     for t in bonus.get("terms", []):
         name = names.get(t.get("count") or t.get("element_points") or t.get("counter"), "an item")
         times = t.get("times", 1)
-        if "element_points" in t:
-            parts.append(
-                f"points of {name}" if times == 1 else f"{times} times the points of {name}"
-            )
-        else:
-            parts.append(name if times == 1 else f"{times} per {lower(name)}")
-    return " + ".join(parts) or "Nothing added yet"
+        body = f"points of {name}" if "element_points" in t else name
+        pieces.append((times, body if abs(times) == 1 else f"{abs(times)} per {body}"))
+    text = ""
+    for n, (sign, body) in enumerate(pieces):
+        text += (
+            ("-" if sign < 0 else "") + body if n == 0 else (" - " if sign < 0 else " + ") + body
+        )
+    return text or "Nothing added yet"
 
 
 def multiplier_summary(mult) -> str:
@@ -179,7 +180,7 @@ def _cond_cols(d, *, parent):
     kinds += [(f"counter:{c['key']}", f"{c['label']} is at least") for c in d["counters"]]
     return [
         {"name": "kind", "label": "Only if", "kind": "pick", "choices": kinds},
-        {"name": "n", "label": "Number", "kind": "number", "row_show": ("kind", "counter:")},
+        {"name": "n", "label": "At least", "kind": "number", "row_show": ("kind", "counter:")},
     ]
 
 
@@ -202,7 +203,7 @@ def element_card(ctx, el, i, v):
     kind, pts = points_kind(el["points"]), el["points"]
     sources = [*SOURCES[league], RUN_SOURCE]
     sources += [
-        (f"children_of:{e['key']}", f"Each {lower(e['label'])} it belongs to")
+        (f"children_of:{e['key']}", f"Belongs to: {e['label']}")
         for e in d["elements"]
         if e["key"] != el["key"] and e["source"].get("map_items")
     ]
@@ -411,14 +412,14 @@ def element_card(ctx, el, i, v):
 
 def bonus_card(ctx, b, i, v):
     prefix, d = f"bonuses-{i}-", ctx.d
-    what = [(f"count:{e['key']}", f"Number of {e['label']}") for e in d["elements"]]
+    what = [(f"count:{e['key']}", f"How many: {e['label']}") for e in d["elements"]]
     what += [
-        (f"first:{e['key']}", f"Number of {e['label']}, first visit only")
+        (f"first:{e['key']}", f"How many, first visit only: {e['label']}")
         for e in d["elements"]
         if e.get("judge") == "visits"
     ]
-    what += [(f"points:{e['key']}", f"Points of {e['label']}") for e in d["elements"]]
-    what += [(f"counter:{c['key']}", f"Count of {c['label']}") for c in d["counters"]]
+    what += [(f"points:{e['key']}", f"Points of: {e['label']}") for e in d["elements"]]
+    what += [(f"counter:{c['key']}", f"Count: {c['label']}") for c in d["counters"]]
     saved = [[term_value(t), str(t.get("times", 1))] for t in b.get("terms", [])]
     groups = [
         ("The bonus", [
@@ -484,7 +485,7 @@ def deduction_card(ctx, ded, i, v):
         ])
     ]  # fmt: skip
     name = dict(ctx.counter_choices).get(ded["counter"], "count")
-    return groups, f"{ded['points']} points for each {lower(name)}", ""
+    return groups, f"{name}: {ded['points']} points each", ""
 
 
 def counter_card(ctx, c, i, v):

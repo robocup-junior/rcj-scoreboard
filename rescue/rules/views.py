@@ -273,6 +273,7 @@ class EditorMixin:
         tab=None,
         status=200,
         tried=None,
+        notice="",
     ):
         """The editor showing ``draft`` (default: the saved rules); ``data`` is what was typed,
         shown in the cards that have a problem."""
@@ -300,6 +301,7 @@ class EditorMixin:
             for t in built["tabs"]
         ]
         try_run = (data or {}).get("try_run") or ""
+        changes, removed = editor.changes(rule_set.definition, draft or rule_set.definition)
         ctx = self.get_context_data(
             rule_set=rule_set,
             editor_tabs=tab_list(active, tabs),
@@ -310,21 +312,33 @@ class EditorMixin:
             try_run=try_run,
             tried=tried,
             draft_json=json.dumps(draft or rule_set.definition, separators=(",", ":")),
-            problems=[
-                {"id": f"{s}-{i}", "text": next(iter(m.values()))}
-                for (s, i), m in sorted(errors.items())
-                if s != "final"
-            ]
+            problems=self.problem_links(draft or rule_set.definition, errors)
             if status == 400
             else [],
+            notice=notice,
+            changes=changes,
+            removed=removed,
             page_errors=list(page_errors),
-            is_draft=bool(data) and status != 302,
+            is_draft=bool(changes),
             back_url=self.back_url(),
             next_url=safe_next_url(self.request),
             used_by=library.used_by(rule_set),
             copies=rule_set.copies.count() if rule_set.is_library else 0,
         )
         return self.render_to_response(ctx, status=status)
+
+    def problem_links(self, draft, errors):
+        """The "Not saved" summary: one line per card with a problem, naming the card."""
+        links = []
+        for (section, i), found in sorted(errors.items()):
+            text = next(iter(found.values()))
+            title = "Final score" if section == "final" else draft[section][i].get("label", "")
+            if title and not text.startswith(title):
+                text = f"{title}: {text[:1].lower()}{text[1:]}"
+            links.append(
+                {"id": f"{section}-{i}" if section != "final" else "final-0", "text": text}
+            )
+        return links
 
     def get(self, request, *args, **kwargs):
         return self.page(self.rule_set())
@@ -335,21 +349,14 @@ class EditorMixin:
         draft, errors = editor.read_draft(rule_set.definition, data, rule_set.league_type)
         action = data.get("action", "save")
         shown = {"draft": draft, "data": data}
-        if action.partition(":")[0] in ("add", "remove", "up", "down"):
+        if action.partition(":")[0] in ("add", "remove", "up", "down", "restore"):
             section = action.split(":")[1]
             tab = next((t[0] for t in editor.TABS if section in t[2]), None)
             try:
-                focus = editor.act(draft, action)
+                focus = editor.act(draft, action, rule_set.definition)
             except editor.CardError as exc:
-                if exc.at:
-                    errors[exc.at] = {"_card": str(exc)}
                 return self.page(
-                    rule_set,
-                    **shown,
-                    errors=errors,
-                    page_errors=[] if exc.at else [str(exc)],
-                    tab=tab,
-                    focus=exc.at,
+                    rule_set, **shown, errors=errors, notice=str(exc), tab=tab, focus=exc.at
                 )
             return self.page(rule_set, **shown, errors=errors, focus=focus, tab=tab)
         if not errors:
@@ -367,6 +374,8 @@ class EditorMixin:
             messages.success(
                 request, "Saved. Runs already scored keep the rules they were scored with."
             )
+        else:
+            messages.info(request, "Nothing to save: there are no changes.")
         return redirect(request.get_full_path())
 
 

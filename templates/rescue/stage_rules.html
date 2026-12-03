@@ -16,7 +16,7 @@
   <div class="mt-2"><a class="btn btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Re-score with the current rules</a></div>
 </div>
 {% endif %}
-{% card title=active_rule_set.name subtitle=active_rule_set.year %}
+{% card title=active_rule_set.name %}
   <p>{{ elements|length }} scoring element{{ elements|length|pluralize }}.{% if not stale %} <span class="muted">Every scored run used the current rules.</span>{% endif %}</p>
   <div class="d-flex flex-wrap gap-2">
     <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit the rules</a>

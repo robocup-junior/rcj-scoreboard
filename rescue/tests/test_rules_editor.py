@@ -301,7 +301,7 @@ def test_a_removal_survives_a_refused_save_and_the_fix_lands_on_the_right_items(
     post = {**_fields(rule_set.definition, "line"), "action": "remove:elements:0"}
     draft = json.loads(client.post(url, post).context["draft_json"])
     # A problem in the kept element: a points table that skips 2.
-    first = f"elements-0-"
+    first = "elements-0-"
     post = {
         **_fields(draft, "line"),
         f"{first}points_kind": "by_quantity",
@@ -320,3 +320,58 @@ def test_a_removal_survives_a_refused_save_and_the_fix_lands_on_the_right_items(
     saved = rule_set.definition["elements"]
     assert removed not in [e["key"] for e in saved]
     assert saved[0]["key"] == kept and saved[0]["points"] == {"by_quantity": {"1": 5, "2": 9}}
+
+
+def test_a_removal_says_it_is_not_saved_and_can_be_put_back(client):
+    stage = _run_stage()
+    rule_set = rule_set_for(stage)
+    _host_client(client, stage.league.tournament)
+    url = _editor_url(stage, rule_set)
+    first = rule_set.definition["elements"][0]
+    post = {**_fields(rule_set.definition, "line"), "action": "remove:elements:0"}
+    resp = client.post(url, post)
+    page = resp.content.decode()
+    assert "Not saved yet." in page and "1 scoring element removed" in page
+    assert f"Put back {first['label']}" in page
+    draft = json.loads(resp.context["draft_json"])
+    post = {**_fields(draft, "line"), "action": f"restore:elements:{first['key']}"}
+    back = client.post(url, post)
+    restored = json.loads(back.context["draft_json"])
+    assert restored["elements"] == rule_set.definition["elements"]
+    assert "Not saved yet." not in back.content.decode()
+
+
+def test_a_refused_removal_is_a_note_not_a_problem_and_not_unsaved(client):
+    stage = _run_stage()
+    rule_set = rule_set_for(stage)
+    _host_client(client, stage.league.tournament)
+    post = {**_fields(rule_set.definition, "line"), "action": "remove:counters:0"}
+    resp = client.post(_editor_url(stage, rule_set), post)
+    page = resp.content.decode()
+    assert resp.status_code == 200 and "is used by" in page
+    assert "to fix" not in page and "Needs fixing" not in page
+    assert resp.context["is_draft"] is False
+
+
+def test_saving_nothing_says_so_and_a_problem_names_its_card(client):
+    stage = _run_stage()
+    rule_set = rule_set_for(stage)
+    _host_client(client, stage.league.tournament)
+    url = _editor_url(stage, rule_set)
+    resp = client.post(url, _fields(rule_set.definition, "line"), follow=True)
+    assert "Nothing to save" in resp.content.decode()
+    post = _fields(rule_set.definition, "line")
+    post["bonuses-0-times"] = "x"
+    post["bonuses-0-term_0_times"] = "1.5"
+    page = client.post(url, post).content.decode()
+    title = rule_set.definition["bonuses"][0]["label"]
+    assert f"{title}: times must be whole numbers." in page
+
+
+def test_summaries_read_as_sentences():
+    definition = rule_set_for(_run_stage(stage_type="maze")).definition
+    bonus = editor_page.bonus_summary(definition["bonuses"][0], definition)
+    assert " + -" not in bonus and " - " in bonus
+    deduction = definition["deductions"][0]
+    card = editor_page.build(definition, "maze")["tabs"][3]["sections"][0]["cards"][0]
+    assert card["summary"] == f"{deduction['label']}: {deduction['points']} points each"

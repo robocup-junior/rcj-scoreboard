@@ -120,7 +120,9 @@ def test_the_editor_shows_only_the_fields_of_the_chosen_points_and_warns_before_
     page.locator(f"#elements-{gap} summary").click()
     expect(page.locator(f"#elements-{gap}-points_fixed")).to_be_visible()
     expect(page.locator(f"#elements-{gap}-qty_0_k")).to_be_hidden()
-    page.locator(f"#elements-{gap}").get_by_role("button", name="Points:").click()
+    page.locator(
+        f"#elements-{gap} .pl-pop", has=page.locator(f"#elements-{gap}-points_kind")
+    ).get_by_role("button").click()
     page.locator(f'#elements-{gap}-points_kind input[value="by_quantity"]').check()
     expect(page.locator(f"#elements-{gap}-qty_0_k")).to_be_visible()
     expect(page.locator(f"#elements-{gap}-points_fixed")).to_be_hidden()

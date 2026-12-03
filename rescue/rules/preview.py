@@ -109,6 +109,7 @@ def try_it(rule_set, definition, run_pk) -> dict | None:
             "label": (now.get(k) or before[k])["label"],
             "before": _shown(before.get(k)),
             "after": _shown(now.get(k)),
+            "changed": _shown(before.get(k)) != _shown(now.get(k)),
         }
         for k in [*before, *(k for k in now if k not in before)]
     ]

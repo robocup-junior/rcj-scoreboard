@@ -2,7 +2,7 @@
 {# The fieldsets of one card: groups of fields (editor_page). #}
 {% for group in groups %}
 <fieldset class="rule-group">
-  {% if group.title %}<legend class="rule-legend">{{ group.title }}</legend>{% endif %}
+  {% if group.title and groups|length > 1 %}<legend class="rule-legend">{{ group.title }}</legend>{% endif %}
   {% for f in group.fields %}{% include "rescue/_rule_field.html" %}{% endfor %}
 </fieldset>
 {% endfor %}

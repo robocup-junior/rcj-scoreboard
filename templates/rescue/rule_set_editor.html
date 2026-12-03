@@ -7,9 +7,9 @@
 
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/rule_editor.css' %}">
-<p class="muted">{{ rule_set.get_league_type_display }} &middot; {{ rule_set.get_kind_display }} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
-  {% if rule_set.is_library %}This is the library original: {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep{{ copies|pluralize }} their own rules.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}no stage yet{% endif %}.{% endif %}
-  Saving changes the rules for runs scored from now on. Runs scored before keep their score until you re-score them.</p>
+<p class="muted">{{ rule_set.get_league_type_display }} &middot; {% if rule_set.kind == "standard" %}Competition{% else %}{{ rule_set.get_kind_display }}{% endif %} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
+  {% if rule_set.is_library %}This is the library original: saving changes it only. The {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own rules until an organizer uses Update from library.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}no stage yet{% endif %}.
+  Saving changes the rules for runs scored from now on. Runs scored before keep their score until you re-score them.{% endif %}</p>
 {% if rule_set.notes %}<p class="muted">{{ rule_set.notes }}</p>{% endif %}
 {% if page_errors or problems %}
 <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
@@ -22,27 +22,34 @@
 </div>
 {% endif %}
 
+{% if notice %}<div class="alert alert-warning" role="status">{{ notice }}</div>{% endif %}
 <form method="post" id="rule-editor-form" data-rule-editor{% if is_draft %} data-unsaved{% endif %} novalidate>
   {% csrf_token %}
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <input type="hidden" name="draft" value="{{ draft_json }}">
   {# The first submit button is the one Enter presses: it is Save, not the first card's arrow. #}
   <button type="submit" name="action" value="save" class="d-none" tabindex="-1" aria-hidden="true">Save</button>
+  {% if changes %}
+  <div class="alert alert-warning" role="status" data-draft-bar>
+    <strong>Not saved yet.</strong> {{ changes|join:", "|capfirst }}. Save to keep the changes, or Cancel to drop them.
+    {% for r in removed %}<button type="submit" name="action" value="restore:{{ r.section }}:{{ r.key }}" class="btn btn-sm btn-outline-secondary ms-1">Put back {{ r.label }}</button>{% endfor %}
+  </div>
+  {% endif %}
   {% page_tabs editor_tabs label="Parts of the rules" mode="panels" %}
 
   {% if can_try %}
   {% card title="Try these changes" %}
     <p class="muted">Score a run that was already scored with the changes on this page, before you save them. Nothing is stored.</p>
-    <div class="d-flex flex-wrap gap-2 align-items-center">
-      {% picklist "try_run" try_choices selected=try_run single=True popover="Run" label="Run to try" submit=False empty="a blank run" id="try-run" %}
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+      <div><span class="form-label d-block">Run</span>{% picklist "try_run" try_choices selected=try_run single=True label="Run to try" submit=False empty="A blank run" id="try-run" %}</div>
       <button type="submit" name="action" value="try" class="btn btn-outline-secondary">Try these changes</button>
     </div>
     {% if tried %}
       {% if tried.error %}<p class="mt-3 mb-0">{{ tried.error }}</p>{% else %}
       <p class="mt-3">Score with these changes: <strong>{{ tried.score }}</strong>{% if tried.stored is not None %}. Scored now: {{ tried.stored }}.{% endif %}</p>
       <div class="table-wrap"><table class="table table-sm table-borderless mb-0" aria-label="Score by item">
-        <thead><tr><th>Item</th>{% if tried.has_before %}<th class="text-end">Scored now</th>{% endif %}<th class="text-end">With these changes</th></tr></thead>
-        <tbody>{% for r in tried.rows %}<tr><td>{{ r.label }}</td>{% if tried.has_before %}<td class="text-end mono">{{ r.before|default:"–" }}</td>{% endif %}<td class="text-end mono">{{ r.after|default:"–" }}</td></tr>{% endfor %}</tbody>
+        <thead><tr><th>Item</th><th class="text-end">With these changes</th>{% if tried.has_before %}<th class="text-end">Scored now</th>{% endif %}</tr></thead>
+        <tbody>{% for r in tried.rows %}<tr{% if r.changed %} class="rule-changed"{% endif %}><td>{{ r.label }}</td><td class="text-end mono">{{ r.after|default:"–" }}</td>{% if tried.has_before %}<td class="text-end mono">{{ r.before|default:"–" }}</td>{% endif %}</tr>{% endfor %}</tbody>
       </table></div>
       {% endif %}
     {% endif %}
@@ -69,12 +76,12 @@
           </div>
         {% endcard %}
       {% empty %}
-        {% card_empty "None yet." %}
+        {% card title=section.title|default:tab.label %}{% card_empty "None yet." %}{% endcard %}
       {% endfor %}
       <p><button type="submit" name="action" value="add:{{ section.key }}" class="btn btn-outline-secondary">{{ section.add_label }}</button></p>
     {% endfor %}
     {% if tab.final %}
-      {% card title="Rounding and limits" %}
+      {% card id="final-0" title="Rounding and limits" %}
         {% if tab.final.problem %}<div class="alert alert-danger" role="alert">{{ tab.final.problem }}</div>{% endif %}
         {% include "rescue/_rule_groups.html" with groups=tab.final.groups %}
       {% endcard %}
@@ -82,7 +89,7 @@
   </div>
   {% endfor %}
 
-  <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+  <div class="d-flex flex-wrap gap-2 align-items-center mt-3 rule-savebar{% if changes %} is-draft{% endif %}">
     <button type="submit" name="action" value="save" class="btn btn-primary">Save</button>
     <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
   </div>
