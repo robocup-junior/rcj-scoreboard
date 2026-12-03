@@ -39,14 +39,14 @@ class Setup:
         )
         return row
 
-    def generate(self, *, fit=True):
+    def generate(self, *, fit=True, slot=SLOT):
         return generate_schedule(
             teams=[t.name for t in self.teams],
             rounds=["R1", "R2"],
             fields=[f.name for f in self.fields],
             maps=["M1", "M2"],
             days=1,
-            slot_minutes=[SLOT, SLOT],
+            slot_minutes=[slot, slot],
             break_minutes=BREAK,
             start_time=self.at(9),
             rng=random.Random(1),
@@ -88,6 +88,14 @@ def test_a_team_in_a_timed_item_gets_no_run_during_it():
 def test_with_nothing_on_the_calendar_the_times_are_the_plain_grid():
     s = Setup()
     assert s.generate() == s.generate(fit=False)
+
+
+def test_a_round_of_twelve_minute_runs_stays_back_to_back_off_the_five_minute_grid():
+    runs = Setup().generate(slot=12)
+    r1 = sorted({r.start_time for r in runs if r.round_name == "R1"})
+    assert [t.strftime("%H:%M") for t in r1] == ["09:00", "09:12"]
+    # R1 ends 09:24; + 15 = 09:39, rounded up to 09:40.
+    assert _round_two_start(runs).strftime("%H:%M") == "09:40"
 
 
 def _round_two_start(runs):

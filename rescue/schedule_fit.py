@@ -65,12 +65,12 @@ def calendar_fit(stage, teams, fields):
         return None
 
     def fit(start, length, pairs):
-        candidate = align_up(start)
+        candidate = start  # a free slot keeps its time: a round's runs stay back to back
         while candidate < end_of_days:
             later = blocked_until(candidate, candidate + length, pairs)
             if later is None:
                 return candidate
-            candidate = align_up(later)
+            candidate = align_up(later, 5)  # pushed past a blocker: its end, on 5 minutes
         raise ValueError(
             "The runs do not fit before the end of the tournament: "
             f"no free time for {len(pairs)} run(s) of {int(length.total_seconds() // 60)} minutes "
