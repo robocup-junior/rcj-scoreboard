@@ -293,6 +293,13 @@ class Page(html.parser.HTMLParser):
         self._labels: list[dict] = []
         self._label_text: dict[str, str] = {}
         self._boxes: list[tuple[Chooser, str, list]] = []  # chooser, id, wrapping label
+        # What names a pick list, as picklist.js reads it (the data-label, a fieldset's legend, the
+        # .form-label just before it) and what a <details> drop-down of its own has (its summary).
+        self._last: dict[int, tuple[str, str]] = {}  # depth -> (class, text) of the last sibling
+        self._texts: list[dict] = []  # open elements whose text may name a list
+        self._pops: list[dict] = []  # open [data-pl-popover] wrappers
+        self._fieldsets: list[dict] = []
+        self._details: list[dict] = []
 
     def _in_picklist(self):
         return any(flag for _, flag in self.stack)
@@ -300,8 +307,28 @@ class Page(html.parser.HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         picklist = "data-picklist" in a
+        depth = len(self.stack)
+        if "data-pl-popover" in a:
+            before = self._last.get(depth, ("", ""))
+            self._pops.append({"depth": depth, "label": a.get("data-label", ""), "before": before})
+        if tag == "fieldset":
+            self._fieldsets.append({"depth": depth, "legend": ""})
+        elif tag == "details":
+            self._details.append({"depth": depth, "summary": ""})
+        classes = a.get("class", "").split()
+        if tag in ("legend", "summary") or "form-label" in classes:
+            self._texts.append({"tag": tag, "classes": classes, "text": "", "depth": depth})
         if picklist:
-            self.roots.append({"attrs": a, "rows": 0, "boxes": 0})
+            pop = self._pops[-1] if self._pops else {"label": "", "before": ("", "")}
+            before_class, before_text = pop["before"]
+            named = (
+                a.get("aria-label")
+                or pop["label"]
+                or (self._fieldsets and self._fieldsets[-1]["legend"])
+                or (self._details and self._details[-1]["summary"])
+                or ("form-label" in before_class.split() and before_text)
+            )
+            self.roots.append({"attrs": a, "rows": 0, "boxes": 0, "named": bool(named), "name": ""})
         if tag == "script" and a.get("src"):
             self.scripts.append(a["src"])
         if self._in_picklist() or picklist:
@@ -314,6 +341,7 @@ class Page(html.parser.HTMLParser):
                 and "data-pl-tick" not in a
             ):
                 root["boxes"] += 1
+                root["name"] = root["name"] or a.get("name", "")
         if tag == "select":
             self._select = Chooser(
                 "select", a.get("name", ""), a.get("id", ""), multiple="multiple" in a
@@ -363,10 +391,25 @@ class Page(html.parser.HTMLParser):
             label = self._labels.pop()
             if label["for"]:
                 self._label_text[label["for"]] = label["text"].strip()
+        for i in range(len(self._texts) - 1, -1, -1):
+            if self._texts[i]["tag"] == tag:
+                done = self._texts.pop(i)
+                text = " ".join(done["text"].split())
+                if tag == "legend" and self._fieldsets and not self._fieldsets[-1]["legend"]:
+                    self._fieldsets[-1]["legend"] = text
+                if tag == "summary" and self._details and not self._details[-1]["summary"]:
+                    self._details[-1]["summary"] = text
+                self._last[done["depth"]] = (" ".join(done["classes"]), text)
+                break
         if tag in _VOID:
             return
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
+                for stack in (self._pops, self._fieldsets, self._details):
+                    while stack and stack[-1]["depth"] >= i:
+                        stack.pop()
+                for depth in [d for d in self._last if d > i]:
+                    del self._last[depth]
                 del self.stack[i:]
                 break
 
@@ -375,6 +418,8 @@ class Page(html.parser.HTMLParser):
             self._option[1] += data
         for label in self._labels:
             label["text"] += data
+        for held in self._texts:
+            held["text"] += data
         self._tail = data
 
     def close(self):
@@ -409,6 +454,12 @@ def pick_list_problems(page: Page) -> list[str]:
     for root in page.roots:
         if root["rows"] and not root["boxes"]:
             problems.append("a [data-picklist] root whose rows hold no checkbox")
+        if not root["named"]:
+            problems.append(
+                f"a [data-picklist] without a name ({root['name'] or root['attrs'].get('id')}): "
+                "give it label= (data-label), a fieldset legend, a .form-label just before it, "
+                "or an aria-label"
+            )
         if root["rows"] and not loads_script:
             problems.append("a [data-picklist] page that does not load picklist.js (no search box)")
     problems += [
@@ -714,10 +765,21 @@ def test_the_detector_sees_a_plain_select_of_teams_and_a_fake_pick_list():
     assert pick_list_problems(fake)
     real = parse(
         '<script src="/static/js/picklist.js"></script>'
-        '<div data-picklist data-noun="x" data-search-label="s"><div data-pl-row>'
+        '<div data-picklist aria-label="t" data-noun="x" data-search-label="s"><div data-pl-row>'
         '<input type="checkbox" name="t" value="1"></div></div>'
     )
     assert not pick_list_problems(real)
+    nameless = parse('<div data-pl-popover data-label=""><div data-picklist></div></div>')
+    assert any("without a name" in p for p in pick_list_problems(nameless))
+    labelled = parse(
+        '<div><span class="form-label">Team</span><div data-pl-popover data-label="">'
+        "<div data-picklist></div></div></div>"
+    )
+    assert not any("without a name" in p for p in pick_list_problems(labelled))
+    legend = parse(
+        "<fieldset><legend>Who</legend><div data-pl-popover><div data-picklist></div></div></fieldset>"
+    )
+    assert not any("without a name" in p for p in pick_list_problems(legend))
     search = parse('<input type="search" name="q"><div data-picklist><input type="search"></div>')
     assert [c.in_picklist for c in search.choosers] == [False, True]
     boxes = parse("".join(f'<input type="checkbox" name="t" value="{i}">' for i in range(3)))
