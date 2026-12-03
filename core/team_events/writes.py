@@ -326,7 +326,9 @@ def transition_of(tournament) -> datetime.timedelta:
     """The clear time a team needs between two of its items (``transition_minutes`` of the
     schedule template once P-S16a is in; 15 minutes until then)."""
     template = getattr(tournament, "schedule_template", None)
-    minutes = getattr(template, "transition_minutes", None) or DEFAULT_TRANSITION_MINUTES
+    minutes = getattr(template, "transition_minutes", None)
+    if minutes is None:  # 0 is a real answer: no gap between a team's items
+        minutes = DEFAULT_TRANSITION_MINUTES
     return datetime.timedelta(minutes=minutes)
 
 
