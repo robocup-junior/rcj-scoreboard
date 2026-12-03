@@ -9,8 +9,8 @@
 // 1. Tabs: a click on a link of a nav.page-tabs[data-tabs="pages"] pushes the URL and scrolls to
 //    the top. Back/Forward swap the same way.
 // 2. Filters: a GET form marked [data-saved-filter], [data-auto-submit] or [data-filter-swap], or
-//    holding a pick list popover, that submits to its own page is fetched and swapped, and the URL
-//    is replaced (no history entry per keystroke). A link marked [data-filter-swap] (a chip's
+//    holding a filter-bar pick list ([data-pl-filter]), that submits to its own page is fetched and
+//    swapped, and the URL is replaced (no history entry per keystroke). A link marked [data-filter-swap] (a chip's
 //    remove link, "Clear filters") does the same. Everything that applies a filter ends in a
 //    "submit" event (requestSubmit), so this is the one place that needs to know. The focused field
 //    keeps focus and caret, text typed while the request was in flight is kept (and sent next),
