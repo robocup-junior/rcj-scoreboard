@@ -149,6 +149,19 @@ def assert_no_console_errors(page):
     assert page.console_errors == [], f"browser console errors: {page.console_errors}"
 
 
+def open_picklist(scope, inner="[data-picklist]"):
+    """Open the closed pick list (``core.web.widgets.PickList``) in ``scope`` (a page or a
+    locator) that holds ``inner`` (a selector such as ``'input[name="region"]'``, or a page
+    locator such as ``page.get_by_label("English")``); returns its wrapper."""
+    page = getattr(scope, "page", scope)
+    has = page.locator(inner) if isinstance(inner, str) else inner
+    pop = scope.locator("[data-pl-popover]").filter(has=has).first
+    button = pop.locator("[data-pl-pop-btn]")
+    if button.get_attribute("aria-expanded") != "true":
+        button.click()
+    return pop
+
+
 @pytest.fixture(autouse=True)
 def _console_errors_checked(request):
     """Every browser test ends with ``assert_no_console_errors`` on its page, unless it passed
