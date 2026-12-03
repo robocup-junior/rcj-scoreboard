@@ -40,7 +40,9 @@ def test_edit_a_rule_and_re_score_the_run(host_page, smoke):
     page.locator("a.card-link", has_text="Rules").click()
     page.get_by_role("link", name="Edit", exact=True).click()
     # The gap card: 10 points become 12; each card saves on its own.
-    card = page.locator("details.rule-card", has=page.locator('input[name="label"][value="Gap"]'))
+    card = page.locator(
+        "#elements details.rule-card", has=page.locator('input[name="label"][value="Gap"]')
+    )
     card.locator("summary").click()
     card.locator('input[name="points_values"]').fill("12")
     card.get_by_role("button", name="Save").click()
@@ -48,7 +50,7 @@ def test_edit_a_rule_and_re_score_the_run(host_page, smoke):
     expect(page.get_by_text("12 points per Gap").first).to_be_visible()
     # The card for the shown-up bonus changes the score of a re-scored run.
     bonus = page.locator(
-        "details.rule-card", has=page.locator('input[name="label"][value="Showed up"]')
+        "#bonuses details.rule-card", has=page.locator('input[name="label"][value="Showed up"]')
     )
     bonus.locator("summary").click()
     bonus.locator('input[name="constant"]').fill("7")

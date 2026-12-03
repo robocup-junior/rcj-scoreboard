@@ -74,7 +74,9 @@ def _cond(cond, obs, attrs, parent_ok, tally, total) -> bool:
     # counter_at_least: only when the entry matches ``only_when`` (if given)
     if any(attrs.get(k) != v for k, v in (arg.get("only_when") or {}).items()):
         return True
-    return tally.get(arg["of"], 0) >= obs.map_attrs.get(arg["map_attribute"], arg.get("value", 0))
+    have = tally[arg["of"]] if arg["of"] in tally else _counter_total(obs, arg["of"])
+    need = arg["value"] if "value" in arg else obs.map_attrs[arg["map_attribute"]]
+    return have >= need
 
 
 def _counter_total(obs, key) -> int:

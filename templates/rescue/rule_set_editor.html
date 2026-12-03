@@ -16,6 +16,21 @@
   <a class="btn btn-outline-secondary" href="{{ list_url }}">Back</a>
 {% endcard %}
 
+{% card title="Try it" %}
+  <form method="get" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Try it">
+    <div><span class="fbar-label">Score this run</span>
+      {% picklist "try_run" try_choices selected=try_run single=True label="Run to try" id="try-run" %}</div>
+    <button type="submit" class="btn btn-outline-secondary btn-field">Show the score</button>
+  </form>
+  <p class="muted mt-2">Pick a scored run of a stage that uses these rules, then press Try on a card to see its score with that card's changes before saving them.</p>
+  {% if tried %}
+    {% if tried.error %}<p>{{ tried.error }}</p>{% else %}
+    <p><strong>{{ tried.label }}</strong>: <strong>{{ tried.score }}</strong> with these rules{% if tried.stored is not None %}, stored score {{ tried.stored }}{% endif %} (raw {{ tried.raw_score }}).</p>
+    <ul class="mb-0">{% for b in tried.breakdown %}<li>{{ b.label }}: {% if b.factor %}x{{ b.factor }}{% else %}{{ b.points }}{% endif %}</li>{% endfor %}</ul>
+    {% endif %}
+  {% endif %}
+{% endcard %}
+
 {% for section in sections %}
 <div id="{{ section.key }}">
 {% card title=section.title count=section.cards|length collapsible=True %}
@@ -23,6 +38,8 @@
   <details class="rule-card border rounded mb-3"{% if card.open %} open{% endif %}>
   <summary class="p-3"><strong>{{ card.title }}</strong>{% if card.summary %} <span class="muted small">&middot; {{ card.summary }}</span>{% endif %}</summary>
   <form method="post" class="p-3 pt-0" aria-label="{{ card.title }}">{% csrf_token %}
+    <input type="hidden" name="try_run" value="{{ try_run }}">
+    {% if card.matches %}<p class="muted small">{{ card.matches }}</p>{% endif %}
     <input type="hidden" name="section" value="{{ section.key }}">
     <input type="hidden" name="index" value="{{ card.index }}">
     <div class="d-flex flex-wrap gap-3 align-items-start">
@@ -49,6 +66,7 @@
     </div>
     <div class="d-flex flex-wrap gap-2 mt-3">
       <button type="submit" name="action" value="save" class="btn btn-sm btn-primary">Save</button>
+      {% if section.key != "final" %}<button type="submit" name="action" value="try" class="btn btn-sm btn-outline-secondary">Try</button>{% endif %}
       {% if card.movable %}
       <button type="submit" name="action" value="up" class="btn btn-sm btn-outline-secondary" aria-label="Move up">&uarr;</button>
       <button type="submit" name="action" value="down" class="btn btn-sm btn-outline-secondary" aria-label="Move down">&darr;</button>

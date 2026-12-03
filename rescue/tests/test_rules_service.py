@@ -492,3 +492,70 @@ def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
         ).count()
         == 2
     )
+
+
+# --- freedom of the editor ---------------------------------------------------------------------------
+
+
+def test_a_counter_in_use_cannot_be_removed_and_an_unused_one_can():
+    definition = rule_set_for(_run_stage()).definition
+    with pytest.raises(editor.CardError, match="used by"):
+        editor.apply(definition, {"section": "counters", "action": "remove", "index": 0})
+    added = editor.apply(definition, {"section": "counters", "action": "add", "label": "Detours"})
+    assert [c["key"] for c in added["counters"]][-1] == "detours"
+    index = len(added["counters"]) - 1
+    assert (
+        editor.apply(added, {"section": "counters", "action": "remove", "index": index})
+        == definition
+    )
+
+
+def test_a_new_element_can_be_configured_from_scratch_with_a_category_table_and_conditions():
+    definition = rule_set_for(_run_stage(stage_type="maze")).definition
+    added = editor.apply(
+        definition,
+        {
+            "section": "elements",
+            "action": "add",
+            "label": "Bonus victim",
+            "source": "map_items:victim",
+        },
+        "maze",
+    )
+    index = len(added["elements"]) - 1
+    posted = {
+        "section": "elements", "index": index, "action": "save", "label": "Bonus victim", "source": "map_items:victim",
+        "judge": "check", "points_kind": "by_attribute", "points_attrs": "victim_class, tile_class",
+        "points_values": "letter|linear=1, letter|floating=2, other|linear=3, other|floating=4",
+        "max_per_instance": "", "max_total": "4", "mult_attr": "tile_class", "mult_table": "linear=1, floating=1.5",
+        "requires": ["input:exit"], "requires_counter_0": "lop", "requires_min_0": "2",
+    }  # fmt: skip
+    new = editor.apply(added, posted, "maze")["elements"][index]
+    assert new["points"]["by_attribute"] == ["victim_class", "tile_class"]
+    assert new["multiply_by_attribute"]["table"] == {"linear": 1000, "floating": 1500}
+    assert {"input": "exit"} in new["requires"]
+    assert {"counter_at_least": {"of": "lop", "value": 2}} in new["requires"]
+    posted["points_attrs"] = "colour"
+    with pytest.raises(editor.CardError, match="categories"):
+        editor.apply(added, posted, "maze")
+
+
+def test_try_it_scores_a_run_under_unsaved_rules_and_the_editor_counts_matches(client):
+    stage = _run_stage()
+    tournament = stage.league.tournament
+    run = _scored_run(stage)
+    rule_set = rule_set_for(stage)
+    _host_client(client, tournament)
+    url = _editor_url(tournament, rule_set)
+    page = client.get(url, {"try_run": run.pk}).content.decode()
+    assert "Matches: the stretches between checkpoints" in page
+    assert f"2 on {stage.name} maps" in page
+    resp = client.post(
+        url,
+        {"section": "bonuses", "index": 1, "action": "try", "label": "Showed up", "constant": "50",
+         "try_run": str(run.pk), "when_counter_0": "", "when_min_0": "1"},
+    )  # fmt: skip
+    assert resp.status_code == 200 and b"stored score 25" in resp.content
+    assert b"<strong>70</strong>" in resp.content  # 20 points of tiles + 50
+    rule_set.refresh_from_db()
+    assert rule_set.definition["bonuses"][1]["constant"] == 5

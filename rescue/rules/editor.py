@@ -4,15 +4,17 @@ decimal is stored as integer thousandths and converted exactly with ``Decimal``.
 
 from __future__ import annotations
 
+import json
 import re
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 
 from rescue.rules.schema import validate
 
-SECTIONS = ("counters_inputs", "elements", "bonuses", "multipliers", "deductions", "final")
+SECTIONS = ("counters", "inputs", "elements", "bonuses", "multipliers", "deductions", "final")
 SECTION_TITLES = {
-    "counters_inputs": "Counters and inputs",
+    "counters": "Counters",
+    "inputs": "Inputs",
     "elements": "Scoring elements",
     "bonuses": "Bonuses",
     "multipliers": "Multipliers",
@@ -167,7 +169,7 @@ def points_text(points) -> str:
     return ", ".join(str(v) for v in points[kind])
 
 
-def read_points(kind, text, old):
+def read_points(kind, text, old, attrs_text=None, known=()):
     if kind == "fixed":
         return _int(text, "Points", 0)
     if kind == "by_quantity":
@@ -178,9 +180,15 @@ def read_points(kind, text, old):
         counter = old.get("attempt_counter", "lop") if isinstance(old, dict) else "lop"
         return {"per_tile_by_attempt": _list(text, "The list"), "attempt_counter": counter}
     if kind == "by_attribute":
-        if not (isinstance(old, dict) and "by_attribute" in old):
-            raise CardError("A category table can only be edited on an element that has one.")
-        return {"by_attribute": old["by_attribute"], "table": _pairs(text, "The table")}
+        names = [a.strip() for a in (attrs_text or "").split(",") if a.strip()]
+        if not names and isinstance(old, dict) and "by_attribute" in old:
+            names = old["by_attribute"]
+        bad = [a for a in names if a not in known]
+        if not names or bad:
+            raise CardError(
+                f"Name the categories the table is by, from: {', '.join(known) or 'none here'}."
+            )
+        return {"by_attribute": names, "table": _pairs(text, "The table")}
     return {"from_input": (text or "").strip()}
 
 
@@ -218,47 +226,6 @@ def _set(item, key, value, default):
         item[key] = value
 
 
-def read_element(data, old: dict, definition: dict) -> dict:
-    el = deepcopy(old)
-    el["label"] = (data.get("label") or "").strip() or old["label"]
-    el["group"] = (data.get("group") or "").strip()
-    el["source"] = source_dict(data.get("source") or source_value(old["source"]))
-    el["judge"] = data.get("judge") or old.get("judge", "check")
-    el["points"] = read_points(
-        data.get("points_kind") or points_kind(old["points"]),
-        data.get("points_values"),
-        old["points"],
-    )
-    _set(el, "times_map_count", bool(data.get("times_map_count")), False)
-    if el["source"] == {"map_items": "ramp"}:
-        el["count_unit"] = "consecutive_run" if data.get("count_unit") else "instance"
-    if not isinstance(old.get("max_per_instance"), dict):
-        _set(el, "max_per_instance", _int(data.get("max_per_instance"), "The limit per item"), None)
-    _set(el, "max_total", _int(data.get("max_total"), "The limit for the whole run"), None)
-    inputs = {i["key"] for i in definition["inputs"]}
-    keep = [
-        c
-        for c in old.get("requires", [])
-        if not (c == {"parent_achieved": True} or ("input" in c and c["input"] in inputs))
-    ]
-    requires = keep + [
-        {"parent_achieved": True} if v == "parent_achieved" else {"input": v.partition(":")[2]}
-        for v in data.get("requires", [])
-    ]
-    _set(el, "requires", requires, [])
-    if el["judge"] == "choice":
-        choices = []
-        for line in (data.get("choices") or "").splitlines():
-            if line.strip():
-                label, _, pts = line.rpartition("=")
-                key = _slug(label, {c["key"] for c in choices})
-                choices.append(
-                    {"key": key, "label": label.strip(), "points": _int(pts, "A choice")}
-                )
-        el["choices"] = choices
-    return el
-
-
 # --- the other items -----------------------------------------------------------------------------
 
 
@@ -280,38 +247,6 @@ def _term_dict(value: str, times: int) -> dict:
     return {"count": key, "times": times, **({"where": where} if where else {})}
 
 
-def read_bonus(data, old: dict, definition: dict) -> dict:
-    bonus = deepcopy(old)
-    bonus["label"] = (data.get("label") or "").strip() or old["label"]
-    bonus["constant"] = _int(data.get("constant"), "The fixed part", 0)
-    bonus["min"] = _int(data.get("min"), "The lowest value")
-    bonus["max"] = _int(data.get("max"), "The highest value")
-    inputs = {i["key"] for i in definition["inputs"]}
-    kept = [c for c in old.get("when", []) if not ("input" in c and c["input"] in inputs)]
-    bonus["when"] = kept + [{"input": v} for v in data.get("when", [])]
-    terms = []
-    for n in range(len(old.get("terms", [])) + 2):
-        what = data.get(f"term_{n}_what")
-        if what:
-            terms.append(_term_dict(what, _int(data.get(f"term_{n}_times"), "Times", 1)))
-    bonus["terms"] = terms
-    return bonus
-
-
-def read_multiplier(data, old: dict, definition: dict) -> dict:
-    mult = deepcopy(old)
-    mult["label"] = (data.get("label") or "").strip() or old["label"]
-    if "constant_milli" in old["source"]:
-        mult["source"] = {"constant_milli": to_milli(data.get("factor"))}
-        return mult
-    po = mult["per_occurrence"]
-    po["factor_milli"] = to_milli(data.get("factor"))
-    po["floor_milli"] = to_milli(data.get("floor") or "0")
-    if "minus_per_counter" in po:
-        po["minus_per_counter"]["milli"] = to_milli(data.get("minus") or "0")
-    return mult
-
-
 def read_deduction(data, old: dict, definition: dict) -> dict:
     ded = deepcopy(old)
     ded["label"] = (data.get("label") or "").strip() or old.get("label", old["key"])
@@ -330,90 +265,6 @@ def read_final(data, definition: dict) -> None:
     definition["time_limit_seconds"] = _int(data.get("time_limit"), "The time limit")
 
 
-def read_labels(data, definition: dict) -> None:
-    for part in ("counters", "inputs"):
-        for i, item in enumerate(definition[part]):
-            label = (data.get(f"{part}_{i}") or "").strip()
-            if label:
-                item["label"] = label
-
-
-READERS = {
-    "elements": read_element,
-    "bonuses": read_bonus,
-    "multipliers": read_multiplier,
-    "deductions": read_deduction,
-}
-
-
-def new_item(section: str, data, definition: dict) -> dict:
-    label = (data.get("label") or "").strip()
-    if not label:
-        raise CardError("Give the new item a name.")
-    key = _slug(label, {i["key"] for i in definition[section]})
-    if section == "elements":
-        source = source_dict(data.get("source") or "run")
-        return {
-            "key": key,
-            "label": label,
-            "group": "",
-            "source": source,
-            "judge": "check",
-            "points": 0,
-        }
-    if section == "bonuses":
-        return {
-            "key": key,
-            "label": label,
-            "when": [],
-            "constant": 0,
-            "terms": [],
-            "min": None,
-            "max": None,
-        }
-    if section == "multipliers":
-        return {"key": key, "label": label, "when": [], "source": {"constant_milli": 1000}}
-    counters = [c["key"] for c in definition["counters"]]
-    if not counters:
-        raise CardError("There is no counter to deduct for.")
-    return {"key": key, "label": label, "counter": counters[0], "points": -1, "floor": None}
-
-
-def apply(definition: dict, data) -> dict:
-    """The definition after the posted (flat) card's action; raises :class:`CardError`."""
-    new = deepcopy(definition)
-    section, action = data.get("section"), data.get("action")
-    if section not in SECTIONS:
-        raise CardError("Unknown part.")
-    if section == "final":
-        read_final(data, new)
-    elif section == "counters_inputs":
-        read_labels(data, new)
-    elif action == "add":
-        new[section].append(new_item(section, data, new))
-    else:
-        items = new[section]
-        index = _int(data.get("index"), "Position")
-        if index is None or not 0 <= index < len(items):
-            raise CardError("That item no longer exists.")
-        if action == "remove":
-            removed = items.pop(index)["key"]
-            if section == "elements" and any(
-                e["source"] == {"children_of": removed} for e in items
-            ):
-                raise CardError("Another element depends on this one; remove that first.")
-        elif action in ("up", "down"):
-            other = index - 1 if action == "up" else index + 1
-            if 0 <= other < len(items):
-                items[index], items[other] = items[other], items[index]
-        else:
-            items[index] = READERS[section](data, items[index], new)
-    problems = validate(new)
-    if problems:
-        raise CardError(problems[0])
-    return new
-
-
 # --- cards for the page ----------------------------------------------------------------------------
 
 
@@ -430,147 +281,6 @@ def _field(name, label, kind, value="", choices=(), help=""):
 
 def _blank(value):
     return "" if value is None else value
-
-
-def element_card(el, definition, league_type, p):
-    sources = [*SOURCES[league_type], RUN_SOURCE]
-    sources += [
-        (f"children_of:{e['key']}", f"Per {e['label']} (belongs to it)")
-        for e in definition["elements"]
-        if e["key"] != el["key"] and e["source"].get("map_items")
-    ]
-    kind = points_kind(el["points"])
-    requires = el.get("requires", [])
-    conds = ["parent_achieved"] if {"parent_achieved": True} in requires else []
-    conds += [f"input:{c['input']}" for c in requires if "input" in c]
-    cond_choices = [("parent_achieved", "Only if the item it belongs to counted")] + [
-        (f"input:{i['key']}", f"Only with: {i['label']}") for i in definition["inputs"]
-    ]
-    fields = [
-        _field("label", "Name", "text", p("label", el["label"])),
-        _field("group", "Group", "text", p("group", el.get("group", ""))),
-        _field("source", "Comes from", "pick", p("source", source_value(el["source"])), sources),
-        _field("judge", "The judge records", "pick", p("judge", el.get("judge", "check")), JUDGES),
-        _field("points_kind", "Points", "pick", p("points_kind", kind), POINT_KINDS),
-        _field(
-            "points_values",
-            "Values",
-            "text",
-            p("points_values", points_text(el["points"])),
-            help=POINT_HELP[kind],
-        ),
-        _field(
-            "times_map_count",
-            "Multiply by the number shown on the map tile",
-            "check",
-            p("times_map_count", el.get("times_map_count", False)),
-        ),
-    ]
-    if el["source"] == {"map_items": "ramp"}:
-        fields.append(
-            _field(
-                "count_unit",
-                "Count one ramp per run of ramp tiles",
-                "check",
-                p("count_unit", el.get("count_unit") == "consecutive_run"),
-            )
-        )
-    if not isinstance(el.get("max_per_instance"), dict):
-        fields.append(
-            _field(
-                "max_per_instance",
-                "At most per item",
-                "number",
-                p("max_per_instance", _blank(el.get("max_per_instance"))),
-            )
-        )
-    fields += [
-        _field(
-            "max_total",
-            "At most in the whole run",
-            "number",
-            p("max_total", _blank(el.get("max_total"))),
-        ),
-        _field("requires", "Counts only if", "multi", p("requires", conds), cond_choices),
-    ]
-    if el.get("judge") == "choice" or el.get("choices"):
-        text = "\n".join(f"{c['label']}={c['points']}" for c in el.get("choices", []))
-        fields.append(
-            _field("choices", "Choices, one per line as name=points", "area", p("choices", text))
-        )
-    return fields
-
-
-def bonus_card(bonus, definition, p):
-    what = [(f"counter:{c['key']}", f"The count of: {c['label']}") for c in definition["counters"]]
-    for el in definition["elements"]:
-        what.append((f"count:{el['key']}", f"How many: {el['label']}"))
-        if el.get("judge") == "visits":
-            what.append(
-                (f"count:{el['key']}:first_visit", f"How many, visited once: {el['label']}")
-            )
-        what.append((f"points:{el['key']}", f"The points of: {el['label']}"))
-    when = [c["input"] for c in bonus.get("when", []) if "input" in c]
-    inputs = [(i["key"], f"Only with: {i['label']}") for i in definition["inputs"]]
-    fields = [
-        _field("label", "Name", "text", p("label", bonus["label"])),
-        _field("constant", "Fixed part", "number", p("constant", bonus.get("constant", 0))),
-        _field("when", "Counts only if", "multi", p("when", when), inputs),
-        _field("min", "Lowest value", "number", p("min", _blank(bonus.get("min")))),
-        _field("max", "Highest value", "number", p("max", _blank(bonus.get("max")))),
-    ]
-    terms = bonus.get("terms", [])
-    for n in range(len(terms) + 2):
-        term = terms[n] if n < len(terms) else None
-        value = _term_value(term) if term else ""
-        fields.append(
-            _field(
-                f"term_{n}_what",
-                f"Part {n + 1} adds",
-                "pick",
-                p(f"term_{n}_what", value),
-                [("", "Nothing"), *what],
-            )
-        )
-        fields.append(
-            _field(
-                f"term_{n}_times",
-                "times",
-                "number",
-                p(f"term_{n}_times", term.get("times", 1) if term else 1),
-            )
-        )
-    return fields
-
-
-def multiplier_card(mult, definition, p):
-    fields = [_field("label", "Name", "text", p("label", mult["label"]))]
-    if "constant_milli" in mult["source"]:
-        value = from_milli(mult["source"]["constant_milli"])
-        return [*fields, _field("factor", "Factor (for example 1.1)", "text", p("factor", value))]
-    po = mult["per_occurrence"]
-    fields += [
-        _field(
-            "factor",
-            "Factor for each counted entry (for example 1.4)",
-            "text",
-            p("factor", from_milli(po["factor_milli"])),
-        ),
-        _field(
-            "floor",
-            "Lowest factor per entry",
-            "text",
-            p("floor", from_milli(po.get("floor_milli", 0))),
-        ),
-    ]
-    if "minus_per_counter" in po:
-        less = from_milli(po["minus_per_counter"]["milli"])
-        fields.append(
-            _field(
-                "minus", "Less for each lack of progress in its section", "text", p("minus", less)
-            )
-        )
-    return fields
 
 
 def deduction_card(ded, definition, p):
@@ -616,52 +326,601 @@ def multiplier_summary(mult):
     return f"Each counted entry multiplies by {from_milli(mult['per_occurrence']['factor_milli'])}"
 
 
-def sections(definition: dict, league_type: str, posted=None, posted_at=None) -> list[dict]:
+KNOWN_ATTRS = {
+    "line": ("count", "tiles", "section"),
+    "maze": ("victim_class", "tile_class", "kits_allowed"),
+    "simulation": (),
+}
+MATCH_WORDS = {
+    "gap": "gap tiles", "speedbump": "speed bumps", "intersection": "intersections",
+    "ramp": "ramps", "obstacle": "obstacles", "seesaw": "seesaws", "checkpoint": "checkpoints",
+    "steps": "steps", "blue": "blue tiles", "victim": "victims",
+}  # fmt: skip
+JUDGE_WORDS = {
+    "check": "The judge ticks it",
+    "count": "The judge enters how many",
+    "visits": "The judge enters which visit it was",
+    "choice": "The judge picks one of the choices",
+}
+
+
+def matches_text(el, definition) -> str:
+    source = el["source"]
+    if "map_items" in source:
+        return f"{MATCH_WORDS.get(source['map_items'], source['map_items'])} on the map"
+    if "sections" in source:
+        return (
+            "the stretches between checkpoints"
+            if source["sections"] == "checkpoints"
+            else "the stretch after the last checkpoint"
+        )
+    if "children_of" in source:
+        parent = next(
+            (e for e in definition["elements"] if e["key"] == source["children_of"]), None
+        )
+        return f"each {parent['label'].lower() if parent else source['children_of']} (it belongs to it)"
+    return "once per run"
+
+
+def judge_text(el) -> str:
+    if isinstance(el["points"], dict) and "from_input" in el["points"]:
+        return "The judge types the number"
+    return JUDGE_WORDS.get(el.get("judge", "check"), "")
+
+
+def uses(definition: dict, kind: str, key: str) -> list[str]:
+    """Labels of the elements, bonuses, multipliers and deductions that read counter or input ``key``."""
+    names = (
+        (rf'"(?:input|from_input)": "{key}"',)
+        if kind == "inputs"
+        else (rf'"(?:counter|attempt_counter|of)": "{key}"',)
+    )
+    found = []
+    for part in ("elements", "bonuses", "multipliers", "deductions"):
+        for item in definition[part]:
+            if any(re.search(n, json.dumps(item)) for n in names):
+                found.append(item.get("label", item["key"]))
+    return found
+
+
+def _simple_cond(c) -> bool:
+    if c in ({"parent_achieved": True}, {"total_positive": True}):
+        return True
+    if set(c) == {"input"}:
+        return True
+    return set(c) == {"counter_at_least"} and set(c["counter_at_least"]) == {"of", "value"}
+
+
+def cond_values(conds):
+    """``(picked, counter rows)``: the ticked conditions and ``[(counter, at least)]``."""
+    picked, rows = [], []
+    for c in conds:
+        if c == {"parent_achieved": True}:
+            picked.append("parent_achieved")
+        elif c == {"total_positive": True}:
+            picked.append("total_positive")
+        elif set(c) == {"input"}:
+            picked.append(f"input:{c['input']}")
+        elif _simple_cond(c):
+            rows.append((c["counter_at_least"]["of"], c["counter_at_least"]["value"]))
+    return picked, rows
+
+
+def read_conds(data, old, name):
+    """The conditions after a post: the ones the form cannot show are kept, the rest are read."""
+    out = [c for c in old if not _simple_cond(c)]
+    for value in data.get(name, []):
+        if value in ("parent_achieved", "total_positive"):
+            out.append({value: True})
+        elif value.startswith("input:"):
+            out.append({"input": value[6:]})
+    for n in range(len(old) + 3):
+        counter = data.get(f"{name}_counter_{n}")
+        if counter:
+            at_least = _int(data.get(f"{name}_min_{n}"), "A condition's number", 1)
+            out.append({"counter_at_least": {"of": counter, "value": at_least}})
+    return out
+
+
+def cond_fields(name, label, p, definition, conds, *, parent=False):
+    picked, rows = cond_values(conds)
+    options = [("total_positive", "Only if the score so far is above 0")]
+    if parent:
+        options.insert(0, ("parent_achieved", "Only if the item it belongs to counted"))
+    options += [(f"input:{i['key']}", f"Only with: {i['label']}") for i in definition["inputs"]]
+    fields = [_field(name, label, "multi", p(name, picked), options)]
+    counters = [("", "No counter"), *((c["key"], c["label"]) for c in definition["counters"])]
+    for n in range(len(rows) + 2):
+        counter, at_least = rows[n] if n < len(rows) else ("", 1)
+        fields.append(
+            _field(
+                f"{name}_counter_{n}",
+                "Only if the count of",
+                "pick",
+                p(f"{name}_counter_{n}", counter),
+                counters,
+            )
+        )
+        fields.append(
+            _field(f"{name}_min_{n}", "is at least", "number", p(f"{name}_min_{n}", at_least))
+        )
+    return fields
+
+
+def _max_per_text(value):
+    if isinstance(value, dict):
+        return value["by_attribute"]
+    return "" if value is None else str(value)
+
+
+def _read_max_per(text, attrs):
+    text = (text or "").strip()
+    if not text:
+        return None
+    if text in attrs:
+        return {"by_attribute": text}
+    return _int(text, "The limit per item")
+
+
+def _mult_text(mult):
+    if not mult:
+        return "", ""
+    return mult["attribute"], ", ".join(f"{k}={from_milli(v)}" for k, v in mult["table"].items())
+
+
+def _read_mult(attr, table, attrs):
+    attr = (attr or "").strip()
+    if not attr:
+        return None
+    if attr not in attrs:
+        raise CardError(
+            f"'{attr}' is not something this league's items carry: {', '.join(attrs) or 'nothing'}."
+        )
+    out = {}
+    for part in re.split(r"[,\n;]+", table or ""):
+        if part.strip():
+            k, sep, v = part.partition("=")
+            if not sep:
+                raise CardError("Write each multiplier as category=factor.")
+            out[k.strip()] = to_milli(v)
+    return {"attribute": attr, "table": out}
+
+
+def read_element(data, old: dict, definition: dict, league_type: str = "line") -> dict:
+    attrs = KNOWN_ATTRS[league_type]
+    el = deepcopy(old)
+    el["label"] = (data.get("label") or "").strip() or old["label"]
+    el["group"] = (data.get("group") or "").strip()
+    el["source"] = source_dict(data.get("source") or source_value(old["source"]))
+    el["judge"] = data.get("judge") or old.get("judge", "check")
+    kind = data.get("points_kind") or points_kind(old["points"])
+    el["points"] = read_points(
+        kind, data.get("points_values"), old["points"], data.get("points_attrs"), attrs
+    )
+    _set(el, "times_map_count", bool(data.get("times_map_count")), False)
+    if el["source"] == {"map_items": "ramp"}:
+        el["count_unit"] = "consecutive_run" if data.get("count_unit") else "instance"
+    _set(el, "max_per_instance", _read_max_per(data.get("max_per_instance"), attrs), None)
+    _set(el, "max_total", _int(data.get("max_total"), "The limit for the whole run"), None)
+    _set(el, "requires", read_conds(data, old.get("requires", []), "requires"), [])
+    _set(
+        el,
+        "multiply_by_attribute",
+        _read_mult(data.get("mult_attr"), data.get("mult_table"), attrs),
+        None,
+    )
+    if el["judge"] == "choice":
+        choices = []
+        for line in (data.get("choices") or "").splitlines():
+            if line.strip():
+                label, _, pts = line.rpartition("=")
+                key = _slug(label, {c["key"] for c in choices})
+                choices.append(
+                    {"key": key, "label": label.strip(), "points": _int(pts, "A choice")}
+                )
+        el["choices"] = choices
+    return el
+
+
+def read_bonus(data, old: dict, definition: dict, league_type: str = "line") -> dict:
+    bonus = deepcopy(old)
+    bonus["label"] = (data.get("label") or "").strip() or old["label"]
+    bonus["constant"] = _int(data.get("constant"), "The fixed part", 0)
+    bonus["min"] = _int(data.get("min"), "The lowest value")
+    bonus["max"] = _int(data.get("max"), "The highest value")
+    bonus["when"] = read_conds(data, old.get("when", []), "when")
+    terms = []
+    for n in range(len(old.get("terms", [])) + 3):
+        what = data.get(f"term_{n}_what")
+        if what:
+            terms.append(_term_dict(what, _int(data.get(f"term_{n}_times"), "Times", 1)))
+    bonus["terms"] = terms
+    return bonus
+
+
+def read_multiplier(data, old: dict, definition: dict, league_type: str = "line") -> dict:
+    mult = deepcopy(old)
+    mult["label"] = (data.get("label") or "").strip() or old["label"]
+    if "constant_milli" in old["source"]:
+        mult["source"] = {"constant_milli": to_milli(data.get("factor"))}
+        mult["when"] = read_conds(data, old.get("when", []), "when")
+        return mult
+    po = mult["per_occurrence"]
+    po["factor_milli"] = to_milli(data.get("factor"))
+    po["floor_milli"] = to_milli(data.get("floor") or "0")
+    if "minus_per_counter" in po:
+        po["minus_per_counter"]["milli"] = to_milli(data.get("minus") or "0")
+    return mult
+
+
+def read_counter(data, old: dict, definition: dict, league_type: str = "line") -> dict:
+    counter = deepcopy(old)
+    counter["label"] = (data.get("label") or "").strip() or old["label"]
+    counter["scope"] = data.get("scope") or old["scope"]
+    counter["min"] = _int(data.get("min"), "The lowest value", 0)
+    return counter
+
+
+def read_input(data, old: dict, definition: dict, league_type: str = "line") -> dict:
+    item = deepcopy(old)
+    item["label"] = (data.get("label") or "").strip() or old["label"]
+    item["kind"] = data.get("kind") or old["kind"]
+    _set(item, "min", _int(data.get("min"), "The lowest value"), None)
+    _set(item, "max", _int(data.get("max"), "The highest value"), None)
+    return item
+
+
+READERS = {
+    "counters": read_counter,
+    "inputs": read_input,
+    "elements": read_element,
+    "bonuses": read_bonus,
+    "multipliers": read_multiplier,
+    "deductions": read_deduction,
+}
+
+
+def new_item(section: str, data, definition: dict) -> dict:
+    label = (data.get("label") or "").strip()
+    if not label:
+        raise CardError("Give the new item a name.")
+    key = _slug(label, {i["key"] for i in definition[section]})
+    if section == "counters":
+        return {"key": key, "label": label, "scope": "run", "min": 0}
+    if section == "inputs":
+        return {"key": key, "label": label, "kind": "check"}
+    if section == "elements":
+        source = source_dict(data.get("source") or "run")
+        return {
+            "key": key,
+            "label": label,
+            "group": "",
+            "source": source,
+            "judge": "check",
+            "points": 0,
+        }
+    if section == "bonuses":
+        return {
+            "key": key,
+            "label": label,
+            "when": [],
+            "constant": 0,
+            "terms": [],
+            "min": None,
+            "max": None,
+        }
+    if section == "multipliers":
+        return {"key": key, "label": label, "when": [], "source": {"constant_milli": 1000}}
+    counters = [c["key"] for c in definition["counters"]]
+    if not counters:
+        raise CardError("Add a counter first: a deduction is taken per count.")
+    return {"key": key, "label": label, "counter": counters[0], "points": -1, "floor": None}
+
+
+def apply(definition: dict, data, league_type: str = "line") -> dict:
+    """The definition after the posted (flat) card's action; raises :class:`CardError`."""
+    new = deepcopy(definition)
+    section, action = data.get("section"), data.get("action")
+    if section not in SECTIONS:
+        raise CardError("Unknown part.")
+    if section == "final":
+        read_final(data, new)
+    elif action == "add":
+        new[section].append(new_item(section, data, new))
+    else:
+        items = new[section]
+        index = _int(data.get("index"), "Position")
+        if index is None or not 0 <= index < len(items):
+            raise CardError("That item no longer exists.")
+        if action == "remove":
+            removed = items[index]
+            if section in ("counters", "inputs"):
+                users = uses(new, section, removed["key"])
+                if users:
+                    raise CardError(
+                        f"{removed['label']} is used by {', '.join(users)}; change those first."
+                    )
+            items.pop(index)
+            if section == "elements" and any(
+                e["source"] == {"children_of": removed["key"]} for e in items
+            ):
+                raise CardError("Another element depends on this one; remove that first.")
+            if section == "elements":
+                refs = [
+                    b.get("label", b["key"])
+                    for b in new["bonuses"]
+                    if any(
+                        removed["key"] in (t.get("count"), t.get("element_points"))
+                        for t in b.get("terms", [])
+                    )
+                ]
+                if refs:
+                    raise CardError(f"{', '.join(refs)} counts this element; change that first.")
+        elif action in ("up", "down"):
+            other = index - 1 if action == "up" else index + 1
+            if 0 <= other < len(items):
+                items[index], items[other] = items[other], items[index]
+        else:
+            items[index] = READERS[section](data, items[index], new, league_type)
+    problems = validate(new)
+    if problems:
+        raise CardError(problems[0])
+    return new
+
+
+def element_card(el, definition, league_type, p):
+    attrs = KNOWN_ATTRS[league_type]
+    sources = [*SOURCES[league_type], RUN_SOURCE]
+    sources += [
+        (f"children_of:{e['key']}", f"Per {e['label']} (belongs to it)")
+        for e in definition["elements"]
+        if e["key"] != el["key"] and e["source"].get("map_items")
+    ]
+    kind = points_kind(el["points"])
+    attr_help = (
+        f"What items carry here: {', '.join(attrs)}." if attrs else "No categories in this league."
+    )
+    mult_attr, mult_table = _mult_text(el.get("multiply_by_attribute"))
+    pts_attrs = ", ".join(el["points"]["by_attribute"]) if kind == "by_attribute" else ""
+    fields = [
+        _field("label", "Name", "text", p("label", el["label"])),
+        _field("group", "Group", "text", p("group", el.get("group", ""))),
+        _field("source", "Comes from", "pick", p("source", source_value(el["source"])), sources),
+        _field("judge", "The judge records", "pick", p("judge", el.get("judge", "check")), JUDGES),
+        _field("points_kind", "Points", "pick", p("points_kind", kind), POINT_KINDS),
+        _field(
+            "points_values",
+            "Values",
+            "text",
+            p("points_values", points_text(el["points"])),
+            help=POINT_HELP[kind],
+        ),
+        _field(
+            "points_attrs",
+            "Categories the table is by (comma separated)",
+            "text",
+            p("points_attrs", pts_attrs),
+            help=attr_help,
+        ),
+        _field(
+            "times_map_count",
+            "Multiply by the number shown on the map tile",
+            "check",
+            p("times_map_count", el.get("times_map_count", False)),
+        ),
+    ]
+    if el["source"] == {"map_items": "ramp"}:
+        fields.append(
+            _field(
+                "count_unit",
+                "Count one ramp per run of ramp tiles",
+                "check",
+                p("count_unit", el.get("count_unit") == "consecutive_run"),
+            )
+        )
+    fields += [
+        _field(
+            "max_per_instance",
+            "At most per item (a number, or a category such as kits_allowed)",
+            "text",
+            p("max_per_instance", _max_per_text(el.get("max_per_instance"))),
+        ),
+        _field(
+            "max_total",
+            "At most in the whole run",
+            "number",
+            p("max_total", _blank(el.get("max_total"))),
+        ),
+        _field(
+            "mult_attr",
+            "Multiply the points by a category",
+            "text",
+            p("mult_attr", mult_attr),
+            help=attr_help,
+        ),
+        _field("mult_table", "Factors, as category=factor", "text", p("mult_table", mult_table)),
+        *cond_fields(
+            "requires", "Counts only if", p, definition, el.get("requires", []), parent=True
+        ),
+    ]
+    if el.get("judge") == "choice" or el.get("choices"):
+        text = "\n".join(f"{c['label']}={c['points']}" for c in el.get("choices", []))
+        fields.append(
+            _field("choices", "Choices, one per line as name=points", "area", p("choices", text))
+        )
+    return fields
+
+
+def bonus_card(bonus, definition, p):
+    what = [(f"counter:{c['key']}", f"The count of: {c['label']}") for c in definition["counters"]]
+    for el in definition["elements"]:
+        what.append((f"count:{el['key']}", f"How many: {el['label']}"))
+        if el.get("judge") == "visits":
+            what.append(
+                (f"count:{el['key']}:first_visit", f"How many, visited once: {el['label']}")
+            )
+        what.append((f"points:{el['key']}", f"The points of: {el['label']}"))
+    fields = [
+        _field("label", "Name", "text", p("label", bonus["label"])),
+        _field("constant", "Fixed part", "number", p("constant", bonus.get("constant", 0))),
+        *cond_fields("when", "Counts only if", p, definition, bonus.get("when", [])),
+        _field("min", "Lowest value", "number", p("min", _blank(bonus.get("min")))),
+        _field("max", "Highest value", "number", p("max", _blank(bonus.get("max")))),
+    ]
+    terms = bonus.get("terms", [])
+    for n in range(len(terms) + 3):
+        term = terms[n] if n < len(terms) else None
+        value = _term_value(term) if term else ""
+        fields.append(
+            _field(
+                f"term_{n}_what",
+                f"Part {n + 1} adds",
+                "pick",
+                p(f"term_{n}_what", value),
+                [("", "Nothing"), *what],
+            )
+        )
+        fields.append(
+            _field(
+                f"term_{n}_times",
+                "times",
+                "number",
+                p(f"term_{n}_times", term.get("times", 1) if term else 1),
+            )
+        )
+    return fields
+
+
+def counter_card(counter, definition, p):
+    return [
+        _field("label", "Name", "text", p("label", counter["label"])),
+        _field(
+            "scope",
+            "Counted",
+            "pick",
+            p("scope", counter["scope"]),
+            [("run", "For the whole run"), ("section", "Per section")],
+        ),
+        _field("min", "Lowest value", "number", p("min", _blank(counter.get("min", 0)))),
+    ]
+
+
+def input_card(item, definition, p):
+    return [
+        _field("label", "Name", "text", p("label", item["label"])),
+        _field(
+            "kind",
+            "The judge gives",
+            "pick",
+            p("kind", item["kind"]),
+            [("check", "A tick"), ("number", "A number")],
+        ),
+        _field("min", "Lowest value", "number", p("min", _blank(item.get("min")))),
+        _field("max", "Highest value", "number", p("max", _blank(item.get("max")))),
+    ]
+
+
+def multiplier_card(mult, definition, p):
+    fields = [_field("label", "Name", "text", p("label", mult["label"]))]
+    if "constant_milli" in mult["source"]:
+        value = from_milli(mult["source"]["constant_milli"])
+        return [
+            *fields,
+            _field("factor", "Factor (for example 1.1)", "text", p("factor", value)),
+            *cond_fields("when", "Counts only if", p, definition, mult.get("when", [])),
+        ]
+    po = mult["per_occurrence"]
+    fields += [
+        _field(
+            "factor",
+            "Factor for each counted entry (for example 1.4)",
+            "text",
+            p("factor", from_milli(po["factor_milli"])),
+        ),
+        _field(
+            "floor",
+            "Lowest factor per entry",
+            "text",
+            p("floor", from_milli(po.get("floor_milli", 0))),
+        ),
+    ]
+    if "minus_per_counter" in po:
+        less = from_milli(po["minus_per_counter"]["milli"])
+        fields.append(
+            _field(
+                "minus", "Less for each lack of progress in its section", "text", p("minus", less)
+            )
+        )
+    return fields
+
+
+def sections(
+    definition: dict, league_type: str, posted=None, posted_at=None, info=None
+) -> list[dict]:
     """The editor page: parts in assembly order, each with its cards. ``posted`` (flat) re-fills
-    the one card that was just refused; ``posted_at`` is its (section, index)."""
+    the one card that was just refused or tried; ``posted_at`` is its (section, index). ``info``
+    adds ``{"counts": {element key: "6 on Main competition maps"}}``."""
+    counts = (info or {}).get("counts", {})
 
     def reader(section, index):
         if posted is None or posted_at != (section, index):
             return lambda name, default: default
         return lambda name, default: posted.get(name, default)
 
-    names = [
-        _field(f"{part}_{i}", f"{item['label']} ({item['key']})", "text", item["label"])
-        for part in ("counters", "inputs")
-        for i, item in enumerate(definition[part])
-    ]
-    out = [
-        {
-            "key": "counters_inputs",
-            "title": SECTION_TITLES["counters_inputs"],
-            "can_add": False,
-            "cards": [{"index": 0, "title": "Names", "summary": "", "fields": names, "open": True}],
-        }
-    ]
+    def used_line(section, item):
+        users = uses(definition, section, item["key"])
+        return "Used by: " + (", ".join(users) if users else "nothing yet")
+
     builders = {
+        "counters": lambda c, po: (
+            c["label"],
+            used_line("counters", c) + f" · {c['scope']}",
+            counter_card(c, definition, po),
+            "",
+        ),
+        "inputs": lambda c, po: (
+            c["label"],
+            used_line("inputs", c),
+            input_card(c, definition, po),
+            "",
+        ),
         "elements": lambda e, po: (
             e["label"],
             summary(e),
             element_card(e, definition, league_type, po),
+            f"Matches: {matches_text(e, definition)}"
+            + (f" · {counts[e['key']]}" if e["key"] in counts else "")
+            + f" · {judge_text(e)}",
         ),
-        "bonuses": lambda b, po: (b["label"], bonus_summary(b), bonus_card(b, definition, po)),
+        "bonuses": lambda b, po: (b["label"], bonus_summary(b), bonus_card(b, definition, po), ""),
         "multipliers": lambda m, po: (
             m["label"],
             multiplier_summary(m),
             multiplier_card(m, definition, po),
+            "",
         ),
         "deductions": lambda d, po: (
             d.get("label", d["key"]),
             f"{d['points']} per count",
             deduction_card(d, definition, po),
+            "",
         ),
     }
-    for key, build in builders.items():
+    out = []
+    for key in SECTIONS[:-1]:
         cards = []
         for i, item in enumerate(definition[key]):
-            title, line, fields = build(item, reader(key, i))
+            title, line, fields, matches = builders[key](item, reader(key, i))
             cards.append(
-                {"index": i, "title": title, "summary": line, "fields": fields, "movable": True}
+                {
+                    "index": i,
+                    "title": title,
+                    "summary": line,
+                    "matches": matches,
+                    "fields": fields,
+                    "movable": True,
+                    "open": posted is not None and posted_at == (key, i),
+                }
             )
         add = [*SOURCES[league_type], RUN_SOURCE] if key == "elements" else None
         out.append(
@@ -683,6 +942,7 @@ def sections(definition: dict, league_type: str, posted=None, posted_at=None) ->
                     "index": 0,
                     "title": "Rounding and limits",
                     "summary": "",
+                    "open": True,
                     "fields": final_card(definition, reader("final", 0)),
                 }
             ],

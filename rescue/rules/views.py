@@ -33,7 +33,7 @@ from core.web.saved_filters import (
 from core.web.ui import tab_list
 from rescue.league_provisioning import SUBLEAGUE_STAGE_TYPES
 from rescue.models import RescueLeagueConfig
-from rescue.rules import editor, library, rescore
+from rescue.rules import editor, library, preview, rescore
 from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.rules.schema import empty_definition
@@ -293,10 +293,27 @@ class EditorMixin:
         """Where Back goes: the page the editor was opened from (``?next=``), else the list."""
         return safe_next_url(self.request) or self.list_url()
 
-    def page(self, rule_set, *, error="", posted=None, posted_at=None, status=200):
+    def page(self, rule_set, *, error="", posted=None, posted_at=None, status=200, definition=None):
+        """The editor. ``definition`` (default: the saved rules) is what Try it scores with."""
+        definition = definition or rule_set.definition
+        run_pk = (posted or {}).get("try_run") or self.request.GET.get("try_run") or ""
+        tried = (
+            preview.try_it(rule_set, definition, run_pk)
+            if self.request.GET.get("try_run") is not None or posted
+            else None
+        )
         ctx = self.get_context_data(
             rule_set=rule_set,
-            sections=editor.sections(rule_set.definition, rule_set.league_type, posted, posted_at),
+            tried=tried,
+            try_run=run_pk,
+            try_choices=preview.run_choices(rule_set),
+            sections=editor.sections(
+                rule_set.definition,
+                rule_set.league_type,
+                posted,
+                posted_at,
+                {"counts": preview.map_counts(rule_set, rule_set.definition)},
+            ),
             assembly=editor.ASSEMBLY,
             error=error,
             list_url=self.back_url(),
@@ -316,9 +333,11 @@ class EditorMixin:
         if data.get("action") != "add" and data.get("section") in editor.SECTIONS:
             at = (data["section"], int(data.get("index") or 0))
         try:
-            new = editor.apply(rule_set.definition, data)
+            new = editor.apply(rule_set.definition, data, rule_set.league_type)
         except editor.CardError as exc:
             return self.page(rule_set, error=str(exc), posted=data, posted_at=at, status=400)
+        if data.get("action") == "try":
+            return self.page(rule_set, posted=data, posted_at=at, definition=new)
         if new != rule_set.definition:
             rule_set.definition = new
             rule_set.save(update_fields=["definition", "updated_at"])
