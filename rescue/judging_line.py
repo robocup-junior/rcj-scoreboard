@@ -253,4 +253,6 @@ class RescueRunJudgeLineView(JudgeRunViewBase):
             checkpoint_count=_checkpoint_count(path),
             max_live_victims=int(victims.get("live") or 0),
             max_dead_victims=int(victims.get("dead") or 0),
+            victim_choices=[("LIVE", "Live"), ("DEAD", "Dead")],
+            zone_choices=[("GREEN", "Green zone"), ("RED", "Red zone")],
         )

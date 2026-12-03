@@ -1,6 +1,6 @@
 {% extends "portal/base.html" %}
 
-{% load static tz document_tags picklist_tags %}
+{% load static tz document_tags picklist_tags form_extras %}
 
 {% block portal_title %}{{ config.name }} · {% endblock %}
 
@@ -64,14 +64,8 @@
         {% endfor %}
       </ol>
     </nav>
-    <div class="portal-sections-select">
-      <label class="visually-hidden" for="portal-sections">Sections</label>
-      <select id="portal-sections" class="form-select" data-sections-select>
-        <option value="">Sections&hellip;</option>
-        {% for block in blocks %}
-          <option value="block-{{ block.block_id|default:forloop.counter }}" data-block="{{ block.block_id|default:forloop.counter }}" data-title="{{ block.title }}">{% if block.complete %}&#10003; {% endif %}{{ block.title }}{% if block.total %} ({{ block.answered_count }}/{{ block.total }}){% endif %}</option>
-        {% endfor %}
-      </select>
+    <div class="portal-sections-select" data-sections-select>
+      {% picklist "sections_jump" section_choices single=True popover="Sections" empty="jump to one" submit=False label="Sections" id="portal-sections" %}
     </div>
     {% endif %}
 
@@ -142,12 +136,7 @@
                       {% endfor %}
                     </div>
                   {% else %}
-                    <select name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-select" data-widget="dropdown">
-                      <option value="">&mdash;</option>
-                      {% for opt in question.options %}
-                        <option value="{{ opt.key }}" {% if opt.key == question.answer %}selected{% endif %}>{{ opt.label }}</option>
-                      {% endfor %}
-                    </select>
+                    <div data-widget="dropdown">{% picklist question.question_id question.options|pairs:"key,label"|with_none:"—" selected=question.answer single=True label=question.title id="q-"|add:question.question_id %}</div>
                   {% endif %}
 
                 {% elif question.type == "scale" %}
@@ -218,11 +207,8 @@
     </label>
     <span class="portal-share-note text-danger" data-share-note role="alert" hidden></span>
     {% if editable %}
-      <label class="portal-delay">Autosave
-        <select class="form-select form-select-sm" data-autosave-delay aria-label="Autosave delay">
-          {% for n in autosave_choices %}<option value="{{ n }}"{% if n == autosave_seconds %} selected{% endif %}>{{ n }} s</option>{% endfor %}
-        </select>
-      </label>
+      <div class="portal-delay" data-autosave-delay>{% picklist "autosave_delay" autosave_choices selected=autosave_seconds single=True popover="Autosave" submit=False label="Autosave delay" id="autosave-delay" %}
+      </div>
     {% endif %}
     <button type="button" class="btn btn-primary portal-submit" data-submit-button{% if not editable %} disabled{% endif %}>Submit&hellip;</button>
   </div>

@@ -271,15 +271,16 @@
       return {kind: kind, answer: checked ? checked.getAttribute("data-answer") : ""};
     }
     if (kind === "choice") {
-      var select = el.querySelector("select");
-      var passing = select ? (select.getAttribute("data-passing") || "") : "";
-      return {kind: kind, value: select ? select.value : "", passing: passing ? passing.split(",") : []};
+      // A pick list: every radio carries data-passing; the ticked one is the value.
+      var any = el.querySelector("[data-passing]");
+      var passing = any ? (any.getAttribute("data-passing") || "") : "";
+      return {kind: kind, value: field(el, "input[type=radio]:checked"), passing: passing ? passing.split(",") : []};
     }
     if (kind === "battery") {
       return {
         kind: kind,
         limit: limit,
-        cellType: field(el, 'select[name$="_cell_type"]'),
+        cellType: field(el, 'input[name$="_cell_type"]:checked'),
         cells: field(el, 'input[name$="_cells"]'),
         measured: field(el, 'input[name$="_measured"]'),
         tolerance: field(el, 'input[name$="_tolerance"]'),
@@ -293,9 +294,12 @@
   }
 
   var items = Array.prototype.slice.call(form.querySelectorAll("[data-item]"));
-  var result = doc.querySelector("[data-result]");
+  // The Result pick list sits in the page's bottom bar, outside the form (its radios carry form=).
+  var resultBox = doc.querySelector("input[data-result]");
+  var result = resultBox ? resultBox.closest("[data-picklist]") : null;
   var conditions = form.querySelector("[data-conditions]");
-  var chosen = Boolean(result && result.value);
+  function resultValue() { return field(doc, "input[data-result]:checked"); }
+  var chosen = Boolean(result && resultValue());
 
   function refresh() {
     items.forEach(function (el) {
@@ -306,15 +310,17 @@
       }
     });
     if (!result) return;
-    result.value = nextResult(result.value, chosen, suggestResult(items.map(readItem)));
-    if (conditions) conditions.hidden = result.value !== "conditional";
+    var next = nextResult(resultValue(), chosen, suggestResult(items.map(readItem)));
+    result.querySelectorAll("input[data-result]").forEach(function (b) { b.checked = b.value === next; });
+    if (result.picklist) result.picklist.refresh();
+    if (conditions) conditions.hidden = next !== "conditional";
   }
 
   form.addEventListener("input", function () { changes.edited(); refresh(); });
   form.addEventListener("change", function () { changes.edited(); refresh(); });
   if (result) {
     result.addEventListener("change", function () {
-      chosen = Boolean(result.value);
+      chosen = Boolean(resultValue());
       changes.edited();
       refresh();
     });

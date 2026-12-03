@@ -12,6 +12,7 @@ from core.models import ContactKind, Team, TeamContact, normalize_discord, norma
 from core.notifications import optin
 from core.teams import contact_kinds
 from core.teams.csv_import import MAX_ROWS
+from core.web.widgets import PickList
 
 
 class PinnedParentUniqueMixin:
@@ -119,7 +120,10 @@ class TeamContactForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.user = user
         self.fields["kind"] = forms.ChoiceField(
-            label="Role", choices=self._kind_choices(tournament), initial=TeamContact.Kind.MEMBER
+            label="Role",
+            choices=self._kind_choices(tournament),
+            initial=TeamContact.Kind.MEMBER,
+            widget=PickList(single=True, label="Role", popover="Role", submit=False),
         )
         self.needs_clear_confirmation = False
         self.fields["consent"].initial = bool(self.instance.consent_at)

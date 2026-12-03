@@ -14,6 +14,7 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin
 from core.models import Stage
 from core.roles import Cap, Sport
+from core.web.widgets import PickList
 from soccer.models import RefereePlanDraft
 from soccer.refplan import quick_solver_status, solver_status
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
@@ -33,7 +34,9 @@ class PlanForm(forms.Form):
     date = forms.DateField(
         required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
     )
-    stage = forms.ModelChoiceField(queryset=Stage.objects.none(), required=False)
+    stage = forms.ModelChoiceField(
+        queryset=Stage.objects.none(), required=False, widget=PickList(single=True, label="Stage")
+    )
     mode = forms.ChoiceField(
         choices=[
             (

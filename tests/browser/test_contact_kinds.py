@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 from core.models import ContactKind
 from core.tests.factories import TeamFactory
 from tests.browser.conftest import assert_no_console_errors
+from tests.browser.picklist import pick
 
 
 def test_add_a_kind_and_it_appears_as_a_sub_tick_in_the_tree(host_page, smoke):
@@ -36,7 +37,7 @@ def test_deleting_a_kind_in_use_is_a_red_confirmation_that_moves_the_contacts(ho
     page.goto(f"/t/{smoke.tournament.slug}/contact-kinds/")
     page.get_by_role("link", name="Delete").click()
     expect(page.get_by_text("1 contact")).to_be_visible()
-    page.get_by_label("Move them to").select_option(label="Mentor")
+    pick(page.locator("#move_to"), "Mentor")
     page.get_by_role("button", name="Move and delete").click()
     page.wait_for_url(re.compile(r"/contact-kinds/$"))
     assert team.contacts.get().kind == "mentor"

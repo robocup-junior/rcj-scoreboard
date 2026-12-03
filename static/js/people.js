@@ -15,10 +15,11 @@
     if (window.rcjToast) window.rcjToast(message, { level: level });
   }
 
-  // The row's league type ("" when not set: then every role is offered).
+  // The row's league type ("" when not set: then every role is offered): the pick of its
+  // [data-row-type] pick list, or the hidden copy a committee's read-only row carries.
   function rowType(row) {
-    var select = row.querySelector("select[data-row-type]");
-    return select ? select.value : "";
+    var box = row.querySelector('[data-row-type] input[type="radio"]:checked, input[type="hidden"][name^="row_type_"]');
+    return box ? box.value : "";
   }
 
   function syncRoles(row) {
@@ -144,7 +145,7 @@
     var target = event.target;
     var row = target.closest(TABLE + " tr[data-volunteer-row]");
     if (!row) return;
-    if (target.matches("[data-row-type]")) {
+    if (target.type === "radio" && target.closest("[data-row-type]")) {
       syncRoles(row);
       save(row);
     } else if (target.matches("[data-role-type]")) {

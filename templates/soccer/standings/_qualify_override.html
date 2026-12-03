@@ -1,4 +1,4 @@
-{% comment %}Organizer mark of qualified / not qualified against the computed cut. Expects row, and optionally can_override, qualify_url and csrf_token.{% endcomment %}
+{% comment %}Organizer mark of qualified / not qualified against the computed cut. Expects row, and optionally can_override, qualify_url and csrf_token.{% endcomment %}{% load picklist_tags form_extras %}
 {% if row.qual_overridden %}
   <span class="pill warn" data-qualify-overridden title="An organizer marked this team {% if row.qual_computed %}not qualified{% else %}qualified{% endif %} by hand{% if row.qual_reason %}. Reason: {{ row.qual_reason }}{% endif %}">overridden: {% if row.qual_computed %}not qualified{% else %}qualified{% endif %}</span>
   <span class="muted small">computed {% if row.qual_computed %}qualified{% else %}not qualified{% endif %}{% if row.qual_reason %} · {{ row.qual_reason }}{% endif %}</span>
@@ -9,11 +9,7 @@
     <form method="post" action="{{ qualify_url }}" class="d-flex flex-wrap gap-1 align-items-center">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <input type="hidden" name="team" value="{{ row.team.pk }}">
-      <select name="qualifies" class="form-select form-select-sm" aria-label="Qualification" required>
-        <option value="">Choose</option>
-        <option value="yes">Qualified</option>
-        <option value="no">Not qualified</option>
-      </select>
+      {% with pk=row.team.pk|stringformat:"s" %}{% picklist "qualifies" ""|and_choice:"yes:Qualified"|and_choice:"no:Not qualified" single=True popover="Qualification" empty="choose" submit=False label="Qualification" id="qualifies-"|add:pk %}{% endwith %}
       <input type="text" name="reason" maxlength="200" required class="form-control form-control-sm" placeholder="Short reason" aria-label="Reason">
       <button type="submit" name="action" value="set" class="btn btn-sm btn-primary">Set</button>
     </form>

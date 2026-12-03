@@ -582,14 +582,37 @@
       extras.appendChild(label);
       tickBoxes[t.key] = { cb: cb, label: label, required: !!t.required };
     });
-    var select = null;
+    var pick = null;
     if (opts.select) {
-      var sl = el("label", "rcj-select");
-      sl.appendChild(doc.createTextNode(opts.select.label + " "));
-      select = el("select", "form-select form-select-sm");
-      opts.select.options.forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; select.appendChild(op); });
-      sl.appendChild(select);
+      // The house pick list (radio rows, picklist.js adds the search box); the first row is picked.
+      var sl = el("div", "rcj-select");
+      sl.appendChild(el("div", "form-label", opts.select.label));
+      pick = el("div", "picklist");
+      pick.setAttribute("data-picklist", "");
+      pick.setAttribute("role", "radiogroup");
+      pick.setAttribute("aria-label", opts.select.label);
+      pick.style.setProperty("--pl-rows", "8");
+      var rows = el("div", "pl-scroll");
+      rows.setAttribute("data-pl-scroll", "");
+      opts.select.options.forEach(function (o, i) {
+        var row = el("div", "form-check pl-row");
+        row.setAttribute("data-pl-row", "");
+        var box = el("input", "form-check-input");
+        box.type = "radio";
+        box.name = "rcj-dialog-pick";
+        box.value = o[0];
+        box.id = "rcj-dialog-pick-" + i;
+        box.checked = i === 0;
+        var text = el("label", "form-check-label", o[1]);
+        text.htmlFor = box.id;
+        row.appendChild(box);
+        row.appendChild(text);
+        rows.appendChild(row);
+      });
+      pick.appendChild(rows);
+      sl.appendChild(pick);
       extras.appendChild(sl);
+      if (root.RCJPickList) root.RCJPickList.init(pick);
     }
 
     var action = $("action"), cancel = $("cancel");
@@ -648,7 +671,8 @@
         }
         var suppress = [];
         muteBoxes.forEach(function (m) { if (m[1].checked) { suppress.push(m[0]); dialog.mute(m[0]); } });
-        finish({ ok: true, ticks: ticks, value: select ? select.value : null, suppress: suppress });
+        var picked = pick && pick.querySelector("input:checked");
+        finish({ ok: true, ticks: ticks, value: picked ? picked.value : null, suppress: suppress });
       }
       function onKey(e) {
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(none); return; }

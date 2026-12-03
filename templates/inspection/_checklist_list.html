@@ -1,5 +1,5 @@
 {# The checklists of one library (site or tournament), shaped like documents/_type_list.html. Needs: on the tournament tab (type_scope is the tournament) checklists [{checklist, url, in_use, can_change, item_count, latest, users}], library [{row, copy, copy_url, original_url}], new_for_choices, new_for, is_site_admin and archived; on the site page (type_scope None) rows [{row, url}] (row.item_count, row.copy_count) and new_for_choices; both: the filter bar's state, chips and count_label. #}
-{% load ui %}
+{% load ui picklist_tags form_extras %}
 {% if type_scope %}
 {% if not archived %}
 {% card title="New checklist" %}
@@ -7,10 +7,8 @@
   <input type="hidden" name="action" value="create">
   <div><label class="form-label" for="new-checklist-name">Name</label>
     <input type="text" class="form-control" id="new-checklist-name" name="name" maxlength="100" placeholder="Name"></div>
-  <div><label class="form-label" for="new-checklist-for">For</label>
-    <select class="form-select" id="new-checklist-for" name="league_type">
-      {% for value, label in new_for_choices %}<option value="{{ value }}"{% if value == new_for %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></div>
+  <div><div class="form-label">For</div>
+    {% with choices=new_for_choices|as_choices %}{% picklist "league_type" choices selected=new_for|default:choices.0.0 single=True popover="For" submit=False label="For" id="new-checklist-for" %}{% endwith %}</div>
   <button type="submit" class="btn btn-outline-secondary btn-field">Create checklist</button>
 </form>
 {% endcard %}
@@ -22,10 +20,8 @@
       <input type="hidden" name="action" value="create">
       <div><label class="form-label" for="new-checklist-name">New template</label>
         <input type="text" class="form-control" id="new-checklist-name" name="name" maxlength="100" placeholder="Name"></div>
-      <div><label class="form-label" for="new-checklist-for">For</label>
-        <select class="form-select" id="new-checklist-for" name="league_type">
-          {% for value, label in new_for_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-        </select></div>
+      <div><div class="form-label">For</div>
+        {% with choices=new_for_choices|as_choices %}{% picklist "league_type" choices selected=choices.0.0 single=True popover="For" submit=False label="For" id="new-checklist-for" %}{% endwith %}</div>
       <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
     </form>
     <form method="post" class="d-inline" aria-label="Load the RCJ templates">{% csrf_token %}

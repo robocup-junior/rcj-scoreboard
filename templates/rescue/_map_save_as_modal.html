@@ -7,6 +7,7 @@ markup itself is server-rendered (it needs the caller's real
 tournament/league/stage options) rather than built from scratch in JS.
 Included by map_editor.html / maze_map_editor.html when the caller holds ``tournament.maps.copy``.
 {% endcomment %}
+{% load picklist_tags %}
 <template id="mapSaveAsTemplate">
   <div class="map-editor-modal-backdrop">
     <div class="map-editor-modal" role="dialog" aria-modal="true">
@@ -22,19 +23,10 @@ Included by map_editor.html / maze_map_editor.html when the caller holds ``tourn
             <input type="text" name="name" value="{{ map.name }} copy" required class="form-control form-control-sm" style="width:100%;">
           </label>
           {% if save_as_stages %}
-            <label style="flex-direction: column; align-items: flex-start;">
-              Target tournament / league / stage
-              <select name="target_stage" required class="form-control form-control-sm" style="width:100%;">
-                {% regroup save_as_stages by league.tournament as save_as_tournament_groups %}
-                {% for tgroup in save_as_tournament_groups %}
-                  <optgroup label="{{ tgroup.grouper.name }}">
-                    {% for target in tgroup.list %}
-                      <option value="{{ target.pk }}"{% if target.pk == stage.pk %} selected{% endif %}>{{ target.league.abbrev }} / {{ target.name }}</option>
-                    {% endfor %}
-                  </optgroup>
-                {% endfor %}
-              </select>
-            </label>
+            <div style="width:100%;">
+              <div>Target tournament / league / stage</div>
+              {% picklist "target_stage" save_as_choices selected=stage.pk single=True rows=8 label="Target tournament / league / stage" id="save-as-target" %}
+            </div>
           {% else %}
             <p class="map-editor-hint" id="save-as-help">
               No eligible target stage: you need edit rights on a tournament with a
@@ -58,6 +50,7 @@ Included by map_editor.html / maze_map_editor.html when the caller holds ``tourn
   openBtn.addEventListener("click", function () {
     var node = tpl.content.firstElementChild.cloneNode(true);
     document.body.appendChild(node);
+    if (window.RCJPickList) window.RCJPickList.init(node); // the target stage pick list
     function close() { node.remove(); }
     node.querySelector("[data-close]").addEventListener("click", close);
     node.querySelector("[data-cancel]").addEventListener("click", close);

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static picklist_tags %}
 {% comment %}
   The Fields & rooms page (core.views.locations.LocationsView): the calendar in venue-only mode
   (location columns and venue-wide calendar items) and, below it, the edit card of the location
@@ -31,8 +31,9 @@
         </div>
 
         <div class="mb-3" data-loc-type-row>
-          <label class="form-label" for="loc-type">Type</label>
-          <select class="form-select" id="loc-type" name="table_type" data-loc-type></select>
+          <div class="form-label">Type</div>
+          {# One Type list per field group; the script shows (and sends) the location's own. #}
+          {% for group, types in type_choices %}<div data-loc-type="{{ group }}" hidden>{% picklist "table_type" types single=True label="Type" id="loc-type-"|add:group %}</div>{% endfor %}
           {% if can_types %}<p class="form-text mb-0"><a href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a> are added and renamed on their own page.</p>{% endif %}
         </div>
 

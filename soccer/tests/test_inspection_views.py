@@ -512,7 +512,7 @@ class TestModules:
         assert MAC in registry and "data-mac-scan" not in registry, "a list, no register form"
         assert "/edit/" not in registry
         desk = html(inspector_client.get(robot_url(team)))
-        assert "data-module-combobox" in desk, "assigning a registered module stays at the desk"
+        assert 'name="module_pk"' in desk, "assigning a registered module stays at the desk"
         assert module_url(team, "soccer:robot_module_register") not in desk
 
 

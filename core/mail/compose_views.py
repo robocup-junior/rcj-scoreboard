@@ -259,6 +259,10 @@ class MailComposeView(_MailScopeMixin, View):
             "tournament": self.tournament,
             "form": form,
             "template_groups": groups,
+            "template_choices": [
+                ("", "None"),
+                *((g["label"], [(t.pk, t.name) for t in g["templates"]]) for g in groups),
+            ],
             "templates_json": json.dumps(
                 {
                     str(t.pk): {

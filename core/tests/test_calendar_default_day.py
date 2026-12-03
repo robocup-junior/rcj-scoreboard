@@ -8,6 +8,7 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 from django.utils import timezone
+from tests.helpers import picked
 
 pytestmark = pytest.mark.django_db
 
@@ -32,10 +33,7 @@ def test_the_calendar_opens_on_today_or_the_first_day(
     def shown_day(query=""):
         """The day the Day drop-down shows chosen."""
         html = host_client.get(url + query).content.decode()
-        return re.search(
-            r'<option value="([^"]+)" selected>',
-            html.split("data-day-select")[1].split("</select>")[0],
-        ).group(1)
+        return picked(html, "day")
 
     assert shown_day() == (start + dt.timedelta(days=expected_offset)).isoformat()
     assert shown_day("?day=tour") == "tour"

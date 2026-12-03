@@ -277,7 +277,7 @@ class _EventFields(_PeopleRows, _EventFormBase):
             ("avoid", "Avoid"),
         ],
         required=False,
-        widget=forms.Select,
+        widget=PickList(single=True, label="Scheduling"),
         help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are scheduled here "
         "only with a warning. Avoid: nothing is scheduled here.",
     )
@@ -301,6 +301,7 @@ class _EventFields(_PeopleRows, _EventFormBase):
         required=False,
         initial=TeamEvent.GridAfter.RESTART,
         label="After an Avoid",
+        widget=PickList(single=True, label="After an Avoid"),
         help_text="Avoid only: where the slot grid continues once it ends.",
     )
     custom_start = TournamentDateTimeField(required=False, label="Grid restarts at")
@@ -427,6 +428,7 @@ class AddEventsForm(_EventFields):
         required=False,
         initial="restart",
         label="After an Avoid",
+        widget=PickList(single=True, label="After an Avoid"),
         help_text="Avoid only: where the slot grid continues once it ends.",
     )
     when = forms.ChoiceField(label="When", choices=WHEN, initial="once", widget=forms.RadioSelect)

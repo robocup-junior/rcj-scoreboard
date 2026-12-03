@@ -22,49 +22,20 @@
   {% picklist "field" pick.fields selected=filter.fields popover="Fields" id="fbar-field" %}
 </div>
 <div>
-  <label for="fbar-event">Event</label>
-  <select id="fbar-event" name="event" class="form-select form-select-sm{% if filter.event %} set{% endif %}">
-    <option value="">Any event</option>
-    <optgroup label="Action">
-      {% for value, label in choices.actions %}
-        <option value="{{ value }}"{% if filter.event == value %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </optgroup>
-    {% if choices.events %}
-      <optgroup label="Named events">
-        {% for value, label in choices.events %}
-          <option value="{{ value }}"{% if filter.event == value %} selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </optgroup>
-    {% endif %}
-  </select>
+  <label>Event</label>
+  {% picklist "event" pick.event selected=filter.event single=True popover="Event" empty="any" label="Event" id="fbar-event" %}
 </div>
 <div>
-  <label for="fbar-source">Source</label>
-  <select id="fbar-source" name="source" class="form-select form-select-sm{% if filter.source %} set{% endif %}">
-    <option value="">Any source</option>
-    {% for value, label in choices.sources %}
-      <option value="{{ value }}"{% if filter.source == value %} selected{% endif %}>{{ label }}</option>
-    {% endfor %}
-  </select>
+  <label>Source</label>
+  {% picklist "source" pick.source selected=filter.source single=True popover="Source" empty="any" label="Source" id="fbar-source" %}
 </div>
 <div>
-  <label for="fbar-who">Who</label>
-  <select id="fbar-who" name="who" class="form-select form-select-sm{% if filter.actor_id %} set{% endif %}">
-    <option value="">Anyone</option>
-    {% for actor in choices.actors %}
-      <option value="{{ actor.pk }}"{% if actor.pk == filter.actor_id %} selected{% endif %}>{{ actor.email }}</option>
-    {% endfor %}
-  </select>
+  <label>Who</label>
+  {% picklist "who" pick.who selected=filter.actor_id single=True popover="Who" empty="anyone" label="Who" id="fbar-who" %}
 </div>
 <div>
-  <label for="fbar-what">What</label>
-  <select id="fbar-what" name="what" class="form-select form-select-sm{% if filter.kind %} set{% endif %}">
-    <option value="">Everything</option>
-    {% for pk, name in choices.kinds %}
-      <option value="{{ pk }}"{% if pk == filter.kind %} selected{% endif %}>{{ name|capfirst }}</option>
-    {% endfor %}
-  </select>
+  <label>What</label>
+  {% picklist "what" pick.what selected=filter.kind single=True popover="What" empty="everything" label="What" id="fbar-what" %}
 </div>
 <div>
   <label for="fbar-from">From</label>

@@ -32,13 +32,13 @@
           {% include "tournament/_form_field.html" with field=form.start_time %}
           {% include "tournament/_form_field.html" with field=form.field %}
           {% if form.map %}{% include "tournament/_form_field.html" with field=form.map %}{% endif %}
-          <div class="mb-3">
-            <label for="{{ form.judge.id_for_label }}" class="form-label">Judge {% if not form.judge.value %}<span class="pill warn" title="No judge yet" data-judge-missing>?</span>{% endif %}</label>
+          <fieldset class="mb-3">
+            <legend class="form-label">Judge {% if not form.judge.value %}<span class="pill warn" title="No judge yet" data-judge-missing>?</span>{% endif %}</legend>
             {{ form.judge }}
             <div class="form-text">{{ form.judge.help_text }}</div>
-          </div>
+          </fieldset>
         </fieldset>
-        <div hidden data-mini-bind data-start="#{{ form.start_time.id_for_label }}" data-location="#{{ form.field.id_for_label }}" data-default-length="{{ run_minutes }}" data-name="{% if run.team %}{{ run.team.name }}{% else %}Run {{ run.pk }}{% endif %}"></div>
+        <div hidden data-mini-bind data-start="#{{ form.start_time.id_for_label }}" data-location="#{{ form.field.auto_id }}" data-default-length="{{ run_minutes }}" data-name="{% if run.team %}{{ run.team.name }}{% else %}Run {{ run.pk }}{% endif %}"></div>
         {% include "calendar/_mini.html" %}
       </div>
     </section>

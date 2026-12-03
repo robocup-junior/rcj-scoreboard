@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory
 from soccer.tests.factories import MatchFactory
+from tests.browser.picklist import pick
 
 SELECTED = re.compile(r"\bsel\b")
 
@@ -87,7 +88,7 @@ def test_shift_click_across_two_days_in_the_whole_tournament_view(
     right = place(smoke, tables["B"], 1, 10)  # day 2, right of y: outside
     left = place(smoke, tables["A"], 0, 10)  # day 1, left of x: outside
     page.goto(f"/t/{t.slug}/calendar/")
-    page.locator("[data-day-select]").select_option("tour")
+    pick(page.locator("[data-day-select]"), value="tour")
 
     first, second = (x, y) if anchor_first else (y, x)
     card(page, first).click()

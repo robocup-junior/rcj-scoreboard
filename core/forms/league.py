@@ -24,6 +24,7 @@ from core.models import (
 )
 from rescue.models import RescueLeagueConfig
 from soccer.models import LeagueScheduleOverrides, ScheduleTemplate
+from core.web.widgets import PickList
 
 _SOCCER_SCORING_DEFAULTS = {
     "points_win": SOCCER_POINTS_WIN_DEFAULT,
@@ -81,6 +82,7 @@ def rescue_subleague_field():
             "competition stage is created automatically. "
             "Cannot be changed later."
         ),
+        widget=PickList(single=True, label="Rescue subleague"),
     )
 
 
@@ -211,6 +213,7 @@ class LeagueForm(forms.ModelForm):
             "Soccer, Rescue or OnStage: choose before setting league-specific options. "
             "Cannot be changed after the league is created."
         ),
+        widget=PickList(single=True, label="What does this league play?"),
     )
     points_win = forms.IntegerField(
         initial=SOCCER_POINTS_WIN_DEFAULT,
@@ -336,6 +339,7 @@ class LeagueForm(forms.ModelForm):
                 help_text=self.fields["table_type"].help_text,
                 required=False,
                 choices=[("", "None"), *field_types.choices(owner)],
+                widget=PickList(single=True, label=self.fields["table_type"].label),
             )
         self.tournament_window = None
         self.suggested_window = None

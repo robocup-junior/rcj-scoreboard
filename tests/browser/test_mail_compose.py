@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 from core.models import TeamContact
 from core.tests.factories import TeamFactory
 from tests.browser.conftest import assert_no_console_errors
+from tests.browser.picklist import pick
 
 
 def _shot(page, name):
@@ -53,7 +54,7 @@ def test_the_template_picker_fills_the_editor_and_save_as_template_adds_an_optio
     page = host_page
     _world(smoke)
     page.goto(f"/t/{smoke.tournament.slug}/mail/")
-    page.get_by_label("Template", exact=True).select_option(label="Document reminder")
+    pick(page.locator("#template-pick"), "Document reminder")
     expect(page.get_by_label("Subject")).to_have_value(re.compile("Reminder"))
     expect(page.get_by_role("button", name=re.compile("Save as the saved text"))).to_be_visible()
     page.get_by_role("button", name="Save as template…").click()

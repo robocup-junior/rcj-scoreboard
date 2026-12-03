@@ -10,6 +10,7 @@ from core.tests.factories import TeamFactory
 from documents.models import Document, Submission
 from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, tournament_type
 from tests.browser.conftest import assert_no_console_errors
+from tests.browser.picklist import pick
 
 
 def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
@@ -20,7 +21,7 @@ def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     # 1. The host adds a document from the template on the Documents hub and saves its editor.
     page.goto(f"/t/{slug}/documents/")
     form = page.get_by_role("form", name="Add a document to SMK")
-    form.get_by_label("Add document").select_option(label=f"From template: {template.name}")
+    pick(form, f"From template: {template.name}")
     form.get_by_role("button", name="Add document").click()
     page.wait_for_url(re.compile(r"/leagues/SMK/documents/add/"))
     assert not Document.objects.filter(league=smoke.league).exists()  # unsaved until Save

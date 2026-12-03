@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui picklist_tags form_extras %}
 {# The Templates tab (interviews.editor_views.TemplatesView): a new template, this tournament's templates, and the site library to copy from. #}
 {% block page_title %}Templates · Interviews · {% endblock %}
 {% block tournament_heading %}Interviews{% endblock %}
@@ -11,10 +11,8 @@
 <form method="post" action="{{ new_url }}" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
   <div><label class="form-label" for="new-template-name">Name</label>
     <input type="text" class="form-control" id="new-template-name" name="name" maxlength="120" required></div>
-  <div><label class="form-label" for="new-template-for">For</label>
-    <select class="form-select" id="new-template-for" name="audience">
-      {% for value, label in new_for_choices %}<option value="{{ value }}"{% if value == new_for %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></div>
+  <div><div class="form-label">For</div>
+    {% with choices=new_for_choices|as_choices %}{% picklist "audience" choices selected=new_for|default:choices.0.0 single=True popover="For" submit=False label="For" id="new-template-for" %}{% endwith %}</div>
   <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
 </form>
 {% endcard %}

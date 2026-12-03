@@ -175,6 +175,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if public_view
             else Team.objects.none()
         )
+        ctx["team_finder_choices"] = [
+            (t.pk, f"{t.name} · {t.league.name}") for t in ctx["schedule_teams"]
+        ]
         if public_view:
             ctx.update(self._public_context())
             # The tournament calendar card replaces the "Other calendar items" list (#178).
@@ -184,6 +187,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
+        ctx["todo_filter_choices"] = [
+            ("", "all leagues"),
+            *((g["key"], g["label"]) for g in ctx["todo_groups"] if g.get("abbrev")),
+        ]
         from core.team_events.display import public_events
 
         ctx["other_events"] = [] if public_view else list(public_events(self.tournament))

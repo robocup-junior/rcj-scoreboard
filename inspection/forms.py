@@ -13,6 +13,7 @@ from inspection.criteria import (
 )
 from inspection.models import Inspection, Photo
 from inspection.photos import make_thumbnail, strip_metadata, validate_original
+from core.web.widgets import PickList
 
 
 class PhotoForm(forms.ModelForm):
@@ -58,6 +59,7 @@ def _battery_fields(crit):
             label="Battery: cell type (chemistry)",
             required=False,
             choices=[("", "---------"), *((k, label) for k, (label, _n, _f) in CELL_TYPES.items())],
+            widget=PickList(single=True, label="Battery: cell type (chemistry)"),
             help_text=(
                 f"Enter the battery one way only. {crit.rule}. By cells the nominal voltage "
                 "is computed from the cell type and count. A measured voltage may reach the "
@@ -160,7 +162,9 @@ def build_inspection_form_class(category: str, checklist=None):
                 required=False,
                 choices=[("", "---------"), *crit.choices],
                 help_text=crit.rule,
-                widget=forms.Select(attrs={"data-passing": ",".join(sorted(crit.passing))}),
+                widget=PickList(
+                    single=True, label=crit.label, attrs={"data-passing": ",".join(sorted(crit.passing))}
+                ),
             )
         elif crit.kind == BOOL:
             fields[key] = forms.NullBooleanField(
@@ -183,11 +187,11 @@ def build_inspection_form_class(category: str, checklist=None):
                 ),
             )
 
-    # Blank first choice so an untouched submit cannot certify the robot.
+    # No pick at first, so an untouched submit cannot certify the robot.
     # The result sits in the page's bottom bar, outside the form element, hence ``form=``.
     fields["result"] = forms.ChoiceField(
-        choices=[("", "Result"), *Inspection.Result.choices],
-        widget=forms.Select(attrs={"form": "insp-form", "data-result": ""}),
+        choices=Inspection.Result.choices,
+        widget=PickList(single=True, label="Result", attrs={"form": "insp-form", "data-result": ""}),
     )
     fields["conditions"] = forms.CharField(
         label="Conditions",

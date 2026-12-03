@@ -45,7 +45,7 @@ class VolunteerForm(ReviewCountsMixin, forms.Form):
 
     first_name = forms.CharField(max_length=100)
     last_name = forms.CharField(max_length=100)
-    gender = Person._meta.get_field("gender").formfield()
+    gender = Person._meta.get_field("gender").formfield(widget=PickList(single=True, label="Gender"))
     age = forms.IntegerField(required=False, validators=Person._meta.get_field("age").validators)
     wish_roles = RankedChoiceField(
         queryset=Role.objects.none(),
@@ -73,7 +73,9 @@ class VolunteerForm(ReviewCountsMixin, forms.Form):
     days_available = forms.MultipleChoiceField(
         label="Days you can help", required=False, widget=PickList
     )
-    tshirt_size = Person._meta.get_field("tshirt_size").formfield(label="T-shirt size")
+    tshirt_size = Person._meta.get_field("tshirt_size").formfield(
+        label="T-shirt size", widget=PickList(single=True, label="T-shirt size")
+    )
     languages = forms.MultipleChoiceField(
         required=False,
         widget=PickList(noun="languages selected", rows=8),

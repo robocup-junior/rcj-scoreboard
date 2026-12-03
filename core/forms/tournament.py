@@ -113,6 +113,7 @@ class TournamentSettingsForm(forms.ModelForm):
             "end_date": _DATE_RANGE_END,
             **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
+            "people_source": PickList(single=True, label="People come from"),
         }
         labels = {
             **_DAY_WINDOW_LABELS,
@@ -238,6 +239,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
             "A template fills in the hours, the slot length and the other defaults you "
             "would otherwise set by hand; you can change everything afterwards."
         ),
+        widget=PickList(single=True, label="Start from"),
     )
 
     copy_from = forms.ChoiceField(
@@ -248,6 +250,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
             "you run, shifted onto the new dates. Teams, referees, people and results are never "
             "copied. This replaces the template above."
         ),
+        widget=PickList(single=True, label="Copy the setup of"),
     )
 
     def __init__(self, *args, **kwargs):

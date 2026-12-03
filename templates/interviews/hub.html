@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui picklist_tags %}
 {# The Interviews tab (interviews.hub.HubView): a collapsible card per league listing its interviews, "Add interview" (empty or from a template). #}
 {% block page_title %}Interviews · {% endblock %}
 {% block tournament_heading %}Interviews{% endblock %}
@@ -44,11 +44,8 @@
     <form method="get" action="{{ add_url }}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add an interview to {{ row.league.abbrev }}">
       {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
       <input type="hidden" name="league" value="{{ row.league.pk }}">
-      <div><label class="form-label" for="add-template-{{ row.league.pk }}">Add interview</label>
-        <select class="form-select" id="add-template-{{ row.league.pk }}" name="template">
-          <option value="">An empty interview</option>
-          {% for t in row.templates %}<option value="{{ t.pk }}">From template: {{ t.name }}</option>{% endfor %}
-        </select></div>
+      <div><div class="form-label">Add interview</div>
+        {% with pk=row.league.pk|stringformat:"s" %}{% picklist "template" row.template_choices single=True popover="Add interview" empty="An empty interview" submit=False label="Add interview" id="add-template-"|add:pk %}{% endwith %}</div>
       <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
         <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty interview"></div>
       <button type="submit" class="btn btn-outline-secondary btn-field">Add interview</button>

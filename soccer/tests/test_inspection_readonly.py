@@ -26,6 +26,7 @@ from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from tests.helpers import give_permission
+from tests.helpers import pick_rows, picked
 
 pytestmark = pytest.mark.django_db
 
@@ -94,9 +95,8 @@ def test_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, p
     assert 'id="insp-form"' in page
     form = page.split('id="insp-form"')[1].split("</form>")[0]
     assert "Tape the handle" not in form and "1490" not in form and 'value="12"' not in form
-    assert 'name="result"' in page and "checked" not in form  # the result select sits in the bar
-    result = page.split('name="result"')[1].split("</select>")[0]
-    assert result.count("selected") == 1 and 'value="" selected>Result' in result
+    assert 'name="result"' in page and "checked" not in form  # the result pick list sits in the bar
+    assert pick_rows(page, "result") and picked(page, "result") is None  # nothing picked yet
     # Saving replaces the current record; one record per robot and day stays.
     assert inspector.post(robot_url(team), FAIL_BODY).status_code == 302
     record.refresh_from_db()

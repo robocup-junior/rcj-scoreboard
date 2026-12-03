@@ -32,3 +32,39 @@ def region_names(codes):
     from core.affiliation import regions_text
 
     return regions_text(codes)
+
+
+@register.filter
+def as_choices(choices):
+    """``names|as_choices``: ``(value, label)`` pairs for a ``{% picklist %}``. A dict gives its
+    items, a plain name is its own value and label, a pair (or a ``(heading, [rows])`` group)
+    stays as it is."""
+    items = choices.items() if isinstance(choices, dict) else choices or ()
+    return [(item, item) if isinstance(item, str) else tuple(item) for item in items]
+
+
+@register.filter
+def with_none(choices, label):
+    """``choices|with_none:"All"``: the choices of a single ``{% picklist %}`` with a first
+    "none" row (value ``""``) named ``label`` (the rest as :func:`as_choices` makes them)."""
+    return [("", label), *as_choices(choices)]
+
+
+@register.filter
+def pairs(objects, attrs):
+    """``objects|pairs:"key,label"``: ``(value, label)`` choices read from each object's (or
+    dict's) two named attributes."""
+    value, label = attrs.split(",")
+
+    def get(obj, name):
+        return obj[name] if isinstance(obj, dict) else getattr(obj, name)
+
+    return [(get(o, value), get(o, label)) for o in objects or ()]
+
+
+@register.filter
+def and_choice(choices, pair):
+    """``choices|and_choice:"tour:Whole tournament"``: the choices with one more row at the end
+    (value and label split at the first colon)."""
+    value, label = pair.split(":", 1)
+    return [*choices, (value, label)]

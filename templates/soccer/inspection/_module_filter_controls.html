@@ -1,12 +1,10 @@
 {# The filters of the Modules tab, inside templates/_saved_filter_bar.html: a search over MAC, label, team and robot, and whether the module is on a robot. #}
+{% load picklist_tags form_extras %}
 <div>
   <label for="f-module-q">Search</label>
   <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-module-q" type="search" name="q" value="{{ state.values.q }}" placeholder="MAC, label, team or robot" autocomplete="off">
 </div>
 <div>
-  <label for="f-module-assigned">Assigned</label>
-  <select class="form-select form-select-sm{% if state.values.assigned %} set{% endif %}" id="f-module-assigned" name="assigned">
-    <option value="">All</option>
-    {% for value, label in assigned_choices %}<option value="{{ value }}"{% if value == state.values.assigned %} selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select>
+  <label>Assigned</label>
+  {% picklist "assigned" assigned_choices|with_none:"All" selected=state.values.assigned single=True popover="Assigned" label="Assigned" id="f-module-assigned" %}
 </div>
