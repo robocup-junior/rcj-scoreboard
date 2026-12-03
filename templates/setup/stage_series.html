@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load picklist_tags %}
 {% comment %}
   The wizard's Stages step (core.views.stage_series.StageSeriesView): each soccer league plays a
   series of stages. Choose the first stage's type, then "Add stage" for more.
@@ -37,10 +38,8 @@
         {% if section.error %}<div class="alert alert-danger" role="alert">{{ section.error }}</div>{% endif %}
         {% if section.copy_sources %}
           <div class="d-flex flex-wrap gap-2 align-items-center mb-2" data-copy-from>
-            <label class="form-label mb-0" for="copy-source-{{ section.league.abbrev }}">Copy from league</label>
-            <select class="form-select form-select-sm w-auto" id="copy-source-{{ section.league.abbrev }}" name="copy_source.{{ section.league.abbrev }}">
-              {% for other in section.copy_sources %}<option value="{{ other.abbrev }}"{% if section.copy_preview and copy_source == other.abbrev %} selected{% endif %}>{{ other.abbrev }} &middot; {{ other.name }}</option>{% endfor %}
-            </select>
+            <span class="form-label mb-0" aria-hidden="true">Copy from league</span>
+            {% picklist "copy_source."|add:section.league.abbrev section.copy_options selected=section.copy_selected single=True label="Copy from league" id="copy-source-"|add:section.league.abbrev %}
             <button class="btn btn-sm" type="submit" name="copy_preview" value="{{ section.league.abbrev }}">Show what it replaces</button>
           </div>
         {% endif %}

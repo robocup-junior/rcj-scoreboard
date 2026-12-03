@@ -150,7 +150,7 @@ def test_referees_on_a_played_match_change_only_with_the_red_confirmation(
 def test_played_match_page_shows_the_referee_section_with_the_red_note(host_client, match):
     _make_non_scheduled(match, Match.Status.COMPLETED)
     page = host_client.get(_url("match_edit", match)).content.decode()
-    assert "data-played-note" in page and 'name="referee"' in page
+    assert "data-played-note" in page and 'id="assign-referee"' in page
 
 
 def test_played_match_with_a_conflicted_referee_asks_red_then_the_conflict(
@@ -221,12 +221,12 @@ def test_invalid_result_preserves_referee_section(client_for, match, referee, wh
     assert "No referees assigned yet." not in body
     assert _remove_url(match, mr) in body
     assert "No availability window" in body
-    assert f'<option value="{available.pk}">{available}</option>' in body
+    assert f'type="radio" name="referee" value="{available.pk}"' in body and str(available) in body
     for value, label in MatchReferee.Role.choices:
         assert f'<option value="{value}">{label}</option>' in body
     section = response.context["referee_section"]
     assert [item["mr"] for item in section["assignees"]] == [mr]
-    assert section["assignable"] == [{"referee": available, "conflict": None}]
+    assert section["referee_options"] == [(available.pk, str(available))]
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
     assert match.version == data["version"]
@@ -248,7 +248,8 @@ def test_picker_names_a_conflict_without_the_reason(host_client, match, referee)
     RefereeTeamConflictFactory(referee=referee, team=match.home_team, reason="Private reason")
     body = host_client.get(_url("match_edit", match)).content.decode()
     why = f"conflict of interest with the home team ({match.home_team.name})"
-    assert f'<option value="{referee.pk}">{referee} — {why}</option>' in body
+    assert "data-picklist" in body and f'type="radio" name="referee" value="{referee.pk}"' in body
+    assert f"{referee} — {why}" in body
     assert f"{referee}: {why}. Assigning them asks you to confirm." in body
     assert "Private reason" not in body
 
@@ -323,3 +324,13 @@ def test_the_stages_own_referee_count_decides_whether_a_match_needs_one(
     body = host_client.get(_url("match_edit", match)).content.decode()
     assert "Needs a referee." in body
     assert "1 of 2 assigned." in body
+
+
+def test_referee_picker_is_a_single_choice_pick_list_that_posts_the_referee(
+    host_client, match, referee
+):
+    body = host_client.get(_url("match_edit", match)).content.decode()
+    assert "data-picklist" in body and f'type="radio" name="referee" value="{referee.pk}"' in body
+    assert '<select name="referee"' not in body
+    host_client.post(_assign_url(match), {"referee": referee.pk, "role": MatchReferee.Role.MAIN})
+    assert MatchReferee.objects.filter(match=match, referee=referee).exists()

@@ -1,9 +1,13 @@
-// The pick list (core.web.widgets.PickList): the one multi-select of the app.
+// The pick list (core.web.widgets.PickList): the one entity chooser of the app.
 //
 // Markup it works on: a container [data-picklist] with rows [data-pl-row] (each holds one
-// checkbox) and, optionally, nested groups [data-pl-group] > [data-pl-head] (a heading with an
-// optional tick [data-pl-tick] and a count [data-pl-n]). The widget renders exactly this; a
-// page with its own markup (a table body, a list of draggable rows) can opt in the same way.
+// checkbox, or one radio in single mode) and, optionally, nested groups [data-pl-group] >
+// [data-pl-head] (a heading with an optional tick [data-pl-tick] and a count [data-pl-n]). The
+// widget renders exactly this; a page with its own markup (a table body, a list of draggable
+// rows) can opt in the same way.
+//
+// Single mode (radio rows): the browser keeps one pick; the arrow keys move it. The radio with
+// value "" is the "none" row: it does not count, and Clear picks it (no Clear without one).
 //
 // It adds: a search box, "n of m" in each heading, the footer "n selected - Clear", and it never
 // moves a row. Group tick, per container (data-group):
@@ -22,7 +26,10 @@
 (function () {
   "use strict";
 
-  function boxOf(row) { return row.querySelector('input[type="checkbox"]'); }
+  var BOX = 'input[type="checkbox"], input[type="radio"]';
+  var NAMED = 'input[type="checkbox"][name], input[type="radio"][name]';
+  function boxOf(row) { return row.querySelector(BOX); }
+  function isPick(b) { return b.checked && b.value !== ""; }
 
   function setup(root) {
     if (root.picklist) return root.picklist;
@@ -32,6 +39,8 @@
     var rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
     var groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
     if (!rows.length) return null;
+    var noneBox = root.querySelector('[data-pl-row] input[type="radio"][value=""]');
+    var single = !!root.querySelector('[data-pl-row] input[type="radio"]');
 
     // Tools go above the list (above the table-wrap when the rows are a table body); a popover
     // in a table cell keeps them in its panel.
@@ -55,7 +64,7 @@
     count.setAttribute("aria-live", "polite");
     foot.appendChild(count);
     var clear = null;
-    if (!root.hasAttribute("data-pl-no-clear")) {
+    if (!root.hasAttribute("data-pl-no-clear") && (!single || noneBox)) {
       clear = document.createElement("button");
       clear.type = "button";
       clear.className = "btn btn-link btn-sm pl-clear";
@@ -76,8 +85,8 @@
 
     function values() {
       var out = [];
-      root.querySelectorAll('input[type="checkbox"][name]').forEach(function (b) {
-        if (b.checked) out.push(b.value);
+      root.querySelectorAll(NAMED).forEach(function (b) {
+        if (isPick(b)) out.push(b.value);
       });
       return out;
     }
@@ -134,24 +143,24 @@
           if (holder && !holder.classList.contains("pl-covered")) note.remove();
         });
       }
-      var total = rows.filter(function (r) { return boxOf(r).checked; }).length;
-      var hiddenTicked = rows.filter(function (r) { return r.hidden && boxOf(r).checked; }).length;
+      var total = rows.filter(function (r) { return isPick(boxOf(r)); }).length;
+      var hiddenTicked = rows.filter(function (r) { return r.hidden && isPick(boxOf(r)); }).length;
       count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
       if (clear) clear.disabled = values().length === 0 && total === 0;
     }
 
     function announce() {
       var vals = values();
-      var named = root.querySelector('input[type="checkbox"][name]');
+      var named = root.querySelector(NAMED);
       root.dispatchEvent(new CustomEvent("picklist:change", {
         bubbles: true,
-        detail: { root: root, name: named ? named.name : "", values: vals, count: rows.filter(function (r) { return boxOf(r).checked; }).length },
+        detail: { root: root, name: named ? named.name : "", values: vals, count: rows.filter(function (r) { return isPick(boxOf(r)); }).length },
       }));
     }
 
     root.addEventListener("change", function (e) {
       var t = e.target;
-      if (!t.matches || !t.matches('input[type="checkbox"]')) return;
+      if (!t.matches || !t.matches(BOX)) return;
       if (t.hasAttribute("data-pl-tick") && !t.name) {
         // Group tick in "all" mode: every row the search leaves shown, then one event.
         var g = t.closest("[data-pl-group]");
@@ -165,12 +174,17 @@
     });
     search.addEventListener("input", refresh);
     search.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+    // Single mode: nothing picked is the "none" row.
+    function noneIfEmpty() {
+      if (noneBox && !values().length) noneBox.checked = true;
+    }
     if (clear) {
       clear.addEventListener("click", function () {
-        root.querySelectorAll('input[type="checkbox"]').forEach(function (b) {
+        root.querySelectorAll(BOX).forEach(function (b) {
           if (b.hasAttribute("data-pl-tick") && !b.name) return;
           b.checked = false;
         });
+        noneIfEmpty();
         refresh();
         announce();
       });
@@ -180,16 +194,18 @@
       values: values,
       refresh: refresh,
       clear: function () {
-        root.querySelectorAll('input[type="checkbox"]').forEach(function (b) { b.checked = false; });
+        root.querySelectorAll(BOX).forEach(function (b) { b.checked = false; });
+        noneIfEmpty();
         refresh();
         announce();
       },
       set: function (list) {
         var want = new Set((list || []).map(String));
-        root.querySelectorAll('input[type="checkbox"]').forEach(function (b) {
+        root.querySelectorAll(BOX).forEach(function (b) {
           if (b.hasAttribute("data-pl-tick") && !b.name) return;
           b.checked = want.has(b.value);
         });
+        noneIfEmpty();
         refresh();
         announce();
       },
@@ -224,7 +240,7 @@
   function summary(pop, list) {
     var label = pop.getAttribute("data-label") || "";
     var names = [];
-    list.querySelectorAll('[data-pl-row] input[type="checkbox"]:checked').forEach(function (b) {
+    list.querySelectorAll('[data-pl-row] input:checked:not([value=""])').forEach(function (b) {
       var row = b.closest("[data-pl-row]");
       var text = ((row.querySelector("label, .form-check-label") || row).textContent || "").trim();
       var m = /\(([^)]+)\)\s*$/.exec(text);

@@ -59,3 +59,19 @@ def test_shipped_picklist_collapses_after_init_and_keeps_search_and_close_behavi
     assert data["hiddenSelection"] == ["2"]
     assert data["changedSubmissions"] == 1
     assert data["postedValues"] == ["1", "2"]
+    assert data["single"] == {
+        "before": ["x"],
+        "afterApi": {"noneChecked": True, "values": [], "count": "0 selected"},
+        "afterClick": {"noneChecked": True, "values": [], "count": "0 selected"},
+        "noNoneHasClear": False,
+    }
+
+
+def test_tournament_create_preselects_zone_and_lists_its_regions_first():
+    data = run_node(Path(__file__).with_name("js") / "tournament_create.cjs")
+    assert data["fresh"]["checkedZone"] == ["Europe/Berlin"]
+    assert [v for v in data["fresh"]["regionOrder"] if v] == ["c", "a", "b"]
+    assert data["fresh"]["regionListRefreshed"] is True
+    assert data["legacy"]["checkedZone"] == ["Asia/Kolkata"]
+    assert data["legacy"]["zoneListRefreshed"] is True
+    assert data["rerender"]["checkedZone"] == ["Europe/Berlin"]

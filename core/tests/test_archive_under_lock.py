@@ -735,7 +735,7 @@ def _delete_target(name, league):
         url = reverse(
             f"tournament:{name}", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
         )
-        return league, url, {"confirm_abbrev": league.abbrev}
+        return league, url, {"confirm": "1"}
     if name == "team_delete":
         team = TeamFactory(league=league)
         kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": team.pk}
@@ -764,6 +764,23 @@ def test_deletes_recheck_the_archive_under_the_lock(
     else:
         assert response.status_code == 302
         assert not exists
+
+
+@both
+def test_a_league_delete_that_asks_first_rechecks_the_archive_under_the_lock(
+    host_client, league, dispatch_sees_live, archived
+):
+    StageFactory(league=league)  # setup: the delete asks before it deletes
+    url = reverse(
+        "tournament:league_delete", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+    )
+    _settle(league.tournament, archived)
+    response = host_client.post(url)
+    if archived:
+        _assert_locked_page(response)
+    else:
+        assert "<li>1 stage</li>" in response.content.decode()
+    assert League.objects.filter(pk=league.pk).exists()
 
 
 # CSV import confirms: the tournament lock comes before the league / volunteer rows.

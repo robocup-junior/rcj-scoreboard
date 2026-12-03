@@ -119,7 +119,6 @@ ALLOWED_TEXT: dict[str, str] = {
     },
     "tpl:templates/rescue/map_editor.html:search": "map tiles, not an entity (search over the tile palette)",
     "route:rescue:stage_map_editor.Search tiles": "map tiles, not an entity",
-    "tpl:templates/portal/document.html:Search {{ question.title }}": "conversion pending: PickList only supports multiple choices; a team vote is single-choice (user OK 2026-11-13; to do: #539)",
     "tpl:templates/cabinet/_filter_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "tpl:templates/documents/_reviewer_status_controls.html:r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "tpl:templates/documents/_status_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
@@ -155,8 +154,6 @@ ALLOWED_ROW_TICKS.update(
 
 ALLOWED_JS: dict[str, str] = {
     "js:rescue_map_editor.js": "the map editor's tile palette search, not an entity",
-    "js:portal_form.js": "team portal form: only the team-vote search filter (see the portal/document.html "
-    "entry); conversion pending: PickList only supports multiple choices, a team vote is single-choice (user OK 2026-11-13; to do: #539)",
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
     "js:team_finder.js": "public team finder (user OK 2026-11-18)",
@@ -164,8 +161,6 @@ ALLOWED_JS: dict[str, str] = {
 
 _NOT_ENTITY_ENUM = f"{_D} a short list of options, not a team, league, discipline, volunteer, referee, field or region"
 NOT_ENTITY: dict[str, str] = {
-    "form:OrganizerRequestForm.region": "conversion pending: PickList only supports multiple choices; region must stay single-choice",
-    "form:OrganizerRequestForm.timezone": "W3-FU-6 FU6-NEW-ZONE, tentatively accepted 2026-11-10",
     "tpl:templates/field/type_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:checklist": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:existing": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
@@ -173,11 +168,7 @@ NOT_ENTITY: dict[str, str] = {
     "tpl:templates/team/contact_kind_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:new_moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
-    "tpl:templates/inspection/setup.html:new_league": "conversion pending: PickList only supports multiple choices; league must stay single-choice",
     "form:CalendarPaintForm.fields": "an id list posted by the calendar's script; no widget is rendered",
-    "form:_FieldAdminForm.leagues": "conversion pending: Django admin does not load picklist.js or the pick list styles; needs admin asset integration",
-    "form:RefereeTeamConflictAdminForm.referee": "conversion pending: PickList only supports multiple choices; referee must stay single-choice",
-    "form:RefereeTeamConflictAdminForm.team": "conversion pending: PickList only supports multiple choices; team must stay single-choice",
     **{
         f"tpl:templates/{path}": reason
         for path, reason in {
@@ -229,12 +220,13 @@ NOT_ENTITY: dict[str, str] = {
             "documents/_status_controls.html:status": "documents port: hand-in status",
             "documents/hub.html:requirement": "documents port: Required / Optional / Off",
             "documents/hub.html:type": "documents port: a template to add a document from",
+            "league/form.html:template": "Add league's Start from: a standard RCJ league to fill the form in from, like documents/hub.html:type (the drop-down the user asked for, 2026-11-28)",
             "interviews/hub.html:template": "documents port: a template to add an interview from (user OK 2026-11-18)",
             "documents/hub.html:zone": "documents port: time zone of a deadline",
             "portal/document.html:Autosave delay": "team portal: 1 / 3 / 5 / 10 seconds, beside the save status (2026-11-13 team portal design)",
             "portal/document.html:portal-sections": "team portal: the Sections jump dropdown on phones (2026-11-13 team portal design)",
             "portal/document.html:{{ question.question_id }}": "documents port: a choice question's own options in a team's hand-in",
-            "people/_type_select.html:row_type_{{ person.pk }}": "conversion pending: people.js reads select[data-row-type]; needs JS changes and single-choice pick list support",
+            "people/_type_select.html:row_type_{{ person.pk }}": f"{_D} a person's sport on their row of Everyone: the sports, a short list, like the other sport selects",
         }.items()
     },
 }
@@ -289,32 +281,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "route:tournament:dashboard.approved-search",
         "js:approved_volunteers.js",
     ),
-    "C-8": _gap(
-        "CALF-6, FE-07",
-        "CK-CHOOSERS-05",
-        "W3-B5",
-        "Add a team to a stage: plain team select",
-        "form:StageEntryForm.team",
-        "route:tournament:entry_create.team",
-    ),
-    "C-9": _gap(
-        "CALF-6, FE-07",
-        "CK-CHOOSERS-06",
-        "W3-B5",
-        "Module registry: plain grouped team select",
-        "form:ModuleForm.team",
-        "route:soccer:modules.team",
-        "route:soccer:module_edit.team",
-        "route:tournament:setup_modules.team",
-    ),
-    "C-10": _gap(
-        "CALF-6, FLD-6, FE-07",
-        "CK-CHOOSERS-20",
-        "W3-A16",
-        "Match page: plain referee select",
-        _P + "soccer/_match_referees.html:referee",
-        "route:soccer:match_edit.referee",
-    ),
     "C-11": _gap(
         "CALF-6",
         "none (Rescue proposal CH-1)",
@@ -339,15 +305,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-D1-fu",
         "Choose leagues: hand-made checkbox per league",
         _P + "league/select.html:leagues",
-        "route:tournament:league_select.leagues",
-    ),
-    "C-19": _gap(
-        "CALF-6, FE-07",
-        "CK-CHOOSERS-08",
-        "W3-B5",
-        "Volunteer role edit: plain league select",
-        "form:VolunteerRoleForm.league",
-        "route:tournament:role_edit.league",
     ),
     "C-20": _gap(
         "CALF-6, MV-1",
@@ -363,16 +320,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Fixture preview: plain team select per seat",
         _P + "stage/_seat_select.html:seat-{{ seat }}",
-    ),
-    "C-23-forms": _gap(
-        "CALF-6, FE-07",
-        "CK-CHOOSERS-12",
-        "W3-B5",
-        "Region selects on the team, referee, tournament create and CatiGoal forms",
-        "form:TeamForm.home_region",
-        "form:RefereeForm.home_region",
-        "form:TournamentCreateForm.region",
-        "form:CatigoalImportForm.region",
     ),
     "C-23-filter": _gap(
         "CALF-6, TP-09",
@@ -402,13 +349,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "Activity: Event filter is a single select; TP-09 makes it multi",
         _P + "activity/_filter_controls.html:event",
     ),
-    "C-24": _gap(
-        "CALF-6, ST-12",
-        "CK-CHOOSERS-22",
-        "W3-D5-fu",
-        "Stage series: Copy from league is a plain league select",
-        _P + "setup/stage_series.html:copy_source.{{ section.league.abbrev }}",
-    ),
     "C-25": _gap(
         "CALF-6, MV-1",
         "CK-CHOOSERS-18",
@@ -423,16 +363,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "Robot inspection: hand-made module combobox",
         _P + "soccer/inspection/_robot_modules.html:module_pk",
         "js:module_combobox.js",
-    ),
-    "TZ": _gap(
-        "CALF-6, FE-07",
-        "CK-PICK1-24 (time zone)",
-        "W3-B5",
-        "Time zone selects (the single-choice mode from the absorbed W3-D9)",
-        "form:CatigoalImportForm.timezone",
-        "form:TournamentCreateForm.timezone",
-        "form:TournamentSettingsForm.timezone",
-        "form:TournamentUpdateForm.timezone",
     ),
 }
 

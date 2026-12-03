@@ -7,7 +7,7 @@ import re
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from documents.models import Document
+from documents.models import Document, Submission
 from documents.tests.factories import seed_item
 from tests.browser.conftest import assert_no_console_errors
 
@@ -106,8 +106,46 @@ def test_the_team_page_leaves_out_the_voters_own_team(host_page, smoke):
     config.blocks = blocks
     config.save()
     page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/documents/{config.pk}/")
-    options = page.locator(".portal-picker-row span")
+    options = page.locator("[data-picklist] [data-pl-row] label")
     others = sorted(t.name for t in smoke.league.teams.exclude(pk=voter.pk))
     expect(options).to_have_text(others)
     _shot(page, "award-team-view")
+    assert_no_console_errors(page)
+
+
+def test_the_vote_is_picked_by_keyboard_and_autosaves(host_page, smoke):
+    page = host_page
+    config = _world(smoke)
+    voter = smoke.league.teams.get(name="Team Kiel")
+    blocks = config.blocks
+    blocks[0]["questions"][0]["options"] = [
+        {"key": f"t{t.pk}", "label": t.name, "team_id": t.pk} for t in smoke.league.teams.all()
+    ]
+    config.blocks = blocks
+    config.save()
+    page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/documents/{config.pk}/")
+    root = page.locator("[data-picklist]")
+    # The search box sits above the list, in the picker; Tab goes from it into the radio group.
+    page.locator("[data-widget=picker]").get_by_role("searchbox").fill("Team ")
+    page.keyboard.press("Tab")
+    expect(root.get_by_role("radio").first).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("[data-save-status]")).to_contain_text("Saved")
+    radios = root.get_by_role("radio")
+    checked = [i for i in range(radios.count()) if radios.nth(i).is_checked()]
+    assert len(checked) == 1
+    first = checked[0]
+    page.keyboard.press("ArrowDown")
+    expect(radios.nth(first)).not_to_be_checked()
+    expect(radios.nth(first + 1)).to_be_checked()
+    page.keyboard.press("ArrowUp")
+    expect(radios.nth(first)).to_be_checked()
+    key = radios.nth(first).get_attribute("value")
+    qid = config.blocks[0]["questions"][0]["question_id"]
+    for _ in range(50):  # the last pick saves at once; the earlier "Saved" text is stale
+        stored = Submission.objects.get(document=config, team=voter).answers.get(qid)
+        if stored == [key]:
+            break
+        page.wait_for_timeout(100)
+    assert stored == [key]
     assert_no_console_errors(page)

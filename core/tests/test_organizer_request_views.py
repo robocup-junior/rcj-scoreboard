@@ -1,6 +1,7 @@
 """Organizer requests: submit, list, approve, decline, and who may do each."""
 
 import datetime
+import re
 
 import pytest
 from django.core import mail
@@ -91,8 +92,16 @@ class TestSubmit:
         settings.TIME_ZONE = zone
         client.force_login(UserFactory())
         body = client.get(REQUEST_URL).content.decode()
-        assert f'<option value="{zone}" selected>' in body
-        assert '<option value="Africa/Abidjan" selected>' not in body
+        assert re.search(rf'type="radio" name="timezone" value="{zone}"[^>]*checked', body)
+        assert not re.search(r'name="timezone" value="Africa/Abidjan"[^>]*checked', body)
+
+    def test_region_and_time_zone_are_single_choice_picklists(self, client, region):
+        client.force_login(UserFactory())
+        body = client.get(REQUEST_URL).content.decode()
+        assert "<select" not in body
+        assert f'type="radio" name="region" value="{region}"' in body
+        assert 'type="radio" name="timezone" value="Europe/Berlin"' in body
+        assert 'name="region" value=""' not in body  # required: no "none" row
 
     def test_reviewer_toast_renders_as_info_not_error(self, client, region, reviewer):
         client.force_login(UserFactory(email="orga@example.test"))

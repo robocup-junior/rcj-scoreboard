@@ -107,7 +107,12 @@ def test_assign_popover_existing_new_and_red_box(host_client, tournament, league
     b = seed_checklist(tournament, "vision", "B")
     point = InspectionPointFactory(league=league, checklist=a)
     url = reverse("inspection:setup", kwargs={"slug": tournament.slug})
-    assert host_client.get(url, {"assign": b.pk}).context["assign"]["checklist"] == b
+    response = host_client.get(url, {"assign": b.pk})
+    assert response.context["assign"]["checklist"] == b
+    html = response.content.decode()
+    assert 'name="new_league"' in html and 'type="radio"' in html
+    assert 'for="assign-new-league_0"' in html  # the radios have labels
+    assert f'value="{league.abbrev}"' in html
     host_client.post(
         url,
         {"action": "assign", "assign_checklist": b.pk, "target": "existing", "existing": point.pk},

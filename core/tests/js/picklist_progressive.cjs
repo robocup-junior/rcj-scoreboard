@@ -23,7 +23,7 @@ list.parentNode = parent;
 const boxes = ['1', '2'].map(value => Object.assign(new Element({name: 'conflict_teams'}), {value, name: 'conflict_teams', checked: value === '2'}));
 const rows = ['Gamma (Lindenschule)', 'Beta (Other school)'].map((text, i) => {
   const row = new Element(); row.textContent = text;
-  row.nodes = {'input[type="checkbox"]': boxes[i], 'label, .form-check-label': row};
+  row.nodes = {'input[type="checkbox"], input[type="radio"]': boxes[i], 'label, .form-check-label': row};
   boxes[i].closest = () => row; boxes[i].matches = () => true;
   return row;
 });
@@ -33,7 +33,7 @@ const groups = ['Soccer Entry', 'Rescue'].map((text, i) => {
   group.contains = row => row === rows[i];
   return group;
 });
-list.nodes = {'input[type="checkbox"][name]': boxes[0]};
+list.nodes = {'input[type="checkbox"][name], input[type="radio"][name]': boxes[0]};
 list.querySelectorAll = k => {
   if (k === '[data-pl-row]') return rows;
   if (k === '[data-pl-group]') return groups;
@@ -68,4 +68,25 @@ search.value = ''; search.emit('input');
 boxes[0].checked = true; list.emit('change', {target: boxes[0]});
 document.emit('keydown', {key: 'Escape', target: pop}); // the shipped handler is delegated on document
 result.changedSubmissions = form.submissions.length; result.postedValues = form.submissions[0];
+
+// Single mode: a radio list with a "none" row clears to it; without one there is no Clear button.
+function singleList(withNone) {
+  const root = new Element({'data-picklist': ''}); root.parentNode = parent;
+  const radios = [...(withNone ? [''] : []), 'x', 'y'].map(value => Object.assign(new Element({name: 'f'}), {value, name: 'f', checked: value === 'x'}));
+  const rws = radios.map(r => { const row = new Element(); row.nodes = {'input[type="checkbox"], input[type="radio"]': r}; r.closest = () => row; r.matches = () => true; return row; });
+  root.nodes = {'[data-pl-row] input[type="radio"][value=""]': withNone ? radios[0] : null, '[data-pl-row] input[type="radio"]': radios[0], 'input[type="checkbox"][name], input[type="radio"][name]': radios[0]};
+  root.querySelectorAll = k => k === '[data-pl-row]' ? rws : k.includes('input') ? radios : [];
+  const from = made.length;
+  window.RCJPickList.init({querySelectorAll: () => [root]});
+  const mine = made.slice(from);
+  return {root, radios, clear: mine.find(el => /pl-clear/.test(el.className || '')), count: mine.find(el => el.className === 'pl-count')};
+}
+const none = singleList(true);
+const before = none.root.picklist.values();
+none.root.picklist.clear();
+const afterApi = {noneChecked: none.radios[0].checked, values: none.root.picklist.values(), count: none.count.textContent};
+none.radios[2].checked = true; none.radios[0].checked = false;
+none.clear.emit('click');
+const afterClick = {noneChecked: none.radios[0].checked, values: none.root.picklist.values(), count: none.count.textContent};
+result.single = {before, afterApi, afterClick, noNoneHasClear: !!singleList(false).clear};
 console.log(JSON.stringify(result));

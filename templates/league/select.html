@@ -19,12 +19,12 @@
 <h2 class="h4 mb-2">Choose leagues</h2>
 <p class="small text-muted mb-2">
   The list below is the catalog of standard RoboCupJunior leagues. Your tournament runs a league under
-  another name, or one that is not listed? Add it with <a href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+  another name, or one that is not listed? Add it with <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Add league</a>
   and give it the name you use; it then appears under &ldquo;Your own leagues&rdquo;.
 </p>
 {% if wizard_mode %}
 <p class="text-muted">
-  Tick the leagues that take part in this tournament. {% if wizard_preticked %}The four Soccer leagues are ticked to begin with because the start template you chose{% if template_label %} (&ldquo;{{ template_label }}&rdquo;){% endif %} includes them: untick any that your tournament does not run, and tick the Rescue leagues if you run them. {% endif %}OnStage is coming soon. Continue opens the settings page of each ticked league in turn; saving a league's settings goes on to the next one. A league you add with + New league carries on to the next step once it is saved. The format (Swiss rounds, finals) is set later, in the Stages step.
+  Tick the leagues that take part in this tournament. {% if wizard_preticked %}The four Soccer leagues are ticked to begin with because the start template you chose{% if template_label %} (&ldquo;{{ template_label }}&rdquo;){% endif %} includes them: untick any that your tournament does not run, and tick the Rescue leagues if you run them. {% endif %}OnStage is coming soon. Continue opens the settings page of each ticked league in turn; saving a league's settings goes on to the next one. A league you add with Add league carries on to the next step once it is saved. The format (Swiss rounds, finals) is set later, in the Stages step.
 </p>
 {% else %}
 <p class="text-muted">
@@ -83,7 +83,7 @@
 
   {% if custom_leagues %}
     <h3 class="h6">Your own leagues</h3>
-    <p class="text-muted small mb-2">Added with New league, so they are not the catalog leagues above even when the name looks alike. Edit or delete them from the league list.</p>
+    <p class="text-muted small mb-2">Added with Add league as own leagues, so they are not the catalog leagues above even when the name looks alike. Edit or delete them from the Leagues page.</p>
     <ul class="list-group mb-3">
       {% for league in custom_leagues %}
         <li class="list-group-item"><strong>{{ league.abbrev }}</strong> — {{ league.name }} <span class="pill mute">custom</span></li>
@@ -100,7 +100,7 @@
     <a class="btn btn-outline-secondary"
        href="{% url 'tournament:league_list' slug=tournament.slug %}">Cancel</a>
     <a class="btn btn-outline-secondary ms-auto"
-       href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+       href="{% url 'tournament:league_create' slug=tournament.slug %}">Add league</a>
   </div>
 </form>
 {% endblock %}

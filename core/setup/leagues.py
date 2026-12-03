@@ -15,7 +15,7 @@ from soccer.league_provisioning import provision_catalog_league
 
 
 def _scoring_for(entry: CatalogLeague) -> dict:
-    """The soccer scoring a new soccer league starts with (the New league form shows the same);
+    """The soccer scoring a new soccer league starts with (the Add league form shows the same);
     other types keep it empty. A bye credits the row's goals: 10, or 3 for SuperTeam."""
     if entry.league_type != League.Type.SOCCER:
         return {}
@@ -53,7 +53,7 @@ def create_catalog_leagues(tournament, entries: list[CatalogLeague]) -> list[Lea
             **_scoring_for(entry),
         )
         if league.league_type == League.Type.RESCUE:
-            # The same call New league makes: the subleague and the two stages every Rescue
+            # The same call Add league makes: the subleague and the two stages every Rescue
             # league needs.
             provision_rescue_league(league, entry.subleague)
         else:

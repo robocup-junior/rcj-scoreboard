@@ -3,6 +3,7 @@
 The script itself is not unit-tested; these tests cover the markup it works on and the form shapes.
 """
 
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -69,6 +70,58 @@ def test_post_round_trip_keeps_the_plain_shape():
     assert 'value="1"' in str(F(QueryDict("teams=1"))["teams"]) and "checked" in str(
         F(QueryDict("teams=1"))["teams"]
     )
+
+
+def _team_form(*, required):
+    class F(forms.Form):
+        team = forms.ModelChoiceField(
+            Team.objects.order_by("name"),
+            required=required,
+            blank=not required,  # Django drops empty_label for a radio widget otherwise
+            empty_label="None",
+            widget=PickList(single=True, group_by=lambda t: t.league.name),
+        )
+
+    return F
+
+
+def test_single_mode_is_radios_and_posts_one_pk(tour):
+    league = LeagueFactory(tournament=tour, name="Soccer Entry")
+    alpha, beta = TeamFactory(league=league, name="Alpha"), TeamFactory(league=league, name="Beta")
+    F = _team_form(required=True)
+    html = str(F(initial={"team": alpha.pk})["team"])
+    assert 'role="radiogroup"' in html and "Soccer Entry" in html
+    # Two team rows: no "none" row (required) and no heading tick (single).
+    assert html.count('type="radio"') == 2 and 'type="checkbox"' not in html
+    assert re.search(rf'value="{alpha.pk}"[^>]*checked', html) and html.count("checked") == 1
+
+    form = F(QueryDict(f"team={beta.pk}"))
+    assert form.is_valid() and form.cleaned_data["team"] == beta
+    # The new pick replaces the old one.
+    again = str(form["team"])
+    assert re.search(rf'value="{beta.pk}"[^>]*checked', again) and again.count("checked") == 1
+    assert not F(QueryDict("")).is_valid()
+
+
+def test_single_mode_optional_has_a_none_row_that_clears(tour):
+    team = TeamFactory(league=LeagueFactory(tournament=tour), name="Alpha")
+    F = _team_form(required=False)
+    html = str(F()["team"])
+    assert re.search(r'value=""[^>]*checked', html) and ">None</label>" in html
+    form = F(QueryDict(f"team={team.pk}"))
+    assert form.is_valid() and form.cleaned_data["team"] == team
+    form = F(QueryDict("team="), initial={"team": team.pk})
+    assert form.is_valid() and form.cleaned_data["team"] is None
+
+
+def test_single_mode_template_tag_takes_one_selected_value():
+    from django.template import Context, Template
+
+    html = Template(
+        '{% load picklist_tags %}{% picklist "lg" pairs selected="SE" single=True label="League" %}'
+    ).render(Context({"pairs": [("SE", "Soccer Entry (SE)"), ("RL", "Rescue Line (RL)")]}))
+    assert 'role="radiogroup" aria-label="League"' in html
+    assert re.search(r'value="SE"[^>]*checked', html) and html.count("checked") == 1
 
 
 def test_first_group_is_listed_first():

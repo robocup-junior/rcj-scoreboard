@@ -24,6 +24,8 @@
     </div>
   </form>
 </div>
+{% if form.region_timezones %}{{ form.region_timezones|json_script:"region-timezones" }}{% endif %}
+{% if form.timezone_aliases is not None %}{{ form.timezone_aliases|json_script:"timezone-aliases" }}{% endif %}
 <script src="{% static 'js/tournament_create.js' %}" defer></script>
 <script src="{% static 'js/date_range.js' %}" defer></script>
 {% endblock %}

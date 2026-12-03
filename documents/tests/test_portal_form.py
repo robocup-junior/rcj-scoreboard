@@ -241,3 +241,54 @@ def test_the_shipped_submit_script_warns_closes_and_words_the_dialog():
     assert state["afterSleep"] == [10, "deadline"]
     assert state["unboundFlush"] == [["a", "typed"]]
     assert state["previewLong"] == 141 and state["previewEmpty"] == "(empty)"
+
+
+@pytest.mark.parametrize(
+    ("max_choices", "kind", "other", "picked"),
+    [(1, "radio", "checkbox", ["b"]), (2, "checkbox", "radio", ["a", "c"])],
+)
+def test_a_choice_question_is_a_pick_list_that_saves_and_submits(
+    client, max_choices, kind, other, picked
+):
+    tournament = TournamentFactory(is_public=False)
+    team = TeamFactory(league=make_rescue_league(tournament), name="Voters")
+    keys = ["a", "b", "c"]
+    blocks = [
+        {
+            "block_id": "b1",
+            "title": "Vote",
+            "questions": [
+                {
+                    "question_id": "q_vote",
+                    "type": "choice",
+                    "title": "Best team",
+                    "required": True,
+                    "max_choices": max_choices,
+                    "options": [{"key": k, "label": k.upper()} for k in keys],
+                }
+            ],
+        }
+    ]
+    document = DocumentFactory(league=team.league, name="Vote", blocks=blocks)
+    client.force_login(team_contact(team))
+    answer_url = team_document_url(tournament, team, document, "answer")
+
+    def answer(value):
+        body = {"question_id": "q_vote", "value": value, "base_revision": ""}
+        return client.post(answer_url, json.dumps(body), content_type="application/json")
+
+    # One pick more than the limit is refused; the script posts the list of picked keys.
+    assert answer(keys[: max_choices + 1]).status_code == 400
+    assert answer(picked).status_code == 200
+    html = client.get(team_document_url(tournament, team, document)).content.decode()
+    assert "data-picklist" in html and f'type="{other}" name="q_vote"' not in html
+    shown = re.findall(rf'type="{kind}" name="q_vote" value="(\w)"[^>]*checked', html)
+    assert shown == picked
+
+    submitted = client.post(
+        team_document_url(tournament, team, document, "submit"),
+        json.dumps({"share": False}),
+        content_type="application/json",
+    )
+    assert submitted.status_code == 200
+    assert Submission.objects.get(team=team, document=document).answers["q_vote"] == picked

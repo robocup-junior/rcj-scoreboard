@@ -1,5 +1,7 @@
 """The wizard's Stages page: the third-place tick and "Copy from league" (P-S2)."""
 
+import re
+
 import pytest
 from django.urls import reverse
 
@@ -51,6 +53,18 @@ def test_copy_first_shows_what_it_replaces_then_replaces(host_client, two_league
     )  # no fixtures: amber
     host_client.post(_url(mine.tournament), {"copy_source.SR": "SE", "copy_confirm": "SR"})
     assert [s.name for s in mine.stages.order_by("order")] == ["Swiss", "Final"]
+
+
+def test_copy_source_is_a_single_choice_pick_list_with_the_previewed_league_checked(
+    host_client, two_leagues
+):
+    mine, _ = two_leagues
+    page = host_client.get(_url(mine.tournament)).content.decode()
+    assert "data-picklist" in page and 'type="radio" name="copy_source.SR" value="SE"' in page
+    posted = {"copy_source.SR": "SE", "copy_preview": "SR"}
+    page = host_client.post(_url(mine.tournament), posted).content.decode()
+    row = re.search(r'<input[^>]*name="copy_source.SR"[^>]*>', page).group(0)
+    assert "checked" in row
 
 
 def test_the_preview_warns_in_red_when_fixtures_exist(host_client, two_leagues):

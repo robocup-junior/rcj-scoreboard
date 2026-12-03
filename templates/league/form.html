@@ -7,7 +7,34 @@
 <div class="soccer-setup">{{ block.super }}</div>
 {% endblock %}
 
+{# Cancel already goes back to where the form was opened (next), so no second Back link. #}
+{% block back_link %}{% endblock %}
+
+{% block form_before %}
+{% if template_groups %}
+  {# Add league: a standard league fills the form in (a GET; the POST carries ?template= on). #}
+  <form method="get" class="setup-section league-template">
+    {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+    {% if request.GET.sport %}<input type="hidden" name="sport" value="{{ request.GET.sport }}">{% endif %}
+    <label class="form-label" for="id_template">Start from</label>
+    <select class="form-select" id="id_template" name="template" aria-describedby="id_template_help" data-template-pick>
+      <option value="">Own league (empty)</option>
+      {% for label, rows in template_groups %}
+        <optgroup label="{{ label }}">
+          {% for row in rows %}
+            <option value="{{ row.entry.key }}"{% if row.entry.key == template_key and row.addable %} selected{% endif %}{% if not row.addable %} disabled{% endif %}>{{ row.entry.abbrev }} — {{ row.entry.name }}{% if row.league %} (already added{% if row.league.abbrev != row.entry.abbrev %} as {{ row.league.abbrev }}{% endif %}){% elif not row.entry.selectable %} (coming soon){% elif row.blocked %} (name or code taken){% endif %}</option>
+          {% endfor %}
+        </optgroup>
+      {% endfor %}
+    </select>
+    <div class="form-text" id="id_template_help">A standard RoboCupJunior league fills in the form below; change anything before you save. Leagues already in this tournament can't be added twice.</div>
+    <noscript><button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Fill in</button></noscript>
+  </form>
+{% endif %}
+{% endblock %}
+
 {% block form_fields %}
+  {% if template_entry %}<input type="hidden" name="template" value="{{ template_entry.key }}">{% endif %}
   <fieldset class="setup-section">
     <legend>League details</legend>
     <div class="setup-grid">
@@ -78,6 +105,10 @@
 <script src="{% static 'js/league_type_toggle.js' %}" defer></script>
 <script src="{% static 'js/tiebreak_order_editor.js' %}" defer></script>
 <script>
+  // Add league: picking a template reloads the form filled in from it.
+  document.querySelectorAll("[data-template-pick]").forEach(function (pick) {
+    pick.addEventListener("change", function () { pick.form.requestSubmit(); });
+  });
   (function () {
     // The line under the scoring boxes spells out what a bye is worth, from the boxes above it.
     var line = document.querySelector("[data-bye-line]");

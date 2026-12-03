@@ -139,7 +139,7 @@ def test_ck_setup3_09_the_prefilled_hours_apply_when_untouched_and_not_when_type
         expect(page.get_by_label("Hours: to", exact=True)).to_have_value("17:00")
         page.get_by_label("Name", exact=True).fill(slug)
         page.get_by_label("Slug").fill(slug)
-        page.get_by_label("Region").select_option(region)
+        page.locator(f'input[name="region"][value="{region}"]').check()
         page.locator('input[data-date-range="start"]').fill("2027-03-05")
         page.locator('input[data-date-range="end"]').fill("2027-03-06")
         if typed:
