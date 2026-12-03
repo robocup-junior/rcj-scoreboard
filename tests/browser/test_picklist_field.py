@@ -70,7 +70,10 @@ def test_a_single_field_shows_its_pick_and_closes_on_a_new_one(page):
 
 def test_a_filter_ticks_apply_at_once_with_no_apply_button(page):
     leagues = PickList(choices=LEAGUES, popover="Leagues").render("league", [], {"id": "lg"})
-    _mount(page, f'<form method="get">{leagues}<button type="submit">Filter</button></form>')
+    _mount(
+        page,
+        f'<form method="get" data-auto-submit>{leagues}<button type="submit">Filter</button></form>',
+    )
     field, panel = page.locator("[data-pl-pop-btn]"), page.locator("[data-pl-pop-panel]")
     expect(field).to_have_text("Leagues: all")
     field.click()
@@ -87,11 +90,43 @@ def test_a_filter_ticks_apply_at_once_with_no_apply_button(page):
     page.get_by_label("Soccer Lightweight (SL)").check()
     page.get_by_label("Rescue Line (RL)").check()
     expect(field).to_have_text("Leagues: 3 selected")
-    page.wait_for_function("window.submits.length === 2")  # two quick ticks: one submit
+    page.wait_for_function("window.submits.length === 3")  # every tick submits at once
     page.get_by_text("Outside").click()
     expect(panel).to_be_hidden()
     page.wait_for_timeout(400)
-    assert page.evaluate("window.submits") == ["league=1", "league=1&league=2&league=3"]
+    assert page.evaluate("window.submits") == [
+        "league=1",
+        "league=1&league=2",
+        "league=1&league=2&league=3",
+    ]
+
+
+def test_select_all_ticks_the_shown_rows_and_posts_only_the_values(page):
+    html = PickList(choices=ZONES, select_all=True).render("z", ["UTC"], {"id": "z"})
+    _mount(page, f'<form method="post">{html}<button type="submit">Save</button></form>')
+    field = page.locator("[data-pl-pop-btn]")
+    expect(field).to_have_text("UTC")
+    field.click()
+    every = page.get_by_label("Select all")
+    expect(every).to_be_visible()
+    expect(every).to_have_js_property("indeterminate", True)  # one of five
+    page.get_by_role("searchbox").fill("a")  # shows Africa, America and Asia, not Europe or UTC
+    expect(page.locator("[data-pl-row]:visible")).to_have_count(3)
+    every.check()
+    expect(page.locator("[data-pl-row] input:checked")).to_have_count(4)  # and UTC from before
+    expect(page.get_by_label("Europe/Berlin")).not_to_be_checked()
+    page.get_by_role("searchbox").fill("")
+    expect(every).to_have_js_property("indeterminate", True)
+    every.check()
+    expect(page.locator("[data-pl-row] input:checked")).to_have_count(5)
+    expect(field).to_have_text("5 selected")
+    every.uncheck()
+    expect(page.locator("[data-pl-row] input:checked")).to_have_count(0)
+    every.check()
+    page.keyboard.press("Escape")  # the panel covers Save
+    page.get_by_role("button", name="Save", exact=True).click()
+    posted = page.evaluate("window.submits")[0]
+    assert posted.count("z=") == 5 and "on" not in posted.split("&")[-1]  # no value for the tick
 
 
 def test_the_search_box_comes_at_five_rows(page):
@@ -108,6 +143,31 @@ def test_the_search_box_comes_at_five_rows(page):
     expect(page.locator("#four [data-pl-pop-panel]")).to_be_hidden()
     page.keyboard.press("Enter")
     expect(page.locator("#five").get_by_role("searchbox")).to_be_focused()
+
+
+def test_a_plain_get_form_and_a_card_details_hold_a_closed_field_that_waits_for_its_button(page):
+    """ "Add an interview" is a GET form with its own button: a pick must not navigate. A card is a
+    <details>: the list in it is still closed (only the app's own drop-downs keep it open)."""
+    pick = PickList(choices=ZONES, single=True, label="Template").render("t", "", {"id": "t"})
+    drop = PickList(choices=LEAGUES).render("d", [], {"id": "d"})
+    _mount(
+        page,
+        f'<details open class="panel card-block"><summary>Card</summary><form method="get">{pick}'
+        f'<button type="submit">Add</button></form></details>'
+        f"<details data-drop open><summary>Leagues</summary>{drop}</details>",
+    )
+    field = page.locator("details.card-block [data-pl-pop-btn]")
+    expect(field).to_be_visible()
+    field.click()
+    page.get_by_text("Asia/Tokyo", exact=True).click()
+    expect(field).to_have_text("Asia/Tokyo")
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.submits") == []
+    page.get_by_role("button", name="Add", exact=True).click()
+    assert page.evaluate("window.submits") == ["t=Asia%2FTokyo"]
+    # A drop-down of the app's own keeps its list open and has no field button.
+    expect(page.locator("details[data-drop] [data-pl-pop-btn]")).to_have_count(0)
+    expect(page.get_by_label("Soccer Entry (SE)")).to_be_visible()
 
 
 def _signed_in(context, live_server, user):
@@ -174,3 +234,38 @@ def test_the_activity_league_filter_applies_on_tick(host_page, smoke):
     field = page.locator("#fbar-league").locator("xpath=ancestor::*[@data-pl-popover][1]")
     expect(field.locator("[data-pl-pop-btn]")).to_have_text("Leagues: SMK")
     expect(field.locator("[data-pl-pop-panel]")).to_be_visible()  # reopened after the swap
+
+
+def test_a_tick_made_while_the_filter_swap_is_in_flight_is_not_lost(host_page, smoke):
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/activity/")
+    # Hold every swap fetch back, so the second tick lands while the first one's is out.
+    page.route(
+        "**/activity/?*",
+        lambda route: (
+            page.wait_for_timeout(1500) or route.continue_()
+            if route.request.headers.get("x-requested-with") == "tab-swap"
+            else route.continue_()
+        ),
+    )
+    field = page.locator("#fbar-team").locator("xpath=ancestor::*[@data-pl-popover][1]")
+    field.locator("[data-pl-pop-btn]").click()
+    boxes = field.locator("[data-pl-row] input[type=checkbox]")
+    first, second = boxes.nth(0).get_attribute("value"), boxes.nth(1).get_attribute("value")
+    boxes.nth(0).check()
+    page.wait_for_timeout(1600)  # the swap lands within the second tick's debounce
+    boxes.nth(1).check()
+    page.wait_for_timeout(4000)
+    assert f"team={first}" in page.url and f"team={second}" in page.url
+    field = page.locator("#fbar-team").locator("xpath=ancestor::*[@data-pl-popover][1]")
+    expect(field.locator("[data-pl-row] input:checked")).to_have_count(2)
+
+
+def test_a_list_in_a_hand_rendered_form_is_named_by_the_label_before_it(page):
+    rooms = PickList(choices=LEAGUES).render("rooms", [], {"id": "rooms"})
+    _mount(
+        page,
+        f'<form method="post"><div><span class="form-label d-block">Rooms</span>{rooms}</div></form>',
+    )
+    page.get_by_role("button", name=re.compile("^Rooms")).click()
+    expect(page.get_by_role("dialog", name="Rooms")).to_be_visible()

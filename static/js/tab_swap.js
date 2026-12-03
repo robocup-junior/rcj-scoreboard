@@ -211,7 +211,7 @@
     var form = event.target;
     var submitter = event.submitter;
     if (event.defaultPrevented || !form.matches || form.target) return;
-    if (!form.matches(FILTER_FORM) && !form.querySelector("[data-pl-popover]")) return;
+    if (!form.matches(FILTER_FORM) && !form.querySelector("[data-pl-filter]")) return;
     if (((submitter && submitter.formMethod) || form.method).toLowerCase() !== "get") return;
     if (submitter && submitter.getAttribute("formaction")) return;
     var current = region(document);

@@ -15,7 +15,9 @@
 //   all    ticks every row of the group that the search leaves shown (heading tick = filter "all SE teams")
 //   value  the heading checkbox is itself a value (it carries a name); rows below a ticked
 //          heading are greyed "via <heading>" and keep whatever they stored
-// Options: data-pl-no-clear (hide Clear), data-noun ("selected" by default), data-noun-one (the
+// Options: data-select-all (multi: a "Select all" tick above the list; it ticks or unticks the
+// rows the search leaves shown, is not a value of the form and is there only with the script),
+// data-pl-no-clear (hide Clear), data-noun ("selected" by default), data-noun-one (the
 // same for one: "team selected"; default data-noun).
 //
 // Closed field: the widget wraps the list in [data-pl-popover] > [data-pl-pop-btn] +
@@ -25,12 +27,15 @@
 // two names, or "n selected"), prefixed "Label: " in a filter bar ([data-pl-filter]). Click,
 // Enter, Space or ArrowDown opens the panel (focus to the search box, or to the picked row);
 // Esc and a click outside close it. Single: picking a row closes it and focus goes back to the
-// button; the arrow keys move the pick without closing. No Apply: in a GET form (a filter) or a
-// [data-auto-submit] form (an inline row) a pick submits the form at once, a tick 300 ms after
-// the last one, through form.requestSubmit() (tab_swap.js updates a filter page in place and
-// reopens the panel); a POST form submits only with its own button; [data-pl-no-submit] (on the
-// list or an ancestor, e.g. a form that submits on pick itself) never submits. A list that
-// already sits in a <details> drop-down of its own stays open in it. refresh() also picks up
+// button; the arrow keys move the pick without closing. No Apply: in a
+// [data-auto-submit], [data-saved-filter] or [data-filter-swap] form (a filter, an inline row) a
+// pick or tick submits the form at once, through form.requestSubmit()
+// (tab_swap.js updates a filter page in place and reopens the panel); a filter-bar list (popover=)
+// in another GET form submits when its panel closes after a change; any other form, GET or POST,
+// submits only with its own button; [data-pl-no-submit] (on the list or an ancestor, e.g. a form
+// that submits on pick itself) never submits. A list that already sits in a drop-down of its own
+// (details[data-drop], details.item-pick) stays open in it; any other <details> (a card) holds the
+// closed field. refresh() also picks up
 // rows a page added to the list.
 //
 // Events (bubbling from the container):
@@ -45,6 +50,8 @@
   var BOX = 'input[type="checkbox"], input[type="radio"]';
   var NAMED = 'input[type="checkbox"][name], input[type="radio"][name]';
   var SEARCH_FROM = 5;
+  var OWN_DROP = "details[data-drop], details.item-pick"; // calendar drop-downs, "Pick people", Locations
+  var LIVE_FORM = "form[data-auto-submit], form[data-saved-filter], form[data-filter-swap]"; // as tab_swap.js's filters
   function boxOf(row) { return row.querySelector(BOX); }
   function isPick(b) { return b.checked && b.value !== ""; }
   function rowText(row) {
@@ -67,16 +74,33 @@
     var table = root.closest("[data-pl-popover]") ? null : root.closest("table");
     var anchor = table ? table.closest(".table-wrap") || table : root;
     var search = null;
-    if (rows.filter(function (r) { return boxOf(r).value !== ""; }).length >= SEARCH_FROM) {
+    var all = null; // the "Select all" tick: a multi list with data-select-all
+    var wantSearch = rows.filter(function (r) { return boxOf(r).value !== ""; }).length >= SEARCH_FROM;
+    if (wantSearch || (root.hasAttribute("data-select-all") && !single)) {
       var tools = document.createElement("div");
       tools.className = "pl-tools";
-      search = document.createElement("input");
-      search.type = "search";
-      search.className = "form-control form-control-sm pl-search";
-      search.placeholder = root.getAttribute("data-search-label") || "Search";
-      search.setAttribute("aria-label", "Search this list");
-      search.setAttribute("autocomplete", "off");
-      tools.appendChild(search);
+      if (wantSearch) {
+        search = document.createElement("input");
+        search.type = "search";
+        search.className = "form-control form-control-sm pl-search";
+        search.placeholder = root.getAttribute("data-search-label") || "Search";
+        search.setAttribute("aria-label", "Search this list");
+        search.setAttribute("autocomplete", "off");
+        tools.appendChild(search);
+      }
+      if (root.hasAttribute("data-select-all") && !single) {
+        var wrap = document.createElement("label");
+        wrap.className = "form-check pl-selectall";
+        all = document.createElement("input");
+        all.type = "checkbox";
+        all.className = "form-check-input";
+        var text = document.createElement("span");
+        text.className = "form-check-label";
+        text.textContent = "Select all";
+        wrap.appendChild(all);
+        wrap.appendChild(text);
+        tools.appendChild(wrap);
+      }
       anchor.parentNode.insertBefore(tools, anchor);
     }
 
@@ -174,6 +198,13 @@
       var hiddenTicked = rows.filter(function (r) { return r.hidden && isPick(boxOf(r)); }).length;
       count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
       if (clear) clear.disabled = values().length === 0 && total === 0;
+      if (all) {
+        // Like a group tick in mode "all": the rows the search leaves shown.
+        var shownRows = rows.filter(isShown);
+        var shownOn = shownRows.filter(function (r) { return boxOf(r).checked; }).length;
+        all.checked = shownRows.length > 0 && shownOn === shownRows.length;
+        all.indeterminate = shownOn > 0 && shownOn < shownRows.length;
+      }
       if (root.plShow) root.plShow(); // the closed field's text
     }
 
@@ -200,6 +231,14 @@
       refresh();
       announce();
     });
+    if (all) {
+      all.addEventListener("change", function (e) {
+        e.stopPropagation(); // not a value of the form
+        rows.filter(isShown).forEach(function (r) { boxOf(r).checked = all.checked; });
+        refresh();
+        announce();
+      });
+    }
     if (search) {
       search.addEventListener("input", refresh);
       search.addEventListener("keydown", function (e) {
@@ -287,8 +326,9 @@
     var panel = pop.querySelector("[data-pl-pop-panel]");
     var list = pop.querySelector("[data-picklist]");
     if (!btn || !panel || !list) return;
-    if (pop.parentElement && pop.parentElement.closest("details")) {
+    if (pop.parentElement && pop.parentElement.closest(OWN_DROP)) {
       // Already in a drop-down of its own (the calendar's Leagues): the list stays open there.
+      // Any other <details> (a card, a collapsible add form) only holds the closed field.
       pop.removeAttribute("data-pl-popover");
       pop.classList.remove("pl-pop", "pl-field");
       btn.remove();
@@ -297,11 +337,17 @@
     var filter = pop.hasAttribute("data-pl-filter");
     var single = !!list.querySelector('[data-pl-row] input[type="radio"]');
     var legend = pop.closest("fieldset") && pop.closest("fieldset").querySelector(":scope > legend");
-    var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "");
+    // A hand-rendered form names its list with a .form-label just before it.
+    var before = pop.previousElementSibling;
+    if (before && !before.matches(".form-label")) before = null;
+    var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "")
+      || (before ? before.textContent.trim() : "");
     var form = pop.closest("form");
+    // Submits on a pick: a filter or auto-submit form, or a filter-bar list (popover=) in any GET
+    // form (as it did on close before). Another GET form, such as "Add an interview", waits for its button.
+    var live = !!form && form.matches(LIVE_FORM);
     var auto = !!form && !pop.closest("[data-pl-no-submit]")
-      && (form.hasAttribute("data-auto-submit") || (form.getAttribute("method") || "get").toLowerCase() === "get");
-    var timer = null;
+      && (live || (filter && (form.getAttribute("method") || "get").toLowerCase() === "get"));
     var keyMove = false;
 
     function key() {
@@ -323,7 +369,6 @@
     list.plShow = show;
 
     function submitIfChanged() {
-      clearTimeout(timer);
       if (!auto || key() === sent) return;
       sent = key();
       form.requestSubmit();
@@ -375,9 +420,9 @@
       setTimeout(function () { pop.plClose(true); }, 0); // after the native change
     });
     list.addEventListener("picklist:change", function () {
-      if (single || !auto) return;
-      clearTimeout(timer);
-      timer = setTimeout(submitIfChanged, 300);
+      // Every tick submits at once: tab_swap.js lets the newest request win, and a tick
+      // held back for a debounce would be lost on a form swapped out meanwhile.
+      if (!single && live && auto) submitIfChanged();
     });
     panel.hidden = true;
     btn.hidden = false;

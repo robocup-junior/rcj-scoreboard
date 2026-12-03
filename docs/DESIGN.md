@@ -452,9 +452,14 @@ bar, is the pick list (`core.web.widgets.PickList`, or `{% picklist %}` from
 - **Click, Enter, Space or ↓ opens the panel**: a search box (only from 5 rows) and the list.
   Single: picking a row sets it and closes the panel; the arrow keys move the pick. Multi:
   tick freely. Esc, a click outside or Tab out closes it.
-- **No Apply button.** In a GET form (a filter bar) or a `data-auto-submit` form (an inline
-  row) a pick applies at once, a tick 300 ms after the last one; a POST form waits for its own
-  Save. `submit=False` (`data-pl-no-submit`) never submits.
+- **No Apply button.** In a filter bar or `data-auto-submit` form (an inline row) a pick
+  applies at once; a filter-bar list in another GET form
+  applies when it closes. Every other form (POST, or a GET form such as "Add an interview")
+  waits for its own button. `submit=False` or `data-pl-no-submit` on the list or its form never
+  submits.
+- **Select all** (`select_all=True`, multi lists with many rows that are usually all wanted):
+  a tick above the list that ticks or unticks every row the search shows; checked or
+  indeterminate from the rows. Script only; never posted.
 - **Without JavaScript** it is the plain radio or checkbox list, posting the same values.
 
 A ranked choice (the volunteer form's role wishes) is `core.web.widgets.RankedPicker` with
