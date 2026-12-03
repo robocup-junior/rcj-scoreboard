@@ -22,7 +22,7 @@ def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     page.goto(f"/t/{slug}/documents/")
     form = page.get_by_role("form", name="Add a document to SMK")
     pick(form, f"From template: {template.name}")
-    form.get_by_role("button", name="Add document").click()
+    form.get_by_role("button", name="Add document", exact=True).click()
     page.wait_for_url(re.compile(r"/leagues/SMK/documents/add/"))
     assert not Document.objects.filter(league=smoke.league).exists()  # unsaved until Save
     page.get_by_role("button", name="Save", exact=True).click()

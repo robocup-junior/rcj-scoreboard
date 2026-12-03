@@ -161,11 +161,11 @@
 {% if schedule_teams %}
 <div class="panel team-finder" aria-labelledby="finder-title">
   <div class="panel-head"><div class="panel-title" id="finder-title">Find your team</div></div>
-  {# A single pick list of the teams; picking one and → opens its page (GET ?team=<pk>), with or without JavaScript. #}
-  <form method="get" class="panel-body team-finder-form" data-team-finder>
+  {# A single pick list of the teams; picking one only fills the field; the button opens its page (GET ?team=<pk>), with or without JavaScript. #}
+  <form method="get" class="panel-body team-finder-form" data-team-finder data-pl-no-submit>
     <div class="form-label" id="schedule-team-label">Team name</div>
     <div class="team-finder-row">
-      <div class="team-finder-pick">{% picklist "team" team_finder_choices single=True rows=8 popover="Team" search_label="Type a team or league" label="Team name" id="schedule-team" %}</div>
+      <div class="team-finder-pick">{% picklist "team" team_finder_choices single=True rows=8 empty="Choose a team" search_label="Type a team or league" label="Team name" id="schedule-team" %}</div>
       <button class="btn btn-primary team-finder-go" type="submit" aria-label="Open the team's page" title="Open the team's page"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg></button>
     </div>
   </form>

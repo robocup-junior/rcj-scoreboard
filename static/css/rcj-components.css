@@ -521,8 +521,10 @@ fieldset:disabled .score-reset { display: none; }
 .team-finder-form { display: block; }
 .team-finder-row { display: flex; gap: 8px; align-items: flex-start; }
 .team-finder-pick { flex: 1; min-width: 0; }
+.team-finder-pick .pl-field-btn { min-height: 42px; font-size: 1rem; font-weight: 500; }
 .team-finder-go { flex: none; width: 42px; height: 42px; padding: 0; line-height: 0; display: inline-flex; align-items: center; justify-content: center; }
 .team-finder-go svg { display: block; flex: none; }
+@media (max-width: 480px) { .team-finder-row { flex-direction: column; align-items: stretch; } .team-finder-go { width: 100%; } }
 /* The pick list's panel sits in the panel's flow, so the panel's overflow never clips it. */
 .team-finder { overflow: visible; }
 

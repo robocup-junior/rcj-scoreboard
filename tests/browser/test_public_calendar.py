@@ -1,6 +1,7 @@
 """#178: the read-only calendar on the public dashboard opens a pop-up and changes nothing."""
 
 import datetime
+import re
 import zoneinfo
 
 from django.urls import reverse
@@ -78,3 +79,21 @@ def test_a_team_sees_its_cancelled_match_marked_on_the_grid(page, context, live_
     card = page.locator("#cal-app .cal2-m.cancelled")
     expect(card).to_contain_text("Cancelled")
     assert "(cancelled)" in card.get_attribute("aria-label")
+
+
+def test_the_team_finder_only_fills_the_field_and_the_button_opens_the_team(page, smoke):
+    from core.tests.factories import TeamFactory
+
+    t = smoke.tournament
+    t.is_public = True
+    t.save()
+    team = TeamFactory(league=smoke.league, name="Finder Foxes")
+    url = reverse("tournament:dashboard", kwargs={"slug": t.slug})
+    page.goto(url)
+    finder = page.locator("[data-team-finder]")
+    expect(finder.locator("[data-pl-pop-btn]")).to_have_text("Choose a team")
+    pick(finder, value=str(team.pk))
+    expect(finder.locator("[data-pl-pop-btn]")).to_contain_text("Finder Foxes")
+    assert page.url.endswith(url)  # picking did not navigate
+    finder.locator(".team-finder-go").click()
+    expect(page).to_have_url(re.compile(rf"/teams/{team.pk}/schedule/"))
