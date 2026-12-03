@@ -51,7 +51,7 @@ def test_run_overview_filters_by_round_field_team(client):
         return [run.team.name for run in resp.context["runs"]]
 
     assert listed(round=round_a.pk) == ["Alpha"]
-    assert listed(q="Bet") == ["Beta"]
+    assert listed(team=team_b.pk) == ["Beta"]
     assert listed(judge="none") == ["Alpha", "Beta"]
 
 
@@ -71,11 +71,29 @@ def test_run_filters_offer_only_this_leagues_fields_and_teams_and_narrow_by_team
     url = _runs_url(tournament, stage.league, stage)
 
     ctx = client.get(url).context
-    assert [name for _, name in ctx["field_choices"]] == ["All fields", "Line 1"]
+    assert [name for _, name in ctx["field_choices"]] == ["Line 1"]
     assert [name for _, name in ctx["team_choices"]] == ["Alpha", "Beta"]
     assert [r.team.name for r in client.get(url, {"team": alpha.pk}).context["runs"]] == ["Alpha"]
     both = client.get(url, {"team": [alpha.pk, beta.pk]}).context["runs"]
     assert sorted(r.team.name for r in both) == ["Alpha", "Beta"]
+
+
+def test_run_filters_take_several_rounds_and_statuses(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    r1, r2, r3 = (RescueRoundFactory(stage=stage, name=f"R{i}") for i in (1, 2, 3))
+    for rnd, status in ((r1, "pending"), (r2, "scored"), (r3, "pending")):
+        RescueRunFactory(stage=stage, round=rnd, status=status)
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _runs_url(tournament, stage.league, stage)
+
+    def listed(**query):
+        return sorted(r.round.name for r in client.get(url, query).context["runs"])
+
+    assert listed(round=[r1.pk, r3.pk]) == ["R1", "R3"]
+    assert listed(status=["scored", "pending"]) == ["R1", "R2", "R3"]
+    assert listed(round=[r1.pk, r2.pk], status="pending") == ["R1"]
+    assert listed(round=[r1.pk, 99999]) == ["R1"]  # a round of another stage drops out
 
 
 def test_run_overview_paginates(client):

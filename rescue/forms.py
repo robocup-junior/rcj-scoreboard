@@ -718,20 +718,22 @@ class RescueScheduleGeneratorForm(forms.Form):
     holding the Rescue judge role) are seated one per field, in turn."""
 
     teams = forms.ModelMultipleChoiceField(
-        queryset=Team.objects.none(), widget=PickList(rows=8, noun="teams selected")
+        queryset=Team.objects.none(),
+        widget=PickList(rows=8, noun="teams selected", select_all=True),
     )
     rounds = forms.ModelMultipleChoiceField(
-        queryset=RescueRound.objects.none(), widget=PickList(rows=6, noun="rounds selected")
+        queryset=RescueRound.objects.none(),
+        widget=PickList(rows=6, noun="rounds selected", select_all=True),
     )
     fields_ = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
         label="Fields",
-        widget=PickList(rows=6, noun="fields selected"),
+        widget=PickList(rows=6, noun="fields selected", select_all=True),
     )
     maps = forms.ModelMultipleChoiceField(
         queryset=RescueMap.objects.none(),
         required=False,
-        widget=PickList(rows=6, noun="maps selected"),
+        widget=PickList(rows=6, noun="maps selected", select_all=True),
     )
     judges = forms.MultipleChoiceField(
         required=False,

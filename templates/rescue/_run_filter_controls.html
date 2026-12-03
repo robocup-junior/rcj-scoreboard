@@ -1,22 +1,18 @@
-{% load picklist_tags %}{# The filters of a Rescue stage's runs list (rescue.views.schedule.RescueRunsView), inside templates/_saved_filter_bar.html. One pick each: the bar applies on change. #}
+{% load picklist_tags %}{# The filters of a Rescue stage's runs list (rescue.views.schedule.RescueRunsView), inside templates/_saved_filter_bar.html. Each a multi pick (none ticked: all); the bar applies on change. #}
 <div>
   <span class="form-label d-block">Round</span>
-  {% picklist "round" round_choices selected=filters.round single=True label="Round" id="runs-round" rows=5 %}
+  {% picklist "round" round_choices selected=filters.round empty="All rounds" label="Round" noun="rounds selected" id="runs-round" rows=5 %}
 </div>
 <div>
   <span class="form-label d-block">Field</span>
-  {% picklist "field" field_choices selected=filters.field single=True label="Field" id="runs-field" rows=5 %}
+  {% picklist "field" field_choices selected=filters.field empty="All fields" label="Field" noun="fields selected" id="runs-field" rows=5 %}
 </div>
 <div>
   <span class="form-label d-block">Status</span>
-  {% picklist "status" status_choices selected=filters.status single=True label="Status" id="runs-status" rows=5 %}
+  {% picklist "status" status_choices selected=filters.status empty="All" label="Status" noun="statuses selected" id="runs-status" rows=5 %}
 </div>
 <div>
   <span class="form-label d-block">Teams</span>
   {% picklist "team" team_choices selected=filters.team empty="All teams" label="Teams" noun="teams selected" id="runs-team" rows=6 %}
-</div>
-<div>
-  <label for="runs-q">Team name</label>
-  <input class="form-control form-control-sm{% if filters.q %} set{% endif %}" id="runs-q" type="search" name="q" value="{{ filters.q|default:'' }}" placeholder="Search by name" autocomplete="off">
 </div>
 <div class="fbar-cats"><input type="hidden" name="judge" value=""><label><input class="form-check-input" type="checkbox" name="judge" value="none"{% if filters.judge %} checked{% endif %}> Without a judge only</label></div>

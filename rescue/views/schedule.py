@@ -33,7 +33,6 @@ from core.roles import Cap
 from core.teams.csv_import import ParsedImport, decode_upload
 from core.web.saved_filters import (
     FilterSpec,
-    clean_text,
     filter_bar_context,
     resolve_filters,
 )
@@ -89,6 +88,9 @@ class RescueRunsView(
     # -- the page --------------------------------------------------------------------
 
     def filter_spec(self, stage) -> FilterSpec:
+        def several(allowed):
+            return lambda v: [x for x in v.split(",") if x in allowed] or None
+
         rounds = {str(pk) for pk in stage.rescue_rounds.values_list("pk", flat=True)}
         fields = {str(pk) for pk in self.field_names(stage)}
         teams = {str(pk) for pk in self.team_names(stage)}
@@ -96,14 +98,13 @@ class RescueRunsView(
         return FilterSpec(
             key=f"rescue_runs:{stage.pk}",
             fields={
-                "round": lambda v: v if v in rounds else None,
-                "field": lambda v: v if v in fields else None,
-                "status": lambda v: v if v in statuses else None,
+                "round": several(rounds),
+                "field": several(fields),
+                "status": several(statuses),
                 "judge": lambda v: v if v == "none" else None,
-                "team": lambda v: [t for t in v.split(",") if t in teams] or None,
-                "q": clean_text,
+                "team": several(teams),
             },
-            multi=frozenset({"team"}),
+            multi=frozenset({"round", "field", "status", "team"}),
         )
 
     def field_names(self, stage) -> dict[int, str]:
@@ -154,15 +155,13 @@ class RescueRunsView(
         every = RescueRun.objects.filter(stage=stage)
         runs = every.select_related("round", "team", "field", "map", "stage__league__tournament")
         if "round" in values:
-            runs = runs.filter(round_id=values["round"])
+            runs = runs.filter(round_id__in=values["round"])
         if "field" in values:
-            runs = runs.filter(field_id=values["field"])
+            runs = runs.filter(field_id__in=values["field"])
         if "team" in values:
             runs = runs.filter(team_id__in=values["team"])
         if "status" in values:
-            runs = runs.filter(status=values["status"])
-        if "q" in values:
-            runs = runs.filter(team__name__icontains=values["q"])
+            runs = runs.filter(status__in=values["status"])
         if "judge" in values:
             runs = runs.exclude(people__role=people.JUDGE)
         page = Paginator(runs, PAGE_SIZE).get_page(self.request.GET.get("page"))
@@ -190,7 +189,6 @@ class RescueRunsView(
                 shown=page.paginator.count,
                 total=every.count(),
                 noun="run",
-                q_label="Team name",
                 choices=(
                     ("round", "Round", {str(k): v for k, v in rounds.items()}),
                     ("field", "Field", {str(k): v for k, v in fields.items()}),
@@ -200,10 +198,10 @@ class RescueRunsView(
                 ),
             ),
             "filters": values,
-            "round_choices": [("", "All rounds"), *((str(k), v) for k, v in rounds.items())],
-            "field_choices": [("", "All fields"), *((str(k), v) for k, v in fields.items())],
+            "round_choices": [(str(k), v) for k, v in rounds.items()],
+            "field_choices": [(str(k), v) for k, v in fields.items()],
             "team_choices": [(str(k), v) for k, v in teams.items()],
-            "status_choices": [("", "All"), *RescueRun.Status.choices],
+            "status_choices": list(RescueRun.Status.choices),
             "page": page,
             "page_query": query.urlencode(),
             "runs": page.object_list,

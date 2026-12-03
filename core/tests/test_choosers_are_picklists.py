@@ -88,8 +88,6 @@ ALLOWED_SINGLE: dict[str, str] = {
 }
 
 ALLOWED_TEXT: dict[str, str] = {
-    "route:rescue:stage_runs.q": "the runs list's team-name search, like the other filter bars' searches",
-    "tpl:templates/rescue/_run_filter_controls.html:q": "the runs list's team-name search, like the other filter bars' searches",
     "tpl:templates/activity/_filter_controls.html:match": f"{_D} D-7: a match code typed in, not a search over a list",
     "route:tournament:activity.match": f"{_D} D-7: a match code typed in",
     "tpl:templates/mail/outgoing.html:q": f"{_D} D-9: searches mail text (subject, any address)",
