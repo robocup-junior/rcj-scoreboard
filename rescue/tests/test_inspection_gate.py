@@ -336,9 +336,8 @@ def test_run_edit_cancels_a_blocked_run(client):
     assert resp.status_code == 400
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
-    html = client.get(url).content.decode()
-    status_select = html.split('name="status"')[1].split("</select>")[0]
-    assert 'value="cancelled"' in status_select and 'value="scored"' not in status_select
+    statuses = [v for v, _ in client.get(url).context["form"].fields["status"].choices]
+    assert "cancelled" in statuses and "scored" not in statuses
     resp, _ = _edit(client, tournament, stage, run, _edit_data(run, status="cancelled"))
     assert resp.status_code == 302
     run.refresh_from_db()
@@ -385,9 +384,8 @@ def test_run_edit_reopens_a_cancelled_run_while_blocked(client):
     assert resp.status_code == 302
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
-    html = client.get(url).content.decode()
-    status_select = html.split('name="status"')[1].split("</select>")[0]
-    assert 'value="ready"' in status_select and 'value="scored"' not in status_select
+    statuses = [v for v, _ in client.get(url).context["form"].fields["status"].choices]
+    assert "ready" in statuses and "scored" not in statuses
 
 
 @pytest.mark.parametrize("earlier_pass", [False, True])
