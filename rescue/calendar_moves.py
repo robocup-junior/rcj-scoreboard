@@ -58,7 +58,12 @@ PLAYED_SENTENCE = (
     "This run is being played or has been played (running, scored or signed). Moving it "
     "changes when it was played."
 )
-PLAYED_STATUSES = (RescueRun.Status.RUNNING, RescueRun.Status.SCORED, RescueRun.Status.SIGNED)
+PLAYED_STATUSES = (
+    RescueRun.Status.RUNNING,
+    RescueRun.Status.SCORED,
+    RescueRun.Status.SIGNED,
+    RescueRun.Status.NO_SHOW,
+)
 
 
 @dataclass

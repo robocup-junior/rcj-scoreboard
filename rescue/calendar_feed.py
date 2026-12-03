@@ -95,7 +95,7 @@ class RescueFeed:
                 "pending": False,
                 "version": run.version,
                 "token": run.version,
-                "done": run.status in (run.Status.SCORED, run.Status.SIGNED),
+                "done": run.status in (run.Status.SCORED, run.Status.SIGNED, run.Status.NO_SHOW),
                 "edit": edit[run.stage.league_id] and not locked,
                 "url": ctx.url(
                     "rescue:stage_run",

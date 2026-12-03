@@ -98,6 +98,7 @@ def team_schedule(team, *, public=False):
         finished = run.status in (
             RescueRun.Status.SCORED,
             RescueRun.Status.SIGNED,
+            RescueRun.Status.NO_SHOW,
             RescueRun.Status.CANCELLED,
         )
         if public:

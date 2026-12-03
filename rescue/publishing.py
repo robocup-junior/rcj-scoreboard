@@ -20,7 +20,11 @@ from rescue.ranking import counting_runs, effective_score, normalized_scores
 from rescue.ranking_overall import compute_overall
 
 #: Only a scored run shows publicly; a run that is still running or not played is shown as "—".
-PUBLIC_RUN_STATUSES = (RescueRun.Status.SCORED, RescueRun.Status.SIGNED)
+PUBLIC_RUN_STATUSES = (
+    RescueRun.Status.SCORED,
+    RescueRun.Status.SIGNED,
+    RescueRun.Status.NO_SHOW,
+)
 
 
 @dataclass

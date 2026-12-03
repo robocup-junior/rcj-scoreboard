@@ -125,6 +125,7 @@
     <span class="form-label mb-0">Judge for the ticked runs</span>
     {% picklist "judge" judges single=True label="Judge for the ticked runs" id="bulk-judge" rows=4 %}
     <button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="assign_judge">Assign judge</button>
+    <button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="no_show" data-confirm-button="Mark the ticked runs as a no show? Their score is 0 and they are locked." data-confirm-label="No show">No show</button>
     <button type="submit" class="btn btn-sm btn-outline-danger" name="action" value="delete" data-confirm-button="Delete the ticked runs? Played runs are kept." data-confirm-label="Delete" data-confirm-danger>Delete</button>
   </form>
   {% endif %}
@@ -151,7 +152,7 @@
             <td data-label="Score" class="text-end mono">{{ run.score }}</td>
             <td data-label="Adj." class="text-end mono">{{ run.adjustment }}%</td>
             <td data-label="Time" class="text-end mono">{{ run.time_display }}</td>
-            <td data-label="Status"><span class="pill mute">{{ run.get_status_display }}</span>{% if run.inspection_pill %} <span class="pill {% if run.inspection_pill == 'blocked' %}danger{% else %}warn{% endif %}">{{ run.inspection_pill }}</span>{% endif %}</td>
+            <td data-label="Status"><span class="pill {% if run.status == "no_show" %}warn{% else %}mute{% endif %}">{{ run.get_status_display }}</span>{% if run.inspection_pill %} <span class="pill {% if run.inspection_pill == 'blocked' %}danger{% else %}warn{% endif %}">{{ run.inspection_pill }}</span>{% endif %}</td>
             <td class="stack-actions text-nowrap">
               <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>
               {% if stage.stage_type == "line" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_line' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>

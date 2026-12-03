@@ -27,9 +27,13 @@ from rescue.views.guards import (
 
 _PLAY_FIELDS = ("status", "score", "time_seconds", "adjustment")
 
-#: Statuses a blocked run may still take: not played (Pending, Ready) or Cancelled. A no-show
-#: needs no inspection, and a cancelled run can be put back on the schedule.
-_SCHEDULE_STATUSES = (*RescueRun.UNPLAYED_STATUSES, RescueRun.Status.CANCELLED)
+#: Statuses a blocked run may still take: not played (Pending, Ready), Cancelled or No show. A
+#: no-show needs no inspection, and a cancelled or no-show run can be put back on the schedule.
+_SCHEDULE_STATUSES = (
+    *RescueRun.UNPLAYED_STATUSES,
+    RescueRun.Status.CANCELLED,
+    RescueRun.Status.NO_SHOW,
+)
 
 
 def _lock_play_fields(form) -> None:
@@ -58,14 +62,14 @@ def _posts_play_change(form) -> bool:
 def _run_as_posted(form, saved_status):
     """The run as the validated ``form`` would save it, for the gate: the posted team, so a team
     changed in the same POST as a score is gated too, at the run's
-    ``saved_status``. A cancelled run the POST reopens is asked about as pending (cancelling
-    skips the gate, playing again does not); a played run keeps its status, so correcting a
-    result stays possible, and moving it to another team is not gated either."""
+    ``saved_status``. A cancelled or no-show run the POST reopens is asked about as pending
+    (cancelling skips the gate, playing again does not); a played run keeps its status, so
+    correcting a result stays possible, and moving it to another team is not gated either."""
     run = copy.copy(form.instance)
     run.status = saved_status
-    if saved_status == RescueRun.Status.CANCELLED and form.data.get("status", saved_status) != (
-        saved_status
-    ):
+    if saved_status in (RescueRun.Status.CANCELLED, RescueRun.Status.NO_SHOW) and form.data.get(
+        "status", saved_status
+    ) != (saved_status):
         run.status = RescueRun.Status.PENDING
     return run
 

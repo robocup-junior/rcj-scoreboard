@@ -42,6 +42,7 @@ LOCKED_MAP_RUN_STATUSES = (
     RescueRun.Status.RUNNING,
     RescueRun.Status.SCORED,
     RescueRun.Status.SIGNED,
+    RescueRun.Status.NO_SHOW,
 )
 
 #: A run in one of these statuses has been played and carries a result

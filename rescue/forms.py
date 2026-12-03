@@ -32,6 +32,7 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
+from rescue.run_writes import NO_SHOW_LOG, clear_no_show
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 
 
@@ -657,6 +658,9 @@ class RescueRunForm(forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
         status = cleaned.get("status")
+        if status == RescueRun.Status.NO_SHOW:
+            # A team that did not come has no result, whatever the form carried.
+            cleaned["score"] = cleaned["time_seconds"] = 0
         has_result = cleaned.get("score") or cleaned.get("time_seconds")
         if status in RescueRun.UNPLAYED_STATUSES and has_result:
             if "status" in self.changed_data:
@@ -673,6 +677,11 @@ class RescueRunForm(forms.ModelForm):
 
     def save(self, commit=True):
         self.instance.stage = self.stage
+        if self.instance.status == RescueRun.Status.NO_SHOW:
+            self.instance.raw_score = 0
+            self.instance.judge_log = dict(NO_SHOW_LOG)
+        else:
+            clear_no_show(self.instance)  # staff moved it out of NO_SHOW
         return super().save(commit=commit)
 
 

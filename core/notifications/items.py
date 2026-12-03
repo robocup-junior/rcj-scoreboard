@@ -240,7 +240,12 @@ def rescue_run_items(tournament) -> list[Item]:
         .exclude(stage__status=Stage.Status.DRAFT)
         .select_related("field", "round", "stage")
     )
-    done = (RescueRun.Status.SCORED, RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
+    done = (
+        RescueRun.Status.SCORED,
+        RescueRun.Status.SIGNED,
+        RescueRun.Status.NO_SHOW,
+        RescueRun.Status.CANCELLED,
+    )
     items = []
     for run in runs:
         items.append(

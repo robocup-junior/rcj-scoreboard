@@ -14,6 +14,7 @@ from datetime import datetime
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, ProtectedError
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -47,6 +48,7 @@ from rescue.forms import (
 )
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRound, RescueRun
+from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, set_no_show
 from rescue.schedule_fit import calendar_fit
 from rescue.schedule_generator import generate_schedule
 from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
@@ -249,6 +251,7 @@ class RescueRunsView(
             "probe": self.probe,
             "save": self.save,
             "assign_judge": self.assign_judge,
+            "no_show": self.mark_no_show,
             "delete": self.delete_runs,
         }.get(action)
         if handler is None:
@@ -460,6 +463,24 @@ class RescueRunsView(
             messages.warning(request, "Judge busy: " + " ".join(dict.fromkeys(clashes)))
         return redirect(self.page_url())
 
+    def mark_no_show(self, request, stage):
+        """Mark the ticked runs a no-show (score 0, no time, locked); signed, cancelled and
+        no-show runs are left as they are. Staff undo it on the run's edit form."""
+        done = skipped = 0
+        with transaction.atomic():
+            for run in self.selected(request, stage).select_for_update():
+                if run.status in LOCKED_JUDGE_RUN_STATUSES:
+                    skipped += 1
+                    continue
+                set_no_show(run)
+                done += 1
+        messages.success(request, f"{done} run(s) marked as a no show.")
+        if skipped:
+            messages.warning(
+                request, f"Left {skipped} signed, cancelled or no-show run(s) as they are."
+            )
+        return redirect(self.page_url())
+
     def delete_runs(self, request, stage):
         """Delete the ticked runs that have not been played; played runs carry a result."""
         selected = self.selected(request, stage)
@@ -470,7 +491,7 @@ class RescueRunsView(
         if count - deleted:
             messages.warning(
                 request,
-                f"Skipped {count - deleted} played run(s) (running, scored or signed); "
+                f"Skipped {count - deleted} played run(s) (running, scored, signed or no show); "
                 "played runs are not deleted.",
             )
         return redirect(self.page_url())

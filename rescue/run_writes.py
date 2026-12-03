@@ -18,7 +18,40 @@ from rescue.models import RescueRun
 #: fix a mis-tap) is legitimate right up to sign-off. The judge views
 #: soft-reject (``messages.error`` + redirect) rather than 403, like
 #: ``rescue.views.maps._map_has_locked_runs``.
-LOCKED_JUDGE_RUN_STATUSES = (RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
+LOCKED_JUDGE_RUN_STATUSES = (
+    RescueRun.Status.SIGNED,
+    RescueRun.Status.CANCELLED,
+    RescueRun.Status.NO_SHOW,
+)
+
+#: What a no-show run keeps in ``judge_log``: the marker ``clear_no_show`` looks for.
+NO_SHOW_LOG = {"no_show": True}
+
+
+def set_no_show(run, *, save=True):
+    """Mark ``run`` a no-show: a played run with score 0 and no time, locked for the judge UIs
+    like a signed one. The caller holds the row lock and has checked ``run.status`` is not in
+    :data:`LOCKED_JUDGE_RUN_STATUSES`."""
+    run.status = RescueRun.Status.NO_SHOW
+    run.score = run.raw_score = run.time_seconds = 0
+    run.judge_log = dict(NO_SHOW_LOG)
+    if save:
+        run.save(
+            update_fields=[
+                "status",
+                "score",
+                "raw_score",
+                "time_seconds",
+                "judge_log",
+                "updated_at",
+            ]
+        )
+
+
+def clear_no_show(run) -> None:
+    """Drop the no-show marker of a run staff moved out of NO_SHOW (the 0 score stays)."""
+    if run.judge_log == NO_SHOW_LOG:
+        run.judge_log = {}
 
 
 class InvalidJudgeLog(ValueError):

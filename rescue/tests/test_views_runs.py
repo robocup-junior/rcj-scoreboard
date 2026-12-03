@@ -142,10 +142,11 @@ def test_run_overview_bulk_delete_skips_played_runs_and_reports_them(client, rol
         RescueRun.Status.RUNNING,
         RescueRun.Status.SCORED,
         RescueRun.Status.SIGNED,
+        RescueRun.Status.NO_SHOW,
     }
     texts = [str(m) for m in get_messages(resp.wsgi_request)]
     assert "Deleted 3 run(s)." in texts
-    assert any(text.startswith("Skipped 3 played run(s)") for text in texts)
+    assert any(text.startswith("Skipped 4 played run(s)") for text in texts)
 
 
 def test_run_edit_updates_fields(client):

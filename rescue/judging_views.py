@@ -22,7 +22,12 @@ from core.roles import Cap
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRun, RunPerson
-from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
+from rescue.run_writes import (
+    LOCKED_JUDGE_RUN_STATUSES,
+    JudgeRunLocked,
+    lock_run_for_judging,
+    set_no_show,
+)
 from rescue.views.guards import _require_rescue_stage
 
 
@@ -90,6 +95,9 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         try:
             with transaction.atomic():
                 run = lock_run_for_judging(stage, self.kwargs["run_pk"])
+                if request.POST.get("no_show") == "1":
+                    # A team that did not come cannot be inspected: no gate, like Cancelled.
+                    return self._save_no_show(request, stage, run)
                 blocks = [b for b in KIND.block(run) if b.blocked]
                 if blocks:
                     messages.error(request, f"Inspection: {block_message(blocks)}")
@@ -118,6 +126,10 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         run.status = RescueRun.Status.SCORED
         run.save(update_fields=[*fields, "status", "updated_at"])
         messages.success(request, "Run scored.")
+        return self._after_judging(stage, run)
+
+    def _after_judging(self, stage, run):
+        """Back to the run list; a seated judge without the list: the run's judge screen."""
         if not self.holds(Cap.SCHEDULE_VIEW):
             return self._judge_redirect(stage, run)
         return redirect(
@@ -126,6 +138,12 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             abbrev=stage.league.abbrev,
             pk=stage.pk,
         )
+
+    def _save_no_show(self, request, stage, run):
+        """The judge's "No show": score 0, no time, the run locked like a signed one."""
+        set_no_show(run)
+        messages.success(request, "Run marked as a no show.")
+        return self._after_judging(stage, run)
 
     def _run_context(self, stage, run, **extra):
         """Template context shared by every judge page, plus ``extra``."""

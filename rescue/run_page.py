@@ -46,6 +46,7 @@ STATUS_PILL = {
     RescueRun.Status.RUNNING: "warn",
     RescueRun.Status.SCORED: "ok",
     RescueRun.Status.SIGNED: "ok",
+    RescueRun.Status.NO_SHOW: "warn",
     RescueRun.Status.CANCELLED: "danger",
 }
 
