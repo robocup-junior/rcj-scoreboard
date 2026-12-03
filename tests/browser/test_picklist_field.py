@@ -392,3 +392,17 @@ def test_the_mail_audience_lists_have_names(host_page, smoke):
     page.goto(f"/t/{smoke.tournament.slug}/mail/")
     expect(page.get_by_role("button", name=re.compile("^Audience"))).to_be_visible()
     expect(page.get_by_role("button", name=re.compile("^Additional people"))).to_be_visible()
+
+
+def test_rows_of_lists_without_an_id_are_clickable_and_do_not_collide(page):
+    one = PickList(choices=LEAGUES, rows=6, popover="One").render("same", [], {})
+    two = PickList(choices=LEAGUES, rows=6, popover="Two").render("same", [], {})
+    _mount(page, f'<form method="post">{one}{two}</form>')
+    ids = page.evaluate("[...document.querySelectorAll('input[name=same]')].map((i) => i.id)")
+    assert all(ids) and len(set(ids)) == len(ids) == 6
+    page.get_by_role("button", name=re.compile("^Two")).click()
+    page.locator("[data-pl-pop-panel]:not([hidden])").get_by_text("Rescue Line (RL)").click()
+    assert page.evaluate(
+        "[...document.querySelectorAll('input[name=same]:checked')].map((i) => i.closest('.pl-pop')"
+        ".querySelector('[data-pl-pop-btn]').textContent)"
+    ) == ["Two: RL"]
