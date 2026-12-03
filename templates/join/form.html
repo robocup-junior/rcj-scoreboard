@@ -50,9 +50,10 @@
 
     {% for field in form %}
       {% include "tournament/_form_field.html" with field=field %}
-      {% if field.name == form.review_after %}{% include "people/_review_counts.html" %}{% endif %}
+      {% if field.name == form.review_after %}{% include "people/_review_counts.html" %}{% include "people/_referee_card.html" %}{% endif %}
+      {% if field.name == "available_days" %}{% include "people/_availability_times.html" %}{% endif %}
     {% endfor %}
-    {% if not form.review_after %}{% include "people/_review_counts.html" %}{% endif %}
+    {% if not form.review_after %}{% include "people/_review_counts.html" %}{% include "people/_referee_card.html" %}{% endif %}
 
     <div class="d-flex gap-2">
       <button type="submit" class="btn btn-primary">{% if link.approves_at_once %}{% if link.gives_referee %}Join as referee{% else %}Join{% endif %}{% else %}Send request{% endif %}</button>
@@ -60,5 +61,4 @@
     </div>
   </form>
 </div>
-<script src="{% static 'js/join_leagues.js' %}" defer></script>
 {% endblock %}

@@ -1,7 +1,7 @@
 {% extends "crud/form.html" %}
 {% comment %}
-  Same page as crud/form.html, but the proxy fields (experience, preferences, assigned
-  roles, account) are grouped under their own headings below the profile columns.
+  Same page as crud/form.html, but the proxy fields (experience, availability, preferences,
+  assigned roles, account) are grouped under their own headings below the profile columns.
 {% endcomment %}
 
 {% block tournament_actions %}
@@ -15,6 +15,10 @@
 
   <h3 class="h6 mt-4">RoboCup experience</h3>
   {% include "tournament/_form_field.html" with field=form.experience %}
+
+  <h3 class="h6 mt-4">Availability</h3>
+  {% include "tournament/_form_field.html" with field=form.available_days %}
+  {% include "people/_availability_times.html" %}
 
   <h3 class="h6 mt-4">Preferences</h3>
   {% include "tournament/_form_field.html" with field=form.preferences %}

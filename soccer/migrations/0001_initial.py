@@ -117,19 +117,6 @@ class Migration(migrations.Migration):
             field=models.ManyToManyField(blank=True, related_name='matches', through='soccer.MatchReferee', to='soccer.referee'),
         ),
         migrations.CreateModel(
-            name='RefereeAvailability',
-            fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('starts_at', models.DateTimeField()),
-                ('ends_at', models.DateTimeField()),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('referee', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='availability', to='soccer.referee')),
-            ],
-            options={
-                'ordering': ['referee', 'starts_at', 'id'],
-            },
-        ),
-        migrations.CreateModel(
             name='RefereeLeagueEligibility',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -373,10 +360,6 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='match',
             constraint=models.CheckConstraint(condition=models.Q(models.Q(('away_points__isnull', True), ('home_points__isnull', True)), models.Q(('away_points__isnull', False), ('home_points__isnull', False)), _connector='OR'), name='soccer_match_points_paired'),
-        ),
-        migrations.AddConstraint(
-            model_name='refereeavailability',
-            constraint=models.CheckConstraint(condition=models.Q(('ends_at__gt', models.F('starts_at'))), name='soccer_refereeavail_ends_after_start'),
         ),
         migrations.AddConstraint(
             model_name='refereeleagueeligibility',

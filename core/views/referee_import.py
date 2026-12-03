@@ -27,8 +27,9 @@ from core.archive import TournamentArchived, lock_tournament
 from core.csv_safe import csv_safe
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import League, Person, Team
+from core.models import League, Person, PersonAvailability, Team
 from core.notifications import optin
+from core.people.availability import check_window_in_tournament, format_window
 from core.people.default_roles import (
     chosen_roles,
     grant_default_roles,
@@ -58,10 +59,8 @@ from core.roles import Cap, Sport
 from core.web.crud import FormPageMixin
 from soccer.models import (
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
 )
-from soccer.models.referee import check_window_in_tournament, format_window
 from soccer.referees.assignments import (
     ImportNeedsConfirmation,
     UnassignNeedsConfirmation,
@@ -669,7 +668,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
     @staticmethod
     def check_windows(tournament, rows, columns):
         """Windows were checked against the dates at preview; ``objects.create()`` skips
-        ``RefereeAvailability.clean()``, so check them again against the locked dates."""
+        ``PersonAvailability.clean()``, so check them again against the locked dates."""
         for row in rows:
             if row["action"] != "create" and "available_windows" not in columns:
                 continue
@@ -705,11 +704,11 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             )
         if is_new or "available_windows" in columns:
             _sync(
-                referee.availability.all(),
+                referee.person.availability.all(),
                 key=lambda row: (row.starts_at, row.ends_at),
                 wanted=windows_from_iso(data["windows"]),
-                create=lambda window: RefereeAvailability.objects.create(
-                    referee=referee, starts_at=window[0], ends_at=window[1]
+                create=lambda window: PersonAvailability.objects.create(
+                    person=referee.person, starts_at=window[0], ends_at=window[1]
                 ),
             )
         if is_new or "cannot_host" in columns:

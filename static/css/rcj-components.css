@@ -444,6 +444,13 @@ fieldset:disabled .score-reset { display: none; }
 .review-count input { width: 5.5rem; flex: none; }
 .review-count .invalid-feedback { flex-basis: 100%; }
 .review-counts.is-enhanced .review-counts-nojs { display: none; }
+/* The referee card (people/_referee_card.html) and the times of each day (people/_availability_times.html) on the volunteer form. */
+.referee-card[hidden] { display: none; }
+.referee-card.is-enhanced .referee-card-nojs { display: none; }
+.availability-times-list { list-style: none; padding: 0; margin: 0; max-width: 32rem; }
+.availability-times-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.availability-times-day { flex: 1 1 8rem; }
+.availability-times-list input { width: 7rem; flex: none; }
 /* Calendar item categories (team_events/categories.html): a table on wide screens, one stacked card per category below 900px. */
 @media (max-width: 899.98px) {
   .cat-table, .cat-table tbody, .cat-table tr, .cat-table td { display: block; width: 100%; }

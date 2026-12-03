@@ -58,12 +58,12 @@ def _other_league_only(ref, match):
 
 
 def _no_window(ref, match):
-    ref.availability.all().delete()
+    ref.person.availability.all().delete()
 
 
 def _window_ends_mid_match(ref, match):
     tournament = match.stage.league.tournament
-    ref.availability.all().delete()
+    ref.person.availability.all().delete()
     RefereeAvailabilityFactory(
         referee=ref, starts_at=at(tournament, 8), ends_at=at(tournament, 9, 20)
     )
@@ -72,7 +72,7 @@ def _window_ends_mid_match(ref, match):
 def _two_adjacent_windows_neither_long_enough(ref, match):
     """09:00-09:20 and 09:20-09:40 cover a 25-minute match only together."""
     tournament = match.stage.league.tournament
-    ref.availability.all().delete()
+    ref.person.availability.all().delete()
     for start, end in (
         (at(tournament, 9), at(tournament, 9, 20)),
         (at(tournament, 9, 20), at(tournament, 9, 40)),

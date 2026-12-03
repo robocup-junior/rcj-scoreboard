@@ -167,7 +167,6 @@ league_patterns = [
 
 referee_patterns = [
     path("", referee.RefereeListView.as_view(), name="referee_list"),
-    path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
     path(
         "planning-settings/",
         referee.RefereePlanSettingsView.as_view(),

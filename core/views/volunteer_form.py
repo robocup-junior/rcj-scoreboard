@@ -17,12 +17,15 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
+from core.forms.availability import availability_initial
 from core.forms.join import VolunteerForm, wish_choices
+from core.forms.referee_card import card_initial
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
 from core.people.applications import DETAILS, record_application, wished_roles
 from core.people.default_roles import grant_default_roles
 from core.people.models import Person
+from core.people.referee_answers import answered_leagues
 from core.people.service import ensure_referee, give_role, referee_role, set_status
 from core.people.slot_manager import slot_manager_url
 from core.views.join import notify_hosts, qr_svg
@@ -166,6 +169,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         initial = {"first_name": person.first_name, "last_name": person.last_name}
         initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
+        initial.update(availability_initial(person), **card_initial(person))
         initial.update({f"review_{pk}": count for pk, count in offer_counts(person).items()})
         return initial
 
@@ -208,6 +212,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     wishes=form.wishes(),
                     details=form.details(),
                     review_counts=form.review_counts(),
+                    referee_answers=form.referee_answers(),
+                    availability=form.availability_picks(),
                 )
                 if person.status == Person.Status.APPLIED:
                     notify_hosts(
@@ -274,10 +280,12 @@ def approve_without_decider(
     offer=False,
     details=None,
     review_counts=None,
+    referee_answers=None,
+    availability=None,
 ) -> Person:
-    """A join link marked auto-approve (R16): record the application (with its ``details`` and
-    ``review_counts``, :func:`core.people.applications.record_application`; such a link asks for no
-    wishes) approved and give the link's preset roles, with nobody deciding (and, if
+    """A join link marked auto-approve (R16): record the application (with its ``details``,
+    ``review_counts``, ``referee_answers`` and ``availability``,
+    :func:`core.people.applications.record_application`; such a link asks for no wishes) approved and give the link's preset roles, with nobody deciding (and, if
     ``referee``, make them a referee of the leagues they ``can`` referee, holding the referee
     role). The host who set the link up chose this, and is shown as the granter. Returns their
     person.
@@ -296,6 +304,8 @@ def approve_without_decider(
         join_link=link,
         details=details,
         review_counts=review_counts,
+        referee_answers=referee_answers,
+        availability=availability,
     )
     approve(person, decided_by=None, disciplines=link.join_disciplines)
     # The link gives what it gives: nothing else waits on the Approved tab, except an offer to
@@ -326,7 +336,9 @@ def approve_without_decider(
 def make_referee(person, leagues, wanted, *, by, actor) -> list:
     """Make ``person`` an active referee of ``leagues`` (wanting ``wanted``) who holds the
     tournament's referee role; returns ``[role]`` when the role was newly given (to be mailed
-    once with the save's other roles)."""
+    once with the save's other roles). The leagues they answered on the application win (R32)."""
+    if answered_leagues(person):
+        leagues = wanted = None
     ensure_referee(person, leagues=leagues, wanted=wanted, actor=actor)
     role = referee_role(person.tournament)
     return [role] if give_role(person, role, by=by)[1] else []

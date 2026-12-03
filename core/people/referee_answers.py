@@ -1,0 +1,101 @@
+"""The referee card of the volunteer application: what a referee answers about themselves.
+
+The answers are stored on ``Person.referee_answers`` with the application and shown to whoever
+decides it. They reach the referee record (``soccer.Referee``) when it is made or reused
+(:func:`apply_answers`, called from ``core.people.service.ensure_referee``): only blanks are
+filled and rows added, so a referee a host already set up keeps what they entered.
+
+Keys: ``organizations`` and ``regions`` (as on the referee), ``can`` and ``want`` (league ids,
+R32: wanting implies being able to), ``conflict_teams`` (team ids) and ``conflict_note`` (free
+text for conflicts the list cannot name: teams not registered yet, clubs, family).
+"""
+
+from core.affiliation import regions_text
+from core.roles import Sport
+
+#: The heading the free text gets in the person's host-only notes.
+NOTE_HEADING = "Conflicts of interest (application)"
+NOTE_MAX = 500
+
+
+def answered_leagues(person) -> tuple[list[int], list[int]] | None:
+    """``(can, want)`` league ids they answered, or ``None`` when they named none."""
+    answers = person.referee_answers or {}
+    want = list(answers.get("want") or [])
+    can = list(dict.fromkeys([*(answers.get("can") or []), *want]))
+    return (can, want) if can else None
+
+
+def apply_answers(referee, *, actor=None) -> None:
+    """Fill ``referee`` from its person's stored answers: organizations and regions when the
+    referee has none, the leagues they can and want to referee (a league they want is marked so),
+    their team conflicts (a referee already on matches of such a team leaves them) and the free
+    text into the person's notes, which only organizers read. Safe to repeat."""
+    from core.models import League, Team
+    from soccer.models import RefereeLeagueEligibility
+    from soccer.referees.assignments import UnassignNeedsConfirmation, update_conflicts
+
+    person = referee.person
+    answers = person.referee_answers or {}
+    if not answers:
+        return
+    changed = []
+    for field in ("organizations", "regions"):
+        if answers.get(field) and not getattr(referee, field):
+            setattr(referee, field, list(answers[field]))
+            changed.append(field)
+    if changed:
+        referee.save(update_fields=changed)
+    can, want = answered_leagues(person) or ([], [])
+    for league in League.objects.filter(
+        tournament=referee.tournament_id, league_type=Sport.SOCCER, pk__in=can
+    ):
+        row, created = RefereeLeagueEligibility.objects.get_or_create(
+            referee=referee, league=league, defaults={"wants": league.pk in want}
+        )
+        if not created and league.pk in want and not row.wants:
+            row.wants = True
+            row.save(update_fields=["wants"])
+    teams = set(
+        Team.objects.filter(
+            league__tournament=referee.tournament_id, pk__in=answers.get("conflict_teams") or []
+        ).values_list("pk", flat=True)
+    )
+    if teams:
+        try:
+            update_conflicts(referee, add=teams)
+        except UnassignNeedsConfirmation as exc:
+            # They said themselves they must not referee these teams.
+            update_conflicts(referee, add=teams, unassign={match.pk for match in exc.matches})
+    note = (answers.get("conflict_note") or "").strip()
+    text = f"{NOTE_HEADING}: {note}"
+    if note and text not in person.notes:
+        person.notes = f"{person.notes}\n\n{text}".strip()
+        person.save(update_fields=["notes"])
+
+
+def describe(person) -> list[tuple[str, str]]:
+    """``[(label, text)]`` of the answers, for the application review (blank ones left out)."""
+    from core.models import League, Team
+
+    answers = person.referee_answers or {}
+    if not answers:
+        return []
+    tournament = person.tournament_id
+    can, want = answered_leagues(person) or ([], [])
+    names = dict(League.objects.filter(tournament=tournament, pk__in=can).values_list("pk", "name"))
+    teams = Team.objects.filter(
+        league__tournament=tournament, pk__in=answers.get("conflict_teams") or []
+    ).select_related("league")
+    rows = [
+        ("Organizations", "; ".join(answers.get("organizations") or [])),
+        ("Regions", regions_text(answers.get("regions"))),
+        ("Can referee", ", ".join(names[pk] for pk in can if pk in names and pk not in want)),
+        ("Wants to referee", ", ".join(names[pk] for pk in want if pk in names)),
+        (
+            "Conflicts with teams",
+            ", ".join(f"{team.name} ({team.league.abbrev})" for team in teams),
+        ),
+        ("Other conflicts", (answers.get("conflict_note") or "").strip()),
+    ]
+    return [(label, text) for label, text in rows if text]

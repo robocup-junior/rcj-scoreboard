@@ -9,6 +9,7 @@ import zoneinfo
 import pytest
 from auditlog.models import LogEntry
 
+from core.models import PersonAvailability
 from core.referees.csv_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from core.tests.referee_import_views_helpers import (
@@ -24,7 +25,7 @@ from core.tests.referee_import_views_helpers import (
 )
 from core.tests.referee_import_views_helpers import client_as as client_as
 from core.tests.referee_import_views_helpers import vis as vis
-from soccer.models import Match, Referee, RefereeAvailability
+from soccer.models import Match, Referee
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -61,7 +62,7 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     assert [
         (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
-        for a in mia.availability.order_by("starts_at")
+        for a in mia.person.availability.order_by("starts_at")
     ] == [("09:00", "12:00"), ("13:00", "17:00")]
     assert list(mia.conflicts.values_list("team_id", flat=True)) == [team.pk]
     assert Referee.objects.filter(tournament=tournament, person__first_name="Tim").exists()
@@ -146,7 +147,7 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     assert [
         (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
-        for a in mia.availability.all()
+        for a in mia.person.availability.all()
     ] == [("14:00", "16:00")]
 
 
@@ -162,7 +163,7 @@ def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, l
     mia.person.refresh_from_db()
     assert mia.person.user is not None
     assert mia.league_eligibilities.count() == 2
-    assert mia.availability.count() == 1
+    assert mia.person.availability.count() == 1
     assert mia.conflicts.count() == 1
 
 
@@ -181,7 +182,7 @@ def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, l
     # Hand edits between preview and confirm, on fields the file never had.
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     extra = datetime.datetime.combine(tournament.start_date, datetime.time(18, 0), tzinfo=tz)
-    mia.availability.create(starts_at=extra, ends_at=extra + datetime.timedelta(hours=1))
+    mia.person.availability.create(starts_at=extra, ends_at=extra + datetime.timedelta(hours=1))
     mia.league_eligibilities.filter(league=vis).delete()
     mia.conflicts.all().delete()
     mia.active = False
@@ -191,7 +192,7 @@ def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, l
     mia.refresh_from_db()
     assert mia.experience_level == 2
     assert mia.active is False
-    assert mia.availability.count() == 2
+    assert mia.person.availability.count() == 2
     assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
     assert mia.conflicts.count() == 0
     mia.person.refresh_from_db()
@@ -214,10 +215,10 @@ def test_assignment_conflict_detected_at_confirm(host_client, tournament, league
     )
     MatchRefereeFactory(match=match, referee=mia)  # outside the uploaded 09:00-12:00 window
 
-    availability_before = mia.availability.count()
+    availability_before = mia.person.availability.count()
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert any("Mia Schulz is assigned to" in m for m in _flash(response)), _flash(response)
-    assert mia.availability.count() == availability_before
+    assert mia.person.availability.count() == availability_before
     assert _stash_key(tournament) not in host_client.session
 
 
@@ -295,7 +296,7 @@ def test_confirm_rechecks_windows_against_current_tournament_dates(host_client, 
         "Tournament dates changed since preview" in m and "re-upload" in m for m in _flash(response)
     ), _flash(response)
     assert not Referee.objects.filter(tournament=tournament).exists()
-    assert not RefereeAvailability.objects.exists()
+    assert not PersonAvailability.objects.exists()
     assert _stash_key(tournament) not in host_client.session
 
 
@@ -462,7 +463,7 @@ def test_reimporting_the_same_file_logs_nothing_and_one_changed_window_logs_only
     _upload(host_client, tournament, *rows)
     assert "10 created" in _flash(_confirm(host_client, tournament))[0]
     ref9 = Referee.objects.get(tournament=tournament, person__first_name="Ref9")
-    kept = set(ref9.availability.values_list("pk", flat=True))
+    kept = set(ref9.person.availability.values_list("pk", flat=True))
 
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
     html = _upload(host_client, tournament, *rows).content.decode()
@@ -479,16 +480,16 @@ def test_reimporting_the_same_file_logs_nothing_and_one_changed_window_logs_only
     _confirm(host_client, tournament, confirm_overwrite="on")
     entries = _logged_since(before)
     assert [(e.content_type.model, e.action) for e in entries] == [
-        ("refereeavailability", LogEntry.Action.DELETE),
-        ("refereeavailability", LogEntry.Action.CREATE),
+        ("personavailability", LogEntry.Action.DELETE),
+        ("personavailability", LogEntry.Action.CREATE),
     ]
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     windows = sorted(
         (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
-        for a in ref9.availability.all()
+        for a in ref9.person.availability.all()
     )
     assert windows == [("09:00", "12:00"), ("14:00", "18:00")]
-    assert len(kept & set(ref9.availability.values_list("pk", flat=True))) == 1
+    assert len(kept & set(ref9.person.availability.values_list("pk", flat=True))) == 1
 
 
 def test_overwrite_box_shows_active_and_experience_changes(host_client, tournament):
@@ -529,15 +530,15 @@ def test_duplicate_stored_windows_count_as_a_change(host_client, tournament, lea
     )
     RefereeLeagueEligibilityFactory(referee=mia, league=league)
     for _ in range(2):  # the same window entered twice by hand
-        RefereeAvailability.objects.create(
-            referee=mia, starts_at=start, ends_at=start + datetime.timedelta(hours=8)
+        PersonAvailability.objects.create(
+            person=mia.person, starts_at=start, ends_at=start + datetime.timedelta(hours=8)
         )
     row = f'Mia,Schulz,yes,,IR,"{_day(tournament)} 09:00-17:00",'
     response = _upload(host_client, tournament, row)
     assert "1 will be overwritten" in response.content.decode()
 
     _confirm(host_client, tournament, confirm_overwrite="on")
-    assert mia.availability.count() == 1
+    assert mia.person.availability.count() == 1
 
 
 def test_confirm_refused_when_the_time_zone_changed_after_preview(host_client, tournament, league):

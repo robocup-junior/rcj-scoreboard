@@ -1,0 +1,368 @@
+"""The Soccer referee role, the referee card of the volunteer application (#588) and what an
+approval carries from it to the referee record."""
+
+import re
+from decimal import Decimal
+
+import pytest
+from django.core.cache import cache
+from django.urls import reverse
+
+from core.forms.join import VolunteerForm, wish_choices, wish_label
+from core.models import JoinLink, VolunteerEvent
+from core.people.models import Person, Role
+from core.people.referee_answers import NOTE_HEADING, describe
+from core.people.service import (
+    ensure_referee,
+    group_options,
+    referee_role,
+    role_options,
+)
+from core.tests.factories import (
+    LeagueFactory,
+    PersonFactory,
+    RoleFactory,
+    TeamFactory,
+    UserFactory,
+)
+from soccer.referees.conflicts import conflict_map
+from soccer.referees.experience import fill_level_if_blank, suggested_level
+from soccer.tests.factories import RefereeFactory
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.fixture
+def volunteer(client):
+    user = UserFactory(first_name="Grace", last_name="Hopper")
+    client.force_login(user)
+    return user
+
+
+@pytest.fixture
+def setup(public_tournament):
+    """A soccer tournament: two leagues with teams, and the Referee role."""
+    se = LeagueFactory(tournament=public_tournament, league_type="soccer", abbrev="SE")
+    sl = LeagueFactory(tournament=public_tournament, league_type="soccer", abbrev="SL")
+    LeagueFactory(tournament=public_tournament, league_type="rescue", abbrev="RL")
+    alpha = TeamFactory(league=se, name="Alpha", organizations=["Gymnasium Nord"])
+    beta = TeamFactory(league=sl, name="Beta")
+    return {"se": se, "sl": sl, "alpha": alpha, "beta": beta}
+
+
+def _url(tournament):
+    return reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
+
+
+def _wish(*roles):
+    return {f"wish_roles_{role.pk}": str(rank) for rank, role in enumerate(roles, start=1)}
+
+
+def _post(client, tournament, *roles, **extra):
+    return client.post(
+        _url(tournament), {"first_name": "Grace", "last_name": "Hopper", **_wish(*roles), **extra}
+    )
+
+
+def _card(setup, **extra):
+    return {
+        "organizations": "Gymnasium Nord; Robo Club",
+        "home_region": "germany",
+        "other_regions": ["austria"],
+        "leagues": [setup["se"].pk],
+        "wanted_leagues": [setup["sl"].pk],
+        "conflict_teams": [setup["beta"].pk],
+        "conflict_note": "My cousin's team is not registered yet",
+        **extra,
+    }
+
+
+# -- the Referee role is a Soccer role -------------------------------------------------
+
+
+def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_tournament):
+    desk = RoleFactory(tournament=public_tournament, name="Desk")
+    groups = group_options(role_options(public_tournament), list(public_tournament.leagues.all()))
+    by_label = {group.label: [option.name for option in group.options] for group in groups}
+    assert "Referee" in by_label["Soccer"]
+    assert by_label["General roles"] == [desk.name]
+    assert next(group for group in groups if group.label == "Soccer").sport == "soccer"
+
+
+def test_the_wish_picker_names_the_referee_under_soccer(public_tournament):
+    labels = {role.pk: wish_label(role) for role in wish_choices(public_tournament)}
+    assert labels[referee_role(public_tournament).pk] == "Soccer · Referee"
+    desk = RoleFactory(tournament=public_tournament, name="Desk")
+    assert wish_label(desk) == "Desk"
+
+
+# -- the card on the form ----------------------------------------------------------------
+
+
+def test_the_card_is_on_the_page_and_its_fields_are_pick_lists(
+    client, volunteer, public_tournament, setup
+):
+    html = client.get(_url(public_tournament)).content.decode()
+    assert "data-referee-card" in html
+    assert f'data-roles="{referee_role(public_tournament).pk}"' in html
+    for name in ("organizations", "home_region", "other_regions", "leagues", "conflict_teams"):
+        assert f'name="{name}"' in html
+    assert "<select" not in html.split("data-referee-card")[1].split("referee_card.js")[0]
+    # Without the script the card shows, with a note.
+    tag = re.search(r"<fieldset[^>]*data-referee-card[^>]*>", html).group(0)
+    assert "referee-card-nojs" in html and " hidden" not in tag
+
+
+def test_a_join_link_that_enlists_referees_always_shows_the_card(
+    client, volunteer, public_tournament, setup
+):
+    link = JoinLink.create_for(
+        public_tournament, label="Refs", roles=[referee_role(public_tournament)]
+    )
+    form = client.get(reverse("core:join_code", kwargs={"code": link.code})).context["form"]
+    assert form.card_always and "leagues" in form.fields
+
+
+def test_nothing_of_the_card_is_asked_while_the_referee_is_not_wished(
+    client, volunteer, public_tournament, setup
+):
+    runner = RoleFactory(tournament=public_tournament, name="Runner")
+    # A league is required with the Referee wish; with a Runner wish the card is ignored, even
+    # when it was filled in and hidden again.
+    response = _post(client, public_tournament, runner, home_region="not-a-region")
+    assert response.status_code == 302
+    person = Person.objects.get(user=volunteer)
+    assert person.referee_answers == {}
+    assert not person.offers_to_referee
+
+
+def test_the_referee_wish_needs_a_league_and_the_other_fields_stay_optional(
+    client, volunteer, public_tournament, setup
+):
+    response = _post(client, public_tournament, referee_role(public_tournament))
+    assert response.status_code == 200
+    assert "leagues" in response.context["form"].errors
+    assert not Person.objects.filter(user=volunteer).exists()
+    response = _post(
+        client, public_tournament, referee_role(public_tournament), leagues=[setup["se"].pk]
+    )
+    assert response.status_code == 302
+    answers = Person.objects.get(user=volunteer).referee_answers
+    assert answers["can"] == [setup["se"].pk] and answers["organizations"] == []
+
+
+def test_a_bad_region_on_the_card_is_refused_only_with_the_referee_wish(
+    client, volunteer, public_tournament, setup
+):
+    response = _post(
+        client,
+        public_tournament,
+        referee_role(public_tournament),
+        **_card(setup, home_region="atlantis"),
+    )
+    assert "home_region" in response.context["form"].errors
+
+
+def test_at_most_four_other_regions(client, volunteer, public_tournament, setup):
+    others = ["austria", "france", "italy", "spain", "poland"]
+    response = _post(
+        client,
+        public_tournament,
+        referee_role(public_tournament),
+        **_card(setup, other_regions=others),
+    )
+    assert "other_regions" in response.context["form"].errors
+
+
+def test_the_answers_are_stored_and_shown_to_the_decider(
+    client, volunteer, public_tournament, setup
+):
+    _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
+    person = Person.objects.get(user=volunteer)
+    assert person.referee_answers == {
+        "organizations": ["Gymnasium Nord", "Robo Club"],
+        "regions": ["germany", "austria"],
+        "can": [setup["se"].pk, setup["sl"].pk],
+        "want": [setup["sl"].pk],
+        "conflict_teams": [setup["beta"].pk],
+        "conflict_note": "My cousin's team is not registered yet",
+    }
+    shown = dict(describe(person))
+    assert shown["Organizations"] == "Gymnasium Nord; Robo Club"
+    assert shown["Can referee"] == setup["se"].name
+    assert shown["Wants to referee"] == setup["sl"].name
+    assert "Beta" in shown["Conflicts with teams"]
+    assert shown["Other conflicts"] == "My cousin's team is not registered yet"
+
+
+def test_the_application_review_lists_the_card(
+    client_for, public_tournament, setup, volunteer, client
+):
+    _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
+    page = client_for("host").get(
+        reverse("tournament:applications", kwargs={"slug": public_tournament.slug})
+    )
+    html = page.content.decode()
+    assert "Gymnasium Nord; Robo Club" in html and "My cousin&#x27;s team" in html
+
+
+def test_asking_again_after_a_decline_starts_from_the_card(
+    client, volunteer, public_tournament, setup
+):
+    _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
+    person = Person.objects.get(user=volunteer)
+    person.status = Person.Status.DECLINED
+    person.save(update_fields=["status"])
+    initial = client.get(_url(public_tournament)).context["form"].initial
+    assert initial["organizations"] == ["Gymnasium Nord", "Robo Club"]
+    assert (initial["home_region"], initial["other_regions"]) == ("germany", ["austria"])
+    assert (initial["leagues"], initial["wanted_leagues"]) == ([setup["se"].pk], [setup["sl"].pk])
+
+
+# -- approval fills the referee record ---------------------------------------------------
+
+
+def test_approval_carries_every_answer_to_the_referee(
+    client, client_for, volunteer, public_tournament, setup
+):
+    _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
+    person = Person.objects.get(user=volunteer)
+    response = client_for("host").post(
+        reverse(
+            "tournament:application_decide",
+            kwargs={"slug": public_tournament.slug, "pk": person.pk},
+        ),
+        {"decision": "approve"},
+    )
+    assert response.status_code == 302
+    referee = public_tournament.referees.get(person=person)
+    assert referee.organizations == ["Gymnasium Nord", "Robo Club"]
+    assert referee.regions == ["germany", "austria"]
+    wants = dict(referee.league_eligibilities.values_list("league__abbrev", "wants"))
+    assert wants == {"SE": False, "SL": True}  # R32: can-only SE, wants SL
+    assert list(referee.conflicts.values_list("team__name", flat=True)) == ["Beta"]
+    person.refresh_from_db()
+    assert f"{NOTE_HEADING}: My cousin's team is not registered yet" in person.notes
+
+
+def test_an_organization_match_still_flags_a_conflict(
+    client, client_for, volunteer, public_tournament, setup
+):
+    _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
+    person = Person.objects.get(user=volunteer)
+    client_for("host").post(
+        reverse(
+            "tournament:application_decide",
+            kwargs={"slug": public_tournament.slug, "pk": person.pk},
+        ),
+        {"decision": "approve"},
+    )
+    referee = public_tournament.referees.get(person=person)
+    found = conflict_map([referee.pk], [setup["alpha"].pk], tournament_id=public_tournament.pk)
+    assert found[referee.pk][setup["alpha"].pk]  # Alpha shares "Gymnasium Nord"
+
+
+def test_a_referee_set_up_by_a_host_keeps_what_the_host_entered(public_tournament, setup):
+    person = PersonFactory(
+        tournament=public_tournament,
+        referee_answers={"organizations": ["Answered"], "can": [setup["se"].pk], "want": []},
+    )
+    referee = RefereeFactory(
+        tournament=public_tournament, person=person, organizations=["Host entered"]
+    )
+    ensure_referee(person)
+    referee.refresh_from_db()
+    assert referee.organizations == ["Host entered"]
+    assert referee.league_eligibilities.filter(league=setup["se"]).exists()  # added, none removed
+
+
+# -- the experience level -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "ticked, level",
+    [
+        (0, None),
+        (1, "1.0"),
+        (2, "2.0"),
+        (3, "3.0"),
+        (4, "3.0"),
+        (5, "4.0"),
+        (8, "5.0"),
+        (12, "5.0"),
+    ],
+)
+def test_the_level_is_suggested_from_the_ticked_past_tournaments(ticked, level):
+    assert suggested_level(ticked) == (Decimal(level) if level else None)
+
+
+def test_three_ticks_reach_the_experienced_level_and_five_the_very_experienced_one(
+    public_tournament,
+):
+    from soccer.models.referee import EXPERIENCED_LEVEL, VERY_EXPERIENCED_LEVEL
+
+    assert suggested_level(3) >= EXPERIENCED_LEVEL and suggested_level(2) < EXPERIENCED_LEVEL
+    assert suggested_level(5) >= VERY_EXPERIENCED_LEVEL > suggested_level(4)
+
+
+def _events(tournament, n):
+    return [
+        VolunteerEvent.objects.get_or_create(
+            tournament=tournament, name=f"RoboCup {2000 + i}", year=2000 + i
+        )[0]
+        for i in range(n)
+    ]
+
+
+def test_a_new_referee_gets_the_suggested_level_and_staff_can_change_it(public_tournament):
+    person = PersonFactory(tournament=public_tournament)
+    person.experience.set(_events(public_tournament, 3))
+    referee = ensure_referee(person)
+    assert referee.experience_level == Decimal("3.0")
+    referee.experience_level = Decimal("1.5")
+    referee.save(update_fields=["experience_level"])
+    person.experience.set(_events(public_tournament, 8))
+    ensure_referee(person)
+    referee.refresh_from_db()
+    assert referee.experience_level == Decimal("1.5")  # a level staff set is never replaced
+
+
+def test_a_referee_without_a_level_follows_later_ticks(public_tournament):
+    referee = RefereeFactory(tournament=public_tournament)
+    assert fill_level_if_blank(referee) is False  # nothing ticked: not assessed
+    referee.person.experience.set(_events(public_tournament, 5))
+    assert fill_level_if_blank(referee) is True
+    assert referee.experience_level == Decimal("4.0")
+
+
+def test_the_referee_page_prefills_a_blank_level_from_the_ticks(host_client, public_tournament):
+    from soccer.models import Referee
+
+    referee = RefereeFactory(tournament=public_tournament)
+    referee.person.experience.set(_events(public_tournament, 3))
+    assert Referee.objects.get(pk=referee.pk).experience_level is None
+    url = reverse(
+        "tournament:referee_detail", kwargs={"slug": public_tournament.slug, "pk": referee.pk}
+    )
+    form = host_client.get(url).context["form"]
+    assert form.initial["experience_level"] == Decimal("3.0")
+    assert "Prefilled with 3.0" in form.fields["experience_level"].help_text
+
+
+# -- giving and taking the role ----------------------------------------------------------
+
+
+def test_the_form_class_asks_the_card_from_the_referee_role(public_tournament, setup):
+    role = referee_role(public_tournament)
+    form = VolunteerForm(tournament=public_tournament)
+    assert form.card_role_ids == [role.pk]
+    assert isinstance(role, Role) and role.sport == "soccer"
+    # The card is a block of its own: no card field in the plain loop.
+    assert not {"organizations", "leagues", "conflict_note"} & {f.name for f in form}

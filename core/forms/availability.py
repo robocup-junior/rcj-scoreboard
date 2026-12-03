@@ -1,0 +1,114 @@
+"""The "when can you help" fields of a person: the days they can come, and for each day the
+whole day or a from-to time (``core.people.availability``). Shared by the volunteer application
+and the person form staff use."""
+
+from django import forms
+
+from core.calendar.hours import day_label, tournament_days
+from core.people.availability import day_picks
+from core.web.widgets import PickList
+
+DAYS_FIELD = "available_days"
+
+
+class AvailabilityFieldsMixin:
+    """``available_days`` (a pick list of the tournament's days) and, per day, optional
+    ``from_<date>`` / ``to_<date>`` times: a ticked day with no times is the whole day. The page
+    lists the times next to each day (``people/_availability_times.html``): a form leaves
+    ``availability_names`` out of its plain field loop."""
+
+    availability_days: list = []
+    _picks_before: dict = {}
+
+    def add_availability_fields(self, tournament, person=None) -> None:
+        self.availability_days = tournament_days(tournament)
+        picks = day_picks(person) if person is not None and person.pk else {}
+        self._picks_before = picks
+        self.fields[DAYS_FIELD] = forms.MultipleChoiceField(
+            required=False,
+            widget=PickList,
+            label="Days you can help",
+            choices=[(day.isoformat(), day_label(day)) for day in self.availability_days],
+            initial=[day.isoformat() for day in picks],
+            help_text="Tick every day you can come. Set the times below, or leave them empty for the whole day.",
+        )
+        for day in self.availability_days:
+            for part, label in (("from", "From"), ("to", "To")):
+                times = picks.get(day)
+                self.fields[f"{part}_{day.isoformat()}"] = forms.TimeField(
+                    required=False,
+                    label=f"{label} on {day_label(day)}",
+                    initial=times[0 if part == "from" else 1] if times else None,
+                    widget=forms.TimeInput(
+                        format="%H:%M",
+                        attrs={"type": "time", "class": "form-control form-control-sm"},
+                    ),
+                )
+
+    @property
+    def availability_names(self) -> set[str]:
+        return {
+            f"{part}_{day.isoformat()}" for day in self.availability_days for part in ("from", "to")
+        }
+
+    def availability_rows(self) -> list:
+        """``(day label, from field, to field)`` per tournament day."""
+        return [
+            (day_label(day), self[f"from_{day.isoformat()}"], self[f"to_{day.isoformat()}"])
+            for day in self.availability_days
+        ]
+
+    def clean_availability(self, cleaned) -> None:
+        """Times count only on a ticked day; a day has both times or none, from before to."""
+        ticked = set(cleaned.get(DAYS_FIELD) or [])
+        for day in self.availability_days:
+            iso = day.isoformat()
+            names = (f"from_{iso}", f"to_{iso}")
+            if iso not in ticked:
+                for name in names:
+                    self._errors.pop(name, None)
+                    cleaned[name] = None
+                continue
+            start, end = (cleaned.get(name) for name in names)
+            if any(name in self._errors for name in names) or (start is None and end is None):
+                continue
+            if start is None or end is None:
+                self.add_error(names[start is not None], "Give both times, or leave both empty.")
+            elif end <= start:
+                self.add_error(names[1], "The end must be after the start.")
+
+    def availability_picks(self) -> dict:
+        """``{day: None | (from, to)}`` of the ticked days, as cleaned."""
+        ticked = set(self.cleaned_data.get(DAYS_FIELD) or [])
+        return {
+            day: (
+                (
+                    self.cleaned_data[f"from_{day.isoformat()}"],
+                    self.cleaned_data[f"to_{day.isoformat()}"],
+                )
+                if self.cleaned_data.get(f"from_{day.isoformat()}")
+                else None
+            )
+            for day in self.availability_days
+            if day.isoformat() in ticked
+        }
+
+    def availability_changed_days(self) -> set:
+        """The days whose pick differs from what the person had when the form was made: a person
+        form saves only these, so a day with several windows survives an untouched save."""
+        after = self.availability_picks()
+        return {
+            day
+            for day in self.availability_days
+            if after.get(day, "off") != self._picks_before.get(day, "off")
+        }
+
+
+def availability_initial(person) -> dict:
+    """The person's days and times as a form starts from them (a re-sent application)."""
+    picks = day_picks(person)
+    initial = {DAYS_FIELD: [day.isoformat() for day in picks]}
+    for day, times in picks.items():
+        if times:
+            initial[f"from_{day.isoformat()}"], initial[f"to_{day.isoformat()}"] = times
+    return initial

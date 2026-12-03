@@ -406,9 +406,10 @@ def test_referee_form_grant_is_inside_the_save(host_client, tournament, monkeypa
     monkeypatch.setattr("core.views.referee.grant_default_roles", boom)
     with pytest.raises(RuntimeError):
         _referee_post(host_client, tournament, email="ref@example.test")
-    # The link rolled back with the failed grant: nothing half-saved.
-    assert not tournament.referees.filter(person__first_name="Ada").exists()
-    assert not Person.objects.filter(tournament=tournament, first_name="Ada").exists()
+    # The save rolled back with the failed grant: nothing half-saved.
+    person = tournament.referees.get(person__first_name="Ada").person
+    assert person.email == "" and person.user_id is None
+    assert not person.assignments.exists()
 
 
 def test_referee_form_honours_a_narrowed_default_set(host_client, tournament):
@@ -425,16 +426,23 @@ def test_referee_form_honours_a_narrowed_default_set(host_client, tournament):
 # -- referee form with an existing account ---------------------------------------
 
 
+def _referee(tournament):
+    """Ada Lovelace's referee record: made when missing, as giving the Referee role does."""
+    return tournament.referees.filter(person__first_name="Ada").first() or RefereeFactory(
+        tournament=tournament, person__first_name="Ada", person__last_name="Lovelace"
+    )
+
+
 def _referee_post(client, tournament, **extra):
     data = {"first_name": "Ada", "last_name": "Lovelace", "active": "on", **extra}
-    return client.post(_url("referee_create", tournament), data)
+    return client.post(_url("referee_edit", tournament, pk=_referee(tournament).pk), data)
 
 
 def test_referee_form_without_posted_ticks_grants_only_non_committee_defaults(
     host_client, tournament
 ):
     person = UserFactory(email="ref@example.test")
-    page = host_client.get(_url("referee_create", tournament))
+    page = host_client.get(_url("referee_detail", tournament, pk=_referee(tournament).pk))
     # PR532 offers explicit ticks; never the referee role, which the form gives itself.
     keys = {tick.key for tick in page.context["form"].role_ticks}
     assert keys == ALL

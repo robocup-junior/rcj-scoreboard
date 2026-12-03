@@ -28,6 +28,7 @@ from soccer.referees.assignments import (
     settle_affiliation_conflicts,
     update_conflicts,
 )
+from soccer.referees.experience import suggested_level
 from soccer.referees.past_events import counts_for
 
 CONFLICT_HELP = (
@@ -210,6 +211,16 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             if "notes" in self.fields:
                 self.initial["notes"] = person.notes
         add_regions_fields(self, self.instance.regions or [])
+        if self.instance.pk is not None and self.instance.experience_level is None:
+            # Not set yet: show what the volunteer's ticked past tournaments suggest.
+            ticked = person.experience.count() if person else 0
+            suggested = suggested_level(ticked)
+            if suggested is not None:
+                self.initial["experience_level"] = suggested
+                self.fields["experience_level"].help_text += (
+                    f" Prefilled with {suggested} from the {ticked} past tournaments they "
+                    "ticked; change it freely."
+                )
         self._had_past_events = self.instance.past_events is not None
         if self.instance.pk is not None:
             counts = counts_for(self.instance)

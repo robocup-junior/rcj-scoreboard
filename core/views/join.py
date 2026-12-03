@@ -319,6 +319,8 @@ class JoinView(FormView):
             join_link=self.link,
             details=form.details(),
             review_counts=form.review_counts(),
+            referee_answers=form.referee_answers(),
+            availability=form.availability_picks(),
         )
 
     def _offers(self, can, wanted) -> bool:
@@ -345,6 +347,8 @@ class JoinView(FormView):
             offer=self._offers(can, wanted),
             details=form.details(),
             review_counts=form.review_counts(),
+            referee_answers=form.referee_answers(),
+            availability=form.availability_picks(),
         )
         return person.referee if link.gives_referee else None
 

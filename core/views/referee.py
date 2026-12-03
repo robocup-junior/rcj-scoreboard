@@ -14,7 +14,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 from django.views.generic import FormView, ListView, TemplateView
-from django.views.generic.edit import CreateView, UpdateView
+from django.views.generic.edit import UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.referee import (
@@ -107,7 +107,7 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         referees = (
             # distinct: two to-many joins in one query multiply each other's rows.
             self.tournament.referees.annotate(
-                availability_count=Count("availability", distinct=True),
+                availability_count=Count("person__availability", distinct=True),
                 conflict_count=Count("conflicts", distinct=True),
             )
             .select_related("person")
@@ -373,18 +373,10 @@ class _RefereeFormMixin(
         return redirect(self.get_success_url())
 
     def get_success_url(self):
-        # A new referee still needs a window, so the detail page carries ``next`` on.
         return self.with_next(self.url("tournament:referee_detail", pk=self.object.pk))
 
     def get_cancel_url(self):
         return self.with_next(self.url("tournament:referee_list"))
-
-
-class RefereeCreateView(_RefereeFormMixin, CreateView):
-    submit_label = "Create"
-
-    def get_form_title(self):
-        return "New referee"
 
 
 class RefereeEditPage(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
@@ -457,9 +449,9 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
             )
         else:
             warning = (
-                "Their league eligibility, availability windows and conflicts of interest "
-                "will be removed too, and they lose the referee role. The person stays, with "
-                "their other roles."
+                "Their league eligibility and conflicts of interest will be removed too, and "
+                "they lose the referee role. The person stays, with their availability and "
+                "other roles."
             )
         ctx.update(
             confirm_heading=f"Delete referee: {_full_name(self.object)}",

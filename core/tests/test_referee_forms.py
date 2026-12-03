@@ -415,7 +415,7 @@ def test_the_referee_form_asks_for_no_time(tour):
     assert "position" not in form.fields
     assert "or more counts as experienced" in form.fields["experience_level"].help_text
     assert form.is_valid(), form.errors
-    assert not form.save().availability.exists()
+    assert not form.save().person.availability.exists()
 
 
 # --- experience level and past events (#382) ------------------------------------------------

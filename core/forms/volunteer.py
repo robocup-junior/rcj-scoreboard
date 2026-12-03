@@ -1,8 +1,8 @@
 """Volunteer profile + the two host-configurable setup tables.
 
 ``VolunteerForm`` carries proxy fields the model has no column for: ticked experience,
-assigned roles (built-in and custom, addressed by token), an opt-in login account and how many
-of each document they can review (``documents.review_offers``).
+assigned roles (built-in and custom, addressed by token), the days and times they can help, an
+opt-in login account and how many of each document they can review (``documents.review_offers``).
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
 inside its transaction; assignments go through ``core.people.service.assign_roles``, which turns a
 staff role into an assignment of the role carrying that permission.
@@ -13,8 +13,10 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
+from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
+from core.people.availability import save_days
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
 from core.people.service import (
@@ -39,6 +41,7 @@ from documents.review_offers import (
     person_documents,
     save_offers,
 )
+from soccer.referees.experience import fill_level_if_blank
 
 
 class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
@@ -219,7 +222,7 @@ class VolunteerEventForm(_TournamentPinnedForm):
         fields = ["name", "year"]
 
 
-class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
+class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinnedForm):
     disciplines = forms.MultipleChoiceField(
         required=False,
         label="Which of Soccer, Rescue and OnStage do they help with?",
@@ -289,6 +292,12 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
         # Evaluated once: the form reads each option's role by its token.
         self.options = editable_options(tournament, self.sport, organizer=self.organizer)
         self.fields["experience"].queryset = tournament.volunteer_events.all()
+        self.add_availability_fields(tournament, self.instance)
+        self.fields[DAYS_FIELD].label = "Days they can help"
+        self.fields[DAYS_FIELD].help_text = (
+            "Referee planning and the referee calendar read these. A day without times is the "
+            "whole day; days with several windows stay as they are until you change them."
+        )
         # One searchable pick list, grouped: built-in roles, general roles, then each league's.
         self.fields["assigned_roles"].choices = [
             (group.label, [(o.token, o.label) for o in group.options])
@@ -397,6 +406,7 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
             )
         self._clean_link_account(cleaned, email)
         self._clean_unlink(cleaned)
+        self.clean_availability(cleaned)
         return cleaned
 
     def _clean_unlink(self, cleaned) -> None:
@@ -471,6 +481,10 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
+        save_days(volunteer, self.availability_picks(), days=self.availability_changed_days())
+        referee = getattr(volunteer, "referee", None)
+        if referee is not None:
+            fill_level_if_blank(referee)  # more past tournaments ticked: a blank level follows
         save_offers(volunteer, self.review_values(self.review_documents))
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown

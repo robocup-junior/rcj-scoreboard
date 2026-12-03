@@ -75,6 +75,7 @@ __all__ = [
     "OutboundEmail",
     "PendingToast",
     "Person",
+    "PersonAvailability",
     "PlaceOverride",
     "QualifyOverride",
     "RegionAdmin",
@@ -159,6 +160,7 @@ from core.notifications.models import (  # noqa: E402
 )
 from core.people.models import (  # noqa: E402
     Person,
+    PersonAvailability,
     Role,
     RoleAssignment,
     VolunteerEvent,
@@ -214,6 +216,7 @@ audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
+audit_register(PersonAvailability, tournament="person__tournament")
 # A person's personal data (gender, age, country, languages, the ID in the source system) and free text (notes, preferences, application note) is
 # masked like a referee's notes: the trail says it was set, changed or cleared, never what
 # it says, so the log holds no more of it than the name and contact a host already sees.

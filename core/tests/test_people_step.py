@@ -247,13 +247,20 @@ def test_self_approval_is_still_refused(tournament):
 # -- referee form: login email ---------------------------------------------------------
 
 
+def _referee(tournament):
+    """Ada Lovelace's referee record: made when missing, as giving the Referee role does."""
+    return tournament.referees.filter(person__first_name="Ada").first() or RefereeFactory(
+        tournament=tournament, person__first_name="Ada", person__last_name="Lovelace"
+    )
+
+
 def _referee_post(client, tournament, **extra):
     data = {"first_name": "Ada", "last_name": "Lovelace", "active": "on", **extra}
-    return client.post(_url("referee_create", tournament), data)
+    return client.post(_url("referee_edit", tournament, pk=_referee(tournament).pk), data)
 
 
 def test_referee_form_shows_the_default_ticks(host_client, tournament):
-    page = host_client.get(_url("referee_create", tournament))
+    page = host_client.get(_url("referee_detail", tournament, pk=_referee(tournament).pk))
     assert {t.key for t in page.context["form"].role_ticks if t.checked} == DEFAULTS
     assert 'name="grant_roles"' in page.content.decode()
 

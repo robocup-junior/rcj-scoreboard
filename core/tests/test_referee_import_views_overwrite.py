@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 from auditlog.models import LogEntry
 
+from core.models import PersonAvailability
 from core.referees.csv_import import LEGACY_POSITION_WARNING
 from core.tests.factories import TeamFactory
 from core.tests.referee_import_views_helpers import (
@@ -21,7 +22,7 @@ from core.tests.referee_import_views_helpers import (
 )
 from core.tests.referee_import_views_helpers import client_as as client_as
 from core.tests.referee_import_views_helpers import vis as vis
-from soccer.models import Referee, RefereeAvailability
+from soccer.models import Referee
 from soccer.tests.factories import (
     RefereeAvailabilityFactory,
     RefereeFactory,
@@ -55,7 +56,7 @@ def _state(referee):
         referee.past_events,
         referee.person.notes,
         sorted(referee.league_eligibilities.values_list("pk", "league_id")),
-        sorted(referee.availability.values_list("pk", "starts_at", "ends_at")),
+        sorted(referee.person.availability.values_list("pk", "starts_at", "ends_at")),
         sorted(referee.conflicts.values_list("pk", "team_id")),
     )
 
@@ -139,7 +140,7 @@ def test_failure_while_writing_commits_no_row(host_client, tournament, league, m
     assert len(calls) == 2  # Mia was written in full before Tim failed
     assert any("No rows were committed" in m for m in _flash(response)), _flash(response)
     assert not Referee.objects.filter(tournament=tournament).exists()
-    assert not RefereeAvailability.objects.exists()
+    assert not PersonAvailability.objects.exists()
     assert LogEntry.objects.count() == before
 
 
@@ -155,7 +156,9 @@ def test_windows_are_stored_as_the_tournaments_local_time(host_client, tournamen
 
     mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     utc = datetime.UTC
-    assert list(mia.availability.order_by("starts_at").values_list("starts_at", "ends_at")) == [
+    assert list(
+        mia.person.availability.order_by("starts_at").values_list("starts_at", "ends_at")
+    ) == [
         (
             datetime.datetime(2027, 3, 3, 8, tzinfo=utc),
             datetime.datetime(2027, 3, 3, 16, tzinfo=utc),
@@ -212,7 +215,7 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
         ("referee", create): 2,
         ("referee", update): 1,
         ("refereeleagueeligibility", create): 2,
-        ("refereeavailability", create): 3,
+        ("personavailability", create): 3,
         ("refereeteamconflict", create): 2,
         # The active referees (Mia, Eva) hold the referee role; Tim is inactive.
         ("roleassignment", create): 2,
@@ -343,7 +346,7 @@ def test_overlapping_windows_warn_and_import_as_written(host_client, tournament,
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     assert [
         (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
-        for a in mia.availability.order_by("starts_at")
+        for a in mia.person.availability.order_by("starts_at")
     ] == [("09:00", "13:00"), ("12:00", "16:00")]
 
 

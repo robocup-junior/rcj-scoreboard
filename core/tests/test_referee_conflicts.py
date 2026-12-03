@@ -113,14 +113,6 @@ def test_referee_form_keeps_a_kept_conflicts_reason(host_client, tour, referee, 
     assert conflict.reason == SECRET
 
 
-def test_new_referee_form_sets_conflicts(host_client, tour, alpha):
-    response = host_client.post(
-        _url("referee_create", tour), _form_data(first_name="Grace", conflict_teams=[alpha.pk])
-    )
-    assert response.status_code == 302
-    assert RefereeTeamConflict.objects.get().team == alpha
-
-
 def test_form_offers_only_this_tournaments_soccer_teams(host_client, tour, referee, alpha):
     rescue = LeagueFactory(tournament=tour, league_type="rescue", name="Rescue Line")
     rescue_team = TeamFactory(league=rescue, name="Rescuers")
@@ -311,8 +303,8 @@ def test_a_match_assigned_after_the_confirm_page_asks_again(
 def test_delete_referee_warns_that_conflicts_go_too(host_client, tour, referee, conflict):
     page = host_client.get(_url("referee_delete", tour, pk=referee.pk))
     assert (
-        b"Their league eligibility, availability windows and conflicts of interest will be "
-        b"removed too, and they lose the referee role." in page.content
+        b"Their league eligibility and conflicts of interest will be removed too, and they "
+        b"lose the referee role." in page.content
     )
 
 
@@ -382,7 +374,7 @@ def test_host_adds_a_conflict_with_a_reason(host_client, tour, referee, alpha):
 def test_referee_list_shows_a_conflict_count_to_managers(client_for, tour, referee, conflict, beta):
     RefereeTeamConflictFactory(referee=referee, team=beta)
     for _ in range(3):  # windows must not multiply the conflict count, nor the reverse
-        referee.availability.create(starts_at=at(tour, 9), ends_at=at(tour, 12))
+        referee.person.availability.create(starts_at=at(tour, 9), ends_at=at(tour, 12))
     response = client_for("soccer.committee").get(_url("referee_list", tour))
     [row] = response.context["referees"]
     assert (row.conflict_count, row.availability_count) == (2, 3)

@@ -25,7 +25,8 @@ from core.affiliation import (
     validate_regions,
 )
 from core.csv_safe import csv_unsafe
-from core.models import League, Team
+from core.models import League, PersonAvailability, Team
+from core.people.availability import check_window_in_tournament, format_window
 from core.people.service import referee_email_holder
 from core.teams.csv_import import (
     _EXTRA_CELLS_KEY,
@@ -42,11 +43,9 @@ from soccer.models import (
     Match,
     MatchReferee,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
-from soccer.models.referee import check_window_in_tournament, format_window
 from soccer.referees.assignments import scheduled_assignments_against
 from soccer.schedule.timing import effective_match_duration
 
@@ -668,9 +667,9 @@ class _ExistingState:
             referee_id__in=referee_pks
         ).values_list("referee_id", "league_id"):
             self.league_ids[referee_id].append(league_id)
-        for referee_id, starts_at, ends_at in RefereeAvailability.objects.filter(
-            referee_id__in=referee_pks
-        ).values_list("referee_id", "starts_at", "ends_at"):
+        for referee_id, starts_at, ends_at in PersonAvailability.objects.filter(
+            person__referee__in=referee_pks
+        ).values_list("person__referee", "starts_at", "ends_at"):
             self.windows[referee_id].append((starts_at.astimezone(tz), ends_at.astimezone(tz)))
         for referee_id, team_id in RefereeTeamConflict.objects.filter(
             referee_id__in=referee_pks
@@ -890,7 +889,7 @@ def current_data(referee: Referee) -> dict:
         "organizations": list(referee.organizations),
         "regions": list(referee.regions),
         "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
-        "windows": windows_to_iso(referee.availability.values_list("starts_at", "ends_at")),
+        "windows": windows_to_iso(referee.person.availability.values_list("starts_at", "ends_at")),
         "conflict_team_ids": list(referee.conflicts.values_list("team_id", flat=True)),
     }
 

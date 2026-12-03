@@ -133,7 +133,6 @@ EXPECTED_GATES = {
         "tournament:calendar_referees_paint",
         "tournament:referee_conflict_create",
         "tournament:referee_conflict_delete",
-        "tournament:referee_create",
         "tournament:referee_delete",
         "tournament:referee_edit",
         "tournament:referee_past_events",

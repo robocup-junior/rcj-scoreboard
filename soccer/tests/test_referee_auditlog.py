@@ -9,11 +9,11 @@ from auditlog.registry import auditlog
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
+from core.models import PersonAvailability
 from core.tests.factories import PersonFactory, TeamFactory
 from soccer.models import (
     MatchReferee,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
@@ -43,7 +43,7 @@ def test_referee_models_are_audited():
     for model in (
         Referee,
         MatchReferee,
-        RefereeAvailability,
+        PersonAvailability,
         RefereeLeagueEligibility,
         RefereeTeamConflict,
     ):

@@ -7,7 +7,7 @@ import zoneinfo
 from dataclasses import dataclass, field
 
 from core.calendar.hours import TournamentHours, tournament_days
-from core.models import Field, TeamEvent
+from core.models import Field, PersonAvailability, TeamEvent
 from core.numbering import natural_name_key
 from core.team_events.models import AVOID, TRY_TO_AVOID, VENUE_KINDS
 from core.team_events.service import (
@@ -22,7 +22,6 @@ from soccer.models import (
     Match,
     MatchReferee,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     ScheduleTemplate,
 )
@@ -418,7 +417,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     )
     per_ref = {"referee__tournament": tournament}
     eligibilities = RefereeLeagueEligibility.objects.filter(**per_ref)
-    availability = RefereeAvailability.objects.filter(**per_ref)
+    availability = PersonAvailability.objects.filter(person__referee__tournament=tournament)
     team_events = team_event_spans(tournament)
     field_events = field_event_spans(tournament)
     run_seats = _run_seat_spans(tournament)
@@ -451,7 +450,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         ref_availability=_grouped(
             (ref_id, (starts, ends))
             for ref_id, starts, ends in availability.values_list(
-                "referee_id", "starts_at", "ends_at"
+                "person__referee", "starts_at", "ends_at"
             )
         ),
         ref_team_conflicts=conflicts_for_tournament(tournament),

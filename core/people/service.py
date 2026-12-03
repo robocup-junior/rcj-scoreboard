@@ -42,7 +42,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core.people.models import Person, Role, RoleAssignment
-from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, Sport
+from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, SPORTS_ORDERED, Sport
 
 logger = logging.getLogger(__name__)
 
@@ -352,21 +352,23 @@ def ensure_builtin_roles(tournament) -> dict[str, Role]:
 # -- the referee add-on ---------------------------------------------------------------
 
 
-def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availability=True):
+def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
     """``person``'s referee add-on (``soccer.Referee``), active: created when missing, an
     inactive one reactivated. A referee helps with soccer: it joins their sports (after any
     they have), so the soccer pages list them.
 
     A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
-    wants ``wanted`` of them (None: all, R32); with ``availability`` it gets availability from
-    the leagues' time windows, on the days the person said they can help (every day when they
-    named none). An existing one keeps its leagues and availability. Call it
-    inside the caller's transaction."""
+    wants ``wanted`` of them (None: all, R32). An existing one keeps its leagues. Their
+    availability is the person's (``core.people.availability``), never copied. A referee
+    without an experience level gets the one their ticked past tournaments suggest
+    (``soccer.referees.experience.suggested_level``). Call it inside the caller's
+    transaction."""
     from auditlog.models import LogEntry
 
     from core.activity.audit import created_changes, log_bulk
+    from core.people.referee_answers import answered_leagues, apply_answers
     from soccer.models import Referee, RefereeLeagueEligibility
-    from soccer.models.referee import fill_availability_from_time_window
+    from soccer.referees.experience import fill_level_if_blank
 
     actor = actor or person.user
     if Sport.SOCCER not in person.discipline_list:
@@ -377,7 +379,15 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availabilit
         if not referee.active:
             referee.active = True
             referee.save(update_fields=["active"])
+        fill_level_if_blank(referee)
+        apply_answers(referee, actor=actor)
         return referee
+    answered = answered_leagues(person)
+    if leagues is None and answered:
+        # The leagues they answered on the application (R32), else every soccer league.
+        by_pk = person.tournament.leagues.in_bulk(answered[0])
+        leagues = [by_pk[pk] for pk in answered[0] if pk in by_pk]
+        wanted = [by_pk[pk] for pk in answered[1] if pk in by_pk]
     if leagues is None:
         leagues = person.tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order")
     leagues = list(leagues)
@@ -390,18 +400,16 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availabilit
         for league in leagues
     )
     log_bulk(eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
-    if availability:
-        fill_availability_from_time_window(
-            referee, leagues, actor=actor, days=set(person.days_available or [])
-        )
+    fill_level_if_blank(referee)
+    apply_answers(referee, actor=actor)
     return referee
 
 
 def referee_by_name(tournament, first_name: str, last_name: str):
     """The referee here whose person has these names (case, spacing and Unicode form ignored,
     ``core.affiliation.name_key``; the oldest wins), else a new approved, e-mail-less Person
-    given the referee role. A new referee gets no leagues and no availability: importers and
-    seeds add what they know. For importers that only know names (CatiGoal, seeds)."""
+    given the referee role. A new referee gets no leagues: importers and seeds add what they know.
+    For importers that only know names (CatiGoal, seeds)."""
     from core.affiliation import name_key
     from soccer.models import Referee
 
@@ -419,7 +427,7 @@ def referee_by_name(tournament, first_name: str, last_name: str):
         status=Person.Status.APPROVED,
         league_type=Sport.SOCCER,
     )
-    referee = ensure_referee(person, leagues=[], availability=False)
+    referee = ensure_referee(person, leagues=[])
     give_role(person, referee_role(tournament))
     return referee
 
@@ -687,17 +695,21 @@ class RoleOption:
 
     @property
     def group_key(self):
-        """Built-in roles share a group; custom ones group by league (None: general)."""
+        """Built-in roles share a group; custom ones group by league, else by their sport (the
+        Referee role is a Soccer role); None: a general role of no sport."""
         if self.builtin:
             return BUILTIN_GROUP_LABEL
-        return self.league.pk if self.league is not None else None
+        if self.league is not None:
+            return self.league.pk
+        return self.sport or None
 
 
 @dataclass(frozen=True)
 class RoleGroup:
     label: str
-    league: object  # the League, or None for the built-in and general groups
+    league: object  # the League, or None for the built-in, general and sport groups
     options: list
+    sport: str = ""  # the sport of a group of roles with a sport but no league
 
 
 def league_label(league) -> str:
@@ -751,7 +763,8 @@ def editable_options(tournament, sport: str, *, organizer: bool) -> list[RoleOpt
 
 
 def group_options(options, leagues) -> list[RoleGroup]:
-    """Options grouped: built-in roles, general roles, then each league that has roles.
+    """Options grouped: built-in roles, general roles, the roles of a sport without a league
+    (Soccer: Referee), then each league that has roles.
 
     Leagues come in the order ``leagues`` gives them; one without roles has no group.
     """
@@ -763,6 +776,11 @@ def group_options(options, leagues) -> list[RoleGroup]:
         groups.append(RoleGroup(BUILTIN_GROUP_LABEL, None, by_group[BUILTIN_GROUP_LABEL]))
     if None in by_group:
         groups.append(RoleGroup(GENERAL_GROUP_LABEL, None, by_group[None]))
+    groups += [
+        RoleGroup(sport.label, None, by_group[sport.value], sport=sport.value)
+        for sport in SPORTS_ORDERED
+        if sport.value in by_group
+    ]
     groups += [
         RoleGroup(league_label(league), league, by_group[league.pk])
         for league in leagues

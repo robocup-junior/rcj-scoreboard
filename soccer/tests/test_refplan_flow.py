@@ -128,8 +128,8 @@ def test_replan_moves_unpinned_but_keeps_pinned_assignments(world, host):
     gone, pinned_gone = world.referee(3), world.referee(3)
     MatchRefereeFactory(match=unpinned_match, referee=gone)
     MatchRefereeFactory(match=pinned_match, referee=pinned_gone, pinned=True)
-    gone.availability.all().delete()  # neither can work any more
-    pinned_gone.availability.all().delete()
+    gone.person.availability.all().delete()  # neither can work any more
+    pinned_gone.person.availability.all().delete()
     spare = world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, REPLAN, workers=1)
     first = draft.result["matches"][str(unpinned_match.pk)]
@@ -167,7 +167,7 @@ def test_a_referee_who_became_unavailable_is_rechecked_and_refused(world, host):
     match = world.match(0)
     ref = world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
-    ref.availability.all().delete()
+    ref.person.availability.all().delete()
     outcome = apply_draft(draft, [match.pk], host)
     assert outcome.applied == [] and outcome.refused
     assert not MatchReferee.objects.exists()
@@ -201,7 +201,7 @@ def test_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host,
             }
         },
     )
-    unavailable.availability.all().delete()
+    unavailable.person.availability.all().delete()
     selected = [match.pk for match, _, _ in proposed]
     if reverse_order:
         selected.reverse()
@@ -484,7 +484,7 @@ def test_the_replan_page_asks_before_moving_referees(host_client, world):
     match = world.match(0)
     gone = world.referee(3)
     MatchRefereeFactory(match=match, referee=gone)
-    gone.availability.all().delete()
+    gone.person.availability.all().delete()
     world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, REPLAN, workers=1)
     url = _url("referee_plan_apply", world.tournament, draft_pk=draft.pk)

@@ -1,4 +1,4 @@
-{# One application on Volunteer applications. Needs person (core.people.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, day_labels, requested_roles, review_offers_shown) and tournament. #}
+{# One application on Volunteer applications. Needs person (core.people.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown) and tournament. #}
 {% load picklist_tags %}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 <tr>
@@ -16,8 +16,15 @@
     {% else %}<span class="text-muted">—</span>{% endif %}
     {% if person.requested_roles %}<div><small>Asked for {{ person.requested_roles|join:", " }} ({{ person.join_link.label }})</small></div>{% endif %}
     {% if person.review_offers_shown %}<div><small>Can review: {{ person.review_offers_shown|join:", " }}</small></div>{% endif %}
+    {% if person.referee_card %}
+      <dl class="small mb-0 mt-1 referee-card-answers">
+        {% for label, text in person.referee_card %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text }}</dd>{% endfor %}
+      </dl>
+    {% endif %}
   </td>
-  <td data-label="Days available">{{ person.day_labels|join:", "|default:"—" }}</td>
+  <td data-label="Days available">
+    {% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}
+  </td>
   <td data-label="T-shirt size">{{ person.get_tshirt_size_display|default:"—" }}</td>
   <td data-label="Languages">{{ person.languages|default:"—" }}</td>
   <td data-label="Note">{% if person.application_note %}{{ person.application_note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>

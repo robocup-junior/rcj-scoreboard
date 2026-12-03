@@ -17,11 +17,11 @@ from sesame.utils import get_query_string
 
 from core.models import JoinLink, PendingToast
 from core.people.applications import record_application
+from core.people.availability import day_picks, save_days
 from core.people.models import Person, RoleAssignment
 from core.people.service import permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
-    PersonFactory,
     RoleFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -86,6 +86,11 @@ def _day(tournament, n):
     return (tournament.start_date + datetime.timedelta(days=n)).isoformat()
 
 
+def _stored_days(person):
+    """The ISO days the person's availability rows start on."""
+    return sorted(day.isoformat() for day in day_picks(person))
+
+
 class TestAccess:
     def test_anonymous_visitor_is_sent_to_sign_in_and_back(self, client, public_tournament):
         url = _url(public_tournament)
@@ -145,17 +150,17 @@ class TestForm:
         assert 'value="Grace"' in html and 'value="Hopper"' in html
         form = response.context["form"]
         labels = [label for _, label in form.fields["wish_roles"].choices]
-        assert "Runner" in labels and "IR Judge" in labels and "Referee" in labels
+        assert "Runner" in labels and "IR Judge" in labels and "Soccer · Referee" in labels
         # Committee seats are not something to apply for.
         assert "Soccer committee" not in labels
         assert form.fields["wish_roles"].required
-        assert [value for value, _ in form.fields["days_available"].choices] == [
+        assert [value for value, _ in form.fields["available_days"].choices] == [
             _day(public_tournament, n) for n in range(3)
         ]
         for name in ("gender", "age", "tshirt_size", "languages", "application_note"):
             assert f'name="{name}"' in html
-        # No league lists: a referee offer is a wish of the Referee role.
-        assert "leagues" not in form.fields
+        # A referee offer is a wish of the Referee role; its card asks the leagues.
+        assert "leagues" in form.fields and "organizations" in form.fields
 
     def test_a_rescue_tournament_offers_its_judge_role(self, client, volunteer, public_tournament):
         """Judge roles carry a permission; they are still something to apply for."""
@@ -181,7 +186,8 @@ class TestForm:
                 **_wishes(judge, referee_role(public_tournament), runner),
                 gender="female",
                 age="34",
-                days_available=[_day(public_tournament, 0), _day(public_tournament, 2)],
+                leagues=[league.pk],
+                available_days=[_day(public_tournament, 0), _day(public_tournament, 2)],
                 tshirt_size="m",
                 languages=["English", "German"],
                 application_note="Refereed at RoboCup 2025.",
@@ -199,7 +205,7 @@ class TestForm:
         ]
         assert person.offers_to_referee is True and person.applied_at is not None
         assert (person.gender, person.age, person.tshirt_size) == ("female", 34, "m")
-        assert person.days_available == [_day(public_tournament, 0), _day(public_tournament, 2)]
+        assert _stored_days(person) == [_day(public_tournament, 0), _day(public_tournament, 2)]
         assert person.languages == "English, German"
         assert person.application_note == "Refereed at RoboCup 2025."
         assert person.email == volunteer.email
@@ -238,8 +244,8 @@ class TestForm:
             (_payload(), {"wish_roles"}),  # a first wish is required
             (_payload(**_wishes(runner), languages=["Klingon"]), {"languages"}),
             (
-                _payload(**_wishes(RoleFactory()), days_available=[after_end]),
-                {"wish_roles", "days_available"},  # a foreign role, a day after the tournament
+                _payload(**_wishes(RoleFactory()), available_days=[after_end]),
+                {"wish_roles", "available_days"},  # a foreign role, a day after the tournament
             ),
             (
                 _payload(**_wishes(runner), age="9", application_note="x" * 1001),
@@ -329,13 +335,13 @@ class TestStatus:
         assert b'name="first_name"' in response.content
         client.post(
             _url(public_tournament),
-            _payload(**_wishes(runner), days_available=[_day(public_tournament, 1)]),
+            _payload(**_wishes(runner), available_days=[_day(public_tournament, 1)]),
         )
         # Asking again puts the same person back on the wait list, with what they sent now.
         [person] = Person.objects.filter(user=volunteer)
         assert (person.status, person.decided_by, person.decided_at) == ("applied", None, None)
         assert person.preferred_roles == [{"rank": 1, "role_name": "Runner", "league": None}]
-        assert person.days_available == [_day(public_tournament, 1)]
+        assert _stored_days(person) == [_day(public_tournament, 1)]
 
     def test_asking_again_prefills_the_last_wishes_and_details(
         self, client, volunteer, public_tournament, runner
@@ -347,9 +353,9 @@ class TestStatus:
             application_note="Refereed 2025.",
             languages="English, Elvish",
             tshirt_size="l",
-            days_available=[_day(public_tournament, 1)],
         )
         person = Person.objects.get(user=volunteer)
+        save_days(person, {public_tournament.start_date + datetime.timedelta(days=1): None})
         person.preferred_roles = [
             {"rank": 1, "role_name": "Runner", "league": None},
             {"rank": 2, "role_name": "Referee", "league": None},
@@ -363,7 +369,7 @@ class TestStatus:
         assert ("Elvish", "Elvish") in form.fields["languages"].choices
         assert form.initial["application_note"] == "Refereed 2025."
         assert form.initial["tshirt_size"] == "l"
-        assert form.initial["days_available"] == [_day(public_tournament, 1)]
+        assert form.initial["available_days"] == [_day(public_tournament, 1)]
         assert (form.initial["first_name"], form.initial["last_name"]) == ("Ada", person.last_name)
         html = response.content.decode()
         assert re.search(rf'value="{_day(public_tournament, 1)}"[^>]*checked', html)
@@ -618,12 +624,11 @@ class TestAcceptingMakesAVolunteer:
             status="approved",
             tshirt_size="l",
             languages="German",
-            days_available=[_day(public_tournament, 0)],
         )
+        save_days(person, {public_tournament.start_date: None})
         details = {
             "gender": "",
             "age": None,
-            "days_available": [],
             "tshirt_size": "",
             "languages": "English",
             "application_note": "",
@@ -636,40 +641,9 @@ class TestAcceptingMakesAVolunteer:
                 last_name="Y",
                 wishes=[runner],
                 details=details,
+                availability={},
             )
         person.refresh_from_db()
         assert (person.status, person.tshirt_size, person.languages) == ("approved", "l", "English")
-        assert person.days_available == [_day(public_tournament, 0)]
+        assert _stored_days(person) == [_day(public_tournament, 0)]  # no days sent: kept
         assert person.preferred_roles[-1]["role_name"] == "Runner"
-
-
-class TestDaysAvailable:
-    """The stored days are ISO dates of the tournament (the model checks every writer)."""
-
-    def test_days_outside_the_tournament_are_refused(self, public_tournament):
-        from django.core.exceptions import ValidationError
-
-        person = PersonFactory(tournament=public_tournament)
-        person.days_available = [_day(public_tournament, 0)]
-        person.full_clean()
-        after = (public_tournament.end_date + datetime.timedelta(days=1)).isoformat()
-        for bad in ([after], ["14 March"], "2026-01-01", [1]):
-            person.days_available = bad
-            with pytest.raises(ValidationError) as caught:
-                person.full_clean()
-            assert "days_available" in caught.value.message_dict
-
-    def test_days_kept_from_before_the_tournament_moved_block_no_other_edit(
-        self, public_tournament
-    ):
-        """Only days being written are checked: moving the tournament must not lock the
-        People form or a CSV re-import of someone who picked the old days."""
-        person = PersonFactory(
-            tournament=public_tournament, days_available=[_day(public_tournament, 0)]
-        )
-        public_tournament.start_date += datetime.timedelta(days=30)
-        public_tournament.end_date += datetime.timedelta(days=30)
-        public_tournament.save()
-        person = Person.objects.get(pk=person.pk)
-        person.first_name = "Renamed"
-        person.full_clean()

@@ -14,6 +14,7 @@ from django.urls import reverse
 
 from core.forms.join import VolunteerForm
 from core.models import JoinLink, PendingToast, TournamentMembership
+from core.people.availability import day_picks
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import (
@@ -208,7 +209,7 @@ class TestJoinPage:
         assert membership.role == TournamentMembership.Role.HOST
         assert not PendingToast.objects.exists()
 
-    def test_join_adds_availability_from_the_chosen_leagues_hours(
+    def test_join_stores_the_days_they_can_help_as_the_persons_availability(
         self, client, joiner, tournament, code
     ):
         tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
@@ -216,14 +217,19 @@ class TestJoinPage:
         early = LeagueFactory(
             tournament=tournament, day_starts_at=datetime.time(8), day_ends_at=datetime.time(12)
         )
-        inherits = LeagueFactory(tournament=tournament)
+        days = [tournament.start_date + datetime.timedelta(days=n) for n in range(2)]
         client.post(
             _join_url(code),
-            {"first_name": "Grace", "last_name": "Hopper", "leagues": [early.pk, inherits.pk]},
+            {
+                "first_name": "Grace",
+                "last_name": "Hopper",
+                "leagues": [early.pk],
+                "available_days": [day.isoformat() for day in days],
+            },
         )
         tz = zoneinfo.ZoneInfo(tournament.timezone)
-        windows = Referee.objects.get(person__user=joiner).availability.order_by("starts_at")
-        days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
+        windows = Referee.objects.get(person__user=joiner).person.availability.order_by("starts_at")
+        # A whole day runs over the tournament's and the leagues' hours (8-17).
         assert [(w.starts_at.astimezone(tz), w.ends_at.astimezone(tz)) for w in windows] == [
             (
                 datetime.datetime.combine(day, datetime.time(8), tzinfo=tz),
@@ -236,15 +242,15 @@ class TestJoinPage:
         self, client, joiner, tournament, code
     ):
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
-        assert not Referee.objects.get(person__user=joiner).availability.exists()
+        assert not Referee.objects.get(person__user=joiner).person.availability.exists()
 
-    def test_availability_is_part_of_the_join_transaction(
+    def test_the_referee_is_part_of_the_join_transaction(
         self, client, joiner, tournament, code, monkeypatch
     ):
-        def fail(referee, leagues, **kwargs):
+        def fail(referee):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", fail)
+        monkeypatch.setattr("soccer.referees.experience.fill_level_if_blank", fail)
         with pytest.raises(RuntimeError):
             client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert not Referee.objects.exists()
@@ -267,7 +273,7 @@ class TestJoinPage:
 
     def test_no_league_field_without_leagues(self, client, joiner, tournament, code):
         response = client.get(_join_url(code))
-        assert "leagues" not in response.context["form"].fields
+        assert not response.context["form"].fields["leagues"].queryset.exists()
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert Referee.objects.get(person__user=joiner).league_eligibilities.count() == 0
 
@@ -305,10 +311,10 @@ class TestJoinPage:
     ):
         """E.g. a league deleted mid-join: the join rolled back, so my-matches would 404."""
 
-        def clash(referee, leagues, **kwargs):
-            raise IntegrityError("soccer_refereeavail_ends_after_start")
+        def clash(referee):
+            raise IntegrityError("soccer_refereeleagueelig_ref_league_uniq")
 
-        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", clash)
+        monkeypatch.setattr("soccer.referees.experience.fill_level_if_blank", clash)
         with pytest.raises(IntegrityError):
             client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert not Referee.objects.exists()
@@ -565,7 +571,7 @@ class TestTheLinkOpensTheVolunteerForm:
         assert isinstance(form, VolunteerForm)
         assert "wish_roles" not in form.fields
         html = response.content.decode()
-        assert 'name="days_available"' in html and 'name="tshirt_size"' in html
+        assert 'name="available_days"' in html and 'name="tshirt_size"' in html
         role = referee_role(tournament)
         assert f"<strong>{role.name}</strong>" in html
         assert "wishes of your own" not in html
@@ -586,13 +592,14 @@ class TestTheLinkOpensTheVolunteerForm:
                 "last_name": "H",
                 f"wish_roles_{runner.pk}": "1",
                 "tshirt_size": "m",
-                "days_available": [day],
+                "available_days": [day],
                 "application_note": "Weekends",
             },
         )
         person = Person.objects.get(user=joiner)
         assert person.preferred_roles[0] == {"rank": 1, "role_name": "Runner", "league": None}
-        assert (person.tshirt_size, person.days_available) == ("m", [day])
+        assert person.tshirt_size == "m"
+        assert [d.isoformat() for d in day_picks(person)] == [day]
         assert person.application_note == "Weekends"
 
 
@@ -645,10 +652,11 @@ class TestCanVersusWant:
         }
         assert rows == {"AA": False, "BB": True, "CC": True}
 
-    def test_a_request_ranks_wanted_leagues_first_and_approval_wants_them_all(
+    def test_a_request_ranks_wanted_leagues_first_and_approval_keeps_can_and_want_apart(
         self, client, client_for, joiner, tournament, request_code
     ):
-        """A waiting application keeps only ranked wishes, so approval wants every league."""
+        """The application ranks wanted leagues first and keeps its can / want answers, which
+        approval writes to the referee as they were given (R32)."""
         a = LeagueFactory(tournament=tournament, abbrev="AA")
         b = LeagueFactory(tournament=tournament, abbrev="BB")
         client.post(
@@ -668,7 +676,7 @@ class TestCanVersusWant:
             e.league.abbrev: e.wants
             for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
         }
-        assert rows == {"AA": True, "BB": True}
+        assert rows == {"AA": False, "BB": True}
 
     def test_ticking_neither_list_is_refused(self, client, joiner, tournament, code):
         LeagueFactory(tournament=tournament, abbrev="AA")

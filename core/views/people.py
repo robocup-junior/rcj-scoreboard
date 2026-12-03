@@ -498,9 +498,9 @@ def grid_groups(leagues, options, *, league_type="", people=()) -> list:
     return [
         group
         for group in group_options(options, leagues)
-        if group.league is None
+        if (group.league is None and not group.sport)
         or not hide_others
-        or group.league.league_type == league_type
+        or (group.league.league_type if group.league else group.sport) == league_type
         or any(option.token in held for option in group.options)
     ]
 

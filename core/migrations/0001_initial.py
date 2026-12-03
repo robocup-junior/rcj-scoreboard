@@ -319,7 +319,7 @@ class Migration(migrations.Migration):
                 ('disciplines', models.CharField(blank=True, default='', help_text='Every sport they help with, comma separated (first = ``league_type``). Empty means just ``league_type``; read it through ``discipline_list``.', max_length=64)),
                 ('preferred_roles', models.JSONField(blank=True, default=list, help_text='Ranked wishes as the slot manager sends them: [{"rank": 1, "role_name": "...", "league": "..." or null}].', validators=[core.people.models.validate_preferred_roles])),
                 ('status', models.CharField(choices=[('applied', 'Applied'), ('approved', 'Approved'), ('declined', 'Declined')], default='approved', max_length=10)),
-                ('days_available', models.JSONField(blank=True, default=list, help_text='The days they can help, as ISO dates.')),
+                ('referee_answers', models.JSONField(blank=True, default=dict, help_text='What they answered on the referee card of the application: organizations, regions, leagues they can and want to referee, team conflicts and other conflicts. A decider\'s approval copies it to the referee.')),
                 ('tshirt_size', models.CharField(blank=True, choices=[('xs', 'XS'), ('s', 'S'), ('m', 'M'), ('l', 'L'), ('xl', 'XL'), ('xxl', 'XXL'), ('xxxl', 'XXXL')], default='', max_length=4)),
                 ('languages', models.CharField(blank=True, default='', max_length=200)),
                 ('application_note', models.TextField(blank=True, default='', max_length=1000, validators=[django.core.validators.MaxLengthValidator(1000)])),
@@ -330,6 +330,18 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['last_name', 'first_name', 'id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='PersonAvailability',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('starts_at', models.DateTimeField()),
+                ('ends_at', models.DateTimeField()),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+            ],
+            options={
+                'ordering': ['person', 'starts_at', 'id'],
             },
         ),
         migrations.CreateModel(

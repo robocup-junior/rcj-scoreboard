@@ -26,7 +26,7 @@ def test_raw_saves_are_not_audited():
     """Fixture loads (``raw=True``) write no entries, so nothing walks the scope FKs."""
     from django.core import serializers
 
-    from soccer.models import RefereeAvailability
+    from core.models import PersonAvailability
     from soccer.tests.factories import RefereeAvailabilityFactory
 
     window = RefereeAvailabilityFactory()
@@ -36,7 +36,7 @@ def test_raw_saves_are_not_audited():
     before = LogEntry.objects.count()
     for obj in serializers.deserialize("python", data):
         obj.save()
-    assert RefereeAvailability.objects.filter(pk=pk).exists()
+    assert PersonAvailability.objects.filter(pk=pk).exists()
     assert LogEntry.objects.count() == before
 
 

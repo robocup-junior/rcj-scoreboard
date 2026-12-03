@@ -219,6 +219,7 @@ TAGS: dict[str, Tags] = {
     "core.Person": _none(SETUP, "people are tournament-wide"),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
+    "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "soccer.Match": Tags(
@@ -246,7 +247,6 @@ TAGS: dict[str, Tags] = {
     "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
     "soccer.FieldHoursDay": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
     "soccer.Referee": Tags(SETUP, referees=("pk",)),
-    "soccer.RefereeAvailability": Tags(SETUP, referees=("referee_id",)),
     "soccer.RefereePlanSettings": _none(SETUP, "planner weights are tournament-wide"),
     "soccer.RefereeLeagueEligibility": Tags(
         SETUP, leagues=("league_id",), referees=("referee_id",)

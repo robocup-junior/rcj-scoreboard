@@ -4,6 +4,7 @@ import datetime
 
 import factory
 
+from core.models import PersonAvailability
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -17,7 +18,6 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     ScheduleTemplate,
 )
@@ -102,12 +102,16 @@ class FieldHoursDayFactory(factory.django.DjangoModelFactory):
 
 
 class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
-    """09:00-12:00 on the tournament's start date, in the tournament's timezone."""
+    """A window of ``referee``'s person: 09:00-12:00 on the tournament's start date, in the
+    tournament's timezone."""
 
     class Meta:
-        model = "soccer.RefereeAvailability"
+        model = "core.PersonAvailability"
 
-    referee = factory.SubFactory(RefereeFactory)
+    class Params:
+        referee = factory.SubFactory(RefereeFactory)
+
+    person = factory.LazyAttribute(lambda o: o.referee.person)
 
     @factory.lazy_attribute
     def starts_at(self):
@@ -180,8 +184,8 @@ class MatchRefereeFactory(factory.django.DjangoModelFactory):
                 match.duration if match.duration is not None else datetime.timedelta(minutes=25)
             )
             match_end = match.scheduled_start + eff_duration
-            if not RefereeAvailability.objects.filter(
-                referee=referee,
+            if not PersonAvailability.objects.filter(
+                person=referee.person,
                 starts_at__lte=match.scheduled_start,
                 ends_at__gte=match_end,
             ).exists():

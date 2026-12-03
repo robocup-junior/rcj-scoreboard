@@ -69,30 +69,6 @@ def assigned_league(tour, referee):
     return league
 
 
-@pytest.mark.parametrize("next_value", [BACK, "https://evil.com"])
-def test_create_saves_referee_with_eligibility(host_client, tour, next_value):
-    ir = LeagueFactory(tournament=tour, abbrev="IR")
-    vis = LeagueFactory(tournament=tour, abbrev="VIS")
-    data = {
-        "first_name": "Ada",
-        "last_name": "Lovelace",
-        "active": True,
-        "leagues": [ir.pk, vis.pk],
-    }
-    if next_value:
-        data["next"] = next_value
-    response = host_client.post(_url("referee_create", tour), data)
-    referee = Referee.objects.get(tournament=tour, person__last_name="Lovelace")
-    assert set(referee.league_eligibilities.values_list("league_id", flat=True)) == {ir.pk, vis.pk}
-    detail = _url("referee_detail", tour, pk=referee.pk)
-    assert response.status_code == 302
-    if next_value == BACK:  # an intermediate step: carry the safe ``next`` on
-        assert response.url.startswith(detail)
-        assert BACK_ENCODED in response.url
-    else:
-        assert response.url == detail
-
-
 def test_edit_renames_syncs_eligibility_and_carries_next(host_client, tour):
     ir = LeagueFactory(tournament=tour, abbrev="IR")
     vis = LeagueFactory(tournament=tour, abbrev="VIS")
@@ -137,7 +113,7 @@ def test_edit_refuses_to_strand_an_assigned_referee(
 def test_detail_for_host_shows_notes_and_points_hours_to_the_referee_calendar(
     host_client, tour, window
 ):
-    referee = window.referee
+    referee = window.person.referee
     referee.person.notes = "SECRET-internal-note"
     referee.person.save()
     response = host_client.get(_url("referee_detail", tour, pk=referee.pk))
@@ -214,8 +190,8 @@ def test_list_order_does_not_reveal_experience_to_non_managers(client_for, tour)
     assert html.index(b"Aaa") < html.index(b"Zzz")
 
 
-def test_form_cancel_link_carries_next(host_client, tour):
-    response = host_client.get(_url("referee_create", tour), {"next": BACK})
+def test_form_cancel_link_carries_next(host_client, tour, referee):
+    response = host_client.get(_url("referee_detail", tour, pk=referee.pk), {"next": BACK})
     assert append_next(_url("referee_list", tour), BACK).encode() in response.content
 
 
@@ -274,13 +250,10 @@ def test_referee_sees_own_availability(client, tour, referee, window):
     )
 
 
-def test_referee_create_needs_no_time_and_stores_none(host_client, tournament):
-    response = host_client.post(
-        _url("referee_create", tournament),
-        {"first_name": "New", "last_name": "Referee", "active": "on"},
-    )
-    assert response.status_code == 302
-    assert not tournament.referees.get(person__first_name="New").availability.exists()
+def test_there_is_no_new_referee_page(host_client, tournament):
+    """Staff add a referee by giving a person the Referee role; the old create page is gone."""
+    assert host_client.get(f"/t/{tournament.slug}/referees/new/").status_code == 404
+    assert "New referee" not in host_client.get(_url("referee_list", tournament)).content.decode()
 
 
 def test_the_edit_url_forwards_to_the_one_page_and_keeps_next(host_client, tour, referee):
@@ -290,7 +263,7 @@ def test_the_edit_url_forwards_to_the_one_page_and_keeps_next(host_client, tour,
 
 
 def test_the_one_page_holds_every_link_the_old_detail_page_had(host_client, tour, window):
-    referee = window.referee
+    referee = window.person.referee
     page = host_client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     assert 'name="first_name"' in page  # the edit form is the page
     assert _url("referee_delete", tour, pk=referee.pk) in page

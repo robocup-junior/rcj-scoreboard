@@ -40,15 +40,22 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
   `Person.age` are kept (both optional, host-only, masked in the audit log); the volunteer form
   asks for them.
+- **When a volunteer can help, and the referee card (#588).** The days and times a volunteer
+  can help are `PersonAvailability` windows on the Person (every volunteer, one list; referee
+  planning and the referee calendar read it). A referee who applies also answers a referee card,
+  stored on `Person.referee_answers` until approval copies it to the referee: organizations and
+  regions (staff only), the leagues they can and want to referee, conflicts of interest as teams
+  and a free text. The free text goes into the person's notes, which only organizers read; the
+  organizers' page shows the card to whoever decides the application.
 - **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21
   (people phase 1): the former volunteer, volunteer request and staff grant records of one
   human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
   form stores on that row what the volunteer sends: names, gender and age (both kept, see
-  2026-11-20), up to three ranked wishes, `days_available`, `tshirt_size`, `languages` and
+  2026-11-20), up to three ranked wishes, `tshirt_size`, `languages` and
   `application_note`, plus `wishes_changed_at` (when an approved person last changed their
   wishes). All of it is optional except the names and (without a join link) the first wish. The
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
-  shows the applicant's e-mail, days, T-shirt size, languages and note (never gender or age).
+  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender or age).
   Organizers see every application; a committee member sees only the applications for their
   sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
   no wishes and no join-link discipline (one wishing only for roles of no sport is the

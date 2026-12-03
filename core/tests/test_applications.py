@@ -13,9 +13,10 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import JoinLink, PendingToast, RoleAssignment
+from core.models import JoinLink, PendingToast, PersonAvailability, RoleAssignment
 from core.people import applications
 from core.people.applications import record_application
+from core.people.availability import save_days
 from core.people.default_roles import default_roles_for
 from core.people.models import REFEREE_WISH, Person
 from core.people.service import permission_role, referee_role, set_status, take_referee_roles
@@ -363,8 +364,7 @@ def test_saved_filter_never_hides_status(host_client, tournament):
         tournament=tournament, first_name="Ada", last_name="Declined", status="declined"
     )
     make_applicant(tournament=tournament, first_name="Bob", last_name="Declined", status="declined")
-    declined.days_available = [day]
-    declined.save(update_fields=["days_available"])
+    save_days(declined, {tournament.start_date: None})
 
     filtered = host_client.get(_url("applications", tournament), {"q": "Ada", "sport": "rescue"})
     assert _names(filtered) == {"Ada Waiting"}
@@ -580,22 +580,23 @@ class TestDecide:
         req.refresh_from_db()
         assert req.status == "applied"
 
-    def test_approve_gives_availability_only_on_the_days_they_can_help(
+    def test_approval_keeps_the_availability_the_person_gave_and_copies_nothing(
         self, host_client, tournament, req
     ):
         tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
         tournament.save(update_fields=["day_starts_at", "day_ends_at"])
         ir = LeagueFactory(tournament=tournament, abbrev="IR")
         req.set_referee_wishes([ir])
-        req.days_available = [tournament.start_date.isoformat()]
         req.save()
+        save_days(req, {tournament.start_date: None})
 
         host_client.post(_decide_url(req), {"decision": "approve"})
 
         referee = Referee.objects.get(tournament=tournament, person__user=req.user)
         tz = zoneinfo.ZoneInfo(tournament.timezone)
-        days = [w.starts_at.astimezone(tz).date() for w in referee.availability.all()]
+        days = [w.starts_at.astimezone(tz).date() for w in referee.person.availability.all()]
         assert days == [tournament.start_date]
+        assert PersonAvailability.objects.filter(person__tournament=tournament).count() == 1
 
     def test_approve_enlists_the_requester(self, host_client, host, tournament, req):
         tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
@@ -616,11 +617,7 @@ class TestDecide:
         person = referee.person
         assert (person.first_name, person.last_name, referee.active) == ("Grace", "Hopper", True)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
-        windows = referee.availability.order_by("starts_at")
-        assert [
-            (w.starts_at.astimezone(tz).hour, w.ends_at.astimezone(tz).hour) for w in windows
-        ] == [(9, 17)] * 3
+        assert not person.availability.exists()  # hours are the person's own, never copied
 
         toast = PendingToast.objects.get(recipient=req.user)
         assert toast.level == "success"
@@ -671,10 +668,10 @@ class TestDecide:
         assert not Referee.objects.exists()
 
     def test_approval_is_one_transaction(self, host_client, tournament, req, monkeypatch):
-        def fail(referee, leagues, **kwargs):
+        def fail(referee):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", fail)
+        monkeypatch.setattr("soccer.referees.experience.fill_level_if_blank", fail)
         with pytest.raises(RuntimeError):
             host_client.post(_decide_url(req), {"decision": "approve"})
         req.refresh_from_db()

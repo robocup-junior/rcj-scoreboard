@@ -23,6 +23,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from core.models import Tournament
+from core.people.availability import save_days
 from core.people.default_roles import (
     RoleTick,
     assignable_keys,
@@ -129,7 +130,7 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
     one awaiting a decision also gets ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
         people.select_related("user", "join_link", "decided_by").prefetch_related(
-            "join_link__roles"
+            "join_link__roles", "availability"
         ),
         tournament,
     )
@@ -308,7 +309,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
 
 
 #: The application fields a volunteer fills in besides names and wishes, stored as sent.
-DETAILS = ("gender", "age", "days_available", "tshirt_size", "languages", "application_note")
+DETAILS = ("gender", "age", "tshirt_size", "languages", "application_note")
 
 
 def record_application(
@@ -323,6 +324,8 @@ def record_application(
     join_link=None,
     details=None,
     review_counts=None,
+    referee_answers=None,
+    availability=None,
 ) -> Person:
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
@@ -332,12 +335,16 @@ def record_application(
     asked for, ranked after those: Referee wishes when they offer to referee (``referee``,
     ``Person.offers_to_referee``), else Volunteer wishes. ``details`` maps fields of
     :data:`DETAILS` to what they sent; ``review_counts`` maps documents to how many of each
-    they can review, or None (``documents.review_offers``).
+    they can review, or None (``documents.review_offers``). ``referee_answers`` is the referee
+    card (``core.people.referee_answers``), None when it was not asked; ``availability`` maps
+    each day they can help to None (the whole day) or a ``(from, to)`` pair, None when it was
+    not asked (``core.people.availability``).
 
     A declined person is back to ``applied`` with what they sent now. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
-    to their wishes and replaces the details and review numbers they filled in (a blank one
-    keeps the stored value, so a review number is withdrawn by entering 0); when that changes
+    to their wishes and replaces the details, referee answers, availability and review numbers they
+    filled in (a blank one keeps the stored value, so a review number is withdrawn by entering
+    0); when that changes
     their wishes or join link, ``wishes_changed_at`` marks it for a decider
     (:func:`wishes_changed`, Rulings G and AE). The caller holds the tournament lock.
     """
@@ -366,6 +373,8 @@ def record_application(
         for name, value in details.items():
             if value not in (None, "", []):
                 setattr(person, name, value)
+        if referee_answers:
+            person.referee_answers = referee_answers
         new_link = join_link is not None and join_link.pk != person.join_link_id
         # Offering to referee without an active referee add-on (one whose seat was taken away)
         # is new even when the wishes read the same.
@@ -382,10 +391,13 @@ def record_application(
             person.set_referee_wishes(leagues, offer=referee)
         for name, value in details.items():
             setattr(person, name, value)
+        person.referee_answers = referee_answers or {}
     person.join_link = join_link
     person.save()
     set_account(person, user)  # an unlinked person found by their e-mail is linked now
     approved = person.status == Person.Status.APPROVED
+    if availability is not None and (availability or not approved):
+        save_days(person, availability)
     counts = review_counts or {}
     if approved:
         counts = {doc: count for doc, count in counts.items() if count is not None}

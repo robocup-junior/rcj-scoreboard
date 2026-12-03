@@ -133,6 +133,11 @@ class Migration(migrations.Migration):
             field=models.ManyToManyField(blank=True, help_text='The roles pre-ticked when the request is approved. Never includes host.', related_name='join_links', to='core.role'),
         ),
         migrations.AddField(
+            model_name='personavailability',
+            name='person',
+            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='availability', to='core.person'),
+        ),
+        migrations.AddField(
             model_name='roleassignment',
             name='granted_by',
             field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL),
@@ -437,6 +442,10 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='regionadmin',
             constraint=models.UniqueConstraint(fields=('user', 'region'), name='core_regionadmin_user_region_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='personavailability',
+            constraint=models.CheckConstraint(condition=models.Q(('ends_at__gt', models.F('starts_at'))), name='core_personavailability_ends_after_start'),
         ),
         migrations.AddConstraint(
             model_name='roleassignment',

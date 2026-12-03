@@ -173,7 +173,7 @@ STAMPED = [
     (isf.InspectionFactory, lambda o: o.robot.team.league.tournament, None),
     (isf.PhotoFactory, lambda o: o.robot.team.league.tournament, None),
     (soccer_factories.RefereeFactory, lambda o: o.tournament, None),
-    (soccer_factories.RefereeAvailabilityFactory, lambda o: o.referee.tournament, None),
+    (soccer_factories.RefereeAvailabilityFactory, lambda o: o.person.tournament, None),
     (soccer_factories.RefereeLeagueEligibilityFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.RefereeTeamConflictFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.MatchRefereeFactory, lambda o: o.match.stage.league.tournament, None),

@@ -1,0 +1,16 @@
+{% comment %} The times of each day under "Days you can help" (core.forms.availability): a ticked day
+  with no times is the whole day (the tournament's and leagues' hours). Needs ``form``. {% endcomment %}
+<div class="mb-3 availability-times">
+  <p class="form-text mt-0 mb-1">Times (optional): only for the days you ticked. Leave both empty for the whole day.</p>
+  <ul class="availability-times-list">
+    {% for label, start, end in form.availability_rows %}
+    <li>
+      <span class="availability-times-day">{{ label }}</span>
+      <label class="visually-hidden" for="{{ start.id_for_label }}">{{ start.label }}</label>{{ start }}
+      <span aria-hidden="true">–</span>
+      <label class="visually-hidden" for="{{ end.id_for_label }}">{{ end.label }}</label>{{ end }}
+      {% if start.errors or end.errors %}<span class="invalid-feedback d-block">{% for err in start.errors %}{{ err }} {% endfor %}{% for err in end.errors %}{{ err }} {% endfor %}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>

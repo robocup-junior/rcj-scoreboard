@@ -194,39 +194,50 @@ def test_the_person_form_refuses_to_untick_referee_while_matches_are_assigned(
     assert not RoleAssignment.objects.filter(person=person, role=role).exists()
 
 
-def test_referee_form_creates_person_and_role(client_for, tournament):
+def test_adding_a_person_with_the_referee_role_makes_a_referee(client_for, tournament):
+    """People > add a person > Referee: the referee record, with every soccer league, is made."""
     league = LeagueFactory(tournament=tournament, league_type="soccer")
+    LeagueFactory(tournament=tournament, league_type="rescue")
     response = client_for("host").post(
-        _url("referee_create", tournament),
-        {"first_name": "Ada", "last_name": "Lovelace", "active": True, "leagues": [league.pk]},
+        _url("person_create", tournament),
+        {
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "assigned_roles": [str(referee_role(tournament).pk)],
+        },
     )
     assert response.status_code == 302
     person = Person.objects.get(tournament=tournament, last_name="Lovelace")
-    assert person.status == Person.Status.APPROVED
-    assert person.referee.league_eligibilities.get().league == league
+    assert person.referee.active
+    assert list(person.referee.league_eligibilities.values_list("league_id", flat=True)) == [
+        league.pk
+    ]
     assert RoleAssignment.objects.filter(person=person, role=referee_role(tournament)).exists()
 
 
-def test_referee_form_takes_the_person_of_the_same_name(client_for, tournament):
-    existing = PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+def test_giving_the_referee_role_on_the_person_page_reactivates_the_referee(client_for, tournament):
+    referee = RefereeFactory(tournament=tournament, active=False, person__last_name="Lovelace")
     client_for("host").post(
-        _url("referee_create", tournament),
-        {"first_name": " ada", "last_name": "LOVELACE ", "active": True},
+        _url("person_edit", tournament, pk=referee.person.pk),
+        {
+            "first_name": referee.person.first_name,
+            "last_name": "Lovelace",
+            "assigned_roles": [str(referee_role(tournament).pk)],
+        },
     )
-    assert (
-        Person.objects.filter(tournament=tournament).filter(last_name__iexact="lovelace").count()
-        == 1
-    )
-    assert Referee.objects.get(tournament=tournament).person == existing
+    referee.refresh_from_db()
+    assert referee.active
+    assert Referee.objects.filter(person=referee.person).count() == 1
 
 
 def test_referee_form_mails_the_referee_role_once(client_for, tournament):
     UserFactory(email="ada@example.org")
+    referee = RefereeFactory(tournament=tournament, person__first_name="Ada")
     client_for("host").post(
-        _url("referee_create", tournament),
+        _url("referee_edit", tournament, pk=referee.pk),
         {
             "first_name": "Ada",
-            "last_name": "Lovelace",
+            "last_name": referee.person.last_name,
             "active": True,
             "email": "ada@example.org",
             "grant_roles_shown": "1",
@@ -359,22 +370,6 @@ def test_approving_a_referee_sends_only_the_approval_mail(client_for, tournament
     assert [m.subject for m in mails] == [f"You are a referee at {tournament.name}"]
 
 
-def test_referee_form_with_an_unknown_email_takes_the_email_less_person_of_the_name(
-    client_for, tournament
-):
-    existing = PersonFactory(
-        tournament=tournament, first_name="Ada", last_name="Lovelace", email=""
-    )
-    client_for("host").post(
-        _url("referee_create", tournament),
-        {"first_name": "Ada", "last_name": "Lovelace", "active": True, "email": "ada@example.org"},
-    )
-    existing.refresh_from_db()
-    assert Referee.objects.get(tournament=tournament).person == existing
-    assert existing.email == "ada@example.org"
-    assert Person.objects.filter(tournament=tournament).count() == 1
-
-
 def test_referee_import_with_an_unknown_email_takes_the_email_less_person_of_the_name(
     client_for, tournament
 ):
@@ -414,26 +409,6 @@ def _committee_client(tournament):
     return client
 
 
-_FORM = {"first_name": "Ada", "last_name": "Lovelace", "active": True, "email": "ada@example.org"}
-
-
-def test_a_committee_cannot_give_a_name_matched_organizer_an_email_by_form(tournament):
-    person = _organizer_by_name(tournament)
-    response = _committee_client(tournament).post(_url("referee_create", tournament), _FORM)
-    assert "only an organizer" in str(response.context["form"].errors["email"])
-    person.refresh_from_db()
-    assert (person.email, person.user_id) == ("", None)
-    assert not Referee.objects.exists()
-
-
-def test_an_organizer_gives_a_name_matched_organizer_an_email_by_form(client_for, tournament):
-    person = _organizer_by_name(tournament)
-    client_for("host").post(_url("referee_create", tournament), _FORM)
-    person.refresh_from_db()
-    assert person.email == "ada@example.org"
-    assert Referee.objects.get().person == person
-
-
 def _import(client, tournament):
     body = b"first_name,last_name,login_email\nAda,Lovelace,ada@example.org\n"
     client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
@@ -464,8 +439,6 @@ def test_an_organizer_gives_a_name_matched_organizer_an_email_by_import(client_f
 def test_a_committee_cannot_make_a_name_matched_organizer_a_referee_without_an_email(tournament):
     person = _organizer_by_name(tournament)
     client = _committee_client(tournament)
-    response = client.post(_url("referee_create", tournament), {**_FORM, "email": ""})
-    assert "only an organizer" in str(response.context["form"].errors["email"])
     body = b"first_name,last_name\nAda,Lovelace\n"
     client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
     response = client.post(

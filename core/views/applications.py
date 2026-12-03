@@ -37,8 +37,10 @@ from core.people.applications import (
     prefilled_roles,
     wishes_changed,
 )
+from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
+from core.people.referee_answers import describe
 from core.people.service import give_role, notify_grant, set_status
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.roles import Cap, Sport
@@ -112,6 +114,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         )
         if self.tab == "approved":
             rows.sort(key=lambda person: not person.wishes_changed)  # changed wishes first
+        whole = whole_day_hours(self.tournament)
+        for person in rows:
+            person.day_picks = day_picks(person, whole=whole)
         return rows
 
     @staticmethod
@@ -128,7 +133,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             names = {name.casefold() for name in values["role"]}
             if not any(wish["role_name"].casefold() in names for wish in wishes):
                 return False
-        return "day" not in values or bool(set(values["day"]) & set(person.days_available or []))
+        return "day" not in values or bool(
+            set(values["day"]) & {day.isoformat() for day in person.day_picks}
+        )
 
     def _offer_sports(self):
         """The sports whose review numbers the caller sees on the rows: every one for
@@ -150,9 +157,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             person.ranked_wishes = sorted(
                 person.preferred_roles or [], key=lambda wish: wish["rank"]
             )
-            person.day_labels = [
-                self.days.get(day) or day for day in sorted(person.days_available or [])
-            ]
+            person.availability_lines = availability_lines(person.day_picks)
+            person.referee_card = describe(person)
             if person.wishes_changed and person.join_link_id:
                 person.requested_roles = [role.label for role in person.join_link.roles.all()]
         sport_choices = dict(League.Type.ordered_choices())
