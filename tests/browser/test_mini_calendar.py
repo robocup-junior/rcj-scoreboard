@@ -14,6 +14,7 @@ from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
+from tests.browser.conftest import open_picklist
 
 
 @pytest.fixture
@@ -204,6 +205,7 @@ def test_picking_two_teams_plans_two_slots(host_page, smoke):
     page.goto(add_url(smoke))
     page.get_by_label("One slot per team").check()
     pick = page.locator("[data-slot-pick]")
+    open_picklist(pick)
     expect(pick.locator(".pl-search")).to_be_visible()  # the standard pick list: search on top
     expect(pick).to_contain_text("Smoke League")  # grouped by league
     pick.get_by_label("Alpha").check()
@@ -260,6 +262,7 @@ def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
     page.set_viewport_size({"width": 1600, "height": 900})
     page.goto(add_url(smoke) + f"?tables={main.pk}")
     page.get_by_label("One slot per team").check()
+    open_picklist(page.locator("[data-slot-pick]"))
     page.locator("[data-slot-pick]").get_by_label("Alpha").check()
     # Wait for Alpha's own plan: the status line already said "1 calendar item scheduled" for
     # "Once", and a plan answer still on its way redraws the small calendar.
@@ -388,6 +391,7 @@ def test_the_match_page_lists_picked_referees_first(host_page, smoke):
         )
     )
     rows = page.locator(".soccer-referee-choices [data-pl-row]")
+    open_picklist(page.locator(".soccer-referee-choices"))
     cid, ann = rows.filter(has_text="Cid"), rows.filter(has_text="Ann")
     assert cid.bounding_box()["y"] > ann.bounding_box()["y"]
     cid.get_by_role("checkbox").check()

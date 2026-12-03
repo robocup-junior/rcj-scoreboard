@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 from core.models import Tournament
 from core.setup import wizard
 from core.tests.factories import LeagueFactory
+from tests.browser.conftest import open_picklist
 from tests.browser.picklist import pick
 from tests.helpers import make_caller
 
@@ -102,6 +103,7 @@ def test_ck_setup3_16_to_22_markers_and_reset_on_setup_options(host_page, smoke,
     expect(foot).to_have_text("1 setting differs from the defaults.")
     # a role: unticking one marks it changed and raises the count
     roles = section.locator("[data-opt-group]")
+    open_picklist(roles)
     first_role = roles.locator("[data-pl-row]").first
     first_role.locator('input[type="checkbox"]').uncheck()
     expect(first_role).to_have_attribute("data-chip", "changed")
@@ -140,6 +142,7 @@ def test_ck_setup3_09_the_prefilled_hours_apply_when_untouched_and_not_when_type
         expect(page.get_by_label("Hours: to", exact=True)).to_have_value("17:00")
         page.get_by_label("Name", exact=True).fill(slug)
         page.get_by_label("Slug").fill(slug)
+        open_picklist(page, 'input[name="region"]')
         page.locator(f'input[name="region"][value="{region}"]').check()
         page.locator('input[data-date-range="start"]').fill("2027-03-05")
         page.locator('input[data-date-range="end"]').fill("2027-03-06")

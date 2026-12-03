@@ -392,8 +392,8 @@ Every filtered list and every table behaves the same way:
   `data-view-swap`: they fetch the same page in the other layout and swap only the
   `[data-swap-part]` element around the list, pushing the URL.
 - **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
-- **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.web.widgets.PickList`,
-  `static/js/picklist.js`) inside a `data-auto-submit` form.
+- **Multi-select** is `_league_filter.html` (leagues) or the pick list (§ 7 Forms, Choosers)
+  inside a `data-auto-submit` form: a tick filters at once, no Apply.
 - **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");
   no separate count under the table.
 - **Bulk selection** uses a checkbox in the table header (`data-select-rows="<name>"`,
@@ -440,6 +440,22 @@ explicitly); submit buttons sit below the fields:
   <a class="btn" href="…">Cancel</a>
 </div>
 ```
+
+**Choosers.** Every choice from a list, single or multi, in a form, a table row or a filter
+bar, is the pick list (`core.web.widgets.PickList`, or `{% picklist %}` from
+`picklist_tags`; `static/js/picklist.js`), never a `<select>`. It works the same everywhere:
+
+- **Closed by default**: a field that shows the current pick (single; the "none" row's label
+  or "None" when nothing is picked) or a summary (multi: "None", one or two names, "3
+  selected"). In a form it looks like the other inputs (a `.form-select` button); in a filter
+  bar (`popover="Leagues"`) it is the bar's button "Leagues: SE, SL" (empty: "all").
+- **Click, Enter, Space or ↓ opens the panel**: a search box (only from 5 rows) and the list.
+  Single: picking a row sets it and closes the panel; the arrow keys move the pick. Multi:
+  tick freely. Esc, a click outside or Tab out closes it.
+- **No Apply button.** In a GET form (a filter bar) or a `data-auto-submit` form (an inline
+  row) a pick applies at once, a tick 300 ms after the last one; a POST form waits for its own
+  Save. `submit=False` (`data-pl-no-submit`) never submits.
+- **Without JavaScript** it is the plain radio or checkbox list, posting the same values.
 
 A ranked choice (the volunteer form's role wishes) is `core.web.widgets.RankedPicker` with
 `RankedChoiceField`: two lists, `.ranker` (available, then picked in order of preference),

@@ -3,8 +3,9 @@
 Server side it is a ``CheckboxSelectMultiple`` with groups, so the POST shape stays
 ``name=1&name=2`` and every view keeps ``getlist`` / ``cleaned_data``. Groups may nest two
 levels deep (discipline, league). Ticking never reorders: the order is the order of the
-choices. The script adds search, sticky headings with "n of m", the count and Clear; without
-it the grouped checkbox list still works.
+choices. The script adds search (from 5 rows), sticky headings with "n of m", the count and
+Clear, and closes the list into a field that shows the pick and opens the list in a panel;
+without it the grouped checkbox list still works.
 
 Single mode (``single=True``)
     radio rows: picking one replaces the previous pick and the form posts one value
@@ -65,16 +66,19 @@ class PickList(forms.CheckboxSelectMultiple):
     ``noun``         what the footer counts ("selected" by default; "teams selected").
     ``noun_one``     the same for one ("team selected"); blank: ``noun``.
     ``rows``         visible rows before the list scrolls (default 12).
-    ``popover``      a filter name ("Leagues"): the list is rendered as a compact button
-                     "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected" that opens it
-                     under the button. The enclosing form is submitted when it closes (click
-                     outside, Esc or Apply) if the selection changed. An empty selection means all.
-    ``empty``        what the popover button says for an empty selection (default ``"all"``).
-    ``submit``       False keeps the popover from submitting its form on close (a pick inside a
-                     form that other buttons submit); its Apply then only closes it.
+    ``popover``      a filter name ("Leagues"): the closed field is a filter-bar button
+                     "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected". Without it the
+                     field looks like a form control and shows the pick alone. Either way the
+                     list opens under it; a GET or ``data-auto-submit`` form submits on change
+                     (see ``static/js/picklist.js``). An empty filter selection means all.
+    ``empty``        what the field says for an empty selection (default ``"all"`` with
+                     ``popover``, else ``"None"``).
+    ``submit``       False keeps the list from ever submitting its form (a pick inside a form
+                     that other buttons submit).
     ``single``       one value: radio rows (see the module docstring).
-    ``label``        the accessible name of a single list (its ``radiogroup``); a fieldset
-                     legend names the fieldset, not the group, so every single list sets it.
+    ``label``        the accessible name of a single list's ``radiogroup`` (a fieldset legend
+                     names the fieldset, not the group, so every single list sets it) and, without
+                     ``popover``, of the field and its panel (blank: the fieldset legend).
     """
 
     template_name = "widgets/picklist.html"
@@ -98,7 +102,7 @@ class PickList(forms.CheckboxSelectMultiple):
         rows=12,
         search_label="Search",
         popover="",
-        empty="all",
+        empty="",
         submit=True,
         single=False,
         label="",
@@ -118,7 +122,7 @@ class PickList(forms.CheckboxSelectMultiple):
         self.rows = rows
         self.search_label = search_label
         self.popover = popover
-        self.empty = empty
+        self.empty = empty or ("all" if popover else "None")
         self.submit = submit
         self.single = single
         self.label = label

@@ -1,4 +1,4 @@
-// The pick list (core.web.widgets.PickList): the one entity chooser of the app.
+// The pick list (core.web.widgets.PickList): the one chooser of the app.
 //
 // Markup it works on: a container [data-picklist] with rows [data-pl-row] (each holds one
 // checkbox, or one radio in single mode) and, optionally, nested groups [data-pl-group] >
@@ -9,13 +9,29 @@
 // Single mode (radio rows): the browser keeps one pick; the arrow keys move it. The radio with
 // value "" is the "none" row: it does not count, and Clear picks it (no Clear without one).
 //
-// It adds: a search box, "n of m" in each heading, the footer "n selected - Clear", and it never
-// moves a row. Group tick, per container (data-group):
+// It adds: a search box (only from 5 rows, the "none" row not counted), "n of m" in each
+// heading, the footer "n selected - Clear", and it never moves a row. Group tick, per container
+// (data-group):
 //   all    ticks every row of the group that the search leaves shown (heading tick = filter "all SE teams")
 //   value  the heading checkbox is itself a value (it carries a name); rows below a ticked
 //          heading are greyed "via <heading>" and keep whatever they stored
 // Options: data-pl-no-clear (hide Clear), data-noun ("selected" by default), data-noun-one (the
 // same for one: "team selected"; default data-noun).
+//
+// Closed field: the widget wraps the list in [data-pl-popover] > [data-pl-pop-btn] +
+// [data-pl-pop-panel]. Without this script the button stays hidden and the list is a plain
+// radio/checkbox list. With it the list is closed into the button, which shows the pick (single:
+// its label, or the "none" row's / data-empty when nothing is picked; multi: data-empty, one or
+// two names, or "n selected"), prefixed "Label: " in a filter bar ([data-pl-filter]). Click,
+// Enter, Space or ArrowDown opens the panel (focus to the search box, or to the picked row);
+// Esc and a click outside close it. Single: picking a row closes it and focus goes back to the
+// button; the arrow keys move the pick without closing. No Apply: in a GET form (a filter) or a
+// [data-auto-submit] form (an inline row) a pick submits the form at once, a tick 300 ms after
+// the last one, through form.requestSubmit() (tab_swap.js updates a filter page in place and
+// reopens the panel); a POST form submits only with its own button; [data-pl-no-submit] (on the
+// list or an ancestor, e.g. a form that submits on pick itself) never submits. A list that
+// already sits in a <details> drop-down of its own stays open in it. refresh() also picks up
+// rows a page added to the list.
 //
 // Events (bubbling from the container):
 //   picklist:change  detail {root, name, values, count}   once after any tick, group tick, Clear, set()
@@ -28,8 +44,12 @@
 
   var BOX = 'input[type="checkbox"], input[type="radio"]';
   var NAMED = 'input[type="checkbox"][name], input[type="radio"][name]';
+  var SEARCH_FROM = 5;
   function boxOf(row) { return row.querySelector(BOX); }
   function isPick(b) { return b.checked && b.value !== ""; }
+  function rowText(row) {
+    return ((row.querySelector("label, .form-check-label") || row).textContent || "").trim();
+  }
 
   function setup(root) {
     if (root.picklist) return root.picklist;
@@ -42,20 +62,23 @@
     var noneBox = root.querySelector('[data-pl-row] input[type="radio"][value=""]');
     var single = !!root.querySelector('[data-pl-row] input[type="radio"]');
 
-    // Tools go above the list (above the table-wrap when the rows are a table body); a popover
-    // in a table cell keeps them in its panel.
+    // Tools go above the list (above the table-wrap when the rows are a table body); a closed
+    // list in a table cell keeps them in its panel.
     var table = root.closest("[data-pl-popover]") ? null : root.closest("table");
     var anchor = table ? table.closest(".table-wrap") || table : root;
-    var tools = document.createElement("div");
-    tools.className = "pl-tools";
-    var search = document.createElement("input");
-    search.type = "search";
-    search.className = "form-control form-control-sm pl-search";
-    search.placeholder = root.getAttribute("data-search-label") || "Search";
-    search.setAttribute("aria-label", "Search this list");
-    search.setAttribute("autocomplete", "off");
-    tools.appendChild(search);
-    anchor.parentNode.insertBefore(tools, anchor);
+    var search = null;
+    if (rows.filter(function (r) { return boxOf(r).value !== ""; }).length >= SEARCH_FROM) {
+      var tools = document.createElement("div");
+      tools.className = "pl-tools";
+      search = document.createElement("input");
+      search.type = "search";
+      search.className = "form-control form-control-sm pl-search";
+      search.placeholder = root.getAttribute("data-search-label") || "Search";
+      search.setAttribute("aria-label", "Search this list");
+      search.setAttribute("autocomplete", "off");
+      tools.appendChild(search);
+      anchor.parentNode.insertBefore(tools, anchor);
+    }
 
     var foot = document.createElement("div");
     foot.className = "pl-foot form-text";
@@ -72,7 +95,8 @@
       foot.appendChild(document.createTextNode(" "));
       foot.appendChild(clear);
     }
-    anchor.parentNode.insertBefore(foot, anchor.nextSibling);
+    // A single list without a "none" row has nothing to clear, and its field shows the pick.
+    if (!single || clear) anchor.parentNode.insertBefore(foot, anchor.nextSibling);
 
     function rowsOf(group) {
       return rows.filter(function (r) { return group.contains(r); });
@@ -92,7 +116,10 @@
     }
 
     function refresh() {
-      var query = search.value.trim().toLowerCase();
+      // Rows a page added since (a new template in Mail) are searched and counted too.
+      rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
+      groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
+      var query = search ? search.value.trim().toLowerCase() : "";
       rows.forEach(function (r) {
         var text = (r.textContent || "").toLowerCase();
         r.hidden = query !== "" && text.indexOf(query) === -1;
@@ -147,6 +174,7 @@
       var hiddenTicked = rows.filter(function (r) { return r.hidden && isPick(boxOf(r)); }).length;
       count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
       if (clear) clear.disabled = values().length === 0 && total === 0;
+      if (root.plShow) root.plShow(); // the closed field's text
     }
 
     function announce() {
@@ -172,8 +200,17 @@
       refresh();
       announce();
     });
-    search.addEventListener("input", refresh);
-    search.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+    if (search) {
+      search.addEventListener("input", refresh);
+      search.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") e.preventDefault();
+        if (e.key !== "ArrowDown") return;
+        // Into the list: the shown pick, else the first shown row.
+        var shown = rows.filter(isShown);
+        var to = shown.filter(function (r) { return isPick(boxOf(r)); })[0] || shown[0];
+        if (to) { e.preventDefault(); boxOf(to).focus(); }
+      });
+    }
     // Single mode: nothing picked is the "none" row.
     function noneIfEmpty() {
       if (noneBox && !values().length) noneBox.checked = true;
@@ -215,11 +252,157 @@
     return api;
   }
 
+  // -- The closed field ---------------------------------------------------------------------
+
+  var opened = []; // closed fields whose panel is open: one outside-click / Esc handler for all
+  var uid = 0;
+
+  function summary(pop, list) {
+    var picked = [];
+    // Rows and, in group mode "value", ticked headings (they carry a name): document order.
+    list.querySelectorAll('[data-pl-row] input:checked:not([value=""]), [data-pl-head] input[name]:checked').forEach(function (b) {
+      picked.push(rowText(b.closest("[data-pl-row], [data-pl-head]")));
+    });
+    var what;
+    if (list.querySelector('[data-pl-row] input[type="radio"]')) {
+      var none = list.querySelector('[data-pl-row] input[type="radio"][value=""]:checked');
+      what = picked[0] || (none && rowText(none.closest("[data-pl-row]"))) || pop.getAttribute("data-empty") || "";
+    } else if (!picked.length) {
+      what = pop.getAttribute("data-empty") || "";
+    } else if (picked.length <= 2) {
+      // A league names itself by its code: "Soccer Entry (SE)" -> "SE".
+      what = picked.map(function (text) {
+        var code = /\(([A-Z][A-Za-z0-9]{0,4})\)$/.exec(text);
+        return code ? code[1] : text;
+      }).join(", ");
+    } else {
+      what = picked.length + " selected";
+    }
+    return what;
+  }
+
+  function setupPop(pop) {
+    if (pop.plClose) return;
+    var btn = pop.querySelector("[data-pl-pop-btn]");
+    var panel = pop.querySelector("[data-pl-pop-panel]");
+    var list = pop.querySelector("[data-picklist]");
+    if (!btn || !panel || !list) return;
+    if (pop.parentElement && pop.parentElement.closest("details")) {
+      // Already in a drop-down of its own (the calendar's Leagues): the list stays open there.
+      pop.removeAttribute("data-pl-popover");
+      pop.classList.remove("pl-pop", "pl-field");
+      btn.remove();
+      return;
+    }
+    var filter = pop.hasAttribute("data-pl-filter");
+    var single = !!list.querySelector('[data-pl-row] input[type="radio"]');
+    var legend = pop.closest("fieldset") && pop.closest("fieldset").querySelector(":scope > legend");
+    var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "");
+    var form = pop.closest("form");
+    var auto = !!form && !pop.closest("[data-pl-no-submit]")
+      && (form.hasAttribute("data-auto-submit") || (form.getAttribute("method") || "get").toLowerCase() === "get");
+    var timer = null;
+    var keyMove = false;
+
+    function key() {
+      return Array.prototype.map.call(list.querySelectorAll("input[name]:checked"), function (b) { return b.value; }).sort().join("\u0000");
+    }
+    var sent = key(); // what the page shows now
+
+    btn.id = btn.id || "pl-btn-" + ++uid;
+    panel.id = panel.id || btn.id + "-panel";
+    btn.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "dialog");
+    if (label) panel.setAttribute("aria-label", label);
+
+    function show() {
+      var what = summary(pop, list);
+      btn.textContent = filter ? label + ": " + what : what;
+      if (!filter && label) btn.setAttribute("aria-label", label + ": " + what);
+    }
+    list.plShow = show;
+
+    function submitIfChanged() {
+      clearTimeout(timer);
+      if (!auto || key() === sent) return;
+      sent = key();
+      form.requestSubmit();
+    }
+
+    function open() {
+      if (!panel.hidden) return;
+      opened.slice().forEach(function (other) { other.plClose(false); });
+      panel.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+      opened.push(pop);
+      var picked = list.querySelector('[data-pl-row]:not([hidden]) input:checked');
+      var scroll = list.querySelector("[data-pl-scroll]");
+      if (picked && scroll) scroll.scrollTop = picked.closest("[data-pl-row]").offsetTop - scroll.clientHeight / 2;
+      var to = panel.querySelector(".pl-search") || picked || list.querySelector("[data-pl-row]:not([hidden]) input");
+      if (to) to.focus();
+    }
+    pop.plOpen = open; // tab_swap.js reopens a panel that was open when its form was swapped
+    pop.plClose = function (back) {
+      if (opened.indexOf(pop) !== -1) opened.splice(opened.indexOf(pop), 1);
+      if (panel.hidden || !pop.isConnected) return; // a swapped-out page's panel
+      panel.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+      show();
+      if (back) btn.focus();
+      submitIfChanged();
+    };
+
+    btn.addEventListener("click", function () { if (panel.hidden) open(); else pop.plClose(true); });
+    pop.addEventListener("keydown", function (e) {
+      keyMove = /^Arrow/.test(e.key);
+      if (e.target === btn) {
+        if (e.key === "ArrowDown") { e.preventDefault(); open(); }
+      } else if (e.key === "Enter" && e.target.matches(BOX)) {
+        e.preventDefault(); // not the form's implicit submit
+        if (single && !e.target.checked) e.target.click(); // picks it, and the click closes
+        else pop.plClose(true);
+      }
+      if (e.key === "Escape" && !panel.hidden) {
+        e.preventDefault();
+        e.stopPropagation(); // a pick list in a dialog closes, not the dialog
+        pop.plClose(true);
+      }
+    });
+    pop.addEventListener("keyup", function () { keyMove = false; });
+    // Single: a click (or Space) on a row picks it and closes; the arrow keys only move the pick.
+    list.addEventListener("click", function (e) {
+      if (!single || keyMove || !e.target.matches('input[type="radio"]')) return;
+      setTimeout(function () { pop.plClose(true); }, 0); // after the native change
+    });
+    list.addEventListener("picklist:change", function () {
+      if (single || !auto) return;
+      clearTimeout(timer);
+      timer = setTimeout(submitIfChanged, 300);
+    });
+    panel.hidden = true;
+    btn.hidden = false;
+    pop.setAttribute("data-pl-pop-ready", "");
+    show();
+  }
+
   function init(scope) {
     var base = scope || document;
     if (base.matches && base.matches("[data-picklist]")) setup(base);
     base.querySelectorAll("[data-picklist]").forEach(setup);
+    base.querySelectorAll("[data-pl-popover]").forEach(setupPop);
   }
+
+  document.addEventListener("click", function (e) {
+    opened.slice().forEach(function (pop) {
+      if (!pop.contains(e.target)) pop.plClose(false);
+    });
+  });
+  document.addEventListener("focusin", function (e) {
+    // Tabbing out of an open panel closes it, as a click outside does.
+    opened.slice().forEach(function (pop) {
+      if (!pop.contains(e.target)) pop.plClose(false);
+    });
+  });
 
   window.RCJPickList = { init: init, initAll: function () { init(document); } };
 
@@ -228,107 +411,6 @@
   } else {
     init(document);
   }
-})();
-
-// Popover mode (filter bars): [data-pl-popover] wraps a button and a panel holding a pick list.
-// The button reads "Label: all | A, B | n selected". The panel opens under the button; closing it
-// (click outside, Esc, Apply) submits the enclosing form when the selection changed; in a
-// [data-auto-submit="live"] GET form a tick submits at once (debounced) and there is no Apply.
-(function () {
-  "use strict";
-
-  function summary(pop, list) {
-    var label = pop.getAttribute("data-label") || "";
-    var names = [];
-    list.querySelectorAll('[data-pl-row] input:checked:not([value=""])').forEach(function (b) {
-      var row = b.closest("[data-pl-row]");
-      var text = ((row.querySelector("label, .form-check-label") || row).textContent || "").trim();
-      var m = /\(([^)]+)\)\s*$/.exec(text);
-      names.push(m ? m[1] : text);
-    });
-    var what = names.length === 0 ? pop.getAttribute("data-empty") || "all" : names.length <= 2 ? names.join(", ") : names.length + " selected";
-    return label + ": " + what;
-  }
-
-  function setupPop(pop) {
-    if (pop.dataset.plPopReady) return;
-    var btn = pop.querySelector("[data-pl-pop-btn]");
-    var panel = pop.querySelector("[data-pl-pop-panel]");
-    var list = pop.querySelector("[data-picklist]");
-    var apply = pop.querySelector("[data-pl-apply]");
-    if (!btn || !panel || !list) return;
-    var openValues = null;
-
-    function key() {
-      return Array.prototype.map.call(list.querySelectorAll('input[name]:checked'), function (b) { return b.value; }).sort().join("\u0000");
-    }
-    function refreshLabel() { btn.textContent = summary(pop, list); }
-    function open() {
-      openValues = key();
-      panel.hidden = false;
-      btn.setAttribute("aria-expanded", "true");
-      var search = pop.querySelector(".pl-search");
-      if (search) search.focus();
-    }
-    pop.plOpen = open; // tab_swap.js reopens a popover that was open when its form was swapped
-    // A pick list in a [data-auto-submit="live"] GET form applies on tick (debounced) and has no Apply
-    // link; the submit is caught by tab_swap.js, which updates the page in place.
-    var gform = pop.closest('form[data-auto-submit="live"]');
-    var auto = !!gform && (gform.getAttribute("method") || "get").toLowerCase() === "get";
-    var timer = null;
-    if (auto && apply) { (apply.closest(".pl-pop-foot") || apply).remove(); apply = null; }
-    function submitForm() {
-      var form = pop.closest("form");
-      if (form && !pop.closest("[data-pl-no-submit]")) { form.requestSubmit(); }
-    }
-    pop.plClose = function (submit) {
-      if (panel.hidden) return;
-      panel.hidden = true;
-      btn.setAttribute("aria-expanded", "false");
-      refreshLabel();
-      if (submit && !auto && key() !== openValues) submitForm();
-    };
-    btn.addEventListener("click", function () { if (panel.hidden) open(); else pop.plClose(true); });
-    if (apply) apply.addEventListener("click", function (e) { e.preventDefault(); pop.plClose(true); btn.focus(); });
-    list.addEventListener("picklist:change", function () {
-      refreshLabel();
-      if (!auto) return;
-      clearTimeout(timer);
-      timer = setTimeout(submitForm, 300);
-    });
-    panel.hidden = true;
-    btn.hidden = false;
-    pop.dataset.plPopReady = "1";
-    refreshLabel();
-  }
-
-  function initPops(scope) {
-    (scope || document).querySelectorAll("[data-pl-popover]").forEach(setupPop);
-  }
-  // One outside-click and one Esc handler for every popover, so a swapped-in page adds none.
-  document.addEventListener("click", function (e) {
-    document.querySelectorAll("[data-pl-popover]").forEach(function (pop) {
-      if (pop.plClose && !pop.contains(e.target)) pop.plClose(true);
-    });
-  });
-  document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape") return;
-    var pop = e.target.closest && e.target.closest("[data-pl-popover]");
-    if (!pop || !pop.plClose) return;
-    pop.plClose(true);
-    var btn = pop.querySelector("[data-pl-pop-btn]");
-    if (btn) btn.focus();
-  });
-
-  var prev = window.RCJPickList.init;
-  window.RCJPickList.init = function (scope) { prev(scope); initPops(scope); };
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { initPops(document); });
-  } else {
-    initPops(document);
-  }
   // A page swapped in by tab_swap.js carries new lists.
-  document.addEventListener("content:swapped", function () {
-    window.RCJPickList.init(document);
-  });
+  document.addEventListener("content:swapped", function () { init(document); });
 })();
