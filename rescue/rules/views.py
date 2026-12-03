@@ -30,6 +30,7 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
+from core.web.ui import tab_list
 from rescue.league_provisioning import SUBLEAGUE_STAGE_TYPES
 from rescue.models import RescueLeagueConfig
 from rescue.rules import editor, library, rescore
@@ -65,6 +66,7 @@ class RuleSetListMixin:
 
     template_name = "rescue/rule_sets.html"
     tournament_scope = None
+    carry = ()
 
     def library_edit_url(self, row):
         return reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
@@ -83,6 +85,7 @@ class RuleSetListMixin:
                 "league": leagues_cleaner(tournament, within={lg.pk for lg in leagues}),
             },
             multi=frozenset({"league"}),
+            carry=self.carry,
         )
         state = resolve_filters(self.request, tournament, spec)
         everything = RescueRuleSet.objects.filter(tournament=tournament, archived=False)
@@ -160,6 +163,44 @@ class RuleSetListMixin:
             return {**base, **self.site_context()}
         return {**base, **self.tournament_context(), "archived": self.tournament_scope.is_archived}
 
+    def apply_action(self, request, back):
+        """A posted action of the tournament's rule set list (create, copy_library, copy, update,
+        delete); ``back`` is the response that shows the list again."""
+        action = request.POST.get("action", "create")
+        pk = request.POST.get("rule_set")
+        if action == "create":
+            row = self.create_rule_set(request, self.tournament)
+            if row is None:
+                return back
+            return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=row.pk)
+        if action == "copy_library":
+            site = get_object_or_404(library_rows(), pk=pk)
+            copy = library.copy_to_tournament([site], self.tournament)[0]
+            messages.success(request, f"Copied {site.name} as {copy.name}.")
+            return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=copy.pk)
+        row = get_object_or_404(RescueRuleSet, pk=pk, tournament=self.tournament, archived=False)
+        if action == "copy":
+            copy = library.copy_one(row, self.tournament, link=False)
+            copy.source = row.source
+            copy.save(update_fields=["source"])
+            messages.success(request, f"Copied as {copy.name}.")
+        elif action == "update":
+            if row.source is None:
+                raise Http404
+            library.update_from_library(row)
+            messages.success(
+                request, f"{row.name} now has the library's rules. Nothing was re-scored."
+            )
+        elif action == "delete":
+            if library.used_by(row):
+                messages.error(request, f"{row.name} is used by a stage and cannot be deleted.")
+            else:
+                row.delete()
+                messages.success(request, "Rule set deleted.")
+        else:
+            raise Http404
+        return back
+
     def create_rule_set(self, request, tournament):
         name = " ".join((request.POST.get("name") or "").split())[:120]
         league_type = request.POST.get("league_type")
@@ -207,40 +248,7 @@ class RuleSetsView(
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
-        action = request.POST.get("action", "create")
-        pk = request.POST.get("rule_set")
-        if action == "create":
-            row = self.create_rule_set(request, self.tournament)
-            if row is None:
-                return redirect("rescue:rule_sets", slug=self.tournament.slug)
-            return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=row.pk)
-        if action == "copy_library":
-            site = get_object_or_404(library_rows(), pk=pk)
-            copy = library.copy_to_tournament([site], self.tournament)[0]
-            messages.success(request, f"Copied {site.name} as {copy.name}.")
-            return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=copy.pk)
-        row = get_object_or_404(RescueRuleSet, pk=pk, tournament=self.tournament, archived=False)
-        if action == "copy":
-            copy = library.copy_one(row, self.tournament, link=False)
-            copy.source = row.source
-            copy.save(update_fields=["source"])
-            messages.success(request, f"Copied as {copy.name}.")
-        elif action == "update":
-            if row.source is None:
-                raise Http404
-            library.update_from_library(row)
-            messages.success(
-                request, f"{row.name} now has the library's rules. Nothing was re-scored."
-            )
-        elif action == "delete":
-            if library.used_by(row):
-                messages.error(request, f"{row.name} is used by a stage and cannot be deleted.")
-            else:
-                row.delete()
-                messages.success(request, "Rule set deleted.")
-        else:
-            raise Http404
-        return redirect("rescue:rule_sets", slug=self.tournament.slug)
+        return self.apply_action(request, redirect("rescue:rule_sets", slug=self.tournament.slug))
 
 
 class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
@@ -360,15 +368,41 @@ class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
 
 
 class StageRulesView(
-    TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, TemplateView
+    TournamentLockedPostMixin,
+    RuleSetListMixin,
+    CapabilityRequiredMixin,
+    StageScopedMixin,
+    TemplateView,
 ):
-    """A run stage's rules: which rule set it scores with (choose another copy of its league)."""
+    """A run stage's rules, in two tabs: the active rule set (its elements, version status, Edit,
+    Re-score) and the templates (this tournament's rule sets and the library, with "Use for this
+    stage")."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
     template_name = "rescue/stage_rules.html"
+    carry = ("tab",)
+
+    @property
+    def tournament_scope(self):
+        return self.tournament
 
     def _stage(self):
         return _require_run_stage(_require_rescue_stage(self.stage))
+
+    @property
+    def tab(self):
+        return "templates" if self.request.GET.get("tab") == "templates" else "active"
+
+    def page_url(self, tab="active"):
+        stage = self._stage()
+        url = reverse(
+            "rescue:stage_rules",
+            kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+        )
+        return url if tab == "active" else f"{url}?tab={tab}"
+
+    def edit_url(self, row):
+        return reverse("rescue:rule_set_edit", kwargs={"slug": self.tournament.slug, "pk": row.pk})
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -377,20 +411,19 @@ class StageRulesView(
             current = rule_set_for(stage)
         except NoRuleSet:
             current = None
-        choices = RescueRuleSet.objects.filter(
-            tournament=self.tournament,
-            league_type=stage.stage_type,
-            kind=RescueRuleSet.Kind.STANDARD,
-            archived=False,
-        )
         ctx.update(
             tournament=self.tournament,
             league=stage.league,
             stage=stage,
             current=current,
-            stale=sorted(rescore.stale_counts(stage).items()) if current else [],
-            choices=[(r.pk, f"{r.name} ({r.get_kind_display()}, {r.year})") for r in choices],
-            rule_sets_url=reverse("rescue:rule_sets", kwargs={"slug": self.tournament.slug}),
+            tab=self.tab,
+            tabs=tab_list(
+                self.tab,
+                [
+                    ("active", "Active rule set", self.page_url()),
+                    ("templates", "Templates", self.page_url("templates")),
+                ],
+            ),
             stage_url=reverse(
                 "rescue:stage",
                 kwargs={
@@ -399,19 +432,22 @@ class StageRulesView(
                     "pk": stage.pk,
                 },
             ),
-            edit_url=append_next(
-                reverse(
-                    "rescue:rule_set_edit", kwargs={"slug": self.tournament.slug, "pk": current.pk}
-                ),
-                self.request.get_full_path(),
-            )
-            if current
-            else "",
+            is_site_admin=self.request.user.is_superuser,
         )
+        if self.tab == "templates":
+            ctx.update(self.list_context(), usable_type=stage.stage_type)
+        elif current:
+            ctx.update(
+                stale=sorted(rescore.stale_counts(stage).items()),
+                elements=current.definition["elements"],
+                edit_url=append_next(self.edit_url(current), self.request.get_full_path()),
+            )
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
+        if request.POST.get("action") != "use":
+            return self.apply_action(request, redirect(self.page_url("templates")))
         row = get_object_or_404(
             RescueRuleSet,
             pk=request.POST.get("rule_set") or 0,
@@ -424,9 +460,7 @@ class StageRulesView(
         messages.success(
             request, f"{stage.name} now scores with {row.name}. Nothing was re-scored."
         )
-        return redirect(
-            "rescue:stage", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
-        )
+        return redirect(self.page_url())
 
 
 class StageRescoreView(StageRulesView):

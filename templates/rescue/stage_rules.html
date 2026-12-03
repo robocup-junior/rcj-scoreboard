@@ -1,29 +1,36 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui picklist_tags %}
+{% load ui %}
 {% block page_title %}Rules · {{ stage.name }} · {% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Rules</span>{% endblock %}
 {% block tournament_heading %}Rules of {{ stage.name }}{% endblock %}
 
 {% block tournament_content %}
-{% card title="Rules in use" %}
+{% page_tabs tabs label="Rules" %}
+{% if tab == "templates" %}
+{% include "rescue/_rule_set_list.html" %}
+{% else %}
+{% card title="Active rule set" %}
   {% if current %}
-  <p><strong>{{ current.name }}</strong> <span class="muted">&middot; {{ current.year }} &middot; {{ current.definition.elements|length }} scoring element{{ current.definition.elements|length|pluralize }}</span></p>
-  {% for number, count in stale %}<p>{{ count }} run{{ count|pluralize }} scored with version {{ number }}, which is no longer the current rules.</p>{% endfor %}
+  <p><strong>{{ current.name }}</strong> <span class="muted">&middot; {{ current.year }} &middot; {{ elements|length }} scoring element{{ elements|length|pluralize }}</span></p>
+  {% if stale %}{% for number, count in stale %}<p>{{ count }} run{{ count|pluralize }} scored with version {{ number }}, which is no longer the current rules.</p>{% endfor %}
+  {% else %}<p class="muted">Every scored run used the current rules.</p>{% endif %}
   <div class="d-flex flex-wrap gap-2">
-    <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit the rules</a>
+    <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit</a>
+    <a class="btn btn-outline-secondary" href="?tab=templates">Change rule set</a>
     {% if stale %}<a class="btn btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Re-score with the current rules</a>{% endif %}
   </div>
-  {% else %}<p>This stage has no rule set yet.</p>{% endif %}
+  {% else %}<p>This stage has no rule set yet. Choose one on the Templates tab.</p>{% endif %}
 {% endcard %}
-{% card title="Change rule set" %}
-  <p>Choosing another rule set changes how runs are scored from now on. Scores already given stay as they are until you re-score.</p>
-  {% if choices %}
-  <form method="post" aria-label="Change rule set">{% csrf_token %}
-    {% picklist "rule_set" choices selected=current.pk single=True label="Rule set" id="stage-rule-set" %}
-    <button type="submit" class="btn btn-primary mt-2">Use this rule set</button>
-  </form>
-  {% else %}{% card_empty "This tournament has no rule set for this league yet." %}{% endif %}
-  <div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-outline-secondary" href="{{ rule_sets_url }}">Rule sets of this tournament</a></div>
+{% if current %}
+{% card title="Scoring elements" count=elements|length flush=True %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Scoring elements">
+      <thead><tr><th>Name</th><th>Group</th></tr></thead>
+      <tbody>{% for e in elements %}<tr><td>{{ e.label }}</td><td>{{ e.group }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
 {% endcard %}
+{% endif %}
+{% endif %}
 <div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-secondary" href="{{ stage_url }}">Back to the stage</a></div>
 {% endblock %}

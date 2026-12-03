@@ -467,3 +467,28 @@ def test_the_site_library_creates_loads_and_lists_for_site_admins(client, django
     assert RescueRuleSet.objects.filter(tournament=None, name="Site draft").exists()
     client.force_login(UserFactory())
     assert client.get(url).status_code in (302, 403)
+
+
+def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
+    stage = _run_stage()
+    tournament = stage.league.tournament
+    _host_client(client, tournament)
+    url = reverse(
+        "rescue:stage_rules",
+        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+    )
+    assert b"Scoring elements" in client.get(url).content
+    other = library.copy_to_tournament(
+        [library.library_rows().get(name="Rescue Line 2024")], tournament
+    )[0]
+    page = client.get(url, {"tab": "templates"}).content.decode()
+    assert "Use for this stage" in page and "Rescue Line 2024" in page
+    client.post(url + "?tab=templates", {"action": "use", "rule_set": other.pk})
+    assert rule_set_for(stage) == other
+    client.post(url + "?tab=templates", {"action": "copy", "rule_set": other.pk})
+    assert (
+        RescueRuleSet.objects.filter(
+            tournament=tournament, name__startswith="Rescue Line 2024"
+        ).count()
+        == 2
+    )

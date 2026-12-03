@@ -38,7 +38,7 @@ def test_edit_a_rule_and_re_score_the_run(host_page, smoke):
     page.goto(_stage_url(smoke, stage))
     expect(page.get_by_text("Rescue Line 2026").first).to_be_visible()
     page.locator("a.card-link", has_text="Rules").click()
-    page.get_by_role("link", name="Edit the rules").click()
+    page.get_by_role("link", name="Edit", exact=True).click()
     # The gap card: 10 points become 12; each card saves on its own.
     card = page.locator("details.rule-card", has=page.locator('input[name="label"][value="Gap"]'))
     card.locator("summary").click()
