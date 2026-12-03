@@ -27,10 +27,15 @@ Group modes (one per widget)
                        ``PickGroup.value``; its rows are greyed "via <heading>" and stay stored.
 """
 
+import itertools
+
 from django import forms
 
 GROUP_ALL = "all"
 GROUP_VALUE = "value"
+
+
+_ids = itertools.count(1)  # the fallback id of a list rendered without one
 
 
 class PickGroup(str):
@@ -155,7 +160,12 @@ class PickList(forms.CheckboxSelectMultiple):
 
     def tree(self, name, selected, attrs=None):
         """Nodes of the list: ``{"option": opt}`` rows and ``{"group": ...}`` headings."""
-        attrs = attrs or {}
+        attrs = dict(attrs or {})
+        # Rows and group heads link their <label for> to an id: a list rendered without one gets
+        # a per-render id, so two lists (even of the same name) never collide.
+        base = attrs.get("id") or f"pl_{name}_{next(_ids)}"
+        if "id" not in attrs:
+            attrs["id"] = base
         selected = {str(v) for v in selected}
         root: list = []
         groups: dict[tuple, dict] = {}
@@ -183,7 +193,7 @@ class PickList(forms.CheckboxSelectMultiple):
                         "total": 0,
                         "ticked": 0,
                         "checked": heading.value is not None and heading.value in selected,
-                        "id": f"{attrs.get('id') or 'pl_' + name}_g{len(groups)}",
+                        "id": f"{base}_g{len(groups)}",
                     }
                     groups[key] = node
                     siblings.append(node)
