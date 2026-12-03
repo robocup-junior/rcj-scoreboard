@@ -34,9 +34,6 @@
   {# The inspection panel above says why; the server refuses a save as well. #}
 {% else %}
 {% block judge_form %}{% endblock %}
-{% endif %}
-
-{% if not locked %}
 <form method="post" class="mt-3" data-confirm="The team did not come: mark this run as a no show? The score is 0 and the run is locked." data-confirm-label="No show" data-confirm-danger>{% csrf_token %}
   <input type="hidden" name="no_show" value="1">
   <button type="submit" class="btn btn-outline-danger">No show</button>

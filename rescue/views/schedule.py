@@ -12,7 +12,7 @@ import json
 from datetime import datetime
 
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, ProtectedError
@@ -48,7 +48,7 @@ from rescue.forms import (
 )
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRound, RescueRun
-from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, set_no_show
+from rescue.run_writes import set_no_show
 from rescue.schedule_fit import calendar_fit
 from rescue.schedule_generator import generate_schedule
 from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
@@ -464,12 +464,16 @@ class RescueRunsView(
         return redirect(self.page_url())
 
     def mark_no_show(self, request, stage):
-        """Mark the ticked runs a no-show (score 0, no time, locked); signed, cancelled and
-        no-show runs are left as they are. Staff undo it on the run's edit form."""
+        """Mark the ticked runs that were not played a no-show (score 0, no time, locked). A run
+        that carries a result (running, scored) or is signed, cancelled or already a no-show is
+        left as it is: this never wipes a judged result. Needs the right to enter results, as
+        the run's edit form does; staff undo it there."""
+        if Cap.RESULTS_ENTER not in self.staff.caps(stage.league):
+            raise PermissionDenied
         done = skipped = 0
         with transaction.atomic():
             for run in self.selected(request, stage).select_for_update():
-                if run.status in LOCKED_JUDGE_RUN_STATUSES:
+                if run.status not in RescueRun.UNPLAYED_STATUSES:
                     skipped += 1
                     continue
                 set_no_show(run)
@@ -477,7 +481,9 @@ class RescueRunsView(
         messages.success(request, f"{done} run(s) marked as a no show.")
         if skipped:
             messages.warning(
-                request, f"Left {skipped} signed, cancelled or no-show run(s) as they are."
+                request,
+                f"Left {skipped} run(s) as they are: only runs not yet played (Pending, Ready) "
+                "become a no show.",
             )
         return redirect(self.page_url())
 

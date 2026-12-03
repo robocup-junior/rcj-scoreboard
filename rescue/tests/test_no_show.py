@@ -2,13 +2,17 @@
 Runs list filter."""
 
 import json
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
+from core.roles import ROLES, Cap
 from core.tests.factories import TeamFactory, TournamentFactory
+from inspection.tests.factories import LeagueInspectionFactory
 from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
@@ -164,8 +168,48 @@ def test_the_runs_list_filters_and_marks_no_shows_in_bulk(client):
     assert [r.pk for r in client.get(url, {"status": "no_show"}).context["runs"]] == [gone.pk]
     assert "no_show" in [v for v, _ in client.get(url).context["status_choices"]]
 
-    client.post(url, {"action": "no_show", "run_id": [shown.pk, signed.pk]})
+    scored = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=55, raw_score=55)
+    scored.judge_log = {"tiles": {"1": ["checkpoint"]}}
+    scored.save()
+    ticked = [shown.pk, signed.pk, scored.pk]
+    resp = client.post(url, {"action": "no_show", "run_id": ticked})
     shown.refresh_from_db()
     signed.refresh_from_db()
+    scored.refresh_from_db()
     assert (shown.status, shown.score, shown.judge_log) == (NO_SHOW, 0, {"no_show": True})
+    # A run with a result is never wiped, however it was ticked.
     assert (signed.status, signed.score) == (RescueRun.Status.SIGNED, 70)
+    assert (scored.status, scored.score, scored.raw_score) == (RescueRun.Status.SCORED, 55, 55)
+    assert scored.judge_log == {"tiles": {"1": ["checkpoint"]}}
+    assert "Left 2 run(s) as they are" in " ".join(str(m) for m in get_messages(resp.wsgi_request))
+
+
+def test_the_bulk_no_show_needs_the_right_to_enter_results(client, monkeypatch):
+    tournament, stage, run = _world(status=RescueRun.Status.PENDING, score=0)
+    committee = ROLES["rescue.committee"]
+    monkeypatch.setitem(
+        ROLES, "rescue.committee", replace(committee, caps=committee.caps - {Cap.RESULTS_ENTER})
+    )
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _runs_url(tournament, stage.league, stage)
+
+    assert client.post(url, {"action": "no_show", "run_id": [run.pk]}).status_code == 403
+    run.refresh_from_db()
+    assert run.status == RescueRun.Status.PENDING
+
+
+def test_the_judges_no_show_follows_the_inspection_gate(client):
+    tournament, stage, run = _world(status=RescueRun.Status.PENDING, score=0)
+    LeagueInspectionFactory(
+        league=stage.league, mode="every_game", robots_per_team=1, on_missing="block"
+    )
+    run.team = TeamFactory(league=stage.league)
+    run.save()
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    url = _judge_url(stage, run)
+
+    assert 'name="no_show"' not in client.get(url).content.decode()
+    resp = client.post(url, {"no_show": "1"})
+    run.refresh_from_db()
+    assert run.status == RescueRun.Status.PENDING
+    assert "cannot play" in " ".join(str(m) for m in get_messages(resp.wsgi_request))

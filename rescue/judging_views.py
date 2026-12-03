@@ -95,13 +95,12 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         try:
             with transaction.atomic():
                 run = lock_run_for_judging(stage, self.kwargs["run_pk"])
-                if request.POST.get("no_show") == "1":
-                    # A team that did not come cannot be inspected: no gate, like Cancelled.
-                    return self._save_no_show(request, stage, run)
                 blocks = [b for b in KIND.block(run) if b.blocked]
                 if blocks:
                     messages.error(request, f"Inspection: {block_message(blocks)}")
                     return self._judge_redirect(stage, run)
+                if request.POST.get("no_show") == "1":
+                    return self._save_no_show(request, stage, run)
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
             return self._locked_response(request, stage, locked.run)
