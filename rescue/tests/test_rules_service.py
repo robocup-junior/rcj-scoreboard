@@ -426,3 +426,44 @@ def test_the_rules_card_offers_re_scoring_after_an_edit_and_the_tab_copies_from_
     site = library.library_rows().get(name="Rescue Maze 2026")
     client.post(tab, {"action": "copy_library", "rule_set": site.pk})
     assert RescueRuleSet.objects.filter(tournament=tournament, source=site).exists()
+
+
+# --- the Rule sets tab and the site library --------------------------------------------------------------
+
+
+def test_a_new_rule_set_is_valid_and_opens_in_the_editor(client):
+    tournament = _run_stage().league.tournament
+    _host_client(client, tournament)
+    tab = reverse("rescue:rule_sets", kwargs={"slug": tournament.slug})
+    resp = client.post(tab, {"name": "Club cup", "league_type": "maze"})
+    row = RescueRuleSet.objects.get(tournament=tournament, name="Club cup")
+    assert resp.status_code == 302 and resp.url == _editor_url(tournament, row)
+    assert row.league_type == "maze" and validate(row.definition) == []
+    assert client.post(tab, {"name": "Club cup", "league_type": "maze"}).status_code == 302
+    assert RescueRuleSet.objects.filter(tournament=tournament, name="Club cup").count() == 1
+
+
+def test_the_name_filter_narrows_the_copies_and_the_library(client):
+    stage = _run_stage()
+    tournament = stage.league.tournament
+    _host_client(client, tournament)
+    tab = reverse("rescue:rule_sets", kwargs={"slug": tournament.slug})
+    page = client.get(tab, {"q": "Maze"}).content.decode()
+    assert "Rescue Maze 2026" in page  # in the library
+    assert 'data-rule-set="' not in page  # the Line copy is filtered out
+    assert 'data-rule-set="' in client.get(tab, {"q": "Line"}).content.decode()
+
+
+def test_the_site_library_creates_loads_and_lists_for_site_admins(client, django_user_model):
+    from core.tests.factories import UserFactory
+
+    admin = UserFactory(is_superuser=True, is_staff=True)
+    client.force_login(admin)
+    url = reverse("rescue_rules:library")
+    client.post(url, {"action": "load"})
+    client.post(url, {"action": "create", "name": "Site draft", "league_type": "line"})
+    page = client.get(url, {"type": "simulation"}).content.decode()
+    assert "Rescue Simulation 2026" in page and "Rescue Line 2026" not in page
+    assert RescueRuleSet.objects.filter(tournament=None, name="Site draft").exists()
+    client.force_login(UserFactory())
+    assert client.get(url).status_code in (302, 403)

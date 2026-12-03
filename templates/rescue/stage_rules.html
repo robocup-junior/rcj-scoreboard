@@ -1,6 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags %}
 {% block page_title %}Rules · {{ stage.name }} · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Rules</span>{% endblock %}
 {% block tournament_heading %}Rules of {{ stage.name }}{% endblock %}
 
 {% block tournament_content %}
@@ -9,8 +10,8 @@
   <p><strong>{{ current.name }}</strong> <span class="muted">&middot; {{ current.year }} &middot; {{ current.definition.elements|length }} scoring element{{ current.definition.elements|length|pluralize }}</span></p>
   {% for number, count in stale %}<p>{{ count }} run{{ count|pluralize }} scored with version {{ number }}, which is no longer the current rules.</p>{% endfor %}
   <div class="d-flex flex-wrap gap-2">
-    <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:rule_set_edit' slug=tournament.slug pk=current.pk %}">Edit the rules</a>
-    {% if stale %}<a class="btn btn-sm btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Re-score with the current rules</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit the rules</a>
+    {% if stale %}<a class="btn btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Re-score with the current rules</a>{% endif %}
   </div>
   {% else %}<p>This stage has no rule set yet.</p>{% endif %}
 {% endcard %}
@@ -22,6 +23,7 @@
     <button type="submit" class="btn btn-primary mt-2">Use this rule set</button>
   </form>
   {% else %}{% card_empty "This tournament has no rule set for this league yet." %}{% endif %}
-  <p class="mt-3"><a href="{{ rule_sets_url }}">Rule sets of this tournament</a> &middot; <a href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to the stage</a></p>
+  <div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-outline-secondary" href="{{ rule_sets_url }}">Rule sets of this tournament</a></div>
 {% endcard %}
+<div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-secondary" href="{{ stage_url }}">Back to the stage</a></div>
 {% endblock %}

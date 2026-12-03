@@ -6,6 +6,8 @@ Library and copies share one list template and one editor, as in the other templ
 
 from __future__ import annotations
 
+import datetime
+
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404
@@ -15,64 +17,174 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.models import League
 from core.roles import Cap, Sport
 from core.shorturl import SiteAdminRequiredMixin
+from core.web.nav import append_next, safe_next_url
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    leagues_cleaner,
+    multi_cleaner,
+    resolve_filters,
+)
+from rescue.league_provisioning import SUBLEAGUE_STAGE_TYPES
+from rescue.models import RescueLeagueConfig
 from rescue.rules import editor, library, rescore
+from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules
+from rescue.rules.schema import empty_definition
 from rescue.rules.service import NoRuleSet, rule_set_for
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
+RULE_SETS_LIST = "rescue_rule_sets"
+SITE_RULE_SETS_LIST = "rescue_rule_sets_site"
+LEAGUE_TYPES = [(value, label) for value, label in RescueRuleSet.League.choices]
 
-def _used_counts(rows):
-    return dict(
-        RescueStageRules.objects.filter(rule_set__in=rows)
-        .values("rule_set")
-        .annotate(n=Count("id"))
-        .values_list("rule_set", "n")
-    )
+
+def _used_by(rows):
+    """``{rule set pk: [stage names]}`` of the stages that score with each of ``rows``."""
+    links = RescueStageRules.objects.filter(rule_set__in=rows).select_related("stage__league")
+    used: dict[int, list[str]] = {}
+    for link in links:
+        used.setdefault(link.rule_set_id, []).append(link.stage.league.abbrev)
+    return used
+
+
+def _league_types(leagues) -> set[str]:
+    """The rule set league types the Rescue ``leagues`` score with (Line Entry: line, ...)."""
+    configs = RescueLeagueConfig.objects.filter(league__in=leagues)
+    return {SUBLEAGUE_STAGE_TYPES[c.subleague] for c in configs}
 
 
 class RuleSetListMixin:
-    """The list of the Rule sets tab and of the site library page (``tournament`` None)."""
+    """The list of the Rule sets tab (this tournament's copies and the library, shaped like the
+    Checklists tab) and of the site library page (``tournament_scope`` None)."""
 
     template_name = "rescue/rule_sets.html"
     tournament_scope = None
 
-    def list_context(self):
-        tournament = self.tournament_scope
-        mine = []
-        if tournament is not None:
-            rows = list(
-                RescueRuleSet.objects.filter(tournament=tournament, archived=False).select_related(
-                    "source"
-                )
-            )
-            used = _used_counts(rows)
-            mine = [
-                {"rule_set": r, "used": used.get(r.pk, 0), "url": self.edit_url(r)} for r in rows
-            ]
-        copied = {}
-        if tournament is not None:
-            copied = {
-                r["rule_set"].source_id: r["rule_set"] for r in mine if r["rule_set"].source_id
-            }
-        lib = [
-            {"rule_set": r, "copy": copied.get(r.pk), "original_url": self.library_edit_url(r)}
-            for r in library.library_rows()
-        ]
-        return {"mine": mine, "library": lib, "scope": tournament}
-
-    def edit_url(self, row):
-        raise NotImplementedError
-
     def library_edit_url(self, row):
         return reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
+
+    def tournament_context(self):
+        tournament = self.tournament_scope
+        leagues = list(
+            League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE).order_by(
+                "order", "abbrev"
+            )
+        )
+        spec = FilterSpec(
+            key=RULE_SETS_LIST,
+            fields={
+                "q": clean_text,
+                "league": leagues_cleaner(tournament, within={lg.pk for lg in leagues}),
+            },
+            multi=frozenset({"league"}),
+        )
+        state = resolve_filters(self.request, tournament, spec)
+        everything = RescueRuleSet.objects.filter(tournament=tournament, archived=False)
+        shown, library = everything, library_rows()
+        if "q" in state.values:
+            shown = shown.filter(name__icontains=state.values["q"])
+            library = library.filter(name__icontains=state.values["q"])
+        if "league" in state.values:
+            types = _league_types(state.values["league"])
+            shown, library = (
+                shown.filter(league_type__in=types),
+                library.filter(league_type__in=types),
+            )
+        copies = {r.source_id: r for r in everything if r.source_id}
+        rows = list(shown.select_related("source"))
+        used = _used_by(rows)
+        here = self.request.get_full_path()
+        return {
+            "rows": [
+                {
+                    "rule_set": r,
+                    "url": append_next(self.edit_url(r), here),
+                    "users": used.get(r.pk, []),
+                }
+                for r in rows
+            ],
+            "library": [
+                {
+                    "rule_set": r,
+                    "copy": copies.get(r.pk),
+                    "copy_url": self.edit_url(copies[r.pk]) if r.pk in copies else "",
+                    "original_url": self.library_edit_url(r),
+                }
+                for r in library
+            ],
+            "league_groups": league_filter_groups(leagues),
+            "selected_leagues": sorted(lg.pk for lg in state.values.get("league", [])),
+            **filter_bar_context(
+                spec, state, shown=len(rows), total=everything.count(), noun="rule set"
+            ),
+        }
+
+    def site_context(self):
+        types = dict(LEAGUE_TYPES)
+        spec = FilterSpec(
+            key=SITE_RULE_SETS_LIST,
+            fields={"q": clean_text, "type": multi_cleaner(set(types))},
+            multi=frozenset({"type"}),
+        )
+        state = resolve_filters(self.request, None, spec)
+        everything = library_rows()
+        shown = everything
+        if "q" in state.values:
+            shown = shown.filter(name__icontains=state.values["q"])
+        if "type" in state.values:
+            shown = shown.filter(league_type__in=state.values["type"])
+        rows = list(shown.annotate(copy_count=Count("copies", distinct=True)))
+        return {
+            "site_rows": [{"rule_set": r, "url": self.library_edit_url(r)} for r in rows],
+            "type_choices": LEAGUE_TYPES,
+            "selected_types": state.values.get("type", []),
+            **filter_bar_context(
+                spec,
+                state,
+                shown=len(rows),
+                total=everything.count(),
+                noun="rule set",
+                choices=(("type", "League", types),),
+            ),
+        }
+
+    def list_context(self):
+        base = {"scope": self.tournament_scope, "new_for_choices": LEAGUE_TYPES, "new_for": "line"}
+        if self.tournament_scope is None:
+            return {**base, **self.site_context()}
+        return {**base, **self.tournament_context(), "archived": self.tournament_scope.is_archived}
+
+    def create_rule_set(self, request, tournament):
+        name = " ".join((request.POST.get("name") or "").split())[:120]
+        league_type = request.POST.get("league_type")
+        if not name or league_type not in dict(LEAGUE_TYPES):
+            messages.error(request, "Give the new rule set a name and a league.")
+            return None
+        taken = RescueRuleSet.objects.filter(tournament=tournament, name=name, archived=False)
+        if taken.exists():
+            messages.error(request, f"There is already a rule set called {name}.")
+            return None
+        row = RescueRuleSet.objects.create(
+            tournament=tournament,
+            name=name,
+            league_type=league_type,
+            year=datetime.date.today().year,
+            definition=empty_definition(),
+        )
+        messages.success(request, f"Created the rule set {row.name}.")
+        return row
 
 
 class RuleSetsView(
     TournamentLockedPostMixin, RuleSetListMixin, CapabilityRequiredMixin, TemplateView
 ):
-    """The tournament's Rule sets tab: its own copies, and the library to copy from."""
+    """The Rule sets tab: this tournament's rule sets and the site library to copy from."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
     capability_sport = Sport.RESCUE
@@ -95,10 +207,15 @@ class RuleSetsView(
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
-        action = request.POST.get("action")
+        action = request.POST.get("action", "create")
         pk = request.POST.get("rule_set")
+        if action == "create":
+            row = self.create_rule_set(request, self.tournament)
+            if row is None:
+                return redirect("rescue:rule_sets", slug=self.tournament.slug)
+            return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=row.pk)
         if action == "copy_library":
-            site = get_object_or_404(library.library_rows(), pk=pk)
+            site = get_object_or_404(library_rows(), pk=pk)
             copy = library.copy_to_tournament([site], self.tournament)[0]
             messages.success(request, f"Copied {site.name} as {copy.name}.")
             return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=copy.pk)
@@ -127,7 +244,7 @@ class RuleSetsView(
 
 
 class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
-    """The site library: load the bundled rule sets, open one to edit."""
+    """The site library: new rule set, load the bundled ones, open one to edit."""
 
     def edit_url(self, row):
         return self.library_edit_url(row)
@@ -140,10 +257,16 @@ class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        if request.POST.get("action") != "load":
+        action = request.POST.get("action")
+        if action == "create":
+            row = self.create_rule_set(request, None)
+            if row is not None:
+                return redirect("rescue_rules:library_edit", pk=row.pk)
+        elif action == "load":
+            written = library.load_bundled()
+            messages.success(request, f"Loaded the bundled rule sets ({written} added or updated).")
+        else:
             raise Http404
-        written = library.load_bundled()
-        messages.success(request, f"Loaded the bundled rule sets ({written} added or updated).")
         return redirect("rescue_rules:library")
 
 
@@ -158,13 +281,18 @@ class EditorMixin:
     def list_url(self) -> str:
         raise NotImplementedError
 
+    def back_url(self) -> str:
+        """Where Back goes: the page the editor was opened from (``?next=``), else the list."""
+        return safe_next_url(self.request) or self.list_url()
+
     def page(self, rule_set, *, error="", posted=None, posted_at=None, status=200):
         ctx = self.get_context_data(
             rule_set=rule_set,
             sections=editor.sections(rule_set.definition, rule_set.league_type, posted, posted_at),
             assembly=editor.ASSEMBLY,
             error=error,
-            list_url=self.list_url(),
+            list_url=self.back_url(),
+            next_url=safe_next_url(self.request),
             used_by=library.used_by(rule_set),
             copies=rule_set.copies.count() if rule_set.is_library else 0,
         )
@@ -263,6 +391,22 @@ class StageRulesView(
             stale=sorted(rescore.stale_counts(stage).items()) if current else [],
             choices=[(r.pk, f"{r.name} ({r.get_kind_display()}, {r.year})") for r in choices],
             rule_sets_url=reverse("rescue:rule_sets", kwargs={"slug": self.tournament.slug}),
+            stage_url=reverse(
+                "rescue:stage",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "abbrev": stage.league.abbrev,
+                    "pk": stage.pk,
+                },
+            ),
+            edit_url=append_next(
+                reverse(
+                    "rescue:rule_set_edit", kwargs={"slug": self.tournament.slug, "pk": current.pk}
+                ),
+                self.request.get_full_path(),
+            )
+            if current
+            else "",
         )
         return ctx
 

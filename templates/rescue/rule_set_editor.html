@@ -2,6 +2,7 @@
 {% load ui picklist_tags %}
 {# The rule set editor: one card per scoring element, bonus, multiplier and deduction; each card saves on its own. #}
 {% block page_title %}{{ rule_set.name }} · Rule sets · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ rule_set.name }}</span>{% endblock %}
 {% block tournament_heading %}{{ rule_set.name }}{% endblock %}
 
 {% block tournament_content %}
@@ -12,7 +13,7 @@
   Saving a card changes the rules for runs scored from now on. Runs that were already scored keep the rules they were scored with, and nothing is re-scored by itself.</p>
   <p class="muted">{{ assembly }}</p>
   {% if rule_set.notes %}<p><strong>Notes:</strong> {{ rule_set.notes }}</p>{% endif %}
-  <a class="btn btn-sm btn-outline-secondary" href="{{ list_url }}">Back to the rule sets</a>
+  <a class="btn btn-outline-secondary" href="{{ list_url }}">Back</a>
 {% endcard %}
 
 {% for section in sections %}
@@ -70,4 +71,5 @@
 {% endcard %}
 </div>
 {% endfor %}
+<div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-primary" href="{{ list_url }}">Done</a></div>
 {% endblock %}
