@@ -23,7 +23,7 @@ const document = new Element(); document.readyState = 'complete';
 document.querySelectorAll = () => [];
 document.createElement = () => { const el = new Element(); made.push(el); return el; };
 document.createTextNode = text => ({textContent: text});
-global.document = document; global.window = {};
+global.document = document; global.window = {addEventListener() {}};
 global.CustomEvent = class { constructor(type, detail) { this.type = type; Object.assign(this, detail); } };
 vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, '../../../static/js/picklist.js'), 'utf8'));
 

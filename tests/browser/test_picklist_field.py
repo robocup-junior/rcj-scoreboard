@@ -269,3 +269,91 @@ def test_a_list_in_a_hand_rendered_form_is_named_by_the_label_before_it(page):
     )
     page.get_by_role("button", name=re.compile("^Rooms")).click()
     expect(page.get_by_role("dialog", name="Rooms")).to_be_visible()
+
+
+def _overlays(page, panel):
+    """Every corner-inset point and the centre of the open panel hits the panel, not a page element."""
+    return page.evaluate(
+        """(sel) => {
+          const p = document.querySelector(sel).getBoundingClientRect();
+          const pts = [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]];
+          return pts.every(([x, y]) => {
+            const el = document.elementFromPoint(p.left + p.width * x, p.top + p.height * y);
+            return !!el && !!el.closest(sel);
+          });
+        }""",
+        panel,
+    )
+
+
+def test_an_open_list_floats_over_a_clipping_card_and_the_next_card(page):
+    pick = PickList(choices=LEAGUES * 4, rows=6, label="Role").render("r", [], {"id": "r"})
+    _mount(
+        page,
+        f'<section style="overflow:hidden;border:1px solid #999"><form method="get">{pick}</form></section>'
+        '<section style="position:relative;z-index:50;background:#eef;height:300px">Next card</section>',
+    )
+    page.get_by_role("button", name=re.compile("^Role")).click()
+    expect(page.locator("[data-pl-pop-panel]")).to_be_visible()
+    assert _overlays(page, "[data-pl-pop-panel]")
+    # still the list that has the keyboard focus, and Escape closes it
+    expect(page.get_by_role("searchbox")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("[data-pl-pop-panel]")).to_be_hidden()
+
+
+def test_an_open_list_in_a_scrolling_table_wrap_is_not_clipped(page):
+    pick = PickList(choices=LEAGUES * 4, rows=6, label="Role").render("r", [], {"id": "r"})
+    _mount(
+        page,
+        '<div class="table-wrap" style="overflow:auto;max-height:90px"><table class="table"><tr>'
+        f'<td>{pick}</td></tr><tr><td style="height:200px">row</td></tr></table></div><p>after</p>',
+    )
+    page.get_by_role("button", name=re.compile("^Role")).click()
+    expect(page.locator("[data-pl-pop-panel]")).to_be_visible()
+    assert _overlays(page, "[data-pl-pop-panel]")
+
+
+def test_an_open_list_near_the_bottom_flips_up_and_follows_the_field_on_scroll(page):
+    pick = PickList(choices=LEAGUES * 4, rows=6, label="Role").render("r", [], {"id": "r"})
+    _mount(
+        page,
+        f'<div style="height:1500px"></div><form method="get">{pick}</form><div style="height:20px"></div>',
+    )
+    page.set_viewport_size({"width": 900, "height": 500})
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    button = page.get_by_role("button", name=re.compile("^Role"))
+    button.click()
+    panel = page.locator("[data-pl-pop-panel]")
+    expect(panel).to_be_visible()
+    box, field = panel.bounding_box(), button.bounding_box()
+    assert box["y"] + box["height"] <= field["y"] + 1  # above the field: no room below
+    assert box["y"] >= 0
+    assert _overlays(page, "[data-pl-pop-panel]")
+    page.mouse.wheel(0, -120)
+    page.wait_for_timeout(150)
+    moved, field2 = panel.bounding_box(), button.bounding_box()
+    assert field2["y"] != field["y"]
+    assert (
+        abs(
+            (field2["y"] - (moved["y"] + moved["height"]))
+            - (field["y"] - (box["y"] + box["height"]))
+        )
+        < 3
+    )
+
+
+def test_the_team_edit_page_lists_open_in_front_of_the_cards_below(host_page, smoke):
+    from core.tests.factories import TeamFactory
+
+    page = host_page
+    team = TeamFactory(league=smoke.league, name="Wolves")
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/teams/{team.pk}/edit/")
+    buttons = page.locator(".team-details-grid [data-pl-pop-btn]")
+    expect(buttons).to_have_count(2)  # home region, other regions
+    for index in range(2):
+        buttons.nth(index).click()
+        expect(page.locator("[data-pl-pop-panel]:not([hidden])")).to_be_visible()
+        assert _overlays(page, "[data-pl-pop-panel]:not([hidden])")
+        page.keyboard.press("Escape")
+        expect(page.locator("[data-pl-pop-panel]:not([hidden])")).to_have_count(0)

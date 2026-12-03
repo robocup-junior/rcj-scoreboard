@@ -359,6 +359,9 @@
     panel.id = panel.id || btn.id + "-panel";
     btn.setAttribute("aria-controls", panel.id);
     panel.setAttribute("role", "dialog");
+    // A manual popover (top layer): no ancestor's overflow or stacking context clips or covers it.
+    var floating = typeof panel.showPopover === "function";
+    if (floating) panel.setAttribute("popover", "manual");
     if (label) panel.setAttribute("aria-label", label);
 
     function show() {
@@ -374,10 +377,29 @@
       form.requestSubmit();
     }
 
+    // Under the field, left edges aligned; flipped above it when there is no room below and more
+    // above; kept inside the window. Run on open, scroll and resize.
+    pop.plPlace = function () {
+      if (!floating || panel.hidden) return;
+      var field = btn.getBoundingClientRect();
+      var width = document.documentElement.clientWidth, height = window.innerHeight;
+      panel.style.minWidth = field.width + "px";
+      var w = panel.offsetWidth, h = panel.offsetHeight;
+      var left = field.left + w > width - 8 ? field.right - w : field.left;
+      var below = height - field.bottom - 10, above = field.top - 10;
+      var top = h > below && above > below ? field.top - 2 - h : field.bottom + 2;
+      panel.style.left = Math.max(8, left) + "px";
+      panel.style.top = Math.max(4, top) + "px";
+    };
+
     function open() {
       if (!panel.hidden) return;
       opened.slice().forEach(function (other) { other.plClose(false); });
       panel.hidden = false;
+      if (floating) {
+        panel.showPopover();
+        pop.plPlace();
+      }
       btn.setAttribute("aria-expanded", "true");
       opened.push(pop);
       var picked = list.querySelector('[data-pl-row]:not([hidden]) input:checked');
@@ -391,6 +413,7 @@
       if (opened.indexOf(pop) !== -1) opened.splice(opened.indexOf(pop), 1);
       if (panel.hidden || !pop.isConnected) return; // a swapped-out page's panel
       panel.hidden = true;
+      if (floating && panel.matches(":popover-open")) panel.hidePopover();
       btn.setAttribute("aria-expanded", "false");
       show();
       if (back) btn.focus();
@@ -436,6 +459,12 @@
     base.querySelectorAll("[data-picklist]").forEach(setup);
     base.querySelectorAll("[data-pl-popover]").forEach(setupPop);
   }
+
+  function place() { opened.forEach(function (pop) { pop.plPlace(); }); }
+  window.addEventListener("resize", place);
+  document.addEventListener("scroll", function (e) {
+    if (opened.length && !(e.target.closest && e.target.closest("[data-pl-pop-panel]"))) place();
+  }, true);
 
   document.addEventListener("click", function (e) {
     opened.slice().forEach(function (pop) {
