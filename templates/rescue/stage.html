@@ -55,8 +55,8 @@
     {% if rules and rules.can_configure %}
       <a class="card-link" href="{% url 'rescue:stage_rules' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="card-link-icon">&#9878;</div>
-        <div class="card-link-title">Rules</div>
-        <div class="card-link-desc">{{ rules.rule_set.name }} &middot; {{ rules.elements }} scoring element{{ rules.elements|pluralize }}{% if rules.stale_runs %} &middot; {{ rules.stale_runs }} run{{ rules.stale_runs|pluralize }} scored with an older version{% endif %}</div>
+        <div class="card-link-title">Rules &middot; {{ rules.rule_set.name }}{% if rules.stale_runs %} <span class="pill warn">{{ rules.stale_runs }} run{{ rules.stale_runs|pluralize }} to re-score</span>{% endif %}</div>
+        <div class="card-link-desc">Choose and edit the scoring rules.</div>
       </a>
     {% endif %}
   </div>

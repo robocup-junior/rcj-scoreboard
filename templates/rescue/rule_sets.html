@@ -1,8 +1,8 @@
 {% extends base_template %}
 {% load ui picklist_tags %}
-{# The Rule sets tab (scope is the tournament) and the site library page (scope None), shaped like the Checklists tab: a New card, a saved filter bar, this tournament's rule sets and the library to copy from. #}
-{% block page_title %}Rule sets · Rescue · {% endblock %}
-{% block tournament_heading %}{% if scope %}Rescue rule sets{% else %}Rescue rule sets (site library){% endif %}{% endblock %}
+{# The site library page, shaped like the Checklists tab: Library tools, a saved filter bar and the rule sets. #}
+{% block page_title %}Rescue rule sets · {% endblock %}
+{% block tournament_heading %}Rescue rule sets{% endblock %}
 
 {% block tournament_content %}
 {% include "rescue/_rule_set_list.html" %}

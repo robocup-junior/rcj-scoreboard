@@ -7,6 +7,8 @@ Library and copies share one list template and one editor, as in the other templ
 from __future__ import annotations
 
 import datetime
+import json
+from urllib.parse import quote
 
 from django.contrib import messages
 from django.db.models import Count
@@ -17,7 +19,7 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.roles import Cap, Sport
+from core.roles import Cap
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.nav import append_next, safe_next_url
 from core.web.saved_filters import (
@@ -28,7 +30,7 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from core.web.ui import tab_list
-from rescue.rules import editor, library, preview, rescore
+from rescue.rules import editor, editor_page, library, preview, rescore
 from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.rules.schema import empty_definition
@@ -40,15 +42,6 @@ SITE_RULE_SETS_LIST = "rescue_rule_sets_site"
 LEAGUE_TYPES = [(value, label) for value, label in RescueRuleSet.League.choices]
 
 
-def _used_by(rows):
-    """``{rule set pk: [stage names]}`` of the stages that score with each of ``rows``."""
-    links = RescueStageRules.objects.filter(rule_set__in=rows).select_related("stage__league")
-    used: dict[int, list[str]] = {}
-    for link in links:
-        used.setdefault(link.rule_set_id, []).append(link.stage.league.abbrev)
-    return used
-
-
 class RuleSetListMixin:
     """The list of the Rule sets tab (this tournament's copies and the library, shaped like the
     Checklists tab) and of the site library page (``tournament_scope`` None)."""
@@ -57,7 +50,31 @@ class RuleSetListMixin:
     tournament_scope = None
     carry = ()
     fixed: dict = {}  # tournament lists only: league_type, variant and kind the page is for
-    edit_after_create = True
+
+    def used_by(self, rows):
+        """``{rule set pk: [{"name", "url", "here"}]}``: the stages that score with each of
+        ``rows``, each linked to its Rules page (``here``: the page's own stage)."""
+        links = RescueStageRules.objects.filter(rule_set__in=rows).select_related("stage__league")
+        used: dict[int, list[dict]] = {}
+        for link in links:
+            stage = link.stage
+            url = reverse(
+                "rescue:stage_rules",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "abbrev": stage.league.abbrev,
+                    "pk": stage.pk,
+                },
+            )
+            here = getattr(self, "stage", None)
+            used.setdefault(link.rule_set_id, []).append(
+                {
+                    "name": f"{stage.league.abbrev} · {stage.name}",
+                    "url": url,
+                    "here": here is not None and here.pk == stage.pk,
+                }
+            )
+        return used
 
     def library_edit_url(self, row):
         return reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
@@ -77,7 +94,7 @@ class RuleSetListMixin:
             library = library.filter(name__icontains=state.values["q"])
         copies = {r.source_id: r for r in everything if r.source_id}
         rows = list(shown.select_related("source"))
-        used = _used_by(rows)
+        used = self.used_by(rows)
         here = self.request.get_full_path()
         return {
             "rows": [
@@ -147,17 +164,13 @@ class RuleSetListMixin:
         action = request.POST.get("action", "create")
         pk = request.POST.get("rule_set")
         if action == "create":
-            row = self.create_rule_set(request, self.tournament)
-            if row is None or not self.edit_after_create:
-                return back
-            return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=row.pk)
+            self.create_rule_set(request, self.tournament)
+            return back
         if action == "copy_library":
             site = get_object_or_404(library_rows().filter(**self.fixed), pk=pk)
             copy = library.copy_to_tournament([site], self.tournament)[0]
             messages.success(request, f"Copied {site.name} as {copy.name}.")
-            if not self.edit_after_create:
-                return back
-            return redirect("rescue:rule_set_edit", slug=self.tournament.slug, pk=copy.pk)
+            return back
         row = get_object_or_404(RescueRuleSet, pk=pk, tournament=self.tournament, archived=False)
         if action == "copy":
             copy = library.copy_one(row, self.tournament, link=False)
@@ -232,9 +245,11 @@ class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
 
 
 class EditorMixin:
-    """One rule set in one page: a card per item, saved one card at a time."""
+    """One rule set in one page: tabs of cards, one form, one Save. Add, Remove and the arrows
+    change the draft the page shows; nothing reaches the stored rules until Save."""
 
     template_name = "rescue/rule_set_editor.html"
+    can_try = False
 
     def rule_set(self) -> RescueRuleSet:
         raise NotImplementedError
@@ -243,33 +258,68 @@ class EditorMixin:
         raise NotImplementedError
 
     def back_url(self) -> str:
-        """Where Back goes: the page the editor was opened from (``?next=``), else the list."""
+        """Where Cancel goes: the page the editor was opened from (``?next=``), else the list."""
         return safe_next_url(self.request) or self.list_url()
 
-    def page(self, rule_set, *, error="", posted=None, posted_at=None, status=200, definition=None):
-        """The editor. ``definition`` (default: the saved rules) is what Try it scores with."""
-        definition = definition or rule_set.definition
-        run_pk = (posted or {}).get("try_run") or self.request.GET.get("try_run") or ""
-        tried = (
-            preview.try_it(rule_set, definition, run_pk)
-            if self.request.GET.get("try_run") is not None or posted
-            else None
+    def page(
+        self,
+        rule_set,
+        *,
+        draft=None,
+        data=None,
+        errors=None,
+        page_errors=(),
+        focus=None,
+        tab=None,
+        status=200,
+        tried=None,
+    ):
+        """The editor showing ``draft`` (default: the saved rules); ``data`` is what was typed,
+        shown in the cards that have a problem."""
+        errors = errors or {}
+        built = editor_page.build(
+            draft or rule_set.definition,
+            rule_set.league_type,
+            data=data,
+            errors=errors,
+            focus=focus,
+            counts=preview.map_counts(rule_set, rule_set.definition),
         )
+        keys = [t["key"] for t in built["tabs"]]
+        broken = next((t["key"] for t in built["tabs"] if t["n_problems"]), None)
+        wanted = self.request.GET.get("tab")
+        active = tab or broken or (wanted if wanted in keys else keys[0])
+        base = self.request.get_full_path().split("#")[0].split("?")[0]
+        keep = f"next={quote(safe_next_url(self.request))}&" if safe_next_url(self.request) else ""
+        tabs = [
+            (
+                t["key"],
+                t["label"] + (f" · {t['n_problems']} to fix" if t["n_problems"] else ""),
+                f"{base}?{keep}tab={t['key']}",
+            )
+            for t in built["tabs"]
+        ]
+        try_run = (data or {}).get("try_run") or ""
         ctx = self.get_context_data(
             rule_set=rule_set,
+            editor_tabs=tab_list(active, tabs),
+            tabs=built["tabs"],
+            active_tab=active,
+            can_try=self.can_try,
+            try_choices=preview.run_choices(rule_set) if self.can_try else [],
+            try_run=try_run,
             tried=tried,
-            try_run=run_pk,
-            try_choices=preview.run_choices(rule_set),
-            sections=editor.sections(
-                rule_set.definition,
-                rule_set.league_type,
-                posted,
-                posted_at,
-                {"counts": preview.map_counts(rule_set, rule_set.definition)},
-            ),
-            assembly=editor.ASSEMBLY,
-            error=error,
-            list_url=self.back_url(),
+            draft_json=json.dumps(draft or rule_set.definition, separators=(",", ":")),
+            problems=[
+                {"id": f"{s}-{i}", "text": next(iter(m.values()))}
+                for (s, i), m in sorted(errors.items())
+                if s != "final"
+            ]
+            if status == 400
+            else [],
+            page_errors=list(page_errors),
+            is_draft=bool(data) and status != 302,
+            back_url=self.back_url(),
             next_url=safe_next_url(self.request),
             used_by=library.used_by(rule_set),
             copies=rule_set.copies.count() if rule_set.is_library else 0,
@@ -279,64 +329,96 @@ class EditorMixin:
     def get(self, request, *args, **kwargs):
         return self.page(self.rule_set())
 
-    def save_card(self, request):
+    def save_draft(self, request):
         rule_set = self.rule_set()
         data = editor.flat(request.POST)
-        at = None
-        if data.get("action") != "add" and data.get("section") in editor.SECTIONS:
-            at = (data["section"], int(data.get("index") or 0))
-        try:
-            new = editor.apply(rule_set.definition, data, rule_set.league_type)
-        except editor.CardError as exc:
-            return self.page(rule_set, error=str(exc), posted=data, posted_at=at, status=400)
-        if data.get("action") == "try":
-            return self.page(rule_set, posted=data, posted_at=at, definition=new)
-        if new != rule_set.definition:
-            rule_set.definition = new
+        draft, errors = editor.read_draft(rule_set.definition, data, rule_set.league_type)
+        action = data.get("action", "save")
+        shown = {"draft": draft, "data": data}
+        if action.partition(":")[0] in ("add", "remove", "up", "down"):
+            section = action.split(":")[1]
+            tab = next((t[0] for t in editor.TABS if section in t[2]), None)
+            try:
+                focus = editor.act(draft, action)
+            except editor.CardError as exc:
+                if exc.at:
+                    errors[exc.at] = {"_card": str(exc)}
+                return self.page(
+                    rule_set,
+                    **shown,
+                    errors=errors,
+                    page_errors=[] if exc.at else [str(exc)],
+                    tab=tab,
+                    focus=exc.at,
+                )
+            return self.page(rule_set, **shown, errors=errors, focus=focus, tab=tab)
+        if not errors:
+            errors, page_errors = editor.problems(draft)
+        else:
+            page_errors = []
+        if errors or page_errors:
+            return self.page(rule_set, **shown, errors=errors, page_errors=page_errors, status=400)
+        if action == "try":
+            tried = preview.try_it(rule_set, draft, data.get("try_run"))
+            return self.page(rule_set, **shown, tried=tried or {"error": "Nothing to try yet."})
+        if draft != rule_set.definition:
+            rule_set.definition = draft
             rule_set.save(update_fields=["definition", "updated_at"])
             messages.success(
                 request, "Saved. Runs already scored keep the rules they were scored with."
             )
-        return redirect(request.get_full_path() + f"#{data.get('section', '')}")
+        return redirect(request.get_full_path())
 
 
 class RuleSetEditView(
-    TournamentLockedPostMixin, EditorMixin, CapabilityRequiredMixin, TemplateView
+    TournamentLockedPostMixin,
+    EditorMixin,
+    CapabilityRequiredMixin,
+    StageScopedMixin,
+    TemplateView,
 ):
+    """A tournament's rule set, opened from a stage's Rules page."""
+
     required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
+
+    def _stage(self):
+        return _require_run_stage(_require_rescue_stage(self.stage))
 
     def rule_set(self):
         return get_object_or_404(
-            RescueRuleSet, pk=self.kwargs["pk"], tournament=self.tournament, archived=False
+            RescueRuleSet,
+            pk=self.kwargs["rule_set"],
+            tournament=self.tournament,
+            league_type=self._stage().stage_type,
+            archived=False,
+        )
+
+    @property
+    def can_try(self):
+        return bool(preview.stages_of(self.rule_set()))
+
+    def rules_url(self):
+        stage = self._stage()
+        return reverse(
+            "rescue:stage_rules",
+            kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
         )
 
     def list_url(self):
-        """Back with no ``next``: the Templates tab of a stage using the rule set, else the
-        tournament's dashboard."""
-        link = self.rule_set().stage_links.select_related("stage__league").first()
-        if link is None:
-            return reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug})
-        stage = link.stage
-        return (
-            reverse(
-                "rescue:stage_rules",
-                kwargs={
-                    "slug": self.tournament.slug,
-                    "abbrev": stage.league.abbrev,
-                    "pk": stage.pk,
-                },
-            )
-            + "?tab=templates"
-        )
+        return self.rules_url() + "?tab=templates"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx.update(tournament=self.tournament, base_template="tournament/_base_tournament.html")
+        ctx.update(
+            tournament=self.tournament,
+            stage=self._stage(),
+            rules_url=self.rules_url(),
+            base_template="tournament/_base_tournament.html",
+        )
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
-        return self.save_card(request)
+        return self.save_draft(request)
 
 
 class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
@@ -352,7 +434,7 @@ class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
         return reverse("rescue_rules:library")
 
     def post(self, request, *args, **kwargs):
-        return self.save_card(request)
+        return self.save_draft(request)
 
 
 class StageRulesView(
@@ -369,7 +451,6 @@ class StageRulesView(
     required_caps = Cap.LEAGUE_CONFIGURE
     template_name = "rescue/stage_rules.html"
     carry = ("tab",)
-    edit_after_create = False
 
     @property
     def tournament_scope(self):
@@ -401,7 +482,16 @@ class StageRulesView(
         return url if tab == "active" else f"{url}?tab={tab}"
 
     def edit_url(self, row):
-        return reverse("rescue:rule_set_edit", kwargs={"slug": self.tournament.slug, "pk": row.pk})
+        stage = self._stage()
+        return reverse(
+            "rescue:rule_set_edit",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+                "rule_set": row.pk,
+            },
+        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -414,13 +504,13 @@ class StageRulesView(
             tournament=self.tournament,
             league=stage.league,
             stage=stage,
-            current=current,
+            active_rule_set=current,
             tab=self.tab,
             tabs=tab_list(
                 self.tab,
                 [
                     ("active", "Active rule set", self.page_url()),
-                    ("templates", "Templates", self.page_url("templates")),
+                    ("templates", "Rule sets", self.page_url("templates")),
                 ],
             ),
             stage_url=reverse(
@@ -437,7 +527,7 @@ class StageRulesView(
             ctx.update(self.list_context(), usable_type=stage.stage_type)
         elif current:
             ctx.update(
-                stale=sorted(rescore.stale_counts(stage).items()),
+                stale=sum(rescore.stale_counts(stage).values()),
                 elements=current.definition["elements"],
                 edit_url=append_next(self.edit_url(current), self.request.get_full_path()),
             )

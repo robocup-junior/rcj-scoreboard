@@ -91,6 +91,7 @@ EXPECTED_GATES = {
         "rescue:stage_map_import",
         "rescue:stage_maps",
         "rescue:stage_maps_pdf",
+        "rescue:rule_set_edit",
         "rescue:stage_rules",
         "rescue:stage_rescore",
         "soccer:inspection_surplus_robots",
@@ -120,7 +121,6 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
         "rescue:round_delete",
         "rescue:rounds",
-        "rescue:rule_set_edit",
         "rescue:ranking_overall",
         "rescue:ranking_runs",
         "rescue:ranking_documents",

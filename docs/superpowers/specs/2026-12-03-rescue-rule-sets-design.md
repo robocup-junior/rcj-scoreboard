@@ -260,28 +260,31 @@ a negative rate). The rules give 0. Pinned by a test; the differential test uses
 ## UI
 
 - **Rules card** on the Rescue stage page (`templates/rescue/stage.html`), phase 1 on run stages
-  (the main competition): rule set name and year, "N scoring elements", and if runs were scored with
-  an older version: "12 runs scored with version 1" + **Re-score with the current rules** (confirm
-  page listing old -> new score per run; runs without a judge log, e.g. imported or typed in by hand,
-  are listed as not re-scorable). Link to the editor; "Change rule set" picks another tournament copy
-  of the same league type. Visible to staff who can configure the league; read-only for others who
-  can see the stage.
-- **Rule sets** tab (tournament) and site library page, following docs/DESIGN.md § "Template library
-  tab": this tournament's copies (name, "copy of", year, kind, used by N stages, Edit / Update from
-  library / Copy / Delete) and the library below (Copy to tournament / Edit original).
-- **Editor (built)**: each card saves on its own (no whole-page save); the page is plain forms
-  with pick lists for choosers. Counters and inputs only have editable names (the adapters fix the
-  vocabulary). Points are a kind (fixed, by quantity, by attempt, per tile, by category, typed by the
-  judge) plus a "Values" text such as `1=10, 2=30`; a save that changes nothing changes nothing, so no
-  new version appears. One page per rule set with sections in assembly order (Counters and inputs, Scoring
-  elements, Bonuses, Multipliers, Deductions, Final). Each item is a card with a plain-language form:
-  name, group, "comes from" (map items of a kind / sections / per victim / once per run), "the judge
-  records" (tick / number / visits / choice), points (fixed, by quantity table, by attempt table, by
-  category table), limits, "Counts only if" (pick lists of other elements, inputs, counters) and a
-  one-line summary ("10 points per gap tile, once per tile"). Add / remove / reorder. Choosers are
-  pick lists (#586), no `<select>`. Validation errors from `schema.validate` shown inline. Saving a
-  copy that runs were scored with creates the next version on the next scoring; nothing re-scores
-  by itself.
+  (the main competition): "Rules · <rule set>", and a warning pill "N runs to re-score" when runs
+  were scored before the last rule change. It opens the stage's **Rules page** (heading "<stage> ·
+  Rules") with two tabs. *Active rule set*: a warning with **Re-score with the current rules**
+  (confirm page listing old -> new score per run; runs without a judge log, e.g. imported or typed
+  in by hand, are listed as not re-scorable), the rule set's name, Edit the rules, Choose another
+  rule set, and its scoring elements. *Rule sets*: following docs/DESIGN.md § "Template library
+  tab", this tournament's copies and the library, **narrowed to the stage's league** (same league
+  type, variant and main competition), with only a Name search; the New card and "Copy to
+  tournament" make a rule set for that league and return to the stage; "Use for this stage" makes
+  a copy the stage's. Visible to staff who can configure the league. There is no tournament-wide
+  rule set list; the **site library page** ("Rescue rule sets" under Settings, site admins) lists
+  every library rule set and opens "Edit original".
+- **Editor (built)**: one form per rule set with a tab per part (Scoring elements, Bonuses,
+  Multipliers, Deductions, Counters and inputs, Final score) and one Save / Cancel bar. Add, Remove
+  and the arrows change the draft the page shows; nothing is stored until Save (the page carries
+  the draft), and leaving with unsaved edits asks first. No key, JSON or syntax is shown: closed
+  choices (where an element comes from, what the judge records, the kind of points, categories,
+  counters, inputs) are pick lists of labels, tables (points by quantity, attempt or category,
+  choices, bonus parts, conditions) are editable rows, and a field only shows for the chosen way of
+  scoring. A problem is shown at its field and opens its tab. Each item is a card with a one-line
+  plain-language summary. "Try these changes" scores a stage's scored run (named by round, team and
+  map) with the draft and shows the score of each item before and after, without storing; it is
+  hidden in the library editor, which has no runs. A save that changes nothing changes nothing, so
+  no new version appears. Saving a copy that runs were scored with creates the next version on the
+  next scoring; nothing re-scores by itself.
 - Judge screens unchanged in phase 1. Each element/counter/input carries enough (`judge`, `choices`,
   `source`, labels) to generate the judge screen from the rule set later.
 

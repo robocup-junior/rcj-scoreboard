@@ -1,0 +1,30 @@
+{% load picklist_tags %}
+{# One field of a rule card (editor_page._field / _rows). A hidden-by-choice field carries data-show-name / data-show-values; rule_editor.js shows it while that field has one of the values. #}
+<div class="rule-field{% if f.kind == 'rows' %} rule-field-rows{% endif %}{% if f.error %} rule-invalid{% endif %}"{% if f.show %} data-show-name="{{ f.show.name }}" data-show-values="{{ f.show.values }}"{% endif %}>
+{% if f.kind == "check" %}
+  <div class="form-check"><input type="checkbox" class="form-check-input" id="{{ f.id }}" name="{{ f.name }}" value="1"{% if f.value %} checked{% endif %}><label class="form-check-label" for="{{ f.id }}">{{ f.label }}</label></div>
+{% elif f.kind == "pick" %}
+  {% picklist f.name f.choices selected=f.value single=True popover=f.label label=f.label submit=False empty="choose" id=f.id %}
+{% elif f.kind == "rows" %}
+  <div data-rule-rows>
+    {% if f.label %}<div class="form-label">{{ f.label }}</div>{% endif %}
+    {% for row in f.rows %}
+    <div class="rule-row"{% if row.spare %} data-spare{% endif %}>
+      {% for c in row.cells %}
+      <div class="rule-cell"{% if c.show %} data-show-name="{{ c.show.name }}" data-show-prefix="{{ c.show.prefix }}"{% endif %}>
+        {% if c.kind == "pick" %}{% picklist c.name c.choices selected=c.value single=True popover=c.label label=c.label submit=False empty="choose" id=c.id %}
+        {% else %}<label class="rule-inline" for="{{ c.id }}"><span>{{ c.label }}</span><input class="form-control" type="{% if c.kind == 'number' %}number{% else %}text{% endif %}" id="{{ c.id }}" name="{{ c.name }}" value="{{ c.value }}"></label>{% endif %}
+      </div>
+      {% endfor %}
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-row-remove hidden>Remove row</button>
+    </div>
+    {% endfor %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-row-add hidden>{{ f.add }}</button>
+  </div>
+{% else %}
+  <label class="form-label" for="{{ f.id }}">{{ f.label }}</label>
+  <input class="form-control{% if f.error %} is-invalid{% endif %}" type="{% if f.kind == 'number' %}number{% else %}text{% endif %}"{% if f.kind == 'number' %} step="1"{% endif %} id="{{ f.id }}" name="{{ f.name }}" value="{{ f.value }}"{% if f.error %} aria-invalid="true" aria-describedby="{{ f.id }}-error"{% endif %}>
+{% endif %}
+{% if f.help %}<div class="form-text">{{ f.help }}</div>{% endif %}
+{% if f.error %}<div class="invalid-feedback d-block" id="{{ f.id }}-error">{{ f.error }}</div>{% endif %}
+</div>

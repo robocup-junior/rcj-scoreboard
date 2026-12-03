@@ -13,14 +13,14 @@ from core.setup.copy_tournament import copy_setup
 from core.tests.factories import TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRun
-from rescue.rules import editor, library, rescore
+from rescue.rules import library, rescore
 from rescue.rules.engine import Instance, Observations, evaluate
 from rescue.rules.models import RescueRuleSet, RescueRuleSetVersion, RescueStageRules
 from rescue.rules.schema import empty_definition, validate
 from rescue.rules.service import NoRuleSet, ensure_stage_rules, rule_set_for, score_run
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.test_judging_line import _map_with_two_checkpoints
-from rescue.tests.views_helpers import _member, _rescue_league, _run_stage, _staff
+from rescue.tests.views_helpers import _member, _rescue_league, _run_stage
 
 pytestmark = pytest.mark.django_db
 
@@ -53,8 +53,8 @@ def test_the_bundled_rule_sets_are_valid():
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"elements": [_element("a", {"map_items": "gap"}, 1.5)]}, "whole numbers"),
-        ({"elements": [_element("a", {"children_of": "nope"}, 1)]}, "unknown parent"),
+        ({"elements": [_element("a", {"map_items": "gap"}, 1.5)]}, "must be whole"),
+        ({"elements": [_element("a", {"children_of": "nope"}, 1)]}, "no longer exists"),
         (
             {
                 "elements": [
@@ -62,7 +62,7 @@ def test_the_bundled_rule_sets_are_valid():
                     _element("b", {"children_of": "a"}, 1),
                 ]
             },
-            "depends on itself",
+            "belongs back to it",
         ),
         (
             {"elements": [_element("a", {"run": True}, {"by_quantity": {"1": 5, "3": 9}})]},
@@ -70,9 +70,9 @@ def test_the_bundled_rule_sets_are_valid():
         ),
         (
             {"bonuses": [{"key": "b", "label": "B", "terms": [{"count": "ghost"}]}]},
-            "unknown element",
+            "no longer exists",
         ),
-        ({"deductions": [{"key": "d", "counter": "ghost", "points": -1}]}, "unknown counter"),
+        ({"deductions": [{"key": "d", "counter": "ghost", "points": -1}]}, "choose the counter"),
     ],
 )
 def test_validate_names_the_problem(change, message):
@@ -300,110 +300,12 @@ def test_copying_the_setup_carries_the_edited_rules_and_leaves_no_second_default
     assert RescueRuleSet.objects.filter(tournament=target).count() == 1
 
 
-# --- editor ------------------------------------------------------------------------------------------
-
-
-def _editor_url(tournament, rule_set):
-    return reverse("rescue:rule_set_edit", kwargs={"slug": tournament.slug, "pk": rule_set.pk})
+# --- the stage's rules -------------------------------------------------------------------------------------
 
 
 def _host_client(client, tournament):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     return client
-
-
-def test_the_editor_saves_an_element_and_a_multiplier_as_whole_thousandths(client):
-    stage = _run_stage()
-    tournament = stage.league.tournament
-    rule_set = rule_set_for(stage)
-    _host_client(client, tournament)
-    gap = next(i for i, e in enumerate(rule_set.definition["elements"]) if e["key"] == "gap")
-    resp = client.post(
-        _editor_url(tournament, rule_set),
-        {
-            "section": "elements", "index": gap, "action": "save", "label": "Gap", "group": "Hazards",
-            "source": "map_items:gap", "judge": "check", "points_kind": "fixed", "points_values": "12",
-        },
-    )  # fmt: skip
-    assert resp.status_code == 302
-    resp = client.post(
-        _editor_url(tournament, rule_set),
-        {"section": "multipliers", "index": 0, "action": "save", "label": "Evacuation",
-         "factor": "1.5", "floor": "1.25", "minus": "0.05"},
-    )  # fmt: skip
-    assert resp.status_code == 302
-    rule_set.refresh_from_db()
-    assert rule_set.definition["elements"][gap]["points"] == 12
-    po = rule_set.definition["multipliers"][0]["per_occurrence"]
-    assert (po["factor_milli"], po["floor_milli"], po["minus_per_counter"]["milli"]) == (
-        1500,
-        1250,
-        50,
-    )
-
-
-def test_the_editor_refuses_more_than_three_decimals_and_keeps_the_rules(client):
-    stage = _run_stage()
-    rule_set = rule_set_for(stage)
-    before = json.dumps(rule_set.definition, sort_keys=True)
-    _host_client(client, stage.league.tournament)
-    resp = client.post(
-        _editor_url(stage.league.tournament, rule_set),
-        {"section": "multipliers", "index": 0, "action": "save", "label": "E", "factor": "1.2345"},
-    )
-    assert resp.status_code == 400
-    assert b"more than 3 decimals" in resp.content
-    rule_set.refresh_from_db()
-    assert json.dumps(rule_set.definition, sort_keys=True) == before
-
-
-def test_a_save_that_changes_nothing_changes_no_rules():
-    stage = _run_stage()
-    definition = rule_set_for(stage).definition
-    for section, count in (("elements", len(definition["elements"])), ("bonuses", 2)):
-        for index in range(count):
-            card = {
-                f["name"]: f["value"]
-                for s in editor.sections(definition, "line")
-                if s["key"] == section
-                for f in s["cards"][index]["fields"]
-            }
-            card.update(section=section, index=index, action="save")
-            # A browser posts text, and no key at all for an unticked box.
-            card = {
-                k: (v if isinstance(v, list) else ("1" if v is True else str(v)))
-                for k, v in card.items()
-                if v is not False
-            }
-            assert editor.apply(definition, card) == definition, (section, index)
-
-
-def test_add_and_remove_an_element(client):
-    stage = _run_stage()
-    tournament = stage.league.tournament
-    rule_set = rule_set_for(stage)
-    _host_client(client, tournament)
-    url = _editor_url(tournament, rule_set)
-    client.post(
-        url,
-        {"section": "elements", "action": "add", "label": "Bonus gate", "source": "map_items:gap"},
-    )
-    rule_set.refresh_from_db()
-    assert rule_set.definition["elements"][-1]["key"] == "bonus_gate"
-    last = len(rule_set.definition["elements"]) - 1
-    client.post(url, {"section": "elements", "action": "remove", "index": last})
-    rule_set.refresh_from_db()
-    assert all(e["key"] != "bonus_gate" for e in rule_set.definition["elements"])
-
-
-def test_only_staff_who_configure_the_league_may_edit(client):
-    stage = _run_stage()
-    tournament = stage.league.tournament
-    rule_set = rule_set_for(stage)
-    client.force_login(_staff(tournament, "rescue.judge"))
-    assert client.get(_editor_url(tournament, rule_set)).status_code == 403
-    client.force_login(_staff(tournament, "soccer.committee"))
-    assert client.post(_editor_url(tournament, rule_set), {"section": "final"}).status_code == 403
 
 
 def test_the_rules_card_offers_re_scoring_after_an_edit_and_the_tab_copies_from_the_library(client):
@@ -417,9 +319,14 @@ def test_the_rules_card_offers_re_scoring_after_an_edit_and_the_tab_copies_from_
     kwargs = {"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
     card = client.get(reverse("rescue:stage", kwargs=kwargs))
     assert b"Rescue Line 2026" in card.content
-    assert b"1 run scored with an older version" in card.content
+    assert b"1 run to re-score" in card.content
     page = client.get(reverse("rescue:stage_rules", kwargs=kwargs))
-    assert b"1 run scored with version 1" in page.content
+    assert b"1 run was scored before the last rule change" in page.content
+    assert b"alert-warning" in page.content and b"scored with version" not in page.content
+    assert (
+        b'<span class="cur">Rescue Line 2026</span>' not in page.content
+    )  # not a level of the path
+    assert f"{stage.name} &middot; Rules".encode() in page.content
     assert b"Re-score with the current rules" in page.content
 
 
@@ -531,70 +438,3 @@ def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
         ).count()
         == 2
     )
-
-
-# --- freedom of the editor ---------------------------------------------------------------------------
-
-
-def test_a_counter_in_use_cannot_be_removed_and_an_unused_one_can():
-    definition = rule_set_for(_run_stage()).definition
-    with pytest.raises(editor.CardError, match="used by"):
-        editor.apply(definition, {"section": "counters", "action": "remove", "index": 0})
-    added = editor.apply(definition, {"section": "counters", "action": "add", "label": "Detours"})
-    assert [c["key"] for c in added["counters"]][-1] == "detours"
-    index = len(added["counters"]) - 1
-    assert (
-        editor.apply(added, {"section": "counters", "action": "remove", "index": index})
-        == definition
-    )
-
-
-def test_a_new_element_can_be_configured_from_scratch_with_a_category_table_and_conditions():
-    definition = rule_set_for(_run_stage(stage_type="maze")).definition
-    added = editor.apply(
-        definition,
-        {
-            "section": "elements",
-            "action": "add",
-            "label": "Bonus victim",
-            "source": "map_items:victim",
-        },
-        "maze",
-    )
-    index = len(added["elements"]) - 1
-    posted = {
-        "section": "elements", "index": index, "action": "save", "label": "Bonus victim", "source": "map_items:victim",
-        "judge": "check", "points_kind": "by_attribute", "points_attrs": "victim_class, tile_class",
-        "points_values": "letter|linear=1, letter|floating=2, other|linear=3, other|floating=4",
-        "max_per_instance": "", "max_total": "4", "mult_attr": "tile_class", "mult_table": "linear=1, floating=1.5",
-        "requires": ["input:exit"], "requires_counter_0": "lop", "requires_min_0": "2",
-    }  # fmt: skip
-    new = editor.apply(added, posted, "maze")["elements"][index]
-    assert new["points"]["by_attribute"] == ["victim_class", "tile_class"]
-    assert new["multiply_by_attribute"]["table"] == {"linear": 1000, "floating": 1500}
-    assert {"input": "exit"} in new["requires"]
-    assert {"counter_at_least": {"of": "lop", "value": 2}} in new["requires"]
-    posted["points_attrs"] = "colour"
-    with pytest.raises(editor.CardError, match="categories"):
-        editor.apply(added, posted, "maze")
-
-
-def test_try_it_scores_a_run_under_unsaved_rules_and_the_editor_counts_matches(client):
-    stage = _run_stage()
-    tournament = stage.league.tournament
-    run = _scored_run(stage)
-    rule_set = rule_set_for(stage)
-    _host_client(client, tournament)
-    url = _editor_url(tournament, rule_set)
-    page = client.get(url, {"try_run": run.pk}).content.decode()
-    assert "Matches: the stretches between checkpoints" in page
-    assert f"2 on {stage.name} maps" in page
-    resp = client.post(
-        url,
-        {"section": "bonuses", "index": 1, "action": "try", "label": "Showed up", "constant": "50",
-         "try_run": str(run.pk), "when_counter_0": "", "when_min_0": "1"},
-    )  # fmt: skip
-    assert resp.status_code == 200 and b"stored score 25" in resp.content
-    assert b"<strong>70</strong>" in resp.content  # 20 points of tiles + 50
-    rule_set.refresh_from_db()
-    assert rule_set.definition["bonuses"][1]["constant"] == 5

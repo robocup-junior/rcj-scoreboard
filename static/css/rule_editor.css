@@ -1,0 +1,19 @@
+/* The rule set editor (templates/rescue/rule_set_editor.html): tabs of cards, fields in fieldsets, tables as rows. */
+[data-rule-editor] [hidden] { display: none !important; }
+.rule-panel > .panel, .rule-panel > details.panel { margin-left: 0; margin-right: 0; }
+.rule-section-title { font-size: 14px; font-weight: 600; margin: 20px 0 10px; }
+.rule-group { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+.rule-group:last-child { margin-bottom: 0; }
+.rule-legend { float: none; width: auto; padding: 0; margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--mute); }
+.rule-field { margin: 0 0 12px; max-width: 34rem; }
+.rule-field .form-control { max-width: 100%; }
+.rule-field .pl-pop-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rule-field-rows { max-width: 64rem; }
+.rule-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
+.rule-cell { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.rule-inline { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.rule-inline .form-control { width: 7rem; }
+.rule-inline input[type=text] { width: 14rem; }
+[data-rule-rows] > [data-row-add] { margin-top: 2px; }
+.rule-invalid .pl-pop-btn { border-color: var(--danger); }
+[data-spare] > [data-row-remove] { display: none; }

@@ -2,11 +2,11 @@
 {% if scope %}
 {% if not archived %}
 {% card title="New rule set" %}
-<form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New rule set">{% csrf_token %}
+<form method="post" class="d-flex flex-wrap gap-3 align-items-end" aria-label="New rule set">{% csrf_token %}
   <input type="hidden" name="action" value="create">
   <div><label class="form-label" for="new-rule-set-name">Name</label>
-    <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" placeholder="Name" required></div>
-  <p class="muted mb-2 align-self-center">For {{ fixed_label }}, the rules of this stage's league.</p>
+    <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" required></div>
+  <div><span class="form-label d-block">For</span><div class="form-control-plaintext">{{ fixed_label }}, as this stage</div></div>
   <button type="submit" class="btn btn-outline-secondary btn-field">Create rule set</button>
 </form>
 {% endcard %}
@@ -17,9 +17,8 @@
     <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New rule set">{% csrf_token %}
       <input type="hidden" name="action" value="create">
       <div><label class="form-label" for="new-rule-set-name">New rule set</label>
-        <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" placeholder="Name" required></div>
-      <div><span class="fbar-label">For</span>
-        {% picklist "league_type" new_for_choices selected=new_for single=True label="For" id="new-rule-set-for" %}</div>
+        <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" required></div>
+      <div>{% picklist "league_type" new_for_choices selected=new_for single=True popover="For" label="For" submit=False id="new-rule-set-for" %}</div>
       <button type="submit" class="btn btn-outline-secondary btn-field">Create rule set</button>
     </form>
     <form method="post" class="d-inline" aria-label="Load the bundled rule sets">{% csrf_token %}
@@ -38,25 +37,24 @@
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Rule sets">
-      <thead><tr><th>Name</th><th>League</th><th>Kind</th><th>Year</th><th>Used by</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>League</th><th>Kind</th><th>Year</th><th class="text-nowrap">Used by</th><th></th></tr></thead>
       <tbody>
         {% for row in rows %}
         {% with r=row.rule_set %}
         <tr data-rule-set="{{ r.pk }}">
-          <td>{{ r.name }}{% if r.source_id %} <span class="muted">(copy of {{ r.source.name }})</span>{% endif %}</td>
+          <td>{{ r.name }}{% if r.source_id %} <span class="muted">({% if r.source.name == r.name %}copy from the library{% else %}copy of {{ r.source.name }}{% endif %})</span>{% endif %}{% if r.pk == active_rule_set.pk %} <span class="pill ok">Used by this stage</span>{% endif %}</td>
           <td>{{ r.get_league_type_display }}</td>
           <td>{{ r.get_kind_display }}</td>
           <td>{{ r.year }}</td>
-          <td>{% if row.users %}{% for abbrev in row.users %}<span class="pill mute">{{ abbrev }}</span> {% endfor %}{% else %}<span class="muted">no stage</span>{% endif %}</td>
+          <td>{% if row.users %}{% for u in row.users %}{% if u.here %}{{ u.name }}{% else %}<a href="{{ u.url }}">{{ u.name }}</a>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}<span class="muted">no stage</span>{% endif %}</td>
           <td class="d-flex flex-wrap gap-2 align-items-center">
-            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
-            {% if usable_type and r.league_type == usable_type and r.kind == "standard" and not archived %}
-              {% if r.pk == current.pk %}<span class="pill ok">Active</span>{% else %}
+            {% if usable_type and r.pk != active_rule_set.pk and not archived %}
               <form method="post" class="d-inline">{% csrf_token %}
                 <input type="hidden" name="action" value="use"><input type="hidden" name="rule_set" value="{{ r.pk }}">
-                <button type="submit" class="btn btn-sm btn-primary">Use for this stage</button>
-              </form>{% endif %}
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Use for this stage</button>
+              </form>
             {% endif %}
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
             {% if not archived %}
             {% if r.source_id %}
               <form method="post" class="d-inline" data-confirm="Replace every rule of {{ r.name }} with the library's current rules? Scores already given are not changed." data-confirm-label="Update from library">{% csrf_token %}
@@ -70,7 +68,7 @@
             </form>
             {% if row.users %}
               <span title="Used by {{ row.users|join:', ' }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ r.name }} (used by a stage)">Delete</button></span>
-              <span class="muted small">Used by a stage &middot; change it on the stage's Rules page</span>
+              <span class="muted small">{% if row.users|length == 1 and row.users.0.here %}This stage scores with it.{% else %}Used by {% for u in row.users %}{{ u.name }}{% if not forloop.last %}, {% endif %}{% endfor %}; choose another rule set there first.{% endif %}</span>
             {% else %}
               <form method="post" class="d-inline" data-confirm="Delete {{ r.name }}? Scores already given keep the rules they were scored with." data-confirm-label="Delete the rule set" data-confirm-danger>{% csrf_token %}
                 <input type="hidden" name="action" value="delete"><input type="hidden" name="rule_set" value="{{ r.pk }}">
@@ -99,7 +97,7 @@
         {% for row in library %}
         {% with t=row.rule_set %}
         <tr>
-          <td>{{ t.name }}{% if t.notes %}<div class="muted small">{{ t.notes }}</div>{% endif %}</td>
+          <td>{{ t.name }}</td>
           <td>{{ t.get_league_type_display }}</td>
           <td>{{ t.get_kind_display }}</td>
           <td>{{ t.year }}</td>

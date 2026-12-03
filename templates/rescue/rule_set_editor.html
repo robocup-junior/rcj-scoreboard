@@ -1,93 +1,92 @@
 {% extends base_template %}
-{% load ui picklist_tags %}
-{# The rule set editor: one card per scoring element, bonus, multiplier and deduction; each card saves on its own. #}
-{% block page_title %}{{ rule_set.name }} · Rule sets · {% endblock %}
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ rule_set.name }}</span>{% endblock %}
+{% load static ui picklist_tags %}
+{# The rule set editor: one form with a tab per part of the rules; Add, Remove and the arrows change the draft the page shows, and Save stores it. Needs: rule_set, tabs (editor_page.build), editor_tabs, active_tab, back_url; a stage's editor also stage and rules_url. #}
+{% block page_title %}{{ rule_set.name }} · {% endblock %}
+{% block topbar_crumbs_extra %}{% if rules_url %}<span class="sep">/</span><a href="{{ rules_url }}">Rules</a>{% endif %}<span class="sep">/</span><span class="cur">{{ rule_set.name }}</span>{% endblock %}
 {% block tournament_heading %}{{ rule_set.name }}{% endblock %}
 
 {% block tournament_content %}
-{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-{% card title="About these rules" %}
-  <p>{{ rule_set.get_league_type_display }} &middot; {{ rule_set.get_kind_display }} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
-  {% if rule_set.is_library %}This is the library original: {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own rules.{% else %}Stages using it: {% if used_by %}{{ used_by|join:", " }}{% else %}none{% endif %}.{% endif %}
-  Saving a card changes the rules for runs scored from now on. Runs that were already scored keep the rules they were scored with, and nothing is re-scored by itself.</p>
-  <p class="muted">{{ assembly }}</p>
-  {% if rule_set.notes %}<p><strong>Notes:</strong> {{ rule_set.notes }}</p>{% endif %}
-  <a class="btn btn-outline-secondary" href="{{ list_url }}">Back</a>
-{% endcard %}
-
-{% card title="Try it" %}
-  <form method="get" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Try it">
-    <div><span class="fbar-label">Score this run</span>
-      {% picklist "try_run" try_choices selected=try_run single=True label="Run to try" id="try-run" %}</div>
-    <button type="submit" class="btn btn-outline-secondary btn-field">Show the score</button>
-  </form>
-  <p class="muted mt-2">Pick a scored run of a stage that uses these rules, then press Try on a card to see its score with that card's changes before saving them.</p>
-  {% if tried %}
-    {% if tried.error %}<p>{{ tried.error }}</p>{% else %}
-    <p><strong>{{ tried.label }}</strong>: <strong>{{ tried.score }}</strong> with these rules{% if tried.stored is not None %}, stored score {{ tried.stored }}{% endif %} (raw {{ tried.raw_score }}).</p>
-    <ul class="mb-0">{% for b in tried.breakdown %}<li>{{ b.label }}: {% if b.factor %}x{{ b.factor }}{% else %}{{ b.points }}{% endif %}</li>{% endfor %}</ul>
-    {% endif %}
-  {% endif %}
-{% endcard %}
-
-{% for section in sections %}
-<div id="{{ section.key }}">
-{% card title=section.title count=section.cards|length collapsible=True %}
-  {% for card in section.cards %}
-  <details class="rule-card border rounded mb-3"{% if card.open %} open{% endif %}>
-  <summary class="p-3"><strong>{{ card.title }}</strong>{% if card.summary %} <span class="muted small">&middot; {{ card.summary }}</span>{% endif %}</summary>
-  <form method="post" class="p-3 pt-0" aria-label="{{ card.title }}">{% csrf_token %}
-    <input type="hidden" name="try_run" value="{{ try_run }}">
-    {% if card.matches %}<p class="muted small">{{ card.matches }}</p>{% endif %}
-    <input type="hidden" name="section" value="{{ section.key }}">
-    <input type="hidden" name="index" value="{{ card.index }}">
-    <div class="d-flex flex-wrap gap-3 align-items-start">
-      {% for f in card.fields %}
-      <div class="rule-field">
-        {% if f.kind == "check" %}
-          <label class="form-check"><input type="checkbox" class="form-check-input" name="{{ f.name }}" value="1"{% if f.value %} checked{% endif %}> <span>{{ f.label }}</span></label>
-        {% elif f.kind == "pick" %}
-          <span class="fbar-label">{{ f.label }}</span>
-          {% picklist f.name f.choices selected=f.value single=True label=f.label id=f.name|add:"-"|add:section.key|add:"-"|add:card.index|stringformat:"s" %}
-        {% elif f.kind == "multi" %}
-          <span class="fbar-label">{{ f.label }}</span>
-          {% picklist f.name f.choices selected=f.value label=f.label noun="selected" id=f.name|add:"-"|add:section.key|add:"-"|add:card.index|stringformat:"s" %}
-        {% elif f.kind == "area" %}
-          <label class="form-label" for="{{ section.key }}-{{ card.index }}-{{ f.name }}">{{ f.label }}</label>
-          <textarea class="form-control" rows="3" id="{{ section.key }}-{{ card.index }}-{{ f.name }}" name="{{ f.name }}">{{ f.value }}</textarea>
-        {% else %}
-          <label class="form-label" for="{{ section.key }}-{{ card.index }}-{{ f.name }}">{{ f.label }}</label>
-          <input class="form-control" type="{% if f.kind == 'number' %}number{% else %}text{% endif %}" id="{{ section.key }}-{{ card.index }}-{{ f.name }}" name="{{ f.name }}" value="{{ f.value }}">
-          {% if f.help %}<div class="muted small">{{ f.help }}</div>{% endif %}
-        {% endif %}
-      </div>
-      {% endfor %}
-    </div>
-    <div class="d-flex flex-wrap gap-2 mt-3">
-      <button type="submit" name="action" value="save" class="btn btn-sm btn-primary">Save</button>
-      {% if section.key != "final" %}<button type="submit" name="action" value="try" class="btn btn-sm btn-outline-secondary">Try</button>{% endif %}
-      {% if card.movable %}
-      <button type="submit" name="action" value="up" class="btn btn-sm btn-outline-secondary" aria-label="Move up">&uarr;</button>
-      <button type="submit" name="action" value="down" class="btn btn-sm btn-outline-secondary" aria-label="Move down">&darr;</button>
-      <button type="submit" name="action" value="remove" class="btn btn-sm btn-outline-danger">Remove</button>
-      {% endif %}
-    </div>
-  </form>
-  </details>
-  {% endfor %}
-  {% if section.can_add %}
-  <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Add to {{ section.title }}">{% csrf_token %}
-    <input type="hidden" name="section" value="{{ section.key }}"><input type="hidden" name="action" value="add">
-    <div><label class="form-label" for="add-{{ section.key }}">Name</label>
-      <input class="form-control" id="add-{{ section.key }}" name="label" maxlength="120" required></div>
-    {% if section.add_sources %}<div><span class="fbar-label">Comes from</span>
-      {% picklist "source" section.add_sources selected="run" single=True label="Comes from" id="add-source" %}</div>{% endif %}
-    <button type="submit" class="btn btn-outline-secondary btn-field">Add</button>
-  </form>
-  {% endif %}
-{% endcard %}
+<link rel="stylesheet" href="{% static 'css/rule_editor.css' %}">
+<p class="muted">{{ rule_set.get_league_type_display }} &middot; {{ rule_set.get_kind_display }} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
+  {% if rule_set.is_library %}This is the library original: {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep{{ copies|pluralize }} their own rules.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}no stage yet{% endif %}.{% endif %}
+  Saving changes the rules for runs scored from now on. Runs scored before keep their score until you re-score them.</p>
+{% if rule_set.notes %}<p class="muted">{{ rule_set.notes }}</p>{% endif %}
+{% if page_errors or problems %}
+<div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
+  <h2 class="h6 alert-heading mb-1">Not saved</h2>
+  <p class="mb-1">Fix the problems below and save again.</p>
+  <ul class="mb-0">
+    {% for text in page_errors %}<li>{{ text }}</li>{% endfor %}
+    {% for p in problems %}<li><a href="#{{ p.id }}" class="alert-link jump-link">{{ p.text }}</a></li>{% endfor %}
+  </ul>
 </div>
-{% endfor %}
-<div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-primary" href="{{ list_url }}">Done</a></div>
+{% endif %}
+
+<form method="post" id="rule-editor-form" data-rule-editor{% if is_draft %} data-unsaved{% endif %} novalidate>
+  {% csrf_token %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <input type="hidden" name="draft" value="{{ draft_json }}">
+  {# The first submit button is the one Enter presses: it is Save, not the first card's arrow. #}
+  <button type="submit" name="action" value="save" class="d-none" tabindex="-1" aria-hidden="true">Save</button>
+  {% page_tabs editor_tabs label="Parts of the rules" mode="panels" %}
+
+  {% if can_try %}
+  {% card title="Try these changes" %}
+    <p class="muted">Score a run that was already scored with the changes on this page, before you save them. Nothing is stored.</p>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      {% picklist "try_run" try_choices selected=try_run single=True popover="Run" label="Run to try" submit=False empty="a blank run" id="try-run" %}
+      <button type="submit" name="action" value="try" class="btn btn-outline-secondary">Try these changes</button>
+    </div>
+    {% if tried %}
+      {% if tried.error %}<p class="mt-3 mb-0">{{ tried.error }}</p>{% else %}
+      <p class="mt-3">Score with these changes: <strong>{{ tried.score }}</strong>{% if tried.stored is not None %}. Scored now: {{ tried.stored }}.{% endif %}</p>
+      <div class="table-wrap"><table class="table table-sm table-borderless mb-0" aria-label="Score by item">
+        <thead><tr><th>Item</th>{% if tried.has_before %}<th class="text-end">Scored now</th>{% endif %}<th class="text-end">With these changes</th></tr></thead>
+        <tbody>{% for r in tried.rows %}<tr><td>{{ r.label }}</td>{% if tried.has_before %}<td class="text-end mono">{{ r.before|default:"–" }}</td>{% endif %}<td class="text-end mono">{{ r.after|default:"–" }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    {% endif %}
+  {% endcard %}
+  {% endif %}
+
+  {% for tab in tabs %}
+  <div class="rule-panel" data-tab-{{ tab.key }} data-rule-panel="{{ tab.key }}"{% if tab.key != active_tab %} hidden{% endif %}>
+    <p class="muted">{{ tab.intro }}</p>
+    {% for section in tab.sections %}
+      {% if section.title %}<h2 class="rule-section-title">{{ section.title }}</h2>{% endif %}
+      {% for card in section.cards %}
+        {% card id=card.id title=card.title subtitle=card.summary collapsible=True collapsed=card.closed %}
+          {% card_pills %}{% if card.has_problem %}<span class="pill danger">Needs fixing</span>{% endif %}{% endcard_pills %}
+          {% card_actions %}
+            <button type="submit" name="action" value="up:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-secondary" aria-label="Move {{ card.title }} up"{% if card.first %} disabled{% endif %}>&uarr;</button>
+            <button type="submit" name="action" value="down:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-secondary" aria-label="Move {{ card.title }} down"{% if card.last %} disabled{% endif %}>&darr;</button>
+            <button type="submit" name="action" value="remove:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-danger">Remove</button>
+          {% endcard_actions %}
+          <div{% if card.focus %} data-rule-focus{% endif %}>
+          {% if card.problem %}<div class="alert alert-danger" role="alert">{{ card.problem }}</div>{% endif %}
+          {% if card.note %}<p class="muted small">{{ card.note }}</p>{% endif %}
+          {% include "rescue/_rule_groups.html" with groups=card.groups %}
+          </div>
+        {% endcard %}
+      {% empty %}
+        {% card_empty "None yet." %}
+      {% endfor %}
+      <p><button type="submit" name="action" value="add:{{ section.key }}" class="btn btn-outline-secondary">{{ section.add_label }}</button></p>
+    {% endfor %}
+    {% if tab.final %}
+      {% card title="Rounding and limits" %}
+        {% if tab.final.problem %}<div class="alert alert-danger" role="alert">{{ tab.final.problem }}</div>{% endif %}
+        {% include "rescue/_rule_groups.html" with groups=tab.final.groups %}
+      {% endcard %}
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+    <button type="submit" name="action" value="save" class="btn btn-primary">Save</button>
+    <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
+  </div>
+</form>
+<script src="{% static 'js/editor_tabs.js' %}"></script>
+<script src="{% static 'js/rule_editor.js' %}"></script>
 {% endblock %}
