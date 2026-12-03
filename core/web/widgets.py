@@ -242,6 +242,8 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["single"] = self.single
         widget["label"] = self.label
         widget["select_all"] = self.select_all
+        # render_with_error_aria puts these on the widget; the field button carries them.
+        widget["describedby"] = (attrs or {}).get("aria-describedby", "")
         return context
 
 
