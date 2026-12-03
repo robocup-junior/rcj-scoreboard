@@ -113,8 +113,9 @@
   });
   document.addEventListener('change', (e) => {
     const control = e.target.closest('[data-slot-field]'), row = control && control.closest('tr[data-slot]');
-    if (!row || !slots[+row.dataset.slot]) return;
-    slots[+row.dataset.slot][control.dataset.slotField] = e.target.value; // the picked radio of the cell's pick list
+    // Only the picked radio: the pick list's own search box fires change too (5+ judges).
+    if (!row || !slots[+row.dataset.slot] || !e.target.matches('input[type=radio]')) return;
+    slots[+row.dataset.slot][control.dataset.slotField] = e.target.value;
     unchecked.add(+row.dataset.slot);
     check();
   });
