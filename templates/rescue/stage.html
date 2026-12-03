@@ -52,6 +52,13 @@
         <div class="card-link-desc">Team standings: best-N and normalized ranking modes.</div>
       </a>
     {% endif %}
+    {% if rules and rules.can_configure %}
+      <a class="card-link" href="{% url 'rescue:stage_rules' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        <div class="card-link-icon">&#9878;</div>
+        <div class="card-link-title">Rules</div>
+        <div class="card-link-desc">{{ rules.rule_set.name }} &middot; {{ rules.elements }} scoring element{{ rules.elements|pluralize }}{% if rules.stale_runs %} &middot; {{ rules.stale_runs }} run{{ rules.stale_runs|pluralize }} scored with an older version{% endif %}</div>
+      </a>
+    {% endif %}
   </div>
   <div class="meta-row">
     <span class="pill mute">{{ field_count }} tournament field(s)</span>

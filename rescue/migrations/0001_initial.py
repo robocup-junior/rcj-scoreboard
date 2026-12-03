@@ -89,7 +89,7 @@ class Migration(migrations.Migration):
                 ('status', models.CharField(choices=[('pending', 'Pending'), ('ready', 'Ready'), ('running', 'Running'), ('scored', 'Scored'), ('signed', 'Signed'), ('cancelled', 'Cancelled')], default='pending', max_length=16)),
                 ('adjustment', models.SmallIntegerField(default=0, help_text='Percentage adjustment applied to the raw score.', validators=[django.core.validators.MinValueValidator(-100), django.core.validators.MaxValueValidator(100)])),
                 ('comment', models.TextField(blank=True)),
-                ('judge_log', models.JSONField(blank=True, default=dict, help_text="Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/exitBonus/showedUp/misidentification) driving score/raw_score via rescue.judging's ported scoring engine. Empty when scored the plain manual way instead. Source: rcj-rescue-cms-1's persistent per-run tiles/LoPs/rescueOrder fields, consumed by helper/scoreCalculatorRules/2026.js.")),
+                ('judge_log', models.JSONField(blank=True, default=dict, help_text="Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/exitBonus/showedUp/misidentification) driving score/raw_score via the stage's rule set (rescue.rules). Empty when scored the plain manual way instead. Source: rcj-rescue-cms-1's persistent per-run tiles/LoPs/rescueOrder fields, consumed by helper/scoreCalculatorRules/2026.js.")),
                 ('external_ref', models.JSONField(blank=True, default=dict, help_text="Source-system identifiers, e.g. {'cms_run_id': ...} for CMS-imported runs.")),
                 ('version', models.PositiveIntegerField(default=0)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
@@ -167,5 +167,69 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='runperson',
             constraint=models.UniqueConstraint(fields=('run', 'user', 'role'), name='rescue_runperson_run_user_role_uniq'),
+        ),
+        migrations.CreateModel(
+            name='RescueRuleSet',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('league_type', models.CharField(choices=[('line', 'Rescue Line'), ('maze', 'Rescue Maze'), ('simulation', 'Rescue Simulation')], max_length=12)),
+                ('kind', models.CharField(choices=[('standard', 'Main competition'), ('technical_challenge', 'Technical Challenge'), ('superteam', 'SuperTeam')], default='standard', max_length=20)),
+                ('year', models.PositiveSmallIntegerField()),
+                ('name', models.CharField(max_length=120)),
+                ('variant', models.CharField(blank=True, max_length=20)),
+                ('notes', models.TextField(blank=True)),
+                ('definition', models.JSONField(default=dict)),
+                ('archived', models.BooleanField(default=False)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('updated_at', models.DateTimeField(auto_now=True)),
+                ('source', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='copies', to='rescue.rescueruleset')),
+                ('tournament', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='rescue_rule_sets', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['league_type', 'kind', '-year', 'name'],
+            },
+        ),
+        migrations.CreateModel(
+            name='RescueRuleSetVersion',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('number', models.PositiveIntegerField()),
+                ('content_hash', models.CharField(max_length=64)),
+                ('definition', models.JSONField()),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('rule_set', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='versions', to='rescue.rescueruleset')),
+            ],
+            options={
+                'ordering': ['rule_set', 'number'],
+            },
+        ),
+        migrations.AddField(
+            model_name='rescuerun',
+            name='rule_version',
+            field=models.ForeignKey(blank=True, help_text='The rules this run was scored with.', null=True, on_delete=django.db.models.deletion.PROTECT, related_name='runs', to='rescue.rescuerulesetversion'),
+        ),
+        migrations.CreateModel(
+            name='RescueStageRules',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('rule_set', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='stage_links', to='rescue.rescueruleset')),
+                ('stage', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_rules', to='core.stage')),
+            ],
+        ),
+        migrations.AddConstraint(
+            model_name='rescueruleset',
+            constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', False)), fields=('tournament', 'name'), name='rescue_ruleset_tournament_name_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='rescueruleset',
+            constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', True)), fields=('name',), name='rescue_ruleset_library_name_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='rescuerulesetversion',
+            constraint=models.UniqueConstraint(fields=('rule_set', 'number'), name='rescue_rsv_number_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='rescuerulesetversion',
+            constraint=models.UniqueConstraint(fields=('rule_set', 'content_hash'), name='rescue_rsv_hash_uniq'),
         ),
     ]

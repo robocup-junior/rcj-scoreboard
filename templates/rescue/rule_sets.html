@@ -1,0 +1,97 @@
+{% extends base_template %}
+{% load ui %}
+{# The Rule sets tab (tournament) and the site library page (scope None): the rule sets of this tournament, and the library to copy from. #}
+{% block page_title %}Rule sets · Rescue · {% endblock %}
+{% block tournament_heading %}Rescue rule sets{% endblock %}
+
+{% block tournament_content %}
+{% if scope %}
+{% card title="This tournament's rule sets" count=mine|length flush=True %}
+  <p class="card-intro">A rule set holds the scoring rules of one Rescue league: every scoring element, its points, when it counts and how the score is put together. A stage scores with one of these copies. Editing a copy never changes a score that was already given.</p>
+  {% if mine %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Rule sets of this tournament">
+      <thead><tr><th>Name</th><th>League</th><th>Kind</th><th>Year</th><th>Used by</th><th></th></tr></thead>
+      <tbody>
+        {% for row in mine %}
+        {% with r=row.rule_set %}
+        <tr>
+          <td>{{ r.name }}{% if r.source_id %} <span class="muted">(copy of {{ r.source.name }})</span>{% endif %}</td>
+          <td>{{ r.get_league_type_display }}</td>
+          <td>{{ r.get_kind_display }}</td>
+          <td>{{ r.year }}</td>
+          <td>{% if row.used %}{{ row.used }} stage{{ row.used|pluralize }}{% else %}<span class="muted">None</span>{% endif %}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+            {% if not tournament.is_archived %}
+            {% if r.source_id %}
+            <form method="post" class="d-inline" data-confirm="Replace every rule of {{ r.name }} with the library's current rules? Nothing is re-scored." data-confirm-label="Update from library">{% csrf_token %}
+              <input type="hidden" name="action" value="update"><input type="hidden" name="rule_set" value="{{ r.pk }}">
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
+            </form>
+            {% endif %}
+            <form method="post" class="d-inline">{% csrf_token %}
+              <input type="hidden" name="action" value="copy"><input type="hidden" name="rule_set" value="{{ r.pk }}">
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Copy</button>
+            </form>
+            {% if row.used %}<span class="muted">Used by a stage</span>{% else %}
+            <form method="post" class="d-inline" data-confirm="Delete {{ r.name }}?" data-confirm-label="Delete the rule set" data-confirm-danger>{% csrf_token %}
+              <input type="hidden" name="action" value="delete"><input type="hidden" name="rule_set" value="{{ r.pk }}">
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
+            {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No rule sets yet. Copy one from the library below." %}{% endif %}
+{% endcard %}
+{% else %}
+{% card title="Library tools" %}
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Library tools">{% csrf_token %}
+    <input type="hidden" name="action" value="load">
+    <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled rule sets</button>
+  </form>
+{% endcard %}
+{% endif %}
+
+{% card title="Library" count=library|length flush=True %}
+  {% if scope and is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_rules:library' %}">Open the site library</a>{% endcard_actions %}{% endif %}
+  <p class="card-intro">Rule sets in the library are starting points, one per league, kind and year. Copy one to this tournament and edit the copy. Editing a library rule set never changes a copy, and "Update from library" pulls the new rules into a copy.</p>
+  {% if library %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Rule set library">
+      <thead><tr><th>Name</th><th>League</th><th>Kind</th><th>Year</th><th></th></tr></thead>
+      <tbody>
+        {% for row in library %}
+        {% with r=row.rule_set %}
+        <tr>
+          <td>{{ r.name }}{% if r.notes %}<div class="muted small">{{ r.notes }}</div>{% endif %}</td>
+          <td>{{ r.get_league_type_display }}</td>
+          <td>{{ r.get_kind_display }}</td>
+          <td>{{ r.year }}</td>
+          <td class="d-flex flex-wrap gap-2">
+            {% if scope %}
+              {% if row.copy %}<span class="muted">Copied &middot; <a href="{% url 'rescue:rule_set_edit' slug=scope.slug pk=row.copy.pk %}">Open the copy</a></span>
+              {% elif not scope.is_archived %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="copy_library"><input type="hidden" name="rule_set" value="{{ r.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
+              </form>
+              {% endif %}
+            {% endif %}
+            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "The library is empty. A site admin loads the bundled rule sets from the site library page." %}{% endif %}
+{% endcard %}
+{% endblock %}

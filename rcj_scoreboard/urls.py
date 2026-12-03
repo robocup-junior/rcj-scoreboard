@@ -7,6 +7,7 @@ from core.health import healthz
 from documents import urls as documents_urls
 from inspection import urls as inspection_urls
 from interviews import urls as interviews_urls
+from rescue.rules import urls as rescue_rules_urls
 from soccer.views.referee_app import (
     RefereeAppLandingView,
     android_assetlinks,
@@ -28,6 +29,7 @@ urlpatterns = [
             *documents_urls.NAMESPACES.items(),
             *inspection_urls.NAMESPACES.items(),
             *interviews_urls.NAMESPACES.items(),
+            *rescue_rules_urls.NAMESPACES.items(),
         )
     ),
     path("", include("core.urls")),

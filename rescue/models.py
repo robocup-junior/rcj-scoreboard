@@ -211,11 +211,19 @@ class RescueRun(models.Model):
         help_text=(
             "Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/"
             "exitBonus/showedUp/misidentification) driving score/raw_score "
-            "via rescue.judging's ported scoring engine. Empty when scored "
+            "via the stage's rule set (rescue.rules). Empty when scored "
             "the plain manual way instead. Source: rcj-rescue-cms-1's "
             "persistent per-run tiles/LoPs/rescueOrder fields, consumed by "
             "helper/scoreCalculatorRules/2026.js."
         ),
+    )
+    rule_version = models.ForeignKey(
+        "rescue.RescueRuleSetVersion",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="runs",
+        help_text="The rules this run was scored with.",
     )
     external_ref = models.JSONField(
         default=dict,
@@ -398,6 +406,11 @@ class RescuePublishedRound(models.Model):
 # Technical Challenge feature — model physically lives in
 # rescue/technical_challenge.py (alongside its view), per the migration
 # plan's file layout. The bare import registers it for migration autodetection.
+from rescue.rules.models import (  # noqa: E402
+    RescueRuleSet,
+    RescueRuleSetVersion,
+    RescueStageRules,
+)
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
 for _model, _path, _options in (
@@ -408,5 +421,9 @@ for _model, _path, _options in (
     (RunPerson, "run__stage__league__tournament", {}),
     (RescuePublishing, "league__tournament", {}),
     (RescuePublishedRound, "stage__league__tournament", {}),
+    # NULL tournament: the site library, which is not audited (as the checklist library).
+    (RescueRuleSet, "tournament", {"unscoped_rows": True}),
+    (RescueRuleSetVersion, "rule_set__tournament", {"unscoped_rows": True}),
+    (RescueStageRules, "stage__league__tournament", {}),
 ):
     audit_register(_model, tournament=_path, **_options)

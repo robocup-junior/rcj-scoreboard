@@ -27,9 +27,9 @@ So Simulation reuses **neither** Line's nor Maze's formula, and has no
 distinct formula of its own either -- it is genuinely a manual-entry
 league, same in spirit as this port's existing plain ``RescueRunForm``,
 just with a live stopwatch and instant clamped-score preview layered on
-top (the "richer entry point" this task asks for). See
-``rescue.judging.calculate_simulation_score`` for the two numeric rules
-that *are* faithfully ported (score floor, clock cap).
+top (the "richer entry point" this task asks for). The
+Simulation rule set holds the two numeric rules the source does enforce
+(score floor, clock cap).
 """
 
 from __future__ import annotations
@@ -39,8 +39,8 @@ from django.contrib import messages
 from django.shortcuts import redirect, render
 
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
-from rescue.judging import SIMULATION_MAX_TIME_SECONDS, calculate_simulation_score
 from rescue.judging_views import JudgeRunViewBase
+from rescue.rules.service import NoRuleSet, rule_set_for
 
 
 class SimulationJudgeForm(forms.Form):
@@ -100,25 +100,7 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
         """Score ``run`` (row-locked by the caller) from the posted form."""
         form = SimulationJudgeForm(request.POST)
         if form.is_valid():
-            result = calculate_simulation_score(
-                score=form.cleaned_data["score"],
-                minutes=form.cleaned_data["minutes"],
-                seconds=form.cleaned_data["seconds"],
-            )
-            return self._save_scored(
-                request,
-                stage,
-                run,
-                judge_log={
-                    "manual_entry": True,
-                    "score": form.cleaned_data["score"],
-                    "minutes": form.cleaned_data["minutes"],
-                    "seconds": form.cleaned_data["seconds"],
-                },
-                score=result["score"],
-                raw_score=result["raw_score"],
-                time_seconds=result["time_seconds"],
-            )
+            return self._score_with_rules(request, stage, run, form.cleaned_data)
         return render(request, self.template_name, self._context(stage, run, form), status=400)
 
     @staticmethod
@@ -136,6 +118,8 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
     def _context(self, stage, run, form=None):
         if form is None:
             form = SimulationJudgeForm(initial=self._initial_from_run(run))
-        return self._run_context(
-            stage, run, form=form, max_time_seconds=SIMULATION_MAX_TIME_SECONDS
-        )
+        try:
+            max_time = rule_set_for(stage).definition["time_limit_seconds"]
+        except NoRuleSet:
+            max_time = None
+        return self._run_context(stage, run, form=form, max_time_seconds=max_time)

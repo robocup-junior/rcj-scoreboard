@@ -406,3 +406,273 @@ def calculate_maze_score(
         ],
         "kits": min(rescue_kits_total, MAZE_MAX_RESCUE_KITS),
     }
+
+
+# ---------------------------------------------------------------------------
+# Frozen copy of the old judge-view logic (payload cleaning + scorer calls), the oracle of the
+# differential test in rescue/tests/test_rules_parity.py. Do not edit; it is today's behaviour.
+# ---------------------------------------------------------------------------
+
+from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition  # noqa: E402
+from rescue.run_writes import InvalidJudgeLog  # noqa: E402
+
+
+def _map_count(value):
+    try:
+        return max(int(value or 0), 0)
+    except TypeError, ValueError, OverflowError:
+        return 0
+
+
+def _tile_path_indices(tile):
+    return [
+        index
+        for index in (tile.get("index") or [])
+        if isinstance(index, int) and not isinstance(index, bool) and index >= 0
+    ]
+
+
+def _tile_scorable_items(tile):
+    """Scorable items of one map tile, in ``initRunData.js``'s push order
+    (obstacle, speedbump, gap, intersection, seesaw, ramp, checkpoint)."""
+    tile_type = tile.get("tileType") or {}
+    tile_items = tile.get("items") or {}
+    counts = (
+        ("obstacle", _map_count(tile_items.get("obstacles"))),
+        ("speedbump", _map_count(tile_items.get("speedbumps"))),
+        ("gap", _map_count(tile_type.get("gaps"))),
+        ("intersection", _map_count(tile_type.get("intersections"))),
+        ("seesaw", _map_count(tile_type.get("seesaw"))),
+        ("ramp", 1 if tile_items.get("rampPoints") else 0),
+        ("checkpoint", 1 if tile.get("checkPoint") else 0),
+    )
+    return [{"item": item, "count": count} for item, count in counts if count > 0]
+
+
+def build_line_path_tiles(definition, *, entry_rules=False):
+    """One entry per path index, every scorable map item listed.
+
+    Port of ``rcj-rescue-cms-1/helper/initRunData.js`` ``initLine``: a
+    tile the path crosses several times (``tile["index"]`` holds every
+    visit, see ``static/js/rescue_map_editor.js``'s ``updateTileIndex``)
+    gets one run position per visit, and every map item -- including
+    checkpoints the robot never reaches -- is listed so checkpoint
+    distances and the LoP segment index advance exactly as in the source.
+    The path length is derived from the highest tile index (the editor's
+    ``indexCount`` is the same value on a consistent map). With
+    ``entry_rules`` (source rules ``2025E``/``2026E``, i.e. Line Entry),
+    consecutive ramp positions collapse into one scorable ramp.
+    """
+    tiles = definition.get("tiles") or {}
+    length = 0
+    for tile in tiles.values():
+        for index in _tile_path_indices(tile):
+            length = max(length, index + 1)
+    path = [{"index": i, "key": None, "items": []} for i in range(length)]
+    for tile_key, tile in tiles.items():
+        items = _tile_scorable_items(tile)
+        for index in _tile_path_indices(tile):
+            path[index]["key"] = tile_key
+            path[index]["items"].extend(dict(item) for item in items)
+
+    if entry_rules:
+        ramp_continues = False
+        for entry in reversed(path):
+            ramp = next((item for item in entry["items"] if item["item"] == "ramp"), None)
+            if ramp is None:
+                ramp_continues = False
+            elif ramp_continues:
+                entry["items"].remove(ramp)
+            else:
+                ramp_continues = True
+    return path
+
+
+def _clean_scored_tiles(raw, path):
+    """Validate the browser's ``{path index: [scored item names]}`` map.
+
+    Raises :class:`InvalidJudgeLog` for anything the stock UI never
+    sends: a non-object, an unknown path index, a non-list value, or an
+    item name not present at that path position.
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise InvalidJudgeLog
+    cleaned = {}
+    for raw_index, names in raw.items():
+        try:
+            index = int(raw_index)
+        except TypeError, ValueError:
+            raise InvalidJudgeLog from None
+        if str(index) != str(raw_index) or not 0 <= index < len(path):
+            raise InvalidJudgeLog
+        if not isinstance(names, list):
+            raise InvalidJudgeLog
+        available = {item["item"] for item in path[index]["items"]}
+        if any(not isinstance(name, str) or name not in available for name in names):
+            raise InvalidJudgeLog
+        if names:
+            cleaned[str(index)] = sorted(set(names))
+    return cleaned
+
+
+def _scoring_tiles(path, scored_by_index):
+    return [
+        {
+            "scoredItems": [
+                {
+                    "item": item["item"],
+                    "scored": int(item["item"] in scored_by_index.get(str(entry["index"]), ())),
+                    "count": item["count"],
+                }
+                for item in entry["items"]
+            ]
+        }
+        for entry in path
+    ]
+
+
+def _checkpoint_count(path):
+    return sum(1 for entry in path for item in entry["items"] if item["item"] == "checkpoint")
+
+
+def _clean_lops(raw, length):
+    cleaned = []
+    for i in range(length):
+        try:
+            value = int(raw[i])
+        except IndexError, KeyError, TypeError, ValueError, OverflowError:
+            value = 0
+        cleaned.append(max(value, 0))
+    return cleaned
+
+
+def _clean_rescue_order(raw, *, max_live, max_dead):
+    """Valid evacuation entries, capped per victim type at the map's
+    live/dead counts (source UI cap: ``line_2026.js`` ``addVictim``)."""
+    cleaned = []
+    if not isinstance(raw, list):
+        return cleaned
+    remaining = {"LIVE": max_live, "DEAD": max_dead}
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        victim_type = entry.get("victimType")
+        zone_type = entry.get("zoneType")
+        if victim_type not in ("LIVE", "DEAD") or zone_type not in ("RED", "GREEN"):
+            continue
+        if remaining[victim_type] <= 0:
+            continue
+        remaining[victim_type] -= 1
+        cleaned.append({"victimType": victim_type, "zoneType": zone_type})
+    return cleaned
+
+
+def _ordered_scoring_tiles(definition):
+    """Every tile cell (``isTile: True``), sorted by cell key for a stable,
+    deterministic iteration order.
+
+    Unlike Line, Maze's ``calculate_maze_score`` has no path-distance-
+    dependent scoring (no checkpoint-segment tile-count term) -- tile
+    order only needs to be *stable* (it feeds ``kits_by_victim``'s
+    ``f"{tile_index}:{edge}"`` identity key), not a physically walked
+    path. Sorting by cell key is simpler and sufficient.
+    """
+    cells = definition.get("cells") or {}
+    entries = [
+        (key, cell["tile"])
+        for key, cell in cells.items()
+        if cell.get("isTile") and isinstance(cell.get("tile"), dict)
+    ]
+    entries.sort(key=lambda entry: entry[0])
+    return entries
+
+
+def _as_dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _build_tiles_payload(ordered_cells, judge_events_by_key):
+    """Merge each tile's static map attributes with the judge's recorded
+    events for that tile into the dict shape ``calculate_maze_score``
+    expects (see its docstring).
+
+    Raises :class:`InvalidJudgeLog` when a tile's events are not an object.
+    """
+    tiles = []
+    for tile_key, tile in ordered_cells:
+        events = judge_events_by_key.get(tile_key)
+        if events is None:
+            events = {}
+        elif not isinstance(events, dict):
+            raise InvalidJudgeLog
+        victims = tile.get("victims") or {}
+        cognitive_targets = tile.get("cognitiveTargets") or {}
+        cognitive_rings = {
+            edge: (cognitive_targets.get(edge) or {}).get("rings")
+            for edge in RESCUE_MAZE_VICTIM_EDGES
+        }
+        scored_victims = _as_dict(events.get("scored_victims"))
+        rescue_kits = _as_dict(events.get("rescue_kits"))
+        tiles.append(
+            {
+                "is_linear": bool(events.get("is_linear")),
+                "checkpoint": bool(tile.get("checkpoint")),
+                "speedbump": bool(tile.get("speedbump")),
+                "ramp": bool(tile.get("ramp")),
+                "steps": bool(tile.get("steps")),
+                "blue": bool(tile.get("blue")),
+                "scored_checkpoint": bool(events.get("scored_checkpoint")),
+                "scored_speedbump": bool(events.get("scored_speedbump")),
+                "scored_ramp": bool(events.get("scored_ramp")),
+                "scored_steps": bool(events.get("scored_steps")),
+                "blue_visits": _map_count(events.get("blue_visits")),
+                "victims": victims,
+                "cognitive_rings": cognitive_rings,
+                "scored_victims": {
+                    edge: bool(scored_victims.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
+                },
+                "rescue_kits": {
+                    edge: _map_count(rescue_kits.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
+                },
+            }
+        )
+    return tiles
+
+
+def legacy_line(run_map, payload, *, entry):
+    """(score, raw_score) the old Line judge view stored."""
+    definition = normalize_line_map_definition(run_map.definition or {}, instance=run_map)
+    path = build_line_path_tiles(definition, entry_rules=entry)
+    scored_by_index = _clean_scored_tiles(payload.get("tiles"), path)
+    evac_index = int(definition.get("EvacuationAreaLoPIndex") or 0)
+    lops = _clean_lops(payload.get("LoPs"), max(_checkpoint_count(path) + 1, evac_index + 1))
+    victims = definition.get("victims") or {}
+    live = int(victims.get("live") or 0)
+    order = _clean_rescue_order(
+        payload.get("rescueOrder"), max_live=live, max_dead=int(victims.get("dead") or 0)
+    )
+    result = calculate_line_score(
+        lops=lops,
+        tiles=_scoring_tiles(path, scored_by_index),
+        rescue_order=order,
+        evacuation_area_lop_index=evac_index,
+        live_victim_count=live,
+        exit_bonus=bool(payload.get("exitBonus")),
+        showed_up=bool(payload.get("showedUp")),
+    )
+    return result["score"], result["raw_score"]
+
+
+def legacy_maze(run_map, payload):
+    """(score, raw_score) the old Maze judge view stored."""
+    definition = normalize_maze_map_definition(run_map.definition or {}, instance=run_map)
+    tiles = _build_tiles_payload(_ordered_scoring_tiles(definition), _as_dict(payload.get("tiles")))
+    result = calculate_maze_score(
+        lops=_map_count(payload.get("LoPs")),
+        tiles=tiles,
+        exit_bonus=bool(payload.get("exitBonus")),
+        misidentification=_map_count(payload.get("misidentification")),
+    )
+    return result["score"], result["score"]

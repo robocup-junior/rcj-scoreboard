@@ -1,4 +1,4 @@
-"""Unit tests for ``rescue.judging``'s ported per-league scoring formulas.
+"""Unit tests for the frozen legacy scorers's ported per-league scoring formulas.
 
 Pure-function tests only -- no Django test client, no DB. Each league owns
 its own section below (hand-derived expected scores, source line citations
@@ -8,7 +8,11 @@ sections rather than editing another league's.
 
 import pytest
 
-from rescue.judging import calculate_line_score, calculate_maze_score, calculate_simulation_score
+from rescue.tests.oracle.legacy_scoring import (
+    calculate_line_score,
+    calculate_maze_score,
+    calculate_simulation_score,
+)
 
 # ---------------------------------------------------------------------------
 # Rescue Simulation (calculate_simulation_score)

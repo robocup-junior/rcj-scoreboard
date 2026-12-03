@@ -1,0 +1,1489 @@
+{
+  "version": 1,
+  "rule_sets": [
+    {
+      "name": "Rescue Line 2026",
+      "league_type": "line",
+      "kind": "standard",
+      "year": 2026,
+      "variant": "",
+      "notes": "",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": null,
+        "counters": [
+          {
+            "key": "lop",
+            "label": "Lack of progress",
+            "scope": "section",
+            "min": 0
+          }
+        ],
+        "inputs": [
+          {
+            "key": "exit",
+            "label": "Exit bonus reached",
+            "kind": "check"
+          },
+          {
+            "key": "showed_up",
+            "label": "Showed up",
+            "kind": "check"
+          }
+        ],
+        "elements": [
+          {
+            "key": "section_tiles",
+            "label": "Tiles between checkpoints",
+            "group": "Path",
+            "source": {
+              "sections": "checkpoints"
+            },
+            "judge": "check",
+            "points": {
+              "per_tile_by_attempt": [
+                5,
+                3,
+                1,
+                0
+              ],
+              "attempt_counter": "lop"
+            }
+          },
+          {
+            "key": "last_section_tiles",
+            "label": "Tiles after the last checkpoint",
+            "group": "Path",
+            "source": {
+              "sections": "last"
+            },
+            "judge": "check",
+            "points": {
+              "per_tile_by_attempt": [
+                5,
+                3,
+                1,
+                0
+              ],
+              "attempt_counter": "lop"
+            },
+            "requires": [
+              {
+                "input": "exit"
+              }
+            ]
+          },
+          {
+            "key": "gap",
+            "label": "Gap",
+            "group": "Hazards",
+            "source": {
+              "map_items": "gap"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "group": "Hazards",
+            "source": {
+              "map_items": "speedbump"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "intersection",
+            "label": "Intersection",
+            "group": "Hazards",
+            "source": {
+              "map_items": "intersection"
+            },
+            "judge": "check",
+            "points": 10,
+            "times_map_count": true
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "group": "Hazards",
+            "source": {
+              "map_items": "ramp"
+            },
+            "judge": "check",
+            "points": 10,
+            "times_map_count": true,
+            "count_unit": "instance"
+          },
+          {
+            "key": "obstacle",
+            "label": "Obstacle",
+            "group": "Hazards",
+            "source": {
+              "map_items": "obstacle"
+            },
+            "judge": "check",
+            "points": 20,
+            "times_map_count": true
+          },
+          {
+            "key": "seesaw",
+            "label": "Seesaw",
+            "group": "Hazards",
+            "source": {
+              "map_items": "seesaw"
+            },
+            "judge": "check",
+            "points": 20,
+            "times_map_count": true
+          }
+        ],
+        "bonuses": [
+          {
+            "key": "exit_bonus",
+            "label": "Exit bonus",
+            "when": [
+              {
+                "input": "exit"
+              }
+            ],
+            "constant": 60,
+            "terms": [
+              {
+                "counter": "lop",
+                "times": -5
+              }
+            ],
+            "min": 0,
+            "max": null
+          },
+          {
+            "key": "showed_up",
+            "label": "Showed up",
+            "when": [
+              {
+                "any": [
+                  {
+                    "input": "showed_up"
+                  },
+                  {
+                    "total_positive": true
+                  }
+                ]
+              }
+            ],
+            "constant": 5,
+            "terms": [],
+            "min": null,
+            "max": null
+          }
+        ],
+        "multipliers": [
+          {
+            "key": "evacuation",
+            "label": "Evacuation zone multiplier",
+            "source": {
+              "ordered_choices": "rescue_order"
+            },
+            "per_occurrence": {
+              "factor_milli": 1400,
+              "minus_per_counter": {
+                "counter": "lop",
+                "section": "evacuation",
+                "milli": 50
+              },
+              "floor_milli": 1250,
+              "requires": [
+                {
+                  "choice_is": {
+                    "attribute": "zone",
+                    "equals_attribute": "expected_zone"
+                  }
+                },
+                {
+                  "counter_at_least": {
+                    "of": "live_rescues",
+                    "map_attribute": "live_victims",
+                    "only_when": {
+                      "kind": "dead"
+                    }
+                  }
+                }
+              ],
+              "tally": {
+                "live_rescues": {
+                  "kind": "live"
+                }
+              }
+            },
+            "arithmetic": "milli"
+          }
+        ],
+        "deductions": [],
+        "final": {
+          "rounding": "half_up",
+          "min": null,
+          "max": null,
+          "raw_score": "before_multipliers"
+        }
+      }
+    },
+    {
+      "name": "Rescue Line Entry 2026",
+      "league_type": "line",
+      "kind": "standard",
+      "year": 2026,
+      "variant": "entry",
+      "notes": "",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": null,
+        "counters": [
+          {
+            "key": "lop",
+            "label": "Lack of progress",
+            "scope": "section",
+            "min": 0
+          }
+        ],
+        "inputs": [
+          {
+            "key": "exit",
+            "label": "Exit bonus reached",
+            "kind": "check"
+          },
+          {
+            "key": "showed_up",
+            "label": "Showed up",
+            "kind": "check"
+          }
+        ],
+        "elements": [
+          {
+            "key": "section_tiles",
+            "label": "Tiles between checkpoints",
+            "group": "Path",
+            "source": {
+              "sections": "checkpoints"
+            },
+            "judge": "check",
+            "points": {
+              "per_tile_by_attempt": [
+                5,
+                3,
+                1,
+                0
+              ],
+              "attempt_counter": "lop"
+            }
+          },
+          {
+            "key": "last_section_tiles",
+            "label": "Tiles after the last checkpoint",
+            "group": "Path",
+            "source": {
+              "sections": "last"
+            },
+            "judge": "check",
+            "points": {
+              "per_tile_by_attempt": [
+                5,
+                3,
+                1,
+                0
+              ],
+              "attempt_counter": "lop"
+            },
+            "requires": [
+              {
+                "input": "exit"
+              }
+            ]
+          },
+          {
+            "key": "gap",
+            "label": "Gap",
+            "group": "Hazards",
+            "source": {
+              "map_items": "gap"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "group": "Hazards",
+            "source": {
+              "map_items": "speedbump"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "intersection",
+            "label": "Intersection",
+            "group": "Hazards",
+            "source": {
+              "map_items": "intersection"
+            },
+            "judge": "check",
+            "points": 10,
+            "times_map_count": true
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "group": "Hazards",
+            "source": {
+              "map_items": "ramp"
+            },
+            "judge": "check",
+            "points": 10,
+            "times_map_count": true,
+            "count_unit": "consecutive_run"
+          },
+          {
+            "key": "obstacle",
+            "label": "Obstacle",
+            "group": "Hazards",
+            "source": {
+              "map_items": "obstacle"
+            },
+            "judge": "check",
+            "points": 20,
+            "times_map_count": true
+          },
+          {
+            "key": "seesaw",
+            "label": "Seesaw",
+            "group": "Hazards",
+            "source": {
+              "map_items": "seesaw"
+            },
+            "judge": "check",
+            "points": 20,
+            "times_map_count": true
+          }
+        ],
+        "bonuses": [
+          {
+            "key": "exit_bonus",
+            "label": "Exit bonus",
+            "when": [
+              {
+                "input": "exit"
+              }
+            ],
+            "constant": 60,
+            "terms": [
+              {
+                "counter": "lop",
+                "times": -5
+              }
+            ],
+            "min": 0,
+            "max": null
+          },
+          {
+            "key": "showed_up",
+            "label": "Showed up",
+            "when": [
+              {
+                "any": [
+                  {
+                    "input": "showed_up"
+                  },
+                  {
+                    "total_positive": true
+                  }
+                ]
+              }
+            ],
+            "constant": 5,
+            "terms": [],
+            "min": null,
+            "max": null
+          }
+        ],
+        "multipliers": [
+          {
+            "key": "evacuation",
+            "label": "Evacuation zone multiplier",
+            "source": {
+              "ordered_choices": "rescue_order"
+            },
+            "per_occurrence": {
+              "factor_milli": 1400,
+              "minus_per_counter": {
+                "counter": "lop",
+                "section": "evacuation",
+                "milli": 50
+              },
+              "floor_milli": 1250,
+              "requires": [
+                {
+                  "choice_is": {
+                    "attribute": "zone",
+                    "equals_attribute": "expected_zone"
+                  }
+                },
+                {
+                  "counter_at_least": {
+                    "of": "live_rescues",
+                    "map_attribute": "live_victims",
+                    "only_when": {
+                      "kind": "dead"
+                    }
+                  }
+                }
+              ],
+              "tally": {
+                "live_rescues": {
+                  "kind": "live"
+                }
+              }
+            },
+            "arithmetic": "milli"
+          }
+        ],
+        "deductions": [],
+        "final": {
+          "rounding": "half_up",
+          "min": null,
+          "max": null,
+          "raw_score": "before_multipliers"
+        }
+      }
+    },
+    {
+      "name": "Rescue Maze 2026",
+      "league_type": "maze",
+      "kind": "standard",
+      "year": 2026,
+      "variant": "",
+      "notes": "Maze Entry maps carry no terrain or victims, so the same rules apply.",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": null,
+        "counters": [
+          {
+            "key": "lop",
+            "label": "Lack of progress",
+            "scope": "run",
+            "min": 0
+          },
+          {
+            "key": "misidentification",
+            "label": "Misidentified victims",
+            "scope": "run",
+            "min": 0
+          }
+        ],
+        "inputs": [
+          {
+            "key": "exit",
+            "label": "Exit bonus reached",
+            "kind": "check"
+          }
+        ],
+        "elements": [
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "group": "Tiles",
+            "source": {
+              "map_items": "checkpoint"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "group": "Tiles",
+            "source": {
+              "map_items": "speedbump"
+            },
+            "judge": "check",
+            "points": 5
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "group": "Tiles",
+            "source": {
+              "map_items": "ramp"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "steps",
+            "label": "Steps",
+            "group": "Tiles",
+            "source": {
+              "map_items": "steps"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "blue_tile",
+            "label": "Blue tile",
+            "group": "Tiles",
+            "source": {
+              "map_items": "blue"
+            },
+            "judge": "visits",
+            "points": {
+              "by_attempt": [
+                30,
+                20,
+                10,
+                0
+              ]
+            }
+          },
+          {
+            "key": "victim",
+            "label": "Victim",
+            "group": "Victims",
+            "source": {
+              "map_items": "victim"
+            },
+            "judge": "check",
+            "points": {
+              "by_attribute": [
+                "victim_class",
+                "tile_class"
+              ],
+              "table": {
+                "letter|linear": 5,
+                "letter|floating": 15,
+                "other|linear": 10,
+                "other|floating": 30
+              }
+            }
+          },
+          {
+            "key": "rescue_kit",
+            "label": "Rescue kit",
+            "group": "Victims",
+            "source": {
+              "children_of": "victim"
+            },
+            "judge": "count",
+            "points": {
+              "by_quantity": {
+                "1": 10,
+                "2": 30
+              }
+            },
+            "max_per_instance": {
+              "by_attribute": "kits_allowed"
+            },
+            "max_total": 8,
+            "requires": [
+              {
+                "parent_achieved": true
+              }
+            ]
+          }
+        ],
+        "bonuses": [
+          {
+            "key": "reliability",
+            "label": "Reliability bonus",
+            "when": [],
+            "constant": 0,
+            "terms": [
+              {
+                "count": "victim",
+                "times": 10
+              },
+              {
+                "count": "rescue_kit",
+                "times": 10
+              },
+              {
+                "count": "blue_tile",
+                "where": "first_visit",
+                "times": 10
+              },
+              {
+                "counter": "lop",
+                "times": -15
+              }
+            ],
+            "min": 0,
+            "max": null
+          },
+          {
+            "key": "exit_bonus",
+            "label": "Exit bonus",
+            "when": [
+              {
+                "input": "exit"
+              }
+            ],
+            "constant": 0,
+            "terms": [
+              {
+                "count": "victim",
+                "times": 10
+              },
+              {
+                "count": "blue_tile",
+                "where": "first_visit",
+                "times": 10
+              },
+              {
+                "count": "steps",
+                "times": 5
+              },
+              {
+                "count": "ramp",
+                "times": 5
+              }
+            ],
+            "min": null,
+            "max": null
+          }
+        ],
+        "multipliers": [],
+        "deductions": [
+          {
+            "key": "misidentification",
+            "label": "Misidentified victims",
+            "counter": "misidentification",
+            "points": -5,
+            "floor": "zero_total"
+          }
+        ],
+        "final": {
+          "rounding": "none",
+          "min": null,
+          "max": null,
+          "raw_score": "final"
+        }
+      }
+    },
+    {
+      "name": "Rescue Simulation 2026",
+      "league_type": "simulation",
+      "kind": "standard",
+      "year": 2026,
+      "variant": "",
+      "notes": "",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": 600,
+        "counters": [],
+        "inputs": [
+          {
+            "key": "manual_score",
+            "label": "Score",
+            "kind": "number",
+            "min": -1000
+          }
+        ],
+        "elements": [
+          {
+            "key": "score",
+            "label": "Score typed by the judge",
+            "group": "Score",
+            "source": {
+              "run": true
+            },
+            "judge": "check",
+            "points": {
+              "from_input": "manual_score"
+            }
+          }
+        ],
+        "bonuses": [],
+        "multipliers": [],
+        "deductions": [],
+        "final": {
+          "rounding": "none",
+          "min": null,
+          "max": null,
+          "raw_score": "final"
+        }
+      }
+    },
+    {
+      "name": "Rescue Line 2024",
+      "league_type": "line",
+      "kind": "standard",
+      "year": 2024,
+      "variant": "",
+      "notes": "In 2024 a ramp counted once for all its inclined tiles (2026: every ramp tile).",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": null,
+        "counters": [
+          {
+            "key": "lop",
+            "label": "Lack of progress",
+            "scope": "section",
+            "min": 0
+          }
+        ],
+        "inputs": [
+          {
+            "key": "exit",
+            "label": "Exit bonus reached",
+            "kind": "check"
+          },
+          {
+            "key": "showed_up",
+            "label": "Showed up",
+            "kind": "check"
+          }
+        ],
+        "elements": [
+          {
+            "key": "section_tiles",
+            "label": "Tiles between checkpoints",
+            "group": "Path",
+            "source": {
+              "sections": "checkpoints"
+            },
+            "judge": "check",
+            "points": {
+              "per_tile_by_attempt": [
+                5,
+                3,
+                1,
+                0
+              ],
+              "attempt_counter": "lop"
+            }
+          },
+          {
+            "key": "last_section_tiles",
+            "label": "Tiles after the last checkpoint",
+            "group": "Path",
+            "source": {
+              "sections": "last"
+            },
+            "judge": "check",
+            "points": {
+              "per_tile_by_attempt": [
+                5,
+                3,
+                1,
+                0
+              ],
+              "attempt_counter": "lop"
+            },
+            "requires": [
+              {
+                "input": "exit"
+              }
+            ]
+          },
+          {
+            "key": "gap",
+            "label": "Gap",
+            "group": "Hazards",
+            "source": {
+              "map_items": "gap"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "group": "Hazards",
+            "source": {
+              "map_items": "speedbump"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "intersection",
+            "label": "Intersection",
+            "group": "Hazards",
+            "source": {
+              "map_items": "intersection"
+            },
+            "judge": "check",
+            "points": 10,
+            "times_map_count": true
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "group": "Hazards",
+            "source": {
+              "map_items": "ramp"
+            },
+            "judge": "check",
+            "points": 10,
+            "times_map_count": true,
+            "count_unit": "consecutive_run"
+          },
+          {
+            "key": "obstacle",
+            "label": "Obstacle",
+            "group": "Hazards",
+            "source": {
+              "map_items": "obstacle"
+            },
+            "judge": "check",
+            "points": 20,
+            "times_map_count": true
+          },
+          {
+            "key": "seesaw",
+            "label": "Seesaw",
+            "group": "Hazards",
+            "source": {
+              "map_items": "seesaw"
+            },
+            "judge": "check",
+            "points": 20,
+            "times_map_count": true
+          }
+        ],
+        "bonuses": [
+          {
+            "key": "exit_bonus",
+            "label": "Exit bonus",
+            "when": [
+              {
+                "input": "exit"
+              }
+            ],
+            "constant": 60,
+            "terms": [
+              {
+                "counter": "lop",
+                "times": -5
+              }
+            ],
+            "min": 0,
+            "max": null
+          },
+          {
+            "key": "showed_up",
+            "label": "Showed up",
+            "when": [
+              {
+                "any": [
+                  {
+                    "input": "showed_up"
+                  },
+                  {
+                    "total_positive": true
+                  }
+                ]
+              }
+            ],
+            "constant": 5,
+            "terms": [],
+            "min": null,
+            "max": null
+          }
+        ],
+        "multipliers": [
+          {
+            "key": "evacuation",
+            "label": "Evacuation zone multiplier",
+            "source": {
+              "ordered_choices": "rescue_order"
+            },
+            "per_occurrence": {
+              "factor_milli": 1400,
+              "minus_per_counter": {
+                "counter": "lop",
+                "section": "evacuation",
+                "milli": 50
+              },
+              "floor_milli": 1250,
+              "requires": [
+                {
+                  "choice_is": {
+                    "attribute": "zone",
+                    "equals_attribute": "expected_zone"
+                  }
+                },
+                {
+                  "counter_at_least": {
+                    "of": "live_rescues",
+                    "map_attribute": "live_victims",
+                    "only_when": {
+                      "kind": "dead"
+                    }
+                  }
+                }
+              ],
+              "tally": {
+                "live_rescues": {
+                  "kind": "live"
+                }
+              }
+            },
+            "arithmetic": "milli"
+          }
+        ],
+        "deductions": [],
+        "final": {
+          "rounding": "half_up",
+          "min": null,
+          "max": null,
+          "raw_score": "before_multipliers"
+        }
+      }
+    },
+    {
+      "name": "Rescue Maze 2024",
+      "league_type": "maze",
+      "kind": "standard",
+      "year": 2024,
+      "variant": "",
+      "notes": "Differences from 2026: letter victims 10/30 and colored ones 5/15, 10 points per rescue kit (two kits 20), 12 kits, stairs 5, no blue tile points, reliability bonus without blue tiles and 10 per lack of progress, exit bonus 10 per victim. The map's victim types are PHI, PSI, OMEGA and Cognitive; the 2024 H, S, U and colored victims score as 'other' with no kits.",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": null,
+        "counters": [
+          {
+            "key": "lop",
+            "label": "Lack of progress",
+            "scope": "run",
+            "min": 0
+          },
+          {
+            "key": "misidentification",
+            "label": "Misidentified victims",
+            "scope": "run",
+            "min": 0
+          }
+        ],
+        "inputs": [
+          {
+            "key": "exit",
+            "label": "Exit bonus reached",
+            "kind": "check"
+          }
+        ],
+        "elements": [
+          {
+            "key": "checkpoint",
+            "label": "Checkpoint",
+            "group": "Tiles",
+            "source": {
+              "map_items": "checkpoint"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "speedbump",
+            "label": "Speed bump",
+            "group": "Tiles",
+            "source": {
+              "map_items": "speedbump"
+            },
+            "judge": "check",
+            "points": 5
+          },
+          {
+            "key": "ramp",
+            "label": "Ramp",
+            "group": "Tiles",
+            "source": {
+              "map_items": "ramp"
+            },
+            "judge": "check",
+            "points": 10
+          },
+          {
+            "key": "steps",
+            "label": "Steps",
+            "group": "Tiles",
+            "source": {
+              "map_items": "steps"
+            },
+            "judge": "check",
+            "points": 5
+          },
+          {
+            "key": "victim",
+            "label": "Victim",
+            "group": "Victims",
+            "source": {
+              "map_items": "victim"
+            },
+            "judge": "check",
+            "points": {
+              "by_attribute": [
+                "victim_class",
+                "tile_class"
+              ],
+              "table": {
+                "letter|linear": 10,
+                "letter|floating": 30,
+                "other|linear": 5,
+                "other|floating": 15
+              }
+            }
+          },
+          {
+            "key": "rescue_kit",
+            "label": "Rescue kit",
+            "group": "Victims",
+            "source": {
+              "children_of": "victim"
+            },
+            "judge": "count",
+            "points": {
+              "by_quantity": {
+                "1": 10,
+                "2": 20
+              }
+            },
+            "max_per_instance": {
+              "by_attribute": "kits_allowed"
+            },
+            "max_total": 12,
+            "requires": [
+              {
+                "parent_achieved": true
+              }
+            ]
+          }
+        ],
+        "bonuses": [
+          {
+            "key": "reliability",
+            "label": "Reliability bonus",
+            "when": [],
+            "constant": 0,
+            "terms": [
+              {
+                "count": "victim",
+                "times": 10
+              },
+              {
+                "count": "rescue_kit",
+                "times": 10
+              },
+              {
+                "counter": "lop",
+                "times": -10
+              }
+            ],
+            "min": 0,
+            "max": null
+          },
+          {
+            "key": "exit_bonus",
+            "label": "Exit bonus",
+            "when": [
+              {
+                "input": "exit"
+              }
+            ],
+            "constant": 0,
+            "terms": [
+              {
+                "count": "victim",
+                "times": 10
+              }
+            ],
+            "min": null,
+            "max": null
+          }
+        ],
+        "multipliers": [],
+        "deductions": [
+          {
+            "key": "misidentification",
+            "label": "Misidentified victims",
+            "counter": "misidentification",
+            "points": -5,
+            "floor": "zero_total"
+          }
+        ],
+        "final": {
+          "rounding": "none",
+          "min": null,
+          "max": null,
+          "raw_score": "final"
+        }
+      }
+    },
+    {
+      "name": "Rescue Simulation 2024",
+      "league_type": "simulation",
+      "kind": "standard",
+      "year": 2024,
+      "variant": "",
+      "notes": "The score is typed by the judge. 2024: 9 minutes in all (8 simulated + 1 real); a forfeited game scored -50.",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": 540,
+        "counters": [],
+        "inputs": [
+          {
+            "key": "manual_score",
+            "label": "Score",
+            "kind": "number",
+            "min": -1000
+          }
+        ],
+        "elements": [
+          {
+            "key": "score",
+            "label": "Score typed by the judge",
+            "group": "Score",
+            "source": {
+              "run": true
+            },
+            "judge": "check",
+            "points": {
+              "from_input": "manual_score"
+            }
+          }
+        ],
+        "bonuses": [],
+        "multipliers": [],
+        "deductions": [],
+        "final": {
+          "rounding": "none",
+          "min": null,
+          "max": null,
+          "raw_score": "final"
+        }
+      }
+    },
+    {
+      "name": "Rescue Line Technical Challenge 2026",
+      "league_type": "line",
+      "kind": "technical_challenge",
+      "year": 2026,
+      "variant": "",
+      "notes": "Crossing the Cheongdam Bridge. The PDF gives no points for intersections and obstacles: the normal Line values (10, 20) are used. The 80 points for turning correctly at red markers may be per intersection or in total: modelled per intersection. Which exit score loses 5 points per positioning error is unclear: modelled on the 45-point exit bonus.",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": 480,
+        "counters": [
+          {
+            "key": "lop",
+            "label": "Positioning errors",
+            "scope": "run",
+            "min": 0
+          }
+        ],
+        "inputs": [
+          {
+            "key": "exit",
+            "label": "Stopped 10 seconds in the finish square",
+            "kind": "check"
+          }
+        ],
+        "elements": [
+          {
+            "key": "intersection",
+            "label": "Intersection or dead end passed",
+            "group": "Path",
+            "source": {
+              "run": true
+            },
+            "judge": "count",
+            "points": 10
+          },
+          {
+            "key": "obstacle",
+            "label": "Obstacle passed",
+            "group": "Path",
+            "source": {
+              "run": true
+            },
+            "judge": "count",
+            "points": 20
+          },
+          {
+            "key": "rescue",
+            "label": "Victim rescued",
+            "group": "Rescue",
+            "source": {
+              "run": true
+            },
+            "judge": "choice",
+            "points": 0,
+            "choices": [
+              {
+                "key": "level1",
+                "label": "Level 1 (green line)",
+                "points": 100
+              },
+              {
+                "key": "level2",
+                "label": "Level 2 (green wall)",
+                "points": 150
+              }
+            ]
+          },
+          {
+            "key": "safe_zone",
+            "label": "Entrance to the safe zone identified",
+            "group": "Rescue",
+            "source": {
+              "run": true
+            },
+            "judge": "check",
+            "points": 50
+          },
+          {
+            "key": "red_turn",
+            "label": "Correct turn at a red-marked intersection",
+            "group": "Path",
+            "source": {
+              "run": true
+            },
+            "judge": "count",
+            "points": 80
+          },
+          {
+            "key": "rescue_zone_exit",
+            "label": "Exited the rescue zone",
+            "group": "Path",
+            "source": {
+              "run": true
+            },
+            "judge": "check",
+            "points": 35
+          }
+        ],
+        "bonuses": [
+          {
+            "key": "exit_bonus",
+            "label": "Exit bonus",
+            "when": [
+              {
+                "input": "exit"
+              }
+            ],
+            "constant": 45,
+            "terms": [
+              {
+                "counter": "lop",
+                "times": -5
+              }
+            ],
+            "min": 0,
+            "max": null
+          }
+        ],
+        "multipliers": [],
+        "deductions": [],
+        "final": {
+          "rounding": "none",
+          "min": null,
+          "max": null,
+          "raw_score": "final"
+        }
+      }
+    },
+    {
+      "name": "Rescue Maze Technical Challenge 2026",
+      "league_type": "maze",
+      "kind": "technical_challenge",
+      "year": 2026,
+      "variant": "",
+      "notes": "Evacuation Mission. The PDF says '+5 per victim zone was identified': modelled as 5 per victim deployed, at most 3. The exit bonus needs the correct number of victims dropped: the judge ticks it. The overall score cannot go below 0.",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": 480,
+        "counters": [
+          {
+            "key": "misidentification",
+            "label": "Misidentified zones",
+            "scope": "run",
+            "min": 0
+          }
+        ],
+        "inputs": [
+          {
+            "key": "exit",
+            "label": "Exit bonus reached with the correct number of victims",
+            "kind": "check"
+          }
+        ],
+        "elements": [
+          {
+            "key": "zone",
+            "label": "Victim zone identified",
+            "group": "Zones",
+            "source": {
+              "run": true
+            },
+            "judge": "count",
+            "points": 10,
+            "max_total": 2
+          },
+          {
+            "key": "deployment",
+            "label": "Victim deployed after its zone was identified",
+            "group": "Zones",
+            "source": {
+              "run": true
+            },
+            "judge": "count",
+            "points": 5,
+            "max_total": 3
+          }
+        ],
+        "bonuses": [
+          {
+            "key": "exit_bonus",
+            "label": "Exit bonus",
+            "when": [
+              {
+                "input": "exit"
+              }
+            ],
+            "constant": 10,
+            "terms": [],
+            "min": null,
+            "max": null
+          }
+        ],
+        "multipliers": [],
+        "deductions": [
+          {
+            "key": "misidentification",
+            "label": "Misidentification",
+            "counter": "misidentification",
+            "points": -5,
+            "floor": "zero_total"
+          }
+        ],
+        "final": {
+          "rounding": "none",
+          "min": 0,
+          "max": null,
+          "raw_score": "final"
+        }
+      }
+    },
+    {
+      "name": "Rescue Simulation Technical Challenge 2026",
+      "league_type": "simulation",
+      "kind": "technical_challenge",
+      "year": 2026,
+      "variant": "",
+      "notes": "Triangle Area. The ring values change in this challenge (Black -3, Red 2, Yellow 1, Green -1, Blue 0); the judge screen has to apply them. Over 20% error scores 0.",
+      "definition": {
+        "schema": 1,
+        "time_limit_seconds": 360,
+        "counters": [
+          {
+            "key": "lop",
+            "label": "Lack of progress",
+            "scope": "run",
+            "min": 0
+          },
+          {
+            "key": "misidentification",
+            "label": "Misidentified targets",
+            "scope": "run",
+            "min": 0
+          }
+        ],
+        "inputs": [],
+        "elements": [
+          {
+            "key": "area",
+            "label": "Triangle area",
+            "group": "Area",
+            "source": {
+              "run": true
+            },
+            "judge": "choice",
+            "points": 0,
+            "choices": [
+              {
+                "key": "under5",
+                "label": "Error under 5%",
+                "points": 300
+              },
+              {
+                "key": "under10",
+                "label": "Error under 10%",
+                "points": 200
+              },
+              {
+                "key": "under20",
+                "label": "Error under 20%",
+                "points": 100
+              }
+            ]
+          },
+          {
+            "key": "ct_correct",
+            "label": "Cognitive target correctly reported",
+            "group": "Targets",
+            "source": {
+              "run": true
+            },
+            "judge": "count",
+            "points": 50
+          },
+          {
+            "key": "ct_wrong",
+            "label": "Cognitive target detected but wrongly reported",
+            "group": "Targets",
+            "source": {
+              "run": true
+            },
+            "judge": "count",
+            "points": 25
+          },
+          {
+            "key": "dance",
+            "label": "Dance after a report",
+            "group": "Targets",
+            "source": {
+              "run": true
+            },
+            "judge": "count",
+            "points": 10
+          }
+        ],
+        "bonuses": [],
+        "multipliers": [],
+        "deductions": [
+          {
+            "key": "misidentification",
+            "label": "Misidentification",
+            "counter": "misidentification",
+            "points": -5,
+            "floor": "zero_total"
+          },
+          {
+            "key": "lop",
+            "label": "Lack of progress",
+            "counter": "lop",
+            "points": -5,
+            "floor": "zero_total"
+          }
+        ],
+        "final": {
+          "rounding": "none",
+          "min": null,
+          "max": null,
+          "raw_score": "final"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+"""Scoring a Rescue run with its stage's rule set.
+
+``ensure_stage_rules`` gives a run stage its tournament copy of the matching library rule set
+(called when the stage is made, never while scoring). ``score_run`` turns a judge payload into the
+fields to store on the run; ``rescore`` does the same from the stored judge log.
+"""
+
+from __future__ import annotations
+
+from rescue.constants import (
+    RESCUE_APP_LABEL,
+    RESCUE_STAGE_TYPE_LINE,
+    RESCUE_STAGE_TYPE_MAZE,
+    RESCUE_STAGE_TYPE_SIMULATION,
+)
+from rescue.rules import library
+from rescue.rules.adapters import line, maze, simulation
+from rescue.rules.engine import evaluate
+from rescue.rules.models import RescueRuleSet, RescueStageRules
+
+ADAPTERS = {
+    RESCUE_STAGE_TYPE_LINE: line.observe,
+    RESCUE_STAGE_TYPE_MAZE: maze.observe,
+    RESCUE_STAGE_TYPE_SIMULATION: simulation.observe,
+}
+DEFAULT_YEAR = 2026
+
+
+class NoRuleSet(Exception):
+    """The stage has no rule set (it was not provisioned)."""
+
+
+def _wanted_variant(stage) -> str:
+    from rescue.models import RescueLeagueConfig
+
+    config = RescueLeagueConfig.objects.filter(league=stage.league).first()
+    return "entry" if config and config.subleague == RescueLeagueConfig.Subleague.LINE_ENTRY else ""
+
+
+def ensure_stage_rules(stage) -> RescueStageRules | None:
+    """Link a Rescue run stage to its tournament's copy of the default rule set (copying it from
+    the library first if the tournament has none). Idempotent; None for other stage types."""
+    if stage.stage_type not in ADAPTERS:
+        return None
+    link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
+    if link and link.rule_set.league_type == stage.stage_type:
+        return link
+    if link:  # the stage changed its type: the old league's rules no longer fit
+        link.delete()
+    library.ensure_loaded()
+    tournament = stage.league.tournament
+    site = (
+        library.library_rows()
+        .filter(
+            league_type=stage.stage_type,
+            kind=RescueRuleSet.Kind.STANDARD,
+            year=DEFAULT_YEAR,
+            variant=_wanted_variant(stage),
+        )
+        .first()
+    )
+    if site is None:
+        return None
+    copy = RescueRuleSet.objects.filter(
+        tournament=tournament, source=site, archived=False
+    ).first() or library.copy_one(site, tournament)
+    link, _ = RescueStageRules.objects.get_or_create(stage=stage, defaults={"rule_set": copy})
+    return link
+
+
+def stage_saved(sender, instance, created, raw=False, **kwargs):
+    """Every Rescue run stage gets its rules when it is made (a stage of another league: none)."""
+    if not raw and instance.league_app == RESCUE_APP_LABEL:
+        ensure_stage_rules(instance)
+
+
+def rule_set_for(stage) -> RescueRuleSet:
+    link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
+    if link is None:
+        raise NoRuleSet(f"{stage} has no rule set.")
+    return link.rule_set
+
+
+def compute(run, payload: dict, definition: dict) -> dict:
+    """The fields (score, raw_score, judge_log and, for Simulation, time) ``payload`` earns
+    ``run`` under ``definition``. Raises ``InvalidJudgeLog`` for a payload that does not fit the
+    map. Writes nothing."""
+    observations, log = ADAPTERS[run.stage.stage_type](run.map, payload, definition)
+    result = evaluate(definition, observations)
+    fields = {
+        "score": result.score,
+        "raw_score": result.raw_score,
+        "judge_log": {**log, "breakdown": result.breakdown},
+    }
+    if result.time_seconds is not None:
+        fields["time_seconds"] = result.time_seconds
+    return fields
+
+
+def score_run(run, payload: dict) -> dict:
+    """:func:`compute` with the stage's rule set, plus the ``rule_version`` to store. Raises
+    :class:`NoRuleSet` for a stage without rules; writes nothing but the rule version."""
+    version = rule_set_for(run.stage).current_version()
+    return {**compute(run, payload, version.definition), "rule_version": version}
+
+
+def stored_payload(run) -> dict | None:
+    """The judge payload to score ``run`` again, or None if it was not scored from a judge log."""
+    log = run.judge_log or {}
+    if log.get("manual_entry"):
+        return {k: log[k] for k in ("score", "minutes", "seconds")}
+    if run.stage.stage_type != RESCUE_STAGE_TYPE_SIMULATION and "LoPs" in log:
+        return log
+    return None
+
+
+def copy_stage_rules(source_league, target_league) -> None:
+    """Give each stage of ``target_league`` a copy of its same-named twin's rule set in
+    ``source_league`` (edits included, ``source`` still the library row), in place of the default
+    the new stage was just given. A rule set shared by several stages is copied once."""
+    copies: dict[int, RescueRuleSet] = {}
+    links = RescueStageRules.objects.filter(stage__league=source_league).select_related(
+        "rule_set", "stage"
+    )
+    for link in links:
+        twin = target_league.stages.filter(name=link.stage.name).first()
+        if twin is None:
+            continue
+        default = RescueStageRules.objects.filter(stage=twin).select_related("rule_set").first()
+        if default is not None:
+            default.delete()
+            if not default.rule_set.stage_links.exists():
+                default.rule_set.delete()
+        source = link.rule_set
+        if source.pk not in copies:
+            copy = library.copy_one(source, target_league.tournament, name=source.name, link=False)
+            copy.source = source.source
+            copy.save(update_fields=["source"])
+            copies[source.pk] = copy
+        RescueStageRules.objects.create(stage=twin, rule_set=copies[source.pk])

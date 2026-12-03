@@ -48,6 +48,7 @@ from rescue.models import (
     RescueRankingConfig,
     RescueRound,
 )
+from rescue.rules.service import copy_stage_rules
 from soccer.models import (
     FieldAvailability,
     FieldHoursDay,
@@ -227,6 +228,7 @@ def _copy_rescue(source, target, leagues, report) -> None:
                     stage_type=stage.stage_type,
                     order=copy.stages.count() + 1,  # after the provisioned Main competition
                 )
+        copy_stage_rules(config.league, copy)
         for ranking in RescueRankingConfig.objects.filter(stage__league=config.league):
             twin = copy.stages.filter(name=ranking.stage.name).first()
             if twin is not None and not hasattr(twin, "rescue_ranking_config"):

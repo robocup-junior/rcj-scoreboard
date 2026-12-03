@@ -43,7 +43,7 @@
   const clockReset = root.querySelector("[data-clock-reset]");
   const livePreview = root.querySelector("[data-live-preview]");
 
-  // Fixed 600 s Simulation cap, rendered from rescue.judging.SIMULATION_MAX_TIME_SECONDS.
+  // Fixed 600 s Simulation cap, rendered from the stage rule set's time limit.
   const maxTimeSeconds = parseInt(root.dataset.maxTimeSeconds, 10) || 600;
 
   const pad2 = (n) => String(n).padStart(2, "0");

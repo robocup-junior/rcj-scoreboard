@@ -91,6 +91,8 @@ EXPECTED_GATES = {
         "rescue:stage_map_import",
         "rescue:stage_maps",
         "rescue:stage_maps_pdf",
+        "rescue:stage_rules",
+        "rescue:stage_rescore",
         "soccer:inspection_surplus_robots",
         "tournament:entry_activate",
         "tournament:entry_create",
@@ -118,6 +120,8 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
         "rescue:round_delete",
         "rescue:rounds",
+        "rescue:rule_sets",
+        "rescue:rule_set_edit",
         "rescue:ranking_overall",
         "rescue:ranking_runs",
         "rescue:ranking_documents",
@@ -500,6 +504,8 @@ EXPECTED_GATES = {
     "SiteAdminRequiredMixin": {
         "inspection:library",
         "inspection:library_edit",
+        "rescue_rules:library",
+        "rescue_rules:library_edit",
         "interviews:library",
         "interviews:library_new",
         "interviews:library_edit",

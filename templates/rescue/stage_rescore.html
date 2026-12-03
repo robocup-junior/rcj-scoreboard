@@ -1,0 +1,32 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{% block page_title %}Re-score · {{ stage.name }} · {% endblock %}
+{% block tournament_heading %}Re-score {{ stage.name }}{% endblock %}
+
+{% block tournament_content %}
+{% card title="Runs scored with other rules" count=rows|length flush=True %}
+  <p class="card-intro">Each run is scored again from its judge log with the current rules of {{ current.name }}. Check the new scores, then confirm. Runs without a judge log and signed or cancelled runs are left as they are.</p>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Runs to re-score">
+      <thead><tr><th>Run</th><th>Team</th><th>Old score</th><th>New score</th><th></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=row.run.pk %}">#{{ row.run.pk }}</a></td>
+          <td>{{ row.run.team.name|default:"-" }}</td>
+          <td>{{ row.run.score }}</td>
+          <td>{% if row.new %}{{ row.new.score }}{% if row.changed %} <span class="pill warn">changed</span>{% endif %}{% else %}<span class="muted">Not re-scorable</span>{% endif %}</td>
+          <td class="muted">{{ row.why }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "Every run was scored with the current rules." %}{% endif %}
+{% endcard %}
+<form method="post" class="d-flex gap-2">{% csrf_token %}
+  {% if writable %}<button type="submit" class="btn btn-primary">Re-score {{ writable }} run{{ writable|pluralize }}</button>{% endif %}
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+</form>
+{% endblock %}

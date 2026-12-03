@@ -85,6 +85,16 @@ gets from its catalog row), `activity_context.py` (the context soccer's audit
 entries are written with), `forms.py` (match forms), `modules.py` and
 `module_forms.py` (communication modules), and the URL modules.
 
+## Inside `rescue`
+
+| Package | What it holds |
+|---|---|
+| `rules/` | Scoring as data. A rule set says what earns points, when it counts and how the score is put together. `schema` (the definition and its validator), `engine` (pure: definition + observations -> score), `adapters/` (map and judge payload -> observations, one per league), `service` (a stage's rule set, scoring a run), `rescore`, `library` (the bundled site library and tournament copies), `editor` and `views` (the Rule sets tab, the editor, a stage's rules). |
+
+The judge views (`judging_*.py`) only collect the payload and call `rules.service.score_run`.
+The old per-league scoring functions live on only as the test oracle in
+`rescue/tests/oracle/`.
+
 ## Conventions
 
 These hold for new code. Some older code does not follow them yet.

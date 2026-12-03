@@ -1,0 +1,73 @@
+{% extends base_template %}
+{% load ui picklist_tags %}
+{# The rule set editor: one card per scoring element, bonus, multiplier and deduction; each card saves on its own. #}
+{% block page_title %}{{ rule_set.name }} · Rule sets · {% endblock %}
+{% block tournament_heading %}{{ rule_set.name }}{% endblock %}
+
+{% block tournament_content %}
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{% card title="About these rules" %}
+  <p>{{ rule_set.get_league_type_display }} &middot; {{ rule_set.get_kind_display }} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
+  {% if rule_set.is_library %}This is the library original: {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own rules.{% else %}Stages using it: {% if used_by %}{{ used_by|join:", " }}{% else %}none{% endif %}.{% endif %}
+  Saving a card changes the rules for runs scored from now on. Runs that were already scored keep the rules they were scored with, and nothing is re-scored by itself.</p>
+  <p class="muted">{{ assembly }}</p>
+  {% if rule_set.notes %}<p><strong>Notes:</strong> {{ rule_set.notes }}</p>{% endif %}
+  <a class="btn btn-sm btn-outline-secondary" href="{{ list_url }}">Back to the rule sets</a>
+{% endcard %}
+
+{% for section in sections %}
+<div id="{{ section.key }}">
+{% card title=section.title count=section.cards|length collapsible=True %}
+  {% for card in section.cards %}
+  <details class="rule-card border rounded mb-3"{% if card.open %} open{% endif %}>
+  <summary class="p-3"><strong>{{ card.title }}</strong>{% if card.summary %} <span class="muted small">&middot; {{ card.summary }}</span>{% endif %}</summary>
+  <form method="post" class="p-3 pt-0" aria-label="{{ card.title }}">{% csrf_token %}
+    <input type="hidden" name="section" value="{{ section.key }}">
+    <input type="hidden" name="index" value="{{ card.index }}">
+    <div class="d-flex flex-wrap gap-3 align-items-start">
+      {% for f in card.fields %}
+      <div class="rule-field">
+        {% if f.kind == "check" %}
+          <label class="form-check"><input type="checkbox" class="form-check-input" name="{{ f.name }}" value="1"{% if f.value %} checked{% endif %}> <span>{{ f.label }}</span></label>
+        {% elif f.kind == "pick" %}
+          <span class="fbar-label">{{ f.label }}</span>
+          {% picklist f.name f.choices selected=f.value single=True label=f.label id=f.name|add:"-"|add:section.key|add:"-"|add:card.index|stringformat:"s" %}
+        {% elif f.kind == "multi" %}
+          <span class="fbar-label">{{ f.label }}</span>
+          {% picklist f.name f.choices selected=f.value label=f.label noun="selected" id=f.name|add:"-"|add:section.key|add:"-"|add:card.index|stringformat:"s" %}
+        {% elif f.kind == "area" %}
+          <label class="form-label" for="{{ section.key }}-{{ card.index }}-{{ f.name }}">{{ f.label }}</label>
+          <textarea class="form-control" rows="3" id="{{ section.key }}-{{ card.index }}-{{ f.name }}" name="{{ f.name }}">{{ f.value }}</textarea>
+        {% else %}
+          <label class="form-label" for="{{ section.key }}-{{ card.index }}-{{ f.name }}">{{ f.label }}</label>
+          <input class="form-control" type="{% if f.kind == 'number' %}number{% else %}text{% endif %}" id="{{ section.key }}-{{ card.index }}-{{ f.name }}" name="{{ f.name }}" value="{{ f.value }}">
+          {% if f.help %}<div class="muted small">{{ f.help }}</div>{% endif %}
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <button type="submit" name="action" value="save" class="btn btn-sm btn-primary">Save</button>
+      {% if card.movable %}
+      <button type="submit" name="action" value="up" class="btn btn-sm btn-outline-secondary" aria-label="Move up">&uarr;</button>
+      <button type="submit" name="action" value="down" class="btn btn-sm btn-outline-secondary" aria-label="Move down">&darr;</button>
+      <button type="submit" name="action" value="remove" class="btn btn-sm btn-outline-danger">Remove</button>
+      {% endif %}
+    </div>
+  </form>
+  </details>
+  {% endfor %}
+  {% if section.can_add %}
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Add to {{ section.title }}">{% csrf_token %}
+    <input type="hidden" name="section" value="{{ section.key }}"><input type="hidden" name="action" value="add">
+    <div><label class="form-label" for="add-{{ section.key }}">Name</label>
+      <input class="form-control" id="add-{{ section.key }}" name="label" maxlength="120" required></div>
+    {% if section.add_sources %}<div><span class="fbar-label">Comes from</span>
+      {% picklist "source" section.add_sources selected="run" single=True label="Comes from" id="add-source" %}</div>{% endif %}
+    <button type="submit" class="btn btn-outline-secondary btn-field">Add</button>
+  </form>
+  {% endif %}
+{% endcard %}
+</div>
+{% endfor %}
+{% endblock %}
