@@ -43,3 +43,19 @@ def test_deleting_a_kind_in_use_is_a_red_confirmation_that_moves_the_contacts(ho
     assert team.contacts.get().kind == "mentor"
     assert not ContactKind.objects.filter(tournament=smoke.tournament, key="coach").exists()
     assert_no_console_errors(page)
+
+
+def test_the_role_list_on_the_team_page_shows_member_and_mentor(host_page, smoke):
+    page = host_page
+    team = TeamFactory(league=smoke.league, name="Wolves")
+    team.contacts.create(email="m@example.test", kind="mentor")
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/teams/{team.pk}/edit/")
+    field = page.locator("#id_contacts-0-kind").locator("xpath=ancestor::*[@data-pl-popover][1]")
+    field.locator("[data-pl-pop-btn]").click()
+    rows = field.locator("[data-pl-row] label")
+    expect(rows).to_have_text(["Member", "Mentor"])
+    # The form's CSS must not style the rows as text boxes, nor let the panel run out of the card.
+    assert field.locator("[data-pl-row] input").first.bounding_box()["width"] < 30
+    card = field.locator("xpath=ancestor::*[contains(@class,'team-contact-row')][1]").bounding_box()
+    box = field.locator("[data-pl-pop-panel]").bounding_box()
+    assert box["x"] + box["width"] <= card["x"] + card["width"]
