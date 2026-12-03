@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 from core.models import TeamContact
 from core.tests.factories import TeamFactory
-from tests.browser.conftest import assert_no_console_errors
+from tests.browser.conftest import assert_no_console_errors, open_picklist
 
 
 def _shot(page, name):
@@ -33,12 +33,14 @@ def test_the_tree_fills_the_recipients_and_a_send_goes_out(host_page, smoke):
     page.locator(".ql-editor").fill("Hi ${team_name}")
     tree = page.locator("[data-audience-tree]")
     soccer = tree.locator('input[name="audience"][value="s:teams:soccer"]')
+    open_picklist(tree, 'input[value="s:teams:soccer"]')
     soccer.check()
     expect(page.locator("#recipients")).to_contain_text(f"{league.teams.count()} teams match")
     expect(tree.locator("[data-aud-live-text]")).to_contain_text("teams")
     soccer.uncheck()
     expect(page.locator("#recipients")).to_contain_text("No teams match")
     soccer.check()
+    page.keyboard.press("Escape")  # close the list: it covers the recipients
     page.locator("[data-team-tick]").first.uncheck()
     expect(page.locator("#recipients")).to_contain_text("1 unticked")
     _shot(page, "compose")

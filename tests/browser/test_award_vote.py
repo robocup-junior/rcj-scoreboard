@@ -9,7 +9,7 @@ from playwright.sync_api import expect
 from core.tests.factories import LeagueFactory, TeamFactory
 from documents.models import Document, Submission
 from documents.tests.factories import seed_item
-from tests.browser.conftest import assert_no_console_errors
+from tests.browser.conftest import assert_no_console_errors, open_picklist
 
 
 def _shot(page, name):
@@ -126,6 +126,7 @@ def test_the_vote_is_picked_by_keyboard_and_autosaves(host_page, smoke):
     page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/documents/{config.pk}/")
     root = page.locator("[data-picklist]")
     # The search box sits above the list, in the picker; Tab goes from it into the radio group.
+    open_picklist(page.locator("[data-widget=picker]"))
     page.locator("[data-widget=picker]").get_by_role("searchbox").fill("Team ")
     page.keyboard.press("Tab")
     expect(root.get_by_role("radio").first).to_be_focused()

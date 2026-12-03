@@ -3,8 +3,9 @@
 Server side it is a ``CheckboxSelectMultiple`` with groups, so the POST shape stays
 ``name=1&name=2`` and every view keeps ``getlist`` / ``cleaned_data``. Groups may nest two
 levels deep (discipline, league). Ticking never reorders: the order is the order of the
-choices. The script adds search, sticky headings with "n of m", the count and Clear; without
-it the grouped checkbox list still works.
+choices. The script adds search (from 5 rows), sticky headings with "n of m", the count and
+Clear, and closes the list into a field that shows the pick and opens the list in a panel;
+without it the grouped checkbox list still works.
 
 Single mode (``single=True``)
     radio rows: picking one replaces the previous pick and the form posts one value
@@ -26,10 +27,15 @@ Group modes (one per widget)
                        ``PickGroup.value``; its rows are greyed "via <heading>" and stay stored.
 """
 
+import itertools
+
 from django import forms
 
 GROUP_ALL = "all"
 GROUP_VALUE = "value"
+
+
+_ids = itertools.count(1)  # the fallback id of a list rendered without one
 
 
 class PickGroup(str):
@@ -65,16 +71,23 @@ class PickList(forms.CheckboxSelectMultiple):
     ``noun``         what the footer counts ("selected" by default; "teams selected").
     ``noun_one``     the same for one ("team selected"); blank: ``noun``.
     ``rows``         visible rows before the list scrolls (default 12).
-    ``popover``      a filter name ("Leagues"): the list is rendered as a compact button
-                     "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected" that opens it
-                     under the button. The enclosing form is submitted when it closes (click
-                     outside, Esc or Apply) if the selection changed. An empty selection means all.
-    ``empty``        what the popover button says for an empty selection (default ``"all"``).
-    ``submit``       False keeps the popover from submitting its form on close (a pick inside a
-                     form that other buttons submit); its Apply then only closes it.
+    ``popover``      a filter name ("Leagues"): the closed field is a filter-bar button
+                     "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected". Without it the
+                     field looks like a form control and shows the pick alone. Either way the
+                     list opens under it; a filter or ``data-auto-submit`` form submits on change
+                     (see ``static/js/picklist.js``). An empty filter selection means all.
+    ``empty``        what the field says for an empty selection (default ``"all"`` with
+                     ``popover``, else ``"None"``).
+    ``submit``       False keeps the list from ever submitting its form (a pick inside a form
+                     that other buttons submit).
     ``single``       one value: radio rows (see the module docstring).
-    ``label``        the accessible name of a single list (its ``radiogroup``); a fieldset
-                     legend names the fieldset, not the group, so every single list sets it.
+    ``select_all``   multi only: a "Select all" tick above the list that ticks or unticks every
+                     row the search shows (one ``picklist:change``). Added by the script, so it
+                     does not exist without it and is never posted.
+    ``label``        the accessible name of a single list's ``radiogroup`` (a fieldset legend
+                     names the fieldset, not the group, so every single list sets it) and, without
+                     ``popover``, of the field and its panel (blank: the .form-label just before the list, else the
+                     fieldset legend).
     """
 
     template_name = "widgets/picklist.html"
@@ -98,10 +111,11 @@ class PickList(forms.CheckboxSelectMultiple):
         rows=12,
         search_label="Search",
         popover="",
-        empty="all",
+        empty="",
         submit=True,
         single=False,
         label="",
+        select_all=False,
     ):
         super().__init__(attrs, choices)
         if single:
@@ -118,10 +132,11 @@ class PickList(forms.CheckboxSelectMultiple):
         self.rows = rows
         self.search_label = search_label
         self.popover = popover
-        self.empty = empty
+        self.empty = empty or ("all" if popover else "None")
         self.submit = submit
         self.single = single
         self.label = label
+        self.select_all = select_all and not single
 
     def __deepcopy__(self, memo):
         obj = super().__deepcopy__(memo)
@@ -145,7 +160,12 @@ class PickList(forms.CheckboxSelectMultiple):
 
     def tree(self, name, selected, attrs=None):
         """Nodes of the list: ``{"option": opt}`` rows and ``{"group": ...}`` headings."""
-        attrs = attrs or {}
+        attrs = dict(attrs or {})
+        # Rows and group heads link their <label for> to an id: a list rendered without one gets
+        # a per-render id, so two lists (even of the same name) never collide.
+        base = attrs.get("id") or f"pl_{name}_{next(_ids)}"
+        if "id" not in attrs:
+            attrs["id"] = base
         selected = {str(v) for v in selected}
         root: list = []
         groups: dict[tuple, dict] = {}
@@ -173,7 +193,7 @@ class PickList(forms.CheckboxSelectMultiple):
                         "total": 0,
                         "ticked": 0,
                         "checked": heading.value is not None and heading.value in selected,
-                        "id": f"{attrs.get('id') or 'pl_' + name}_g{len(groups)}",
+                        "id": f"{base}_g{len(groups)}",
                     }
                     groups[key] = node
                     siblings.append(node)
@@ -231,6 +251,9 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["submit"] = self.submit
         widget["single"] = self.single
         widget["label"] = self.label
+        widget["select_all"] = self.select_all
+        # render_with_error_aria puts these on the widget; the field button carries them.
+        widget["describedby"] = (attrs or {}).get("aria-describedby", "")
         return context
 
 
