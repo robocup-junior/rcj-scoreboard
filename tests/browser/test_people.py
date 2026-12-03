@@ -20,6 +20,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from tests.browser.conftest import open_picklist
 
 
 def _sign_in(context, live_server, user):
@@ -76,8 +77,10 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     page.get_by_role("button", name="Add Runner", exact=True).click()
     page.get_by_role("button", name=f"Add {referee.label}", exact=True).click()
     page.get_by_role("button", name=f"Move {referee.label} up", exact=True).click()
+    open_picklist(page, page.get_by_label("English", exact=True))
     page.get_by_label("English", exact=True).check()
     page.get_by_label("German", exact=True).check()
+    page.keyboard.press("Escape")  # close the list: it covers the Send button
     page.get_by_role("button", name="Send request", exact=True).click()
     expect(page.get_by_text("pending", exact=True)).to_be_visible()
     expect(page.get_by_text("Referee, Runner", exact=True)).to_be_visible()

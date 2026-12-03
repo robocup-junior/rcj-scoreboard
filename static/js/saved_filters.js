@@ -35,7 +35,7 @@
 
   form.addEventListener("change", function (event) {
     var field = event.target;
-    if (field.closest("[data-pl-popover]")) return; // a pick list applies when it closes
+    if (field.closest("[data-pl-popover]")) return; // a pick list applies itself (picklist.js)
     var picks = field.tagName === "INPUT" && (field.type === "checkbox" || field.type === "date");
     if (field.tagName === "SELECT" || isSearch(field) || picks) submit(field);
   });
