@@ -1,24 +1,15 @@
-{# The filters of a Rescue stage's runs list (rescue.views.schedule.RescueRunsView), inside templates/_saved_filter_bar.html. #}
+{% load picklist_tags %}{# The filters of a Rescue stage's runs list (rescue.views.schedule.RescueRunsView), inside templates/_saved_filter_bar.html. One pick each: the bar applies on change. #}
 <div>
-  <label for="runs-round">Round</label>
-  <select class="form-select form-select-sm{% if filters.round %} set{% endif %}" id="runs-round" name="round">
-    <option value="">All rounds</option>
-    {% for value, name in round_choices %}<option value="{{ value }}"{% if value == filters.round %} selected{% endif %}>{{ name }}</option>{% endfor %}
-  </select>
+  <span class="form-label d-block">Round</span>
+  {% picklist "round" round_choices selected=filters.round single=True label="Round" id="runs-round" rows=5 %}
 </div>
 <div>
-  <label for="runs-field">Field</label>
-  <select class="form-select form-select-sm{% if filters.field %} set{% endif %}" id="runs-field" name="field">
-    <option value="">All fields</option>
-    {% for value, name in field_choices %}<option value="{{ value }}"{% if value == filters.field %} selected{% endif %}>{{ name }}</option>{% endfor %}
-  </select>
+  <span class="form-label d-block">Field</span>
+  {% picklist "field" field_choices selected=filters.field single=True label="Field" id="runs-field" rows=5 %}
 </div>
 <div>
-  <label for="runs-status">Status</label>
-  <select class="form-select form-select-sm{% if filters.status %} set{% endif %}" id="runs-status" name="status">
-    <option value="">All</option>
-    {% for value, label in status_choices %}<option value="{{ value }}"{% if value == filters.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select>
+  <span class="form-label d-block">Status</span>
+  {% picklist "status" status_choices selected=filters.status single=True label="Status" id="runs-status" rows=5 %}
 </div>
 <div>
   <label for="runs-q">Team</label>

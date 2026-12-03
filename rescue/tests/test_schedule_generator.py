@@ -72,11 +72,43 @@ def test_each_round_advances_by_its_own_minutes():
             maps=["M1", "M2"],
             days=1,
             slot_minutes=[10, 20],
-            small_break_multiplier=2,
+            break_minutes=20,
         )
     )
-    # R1 at 9:00 (10 min), break 2 x 10 min, R2 at 9:30.
+    # R1 at 9:00 (10 min), a 20-minute break, R2 at 9:30.
     assert sorted({r.start_time.minute for r in runs}) == [0, 30]
+
+
+def _one_lane(**overrides):
+    return generate_schedule(
+        **{
+            **dict(teams=["A"], fields=["F1"], maps=[], require_maps=False, rng=random.Random(0)),
+            **overrides,
+        }
+    )
+
+
+def test_the_break_follows_every_round_of_a_day():
+    runs = _one_lane(
+        rounds=["R1", "R2", "R3"],
+        days=1,
+        slot_minutes=[10] * 3,
+        break_minutes=15,
+        start_time=datetime(2026, 7, 17, 9, 0),
+    )
+    assert [(r.start_time.hour, r.start_time.minute) for r in runs] == [(9, 0), (9, 25), (9, 50)]
+
+
+def test_no_break_after_the_last_round_of_a_day():
+    runs = _one_lane(
+        rounds=["R1", "R2"],
+        days=2,
+        slot_minutes=[10] * 2,
+        break_minutes=600,
+        start_time=datetime(2026, 7, 17, 9, 0),
+    )
+    # The next day starts at its usual morning time, not 600 minutes later.
+    assert runs[1].start_time == datetime(2026, 7, 18, 10, 0)
 
 
 def _base_kwargs(**overrides):
@@ -87,8 +119,7 @@ def _base_kwargs(**overrides):
         maps=["M1", "M2", "M3", "M4"],
         days=2,
         slot_minutes=[12] * 4,
-        small_break_multiplier=3,
-        lunch_minutes=90,
+        break_minutes=36,
         start_time=datetime(2026, 7, 17, 9, 0),
         rng=random.Random(42),
     )
@@ -194,8 +225,7 @@ def test_a_round_the_calendar_pushes_into_the_next_morning_skips_no_day():
         fields=["F1"],
         maps=[],
         slot_minutes=[12, 12],
-        small_break_multiplier=0,
-        lunch_minutes=0,
+        break_minutes=0,
         start_time=day_one,
         require_maps=False,
         rng=random.Random(0),

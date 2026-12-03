@@ -114,7 +114,7 @@
   document.addEventListener('change', (e) => {
     const control = e.target.closest('[data-slot-field]'), row = control && control.closest('tr[data-slot]');
     if (!row || !slots[+row.dataset.slot]) return;
-    slots[+row.dataset.slot][control.dataset.slotField] = control.value;
+    slots[+row.dataset.slot][control.dataset.slotField] = e.target.value; // the picked radio of the cell's pick list
     unchecked.add(+row.dataset.slot);
     check();
   });

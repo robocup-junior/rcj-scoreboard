@@ -37,7 +37,9 @@ from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCR
 class RescueStageForm(forms.ModelForm):
     """Create a Rescue-owned stage without soccer fixture configuration."""
 
-    stage_type = forms.ChoiceField(choices=RESCUE_STAGE_TYPE_CHOICES)
+    stage_type = forms.ChoiceField(
+        choices=RESCUE_STAGE_TYPE_CHOICES, widget=PickList(single=True, rows=4, label="Stage type")
+    )
 
     class Meta:
         model = Stage
@@ -515,7 +517,9 @@ class RescueMazeMapEditorForm(forms.ModelForm):
     league_type = forms.ChoiceField(
         choices=RESCUE_MAZE_LEAGUE_TYPE_CHOICES,
         initial=RESCUE_MAZE_LEAGUE_TYPE_STANDARD,
-        widget=forms.Select(attrs={"data-map-league-type": "true"}),
+        widget=PickList(
+            single=True, rows=2, label="League type", option_attrs={"data-map-league-type": "true"}
+        ),
     )
 
     class Meta:
@@ -630,6 +634,9 @@ class RescueRunForm(forms.ModelForm):
             "comment",
         ]
         widgets = {
+            "round": PickList(single=True, rows=6, label="Round"),
+            "team": PickList(single=True, rows=8, label="Team"),
+            "status": PickList(single=True, rows=6, label="Status"),
             "comment": forms.Textarea(attrs={"rows": 2}),
         }
 
@@ -642,6 +649,9 @@ class RescueRunForm(forms.ModelForm):
         self.fields["round"].required = False
         self.fields["team"].queryset = stage.league.teams.order_by("name")
         self.fields["team"].required = False
+        # A radio list drops ModelChoiceField's empty_label unless the model field is blank.
+        self.fields["round"].empty_label = "No round"
+        self.fields["team"].empty_label = "No team yet"
 
     def clean(self):
         cleaned = super().clean()
@@ -682,7 +692,10 @@ class RescueRankingConfigForm(forms.ModelForm):
     class Meta:
         model = RescueRankingConfig
         fields = ["count_mode", "best_n"]
-        widgets = {"best_n": forms.NumberInput(attrs={"min": 1})}
+        widgets = {
+            "count_mode": PickList(single=True, rows=3, label="Runs count as"),
+            "best_n": forms.NumberInput(attrs={"min": 1}),
+        }
 
 
 class RescuePublishingForm(forms.ModelForm):
@@ -692,6 +705,10 @@ class RescuePublishingForm(forms.ModelForm):
     class Meta:
         model = RescuePublishing
         fields = ["score_display", "rerun_rule"]
+        widgets = {
+            "score_display": PickList(single=True, rows=3, label="Scores shown as"),
+            "rerun_rule": PickList(single=True, rows=3, label="Several runs in one round"),
+        }
 
 
 class RescueScheduleGeneratorForm(forms.Form):
@@ -720,16 +737,16 @@ class RescueScheduleGeneratorForm(forms.Form):
         widget=PickList(rows=6, noun="judges selected"),
         help_text="Optional. Each field gets one of them, in turn; change it per run afterwards.",
     )
-    small_break_multiplier = forms.IntegerField(
-        min_value=0, initial=3, label="Break between rounds (in run lengths)"
-    )
-    lunch_minutes = forms.IntegerField(
-        min_value=0, initial=90, label="Break after the second round (minutes)"
+    break_minutes = forms.IntegerField(
+        min_value=0, initial=15, label="Break between rounds (minutes)"
     )
     #: Read and shown in the tournament's timezone (see ``__init__``).
     start_time = forms.DateTimeField(label="First run")
     schedule_mode = forms.ChoiceField(
-        choices=SCHEDULE_MODE_CHOICES, initial=SCHEDULE_MODE_SCRAMBLED, label="Mode"
+        choices=SCHEDULE_MODE_CHOICES,
+        initial=SCHEDULE_MODE_SCRAMBLED,
+        label="Mode",
+        widget=PickList(single=True, rows=2, label="Mode"),
     )
 
     def __init__(self, *args, stage, judges=None, **kwargs):

@@ -131,7 +131,8 @@ class RescueRunsView(
             tab=tab,
             schedule_tabs=tab_list(tab, [(k, label, f"?tab={k}") for k, label in TABS]),
             map_names=list(stage.rescue_maps.values_list("name", flat=True)),
-            judges=sorted(judges.items(), key=lambda j: j[1].casefold()),
+            # The "none" row first: the preview's per-run and the bulk Judge pick lists.
+            judges=[("", "Nobody yet"), *sorted(judges.items(), key=lambda j: j[1].casefold())],
         )
         ctx.update(self.runs_context(stage))
         if kwargs.get("planned") is not None:
@@ -187,9 +188,9 @@ class RescueRunsView(
                 ),
             ),
             "filters": values,
-            "round_choices": [(str(k), v) for k, v in rounds.items()],
-            "field_choices": [(str(k), v) for k, v in fields.items()],
-            "status_choices": RescueRun.Status.choices,
+            "round_choices": [("", "All rounds"), *((str(k), v) for k, v in rounds.items())],
+            "field_choices": [("", "All fields"), *((str(k), v) for k, v in fields.items())],
+            "status_choices": [("", "All"), *RescueRun.Status.choices],
             "page": page,
             "page_query": query.urlencode(),
             "runs": page.object_list,
@@ -285,8 +286,7 @@ class RescueRunsView(
                 fields=[f.name for f in fields],
                 maps=[m.name for m in data["maps"]],
                 slot_minutes=[r.slot_minutes for r in rounds],
-                small_break_multiplier=data["small_break_multiplier"],
-                lunch_minutes=data["lunch_minutes"],
+                break_minutes=data["break_minutes"],
                 start_time=data["start_time"],
                 schedule_mode=data["schedule_mode"],
                 require_maps=_is_map_stage(stage),

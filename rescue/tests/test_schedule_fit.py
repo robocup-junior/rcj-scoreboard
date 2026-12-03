@@ -17,6 +17,7 @@ from soccer.models import FieldAvailability
 pytestmark = pytest.mark.django_db
 
 SLOT = 20
+BREAK = 15
 
 
 class Setup:
@@ -46,8 +47,7 @@ class Setup:
             maps=["M1", "M2"],
             days=1,
             slot_minutes=[SLOT, SLOT],
-            small_break_multiplier=1,
-            lunch_minutes=60,
+            break_minutes=BREAK,
             start_time=self.at(9),
             rng=random.Random(1),
             fit=calendar_fit(self.stage, self.teams, self.fields) if fit else None,
@@ -88,3 +88,24 @@ def test_a_team_in_a_timed_item_gets_no_run_during_it():
 def test_with_nothing_on_the_calendar_the_times_are_the_plain_grid():
     s = Setup()
     assert s.generate() == s.generate(fit=False)
+
+
+def _round_two_start(runs):
+    return min(r.start_time for r in runs if r.round_name == "R2")
+
+
+def test_round_two_follows_round_one_after_the_break():
+    s = Setup()  # R1 09:00-09:40, then the break
+    assert _round_two_start(s.generate()) == s.at(9, 40 + BREAK)
+
+
+def test_a_break_ending_inside_an_avoid_item_starts_the_round_at_its_end():
+    s = Setup()
+    s.item(s.at(9, 50), s.at(10, 10), scheduling="avoid")
+    assert _round_two_start(s.generate()) == s.at(10, 10)
+
+
+def test_a_round_that_would_overlap_an_avoid_item_after_the_break_starts_after_it():
+    s = Setup()  # the break ends 09:55; a 20-minute run would reach into 10:00-10:20
+    s.item(s.at(10), s.at(10, 20), scheduling="avoid")
+    assert _round_two_start(s.generate()) == s.at(10, 20)

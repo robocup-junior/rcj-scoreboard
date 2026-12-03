@@ -19,7 +19,9 @@ in this app.
 
 ``slot_minutes`` gives each round its own run length. ``fit`` (optional) is asked, before the
 runs of one start time are placed, for the earliest start at or after the cursor where those
-``(team, field)`` pairs fit; with ``None`` the times are the plain grid.
+``(team, field)`` pairs fit; with ``None`` the times are the plain grid. ``break_minutes`` follow
+every round but a day's last; ``fit`` runs after the break, so calendar time it skips is never
+counted as break.
 """
 
 from __future__ import annotations
@@ -68,8 +70,7 @@ def generate_schedule(
     maps: list[str],
     days: int | None = None,
     slot_minutes: Sequence[int],
-    small_break_multiplier: int,
-    lunch_minutes: int,
+    break_minutes: int,
     start_time: datetime,
     schedule_mode: str = SCHEDULE_MODE_SCRAMBLED,
     require_maps: bool = True,
@@ -163,10 +164,7 @@ def generate_schedule(
         is_last_round_of_day = (r + 1) % rounds_per_day == 0
         is_last_round_overall = r == num_rounds - 1
         if not is_last_round_of_day:
-            if (r + 1) % rounds_per_day == 2:
-                start = _after(start, timedelta(minutes=lunch_minutes))
-            else:
-                start = _after(start, length * small_break_multiplier)
+            start = _after(start, timedelta(minutes=break_minutes))
         elif not is_last_round_overall:
             # The morning after the planned day; a cursor the calendar already pushed past it
             # carries on from where it is, so no day is skipped.
