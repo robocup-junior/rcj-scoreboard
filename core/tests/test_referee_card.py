@@ -366,3 +366,27 @@ def test_the_form_class_asks_the_card_from_the_referee_role(public_tournament, s
     assert isinstance(role, Role) and role.sport == "soccer"
     # The card is a block of its own: no card field in the plain loop.
     assert not {"organizations", "leagues", "conflict_note"} & {f.name for f in form}
+
+
+def test_a_long_conflict_note_never_pushes_the_notes_past_their_limit(public_tournament):
+    from core.people.models import Person as PersonModel
+
+    limit = PersonModel._meta.get_field("notes").max_length
+    person = PersonFactory(
+        tournament=public_tournament,
+        notes="x" * (limit - 120),
+        referee_answers={"conflict_note": "family " * 70, "can": [], "want": []},
+    )
+    ensure_referee(person)
+    person.refresh_from_db()
+    assert len(person.notes) <= limit and NOTE_HEADING in person.notes
+    person.full_clean()  # the person form can still save it
+    # No room left: nothing is appended, and the full text stays in the answers.
+    full = PersonFactory(
+        tournament=public_tournament,
+        notes="y" * limit,
+        referee_answers={"conflict_note": "family"},
+    )
+    ensure_referee(full)
+    full.refresh_from_db()
+    assert full.notes == "y" * limit and full.referee_answers["conflict_note"] == "family"

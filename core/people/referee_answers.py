@@ -11,6 +11,7 @@ text for conflicts the list cannot name: teams not registered yet, clubs, family
 """
 
 from core.affiliation import regions_text
+from core.people.models import Person
 from core.roles import Sport
 
 #: The heading the free text gets in the person's host-only notes.
@@ -70,8 +71,13 @@ def apply_answers(referee, *, actor=None) -> None:
     note = (answers.get("conflict_note") or "").strip()
     text = f"{NOTE_HEADING}: {note}"
     if note and text not in person.notes:
-        person.notes = f"{person.notes}\n\n{text}".strip()
-        person.save(update_fields=["notes"])
+        # ``Person.notes`` holds 1000 characters and a longer value would block every save of the
+        # person and referee forms: the note is cut to fit (the full text stays in the answers,
+        # which the application review shows).
+        room = Person._meta.get_field("notes").max_length - len(person.notes) - 2
+        if room > len(NOTE_HEADING) + 3:
+            person.notes = f"{person.notes}\n\n{text[:room]}".strip()
+            person.save(update_fields=["notes"])
 
 
 def describe(person) -> list[tuple[str, str]]:

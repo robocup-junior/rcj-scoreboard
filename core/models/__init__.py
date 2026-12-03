@@ -233,6 +233,7 @@ audit_register(
         "external_id",
         "languages",
         "application_note",
+        "referee_answers",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )
