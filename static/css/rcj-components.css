@@ -123,7 +123,9 @@
 .picklist .pl-group.pl-covered > .pl-head { opacity: 0.75; }
 
 /* The closed pick list: a field (a form control, or a filter-bar button with popover=...) that
-   opens the list in a panel under it. Without the script the list shows as it is. */
+   opens the list in a panel under it. Without the script the list shows as it is. The script makes
+   the panel a manual popover: it sits in the top layer, so no card, table-wrap or stacking context
+   clips or covers it, and picklist.js places it (position: fixed) from the field's rectangle. */
 .pl-pop { position: relative; display: inline-block; }
 .pl-pop.pl-field { display: block; }
 .pl-pop-btn { text-align: left; white-space: nowrap; }
@@ -135,13 +137,14 @@
   border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
 }
 .pl-pop-panel[hidden] { display: none; }
+.pl-pop[data-pl-pop-ready] .pl-pop-panel[popover] { position: fixed; inset: auto; margin: 0; overflow: visible; color: inherit; min-width: 0; }
 .pl-pop-panel .pl-search { max-width: none; }
 /* The rows of a pick list in a filter bar keep the list's own label style, not the bar's. */
 .fbar-row .pl-pop-panel label { font-size: inherit; text-transform: none; letter-spacing: normal; color: inherit; margin: 0; display: inline; }
-/* In a table cell: open to the left, and out of the table's scroll box while open. */
-td .pl-pop[data-pl-pop-ready] .pl-pop-panel { left: auto; right: 0; text-align: left; }
-.table-wrap:has(.pl-pop-panel:not([hidden])),
-main .table:has(.pl-pop-panel:not([hidden])) { overflow: visible; }
+/* Without popover support, in a table cell: open to the left, and out of the table's scroll box while open. */
+td .pl-pop[data-pl-pop-ready] .pl-pop-panel:not([popover]) { left: auto; right: 0; text-align: left; }
+.table-wrap:has(.pl-pop-panel:not([hidden]):not([popover])),
+main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible; }
 
 /* The audience tree (core.forms.audience.AudienceTree, static/js/audience_tree.js). */
 .audience-tree .aud-contacts { margin-left: 0.75rem; font-weight: 400; font-size: 0.8rem; white-space: nowrap; display: inline-flex; gap: 0.5rem; align-items: center; }
