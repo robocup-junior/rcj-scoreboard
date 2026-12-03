@@ -24,6 +24,9 @@ class Tags(HTMLParser):
         self.tags.append((tag, dict(attrs)))
 
 
+ZONE_ROWS = [("a", "A"), ("b", "B")]
+
+
 @pytest.mark.parametrize(
     "widget, label",
     [
@@ -46,6 +49,15 @@ def test_every_picklist_is_a_closed_field_whose_list_works_without_js(widget, la
     assert any(
         a.get("name") == "team" and a.get("value") == "2" and "checked" in a for _, a in tags
     )
+
+
+def test_select_all_is_asked_for_and_only_for_multi_lists():
+    multi = str(PickList(choices=ZONE_ROWS, select_all=True).render("z", []))
+    assert "data-select-all" in multi and "Select all" not in multi  # the script adds the tick
+    plain = str(PickList(choices=ZONE_ROWS).render("z", []))
+    assert "data-select-all" not in plain
+    single = str(PickList(choices=ZONE_ROWS, single=True, select_all=True).render("z", "a"))
+    assert "data-select-all" not in single
 
 
 def test_a_form_field_looks_like_a_form_control_and_a_filter_like_the_bar_button():
@@ -77,6 +89,15 @@ def test_shipped_picklist_searches_counts_and_offers_search_from_five_rows():
     assert data["leagueSearch"] == [True, False, False, False, False]
     assert data["hiddenSelection"] == ["2"]
     assert data["ticked"] == [["1", "2"]]
+    assert data["selectAll"] == {
+        "values": ["1", "2", "3", "4", "5"],
+        "events": 1,
+        "checked": True,
+        "unticksShownOnly": ["2", "3", "4", "5"],  # the search showed only Gamma
+        "state": {"checked": False, "indeterminate": False},
+        "stateAfter": {"checked": False, "indeterminate": True},
+        "cleared": [],
+    }
     assert data["single"] == {
         "before": ["v0"],
         "afterApi": {"noneChecked": True, "values": [], "count": "0 selected"},
