@@ -285,6 +285,7 @@
     if (pop.parentElement && pop.parentElement.closest("details")) {
       // Already in a drop-down of its own (the calendar's Leagues): the list stays open there.
       pop.removeAttribute("data-pl-popover");
+      pop.classList.remove("pl-pop", "pl-field");
       btn.remove();
       return;
     }

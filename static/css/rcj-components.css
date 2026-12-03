@@ -134,6 +134,8 @@
 }
 .pl-pop-panel[hidden] { display: none; }
 .pl-pop-panel .pl-search { max-width: none; }
+/* The rows of a pick list in a filter bar keep the list's own label style, not the bar's. */
+.fbar-row .pl-pop-panel label { font-size: inherit; text-transform: none; letter-spacing: normal; color: inherit; margin: 0; display: inline; }
 /* In a table cell: open to the left, and out of the table's scroll box while open. */
 td .pl-pop[data-pl-pop-ready] .pl-pop-panel { left: auto; right: 0; text-align: left; }
 .table-wrap:has(.pl-pop-panel:not([hidden])),
