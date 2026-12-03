@@ -70,7 +70,10 @@ def test_a_single_field_shows_its_pick_and_closes_on_a_new_one(page):
 
 def test_a_filter_ticks_apply_at_once_with_no_apply_button(page):
     leagues = PickList(choices=LEAGUES, popover="Leagues").render("league", [], {"id": "lg"})
-    _mount(page, f'<form method="get">{leagues}<button type="submit">Filter</button></form>')
+    _mount(
+        page,
+        f'<form method="get" data-auto-submit>{leagues}<button type="submit">Filter</button></form>',
+    )
     field, panel = page.locator("[data-pl-pop-btn]"), page.locator("[data-pl-pop-panel]")
     expect(field).to_have_text("Leagues: all")
     field.click()
@@ -108,6 +111,31 @@ def test_the_search_box_comes_at_five_rows(page):
     expect(page.locator("#four [data-pl-pop-panel]")).to_be_hidden()
     page.keyboard.press("Enter")
     expect(page.locator("#five").get_by_role("searchbox")).to_be_focused()
+
+
+def test_a_plain_get_form_and_a_card_details_hold_a_closed_field_that_waits_for_its_button(page):
+    """ "Add an interview" is a GET form with its own button: a pick must not navigate. A card is a
+    <details>: the list in it is still closed (only the app's own drop-downs keep it open)."""
+    pick = PickList(choices=ZONES, single=True, label="Template").render("t", "", {"id": "t"})
+    drop = PickList(choices=LEAGUES).render("d", [], {"id": "d"})
+    _mount(
+        page,
+        f'<details open class="panel card-block"><summary>Card</summary><form method="get">{pick}'
+        f'<button type="submit">Add</button></form></details>'
+        f"<details data-drop open><summary>Leagues</summary>{drop}</details>",
+    )
+    field = page.locator("details.card-block [data-pl-pop-btn]")
+    expect(field).to_be_visible()
+    field.click()
+    page.get_by_text("Asia/Tokyo", exact=True).click()
+    expect(field).to_have_text("Asia/Tokyo")
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.submits") == []
+    page.get_by_role("button", name="Add", exact=True).click()
+    assert page.evaluate("window.submits") == ["t=Asia%2FTokyo"]
+    # A drop-down of the app's own keeps its list open and has no field button.
+    expect(page.locator("details[data-drop] [data-pl-pop-btn]")).to_have_count(0)
+    expect(page.get_by_label("Soccer Entry (SE)")).to_be_visible()
 
 
 def _signed_in(context, live_server, user):

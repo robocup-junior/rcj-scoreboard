@@ -69,7 +69,7 @@ class PickList(forms.CheckboxSelectMultiple):
     ``popover``      a filter name ("Leagues"): the closed field is a filter-bar button
                      "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected". Without it the
                      field looks like a form control and shows the pick alone. Either way the
-                     list opens under it; a GET or ``data-auto-submit`` form submits on change
+                     list opens under it; a filter or ``data-auto-submit`` form submits on change
                      (see ``static/js/picklist.js``). An empty filter selection means all.
     ``empty``        what the field says for an empty selection (default ``"all"`` with
                      ``popover``, else ``"None"``).

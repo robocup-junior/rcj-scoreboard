@@ -25,12 +25,15 @@
 // two names, or "n selected"), prefixed "Label: " in a filter bar ([data-pl-filter]). Click,
 // Enter, Space or ArrowDown opens the panel (focus to the search box, or to the picked row);
 // Esc and a click outside close it. Single: picking a row closes it and focus goes back to the
-// button; the arrow keys move the pick without closing. No Apply: in a GET form (a filter) or a
-// [data-auto-submit] form (an inline row) a pick submits the form at once, a tick 300 ms after
-// the last one, through form.requestSubmit() (tab_swap.js updates a filter page in place and
-// reopens the panel); a POST form submits only with its own button; [data-pl-no-submit] (on the
-// list or an ancestor, e.g. a form that submits on pick itself) never submits. A list that
-// already sits in a <details> drop-down of its own stays open in it. refresh() also picks up
+// button; the arrow keys move the pick without closing. No Apply: in a
+// [data-auto-submit], [data-saved-filter] or [data-filter-swap] form (a filter, an inline row) a
+// pick submits the form at once, a tick 300 ms after the last one, through form.requestSubmit()
+// (tab_swap.js updates a filter page in place and reopens the panel); a filter-bar list (popover=)
+// in another GET form submits when its panel closes after a change; any other form, GET or POST,
+// submits only with its own button; [data-pl-no-submit] (on the list or an ancestor, e.g. a form
+// that submits on pick itself) never submits. A list that already sits in a drop-down of its own
+// (details[data-drop], details.item-pick) stays open in it; any other <details> (a card) holds the
+// closed field. refresh() also picks up
 // rows a page added to the list.
 //
 // Events (bubbling from the container):
@@ -45,6 +48,8 @@
   var BOX = 'input[type="checkbox"], input[type="radio"]';
   var NAMED = 'input[type="checkbox"][name], input[type="radio"][name]';
   var SEARCH_FROM = 5;
+  var OWN_DROP = "details[data-drop], details.item-pick"; // calendar drop-downs, "Pick people", Locations
+  var LIVE_FORM = "form[data-auto-submit], form[data-saved-filter], form[data-filter-swap]"; // as tab_swap.js's filters
   function boxOf(row) { return row.querySelector(BOX); }
   function isPick(b) { return b.checked && b.value !== ""; }
   function rowText(row) {
@@ -287,8 +292,9 @@
     var panel = pop.querySelector("[data-pl-pop-panel]");
     var list = pop.querySelector("[data-picklist]");
     if (!btn || !panel || !list) return;
-    if (pop.parentElement && pop.parentElement.closest("details")) {
+    if (pop.parentElement && pop.parentElement.closest(OWN_DROP)) {
       // Already in a drop-down of its own (the calendar's Leagues): the list stays open there.
+      // Any other <details> (a card, a collapsible add form) only holds the closed field.
       pop.removeAttribute("data-pl-popover");
       pop.classList.remove("pl-pop", "pl-field");
       btn.remove();
@@ -299,8 +305,11 @@
     var legend = pop.closest("fieldset") && pop.closest("fieldset").querySelector(":scope > legend");
     var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "");
     var form = pop.closest("form");
+    // Submits on a pick: a filter or auto-submit form, or a filter-bar list (popover=) in any GET
+    // form (as it did on close before). Another GET form, such as "Add an interview", waits for its button.
+    var live = !!form && form.matches(LIVE_FORM);
     var auto = !!form && !pop.closest("[data-pl-no-submit]")
-      && (form.hasAttribute("data-auto-submit") || (form.getAttribute("method") || "get").toLowerCase() === "get");
+      && (live || (filter && (form.getAttribute("method") || "get").toLowerCase() === "get"));
     var timer = null;
     var keyMove = false;
 
@@ -375,7 +384,7 @@
       setTimeout(function () { pop.plClose(true); }, 0); // after the native change
     });
     list.addEventListener("picklist:change", function () {
-      if (single || !auto) return;
+      if (single || !live || !auto) return;
       clearTimeout(timer);
       timer = setTimeout(submitIfChanged, 300);
     });
