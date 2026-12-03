@@ -127,6 +127,9 @@
     ? { step: league.slot, anchor: league.anchors[day] != null ? league.anchors[day] : D.from }
     : { step: 15, anchor: 0 });
   const snap = (t, g) => g.anchor + Math.round((t - g.anchor) / g.step) * g.step;
+  // A run keeps its own minute: runs of a round are back to back off any league grid (9:12, 9:24),
+  // so a drag moves it in 5-minute steps from where it is and never snaps it onto a neighbour.
+  const moveGrid = (m, day) => (m.kind === 'run' ? { step: 5, anchor: m.start ?? 0 } : gridFor(LG[m.league], day));
 
   /* ---- state in the URL ---- */
   /* The query keys the server reads for Show by (core/views/calendar.py show_by). */
@@ -1079,7 +1082,7 @@
       return { day, start, end: start + d.dur, col };
     }
     if (d.multi) { // time only: the whole selection keeps its tables
-      const m = d.obj, g = gridFor(LG[m.league], day);
+      const m = d.obj, g = moveGrid(m, day);
       const start = clamp(snap(D.from + (y - (d.grab || 0)) / PXM, g), D.from, D.to - m.dur);
       const days = D.days.map((x2) => x2.date), delta = (days.indexOf(day) - days.indexOf(m.day)) * 1440 + start - m.start;
       const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
@@ -1087,7 +1090,7 @@
     }
     const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
     if (!col || col.col) return null;
-    const m = d.obj, g = gridFor(LG[m.league], day);
+    const m = d.obj, g = moveGrid(m, day);
     const raw = D.from + (y - (d.grab || 0)) / PXM;
     const start = clamp(snap(raw, g), D.from, D.to - m.dur);
     // A match goes on a soccer field, a run on a rescue field: any other column refuses.
