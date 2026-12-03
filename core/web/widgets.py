@@ -81,7 +81,8 @@ class PickList(forms.CheckboxSelectMultiple):
                      does not exist without it and is never posted.
     ``label``        the accessible name of a single list's ``radiogroup`` (a fieldset legend
                      names the fieldset, not the group, so every single list sets it) and, without
-                     ``popover``, of the field and its panel (blank: the fieldset legend).
+                     ``popover``, of the field and its panel (blank: the .form-label just before the list, else the
+                     fieldset legend).
     """
 
     template_name = "widgets/picklist.html"

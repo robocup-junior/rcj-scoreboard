@@ -357,3 +357,20 @@ def test_the_team_edit_page_lists_open_in_front_of_the_cards_below(host_page, sm
         assert _overlays(page, "[data-pl-pop-panel]:not([hidden])")
         page.keyboard.press("Escape")
         expect(page.locator("[data-pl-pop-panel]:not([hidden])")).to_have_count(0)
+
+
+def test_lists_in_one_fieldset_keep_their_own_label_and_a_bare_one_takes_the_legend(page):
+    a = PickList(choices=LEAGUES).render("a", [], {"id": "a"})
+    b = PickList(choices=LEAGUES).render("b", [], {"id": "b"})
+    c = PickList(choices=LEAGUES).render("c", [], {"id": "c"})
+    _mount(
+        page,
+        "<form method='post'><fieldset><legend>Leagues</legend>"
+        f'<div><span class="form-label">Can referee</span>{a}</div>'
+        f'<div><span class="form-label">Wants to referee</span>{b}</div>'
+        f"<div>{c}</div></fieldset></form>",
+    )
+    names = page.evaluate(
+        "[...document.querySelectorAll('[data-pl-pop-panel]')].map((p) => p.getAttribute('aria-label'))"
+    )
+    assert names == ["Can referee", "Wants to referee", "Leagues"]

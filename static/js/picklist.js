@@ -337,11 +337,12 @@
     var filter = pop.hasAttribute("data-pl-filter");
     var single = !!list.querySelector('[data-pl-row] input[type="radio"]');
     var legend = pop.closest("fieldset") && pop.closest("fieldset").querySelector(":scope > legend");
-    // A hand-rendered form names its list with a .form-label just before it.
+    // The name: data-label, else the list's own .form-label just before it (a hand-rendered form),
+    // else the fieldset legend (the legend names the group, so it is the last resort).
     var before = pop.previousElementSibling;
     if (before && !before.matches(".form-label")) before = null;
-    var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "")
-      || (before ? before.textContent.trim() : "");
+    var label = pop.getAttribute("data-label") || (before ? before.textContent.trim() : "")
+      || (legend ? legend.textContent.trim() : "");
     var form = pop.closest("form");
     // Submits on a pick: a filter or auto-submit form, or a filter-bar list (popover=) in any GET
     // form (as it did on close before). Another GET form, such as "Add an interview", waits for its button.
