@@ -33,18 +33,18 @@ def _time_input():
 class ScheduleForm(forms.Form):
     interviews = forms.ModelMultipleChoiceField(
         queryset=Interview.objects.none(),
-        widget=PickList(rows=6, noun="interviews selected"),
+        widget=PickList(rows=6, noun="interviews selected", label="Interviews"),
         label="Interviews",
         error_messages={"required": "Choose at least one interview."},
     )
     rooms = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
         required=False,
-        widget=PickList(rows=6, noun="rooms selected"),
+        widget=PickList(rows=6, noun="rooms selected", label="Rooms"),
         label="Rooms",
     )
     days = forms.MultipleChoiceField(
-        required=False, widget=PickList(rows=6, noun="days selected"), label="Days"
+        required=False, widget=PickList(rows=6, noun="days selected", label="Days"), label="Days"
     )
     start = forms.TimeField(widget=_time_input(), label="From")
     end = forms.TimeField(widget=_time_input(), label="To")

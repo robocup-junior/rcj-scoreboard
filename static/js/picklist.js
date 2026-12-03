@@ -29,7 +29,7 @@
 // Esc and a click outside close it. Single: picking a row closes it and focus goes back to the
 // button; the arrow keys move the pick without closing. No Apply: in a
 // [data-auto-submit], [data-saved-filter] or [data-filter-swap] form (a filter, an inline row) a
-// pick submits the form at once, a tick 300 ms after the last one, through form.requestSubmit()
+// pick or tick submits the form at once, through form.requestSubmit()
 // (tab_swap.js updates a filter page in place and reopens the panel); a filter-bar list (popover=)
 // in another GET form submits when its panel closes after a change; any other form, GET or POST,
 // submits only with its own button; [data-pl-no-submit] (on the list or an ancestor, e.g. a form
@@ -337,14 +337,18 @@
     var filter = pop.hasAttribute("data-pl-filter");
     var single = !!list.querySelector('[data-pl-row] input[type="radio"]');
     var legend = pop.closest("fieldset") && pop.closest("fieldset").querySelector(":scope > legend");
-    var label = pop.getAttribute("data-label") || (legend ? legend.textContent.trim() : "");
+    // The name: data-label, else the list's own .form-label just before it (a hand-rendered form),
+    // else the fieldset legend (the legend names the group, so it is the last resort).
+    var before = pop.previousElementSibling;
+    if (before && !before.matches(".form-label")) before = null;
+    var label = pop.getAttribute("data-label") || (before ? before.textContent.trim() : "")
+      || (legend ? legend.textContent.trim() : "");
     var form = pop.closest("form");
     // Submits on a pick: a filter or auto-submit form, or a filter-bar list (popover=) in any GET
     // form (as it did on close before). Another GET form, such as "Add an interview", waits for its button.
     var live = !!form && form.matches(LIVE_FORM);
     var auto = !!form && !pop.closest("[data-pl-no-submit]")
       && (live || (filter && (form.getAttribute("method") || "get").toLowerCase() === "get"));
-    var timer = null;
     var keyMove = false;
 
     function key() {
@@ -356,6 +360,9 @@
     panel.id = panel.id || btn.id + "-panel";
     btn.setAttribute("aria-controls", panel.id);
     panel.setAttribute("role", "dialog");
+    // A manual popover (top layer): no ancestor's overflow or stacking context clips or covers it.
+    var floating = typeof panel.showPopover === "function";
+    if (floating) panel.setAttribute("popover", "manual");
     if (label) panel.setAttribute("aria-label", label);
 
     function show() {
@@ -366,16 +373,34 @@
     list.plShow = show;
 
     function submitIfChanged() {
-      clearTimeout(timer);
       if (!auto || key() === sent) return;
       sent = key();
       form.requestSubmit();
     }
 
+    // Under the field, left edges aligned; flipped above it when there is no room below and more
+    // above; kept inside the window. Run on open, scroll and resize.
+    pop.plPlace = function () {
+      if (!floating || panel.hidden) return;
+      var field = btn.getBoundingClientRect();
+      var width = document.documentElement.clientWidth, height = window.innerHeight;
+      panel.style.minWidth = field.width + "px";
+      var w = panel.offsetWidth, h = panel.offsetHeight;
+      var left = field.left + w > width - 8 ? field.right - w : field.left;
+      var below = height - field.bottom - 10, above = field.top - 10;
+      var top = h > below && above > below ? field.top - 2 - h : field.bottom + 2;
+      panel.style.left = Math.max(8, left) + "px";
+      panel.style.top = Math.max(4, top) + "px";
+    };
+
     function open() {
       if (!panel.hidden) return;
       opened.slice().forEach(function (other) { other.plClose(false); });
       panel.hidden = false;
+      if (floating) {
+        panel.showPopover();
+        pop.plPlace();
+      }
       btn.setAttribute("aria-expanded", "true");
       opened.push(pop);
       var picked = list.querySelector('[data-pl-row]:not([hidden]) input:checked');
@@ -389,6 +414,7 @@
       if (opened.indexOf(pop) !== -1) opened.splice(opened.indexOf(pop), 1);
       if (panel.hidden || !pop.isConnected) return; // a swapped-out page's panel
       panel.hidden = true;
+      if (floating && panel.matches(":popover-open")) panel.hidePopover();
       btn.setAttribute("aria-expanded", "false");
       show();
       if (back) btn.focus();
@@ -418,9 +444,9 @@
       setTimeout(function () { pop.plClose(true); }, 0); // after the native change
     });
     list.addEventListener("picklist:change", function () {
-      if (single || !live || !auto) return;
-      clearTimeout(timer);
-      timer = setTimeout(submitIfChanged, 300);
+      // Every tick submits at once: tab_swap.js lets the newest request win, and a tick
+      // held back for a debounce would be lost on a form swapped out meanwhile.
+      if (!single && live && auto) submitIfChanged();
     });
     panel.hidden = true;
     btn.hidden = false;
@@ -434,6 +460,12 @@
     base.querySelectorAll("[data-picklist]").forEach(setup);
     base.querySelectorAll("[data-pl-popover]").forEach(setupPop);
   }
+
+  function place() { opened.forEach(function (pop) { pop.plPlace(); }); }
+  window.addEventListener("resize", place);
+  document.addEventListener("scroll", function (e) {
+    if (opened.length && !(e.target.closest && e.target.closest("[data-pl-pop-panel]"))) place();
+  }, true);
 
   document.addEventListener("click", function (e) {
     opened.slice().forEach(function (pop) {
