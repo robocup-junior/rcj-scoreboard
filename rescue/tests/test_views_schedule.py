@@ -80,6 +80,22 @@ def _items(response):
     return json.loads(response.context["items_json"])
 
 
+def test_the_generator_starts_on_the_first_day_at_its_start_time_with_every_map(client):
+    w = World(client)
+    w.t.day_starts_at, w.t.day_ends_at = time(8, 30), time(18)
+    w.t.save()
+    form = client.get(w.url).context["generator_form"]
+    assert 'value="2026-07-17T08:30"' in str(form["start_time"])
+    assert form["maps"].value() == [m.pk for m in w.maps]
+
+
+def test_a_typed_first_run_is_used_and_kept_in_the_form(client):
+    w = World(client)
+    response = w.generate(start_time=f"{DAY}T10:30")
+    assert min(it["start"] for it in _items(response)).startswith(f"{DAY}T10:30")
+    assert response.context["generator_form"]["start_time"].value() == f"{DAY}T10:30"
+
+
 def test_rounds_belong_to_their_stage_with_their_own_count_and_run_length(client):
     w = World(client, rounds=0)
     technical = _run_stage(w.t, league=w.stage.league, name="Technical challenge")

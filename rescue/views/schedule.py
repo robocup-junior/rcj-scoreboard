@@ -300,7 +300,9 @@ class RescueRunsView(
         by_field = {f.name: seated[i % len(seated)] for i, f in enumerate(fields)} if seated else {}
         planned = plan.from_generated(stage, generated, by_field)
         plan.check(stage, planned)
-        return self.render_to_response(self.get_context_data(planned=planned, source="generated"))
+        # The bound form: the preview keeps what was typed (First run, break, picks).
+        ctx = self.get_context_data(planned=planned, source="generated", generator_form=form)
+        return self.render_to_response(ctx)
 
     def import_csv(self, request, stage):
         form = RescueCsvImportForm(request.POST, request.FILES)

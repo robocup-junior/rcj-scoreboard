@@ -1,5 +1,6 @@
 """Forms for Rescue-specific tournament workflows."""
 
+import datetime
 import json
 
 from django import forms
@@ -769,10 +770,17 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.fields["judges"].choices = sorted(
             (judges or {}).items(), key=lambda c: c[1].casefold()
         )
-        for name in ("teams", "rounds", "fields_"):
+        for name in ("teams", "rounds", "fields_", "maps"):
             self.fields[name].initial = list(
                 self.fields[name].queryset.values_list("pk", flat=True)
             )
+        # First run: the first day at the league's (else the tournament's) daily start time.
+        window = stage.league.time_window()
+        self.fields["start_time"].initial = datetime.datetime.combine(
+            tournament.start_date,
+            window.starts_at if window else datetime.time(9),
+            tzinfo=self.fields["start_time"].tournament_timezone,
+        )
 
     def clean(self):
         cleaned = super().clean()
