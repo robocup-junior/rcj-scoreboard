@@ -56,7 +56,7 @@ class AudienceTree(forms.Widget):
             noun="selected",
             rows=14,
             search_label="Search teams, leagues, referees, volunteers",
-            label="Where" if self.mode == "where" else "Who is it for?",
+            label="Where" if self.mode == "where" else "Audience",
         ).render(name, values, {"id": f"{base}_tree"})
         widget = context["widget"]
         widget["mode"] = self.mode
@@ -70,7 +70,7 @@ class AudienceTree(forms.Widget):
                 noun="people",
                 rows=6,
                 search_label="Search people",
-                label="People",
+                label="Additional people",
             ).render(name, values, {"id": f"{base}_people"})
             have = {v for v in values if v.startswith("c:")}
             kinds = []

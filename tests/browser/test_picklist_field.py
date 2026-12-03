@@ -374,3 +374,21 @@ def test_lists_in_one_fieldset_keep_their_own_label_and_a_bare_one_takes_the_leg
         "[...document.querySelectorAll('[data-pl-pop-panel]')].map((p) => p.getAttribute('aria-label'))"
     )
     assert names == ["Can referee", "Wants to referee", "Leagues"]
+
+
+def test_a_field_with_an_error_points_its_button_at_the_message(page):
+    pick = PickList(choices=LEAGUES, label="Leagues").render(
+        "l", [], {"id": "l", "aria-describedby": "l_error", "aria-invalid": "true"}
+    )
+    _mount(page, f'<form method="post">{pick}<span id="l_error">Choose a league.</span></form>')
+    field = page.locator("[data-pl-pop-btn]")
+    expect(field).to_have_attribute("aria-describedby", "l_error")
+    expect(field).to_have_attribute("aria-invalid", "true")
+    expect(field).to_have_accessible_description("Choose a league.")
+
+
+def test_the_mail_audience_lists_have_names(host_page, smoke):
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/mail/")
+    expect(page.get_by_role("button", name=re.compile("^Audience"))).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("^Additional people"))).to_be_visible()
