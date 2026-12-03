@@ -15,7 +15,9 @@
 //   all    ticks every row of the group that the search leaves shown (heading tick = filter "all SE teams")
 //   value  the heading checkbox is itself a value (it carries a name); rows below a ticked
 //          heading are greyed "via <heading>" and keep whatever they stored
-// Options: data-pl-no-clear (hide Clear), data-noun ("selected" by default), data-noun-one (the
+// Options: data-select-all (multi: a "Select all" tick above the list; it ticks or unticks the
+// rows the search leaves shown, is not a value of the form and is there only with the script),
+// data-pl-no-clear (hide Clear), data-noun ("selected" by default), data-noun-one (the
 // same for one: "team selected"; default data-noun).
 //
 // Closed field: the widget wraps the list in [data-pl-popover] > [data-pl-pop-btn] +
@@ -72,16 +74,33 @@
     var table = root.closest("[data-pl-popover]") ? null : root.closest("table");
     var anchor = table ? table.closest(".table-wrap") || table : root;
     var search = null;
-    if (rows.filter(function (r) { return boxOf(r).value !== ""; }).length >= SEARCH_FROM) {
+    var all = null; // the "Select all" tick: a multi list with data-select-all
+    var wantSearch = rows.filter(function (r) { return boxOf(r).value !== ""; }).length >= SEARCH_FROM;
+    if (wantSearch || (root.hasAttribute("data-select-all") && !single)) {
       var tools = document.createElement("div");
       tools.className = "pl-tools";
-      search = document.createElement("input");
-      search.type = "search";
-      search.className = "form-control form-control-sm pl-search";
-      search.placeholder = root.getAttribute("data-search-label") || "Search";
-      search.setAttribute("aria-label", "Search this list");
-      search.setAttribute("autocomplete", "off");
-      tools.appendChild(search);
+      if (wantSearch) {
+        search = document.createElement("input");
+        search.type = "search";
+        search.className = "form-control form-control-sm pl-search";
+        search.placeholder = root.getAttribute("data-search-label") || "Search";
+        search.setAttribute("aria-label", "Search this list");
+        search.setAttribute("autocomplete", "off");
+        tools.appendChild(search);
+      }
+      if (root.hasAttribute("data-select-all") && !single) {
+        var wrap = document.createElement("label");
+        wrap.className = "form-check pl-selectall";
+        all = document.createElement("input");
+        all.type = "checkbox";
+        all.className = "form-check-input";
+        var text = document.createElement("span");
+        text.className = "form-check-label";
+        text.textContent = "Select all";
+        wrap.appendChild(all);
+        wrap.appendChild(text);
+        tools.appendChild(wrap);
+      }
       anchor.parentNode.insertBefore(tools, anchor);
     }
 
@@ -179,6 +198,13 @@
       var hiddenTicked = rows.filter(function (r) { return r.hidden && isPick(boxOf(r)); }).length;
       count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
       if (clear) clear.disabled = values().length === 0 && total === 0;
+      if (all) {
+        // Like a group tick in mode "all": the rows the search leaves shown.
+        var shownRows = rows.filter(isShown);
+        var shownOn = shownRows.filter(function (r) { return boxOf(r).checked; }).length;
+        all.checked = shownRows.length > 0 && shownOn === shownRows.length;
+        all.indeterminate = shownOn > 0 && shownOn < shownRows.length;
+      }
       if (root.plShow) root.plShow(); // the closed field's text
     }
 
@@ -205,6 +231,14 @@
       refresh();
       announce();
     });
+    if (all) {
+      all.addEventListener("change", function (e) {
+        e.stopPropagation(); // not a value of the form
+        rows.filter(isShown).forEach(function (r) { boxOf(r).checked = all.checked; });
+        refresh();
+        announce();
+      });
+    }
     if (search) {
       search.addEventListener("input", refresh);
       search.addEventListener("keydown", function (e) {

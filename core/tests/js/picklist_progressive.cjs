@@ -28,7 +28,7 @@ global.CustomEvent = class { constructor(type, detail) { this.type = type; Objec
 vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, '../../../static/js/picklist.js'), 'utf8'));
 
 // A list of five teams in two leagues: it gets a search box.
-const list = new Element({'data-group': 'all', 'data-search-label': 'Find a team or school'});
+const list = new Element({'data-group': 'all', 'data-search-label': 'Find a team or school', 'data-select-all': ''});
 list.parentNode = parent;
 const texts = ['Gamma (Lindenschule)', 'Beta (Other school)', 'Delta (Nordschule)', 'Eta (Südschule)', 'Zeta (Westschule)'];
 const boxes = texts.map((_, i) => Object.assign(new Element({name: 'conflict_teams'}), {value: String(i + 1), name: 'conflict_teams', checked: i === 1}));
@@ -62,7 +62,21 @@ search.value = ''; search.emit('input');
 const events = [];
 list.addEventListener('picklist:change', e => events.push(e.detail.values));
 boxes[0].checked = true; list.emit('change', {target: boxes[0]});
-result.ticked = events;
+result.ticked = events.slice();
+
+// "Select all": it acts on the rows the search shows, fires one picklist:change, and shows its state.
+const all = made.find(el => el.type === 'checkbox');
+const tick = (checked) => { all.checked = checked; all.emit('change', {stopPropagation() {}}); };
+events.length = 0;
+tick(true);
+result.selectAll = {values: list.picklist.values(), events: events.length, checked: all.checked};
+search.value = 'gamma'; search.emit('input'); // only Gamma shown
+tick(false);
+result.selectAll.unticksShownOnly = list.picklist.values();
+result.selectAll.state = {checked: all.checked, indeterminate: all.indeterminate};
+search.value = ''; search.emit('input');
+result.selectAll.stateAfter = {checked: all.checked, indeterminate: all.indeterminate};
+tick(false); result.selectAll.cleared = list.picklist.values();
 
 // Single mode: a radio list with a "none" row clears to it; without one there is no Clear button.
 // Four rows (the "none" row does not count): no search box.

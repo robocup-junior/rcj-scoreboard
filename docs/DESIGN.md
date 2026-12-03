@@ -457,6 +457,9 @@ bar, is the pick list (`core.web.widgets.PickList`, or `{% picklist %}` from
   applies when it closes. Every other form (POST, or a GET form such as "Add an interview")
   waits for its own button. `submit=False` or `data-pl-no-submit` on the list or its form never
   submits.
+- **Select all** (`select_all=True`, multi lists with many rows that are usually all wanted):
+  a tick above the list that ticks or unticks every row the search shows; checked or
+  indeterminate from the rows. Script only; never posted.
 - **Without JavaScript** it is the plain radio or checkbox list, posting the same values.
 
 A ranked choice (the volunteer form's role wishes) is `core.web.widgets.RankedPicker` with

@@ -76,6 +76,9 @@ class PickList(forms.CheckboxSelectMultiple):
     ``submit``       False keeps the list from ever submitting its form (a pick inside a form
                      that other buttons submit).
     ``single``       one value: radio rows (see the module docstring).
+    ``select_all``   multi only: a "Select all" tick above the list that ticks or unticks every
+                     row the search shows (one ``picklist:change``). Added by the script, so it
+                     does not exist without it and is never posted.
     ``label``        the accessible name of a single list's ``radiogroup`` (a fieldset legend
                      names the fieldset, not the group, so every single list sets it) and, without
                      ``popover``, of the field and its panel (blank: the fieldset legend).
@@ -106,6 +109,7 @@ class PickList(forms.CheckboxSelectMultiple):
         submit=True,
         single=False,
         label="",
+        select_all=False,
     ):
         super().__init__(attrs, choices)
         if single:
@@ -126,6 +130,7 @@ class PickList(forms.CheckboxSelectMultiple):
         self.submit = submit
         self.single = single
         self.label = label
+        self.select_all = select_all and not single
 
     def __deepcopy__(self, memo):
         obj = super().__deepcopy__(memo)
@@ -235,6 +240,7 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["submit"] = self.submit
         widget["single"] = self.single
         widget["label"] = self.label
+        widget["select_all"] = self.select_all
         return context
 
 

@@ -97,6 +97,34 @@ def test_a_filter_ticks_apply_at_once_with_no_apply_button(page):
     assert page.evaluate("window.submits") == ["league=1", "league=1&league=2&league=3"]
 
 
+def test_select_all_ticks_the_shown_rows_and_posts_only_the_values(page):
+    html = PickList(choices=ZONES, select_all=True).render("z", ["UTC"], {"id": "z"})
+    _mount(page, f'<form method="post">{html}<button type="submit">Save</button></form>')
+    field = page.locator("[data-pl-pop-btn]")
+    expect(field).to_have_text("UTC")
+    field.click()
+    every = page.get_by_label("Select all")
+    expect(every).to_be_visible()
+    expect(every).to_have_js_property("indeterminate", True)  # one of five
+    page.get_by_role("searchbox").fill("a")  # shows Africa, America and Asia, not Europe or UTC
+    expect(page.locator("[data-pl-row]:visible")).to_have_count(3)
+    every.check()
+    expect(page.locator("[data-pl-row] input:checked")).to_have_count(4)  # and UTC from before
+    expect(page.get_by_label("Europe/Berlin")).not_to_be_checked()
+    page.get_by_role("searchbox").fill("")
+    expect(every).to_have_js_property("indeterminate", True)
+    every.check()
+    expect(page.locator("[data-pl-row] input:checked")).to_have_count(5)
+    expect(field).to_have_text("5 selected")
+    every.uncheck()
+    expect(page.locator("[data-pl-row] input:checked")).to_have_count(0)
+    every.check()
+    page.keyboard.press("Escape")  # the panel covers Save
+    page.get_by_role("button", name="Save", exact=True).click()
+    posted = page.evaluate("window.submits")[0]
+    assert posted.count("z=") == 5 and "on" not in posted.split("&")[-1]  # no value for the tick
+
+
 def test_the_search_box_comes_at_five_rows(page):
     four = PickList(choices=[("", "None"), *ZONES[:4]], single=True)
     four = four.render("a", "", {"id": "a"})
