@@ -14,7 +14,7 @@
     <tbody>
       {% if can_edit %}
         <tr class="table-light" data-type-add>
-          <td colspan="2"><div class="d-flex flex-wrap gap-2"><input class="form-control form-control-sm" style="min-width:8rem;flex:1 1 12rem" name="new_name" value="{{ new_name }}" maxlength="60" placeholder="Add a field type, e.g. Arena" aria-label="New field type">{% picklist "new_group" groups selected=new_group|default:groups.0.0 single=True popover="Group" submit=False label="Group of the new field type" id="new-group" %}</div></td>
+          <td colspan="2"><div class="d-flex flex-wrap gap-2"><input class="form-control form-control-sm" style="min-width:8rem;flex:1 1 12rem" name="new_name" value="{{ new_name }}" maxlength="60" placeholder="Add a field type, e.g. Arena" aria-label="New field type">{% picklist "new_group" groups selected=new_group|default:groups.0.0 single=True submit=False label="Group of the new field type" id="new-group" %}</div></td>
           <td></td><td></td>
         </tr>
       {% endif %}

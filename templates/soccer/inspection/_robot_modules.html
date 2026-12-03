@@ -37,7 +37,7 @@
     <form method="post" class="photo-upload-row"
           action="{% url 'soccer:robot_module_attach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
       {% csrf_token %}
-      {% with n=robot.number|stringformat:"s" %}{% picklist "module_pk" module_choices single=True popover="Module" empty="choose one" submit=False search_label="MAC or label" label="Unassigned module" id="module-pick-"|add:n %}{% endwith %}
+      {% with n=robot.number|stringformat:"s" %}{% picklist "module_pk" module_choices single=True submit=False search_label="MAC or label" label="Unassigned module" id="module-pick-"|add:n %}{% endwith %}
       <button type="submit" class="btn btn-outline-primary">Assign</button>
     </form>
   {% endif %}

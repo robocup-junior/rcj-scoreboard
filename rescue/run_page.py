@@ -70,9 +70,13 @@ class RunPageForm(forms.Form):
 
     start_time = forms.DateTimeField(required=False, label="Time")
     field = forms.ModelChoiceField(
-        queryset=Field.objects.none(), label="Field", widget=PickList(single=True, rows=8, label="Field")
+        queryset=Field.objects.none(),
+        label="Field",
+        widget=PickList(single=True, rows=8, label="Field"),
     )
-    map = forms.ModelChoiceField(queryset=None, label="Map", widget=PickList(single=True, label="Map"))
+    map = forms.ModelChoiceField(
+        queryset=None, label="Map", widget=PickList(single=True, label="Map")
+    )
     judge = forms.ChoiceField(
         required=False, label="Judge", widget=PickList(single=True, rows=8, label="Judge")
     )

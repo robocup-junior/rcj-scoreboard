@@ -160,7 +160,9 @@ class TestForms:
 
     def test_record_form_rejects_blank_result_and_negative_measurement(self):
         form_class = build_inspection_form_class("vision")
-        assert form_class().fields["result"].choices[0][0] == ""
+        assert "" not in [
+            value for value, _label in form_class().fields["result"].choices
+        ]  # none picked at first
         assert "result" in form_class({"result": ""}).errors
         assert "crit_voltage_v" in form_class({"crit_voltage_v": "-21", "result": "pass"}).errors
 

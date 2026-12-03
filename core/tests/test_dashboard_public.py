@@ -5,8 +5,7 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.test_sidebar import sidebar_html
-from tests.helpers import get_home
-from tests.helpers import pick_rows
+from tests.helpers import get_home, pick_rows
 
 pytestmark = pytest.mark.django_db
 

@@ -205,7 +205,10 @@ class LeagueCreateView(
         rows = [row for row in self.template_rows if row.addable]
         groups = groupby(rows, key=lambda row: row.entry.league_type)
         template_choices = [
-            (League.Type(key).label, [(r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs])
+            (
+                League.Type(key).label,
+                [(r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs],
+            )
             for key, rs in groups
         ]
         entry = self.template_entry()

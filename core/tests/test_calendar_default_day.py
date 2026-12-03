@@ -2,12 +2,12 @@
 in the address still wins."""
 
 import datetime as dt
-import re
 import zoneinfo
 
 import pytest
 from django.urls import reverse
 from django.utils import timezone
+
 from tests.helpers import picked
 
 pytestmark = pytest.mark.django_db

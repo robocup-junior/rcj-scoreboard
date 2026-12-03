@@ -65,7 +65,7 @@
               </div>
               <div class="col-md-3" data-kind-select>
                 <div class="form-label">Type</div>
-                {% if row.kind %}{% picklist prefix|add:"kind" kinds selected=row.kind single=True popover="Type" submit=False label="Type" id=prefix|add:"kind" %}{% else %}{% picklist prefix|add:"kind" kinds|with_none:"Choose a type" single=True popover="Type" empty="choose" submit=False label="Type" id=prefix|add:"kind" %}{% endif %}
+                {% if row.kind %}{% picklist prefix|add:"kind" kinds selected=row.kind single=True submit=False label="Type" id=prefix|add:"kind" %}{% else %}{% picklist prefix|add:"kind" kinds|with_none:"Choose a type" single=True submit=False label="Type" id=prefix|add:"kind" %}{% endif %}
               </div>
               <div class="col-md-2" data-for="swiss">
                 <label class="form-label" for="{{ prefix }}rounds">Swiss rounds</label>
@@ -73,7 +73,7 @@
               </div>
               <div class="col-md-2" data-for="round_robin group">
                 <div class="form-label">Legs</div>
-                {% picklist prefix|add:"legs" legs selected=row.legs single=True popover="Legs" submit=False label="Legs" id=prefix|add:"legs" %}
+                {% picklist prefix|add:"legs" legs selected=row.legs single=True submit=False label="Legs" id=prefix|add:"legs" %}
               </div>
               <div class="col-md-2" data-for="group">
                 <label class="form-label" for="{{ prefix }}groups">Groups</label>
@@ -81,7 +81,7 @@
               </div>
               <div class="col-md-5" data-for="knockout">
                 <div class="form-label">Knockout starts with</div>
-                {% picklist prefix|add:"size" knockout_sizes selected=row.size single=True popover="Knockout starts with" submit=False label="Knockout starts with" id=prefix|add:"size" %}
+                {% picklist prefix|add:"size" knockout_sizes selected=row.size single=True submit=False label="Knockout starts with" id=prefix|add:"size" %}
               </div>
               {# Only a stage that plays a final has the tick (Final, Page playoff, Bracket), never a single round. #}
               <div class="col-md-3" data-third-col{% if not item.plays_final %} hidden{% endif %}>
@@ -94,7 +94,7 @@
               <div class="row g-2 mt-1">
                 <div class="col-md-5">
                   <div class="form-label">Teams come from the stage before</div>
-                  {% picklist prefix|add:"intake" intakes selected=row.intake single=True popover="Teams come from" submit=False label="Teams come from the stage before" id=prefix|add:"intake" %}
+                  {% picklist prefix|add:"intake" intakes selected=row.intake single=True submit=False label="Teams come from the stage before" id=prefix|add:"intake" %}
                 </div>
                 <div class="col-md-3" data-n-col>
                   <label class="form-label" for="{{ prefix }}n">How many teams advance</label>

@@ -123,7 +123,7 @@ class TeamContactForm(forms.ModelForm):
             label="Role",
             choices=self._kind_choices(tournament),
             initial=TeamContact.Kind.MEMBER,
-            widget=PickList(single=True, label="Role", popover="Role", submit=False),
+            widget=PickList(single=True, label="Role", submit=False),
         )
         self.needs_clear_confirmation = False
         self.fields["consent"].initial = bool(self.instance.consent_at)

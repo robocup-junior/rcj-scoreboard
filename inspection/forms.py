@@ -2,6 +2,7 @@ from django import forms
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
+from core.web.widgets import PickList
 from inspection.checklists import rulebook_criteria
 from inspection.criteria import (
     BATTERY,
@@ -13,7 +14,6 @@ from inspection.criteria import (
 )
 from inspection.models import Inspection, Photo
 from inspection.photos import make_thumbnail, strip_metadata, validate_original
-from core.web.widgets import PickList
 
 
 class PhotoForm(forms.ModelForm):
@@ -163,7 +163,9 @@ def build_inspection_form_class(category: str, checklist=None):
                 choices=[("", "---------"), *crit.choices],
                 help_text=crit.rule,
                 widget=PickList(
-                    single=True, label=crit.label, attrs={"data-passing": ",".join(sorted(crit.passing))}
+                    single=True,
+                    label=crit.label,
+                    attrs={"data-passing": ",".join(sorted(crit.passing))},
                 ),
             )
         elif crit.kind == BOOL:
@@ -191,7 +193,9 @@ def build_inspection_form_class(category: str, checklist=None):
     # The result sits in the page's bottom bar, outside the form element, hence ``form=``.
     fields["result"] = forms.ChoiceField(
         choices=Inspection.Result.choices,
-        widget=PickList(single=True, label="Result", attrs={"form": "insp-form", "data-result": ""}),
+        widget=PickList(
+            single=True, label="Result", attrs={"form": "insp-form", "data-result": ""}
+        ),
     )
     fields["conditions"] = forms.CharField(
         label="Conditions",

@@ -13,8 +13,7 @@ from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, Tourn
 from documents.tests.factories import DocumentFactory
 from inspection.tests.factories import LeagueInspectionFactory
 from soccer.tests.factories import MatchFactory
-from tests.helpers import make_caller
-from tests.helpers import pick_rows
+from tests.helpers import make_caller, pick_rows
 
 pytestmark = pytest.mark.django_db
 

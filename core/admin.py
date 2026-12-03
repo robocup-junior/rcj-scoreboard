@@ -133,10 +133,6 @@ class _LeagueAdminForm(forms.ModelForm):
             "goal_diff_cap",
             "tiebreak_order",
         )
-        widgets = {
-            "tournament": PickList(single=True, rows=8, label="Tournament"),
-            "league_type": PickList(single=True, label="League type"),
-        }
 
     def clean(self):
         cleaned = super().clean()
@@ -306,7 +302,6 @@ class _FieldAdminForm(forms.ModelForm):
         model = Field
         fields = ["tournament", "name", "short_name", "leagues"]
         widgets = {
-            "tournament": PickList(single=True, rows=8, label="Tournament"),
             "leagues": PickList(
                 group_by=lambda league: league.tournament.name, search_label="Search leagues"
             )

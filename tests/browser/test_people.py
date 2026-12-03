@@ -13,7 +13,6 @@ from core.models import JoinLink, Role
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.people.service import permission_role, referee_role
-from tests.browser.picklist import pick
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -22,6 +21,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from tests.browser.conftest import open_picklist
+from tests.browser.picklist import pick
 
 
 def _sign_in(context, live_server, user):

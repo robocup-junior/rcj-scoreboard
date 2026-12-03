@@ -1113,7 +1113,9 @@ def test_each_row_offers_not_set_and_the_picked_type(host_client, tour, vocabula
     PersonFactory(tournament=tour, league_type="onstage")
 
     body = host_client.get(_url("people", tour)).content.decode()
-    rows = pick_rows(body, f"row_type_{PersonFactory._meta.model.objects.get(league_type='onstage').pk}")
+    rows = pick_rows(
+        body, f"row_type_{PersonFactory._meta.model.objects.get(league_type='onstage').pk}"
+    )
     assert ("", "— not set —", False) in rows
     assert ("onstage", "OnStage", True) in rows
 

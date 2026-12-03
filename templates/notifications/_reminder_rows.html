@@ -14,7 +14,7 @@
       {% with i=forloop.counter|stringformat:"s" %}
       <li class="d-flex gap-2 align-items-center mb-1" data-reminder-row>
         <input type="number" min="1" name="{{ name }}__value" value="{{ row.value }}" class="form-control form-control-sm" style="width: 5.5rem" aria-label="{{ label }}, reminder {{ forloop.counter }}, number">
-        {% picklist name|add:"__unit."|add:i units|as_choices selected=row.unit single=True popover="Unit" submit=False label=label|add:", reminder "|add:i|add:", unit" id=name|add:"-unit-"|add:i %}
+        {% picklist name|add:"__unit."|add:i units|as_choices selected=row.unit single=True submit=False label=label|add:", reminder "|add:i|add:", unit" id=name|add:"-unit-"|add:i %}
         <span>before</span>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove aria-label="Remove {{ label }}, reminder {{ forloop.counter }}">Remove</button>
       </li>
@@ -25,7 +25,7 @@
   <template data-reminder-template>
     <li class="d-flex gap-2 align-items-center mb-1" data-reminder-row>
       <input type="number" min="1" name="{{ name }}__value" value="10" class="form-control form-control-sm" style="width: 5.5rem" aria-label="{{ label }}, new reminder, number">
-      {% picklist name|add:"__unit.NEWROW" units|as_choices selected="minutes" single=True popover="Unit" submit=False label=label|add:", new reminder, unit" id=name|add:"-unit-NEWROW" %}
+      {% picklist name|add:"__unit.NEWROW" units|as_choices selected="minutes" single=True submit=False label=label|add:", new reminder, unit" id=name|add:"-unit-NEWROW" %}
       <span>before</span>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove aria-label="Remove this new {{ label }} reminder">Remove</button>
     </li>

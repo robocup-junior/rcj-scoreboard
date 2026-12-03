@@ -7,7 +7,7 @@
 {% endcomment %}
 {% load picklist_tags form_extras %}
 {% if is_host %}
-<div data-row-type>{% with pk=person.pk|stringformat:"s" %}{% picklist "row_type_"|add:pk filter_league_types|with_none:"— not set —" selected=person.league_type single=True popover="Sport" empty="not set" submit=False label="What this person helps with: "|add:person.full_name id="row-type-"|add:pk %}{% endwith %}</div>
+<div data-row-type>{% with pk=person.pk|stringformat:"s" %}{% picklist "row_type_"|add:pk filter_league_types|with_none:"— not set —" selected=person.league_type single=True submit=False label="What this person helps with: "|add:person.full_name id="row-type-"|add:pk %}{% endwith %}</div>
 {% else %}
 <span title="Only organizers can change the league">{{ person.get_league_type_display|default:"— not set —" }}</span>
 <input type="hidden" name="row_type_{{ person.pk }}" value="{{ person.league_type }}">

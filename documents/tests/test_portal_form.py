@@ -12,8 +12,7 @@ from core.models import UserPreference
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Document, Submission
 from documents.tests.factories import DocumentFactory, team_contact, team_document_url
-from tests.helpers import run_node
-from tests.helpers import picked
+from tests.helpers import picked, run_node
 
 pytestmark = pytest.mark.django_db
 

@@ -89,7 +89,7 @@
                 <div class="d-flex gap-2 align-items-center flex-wrap">
                   <span>{{ d.stored_name|default:d.stored_email }} &lt;{{ d.stored_email }}&gt;{% if d.incoming_email %} &rarr; {{ d.incoming_name|default:d.incoming_email }} &lt;{{ d.incoming_email }}&gt;{% else %}: not in the file{% endif %}</span>
                   {% with rn=r.row_number|stringformat:"s" i=forloop.counter0|stringformat:"s" %}{% with name="decision-"|add:rn|add:"-"|add:i %}
-                  {% picklist name d.options|pairs:"value,label" selected=d.options.0.value single=True popover="Decision" submit=False option_attrs=confirm_form_attrs label="Consent of "|add:d.stored_email id=name %}
+                  {% picklist name d.options|pairs:"value,label" selected=d.options.0.value single=True submit=False option_attrs=confirm_form_attrs label="Consent of "|add:d.stored_email id=name %}
                   {% endwith %}{% endwith %}
                 </div>
               </div>

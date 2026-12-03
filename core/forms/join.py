@@ -45,7 +45,9 @@ class VolunteerForm(ReviewCountsMixin, forms.Form):
 
     first_name = forms.CharField(max_length=100)
     last_name = forms.CharField(max_length=100)
-    gender = Person._meta.get_field("gender").formfield(widget=PickList(single=True, label="Gender"))
+    gender = Person._meta.get_field("gender").formfield(
+        widget=PickList(single=True, label="Gender")
+    )
     age = forms.IntegerField(required=False, validators=Person._meta.get_field("age").validators)
     wish_roles = RankedChoiceField(
         queryset=Role.objects.none(),

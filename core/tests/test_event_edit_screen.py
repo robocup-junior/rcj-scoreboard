@@ -2,7 +2,6 @@
 
 import datetime
 import json
-import re
 import zoneinfo
 
 import pytest
@@ -15,8 +14,7 @@ from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
 from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TeamFactory
-from tests.helpers import as_edit_event, publish_items, publish_keys
-from tests.helpers import pick_rows, picked
+from tests.helpers import as_edit_event, pick_rows, picked, publish_items, publish_keys
 
 pytestmark = pytest.mark.django_db
 

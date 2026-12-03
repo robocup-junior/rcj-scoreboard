@@ -29,8 +29,7 @@ from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
-from tests.helpers import pick_rows
+from tests.helpers import give_permission, pick_rows
 
 pytestmark = pytest.mark.django_db
 

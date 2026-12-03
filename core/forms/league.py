@@ -22,9 +22,9 @@ from core.models import (
     League,
     validate_tiebreak_order,
 )
+from core.web.widgets import PickList
 from rescue.models import RescueLeagueConfig
 from soccer.models import LeagueScheduleOverrides, ScheduleTemplate
-from core.web.widgets import PickList
 
 _SOCCER_SCORING_DEFAULTS = {
     "points_win": SOCCER_POINTS_WIN_DEFAULT,

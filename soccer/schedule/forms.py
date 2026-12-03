@@ -27,7 +27,9 @@ class MatchScheduleForm(forms.Form):
     version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     scheduled_start = TournamentDateTimeField(label="Time")
     # A match is on one table (CHOOSER-SWEEP D-1): a single pick list.
-    field = forms.ModelChoiceField(queryset=None, widget=PickList(single=True, rows=8, label="Field"))
+    field = forms.ModelChoiceField(
+        queryset=None, widget=PickList(single=True, rows=8, label="Field")
+    )
     slot_minutes = forms.IntegerField(
         min_value=1,
         max_value=1440,

@@ -12,7 +12,7 @@
   <div><label class="form-label" for="new-template-name">Name</label>
     <input type="text" class="form-control" id="new-template-name" name="name" maxlength="120" required></div>
   <div><div class="form-label">For</div>
-    {% with choices=new_for_choices|as_choices %}{% picklist "audience" choices selected=new_for|default:choices.0.0 single=True popover="For" submit=False label="For" id="new-template-for" %}{% endwith %}</div>
+    {% with choices=new_for_choices|as_choices %}{% picklist "audience" choices selected=new_for|default:choices.0.0 single=True submit=False label="For" id="new-template-for" %}{% endwith %}</div>
   <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
 </form>
 {% endcard %}

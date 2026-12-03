@@ -1,7 +1,6 @@
 from django import forms
 
 from core.web.widgets import PickList
-
 from soccer.models import Match
 
 

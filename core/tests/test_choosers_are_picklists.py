@@ -84,6 +84,9 @@ ALLOWED_HIDDEN_SELECT: dict[str, str] = {
     "tpl:templates/stage/_seat_select.html:seat-{{ seat }}": "the fixture preview's seat selects are the source of truth behind its drag-and-drop seats (fixture_preview.js)",
     "route:tournament:league_create.tiebreak_order": "the tiebreak order's no-JS fallback; tiebreak_order_editor.js hides it behind a drag-and-drop list",
     "route:tournament:league_edit.tiebreak_order": "the tiebreak order's no-JS fallback; tiebreak_order_editor.js hides it behind a drag-and-drop list",
+    "form:_FieldAdminForm.tournament": "Django admin (superusers only): its own related-object widgets",
+    "form:_LeagueAdminForm.tournament": "Django admin (superusers only): its own related-object widgets",
+    "form:_LeagueAdminForm.league_type": "Django admin (superusers only): its own widgets",
     "form:CalendarPaintForm.fields": "an id list posted by the calendar's script; no widget is rendered",
     "form:CalendarPaintForm.dates": "an id list posted by the calendar's script; no widget is rendered",
     "form:CalendarPaintForm.mode": "posted by the calendar's script; no widget is rendered",
@@ -119,11 +122,9 @@ RESCUE_582: dict[str, str] = {
         "form:RescuePublishingForm.score_display",
         "form:RescueRankingConfigForm.count_mode",
         "form:RescueStageForm.stage_type",
-        "route:rescue:ranking_runs.stage-2-count_mode",
-        "route:rescue:ranking_runs.stage-3-count_mode",
-        "route:rescue:ranking_runs.stage-4-count_mode",
-        "route:rescue:ranking_runs.publish-2-rerun_rule",
-        "route:rescue:ranking_runs.publish-2-score_display",
+        "route:rescue:ranking_runs.stage-N-count_mode",
+        "route:rescue:ranking_runs.publish-N-rerun_rule",
+        "route:rescue:ranking_runs.publish-N-score_display",
         "route:rescue:stage_create.stage_type",
     )
 }
@@ -194,6 +195,7 @@ ALLOWED_JS: dict[str, str] = {
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
 }
+
 
 # id -> (ledger rows, checklist row, task, what, marks). Marks are the findings that make it a
 # gap: when every mark has gone the entry has to go too, and a mark that goes stale on its own
@@ -482,7 +484,9 @@ def rendered_findings(world):
             if c.kind == "group" and not is_entity(c, world):
                 continue
             sample = " | ".join(t for _, t in c.options[:3])
-            found[f"route:{route}.{c.field}"] = f"{c.kind} on {route}" + (
+            # Row numbers (stage-319-...) vary from run to run: one key for every row.
+            field = re.sub(r"(?<=[-_])\d+(?=[-_]|$)", "N", c.field)
+            found[f"route:{route}.{field}"] = f"{c.kind} on {route}" + (
                 f", options: {sample}" if sample else ""
             )
     return found, sorted(set(problems)), roots
