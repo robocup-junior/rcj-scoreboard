@@ -226,7 +226,7 @@ class RescueRunsView(
                 start=_minutes(start),
                 end=_minutes(end),
                 held=[first.field.pk],
-                only=set(self.field_names(self.run_stage)),
+                only=set(self.field_names(self.run_stage)) | {p.field.pk for p in planned},
             )
         return {
             **calendar,

@@ -156,6 +156,21 @@ def test_the_preview_calendar_has_only_this_leagues_fields(client):
     assert {t["name"] for t in tables} == {"F1", "F2"}
 
 
+def test_an_imported_run_on_another_leagues_field_keeps_its_column(client):
+    w = World(client)
+    other = RescueFieldFactory(tournament=w.t, name="Maze 1")
+    other.leagues.add(_rescue_league(w.t, abbrev="RM"))
+    header = "Round,Team,Map,Field,StartTime,NormalizationGroupId\n"
+    csv = io.BytesIO((header + f"R1,Team 0,Map 1,Maze 1,{DAY}T10:00,1\n").encode())
+    csv.name = "runs.csv"
+
+    tables = client.post(w.url, {"action": "import_csv", "file": csv}).context["mini"]["data"][
+        "tables"
+    ]
+
+    assert {t["name"] for t in tables} == {"F1", "F2", "Maze 1"}
+
+
 def test_every_selected_field_is_used_when_rounds_are_fewer_than_fields(client):
     w = World(client, teams=8, rounds=3, fields=4)
     items = _items(w.generate())
