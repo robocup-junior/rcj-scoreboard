@@ -603,6 +603,50 @@ class TestTheLinkOpensTheVolunteerForm:
         assert person.application_note == "Weekends"
 
 
+class TestRefereeWishOnALinkWithoutTheReferee:
+    """A link that does not enlist referees (here a plain one, as a Rescue or OnStage link is)
+    still offers the Soccer referee wish, as the volunteer page does: ticked, it stays the offer
+    to referee, with the referee card's answers asked."""
+
+    @pytest.fixture
+    def rescue_code(self, tournament):
+        link = JoinLink.create_for(tournament, label="Rescue volunteers")
+        assert not link.enlists_referee
+        return link.code
+
+    def test_the_wish_stays_a_referee_wish_with_its_league(
+        self, client, joiner, tournament, rescue_code
+    ):
+        league = LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
+        referee = referee_role(tournament)
+        response = client.post(
+            _join_url(rescue_code),
+            {
+                "first_name": "G",
+                "last_name": "H",
+                f"wish_roles_{referee.pk}": "1",
+                "leagues": [league.pk],
+            },
+        )
+        assert response.status_code == 302, response.context["form"].errors
+        person = Person.objects.get(user=joiner)
+        assert person.offers_to_referee
+        assert [wish["league"] for wish in person.preferred_roles] == [league.name]
+        assert not any(wish["role_name"] == "Volunteer" for wish in person.preferred_roles)
+
+    def test_the_card_asks_for_a_league_as_on_the_volunteer_page(
+        self, client, joiner, tournament, rescue_code
+    ):
+        LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
+        referee = referee_role(tournament)
+        response = client.post(
+            _join_url(rescue_code),
+            {"first_name": "G", "last_name": "H", f"wish_roles_{referee.pk}": "1"},
+        )
+        assert response.status_code == 200
+        assert "leagues" in response.context["form"].errors
+
+
 class TestAutoApproveLink:
     def test_joining_is_at_once_with_the_preset_roles(self, client, joiner, tournament):
         host = TournamentMembershipFactory(tournament=tournament, role="host").user

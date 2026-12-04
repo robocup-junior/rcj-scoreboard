@@ -10,8 +10,9 @@ import pytest
 from auditlog.models import LogEntry
 
 from core.models import PersonAvailability
+from core.people.availability import save_days
 from core.referees.csv_import import COLUMNS
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, PersonFactory, TeamFactory, UserFactory
 from core.tests.referee_import_views_helpers import (
     _confirm,
     _day,
@@ -549,3 +550,23 @@ def test_confirm_refused_when_the_time_zone_changed_after_preview(host_client, t
     response = _confirm(host_client, tournament)
     assert any("time zone changed" in m for m in _flash(response))
     assert not Referee.objects.filter(tournament=tournament).exists()
+
+
+def test_a_create_row_without_the_availability_column_keeps_the_persons_windows(
+    host_client, tournament, league
+):
+    """A new referee who joins a person already on the tournament (their application's days)
+    must not lose those days to a file that has no ``available_windows`` column."""
+    person = PersonFactory(tournament=tournament, first_name="Mia", last_name="Schulz", email="")
+    save_days(person, {tournament.start_date: None})
+    kept = list(person.availability.values_list("pk", flat=True))
+    assert kept
+    _upload(
+        host_client,
+        tournament,
+        "Mia,Schulz,IR",
+        header="first_name,last_name,eligible_leagues",
+    )
+    _confirm(host_client, tournament)
+    assert Referee.objects.filter(tournament=tournament, person=person).exists()
+    assert list(person.availability.values_list("pk", flat=True)) == kept

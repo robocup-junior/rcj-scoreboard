@@ -223,6 +223,38 @@ def test_the_person_page_edits_availability_and_keeps_untouched_days(
     assert _local(person)[1].endswith("08:00-11:00")
 
 
+def test_an_approved_person_applying_again_changes_only_the_days_that_differ():
+    """Days they did not tick stay, a day with several windows stays when the application says
+    the same as its span, and a day they set differently is replaced."""
+    from core.people.applications import record_application
+
+    tournament = TournamentFactory(**_hours(9, 17))
+    user = UserFactory()
+    person = PersonFactory(tournament=tournament, user=user, status=Person.Status.APPROVED)
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    first, second, third = (_day(tournament, n) for n in range(3))
+    for day, start, end in ((first, 9, 12), (first, 14, 17), (second, 9, 17)):
+        PersonAvailability.objects.create(
+            person=person,
+            starts_at=datetime.datetime.combine(day, datetime.time(start), tzinfo=tz),
+            ends_at=datetime.datetime.combine(day, datetime.time(end), tzinfo=tz),
+        )
+    before = list(person.availability.order_by("starts_at").values_list("pk", flat=True))
+    record_application(
+        tournament,
+        user,
+        first_name="A",
+        last_name="B",
+        availability={
+            first: None,  # the whole day: what its two windows span
+            third: (datetime.time(10), datetime.time(12)),
+        },
+    )
+    after = list(person.availability.order_by("starts_at").values_list("pk", flat=True))
+    assert after[:3] == before  # day one's two windows and day two's stay, untouched
+    assert len(after) == 4 and _local(person)[3].endswith("10:00-12:00")
+
+
 # -- who reads it -------------------------------------------------------------------------
 
 

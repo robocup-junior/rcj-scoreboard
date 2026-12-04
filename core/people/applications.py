@@ -23,7 +23,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from core.models import Tournament
-from core.people.availability import save_days
+from core.people.availability import day_picks, save_days
 from core.people.default_roles import (
     RoleTick,
     assignable_keys,
@@ -369,7 +369,7 @@ def record_application(
     if person.status == Person.Status.APPROVED:
         before = list(person.preferred_roles or [])
         person.add_wishes(picks)
-        person.add_referee_wishes(leagues, offer=referee)
+        person.add_referee_wishes(leagues, offer=offer)
         for name, value in details.items():
             if value not in (None, "", []):
                 setattr(person, name, value)
@@ -388,7 +388,9 @@ def record_application(
         person.applied_at = timezone.now()
         person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
         if leagues or referee:
-            person.set_referee_wishes(leagues, offer=referee)
+            # ``offer``, not ``referee``: a Soccer referee wish ticked on a link that enlists no
+            # referees (Rescue, OnStage) is still the offer to referee, as on the volunteer page.
+            person.set_referee_wishes(leagues, offer=offer)
         for name, value in details.items():
             setattr(person, name, value)
         person.referee_answers = referee_answers or {}
@@ -396,8 +398,17 @@ def record_application(
     person.save()
     set_account(person, user)  # an unlinked person found by their e-mail is linked now
     approved = person.status == Person.Status.APPROVED
-    if availability is not None and (availability or not approved):
+    if availability is not None and not approved:
         save_days(person, availability)
+    elif availability:
+        # An approved person's days not ticked stay, and so does a day whose pick is what they
+        # have (a day with several windows keeps them): only the days that differ are rewritten.
+        have = day_picks(person)
+        save_days(
+            person,
+            availability,
+            days={day for day, pick in availability.items() if have.get(day, "off") != pick},
+        )
     counts = review_counts or {}
     if approved:
         counts = {doc: count for doc, count in counts.items() if count is not None}

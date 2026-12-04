@@ -670,7 +670,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         """Windows were checked against the dates at preview; ``objects.create()`` skips
         ``PersonAvailability.clean()``, so check them again against the locked dates."""
         for row in rows:
-            if row["action"] != "create" and "available_windows" not in columns:
+            if "available_windows" not in columns:
                 continue
             for start, end in windows_from_iso(row["data"]["windows"]):
                 try:
@@ -702,7 +702,9 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     referee=referee, league_id=league_id
                 ),
             )
-        if is_new or "available_windows" in columns:
+        # Only a file with the column supplies availability: a create row of a file without it
+        # may join a person who already gave windows (their application), and keeps them.
+        if "available_windows" in columns:
             _sync(
                 referee.person.availability.all(),
                 key=lambda row: (row.starts_at, row.ends_at),
