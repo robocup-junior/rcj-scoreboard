@@ -48,7 +48,7 @@ from rescue.forms import (
 )
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRound, RescueRun
-from rescue.run_writes import set_no_show
+from rescue.run_writes import plan_status, status_change
 from rescue.schedule_fit import calendar_fit
 from rescue.schedule_generator import generate_schedule
 from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
@@ -56,6 +56,10 @@ from rescue.views.maps import PLAYED_RUN_STATUSES
 
 PAGE_SIZE = 50
 TABS = (("generate", "Generate"), ("csv", "Import CSV"))
+
+
+#: The POST actions that work on the ticked runs.
+BULK_ACTIONS = frozenset({"assign_judge", "set_status", "delete"})
 
 
 def _minutes(moment) -> int:
@@ -67,7 +71,7 @@ class RescueRunsView(
 ):
     """GET: the page. POST ``action``: ``add_rounds``, ``edit_round``, ``delete_round``,
     ``generate`` and ``import_csv`` (render the preview), ``probe`` (the checks of the posted
-    rows, JSON), ``save``, ``assign_judge`` and ``delete`` (the ticked runs)."""
+    rows, JSON), ``save``, ``assign_judge``, ``set_status`` and ``delete`` (the ticked runs)."""
 
     required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_EDIT}
     template_name = "rescue/run_overview.html"
@@ -179,6 +183,8 @@ class RescueRunsView(
                 person.name for role, person in seated.get(run.pk, []) if role == people.JUDGE
             )
             run.judge_busy = run.pk in busy
+            # Statuses that would wipe this run's result: the bulk bar asks before applying them.
+            run.wipes = " ".join(to for to in RescueRun.Status.values if plan_status(run, to)[1])
         rounds = dict(stage.rescue_rounds.values_list("pk", "name"))
         fields = self.field_names(stage)
         teams = self.team_names(stage)
@@ -208,6 +214,8 @@ class RescueRunsView(
             "page_query": query.urlencode(),
             "runs": page.object_list,
             "played_statuses": PLAYED_RUN_STATUSES,
+            "can_set_status": Cap.RESULTS_ENTER in self.staff.caps(stage.league)
+            and not self.tournament.is_archived,
         }
 
     def preview_context(self, planned, source) -> dict:
@@ -252,11 +260,14 @@ class RescueRunsView(
             "probe": self.probe,
             "save": self.save,
             "assign_judge": self.assign_judge,
-            "no_show": self.mark_no_show,
+            "set_status": self.set_status,
             "delete": self.delete_runs,
         }.get(action)
         if handler is None:
             raise Http404
+        if action in BULK_ACTIONS and not request.POST.getlist("run_id"):
+            messages.error(request, "Tick at least one run first.")
+            return redirect(self.page_url())
         return handler(request, stage)
 
     def add_rounds(self, request, stage):
@@ -418,7 +429,10 @@ class RescueRunsView(
         """Seat the chosen judge (or nobody) on the ticked runs, then say where the judge is
         busy then (another run, a match they referee, a calendar item seat). Not refused."""
         judges = plan.judges_of(self.tournament)
-        raw = request.POST.get("judge", "")
+        if "judge" not in request.POST:
+            messages.error(request, "Pick a judge (or Nobody yet) to assign.")
+            return redirect(self.page_url())
+        raw = request.POST["judge"]
         if raw and (not raw.isdigit() or int(raw) not in judges):
             messages.error(request, "Choose a person holding the Rescue judge role.")
             return redirect(self.page_url())
@@ -465,27 +479,40 @@ class RescueRunsView(
             messages.warning(request, "Judge busy: " + " ".join(dict.fromkeys(clashes)))
         return redirect(self.page_url())
 
-    def mark_no_show(self, request, stage):
-        """Mark the ticked runs that were not played a no-show (score 0, no time, locked). A run
-        that carries a result (running, scored) or is signed, cancelled or already a no-show is
-        left as it is: this never wipes a judged result. Needs the right to enter results, as
-        the run's edit form does; staff undo it there."""
+    def set_status(self, request, stage):
+        """Move the ticked runs to the chosen status, each as ``run_writes.plan_status`` allows:
+        the run keeps consistent data (a wiped result, the no-show 0, no stale marker) and one
+        that may not move is left as it is and named in the message. Needs the right to enter
+        results, as the run's edit form does. A run changed since the list showed it is skipped."""
         if Cap.RESULTS_ENTER not in self.staff.caps(stage.league):
             raise PermissionDenied
-        done = skipped = 0
+        target = request.POST.get("status", "")
+        if target not in RescueRun.Status.values:
+            messages.error(request, "Pick the status to set.")
+            return redirect(self.page_url())
+        moved, left, stale = 0, [], 0
         with transaction.atomic():
-            for run in self.selected(request, stage).select_for_update():
-                if run.status not in RescueRun.UNPLAYED_STATUSES:
-                    skipped += 1
+            runs = self.selected(request, stage).select_related("round", "team")
+            for run in runs.select_for_update(of=("self",)):
+                shown = request.POST.get(f"version_{run.pk}", "")
+                if shown.isdigit() and int(shown) != run.version:
+                    stale += 1
                     continue
-                set_no_show(run)
-                done += 1
-        messages.success(request, f"{done} run(s) marked as a no show.")
-        if skipped:
-            messages.warning(
+                refusal, _destroys = plan_status(run, target)
+                if refusal:
+                    left.append(f"{plan.label_of(run)} ({refusal})")
+                    continue
+                status_change(run, target)
+                moved += 1
+        label = RescueRun.Status(target).label
+        messages.success(request, f"{moved} run{'' if moved == 1 else 's'} set to {label}.")
+        if left:
+            messages.warning(request, f"Left {len(left)} run(s) as they are: " + "; ".join(left))
+        if stale:
+            messages.error(
                 request,
-                f"Left {skipped} run(s) as they are: only runs not yet played (Pending, Ready) "
-                "become a no show.",
+                f"{stale} run(s) changed after the list was shown and were left as they are. "
+                "Reload and try again.",
             )
         return redirect(self.page_url())
 

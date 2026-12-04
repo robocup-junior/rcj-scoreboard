@@ -54,6 +54,89 @@ def clear_no_show(run) -> None:
         run.judge_log = {}
 
 
+def has_result(run) -> bool:
+    """Whether the run carries a result: a score, a time or a judge log of a judged run (the
+    no-show marker is not one)."""
+    log = run.judge_log if run.judge_log != NO_SHOW_LOG else None
+    return bool(run.score or run.raw_score or run.time_seconds or log)
+
+
+def reset_result(run) -> None:
+    """Clear what judging wrote: score, raw score, time and the judge log. The run's place on the
+    schedule (time, field, map, judges), its team and round, the adjustment and the comment stay
+    (staff set them, not the judge)."""
+    run.score = run.raw_score = run.time_seconds = 0
+    run.judge_log = {}
+
+
+#: Moving a run to these states wipes its result (the run is not played, or never was).
+CLEARING_STATUSES = (
+    RescueRun.Status.PENDING,
+    RescueRun.Status.READY,
+    RescueRun.Status.CANCELLED,
+)
+
+
+def plan_status(run, to) -> tuple[str | None, bool]:
+    """What staff's bulk "Set status" does to ``run`` when moving it to ``to``: ``(refusal,
+    destroys)``. ``refusal`` is the reason it is left as it is (``None``: it moves);
+    ``destroys`` is whether the move wipes a judged result (the bulk bar asks first).
+
+    From -> to (``status_change`` applies it; a run already there is skipped):
+
+    - Signed (locked by the team's sign-off) moves only to Scored, which keeps the result.
+    - Pending, Ready: from the other of the two the status only changes; from Running, Scored,
+      No show or Cancelled the result is wiped (``reset_result``) and a no-show marker dropped.
+    - Running: from Pending, Ready, Cancelled or No show only the status changes (a no-show
+      marker is dropped); from Scored it reopens the run and keeps the result.
+    - Scored: needs a result (a score, a time or a judge log); keeps it. Signed likewise, from
+      Running or Scored only.
+    - Cancelled: wipes a result like Pending does.
+    - No show: only from Pending or Ready, as the judge's button: score 0, no time, locked.
+    """
+    S = RescueRun.Status
+    frm = run.status
+    if frm == to:
+        return f"already {S(to).label.lower()}", False
+    if frm == S.SIGNED and to != S.SCORED:
+        return "signed off (locked); reopen it as Scored first", False
+    result = has_result(run)
+    if to == S.NO_SHOW:
+        if frm not in RescueRun.UNPLAYED_STATUSES:
+            return "only runs not yet played (Pending, Ready) become a no show", False
+    elif to in (S.SCORED, S.SIGNED):
+        if not result:
+            return f"no result to mark as {S(to).label.lower()}", False
+        if to == S.SIGNED and frm not in (S.RUNNING, S.SCORED):
+            return "only a Running or Scored run is signed", False
+    return None, to in CLEARING_STATUSES and result and frm in (S.RUNNING, S.SCORED)
+
+
+def status_change(run, to, *, save=True) -> None:
+    """Move ``run`` to ``to`` as :func:`plan_status` allows (the caller checked it, holds the row
+    lock) and leave the data consistent: a wiped result, or the no-show score 0, or the marker
+    dropped."""
+    S = RescueRun.Status
+    if to == S.NO_SHOW:
+        set_no_show(run, save=False)
+    elif to in CLEARING_STATUSES:
+        reset_result(run)
+    else:
+        clear_no_show(run)
+    run.status = to
+    if save:
+        run.save(
+            update_fields=[
+                "status",
+                "score",
+                "raw_score",
+                "time_seconds",
+                "judge_log",
+                "updated_at",
+            ]
+        )
+
+
 class InvalidJudgeLog(ValueError):
     """The browser-submitted judge log does not match the run's map."""
 

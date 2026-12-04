@@ -172,7 +172,7 @@ def test_the_runs_list_filters_and_marks_no_shows_in_bulk(client):
     scored.judge_log = {"tiles": {"1": ["checkpoint"]}}
     scored.save()
     ticked = [shown.pk, signed.pk, scored.pk]
-    resp = client.post(url, {"action": "no_show", "run_id": ticked})
+    resp = client.post(url, {"action": "set_status", "status": "no_show", "run_id": ticked})
     shown.refresh_from_db()
     signed.refresh_from_db()
     scored.refresh_from_db()
@@ -193,7 +193,12 @@ def test_the_bulk_no_show_needs_the_right_to_enter_results(client, monkeypatch):
     client.force_login(_staff(tournament, "rescue.committee"))
     url = _runs_url(tournament, stage.league, stage)
 
-    assert client.post(url, {"action": "no_show", "run_id": [run.pk]}).status_code == 403
+    assert (
+        client.post(
+            url, {"action": "set_status", "status": "no_show", "run_id": [run.pk]}
+        ).status_code
+        == 403
+    )
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
 

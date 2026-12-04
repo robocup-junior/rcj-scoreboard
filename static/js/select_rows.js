@@ -3,6 +3,12 @@
 // row checkbox of that name in the same table that is shown (not hidden, not disabled). It reads
 // as ticked when all of them are, and indeterminate when only some are.
 //
+// A bulk bar: an element [data-bulk-bar="<name>"] (the form of the bulk actions) is shown only while
+// at least one row checkbox of that name is ticked, and its [data-bulk-count] reads "n selected"
+// (a polite live region). [data-bulk-hint="<name>"] is the line shown instead while none is ticked.
+// Without the script the bar stays as the page renders it (pages hide it in markup and show it
+// again in a <noscript> style).
+//
 // Listeners sit on `document`, so they survive a page swapped in place (tab_swap.js); a table that
 // arrives with ticked rows (back/forward) gets its header state at `content:swapped` and on load.
 (function () {
@@ -26,8 +32,20 @@
     header.disabled = boxes.length === 0;
   }
 
+  function updateBars() {
+    document.querySelectorAll("[data-bulk-bar]").forEach(function (bar) {
+      var name = bar.getAttribute("data-bulk-bar");
+      var n = document.querySelectorAll('input[type="checkbox"][name="' + name + '"]:checked').length;
+      bar.hidden = n === 0;
+      bar.querySelectorAll("[data-bulk-count]").forEach(function (el) { el.textContent = n + " selected"; });
+      document.querySelectorAll('[data-bulk-hint="' + name + '"]').forEach(function (el) { el.hidden = n > 0; });
+      bar.dispatchEvent(new CustomEvent("bulk:change", { bubbles: true, detail: { count: n } }));
+    });
+  }
+
   function refreshAll() {
     document.querySelectorAll("input[data-select-rows]").forEach(refresh);
+    updateBars();
   }
 
   document.addEventListener("change", function (event) {
@@ -36,11 +54,13 @@
     if (box.hasAttribute("data-select-rows")) {
       rowsOf(box).forEach(function (row) { row.checked = box.checked; });
       box.indeterminate = false;
+      updateBars();
       return;
     }
     var table = box.closest("table");
     var header = table && table.querySelector('input[data-select-rows="' + box.name + '"]');
     if (header) refresh(header);
+    updateBars();
   });
 
   document.addEventListener("content:swapped", refreshAll);

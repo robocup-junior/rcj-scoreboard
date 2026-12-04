@@ -64,6 +64,17 @@ class RescueRoundForm(forms.ModelForm):
         return name
 
 
+def check_attrs(kind, minimum=None, message="", *, required=True) -> dict:
+    """The widget attributes of a rule of ``static/js/form_checks.js`` (checked in the browser
+    before posting; the form's own validation stays the authority)."""
+    attrs = {"data-check": kind, "data-check-message": message}
+    if minimum is not None:
+        attrs["data-check-min"] = str(minimum)
+    if required:
+        attrs["data-check-required"] = ""
+    return attrs
+
+
 class RescueRoundsForm(forms.Form):
     """Add ``count`` rounds of one run length to a stage, named on from its highest "R<n>"."""
 
@@ -71,6 +82,15 @@ class RescueRoundsForm(forms.Form):
     slot_minutes = forms.IntegerField(
         min_value=1, max_value=480, initial=12, label="Run length (minutes)"
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)  # static/js/form_checks.js says the same before posting
+        self.fields["count"].widget.attrs.update(
+            check_attrs("min", 1, "Add at least one round: enter a whole number of 1 or more.")
+        )
+        self.fields["slot_minutes"].widget.attrs.update(
+            check_attrs("min", 1, "Enter the run length as a whole number of minutes, 1 or more.")
+        )
 
     def save(self, stage) -> list[RescueRound]:
         names = stage.rescue_rounds.values_list("name", flat=True)
@@ -754,7 +774,7 @@ class RescueScheduleGeneratorForm(forms.Form):
     )
     map_change_minutes = forms.IntegerField(
         required=False,
-        min_value=0,
+        min_value=1,
         label="Time to change a field's map (minutes)",
         help_text=(
             "Time needed to rebuild a field for the next map before runs on it can start. "
@@ -775,6 +795,21 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.stage = stage
         tournament = stage.league.tournament
         localize_datetime_fields(self, tournament, "start_time")
+        # The browser's checks (static/js/form_checks.js); the picks are marked in the template.
+        self.fields["start_time"].widget.attrs.update(
+            check_attrs("filled", message="Enter when the first run starts.")
+        )
+        self.fields["break_minutes"].widget.attrs.update(
+            check_attrs("min", 0, "The break is a whole number of minutes, 0 or more.")
+        )
+        self.fields["map_change_minutes"].widget.attrs.update(
+            check_attrs(
+                "min",
+                1,
+                "Enter the minutes as a whole number of 1 or more, or leave it empty.",
+                required=False,
+            )
+        )
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
         self.fields["rounds"].queryset = stage.rescue_rounds.order_by("name")
         # Like auto-place, the generator never uses a test field.

@@ -399,6 +399,9 @@ Every filtered list and every table behaves the same way:
 - **Bulk selection** uses a checkbox in the table header (`data-select-rows="<name>"`,
   `static/js/select_rows.js`) that ticks or unticks the visible rows and shows indeterminate
   when only some are ticked; no "Select all" button.
+  The bulk actions sit in a bar (`data-bulk-bar="<name>"`, also `select_rows.js`) that is hidden
+  until a row is ticked, reads "n selected" (a polite live region) and is replaced by a one-line hint
+  (`data-bulk-hint="<name>"`) meanwhile; a `<noscript>` style shows it without the script.
 - **Sortable columns** are `<table data-sortable id="…">` (`static/js/table_sort.js`): headers become buttons (first click descending, `data-sort-type="text"` ascending), numeric cells carry `data-sort-value`, ties keep server order, the choice is remembered per user.
 
 ---
@@ -440,6 +443,13 @@ explicitly); submit buttons sit below the fields:
   <a class="btn" href="…">Cancel</a>
 </div>
 ```
+
+**Checks before posting.** A form that can be wrong in a way the browser sees (nothing picked, an empty
+required field, a number out of range) is marked `data-checks` (`static/js/form_checks.js`): rules on
+`data-check="picked|filled|min"` elements with a `data-check-message`; on a click of the submit
+button, before any confirmation question, each broken rule shows its message under the field
+(`.invalid-feedback`, `role="alert"`, `aria-invalid`) and the first gets the focus. The form's own
+validation stays the authority and answers the same post without the script.
 
 **Choosers.** Every choice from a list, single or multi, in a form, a table row or a filter
 bar, is the pick list (`core.web.widgets.PickList`, or `{% picklist %}` from

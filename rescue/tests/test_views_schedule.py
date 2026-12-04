@@ -352,3 +352,23 @@ def test_the_seated_judge_scores_their_run_and_stays_on_its_judge_screen(client)
     assert again.status_code == 302 and again["Location"] == url
     run.refresh_from_db()
     assert run.score == 340
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"break_minutes": -1},
+        {"map_change_minutes": 0},
+        {"map_change_minutes": "abc"},
+        {"start_time": ""},
+        {"teams": []},
+        {"rounds": []},
+        {"fields_": []},
+        {"maps": []},
+    ],
+)
+def test_the_generator_refuses_what_the_browser_checks_before_posting(client, bad):
+    w = World(client, rounds=3, fields=2)  # 3 maps: the change time is asked
+    response = w.generate(**bad)
+    assert response.status_code == 400
+    assert not RescueRun.objects.exists()
