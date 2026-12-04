@@ -21,4 +21,10 @@ def pick(scope, label=None, *, value=None):
     box = box.first
     if not box.is_visible():
         plist.locator("xpath=ancestor::*[@data-pl-popover][1]").locator("[data-pl-pop-btn]").click()
-    box.check()
+    # A click, not check(): a list that submits on change may re-render the radio unticked (a
+    # page that asks first) and hidden, and check() would retry its "is it ticked now" until timeout.
+    if box.get_attribute("type") == "radio":
+        if not box.is_checked():
+            box.click()
+    else:
+        box.check()
