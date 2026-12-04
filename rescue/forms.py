@@ -40,7 +40,7 @@ class RescueStageForm(forms.ModelForm):
     """Create a Rescue-owned stage without soccer fixture configuration."""
 
     stage_type = forms.ChoiceField(
-        choices=RESCUE_STAGE_TYPE_CHOICES, widget=PickList(single=True, rows=4, label="Stage type")
+        choices=RESCUE_STAGE_TYPE_CHOICES, widget=PickList(single=True, label="Stage type")
     )
 
     class Meta:
@@ -520,7 +520,7 @@ class RescueMazeMapEditorForm(forms.ModelForm):
         choices=RESCUE_MAZE_LEAGUE_TYPE_CHOICES,
         initial=RESCUE_MAZE_LEAGUE_TYPE_STANDARD,
         widget=PickList(
-            single=True, rows=2, label="League type", option_attrs={"data-map-league-type": "true"}
+            single=True, label="League type", option_attrs={"data-map-league-type": "true"}
         ),
     )
 
@@ -703,7 +703,7 @@ class RescueRankingConfigForm(forms.ModelForm):
         model = RescueRankingConfig
         fields = ["count_mode", "best_n"]
         widgets = {
-            "count_mode": PickList(single=True, rows=3, label="Runs count as"),
+            "count_mode": PickList(single=True, label="Runs count as"),
             "best_n": forms.NumberInput(attrs={"min": 1}),
         }
 
@@ -716,8 +716,8 @@ class RescuePublishingForm(forms.ModelForm):
         model = RescuePublishing
         fields = ["score_display", "rerun_rule"]
         widgets = {
-            "score_display": PickList(single=True, rows=3, label="Scores shown as"),
-            "rerun_rule": PickList(single=True, rows=3, label="Several runs in one round"),
+            "score_display": PickList(single=True, label="Scores shown as"),
+            "rerun_rule": PickList(single=True, label="Several runs in one round"),
         }
 
 
@@ -767,7 +767,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         choices=SCHEDULE_MODE_CHOICES,
         initial=SCHEDULE_MODE_SCRAMBLED,
         label="Mode",
-        widget=PickList(single=True, rows=2, label="Mode"),
+        widget=PickList(single=True, label="Mode"),
     )
 
     def __init__(self, *args, stage, judges=None, **kwargs):
