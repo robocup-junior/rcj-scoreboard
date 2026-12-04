@@ -9,6 +9,8 @@
 //                         data-check-required is set)
 //   data-check-message    the text shown under the element (a div.invalid-feedback, role="alert")
 //   data-check-for        "a b": the rule applies only to the submit button whose value is a or b
+//   data-check-dim        on a submit button: aria-disabled (dimmed, still clickable) while one of the rules
+//                         that apply to it fails; a click then shows why
 //   Rules inside a hidden element are skipped. The first failing field gets the focus.
 //
 // The check runs on the click of the submit button, before any confirmation question
@@ -84,6 +86,31 @@
     focusIn(failed[0]);
   }, true);
 
+  // data-check-dim on a submit button: aria-disabled while one of its rules fails. It stays focusable
+  // and clickable, so a click still shows why (a disabled button would hide the message). Rules in
+  // hidden elements count: the bulk bar itself is hidden until a row is ticked.
+  function dim(form) {
+    form.querySelectorAll("[data-check-dim]").forEach(function (button) {
+      var failing = Array.prototype.some.call(form.querySelectorAll("[data-check]"), function (rule) {
+        var only = rule.getAttribute("data-check-for");
+        return (!only || only.split(" ").indexOf(button.value) >= 0) && problem(form, rule);
+      });
+      button.setAttribute("aria-disabled", failing ? "true" : "false");
+    });
+  }
+
+  function dimAll() {
+    document.querySelectorAll("form[data-checks]").forEach(dim);
+  }
+
+  document.addEventListener("picklist:change", function (event) {
+    var form = event.target.closest && event.target.closest("form[data-checks]");
+    if (form) dim(form);
+  });
+  document.addEventListener("content:swapped", dimAll);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", dimAll);
+  else dimAll();
+
   // A fixed field clears its message at once.
   document.addEventListener("change", function (event) {
     var form = event.target.closest && event.target.closest("form[data-checks]");
@@ -91,6 +118,7 @@
     form.querySelectorAll("[data-check]").forEach(function (rule) {
       if (messageOf(rule) && !problem(form, rule)) clear(rule);
     });
+    dim(form);
   });
   document.addEventListener("input", function (event) {
     var rule = event.target.closest && event.target.closest("[data-check]");

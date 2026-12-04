@@ -63,6 +63,20 @@
     updateBars();
   });
 
+  // Unselect all in a bulk bar: untick the rows and keep the focus on the table (the bar hides).
+  document.addEventListener("click", function (event) {
+    var clear = event.target.closest && event.target.closest("[data-bulk-clear]");
+    var bar = clear && clear.closest("[data-bulk-bar]");
+    if (!bar) return;
+    var name = bar.getAttribute("data-bulk-bar");
+    document.querySelectorAll('input[type="checkbox"][name="' + name + '"]:checked').forEach(function (box) {
+      box.checked = false;
+    });
+    refreshAll();
+    var header = document.querySelector('input[data-select-rows="' + name + '"]');
+    if (header) header.focus();
+  });
+
   document.addEventListener("content:swapped", refreshAll);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", refreshAll);
   else refreshAll();

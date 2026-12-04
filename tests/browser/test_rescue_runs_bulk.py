@@ -37,21 +37,49 @@ def test_the_bulk_bar_shows_only_while_runs_are_ticked(host_page, smoke):
     page = host_page
     page.goto(_runs_url(smoke.tournament, stage.league, stage))
     bar = page.get_by_role("region", name="Actions for the ticked runs")
+    second_row = page.locator("tbody tr").nth(1)
     expect(page.get_by_text("Tick runs to change them.")).to_be_visible()
     expect(bar).to_be_hidden()
+    page_top = "el => el.getBoundingClientRect().top + window.scrollY"
+    top_before = second_row.evaluate(page_top)
 
     _tick(page, "Team 0")
     expect(bar).to_be_visible()
     expect(bar.get_by_text("1 selected")).to_be_visible()
     expect(page.get_by_text("Tick runs to change them.")).to_be_hidden()
-    for action in ("Assign judge", "Set status", "Delete"):
+    for action in ("Assign judge", "Set status", "Delete", "Unselect all"):
         expect(bar.get_by_role("button", name=action, exact=True)).to_be_visible()
+    # The bar sits under the table: ticking moves no row.
+    assert second_row.evaluate(page_top) == top_before
 
     page.get_by_role("checkbox", name="Tick every run shown").check()
     expect(bar.get_by_text("2 selected")).to_be_visible()
-    page.get_by_role("checkbox", name="Tick every run shown").uncheck()
+    bar.get_by_role("button", name="Unselect all").click()
     expect(bar).to_be_hidden()
+    expect(page.get_by_role("checkbox", name="Tick every run shown")).to_be_focused()
     expect(page.get_by_text("Tick runs to change them.")).to_be_visible()
+
+
+def test_the_apply_buttons_are_dimmed_until_their_field_has_a_value(host_page, smoke):
+    stage = _stage_with_runs(smoke, "pending")
+    page = host_page
+    page.goto(_runs_url(smoke.tournament, stage.league, stage))
+    _tick(page, "Team 0")
+    bar = page.get_by_role("region", name="Actions for the ticked runs")
+    assign = bar.get_by_role("button", name="Assign judge")
+    set_status = bar.get_by_role("button", name="Set status")
+    delete = bar.get_by_role("button", name="Delete", exact=True)
+    expect(assign).to_have_attribute("aria-disabled", "true")
+    expect(set_status).to_have_attribute("aria-disabled", "true")
+    assert delete.get_attribute("aria-disabled") is None  # Delete is never dimmed
+    # Every control of the bar is as tall as the pick lists (36 px).
+    heights = {round(b.bounding_box()["height"]) for b in (assign, set_status, delete)}
+    assert heights == {36}
+
+    bar.locator("[data-pl-popover]:has(#bulk-status) [data-pl-pop-btn]").click()
+    page.locator("#bulk-status").get_by_label("No show", exact=True).check()
+    expect(set_status).to_have_attribute("aria-disabled", "false")
+    expect(assign).to_have_attribute("aria-disabled", "true")
 
 
 def test_set_status_asks_in_red_with_the_count_before_it_clears_a_result(host_page, smoke):
@@ -96,9 +124,10 @@ def test_the_bulk_bar_says_what_is_missing_before_it_posts(host_page, smoke):
     _tick(page, "Team 0")
     bar = page.get_by_role("region", name="Actions for the ticked runs")
 
-    bar.get_by_role("button", name="Assign judge").click()
+    # aria-disabled, not disabled: still clickable, and says what is missing
+    bar.get_by_role("button", name="Assign judge").click(force=True)
     expect(bar.get_by_text("Pick a judge, or Nobody yet, to assign.")).to_be_visible()
-    bar.get_by_role("button", name="Set status").click()
+    bar.get_by_role("button", name="Set status").click(force=True)
     expect(bar.get_by_text("Pick the status to set.")).to_be_visible()
     assert RescueRun.objects.filter(status="pending").count() == 1
 

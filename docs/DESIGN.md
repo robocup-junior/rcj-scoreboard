@@ -402,6 +402,14 @@ Every filtered list and every table behaves the same way:
   The bulk actions sit in a bar (`data-bulk-bar="<name>"`, also `select_rows.js`) that is hidden
   until a row is ticked, reads "n selected" (a polite live region) and is replaced by a one-line hint
   (`data-bulk-hint="<name>"`) meanwhile; a `<noscript>` style shows it without the script.
+  The bar sits under the table and sticks to the window's bottom (`.bulk-bar`, `rcj-components.css`; the card
+  clips instead of hiding its overflow, so the sticky works): "n selected" and **Unselect all**
+  (`data-bulk-clear`, focus moves to the header checkbox), then one pair per action (a pick list of fixed
+  width + its `btn-primary` apply button, `aria-disabled` via `data-check-dim` until the list has a value;
+  a click still shows what is missing), then the destructive action last as `btn-outline-danger`, pushed
+  to the right end. Every control is `btn-field` height. On phones: count, Unselect all and the
+  destructive action on the first row, one pair per row below, 44 px targets. A bulk bar may hold more
+  than one `btn-primary`: each apply button is primary for its own field.
 - **Sortable columns** are `<table data-sortable id="…">` (`static/js/table_sort.js`): headers become buttons (first click descending, `data-sort-type="text"` ascending), numeric cells carry `data-sort-value`, ties keep server order, the choice is remembered per user.
 
 ---

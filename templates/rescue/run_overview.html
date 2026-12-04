@@ -124,26 +124,6 @@
 {% card title="Runs" id="runs" flush=True %}
   {% include "_saved_filter_bar.html" with controls="rescue/_run_filter_controls.html" live=1 %}
   {% if runs %}
-  {% if can_edit %}
-  <noscript><style>[data-bulk-bar][hidden] { display: block !important; } [data-bulk-hint] { display: none; }</style></noscript>
-  <p class="panel-body muted mb-0" data-bulk-hint="run_id">Tick runs to change them.</p>
-  <form id="runs-bulk" method="post" class="panel-body" role="region" aria-label="Actions for the ticked runs" data-bulk-bar="run_id" data-checks hidden>{% csrf_token %}
-    <div class="d-flex flex-wrap gap-2 align-items-start">
-      <span class="form-label mb-0 py-2" role="status" aria-live="polite" data-bulk-count>0 selected</span>
-      <div class="d-flex flex-wrap gap-2 align-items-start">
-        <div><div data-check="picked" data-check-name="judge" data-check-for="assign_judge" data-check-message="Pick a judge, or Nobody yet, to assign.">{# selected="-" matches no row: nothing is ticked, not even "Nobody yet", so Assign judge is refused until a pick is made #}{% picklist "judge" judges selected="-" single=True empty="Pick a judge" label="Judge for the ticked runs" id="bulk-judge" rows=4 %}</div></div>
-        <button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="assign_judge">Assign judge</button>
-      </div>
-      {% if can_set_status %}
-      <div class="d-flex flex-wrap gap-2 align-items-start">
-        <div><div data-check="picked" data-check-name="status" data-check-for="set_status" data-check-message="Pick the status to set.">{% picklist "status" bulk_status_choices single=True empty="Pick a status" label="Status for the ticked runs" id="bulk-status" %}</div></div>
-        <button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="set_status" data-bulk-status-button>Set status</button>
-      </div>
-      {% endif %}
-      <button type="submit" class="btn btn-sm btn-outline-danger" name="action" value="delete" data-confirm-button="Delete the ticked runs? Played runs are kept." data-confirm-label="Delete" data-confirm-danger>Delete</button>
-    </div>
-  </form>
-  {% endif %}
   <div class="table-wrap">
     <table class="table table-sm stack" aria-label="Runs">
       <thead>
@@ -179,6 +159,27 @@
       </tbody>
     </table>
   </div>
+  {% if can_edit %}
+  <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
+  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="run_id">Tick runs to change them.</p>
+  <form id="runs-bulk" method="post" class="bulk-bar" role="region" aria-label="Actions for the ticked runs" data-bulk-bar="run_id" data-checks hidden>{% csrf_token %}
+    <div class="bulk-sel">
+      <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
+      <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+    </div>
+    <div class="bulk-pair">
+      <div class="bulk-field"><div data-check="picked" data-check-name="judge" data-check-for="assign_judge" data-check-message="Pick a judge, or Nobody yet, to assign.">{# selected="-" matches no row: nothing is ticked, not even "Nobody yet", so Assign judge is refused until a pick is made #}{% picklist "judge" judges selected="-" single=True empty="Pick a judge" label="Judge for the ticked runs" id="bulk-judge" rows=4 %}</div></div>
+      <button type="submit" class="btn btn-field btn-primary" name="action" value="assign_judge" data-check-dim>Assign judge</button>
+    </div>
+    {% if can_set_status %}
+    <div class="bulk-pair">
+      <div class="bulk-field"><div data-check="picked" data-check-name="status" data-check-for="set_status" data-check-message="Pick the status to set.">{% picklist "status" bulk_status_choices single=True empty="Pick a status" label="Status for the ticked runs" id="bulk-status" %}</div></div>
+      <button type="submit" class="btn btn-field btn-primary" name="action" value="set_status" data-bulk-status-button data-check-dim>Set status</button>
+    </div>
+    {% endif %}
+    <button type="submit" class="btn btn-field btn-outline-danger bulk-delete" name="action" value="delete" data-confirm-button="Delete the ticked runs? Played runs are kept." data-confirm-label="Delete" data-confirm-danger>Delete</button>
+  </form>
+  {% endif %}
   {% if page.paginator.num_pages > 1 %}
     <div class="panel-body d-flex gap-2 align-items-center">
       {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.previous_page_number }}">&larr; Previous</a>{% endif %}

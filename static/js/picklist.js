@@ -110,6 +110,7 @@
     var count = document.createElement("span");
     count.className = "pl-count";
     count.setAttribute("aria-live", "polite");
+    count.hidden = single; // a single pick shows in the field: no "0 selected" beside Clear
     foot.appendChild(count);
     var clear = null;
     if (!root.hasAttribute("data-pl-no-clear") && (!single || noneBox)) {
