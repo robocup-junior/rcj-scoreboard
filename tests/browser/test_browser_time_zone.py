@@ -49,7 +49,9 @@ def test_re_render_keeps_the_posted_zone(browser, live_server, admin_user, url):
         zone.locator("[data-pl-pop-btn]").click()
         zone.get_by_role("searchbox").fill("Tokyo")
         zone.get_by_text("Asia/Tokyo", exact=True).click()
-        page.locator("main form button.btn-primary, .page form button.btn-primary").click()  # empty name: the form re-renders
+        page.locator(
+            "main form button.btn-primary, .page form button.btn-primary"
+        ).click()  # empty name: the form re-renders
         page.wait_for_load_state()
         expect(_zone(page).locator("[data-pl-pop-btn]")).to_have_text("Asia/Tokyo")
     finally:
