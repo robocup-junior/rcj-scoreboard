@@ -10,7 +10,7 @@
 
 {% block tournament_content %}
 <div class="page" style="max-width:720px">
-  <h2 class="h4 mb-3">Volunteer at {{ tournament.name }}</h2>
+  <h2 class="h4 mb-3">Apply to volunteer</h2>
 
   {% if slot_manager %}
     {% include "people/_slot_manager_line.html" %}
@@ -89,29 +89,14 @@
       {% endif %}
     {% else %}
       <p>
-        Ask the organizers of {{ tournament.name }} to add you as a volunteer. Pick the
-        roles you would like, best first. You are
-        signed in as <strong>{{ request.user.email }}</strong>; you will get an email there
-        once they decide.
+        {{ tournament.start_date|date:"j M" }} – {{ tournament.end_date|date:"j M Y" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
+        Ask the organizers of {{ tournament.name }} to add you as a volunteer. You are signed in as
+        <strong>{{ request.user.email }}</strong>; you will get an email there once they decide.
       </p>
       <form method="post" novalidate>
         {% csrf_token %}
-
-        {% if form.non_field_errors %}
-          <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
-        {% endif %}
-
-        {% for field in form %}
-          {% include "tournament/_form_field.html" with field=field %}
-          {% if field.name == form.review_after %}{% include "people/_review_counts.html" %}{% include "people/_referee_card.html" %}{% endif %}
-          {% if field.name == "available_days" %}{% include "people/_availability_times.html" %}{% endif %}
-        {% endfor %}
-        {% if not form.review_after %}{% include "people/_review_counts.html" %}{% include "people/_referee_card.html" %}{% endif %}
-
-        <div class="d-flex gap-2">
-          <button type="submit" class="btn btn-primary">Send request</button>
-          <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
-        </div>
+        {% url 'tournament:dashboard' slug=tournament.slug as cancel_url %}
+        {% include "people/_application_cards.html" with submit_label="Send request" cancel_url=cancel_url %}
       </form>
     {% endif %}
   {% endif %}
