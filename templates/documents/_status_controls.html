@@ -1,18 +1,13 @@
 {# The hand-in filters of Documents -> Status, inside templates/_saved_filter_bar.html. #}
+{% load picklist_tags form_extras %}
 <div>{% include "_league_filter.html" with filter_id="sub-league" %}</div>
 <div>
-  <label for="f-item">Document</label>
-  <select class="form-select form-select-sm{% if item %} set{% endif %}" id="f-item" name="item">
-    <option value="">All documents</option>
-    {% for name in item_names %}<option value="{{ name }}"{% if name == item %} selected{% endif %}>{{ name }}</option>{% endfor %}
-  </select>
+  <label>Document</label>
+  {% picklist "item" item_names|with_none:"All documents" selected=item single=True popover="Document" label="Document" id="f-item" %}
 </div>
 <div>
-  <label for="f-status">Status</label>
-  <select class="form-select form-select-sm{% if status %} set{% endif %}" id="f-status" name="status">
-    <option value="">All</option>
-    {% for chip in status_chips %}<option value="{{ chip.key }}"{% if chip.on %} selected{% endif %}>{{ chip.label }}</option>{% endfor %}
-  </select>
+  <label>Status</label>
+  {% picklist "status" status_chips|pairs:"key,label"|with_none:"All" selected=status single=True popover="Status" label="Status" id="f-status" %}
 </div>
 <div>
   <label for="f-q">Team</label>

@@ -13,7 +13,7 @@ from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, Tourn
 from documents.tests.factories import DocumentFactory
 from inspection.tests.factories import LeagueInspectionFactory
 from soccer.tests.factories import MatchFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -278,8 +278,7 @@ def _rescue_tournament():
 
 
 def _league_types(form_html) -> list[str]:
-    select = re.search(r'<select name="league_type".*?</select>', form_html, re.S).group(0)
-    return re.findall(r'<option value="([^"]+)"', select)
+    return [value for value, _label, _checked in pick_rows(form_html, "league_type") if value]
 
 
 def test_new_league_from_a_sport_overview_offers_only_that_sport():

@@ -56,7 +56,7 @@ class AudienceTree(forms.Widget):
             noun="selected",
             rows=14,
             search_label="Search teams, leagues, referees, volunteers",
-            label="Audience",
+            label="Where" if self.mode == "where" else "Audience",
         ).render(name, values, {"id": f"{base}_tree"})
         widget = context["widget"]
         widget["mode"] = self.mode

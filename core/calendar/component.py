@@ -156,6 +156,7 @@ def app_page_context(
         "slice": slice,
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
         "by": data.get("by", "location"),
+        "by_choices": [("location", "Location"), ("people", "People"), ("team", "Team")],
         "league_groups": [
             (
                 PickGroup(d["label"]),

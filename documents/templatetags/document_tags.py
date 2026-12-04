@@ -19,6 +19,31 @@ def deadline_label_tag(deadline, config, tournament):
     return deadline_html(deadline, getattr(config, "deadline_zone", ""), tournament)
 
 
+_QUESTION_TYPES = [
+    ("input", "Written answer"),
+    ("select", "Multiple choice"),
+    ("scale", "Scale (numeric rating)"),
+    ("picture", "Picture upload"),
+    ("movie", "Video upload"),
+    ("pdf", "PDF upload"),
+    ("zip", "Archive (zip) upload"),
+    ("file", "File upload (formats and size from the settings)"),
+    ("url", "Link (http or https)"),
+]
+
+
+@register.simple_tag
+def question_type_choices(can_import_teams):
+    """The Type pick list of a question in the block builder; "choice" only where teams can be
+    imported."""
+    choice = [("choice", "Choice: pick one or several (can import teams)")]
+    return [
+        *_QUESTION_TYPES,
+        *(choice if can_import_teams else []),
+        ("explanationOnly", "Instructional text only (no answer)"),
+    ]
+
+
 @register.simple_tag(name="deadline_shortcuts")
 def deadline_shortcuts_tag(tournament):
     """The deadline buttons (first day, two weeks before) of ``tournament``."""

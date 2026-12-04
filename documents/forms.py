@@ -163,6 +163,11 @@ class _SettingsForm(forms.ModelForm):
             "counts_toward_ranking",
             "max_length",
         )
+        widgets = {
+            "requirement": PickList(single=True, label="Requirement"),
+            "hand_in": PickList(single=True, label="Hand in"),
+            "late_policy": PickList(single=True, label="Late policy"),
+        }
 
     name = forms.CharField(
         max_length=120,
@@ -185,6 +190,7 @@ class _SettingsForm(forms.ModelForm):
         required=False,
         choices=[AOE_CHOICE],
         initial=AOE_VALUE,
+        widget=PickList(single=True, rows=8, label="Deadline zone"),
         help_text=(
             "The deadline is read in this zone. Anywhere on Earth is the last place where the "
             "day ends: 23:59 there is met by every team while it is still that day somewhere."
@@ -517,6 +523,7 @@ class DocumentTypeForm(_SettingsForm):
     class Meta(_SettingsForm.Meta):
         model = DocumentType
         fields = (*_SettingsForm.Meta.fields, "deadline_zone", "audience", "year")
+        widgets = {**_SettingsForm.Meta.widgets, "audience": PickList(single=True, label="For")}
 
     def __init__(self, *args, sports=None, **kwargs):
         """``sports``: the league types the caller may file a template under (None = every one,

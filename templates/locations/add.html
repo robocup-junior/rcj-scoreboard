@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static picklist_tags %}
 {% comment %}
   Add fields (core.views.locations.FieldsAddView): one column of cards. What to add (group, type,
   name start, how many, leagues, and the edit card's More options, applied to every new field),
@@ -23,15 +23,14 @@
           <input type="hidden" name="day" value="{{ day }}" data-loc-day>
           {% if error %}<div class="alert alert-danger" role="alert" data-loc-error>{{ error }}</div>{% endif %}
           <div class="row g-2 mb-2">
-            <div class="col-sm-6">
-              <label class="form-label" for="loc-group">Group</label>
-              <select class="form-select" id="loc-group" name="group" data-loc-group>
-                {% for g in add_groups %}<option value="{{ g.group }}"{% if g.group == values.group %} selected{% endif %}>{{ g.label }}s</option>{% endfor %}
-              </select>
+            <div class="col-sm-6" data-loc-group>
+              <div class="form-label">Group</div>
+              {% picklist "group" group_choices selected=values.group single=True label="Group" id="loc-group" %}
             </div>
+            {# One Type list per field group; the script shows (and sends) the group's own. #}
             <div class="col-sm-6" data-loc-type-row>
-              <label class="form-label" for="loc-type">Type</label>
-              <select class="form-select" id="loc-type" name="table_type" data-loc-type></select>
+              <div class="form-label">Type</div>
+              {% for group, types in type_choices %}<div data-loc-type="{{ group }}">{% picklist "table_type" types selected=values.table_type single=True label="Type" id="loc-type-"|add:group %}</div>{% endfor %}
             </div>
           </div>
           <div class="row g-2 mb-2">

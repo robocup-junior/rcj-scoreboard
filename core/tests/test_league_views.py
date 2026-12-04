@@ -210,8 +210,10 @@ def test_a_standard_league_already_in_the_tournament_cannot_be_added_twice(host_
     url = f"{_create_url(tournament)}?template=soccer_infrared"
     page = host_client.get(url)
     text = page.content.decode()
-    assert re.search(r'<option value="soccer_infrared" disabled>[^<]*already added', text)
-    assert re.search(r'<option value="onstage" disabled>[^<]*coming soon', text)
+    # Neither an added league nor one that is coming soon is offered to start from.
+    assert 'name="template" value="soccer_infrared"' not in text
+    assert 'name="template" value="onstage"' not in text
+    assert 'name="template" value="soccer_vision"' in text
     assert "name" not in page.context["form"].initial
     assert 'type="hidden" name="template"' not in text  # this page saves an own league
     # A page filled in from it before it was added (another tab) is refused on save.

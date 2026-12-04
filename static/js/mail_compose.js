@@ -21,8 +21,40 @@
     body.value = html;
     if (body._quill) { body._quill.clipboard.dangerouslyPasteHTML(html); }
   };
-  pick.addEventListener("change", function () {
-    var t = templates[pick.value];
+  // The picker is a single pick list (radio rows, "None" is the blank one).
+  var picked = function () {
+    var box = pick.querySelector('input[type="radio"]:checked');
+    return box ? box.value : "";
+  };
+  // A template saved here becomes a row of "Your templates" (or the last row while that heading
+  // is not there yet), picked.
+  var addRow = function (value, text) {
+    var heading = Array.prototype.find.call(pick.querySelectorAll("[data-pl-group]"), function (g) {
+      var title = g.querySelector(".pl-title");
+      return title && title.textContent.trim() === "Your templates";
+    });
+    var row = document.createElement("div");
+    row.className = "form-check pl-row";
+    row.setAttribute("data-pl-row", "");
+    var box = document.createElement("input");
+    box.type = "radio";
+    box.className = "form-check-input";
+    box.name = "template_pick";
+    box.value = value;
+    box.id = "template-pick-new-" + value;
+    var label = document.createElement("label");
+    label.className = "form-check-label";
+    label.htmlFor = box.id;
+    label.textContent = text;
+    row.appendChild(box);
+    row.appendChild(label);
+    (heading || pick.querySelector("[data-pl-scroll]")).appendChild(row);
+    box.checked = true;
+    if (pick.picklist) pick.picklist.refresh();
+  };
+  pick.addEventListener("change", function (e) {
+    if (e.target.type !== "radio") return;
+    var t = templates[picked()];
     if (!t) { saveText.hidden = true; return; }
     subject.value = t.subject;
     setBody(t.html_body);
@@ -47,14 +79,7 @@
       name: $("#template-name").value, subject: subject.value, html_body: body.value,
     }).then(function (res) {
       if (!res.ok) { say(res.json.error || "The template was not saved."); return; }
-      var group = Array.prototype.find.call(pick.querySelectorAll("optgroup"), function (g) { return g.label === "Your templates"; });
-      if (!group) {
-        group = document.createElement("optgroup");
-        group.label = "Your templates";
-        pick.insertBefore(group, pick.querySelector('optgroup[label="System templates"]'));
-      }
-      var option = new Option(res.json.name, res.json.id, true, true);
-      group.appendChild(option);
+      addRow(res.json.id, res.json.name);
       templates[res.json.id] = { subject: subject.value, html_body: body.value, purpose: "", name: res.json.name };
       saveText.hidden = true;
       purposeField.value = "";
@@ -63,7 +88,7 @@
     });
   });
   saveText.addEventListener("click", function () {
-    var t = templates[pick.value];
+    var t = templates[picked()];
     if (!t || !t.purpose) { return; }
     window.rcjConfirm('Replace the saved text "' + t.name + '" with this subject and body? Teams get the new text from the next message on.', function () {
       post(form.dataset.saveTextUrl, { purpose: t.purpose, subject: subject.value, html_body: body.value }).then(function (res) {

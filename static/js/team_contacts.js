@@ -132,6 +132,7 @@
     total.value = index + 1;
     const row = contacts.lastElementChild;
     prepare(row);
+    if (window.RCJPickList) window.RCJPickList.init(row); // the new row's Role pick list
     row.querySelector('[name$="-email"]').focus();
     feedback.textContent = 'New contact added. Enter an email address and save.';
   });

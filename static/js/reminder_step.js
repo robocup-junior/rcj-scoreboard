@@ -6,7 +6,11 @@
   var root = document.querySelector("[data-reminder-step]");
   if (!root) return;
   var api = root.dataset.api;
-  var category = root.querySelector("[data-rem-category]");
+  var category = root.querySelector("[data-rem-category]"); // a single pick list
+  function categoryValue() {
+    var box = category.querySelector('input[type="radio"]:checked');
+    return box ? box.value : "";
+  }
   var line = root.querySelector("[data-rem-line]");
   var now = root.querySelector("[data-rem-now]");
   var summary = root.querySelector("[data-rem-summary]");
@@ -60,14 +64,11 @@
 
   function fillRows(minutes, at) {
     var list = rowsBox.querySelector("[data-reminder-list]");
-    var template = rowsBox.querySelector("[data-reminder-template]");
     list.innerHTML = "";
     (minutes || []).forEach(function (m) {
-      var li = template.content.cloneNode(true);
       var pair = split(m);
+      var li = window.RCJReminderRows.append(rowsBox, pair[1]);
       li.querySelector('input[type="number"]').value = pair[0];
-      li.querySelector("select").value = pair[1];
-      list.appendChild(li);
     });
     var times = atBox.querySelector("[data-once-list]");
     times.innerHTML = "";
@@ -84,7 +85,7 @@
     var out = [];
     rowsBox.querySelectorAll("[data-reminder-row]").forEach(function (li) {
       var n = parseInt(li.querySelector('input[type="number"]').value, 10);
-      var unit = li.querySelector("select").value;
+      var unit = window.RCJReminderRows.unit(li);
       if (n > 0) out.push({ before: n * (unit === "days" ? 1440 : unit === "hours" ? 60 : 1) });
     });
     atBox.querySelectorAll('input[name="rem_at"]').forEach(function (input) {
@@ -107,7 +108,7 @@
     ready = false;
     summary.hidden = true;
     show("");
-    var url = api + "?category=" + encodeURIComponent(category.value) + "&level=" + encodeURIComponent(level);
+    var url = api + "?category=" + encodeURIComponent(categoryValue()) + "&level=" + encodeURIComponent(level);
     var r = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
     var data = await r.json();
     if (!r.ok) return show((data.errors || [data.error || "Could not load."])[0]);
@@ -123,7 +124,7 @@
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRFToken": csrf() },
-      body: JSON.stringify({ category: category.value, level: level, verb: verb, rows: rows(), preview: !!preview }),
+      body: JSON.stringify({ category: categoryValue(), level: level, verb: verb, rows: rows(), preview: !!preview }),
     });
     var data = await r.json();
     if (!r.ok) {
@@ -157,10 +158,10 @@
   root.addEventListener("click", function (event) {
     if (event.target.closest("[data-reminder-add],[data-reminder-remove],[data-once-add],[data-once-remove]")) preview();
   });
-  category.addEventListener("change", load);
+  category.addEventListener("change", function (e) { if (e.target.type === "radio") load(); });
 
   function state() {
-    return JSON.stringify({ category: category.value, level: level, rows: rows() });
+    return JSON.stringify({ category: categoryValue(), level: level, rows: rows() });
   }
 
   async function saveCurrent(verb) {

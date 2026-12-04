@@ -26,9 +26,14 @@
   });
   // League filter: show one league's list (the tournament-wide list stays); remembered like the folds.
   var filter = root.querySelector("[data-todo-filter]");
-  var select = root.querySelector("[data-todo-filter-select]");
-  if (filter && select && select.options.length > 2) {
+  var list = filter && filter.querySelector("[data-picklist]"); // a single pick list
+  var boxes = list ? Array.prototype.slice.call(list.querySelectorAll('input[type="radio"]')) : [];
+  if (boxes.length > 2) {
     var fkey = "todo-filter:" + root.getAttribute("data-todo-tournament");
+    function picked() {
+      var box = list.querySelector('input[type="radio"]:checked');
+      return box ? box.value : "";
+    }
     function show(value) {
       root.querySelectorAll(".todo-league").forEach(function (section) {
         var wide = section.hasAttribute("data-todo-wide");
@@ -37,12 +42,16 @@
     }
     var saved = "";
     try { saved = window.localStorage.getItem(fkey) || ""; } catch (e) { /* private mode */ }
-    if (Array.prototype.some.call(select.options, function (o) { return o.value === saved; })) select.value = saved;
+    if (boxes.some(function (b) { return b.value === saved; })) {
+      if (list.picklist) list.picklist.set([saved]);
+      else boxes.forEach(function (b) { b.checked = b.value === saved; });
+    }
     filter.hidden = false;
-    show(select.value);
-    select.addEventListener("change", function () {
-      show(select.value);
-      try { window.localStorage.setItem(fkey, select.value); } catch (e) { /* private mode */ }
+    show(picked());
+    list.addEventListener("change", function (e) {
+      if (e.target.type !== "radio") return;
+      show(picked());
+      try { window.localStorage.setItem(fkey, picked()); } catch (e2) { /* private mode */ }
     });
   }
 })();

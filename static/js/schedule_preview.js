@@ -52,7 +52,7 @@
       const sequence = ++requestNumber;
       pending = new AbortController();
       output.removeAttribute('aria-busy');
-      if (!form.querySelector('[name="scheduled_start"]').value || !form.querySelector('[name="field"]').value) {
+      if (!form.querySelector('[name="scheduled_start"]').value || !form.querySelector('[name="field"]:checked')) {
         show('idle', 'Choose a time and field', 'Then check this slot against the rest of the schedule.');
         return;
       }

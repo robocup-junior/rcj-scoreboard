@@ -330,6 +330,20 @@ class TestTournamentCreateView:
         created = Tournament.objects.get(slug="my-tournament")
         assert (created.region, created.timezone) == (tournament.region, "Asia/Tokyo")
 
+    def test_fresh_form_starts_on_the_default_zone_and_saves_it(
+        self, client, region_admin, tournament, settings
+    ):
+        client.force_login(region_admin)
+        body = client.get(CREATE_URL).content.decode()
+        checked = re.findall(r'<input[^>]*name="timezone"[^>]*>', body)
+        ticked = [t for t in checked if " checked" in t]
+        assert len(ticked) == 1 and f'value="{settings.TIME_ZONE}"' in ticked[0]
+        payload = _create_payload(tournament.region)
+        payload.pop("timezone", None)
+        payload["timezone"] = settings.TIME_ZONE
+        client.post(CREATE_URL, payload)
+        assert Tournament.objects.get(slug="my-tournament").timezone == settings.TIME_ZONE
+
     @pytest.fixture
     def debian_slim_zones(self, monkeypatch):
         """The zone list without the legacy names, as on Debian without tzdata-legacy."""

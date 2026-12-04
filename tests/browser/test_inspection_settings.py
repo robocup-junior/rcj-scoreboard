@@ -12,6 +12,7 @@ from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.checklists import seed_checklist
 from inspection.models import Inspection, InspectionPoint, LeagueInspection
 from inspection.tests.factories import InspectionFactory, RobotFactory
+from tests.browser.picklist import pick
 
 
 @pytest.fixture
@@ -77,12 +78,12 @@ def test_the_when_wordings_and_the_checklists_of_the_leagues_sport(host_page, wo
     open_page(page, world)
     add = block(page, "SE")
     add.locator("summary").click()
-    expect(add.locator('select[name="moment"] option')).to_have_text(
+    expect(add.locator('[id^="add-moment-"] label')).to_have_text(
         ["once", "every tournament day", "before each match"]
     )
-    select = add.locator('form[data-add-point] select[name="checklist"]')
-    expect(select.locator("optgroup")).to_have_count(0)
-    texts = select.locator("option").all_text_contents()
+    select = add.locator('[id^="add-checklist-"]')
+    expect(select.locator("[data-pl-group]")).to_have_count(0)
+    texts = select.locator("label").all_text_contents()
     assert any("SE checklist" in text for text in texts)
     assert not any("Rescue" in text for text in texts)
 
@@ -110,8 +111,8 @@ def test_add_a_point_inline(host_page, world):
     # A new point becomes the last row.
     se = block(page, "SE")
     se.locator('input[name="name"]').fill("After repairs")
-    se.locator('select[name="moment"]').select_option("once")
-    se.locator('form[data-add-point] select[name="checklist"]').select_option(label="SE checklist")
+    pick(se.locator('[id^="add-moment-"]'), value="once")
+    pick(se.locator('[id^="add-checklist-"]'), "SE checklist")
     se.get_by_role("button", name="Add").click()
     rows = block(page, "SE").locator("tbody tr")
     expect(rows).to_have_count(3)
@@ -133,10 +134,10 @@ def test_change_a_checklist_without_records_at_once(host_page, world):
     page = host_page
     open_page(page, world)
     row = block(page, "SE").locator("tbody tr").first
-    row.locator('select[name="checklist"]').select_option(label="Infrared (regional)")
-    expect(block(page, "SE").locator("tbody tr").first.locator("select")).to_have_value(
-        str(world.checklists["infrared"].pk)
-    )
+    pick(row, "Infrared (regional)")
+    expect(
+        block(page, "SE").locator("tbody tr").first.locator('input[type="radio"]:checked')
+    ).to_have_value(str(world.checklists["infrared"].pk))
     expect(page.locator('[data-confirm="change"]')).to_have_count(0)
     point = InspectionPoint.objects.get(league=world.se, name="Check-in")
     assert point.checklist == world.checklists["infrared"]
@@ -146,7 +147,7 @@ def test_change_a_checklist_with_records_asks_in_red_and_cancel_changes_nothing(
     page = host_page
     open_page(page, world)
     row = block(page, "SIR").locator("tbody tr").first
-    row.locator('select[name="checklist"]').select_option(label="Infrared (regional)")
+    pick(row, "Infrared (regional)")
     red = block(page, "SIR").locator('[data-confirm="change"]')
     expect(red).to_contain_text(
         "SIR · Before each match has 14 inspections recorded against SIR checklist."
@@ -165,7 +166,7 @@ def test_confirming_the_red_box_changes_the_checklist_and_keeps_the_records(host
     page = host_page
     open_page(page, world)
     row = block(page, "SIR").locator("tbody tr").first
-    row.locator('select[name="checklist"]').select_option(label="Infrared (regional)")
+    pick(row, "Infrared (regional)")
     block(page, "SIR").locator('[data-confirm="change"]').get_by_role(
         "button", name="Change checklist"
     ).click()

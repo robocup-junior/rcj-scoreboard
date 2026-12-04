@@ -16,6 +16,7 @@ class CatigoalImportForm(RegionPickerMixin, forms.Form):
         required=False,
         choices=[("", "— none (leave blank, flag for manual fix) —"), *countries],
         help_text="Applied to teams whose country can't be parsed from CatiGoal.",
+        widget=PickList(single=True, rows=8, label="Default country"),
     )
     timezone = TimezoneField(
         required=False,

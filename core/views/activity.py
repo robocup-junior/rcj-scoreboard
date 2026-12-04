@@ -10,6 +10,7 @@ from auditlog.models import LogEntry
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from django.utils.http import content_disposition_header
+from django.utils.text import capfirst
 from django.views.generic import ListView, View
 
 from core.activity.page import (
@@ -129,6 +130,14 @@ class ActivityListView(_ActivityMixin, ListView):
             "teams": team_groups(choices["teams"]),
             "referees": [(r.pk, str(r)) for r in choices["referees"]],
             "fields": [(f.pk, f.name) for f in choices["fields"]],
+            "event": [
+                ("", "Any event"),
+                ("Action", choices["actions"]),
+                *([("Named events", choices["events"])] if choices["events"] else []),
+            ],
+            "source": [("", "Any source"), *choices["sources"]],
+            "who": [("", "Anyone"), *((a.pk, a.email) for a in choices["actors"])],
+            "what": [("", "Everything"), *((pk, capfirst(name)) for pk, name in choices["kinds"])],
         }
         live = {
             "leagues": {x.pk for x in choices["leagues"]},

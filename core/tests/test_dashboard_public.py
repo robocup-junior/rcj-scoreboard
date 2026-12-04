@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.test_sidebar import sidebar_html
-from tests.helpers import get_home
+from tests.helpers import get_home, pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -28,8 +28,8 @@ def test_visitor_sees_the_hero_and_no_staff_panels(client, public_tournament):
 def test_picking_a_team_in_the_finder_opens_its_schedule(client, public_tournament):
     team = TeamFactory(league=LeagueFactory(tournament=public_tournament, abbrev="SC"))
     response = client.get(_url(public_tournament))
-    assert f'<option value="{team.pk}">{team.name} · {team.league.name}</option>' in (
-        response.content.decode()
+    assert (str(team.pk), f"{team.name} · {team.league.name}", False) in pick_rows(
+        response.content.decode(), "team"
     )
     response = client.get(_url(public_tournament), {"team": team.pk})
     assert response.url == reverse(

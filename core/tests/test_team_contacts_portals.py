@@ -20,7 +20,7 @@ from rescue.tests.factories import (
 )
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import get_home
+from tests.helpers import get_home, pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -107,6 +107,26 @@ def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, use
     assert host_client.post(url, data).status_code == 302
     assert not linked_teams(user).exists()
     assert list(team.contacts.values_list("email", flat=True)) == ["new@example.test"]
+
+
+def test_the_role_list_offers_member_and_mentor_with_the_current_kind_ticked(
+    host_client, contact_team
+):
+    team = contact_team
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )
+    html = host_client.get(url).content.decode()
+    assert pick_rows(html, "contacts-0-kind") == [
+        ("member", "Member", False),
+        ("mentor", "Mentor", True),
+    ]
+    # The empty row the Add contact button copies offers the same kinds.
+    assert [row[:2] for row in pick_rows(html, "contacts-1-kind")] == [
+        ("member", "Member"),
+        ("mentor", "Mentor"),
+    ]
 
 
 def test_invalid_contact_does_not_save_team(host_client, contact_team):

@@ -112,8 +112,9 @@
   renderRescueOrder();
 
   root.querySelector("[data-add-rescue]").addEventListener("click", () => {
-    const victimType = root.querySelector("[data-victim-type]").value;
-    const zoneType = root.querySelector("[data-zone-type]").value;
+    // Victim and zone are single pick lists.
+    const victimType = root.querySelector("[data-victim-type] input:checked").value;
+    const zoneType = root.querySelector("[data-zone-type] input:checked").value;
     if (countVictims(victimType) >= (maxVictims[victimType] || 0)) return;
     rescueOrder.push({ victimType, zoneType });
     renderRescueOrder();

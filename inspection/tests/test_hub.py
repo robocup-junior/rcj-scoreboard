@@ -364,7 +364,7 @@ def test_the_setup_selects_offer_only_checklists_of_the_leagues_sport(
     ]
     assert [name for _, name in blocks["RL"]["options"]] == ["Rescue rules"]
     html = page.content.decode()
-    assert "<optgroup" not in html and "Rescue rules</option>" in html
+    assert "Rescue rules</label>" in html
     assert mine.pk in [pk for pk, _ in blocks["SV"]["options"]]
 
 

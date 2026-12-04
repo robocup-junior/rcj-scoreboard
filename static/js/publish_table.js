@@ -35,8 +35,9 @@
   }
   function sync() {
     var n = boxes().filter(function (c) { return c.checked; }).length;
-    var verb = document.getElementById("publish-verb");
-    var name = verb ? verb.options[verb.selectedIndex].text : null;
+    // The verb is a single pick list: its ticked row names the action.
+    var verb = document.querySelector("#publish-verb input:checked");
+    var name = verb ? verb.closest("[data-pl-row]").textContent.trim() : null;
     button.disabled = n === 0;
     // W-28: the button names what it will do and how many matches it covers.
     if (name) button.textContent = n ? name + " (" + n + " selected)" : name + " (tick matches first)";

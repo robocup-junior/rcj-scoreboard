@@ -26,7 +26,10 @@ def table_label(field) -> str:
 class MatchScheduleForm(forms.Form):
     version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     scheduled_start = TournamentDateTimeField(label="Time")
-    field = forms.ModelChoiceField(queryset=None)
+    # A match is on one table (CHOOSER-SWEEP D-1): a single pick list.
+    field = forms.ModelChoiceField(
+        queryset=None, widget=PickList(single=True, rows=8, label="Field")
+    )
     slot_minutes = forms.IntegerField(
         min_value=1,
         max_value=1440,
@@ -43,6 +46,7 @@ class MatchScheduleForm(forms.Form):
             "qualifies, count as important. Important matches get more and more experienced "
             "referees."
         ),
+        widget=PickList(single=True, label="Importance"),
     )
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),

@@ -196,15 +196,21 @@
       body.appendChild(leagueRow);
 
       const filters = el("div", { class: "d-flex flex-wrap gap-2 align-items-end my-2" });
-      const region = el("select", { class: "form-select form-select-sm", "data-im": "region", style: "width:auto" });
-      region.appendChild(el("option", { value: "" }, "Any region"));
-      T.regionList(data.teams).forEach((r) => {
-        const o = el("option", { value: r }, r);
-        if (r === state.filter.region) o.selected = true;
-        region.appendChild(o);
+      // Region: a single pick list (its blank row is "Any region"); a pick redraws the dialog.
+      const region = el("div", { class: "picklist", "data-picklist": "", role: "radiogroup", "aria-label": "Region", style: "--pl-rows:6" });
+      const regionRows = el("div", { class: "pl-scroll", "data-pl-scroll": "" });
+      [["", "Any region"]].concat(T.regionList(data.teams).map((r) => [r, r])).forEach(([value, label], i) => {
+        const id = "im-region-" + i;
+        const box = el("input", { type: "radio", class: "form-check-input", name: "im-region", value: value, id: id, "data-im": "region" });
+        box.checked = value === (state.filter.region || "");
+        const row = el("div", { class: "form-check pl-row", "data-pl-row": "" });
+        row.append(box, el("label", { class: "form-check-label", for: id }, label));
+        regionRows.appendChild(row);
       });
-      region.addEventListener("change", () => {
-        state.filter.region = region.value;
+      region.appendChild(regionRows);
+      region.addEventListener("change", (event) => {
+        if (event.target.type !== "radio") return;
+        state.filter.region = event.target.value;
         draw();
       });
       const text = (key, label, width) => {
@@ -218,10 +224,11 @@
         wrap.appendChild(input);
         return wrap;
       };
-      const regionWrap = el("label", { class: "small" }, "Region ");
+      const regionWrap = el("div", { class: "small" }, "Region ");
       regionWrap.appendChild(region);
       filters.append(regionWrap, text("organization", "Organization contains", "9rem"), text("name", "Team name", "8rem"));
       body.appendChild(filters);
+      if (window.RCJPickList) window.RCJPickList.init(region);
 
       const list = el("div", { class: "border rounded p-2", style: "max-height:16rem;overflow:auto" });
       if (!matched.length) list.appendChild(el("div", { class: "muted" }, "No team matches these filters."));
@@ -394,10 +401,20 @@
     const node = questionTemplate.content.firstElementChild.cloneNode(true);
     linkLabels(node);
 
-    const typeSelect = node.querySelector("[data-question-type]");
-    typeSelect.value = question.type;
-    typeSelect.addEventListener("change", () => {
-      question.type = typeSelect.value;
+    // The Type is a single pick list: this card's radios get their own name and ids (QCARD in
+    // the template), so the cards' lists stay apart.
+    const typePick = node.querySelector("[data-question-type]");
+    const tag = "q" + uid();
+    typePick.querySelectorAll("[id], [for], input[name]").forEach((el) => {
+      if (el.id) el.id = el.id.replace("QCARD", tag);
+      if (el.htmlFor) el.htmlFor = el.htmlFor.replace("QCARD", tag);
+      if (el.name) el.name = el.name.replace("QCARD", tag);
+    });
+    typePick.querySelectorAll("input[type=radio]").forEach((box) => { box.checked = box.value === question.type; });
+    if (window.RCJPickList) window.RCJPickList.init(typePick);
+    typePick.addEventListener("change", (event) => {
+      if (event.target.type !== "radio") return;
+      question.type = event.target.value;
       if (question.type === "choice" && !Array.isArray(question.options)) question.options = [];
       render();
     });

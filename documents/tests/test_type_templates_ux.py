@@ -9,7 +9,7 @@ from core.models import UserPreference
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import DocumentType
 from documents.tests.factories import add_document, tournament_type
-from tests.helpers import give_permission
+from tests.helpers import give_permission, pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -176,7 +176,7 @@ def test_the_site_filter_narrows_by_name_and_for_and_is_saved(client):
 
     page = client.get(SITE, {"q": "", "audience": "rescue"})
     assert [r["type"].name for r in page.context["types"]] == ["Beta form"]
-    options = re.findall(r'<option value="([^"]*)"', page.content.decode().split("f-type-for")[2])
+    options = [v for v, _label, _c in pick_rows(page.content.decode(), "audience")]
     assert options == ["", "everyone", "rescue", "onstage", "soccer"]
 
     restored = client.get(SITE)

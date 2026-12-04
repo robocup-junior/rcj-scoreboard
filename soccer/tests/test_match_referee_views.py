@@ -15,6 +15,7 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
 )
 from tests.audit_guard import unlogged_writes
+from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -223,7 +224,7 @@ def test_invalid_result_preserves_referee_section(client_for, match, referee, wh
     assert "No availability window" in body
     assert f'type="radio" name="referee" value="{available.pk}"' in body and str(available) in body
     for value, label in MatchReferee.Role.choices:
-        assert f'<option value="{value}">{label}</option>' in body
+        assert (value, label) in [(v, lb) for v, lb, _c in pick_rows(body, "role")]
     section = response.context["referee_section"]
     assert [item["mr"] for item in section["assignees"]] == [mr]
     assert section["referee_options"] == [(available.pk, str(available))]
@@ -331,6 +332,6 @@ def test_referee_picker_is_a_single_choice_pick_list_that_posts_the_referee(
 ):
     body = host_client.get(_url("match_edit", match)).content.decode()
     assert "data-picklist" in body and f'type="radio" name="referee" value="{referee.pk}"' in body
-    assert '<select name="referee"' not in body
+    assert "<select" not in body
     host_client.post(_assign_url(match), {"referee": referee.pk, "role": MatchReferee.Role.MAIN})
     assert MatchReferee.objects.filter(match=match, referee=referee).exists()

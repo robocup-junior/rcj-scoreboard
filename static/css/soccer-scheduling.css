@@ -63,7 +63,7 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 .soccer-quick-editor form { max-width: 760px; }
 .soccer-slot-fields { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; }
 .soccer-slot-fields > div { min-width: 0; }
-.soccer-slot-fields :is(input, select) { display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 42px; font-size: 13px; }
+.soccer-slot-fields :is(input:not([type=radio], [type=search]), select) { display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 42px; font-size: 13px; }
 .soccer-slot-fields .form-label { font-weight: 600; margin-bottom: 7px; color: var(--ink); }
 .soccer-referees { min-width: 0; margin: 6px 0 20px; padding: 18px 0 0; border: 0; border-top: 1px solid var(--line); }
 .soccer-referees legend { float: none; width: auto; font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 12px; }
