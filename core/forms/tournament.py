@@ -2,7 +2,7 @@ from django import forms
 from django.conf import settings
 
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
-from core.forms import RegionPickerMixin, TimezoneField
+from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
 from core.models import OrganizerRequest, Tournament
 from core.people.service import permission_role, role_names
 from core.regions import timezone_aliases
@@ -279,9 +279,12 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
             self.fields["timezone"].initial = settings.TIME_ZONE
         self.timezone_aliases = None
         if not self.is_bound and not self.initial.get("timezone"):
-            # Legacy names browsers still report (Asia/Calcutta) that the list lacks.
-            zones = (zone for _, group in self.fields["timezone"].choices for zone, _ in group)
-            self.timezone_aliases = timezone_aliases(zones)
+            self.timezone_aliases = _timezone_aliases_for(self.fields["timezone"])
+
+
+def _timezone_aliases_for(field):
+    """Legacy names browsers still report (Asia/Calcutta) that the zone list lacks."""
+    return timezone_aliases(zone for _, group in field.choices for zone, _ in group)
 
 
 class OrganizerRequestForm(forms.ModelForm):
@@ -313,8 +316,13 @@ class OrganizerRequestForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Without this the select opens on the alphabetically first zone (Africa/Abidjan).
+        # Server default for no-JS or an unknown browser zone; js/tournament_create.js
+        # overrides it on a fresh form only, so a re-render keeps the user's pick.
         self.fields["timezone"].initial = settings.TIME_ZONE
+        self.timezone_aliases = (
+            None if self.is_bound else _timezone_aliases_for(self.fields["timezone"])
+        )
+        self.region_timezones = suggested_region_timezones(self.fields["region"])
 
     def clean_slug(self):
         # Re-checked on approval; this catches the common clash early.

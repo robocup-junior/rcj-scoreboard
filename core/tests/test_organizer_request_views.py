@@ -95,6 +95,25 @@ class TestSubmit:
         assert re.search(rf'type="radio" name="timezone" value="{zone}"[^>]*checked', body)
         assert not re.search(r'name="timezone" value="Africa/Abidjan"[^>]*checked', body)
 
+    def test_fresh_form_sends_the_browser_zone_hooks(self, client, region):
+        client.force_login(UserFactory())
+        response = client.get(REQUEST_URL)
+        body = response.content.decode()
+        assert response.context["form"].timezone_aliases is not None
+        assert 'id="timezone-aliases"' in body
+        assert 'id="region-timezones"' in body
+        assert "js/tournament_create.js" in body
+
+    def test_re_render_keeps_the_posted_zone_and_skips_the_browser_default(self, client, region):
+        client.force_login(UserFactory())
+        response = client.post(
+            REQUEST_URL, {**_request_payload(region), "name": "", "timezone": "Asia/Tokyo"}
+        )
+        body = response.content.decode()
+        assert response.context["form"].timezone_aliases is None
+        assert 'id="timezone-aliases"' not in body
+        assert re.search(r'name="timezone" value="Asia/Tokyo"[^>]*checked', body)
+
     def test_region_and_time_zone_are_single_choice_picklists(self, client, region):
         client.force_login(UserFactory())
         body = client.get(REQUEST_URL).content.decode()
