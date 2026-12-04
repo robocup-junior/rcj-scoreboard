@@ -49,7 +49,7 @@ class StageForm(forms.ModelForm):
 
     stage_type = forms.ChoiceField(
         choices=_STAGE_TYPE_CHOICES,
-        widget=forms.Select(attrs={"data-stage-type-select": ""}),
+        widget=PickList(single=True, label="Stage type", attrs={"data-stage-type-select": ""}),
     )
     rr_legs = forms.TypedChoiceField(
         choices=SoccerStageConfig.RRLegs.choices,
@@ -57,6 +57,7 @@ class StageForm(forms.ModelForm):
         required=False,
         label="Round-robin legs",
         help_text="How many times each pair plays: single (1) or double (2).",
+        widget=PickList(single=True, label="Round-robin legs"),
     )
     swiss_rounds = forms.IntegerField(
         min_value=1,
@@ -85,6 +86,7 @@ class StageForm(forms.ModelForm):
             "Semi-finals, Quarter-finals and Round of 16 play that round only and take exactly "
             "that many teams. A page playoff takes 3 teams, or 4 with a third-place match."
         ),
+        widget=PickList(single=True, label="Knockout starts with"),
     )
     third_place_match = forms.BooleanField(
         required=False,
@@ -114,9 +116,11 @@ class StageForm(forms.ModelForm):
     seed_source_stage = forms.ModelChoiceField(
         queryset=Stage.objects.none(),
         required=False,
+        blank=True,  # Django drops empty_label for a radio widget otherwise
         empty_label="Entered by hand",
         label="Teams come from",
         help_text="An earlier stage whose standings seed this one. Advance takes its top teams.",
+        widget=PickList(single=True, label="Teams come from"),
     )
     takes_left_out = forms.BooleanField(
         required=False,

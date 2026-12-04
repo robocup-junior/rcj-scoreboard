@@ -9,6 +9,12 @@
   function fill(id, value) {
     var field = id && document.getElementById(id);
     if (!field) return;
+    if (field.matches("[data-picklist]")) {
+      // The zone is a single pick list: pick its row (set() tells the list's listeners).
+      if (field.picklist) field.picklist.set([value]);
+      else field.querySelectorAll('input[type="radio"]').forEach(function (b) { b.checked = b.value === value; });
+      return;
+    }
     field.value = value;
     field.dispatchEvent(new Event("change", { bubbles: true }));
   }

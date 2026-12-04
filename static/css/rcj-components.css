@@ -523,27 +523,12 @@ fieldset:disabled .score-reset { display: none; }
 .team-finder { border-color: rgba(242, 98, 35, .35); }
 .team-finder-form { display: block; }
 .team-finder-row { display: flex; gap: 8px; align-items: flex-start; }
-.team-finder-row > .form-select, .team-finder-box { flex: 1; min-width: 0; }
-.team-finder-box { position: relative; }
+.team-finder-pick { flex: 1; min-width: 0; }
+.team-finder-pick .pl-field-btn { min-height: 42px; font-size: 1rem; font-weight: 500; }
 .team-finder-go { flex: none; width: 42px; height: 42px; padding: 0; line-height: 0; display: inline-flex; align-items: center; justify-content: center; }
 .team-finder-go svg { display: block; flex: none; }
-.team-finder-box .form-control { font-size: 15px; padding: 9px 12px; }
-.team-finder-results {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 4px 0;
-  max-height: 320px;
-  overflow-y: auto;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.team-finder-results li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; cursor: pointer; }
-.team-finder-results li[aria-selected="true"], .team-finder-results li:hover { background: var(--accent-soft); }
-.team-finder-name { font-weight: 500; }
-.team-finder-league { color: var(--mute); font-size: 12.5px; text-align: right; }
-.team-finder-results .team-finder-none { color: var(--mute); cursor: default; }
-/* The results list sits in the panel's flow, so the panel's overflow never clips it. */
+@media (max-width: 480px) { .team-finder-row { flex-direction: column; align-items: stretch; } .team-finder-go { width: 100%; } }
+/* The pick list's panel sits in the panel's flow, so the panel's overflow never clips it. */
 .team-finder { overflow: visible; }
 
 .pub-league-grid {

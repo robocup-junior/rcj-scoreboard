@@ -1,14 +1,11 @@
-{% load static picklist_tags %}
+{% load static picklist_tags form_extras %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar.component.app_page_context; embed_stage names the stage of an embed; venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
 <div class="cal2{% if embed_stage %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}{% if venue %}?page=venue{% endif %}"{% endif %}>
   {# The filter card: the filters on the left, the tools on the right (wrapping below on narrow screens). #}
   <div class="cal2-filtercard">
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar filters">
-    <select class="form-select cal2-pick" data-day-select aria-label="Day" title="The day the calendar shows">
-      {% for d in data.days %}<option value="{{ d.date }}"{% if day == d.date %} selected{% endif %}>{{ d.full }}</option>{% endfor %}
-      <option value="tour"{% if day == "tour" %} selected{% endif %}>Whole tournament</option>
-    </select>
+    <div data-day-select title="The day the calendar shows">{% picklist "day" data.days|pairs:"date,full"|and_choice:"tour:Whole tournament" selected=day single=True popover="Day" label="Day" id="cal2-day" %}</div>
     {% if venue and show_groups %}
     <details class="cal2-drop cal2-shows" data-drop>
       <summary data-show-summary>Show: all</summary>
@@ -23,13 +20,9 @@
       <button type="button" data-view-btn="list" aria-pressed="{% if view == 'list' %}true{% else %}false{% endif %}">List</button>
     </div>
     {% if not embed_stage and not venue %}
-    <label class="cal2-show" data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %}><span class="cal2-seglabel">Show by</span>
-      <select class="form-select cal2-pick" data-by-select aria-label="Show by" title="One column per location, per person running something, or per team">
-        <option value="location"{% if by == 'location' %} selected{% endif %}>Location</option>
-        <option value="people"{% if by == 'people' %} selected{% endif %}>People</option>
-        <option value="team"{% if by == 'team' %} selected{% endif %}>Team</option>
-      </select>
-    </label>
+    <div class="cal2-show" data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %} data-by-select title="One column per location, per person running something, or per team">
+      {% picklist "by" by_choices selected=by single=True popover="Show by" label="Show by" id="cal2-by" %}
+    </div>
     {% endif %}
     <details class="cal2-drop cal2-leagues" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}>
       <summary data-league-summary>Leagues: all</summary>

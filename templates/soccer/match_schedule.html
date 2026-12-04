@@ -21,7 +21,7 @@
             {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
             {% include "soccer/_schedule_form.html" %}
           </form>
-          <div hidden data-mini-bind data-start="#{{ form.scheduled_start.id_for_label }}" data-location="#{{ form.field.id_for_label }}" data-length="#{{ form.slot_minutes.id_for_label }}" data-name="{{ match.code }}" data-default-length="{{ slot_length }}"></div>
+          <div hidden data-mini-bind data-start="#{{ form.scheduled_start.id_for_label }}" data-location="#{{ form.field.auto_id }}" data-length="#{{ form.slot_minutes.id_for_label }}" data-name="{{ match.code }}" data-default-length="{{ slot_length }}"></div>
           <div class="soccer-match-mini">{% include "calendar/_mini.html" %}</div>
           {% include "soccer/_table_hours.html" %}
         </div>

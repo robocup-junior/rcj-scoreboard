@@ -1,6 +1,8 @@
 """Helpers shared by tests across apps."""
 
+import html as _html
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -287,3 +289,32 @@ def publish_keys(response) -> list[str]:
     assert response.status_code == 302 and "/calendar/" in response["Location"], response
     query = parse_qs(urlparse(response["Location"]).query)
     return [k for k in (query.get("publish") or [""])[0].split(",") if k]
+
+
+_PICK_ROW = re.compile(
+    r"data-pl-row[^>]*>\s*<input ([^>]*)>\s*(?:<label[^>]*>(.*?)</label>)?", re.S
+)
+
+
+def pick_rows(page, name):
+    """The rows of the pick list named ``name`` on ``page`` (the HTML): a list of
+    ``(value, label, checked)``, in page order. A pick list replaced a drop-down, so this is
+    what a test reads where it read the ``<option>``s."""
+    rows = []
+    for attrs, label in _PICK_ROW.findall(page):
+        if f'name="{name}"' not in attrs:
+            continue
+        value = re.search(r'value="([^"]*)"', attrs)
+        rows.append(
+            (
+                _html.unescape(value.group(1)) if value else "",
+                _html.unescape(re.sub(r"<[^>]+>", "", label or "")).strip(),
+                " checked" in attrs,
+            )
+        )
+    return rows
+
+
+def picked(page, name):
+    """The value ticked in the pick list ``name`` of ``page`` (``None``: nothing ticked)."""
+    return next((value for value, _label, checked in pick_rows(page, name) if checked), None)

@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load picklist_tags %}
 {% block page_title %}Calendar Item Categories · {% endblock %}
 {% block tournament_heading %}Calendar item categories{% endblock %}
 
@@ -18,7 +19,7 @@
           <td class="cat-label"><input class="form-control form-control-sm" name="new_label" value="{{ new.new_label|default:'' }}" maxlength="60" placeholder="Add a category" aria-label="New category"></td>
           <td data-label="Color"><input type="color" name="new_colour" value="#808080" aria-label="Color of the new category"> <label class="small"><input type="checkbox" name="new_auto" value="1" checked> automatic</label></td>
           <td data-label="Default audience">{% for w in who_values %}<label class="me-2 small"><input type="checkbox" name="new_who" value="{{ w }}"> {{ w }}</label>{% endfor %}</td>
-          <td data-label="Scheduling"><select class="form-select form-select-sm" name="new_scheduling" aria-label="Scheduling of the new category">{% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == "" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
+          <td data-label="Scheduling">{% picklist "new_scheduling" scheduling_choices selected=scheduling_choices.0.0 single=True submit=False label="Scheduling of the new category" id="sched-new" %}</td>
           <td data-label="Public"><input type="checkbox" name="new_public" value="1" aria-label="The new category is public"></td>
           <td data-label="People needed"><div class="d-flex gap-1">
             <input class="form-control form-control-sm" name="new_need_label" value="{{ new.new_need_label|default:'' }}" maxlength="60" placeholder="Role, e.g. Interviewer" aria-label="Role the new category needs">
@@ -46,9 +47,7 @@
             {% endfor %}
           </td>
           <td data-label="Scheduling">
-            <select class="form-select form-select-sm" name="scheduling_{{ c.pk }}" aria-label="Scheduling of {{ c.label }}"{% if not can_edit %} disabled{% endif %}>
-              {% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == c.default_scheduling %} selected{% endif %}>{{ label }}</option>{% endfor %}
-            </select>
+            {% if can_edit %}{% with pk=c.pk|stringformat:"s" %}{% picklist "scheduling_"|add:pk scheduling_choices selected=c.default_scheduling single=True submit=False label="Scheduling of "|add:c.label id="sched-"|add:pk %}{% endwith %}{% else %}{{ row.scheduling }}{% endif %}
           </td>
           <td data-label="Public"><input type="checkbox" name="public_{{ c.pk }}" value="1" aria-label="{{ c.label }} is public"{% if c.default_public %} checked{% endif %}{% if not can_edit %} disabled{% endif %}></td>
           <td data-label="People needed">

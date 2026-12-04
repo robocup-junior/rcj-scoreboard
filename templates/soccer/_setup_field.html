@@ -1,11 +1,13 @@
 {% load form_extras %}
-<div class="mb-3">
-  <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>
+{# A pick list (or any group of boxes) has no single input to label, so a legend names it. #}
+{% if field.use_fieldset %}<fieldset class="mb-3">
+  <legend class="form-label">{{ field.label }}</legend>{% else %}<div class="mb-3">
+  <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>{% endif %}
   {{ field|render_with_error_aria }}
   {% if field.help_text %}<div id="{{ field.auto_id }}_helptext" class="form-text{% if hide_help %} visually-hidden{% endif %}">{{ field.help_text }}</div>{% endif %}
   {% if field.errors %}
-  <span id="{{ field.id_for_label }}_errors" class="invalid-feedback d-block">
+  <span id="{{ field|error_id }}" class="invalid-feedback d-block">
     {% for error in field.errors %}{{ error }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
   </span>
   {% endif %}
-</div>
+{% if field.use_fieldset %}</fieldset>{% else %}</div>{% endif %}

@@ -13,6 +13,7 @@ from inspection.models import (
     InspectionPoint,
 )
 from inspection.tests.factories import FULL_PASS, robot_url
+from tests.helpers import pick_rows, picked
 
 pytestmark = pytest.mark.django_db
 
@@ -159,11 +160,12 @@ def test_each_entry_names_the_leagues_and_when_they_use_it(inspector_client, tea
     )
     _spare(league)
     page = _compare(inspector_client, team, record).content.decode()
+    labels = [label for _v, label, _c in pick_rows(page, "checklist")]
     assert (
-        f">{own.name} · used in Infrared (every tournament day), "
-        "Second (before each match, once)</option>"
-    ) in page
-    assert ">Spare list · not used</option>" in page
+        f"{own.name} · used in Infrared (every tournament day), Second (before each match, once)"
+        in labels
+    )
+    assert "Spare list · not used" in labels
 
 
 # clause: IN-04.q36-4
@@ -173,8 +175,7 @@ def test_the_records_own_checklist_is_preselected(inspector_client, team, profil
     spare = _spare(league)
     response = _compare(inspector_client, team, record)
     page = response.content.decode()
-    assert f'<option value="{own.pk}" selected>' in page
-    assert f'<option value="{spare.pk}" selected>' not in page
+    assert picked(page, "checklist") == str(own.pk) != str(spare.pk)
     entry = response.context["entry"]
     assert entry["compare_checklist"] == own and not entry["compare_foreign"]
     same = _compare(inspector_client, team, record, own).context["entry"]

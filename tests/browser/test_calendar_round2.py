@@ -13,6 +13,7 @@ from playwright.sync_api import expect
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.browser.picklist import pick
 
 
 def at(tournament, hour, minute=0):
@@ -53,8 +54,8 @@ def test_league_pick_list_and_show_by_change_the_page_in_place(host_page, smoke)
     # Show by Team comes from the server (the data endpoint), still in place.
     page.locator("[data-league-summary]").click()  # close the drop-down
     page.locator('[data-view-btn="calendar"]').click()
-    page.locator("[data-by-select]").select_option("team")
-    expect(page.locator("[data-by-select]")).to_have_value("team")
+    pick(page.locator("[data-by-select]"), value="team")
+    expect(page.locator('[data-by-select] input[value="team"]')).to_be_checked()
     expect(page).to_have_url(re.compile(r"by=team"))
     assert page.evaluate("window.__noReload") == 1
 

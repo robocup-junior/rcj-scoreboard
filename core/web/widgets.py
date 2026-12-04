@@ -30,6 +30,7 @@ Group modes (one per widget)
 import itertools
 
 from django import forms
+from django.forms.models import ModelChoiceIterator
 
 GROUP_ALL = "all"
 GROUP_VALUE = "value"
@@ -116,8 +117,10 @@ class PickList(forms.CheckboxSelectMultiple):
         single=False,
         label="",
         select_all=False,
+        start_empty=False,
     ):
         super().__init__(attrs, choices)
+        self.start_empty = start_empty
         if single:
             self.input_type = "radio"
             self.allow_multiple_selected = False
@@ -159,7 +162,14 @@ class PickList(forms.CheckboxSelectMultiple):
             yield row_path, value, label
 
     def tree(self, name, selected, attrs=None):
-        """Nodes of the list: ``{"option": opt}`` rows and ``{"group": ...}`` headings."""
+        """Nodes of the list: ``{"option": opt}`` rows and ``{"group": ...}`` headings.
+
+        What a ``<select>`` did: a plain list of choices with no empty choice at all (not even
+        a required field's, which this widget does not draw) and no value ticks its first row,
+        as the select showed and posted its first option. A list with an empty choice, and any
+        list of model objects (the select showed "---------"), starts with nothing ticked.
+        ``start_empty=True`` leaves nothing ticked either, however often the form is shown (a
+        bound re-render has no value), for a pick that must not be guessed."""
         attrs = dict(attrs or {})
         # Rows and group heads link their <label for> to an id: a list rendered without one gets
         # a per-render id, so two lists (even of the same name) never collide.
@@ -169,7 +179,20 @@ class PickList(forms.CheckboxSelectMultiple):
         selected = {str(v) for v in selected}
         root: list = []
         groups: dict[tuple, dict] = {}
-        for index, (path, value, label) in enumerate(self._walk(self.choices, ())):
+        model = isinstance(self.choices, ModelChoiceIterator)
+        choices = [choice for choice in self.choices]  # not list(): a queryset's len() asks twice
+        rows = list(self._walk(choices, ()))
+        if (
+            self.single
+            and rows
+            and not self.start_empty
+            and not model
+            and not selected - {""}
+            and not _has_blank(choices)
+        ):
+            first = rows[0][1]
+            selected = {str(first.value if hasattr(first, "value") else first)}
+        for index, (path, value, label) in enumerate(rows):
             raw = value.value if hasattr(value, "instance") else value
             option = self.create_option(
                 name,
@@ -255,6 +278,17 @@ class PickList(forms.CheckboxSelectMultiple):
         # render_with_error_aria puts these on the widget; the field button carries them.
         widget["describedby"] = (attrs or {}).get("aria-describedby", "")
         return context
+
+
+def _has_blank(choices) -> bool:
+    """Whether any choice (in any group) has the empty value."""
+    for value, label in choices:
+        if isinstance(label, (list, tuple)):
+            if _has_blank(label):
+                return True
+        elif str(value) == "":
+            return True
+    return False
 
 
 def league_group(league) -> PickGroup:

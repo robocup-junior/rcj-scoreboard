@@ -434,7 +434,6 @@ PUBLIC_POST = {
 # the gate's own 403 / login redirect, so the two stay apart.
 EMPTY_POST_404 = frozenset(
     {
-        "soccer:robot_module_attach",  # module_pk
         "inspection:team",  # robot
         "inspection:robot_clear",  # robot
         "inspection:robot_rename",  # robot

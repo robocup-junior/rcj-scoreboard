@@ -2,7 +2,6 @@
 
 import datetime
 import json
-import re
 import zoneinfo
 
 import pytest
@@ -15,7 +14,7 @@ from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
 from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TeamFactory
-from tests.helpers import as_edit_event, publish_items, publish_keys
+from tests.helpers import as_edit_event, pick_rows, picked, publish_items, publish_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -95,10 +94,10 @@ def test_scheduling_is_a_select_with_info_only_first_and_names_its_category(
     host_client, tournament, briefing
 ):
     html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
-    select = re.search(r'<select name="scheduling".*?</select>', html, re.S).group(0)
-    order = [select.index(f">{word}</option>") for word in ("Info only", "Normal", "Try to avoid")]
-    assert order == sorted(order) and select.index(">Avoid</option>") > order[-1]
-    assert '<option value="" selected>Normal</option>' in select
+    rows = pick_rows(html, "scheduling")
+    labels = [label for _value, label, _checked in rows]
+    assert labels == ["Info only", "Normal", "Try to avoid", "Avoid"]
+    assert picked(html, "scheduling") == ""  # Normal
     assert "data-from-scheduling" in html and "data-from-public" in html
     info = json.loads(
         html.split('id="category-info" type="application/json">')[1].split("</script>")[0]

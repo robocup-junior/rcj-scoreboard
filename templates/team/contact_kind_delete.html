@@ -1,4 +1,5 @@
 {% extends "tournament/_base_confirm.html" %}
+{% load picklist_tags form_extras %}
 
 {% block page_title %}Contact Kinds · {% endblock %}
 {% block tournament_heading %}Contact kinds{% endblock %}
@@ -15,10 +16,8 @@
 {% block confirm_form_extra %}
   {% if count %}
     <div class="mb-3">
-      <label class="form-label" for="move_to">Move them to</label>
-      <select class="form-select" name="move_to" id="move_to" required>
-        {% for k in others %}<option value="{{ k.pk }}">{{ k.name }}</option>{% endfor %}
-      </select>
+      <div class="form-label">Move them to</div>
+      {% picklist "move_to" others|pairs:"pk,name" selected=others.0.pk single=True label="Move them to" id="move_to" %}
     </div>
   {% endif %}
 {% endblock %}

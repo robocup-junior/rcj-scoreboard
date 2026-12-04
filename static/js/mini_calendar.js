@@ -10,7 +10,7 @@
  * (calendar_app.js) with the moved items; the page writes them back into its inputs.
  *
  * A form with one datetime and one location can bind itself instead: an element
- * [data-mini-bind] names its inputs (data-start: a datetime-local, data-location: a select,
+ * [data-mini-bind] names its inputs (data-start: a datetime-local, data-location: a single pick list,
  * data-length: minutes, blank = data-default-length) and the item's data-name. The window follows
  * those inputs as they change; a drag writes them back and fires "input" on the form.
  */
@@ -81,7 +81,8 @@
     const v = start ? start.value : '';
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return [];
     const s = +v.slice(11, 13) * 60 + +v.slice(14, 16), n = (length && +length.value) || fallback;
-    return [{ id: -1, name: bind.dataset.name || '', day: v.slice(0, 10), start: s, end: Math.min(1440, s + n), tables: place && place.value ? [+place.value] : [] }];
+    const table = place && place.querySelector('input:checked');
+    return [{ id: -1, name: bind.dataset.name || '', day: v.slice(0, 10), start: s, end: Math.min(1440, s + n), tables: table && table.value ? [+table.value] : [] }];
   }
   const follow = () => show(read());
   for (const el of [start, place, length]) if (el) { el.addEventListener('input', follow); el.addEventListener('change', follow); }
@@ -89,7 +90,8 @@
     const p = e.detail.items[0];
     if (!p || !start) return;
     start.value = p.day + 'T' + hhmm(p.start);
-    if (place && (p.tables || []).length && place.querySelector('option[value="' + p.tables[0] + '"]')) place.value = String(p.tables[0]);
+    const box = place && (p.tables || []).length && place.querySelector('input[value="' + p.tables[0] + '"]');
+    if (box) { box.checked = true; if (place.picklist) place.picklist.refresh(); }
     if (length && p.end - p.start !== ((+length.value) || fallback)) length.value = String(p.end - p.start);
     start.dispatchEvent(new Event('input', { bubbles: true }));
   });

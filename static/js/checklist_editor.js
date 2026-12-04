@@ -90,7 +90,9 @@
       makeRow: function (index) {
         var holder = root.document.createElement("tbody");
         holder.innerHTML = template.innerHTML.replace(/__prefix__/g, index);
-        return holder.querySelector("[" + rowAttr + "]");
+        var row = holder.querySelector("[" + rowAttr + "]");
+        if (root.RCJPickList) root.RCJPickList.init(row); // the row's Kind pick list
+        return row;
       },
       focus: function (row) {
         row.querySelector('input[name$="-label"]').focus();

@@ -192,7 +192,10 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 {
                     "league": league,
                     "cells": cells,
-                    "types": list(templates_for_league(league)),
+                    "type_choices": [
+                        ("", "An empty document"),
+                        *((t.pk, f"From template: {t.name}") for t in templates_for_league(league)),
+                    ],
                     "team_count": teams.get(league.pk, 0),
                     "mail": bool(on),
                     "prompts": prompts,
@@ -206,8 +209,11 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         ctx.update(
             {
                 "rows": rows,
-                "zones": [AOE_CHOICE, tournament_zone_choice(self.tournament)],
-                "zone_groups": zone_regions(skip=own_zone),
+                "zone_choices": [
+                    AOE_CHOICE,
+                    tournament_zone_choice(self.tournament),
+                    *zone_regions(skip=own_zone),
+                ],
                 "zone_default": AOE_VALUE,
                 "requirements": Document.Requirement.choices,
                 "has_leagues": bool(leagues),

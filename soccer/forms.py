@@ -1,5 +1,6 @@
 from django import forms
 
+from core.web.widgets import PickList
 from soccer.models import Match
 
 
@@ -45,6 +46,7 @@ class MatchResultForm(forms.ModelForm):
             "home_goals": _NumericStepperWidget(),
             "away_goals": _NumericStepperWidget(),
             "comment": forms.Textarea(attrs={"rows": 3, "maxlength": 2000}),
+            "status": PickList(single=True, label="Status"),
         }
 
     def __init__(self, *args, strict_choices=True, **kwargs):

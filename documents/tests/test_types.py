@@ -213,7 +213,7 @@ def test_the_template_edit_page_is_the_document_settings_form(client, tournament
     assert 'id="document-config-form"' in html and "data-block-builder" in html
     assert 'data-rich-text="1"' in html and 'name="hand_in"' in html and "Rubric</a>" in html
     assert 'name="scope"' not in html and "default_deadline" not in html
-    assert "<optgroup" in html  # the long zone list is grouped by region
+    assert "data-pl-group" in html  # the long zone list is grouped by region
 
 
 def _edit_url(tournament, copy):

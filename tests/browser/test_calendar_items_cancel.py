@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
+from tests.browser.picklist import pick
 
 pytestmark = pytest.mark.ledger("GAP-team_event_cancel", "GAP-team_event_delete", "DW7-L58")
 
@@ -134,7 +135,7 @@ def test_ck_calitem_10_11_cancelled_item_is_faded_in_grid_and_list(
     assert card.get_attribute("draggable") != "true"
     assert float(card.evaluate("e => getComputedStyle(e).opacity")) < 1
     screenshot("CK-CALITEM-10", card)
-    page.locator("[data-day-select]").select_option("tour")
+    pick(page.locator("[data-day-select]"), value="tour")
     expect(card).to_contain_text("Cancelled")
     card.dblclick()
     page.wait_for_url(f"**/team-events/{item.pk}/edit/**")

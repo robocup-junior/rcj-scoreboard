@@ -663,6 +663,14 @@ def test_add_stage_after_a_final_starts_blank(host_client, league):
     assert form.fields["stage_type"].choices[0] == ("", "Choose a type")
 
 
+def test_a_failed_add_stage_after_a_final_does_not_guess_the_type(host_client, league):
+    from tests.helpers import pick_rows
+
+    _knockout(league, 2)
+    page = host_client.post(_url("stage_create", league), {"name": "X"}).content.decode()
+    assert [row[2] for row in pick_rows(page, "stage_type")].count(True) == 0
+
+
 def test_add_stage_after_semi_finals_keeps_its_default(host_client, league):
     _knockout(league, 4)
     form = host_client.get(_url("stage_create", league)).context["form"]
@@ -677,3 +685,25 @@ def test_next_stage_after_a_final_suggests_nothing_but_keeps_the_source(host_cli
     form = response.context["form"]
     assert form.initial["name"] == "" and form.initial["stage_type"] == ""
     assert form.initial["seed_source_stage"] == final.pk
+
+
+def test_a_fresh_stage_form_ticks_the_first_type_legs_and_bracket_size(host_client, league):
+    from tests.helpers import pick_rows
+
+    page = host_client.get(_url("stage_create", league)).content.decode()
+    for name in ("stage_type", "rr_legs", "se_bracket_size"):
+        rows = pick_rows(page, name)
+        assert [row[2] for row in rows].count(True) == 1 and rows[0][2], name
+
+
+def test_a_seeded_stage_can_be_set_back_to_entered_by_hand(host_client, league):
+    from tests.helpers import pick_rows
+
+    source = StageFactory(league=league, league_app="soccer", order=1)
+    stage = StageFactory(league=league, league_app="soccer", order=2)
+    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=2, seed_source_stage=source)
+    page = host_client.get(_url("stage_edit", league, stage)).content.decode()
+    rows = pick_rows(page, "seed_source_stage")
+    assert rows[0][:2] == ("", "Entered by hand") and (str(source.pk), source.name, True) in [
+        (v, label.replace(" (" + league.name + ")", ""), on) for v, label, on in rows
+    ]

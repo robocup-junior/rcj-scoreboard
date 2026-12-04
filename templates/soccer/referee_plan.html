@@ -21,7 +21,7 @@
     {% endfor %}
     <div class="row g-2 mt-1">
       <div class="col-auto"><label class="form-label small mb-0" for="{{ form.date.id_for_label }}">Day</label>{{ form.date }}{{ form.date.errors }}</div>
-      <div class="col-auto"><label class="form-label small mb-0" for="{{ form.stage.id_for_label }}">Stage</label>{{ form.stage }}{{ form.stage.errors }}</div>
+      <div class="col-auto"><span class="form-label small mb-0 d-block">Stage</span>{{ form.stage }}{{ form.stage.errors }}</div>
     </div>
   </fieldset>
   <fieldset class="mb-3">
