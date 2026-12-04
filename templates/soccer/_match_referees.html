@@ -50,12 +50,8 @@
         {% picklist "referee" referee_section.referee_options single=True label="Referee" id="assign-referee" %}
       </div>
       <div>
-        <label class="form-label small mb-0">Role</label>
-        <select name="role" class="form-select form-select-sm">
-          {% for value, label in referee_section.roles %}
-            <option value="{{ value }}">{{ label }}</option>
-          {% endfor %}
-        </select>
+        <span class="form-label small mb-0" aria-hidden="true">Role</span>
+        {% picklist "role" referee_section.roles selected=referee_section.roles.0.0 single=True label="Role" id="assign-role" %}
       </div>
       <button type="submit" class="btn btn-sm btn-primary">Assign</button>
     </form>

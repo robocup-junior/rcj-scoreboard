@@ -21,7 +21,7 @@
   const $$ = (s) => [...form.querySelectorAll(s)];
   const el = {
     title: $('[data-loc-title]'), error: $('[data-loc-error]'), action: $('[data-loc-action]'), pk: $('[data-loc-pk]'),
-    name: $('[data-loc-name]'), type: $('[data-loc-type]'), typeRow: $('[data-loc-type-row]'),
+    name: $('[data-loc-name]'), typeRow: $('[data-loc-type-row]'),
     hours: $('[data-loc-hours]'), paint: $('[data-loc-paint]'), more: $('[data-loc-more]'), short: $('[data-loc-short]'),
     test: $('[data-loc-test]'), feature: $('[data-loc-feature]'),
     save: $('[data-loc-save]'), cancel: $('[data-loc-cancel]'), del: $('[data-loc-delete]'),
@@ -43,13 +43,23 @@
     leagues.sync(fs.querySelector('[data-loc-leagues-drop]'));
   }
 
-  /* The type select and the leagues drop-down follow the group. */
+  /* The Type pick list (one per group, [data-loc-type]; only the group's own is shown and sent)
+     and the leagues drop-down follow the group. */
+  const typeValue = () => (el.typeRow.querySelector('[data-loc-type]:not([hidden]) input[type="radio"]:checked') || {}).value || '';
   function setGroup(group, type, picked, writable) {
     const typed = TYPED.includes(group);
     off(el.typeRow, !typed);
-    el.type.disabled = !typed;
-    el.type.replaceChildren(...(typed ? DATA.types[group] : []).map(([code, label]) => new Option(label, code)));
-    if (typed) el.type.value = type && DATA.types[group].some(([c]) => c === type) ? type : DATA.types[group][0][0];
+    for (const box of $$('[data-loc-type]')) {
+      const mine = box.dataset.locType === group;
+      const radios = [...box.querySelectorAll('input[type="radio"]')];
+      box.hidden = !mine;
+      for (const r of radios) r.disabled = !mine || !writable;
+      if (!mine || !radios.length) continue;
+      const want = type && radios.some((r) => r.value === type) ? type : radios[0].value;
+      for (const r of radios) r.checked = r.value === want;
+      const list = box.querySelector('[data-picklist]');
+      if (list && list.picklist) list.picklist.refresh();
+    }
     for (const fs of $$('[data-loc-leagues]')) {
       const mine = fs.dataset.locLeagues === group;
       fs.disabled = !mine; // a disabled fieldset is neither shown nor sent
@@ -66,7 +76,7 @@
      did (LF-05). */
   function tickTypeLeagues() {
     if ((LOC[el.pk.value] || {}).group !== 'soccer') return;
-    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === el.type.value).map(([pk]) => pk);
+    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === typeValue()).map(([pk]) => pk);
     const fs = form.querySelector('[data-loc-leagues="soccer"]');
     setLeagues(fs, [...fs.querySelectorAll('input[name="leagues"]')].filter((b) => !b.disabled && want.includes(b.value)).map((b) => b.value));
   }
@@ -89,7 +99,7 @@
     el.paint.textContent = writable && hoursPaintable(loc.id)
       ? 'Drag over this column on the calendar to paint when it is open or closed; each stroke is saved at once.'
       : 'Only organizers change the open and closed times.';
-    for (const input of [el.name, el.type, el.short, el.test, el.feature]) input.disabled = !writable || (input === el.type && !TYPED.includes(loc.group));
+    for (const input of [el.name, el.short, el.test, el.feature]) input.disabled = !writable;
     el.save.hidden = !writable; el.del.hidden = !writable;
     el.cancel.textContent = writable ? 'Cancel' : 'Close';
     el.del.dataset.confirmButton = 'Delete ' + loc.name + '? Its painted times go with it. A field or room still used by a match, run or calendar item is not deleted.';

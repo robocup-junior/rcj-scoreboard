@@ -8,9 +8,7 @@
   </div>
   <span class="cal2-small">Referees:</span>
   {% picklist "league" league_choices|league_choices selected=params.league_ids popover="Leagues" noun="leagues" id="ref-league" %}
-  <select name="experience" class="form-select form-select-sm cal2-auto" aria-label="Experience">
-    {% for value, label in experience_choices %}<option value="{{ value }}"{% if params.experience == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select>
+  {% picklist "experience" experience_choices selected=params.experience single=True popover="Experience" label="Experience" id="ref-experience" %}
   {% picklist "referee" referee_groups selected=referee_selected popover="Referees" noun="referees" id="ref-name" %}
   {% if params.q %}<input type="hidden" name="q" value="{{ params.q }}">{% endif %}
   <button class="btn btn-sm" type="submit">Show</button>

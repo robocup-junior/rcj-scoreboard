@@ -3,27 +3,29 @@
   tournament's reminders editor and the team's own list (and the future registration form).
   Parameters: name (the posted field prefix), rows (core.notifications.reminders.rows), units, label (what the
   list is for, so a screen reader can tell the lists apart).
+  A row's unit is a single pick list. Radios that share a name are one group, so each row's are
+  named "<name>__unit.<row>" (the server reads them in page order, core.notifications.reminders
+  .parse_rows); the template row says NEWROW, which reminder_rows.js replaces on Add.
 {% endcomment %}
+{% load picklist_tags form_extras %}
 <div class="reminder-rows" data-reminder-rows data-name="{{ name }}">
   <ul class="list-unstyled mb-1" data-reminder-list>
     {% for row in rows %}
+      {% with i=forloop.counter|stringformat:"s" %}
       <li class="d-flex gap-2 align-items-center mb-1" data-reminder-row>
         <input type="number" min="1" name="{{ name }}__value" value="{{ row.value }}" class="form-control form-control-sm" style="width: 5.5rem" aria-label="{{ label }}, reminder {{ forloop.counter }}, number">
-        <select name="{{ name }}__unit" class="form-select form-select-sm" style="width: 7rem" aria-label="{{ label }}, reminder {{ forloop.counter }}, unit">
-          {% for unit in units %}<option value="{{ unit }}"{% if unit == row.unit %} selected{% endif %}>{{ unit }}</option>{% endfor %}
-        </select>
+        {% picklist name|add:"__unit."|add:i units|as_choices selected=row.unit single=True submit=False label=label|add:", reminder "|add:i|add:", unit" id=name|add:"-unit-"|add:i %}
         <span>before</span>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove aria-label="Remove {{ label }}, reminder {{ forloop.counter }}">Remove</button>
       </li>
+      {% endwith %}
     {% endfor %}
   </ul>
   <button type="button" class="btn btn-sm" data-reminder-add aria-label="Add a reminder to {{ label }}">Add</button>
   <template data-reminder-template>
     <li class="d-flex gap-2 align-items-center mb-1" data-reminder-row>
       <input type="number" min="1" name="{{ name }}__value" value="10" class="form-control form-control-sm" style="width: 5.5rem" aria-label="{{ label }}, new reminder, number">
-      <select name="{{ name }}__unit" class="form-select form-select-sm" style="width: 7rem" aria-label="{{ label }}, new reminder, unit">
-        {% for unit in units %}<option value="{{ unit }}"{% if unit == "minutes" %} selected{% endif %}>{{ unit }}</option>{% endfor %}
-      </select>
+      {% picklist name|add:"__unit.NEWROW" units|as_choices selected="minutes" single=True submit=False label=label|add:", new reminder, unit" id=name|add:"-unit-NEWROW" %}
       <span>before</span>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove aria-label="Remove this new {{ label }} reminder">Remove</button>
     </li>

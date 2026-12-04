@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz static ui %}
+{% load tz static ui picklist_tags form_extras %}
 {% comment %}A recorded inspection (team_views.TeamView, ?robot=N&inspection=<pk>): read-only, against the checklist version it was recorded with, with the comparison to a checklist as it is today.{% endcomment %}
 {% block page_title %}{{ team.name }} · Inspection · {% endblock %}
 {% block topbar_crumbs_extra %}
@@ -24,9 +24,7 @@
           <input type="hidden" name="robot" value="{{ robot.number }}">
           <input type="hidden" name="inspection" value="{{ inspection.pk }}">
           <input type="hidden" name="compare" value="{{ inspection.pk }}">
-          <select name="checklist" class="form-select form-select-sm d-inline-block w-auto" aria-label="Compare with checklist">
-            {% for choice in compare_choices %}<option value="{{ choice.pk }}"{% if choice.pk == entry.compare_checklist.pk %} selected{% endif %}>{{ choice.compare_label }}</option>{% endfor %}
-          </select>
+          {% with pk=inspection.pk|stringformat:"s" %}{% picklist "checklist" compare_choices|pairs:"pk,compare_label" selected=entry.compare_checklist.pk single=True popover="Checklist" label="Compare with checklist" id="compare-"|add:pk %}{% endwith %}
           <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>Apply</button>
         </form>
         <span class="muted" data-compare-state>{% if entry.compare_open %}The record columns did not change.{% else %}Showing the record as recorded.{% endif %}</span>

@@ -205,6 +205,8 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 "summary": parsed.summary,
                 "has_errors": has_errors,
                 "consent_losses": sum(len(row.decisions) for row in parsed.rows),
+                # The decision pick lists sit in the table, outside the confirm form.
+                "confirm_form_attrs": {"form": "import-confirm-form"},
                 "file_warnings": parsed.file_warnings,
                 "affiliation_conflicts": affiliation_conflicts,
                 "replace_confirm": describe_updates(parsed.rows, self.league),

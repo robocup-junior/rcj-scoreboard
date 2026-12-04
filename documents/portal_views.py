@@ -77,6 +77,22 @@ def prepare_form_blocks(config, team, tournament, blocks):
     return blocks
 
 
+def section_choices(blocks) -> list[tuple[str, str]]:
+    """The phone's Sections pick list: one row per block ("✓ Title (2/3)"), jumping to it.
+    static/js/portal_form.js keeps the ticks and counts current as answers change."""
+    return [
+        ("", "Sections…"),
+        *(
+            (
+                f"block-{block.get('block_id') or n}",
+                f"{'✓ ' if block['complete'] else ''}{block['title']}"
+                + (f" ({block['answered_count']}/{block['total']})" if block["total"] else ""),
+            )
+            for n, block in enumerate(blocks, 1)
+        ),
+    ]
+
+
 def render_item_description(config, team, tournament):
     """The document's description with every attached Cabinet file linked to the team's own
     portal download."""
@@ -134,6 +150,9 @@ class DocumentFormView(TeamPortalMixin, View):
         if past_deadline and not document.is_editable(config):
             # Shut for teams since the deadline passed; staff still edit (View as team banner).
             self.note_closed_for_teams(deadline)
+        blocks = prepare_form_blocks(
+            config, self.team, self.tournament, render_blocks(config, document)
+        )
         return render(
             request,
             self.template_name,
@@ -143,14 +162,10 @@ class DocumentFormView(TeamPortalMixin, View):
                 editable=editable,
                 upload_image_url=self._portal_url("portal:document_upload_image"),
                 past_deadline=past_deadline,
-                blocks=prepare_form_blocks(
-                    config,
-                    self.team,
-                    self.tournament,
-                    render_blocks(config, document),
-                ),
+                blocks=blocks,
+                section_choices=section_choices(blocks),
                 autosave_seconds=autosave_seconds(request.user),
-                autosave_choices=AUTOSAVE_CHOICES,
+                autosave_choices=[(n, f"{n} s") for n in AUTOSAVE_CHOICES],
                 autosave_setting_url=reverse(
                     "portal:autosave_setting",
                     kwargs={"slug": self.tournament.slug, "team_pk": self.team.pk},

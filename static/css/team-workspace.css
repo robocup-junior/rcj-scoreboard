@@ -77,9 +77,11 @@
 @media (max-width: 640px) { .team-contact-messaging { grid-template-columns: minmax(0,1fr); } }
 .team-contact-fields { display: grid; grid-template-columns: minmax(160px,1.65fr) minmax(110px,1fr) 100px 66px; gap: 12px; align-items: start; }
 .team-contact-field { min-width: 0; }
-.team-contact-field label { display: block; font-size: 11.5px; color: var(--ink-2); margin-bottom: 5px; }
-.team-contact-field :is(input:not([type=checkbox]),select) { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 8px 10px; }
+.team-contact-field > label, .team-contact-label { display: block; font-size: 11.5px; color: var(--ink-2); margin-bottom: 5px; }
+.team-contact-field :is(input:not([type=checkbox],[type=radio],[type=search]),select),
+.team-contact-field .pl-field-btn { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 8px 10px; }
 .team-contact-field-email input { font-weight: 500; }
+.team-contact-field-kind .pl-pop > .pl-pop-panel { left: auto; right: 0; width: 12rem; } /* the Role cell is narrow: open leftwards, inside the card */
 .team-contact-field [aria-invalid=true] { border-color: var(--danger); }
 .team-field-error { display: block; font-size: 12px; color: var(--danger); margin-top: 6px; }
 .team-contact-remove { align-self: start; padding-top: 21px; }

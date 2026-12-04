@@ -1,4 +1,5 @@
 {% extends "stage/action_confirm.html" %}
+{% load picklist_tags %}
 
 {% block above_summary %}
   {% if autoplace_confirm %}
@@ -17,13 +18,8 @@
       <div class="panel-head"><div class="panel-title">What to schedule</div></div>
       <form method="get" action="{{ page_url }}" style="padding:12px 18px">
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-        <label for="autoplace-round">Schedule</label>
-        <select id="autoplace-round" name="round">
-          <option value="">The whole stage ({{ plan.rounds|length }} rounds)</option>
-          {% for index, n in plan.rounds %}
-            <option value="{{ index }}"{% if index == plan.selected_round %} selected{% endif %}>Round {{ index }} only ({{ n }} match{{ n|pluralize:"es" }})</option>
-          {% endfor %}
-        </select>
+        <div class="form-label">Schedule</div>
+        {% picklist "round" plan.round_choices selected=plan.selected_round single=True label="Schedule" id="autoplace-round" %}
         <button type="submit" class="btn btn-sm">Show</button>
         <div class="muted" style="margin-top:6px">
           A Swiss stage has every round planned ahead. Schedule one round now and the others stay

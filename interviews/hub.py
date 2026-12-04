@@ -142,7 +142,10 @@ class HubView(InterviewsTabMixin, TemplateView):
             {
                 "league": league,
                 "items": by_league.get(league.pk, []),
-                "templates": list(templates_for(league)),
+                "template_choices": [
+                    ("", "An empty interview"),
+                    *((t.pk, f"From template: {t.name}") for t in templates_for(league)),
+                ],
             }
             for league in leagues
         ]

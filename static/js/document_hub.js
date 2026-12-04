@@ -1,10 +1,13 @@
-// The Documents hub: rows save themselves when their select or date changes,
+// The Documents hub: rows save themselves when their requirement (a pick list) or date changes,
 // the tick column counts for the deadline bar, and the bar's shortcuts (deadline_shortcuts.js) fill its date, time and zone.
 (function () {
   "use strict";
 
   document.querySelectorAll("form[data-doc-inline]").forEach(function (form) {
-    form.addEventListener("change", function () { form.requestSubmit(); });
+    form.addEventListener("change", function (event) {
+      if (event.target.type === "search") return; // the pick list's search box
+      form.requestSubmit();
+    });
     form.querySelectorAll("[data-inline-fallback]").forEach(function (b) { b.hidden = true; });
   });
 

@@ -82,12 +82,14 @@ class VolunteerRoleForm(_TournamentPinnedForm):
             "holds it gets the staff role instead, with its permissions. This custom role is "
             "then removed."
         ),
+        widget=PickList(single=True, label="Replace by built-in role"),
     )
 
     class Meta:
         model = Role
         fields = ["league", "sport", "name", "position"]
         help_texts = {"sport": SPORT_HELP}
+        widgets = {"sport": PickList(single=True, label="Sport")}
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
@@ -170,7 +172,9 @@ class VolunteerRoleCreateForm(forms.Form):
         initial=0,
         help_text=Role._meta.get_field("position").help_text,
     )
-    sport = forms.ChoiceField(required=False, help_text=SPORT_HELP)
+    sport = forms.ChoiceField(
+        required=False, help_text=SPORT_HELP, widget=PickList(single=True, label="Sport")
+    )
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -278,6 +282,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 3}),
             "preferences": forms.Textarea(attrs={"rows": 3}),
+            "gender": PickList(single=True, label="Gender"),
+            "country": PickList(single=True, rows=8, label="Country"),
+            "english_proficiency": PickList(single=True, label="English proficiency"),
         }
 
     def __init__(self, *args, tournament, actor=None, sport="", **kwargs):

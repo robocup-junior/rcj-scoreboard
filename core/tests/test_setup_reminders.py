@@ -10,6 +10,7 @@ from core.notifications import reminders
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TeamFactory
+from tests.helpers import picked
 
 pytestmark = pytest.mark.django_db
 
@@ -44,9 +45,9 @@ def test_the_panel_has_a_category_picker_with_match_first_and_the_where_tree(hos
         reverse("tournament:notification_settings", kwargs={"slug": started.slug})
     ).content.decode()
     assert "data-reminder-step" in html and "1. Calendar item category" in html
-    picker = html.split("data-rem-category>", 1)[1].split("</select>", 1)[0]
+    picker = html.split("data-rem-category>", 1)[1].split("data-rem-tree", 1)[0]
     assert picker.index("Match") < picker.index("Lunch")
-    assert 'value="match" selected' in picker
+    assert picked(html, "rem_category") == "match"
     assert "data-rem-tree" in html and "Everyone in the tournament" in html
     assert "Soccer Entry" in html
     assert "offsets_match__value" not in html  # the per-category fieldsets are gone

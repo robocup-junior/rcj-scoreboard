@@ -98,7 +98,12 @@ def page(context):
         lambda m: page.console_errors.append(m.text) if m.type == "error" else None,
     )
     page.on("pageerror", lambda e: page.console_errors.append(f"uncaught: {e}"))
-    return page
+    yield page
+    # A test can end with a request still running on the live server (a calendar reload after a
+    # command, a page's own fetches after a redirect). Its transaction would deadlock with the
+    # TRUNCATE that flushes the test database, so let every page go quiet before that happens.
+    for open_page in context.pages:
+        open_page.wait_for_load_state("networkidle")
 
 
 @pytest.fixture

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz %}
+{% load static tz picklist_tags %}
 
 {% block tournament_actions %}
 {% if not public_view %}
@@ -161,18 +161,15 @@
 {% if schedule_teams %}
 <div class="panel team-finder" aria-labelledby="finder-title">
   <div class="panel-head"><div class="panel-title" id="finder-title">Find your team</div></div>
-  <form method="get" class="panel-body team-finder-form" data-team-finder>
-    <label class="form-label" for="schedule-team">Team name</label>
+  {# A single pick list of the teams; picking one only fills the field; the button opens its page (GET ?team=<pk>), with or without JavaScript. #}
+  <form method="get" class="panel-body team-finder-form" data-team-finder data-pl-no-submit>
+    <div class="form-label" id="schedule-team-label">Team name</div>
     <div class="team-finder-row">
-      <select id="schedule-team" class="form-select" name="team" required>
-        <option value="">Choose a team</option>
-        {% for schedule_team in schedule_teams %}<option value="{{ schedule_team.pk }}">{{ schedule_team.name }} · {{ schedule_team.league.name }}</option>{% endfor %}
-      </select>
+      <div class="team-finder-pick">{% picklist "team" team_finder_choices single=True rows=8 empty="Choose a team" search_label="Type a team or league" label="Team name" id="schedule-team" %}</div>
       <button class="btn btn-primary team-finder-go" type="submit" aria-label="Open the team's page" title="Open the team's page"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg></button>
     </div>
   </form>
 </div>
-<script src="{% static 'js/team_finder.js' %}" defer></script>
 {% endif %}
 
 {% if public_view %}
@@ -254,12 +251,7 @@
   <div class="panel-head">
     <div class="panel-title">To do <span class="muted">· from setup to winners</span></div>
     {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
-    <label class="todo-filter" data-todo-filter hidden>Show
-      <select class="form-select form-select-sm d-inline-block w-auto" data-todo-filter-select aria-label="Filter the to-do list by league">
-        <option value="">all leagues</option>
-        {% for group in todo_groups %}{% if group.abbrev %}<option value="{{ group.key }}">{{ group.label }}</option>{% endif %}{% endfor %}
-      </select>
-    </label>
+    <div class="todo-filter" data-todo-filter hidden>{% picklist "todo_league" todo_filter_choices single=True popover="Show" empty="all leagues" label="Filter the to-do list by league" id="todo-filter" %}</div>
   </div>
   {% for group in todo_groups %}
     <section class="todo-league" data-todo-league="{{ group.key }}"{% if not group.abbrev %} data-todo-wide{% endif %}>

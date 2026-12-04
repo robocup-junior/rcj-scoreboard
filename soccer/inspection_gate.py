@@ -98,7 +98,6 @@ class SoccerOccasions(OccasionKind):
         "js/camera.js",
         "js/jsqr.min.js",
         "js/mac_scanner.js",
-        "js/module_combobox.js",
     )
     has_scan = True
     defaults = SportDefaults(2, "block")  # a soccer league: two robots, a missing one blocks
@@ -206,9 +205,13 @@ class SoccerOccasions(OccasionKind):
                 "caps": caps,
                 "can_write": not tournament.is_archived,
                 "modules": robot.modules.order_by("mac_address"),
-                "unassigned_modules": Module.objects.filter(
-                    tournament=tournament, robot__isnull=True
-                ).order_by("mac_address"),
+                # The "Assign existing module" pick list: MAC and label, searchable by both.
+                "module_choices": [
+                    (m.pk, f"{m.mac_address} · {m.label}" if m.label else m.mac_address)
+                    for m in Module.objects.filter(
+                        tournament=tournament, robot__isnull=True
+                    ).order_by("mac_address")
+                ],
             },
             request=request,
         )

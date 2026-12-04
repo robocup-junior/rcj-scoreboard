@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
+from tests.browser.picklist import pick
 
 
 def item(smoke, name, day, hour):
@@ -40,10 +41,10 @@ def test_choosing_a_day_from_the_drop_down_changes_the_grid_in_place(host_page, 
     page.evaluate("window.__noReload = 1")
     expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_have_count(0)
 
-    page.locator("[data-day-select]").select_option(second.isoformat())
+    pick(page.locator("[data-day-select]"), value=second.isoformat())
     expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_be_visible()
     expect(page.locator(".cal2-dtitle")).to_have_count(1)
-    page.locator("[data-day-select]").select_option("tour")
+    pick(page.locator("[data-day-select]"), value="tour")
     expect(page.locator(".cal2-dtitle")).to_have_count(2)  # both days side by side
     assert page.evaluate("window.__noReload") == 1
 

@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+from itertools import groupby
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -232,6 +233,11 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
         import_form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
         caps = self.staff.caps(stage.league)
+        save_as = (
+            _eligible_save_as_stages(self.request.user, stage.stage_type)
+            if Cap.TOURNAMENT_MAPS_COPY in caps
+            else Stage.objects.none()
+        )
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -241,11 +247,12 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "map_definition": normalizer(map_.definition or {}, instance=map_),
             "import_form": import_form_class(instance=map_),
             "caps": caps,
-            "save_as_stages": (
-                _eligible_save_as_stages(self.request.user, stage.stage_type)
-                if Cap.TOURNAMENT_MAPS_COPY in caps
-                else Stage.objects.none()
-            ),
+            "save_as_stages": save_as,
+            # The Save As target pick list: the stages under their tournament.
+            "save_as_choices": [
+                (tournament.name, [(s.pk, f"{s.league.abbrev} / {s.name}") for s in stages])
+                for tournament, stages in groupby(save_as, key=lambda s: s.league.tournament)
+            ],
         }
 
 

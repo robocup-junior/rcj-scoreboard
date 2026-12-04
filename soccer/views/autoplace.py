@@ -174,6 +174,17 @@ class AutoplacePlan(ActionPlan):
     proposed_unplaced: list[_UnplacedRow] = field(default_factory=list)
 
     @property
+    def round_choices(self) -> list[tuple[str, str]]:
+        """The "What to schedule" pick list: the whole stage, or one round."""
+        return [
+            ("", f"The whole stage ({len(self.rounds)} rounds)"),
+            *(
+                (str(i), f"Round {i} only ({n} match{'es' if n != 1 else ''})")
+                for i, n in self.rounds
+            ),
+        ]
+
+    @property
     def can_run(self) -> bool:
         return self.pending_match_count > 0 and super().can_run
 

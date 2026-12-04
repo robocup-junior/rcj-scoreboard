@@ -42,6 +42,7 @@
 //   picklist:change  detail {root, name, values, count}   once after any tick, group tick, Clear, set()
 //   The native "change" still fires for a tick the user makes on a row, but a group tick and
 //   Clear set their rows silently and fire picklist:change once: listen to that on grouped lists.
+//   (Clear on a single list picks its none row with a native "change", like any pick.)
 // API: container.picklist = {values(), set(array), clear(), refresh()}; window.RCJPickList.init(root)
 // sets up lists added later (init is idempotent), RCJPickList.initAll() scans the document.
 (function () {
@@ -256,11 +257,18 @@
     }
     if (clear) {
       clear.addEventListener("click", function () {
+        var had = values().length > 0;
         root.querySelectorAll(BOX).forEach(function (b) {
           if (b.hasAttribute("data-pl-tick") && !b.name) return;
           b.checked = false;
         });
         noneIfEmpty();
+        if (single && noneBox && had) {
+          // Clearing a single list is picking its none row: a native "change" like any pick, for
+          // scripts that listen to that (the handler above refreshes and announces).
+          noneBox.dispatchEvent(new Event("change", { bubbles: true }));
+          return;
+        }
         refresh();
         announce();
       });

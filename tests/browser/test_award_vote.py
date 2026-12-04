@@ -106,7 +106,7 @@ def test_the_team_page_leaves_out_the_voters_own_team(host_page, smoke):
     config.blocks = blocks
     config.save()
     page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/documents/{config.pk}/")
-    options = page.locator("[data-picklist] [data-pl-row] label")
+    options = page.locator("[data-widget=picker] [data-pl-row] label")
     others = sorted(t.name for t in smoke.league.teams.exclude(pk=voter.pk))
     expect(options).to_have_text(others)
     _shot(page, "award-team-view")
@@ -124,7 +124,7 @@ def test_the_vote_is_picked_by_keyboard_and_autosaves(host_page, smoke):
     config.blocks = blocks
     config.save()
     page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/documents/{config.pk}/")
-    root = page.locator("[data-picklist]")
+    root = page.locator("[data-widget=picker] [data-picklist]")
     # The search box sits above the list, in the picker; Tab goes from it into the radio group.
     open_picklist(page.locator("[data-widget=picker]"))
     page.locator("[data-widget=picker]").get_by_role("searchbox").fill("Team ")

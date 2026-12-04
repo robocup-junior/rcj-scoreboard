@@ -259,7 +259,7 @@ def test_the_referees_list_and_page_point_to_the_calendar(host_client, tournamen
 
 def test_league_and_name_are_pick_lists(host_client, tournament, refs):
     html = host_client.get(page(tournament)).content.decode()
-    assert html.count("data-pl-filter") == 2
+    assert 'id="ref-league"' in html and 'id="ref-name"' in html
     assert 'name="league"' in html and 'name="referee"' in html
     assert "Anna Berg" in html and "Jonas Mayer" in html
     # Leagues only (no discipline or team rows), and the names are grouped by league.

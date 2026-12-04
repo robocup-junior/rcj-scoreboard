@@ -277,40 +277,11 @@
 /* Upload row and module combobox */
 .photo-upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .photo-upload-row .form-control { width: auto; flex: 1 1 200px; max-width: 320px; }
-.module-combobox { position: relative; flex: 1 1 200px; max-width: 320px; }
-.module-combobox .form-control { width: 100%; max-width: none; }
 @media (min-width: 761px) {
-  /* Same fixed width for the combobox and the MAC field so the trailing buttons line up.
+  /* A fixed width for the MAC field so the trailing button lines up.
      Desktop only: in the mobile column layout the flex basis would become a height. */
-  .photo-upload-row .module-combobox, .photo-upload-row input[data-mac-scan] { flex: 0 0 320px; max-width: 320px; }
+  .photo-upload-row input[data-mac-scan] { flex: 0 0 320px; max-width: 320px; }
 }
-.module-combobox-list {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  max-height: 240px;
-  overflow-y: auto;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-}
-.module-combobox-option {
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.module-combobox-option:hover, .module-combobox-option.is-active { background: var(--hover, rgba(0, 0, 0, 0.05)); }
-.module-combobox-empty { padding: 6px 8px; font-size: 13px; }
 
 /* Photo list */
 .photo-list { list-style: none; margin: 0; padding: 0 16px 14px; display: flex; flex-wrap: wrap; gap: 14px; }
@@ -541,7 +512,7 @@
   .table.stack .row-disclosure > summary { justify-content: center; min-height: 40px; }
   .table.stack .row-disclosure-body .btn { width: 100%; justify-content: center; min-height: 40px; }
   .photo-upload-row { flex-direction: column; align-items: stretch; }
-  .photo-upload-row .form-control, .photo-upload-row .form-select, .photo-upload-row .module-combobox { width: 100%; max-width: none; flex: none; }
+  .photo-upload-row .form-control, .photo-upload-row .form-select { width: 100%; max-width: none; flex: none; }
   .photo-upload-row .btn { width: 100%; justify-content: center; }
 }
 

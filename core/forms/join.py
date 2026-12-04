@@ -74,7 +74,9 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
     last_name = forms.CharField(
         max_length=100, error_messages={"required": "Enter your last name."}
     )
-    gender = Person._meta.get_field("gender").formfield()
+    gender = Person._meta.get_field("gender").formfield(
+        widget=PickList(single=True, label="Gender")
+    )
     age = forms.IntegerField(
         required=False,
         validators=Person._meta.get_field("age").validators,
@@ -86,7 +88,9 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
         label="Roles you would like",
         help_text="Add the roles you'd like, best first.",
     )
-    tshirt_size = Person._meta.get_field("tshirt_size").formfield(label="T-shirt size")
+    tshirt_size = Person._meta.get_field("tshirt_size").formfield(
+        label="T-shirt size", widget=PickList(single=True, label="T-shirt size")
+    )
     languages = forms.MultipleChoiceField(
         required=False,
         widget=PickList(noun="languages selected", rows=8),

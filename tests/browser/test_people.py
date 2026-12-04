@@ -21,6 +21,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from tests.browser.conftest import open_picklist
+from tests.browser.picklist import pick
 
 
 def _sign_in(context, live_server, user):
@@ -254,11 +255,10 @@ def test_slot_manager_setting_hides_applications_and_the_form_shows_the_notice(
     page.goto(_url("dashboard", tournament))
     expect(applications).to_have_count(1)
     page.goto(_url("edit", tournament))
-    field = page.get_by_label("People come from", exact=True)
-    if field.evaluate("el => el.tagName") == "SELECT":
-        field.select_option(label="Slot manager")
-    else:
-        page.get_by_label("Slot manager", exact=True).check()
+    pick(
+        page.locator("fieldset", has=page.locator("legend", has_text="People come from")),
+        "Slot manager",
+    )
     page.get_by_role("button", name="Save", exact=True).click()
     page.goto(_url("dashboard", tournament))
     # Nothing waits: the organizer's link leads to the Settings tab (past tournaments).

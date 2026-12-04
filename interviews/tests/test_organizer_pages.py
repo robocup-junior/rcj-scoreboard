@@ -13,6 +13,7 @@ from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.tests.factories import staff_client
 from interviews.models import Interview, InterviewAssignment, InterviewScore
 from interviews.tests.factories import InterviewTemplateFactory, interviewer_user, score_by_title
+from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -41,7 +42,7 @@ def test_organizer_adds_an_interview_from_a_template_and_edits_it(
     InterviewTemplateFactory(tournament=tournament, name="Lab talk")
     template = InterviewTemplateFactory(tournament=tournament, name="Poster talk")
     hub = organizer_client.get(_url("hub", tournament)).content.decode()
-    assert f'<option value="{template.pk}">From template: Poster talk</option>' in hub
+    assert (str(template.pk), "From template: Poster talk", False) in pick_rows(hub, "template")
 
     add = _add_url(tournament, league=league.pk, template=template.pk)
     page = organizer_client.get(add).content.decode()
@@ -174,7 +175,7 @@ def test_add_interview_opens_an_unsaved_form_and_cancel_leaves_nothing(
     organizer_client, tournament, league
 ):
     hub = organizer_client.get(_url("hub", tournament)).content.decode()
-    assert '<option value="">An empty interview</option>' in hub
+    assert ("", "An empty interview") in [(v, lb) for v, lb, _c in pick_rows(hub, "template")]
     assert "Add interview</button>" in hub and "+ New interview" not in hub
 
     nameless = organizer_client.get(_add_url(tournament, league=league.pk, name=" "))
