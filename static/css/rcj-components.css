@@ -452,12 +452,30 @@ fieldset:disabled .score-reset { display: none; }
 .review-count .invalid-feedback { flex-basis: 100%; }
 .review-counts.is-enhanced .review-counts-nojs { display: none; }
 /* The referee card (people/_referee_card.html) and the times of each day (people/_availability_times.html) on the volunteer form. */
-.referee-card[hidden] { display: none; }
-.referee-card.is-enhanced .referee-card-nojs { display: none; }
-.availability-times-list { list-style: none; padding: 0; margin: 0; max-width: 32rem; }
-.availability-times-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
-.availability-times-day { flex: 1 1 8rem; }
-.availability-times-list input { width: 7rem; flex: none; }
+.card-block[hidden] { display: none; }
+.referee-card-nojs, .avail-nojs { display: none; }
+[data-referee-card]:not(.is-enhanced) .referee-card-nojs { display: block; }
+.availability:not(.is-enhanced) .avail-nojs { display: inline; }
+.availability-times-list { list-style: none; padding: 0; margin: 0; max-width: 40rem; }
+.avail-day { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.avail-head { flex: 0 0 9rem; min-height: 2rem; display: flex; align-items: center; gap: .5rem; padding-left: 0; }
+.avail-head .form-check-input { float: none; margin: 0; }
+.avail-span { display: inline-flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.avail-span[hidden], .avail-times[hidden] { display: none; }
+.avail-radio { display: inline-flex; align-items: center; gap: .35rem; margin: 0; }
+.avail-times { display: inline-flex; align-items: center; gap: .5rem; }
+.avail-times input { width: 7.5rem; flex: none; }
+.avail-day .invalid-feedback { flex-basis: 100%; }
+[data-field-short] { max-width: 6rem; }
+.card-notices:empty { display: none; }
+.card-notices { margin-top: .5rem; }
+@media (max-width: 760px) {
+  .ranker.is-enhanced .ranker-buttons .btn, .form-actions .btn { min-height: 44px; min-width: 44px; }
+  .avail-head { flex-basis: 100%; }
+  .ranker-item { flex-wrap: wrap; }
+  .ranker-label { flex-basis: 6rem; }
+  .ranker.is-enhanced .ranker-buttons { margin-left: auto; }
+}
 /* Calendar item categories (team_events/categories.html): a table on wide screens, one stacked card per category below 900px. */
 @media (max-width: 899.98px) {
   .cat-table, .cat-table tbody, .cat-table tr, .cat-table td { display: block; width: 100%; }
