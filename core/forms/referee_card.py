@@ -15,7 +15,7 @@ from core.affiliation import (
     add_regions_fields,
     clean_regions_fields,
 )
-from core.forms.referee import CONFLICT_HELP, conflict_team_choices, conflict_teams_field
+from core.forms.referee import conflict_team_choices, conflict_teams_field
 from core.people.referee_answers import NOTE_MAX
 from core.roles import Sport
 from core.web.widgets import PickList
@@ -58,28 +58,28 @@ class RefereeCardMixin:
         leagues = tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order", "abbrev")
         self.soccer_leagues = list(leagues)
         self.fields["organizations"] = OrganizationsField(
+            label="Your school or club",
             help_text=(
-                "Your school or club, if any; several: separate them with semicolons. "
-                "The organizers use it to keep you from refereeing your own teams."
-            )
+                "Separate several with semicolons. We use it so you don't referee your own teams."
+            ),
         )
         add_regions_fields(self, [])
-        self.fields["home_region"].help_text = "Your RCJ region. Staff only."
+        self.fields[
+            "home_region"
+        ].help_text = "The RoboCupJunior region you belong to. Only organizers see this."
         self.fields[
             "other_regions"
-        ].help_text = f"Optional: other regions you belong to (at most {MAX_REGIONS - 1})."
+        ].help_text = f"Any other regions you belong to, up to {MAX_REGIONS - 1}."
         for name, label, help_text in (
             (
                 "leagues",
-                "Can referee",
-                "Every league you are able to referee. The planner only gives you these.",
+                "Leagues you can referee",
+                "You'll only get matches in these leagues.",
             ),
             (
                 "wanted_leagues",
-                "Want to referee",
-                "Of those, the leagues you would prefer. Ticking one here also ticks it under "
-                '"Can referee". The planner gives you these first and the others only when it '
-                "has to.",
+                "Leagues you'd most like to referee",
+                "You get matches here first. Picking one also adds it above.",
             ),
         ):
             self.fields[name] = forms.ModelMultipleChoiceField(
@@ -93,13 +93,15 @@ class RefereeCardMixin:
             self.fields[name].label_from_instance = lambda league: league.name
         if self.offer_only:
             self.fields["leagues"].help_text = (
-                "Optional: tick leagues to offer to referee. The organizers decide on it; "
+                "Tick the leagues you offer to referee. The organizers decide on it; "
                 "you join as a volunteer now either way."
             )
         self.fields["conflict_teams"] = conflict_teams_field(
             required=False,
-            label="Teams you have a conflict with",
-            help_text=f"{CONFLICT_HELP} May stay empty.",
+            label="Teams you must not referee",
+            help_text=(
+                "For example your own school's or a relative's team. You won't get their matches."
+            ),
         )
         self.fields["conflict_teams"].choices = conflict_team_choices(tournament)
         self.fields["conflict_note"] = forms.CharField(

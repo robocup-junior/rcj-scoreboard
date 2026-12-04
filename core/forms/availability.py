@@ -6,16 +6,16 @@ from django import forms
 
 from core.calendar.hours import day_label, tournament_days
 from core.people.availability import day_picks
-from core.web.widgets import PickList
 
 DAYS_FIELD = "available_days"
 
 
 class AvailabilityFieldsMixin:
-    """``available_days`` (a pick list of the tournament's days) and, per day, optional
-    ``from_<date>`` / ``to_<date>`` times: a ticked day with no times is the whole day. The page
-    lists the times next to each day (``people/_availability_times.html``): a form leaves
-    ``availability_names`` out of its plain field loop."""
+    """``available_days`` (a tick per tournament day) and, per day, optional ``from_<date>`` /
+    ``to_<date>`` times: a ticked day with no times is the whole day. The page draws one row per
+    day (``people/_availability_times.html``: tick, then Whole day / From-to, then the times only
+    for From-to): a form leaves ``availability_names`` and :data:`DAYS_FIELD` out of its plain
+    field loop. Not a pick list: a pick list cannot hold a choice and times per row."""
 
     availability_days: list = []
     _picks_before: dict = {}
@@ -26,11 +26,10 @@ class AvailabilityFieldsMixin:
         self._picks_before = picks
         self.fields[DAYS_FIELD] = forms.MultipleChoiceField(
             required=False,
-            widget=PickList,
+            widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
             label="Days you can help",
             choices=[(day.isoformat(), day_label(day)) for day in self.availability_days],
             initial=[day.isoformat() for day in picks],
-            help_text="Tick every day you can come. Set the times below, or leave them empty for the whole day.",
         )
         for day in self.availability_days:
             for part, label in (("from", "From"), ("to", "To")):
@@ -51,11 +50,19 @@ class AvailabilityFieldsMixin:
             f"{part}_{day.isoformat()}" for day in self.availability_days for part in ("from", "to")
         }
 
-    def availability_rows(self) -> list:
-        """``(day label, from field, to field)`` per tournament day."""
+    def availability_rows(self) -> list[dict]:
+        """One row per tournament day: ``iso``, ``label``, its ``box`` (the day's tick) and its
+        ``start`` and ``end`` time fields."""
+        boxes = self[DAYS_FIELD].subwidgets
         return [
-            (day_label(day), self[f"from_{day.isoformat()}"], self[f"to_{day.isoformat()}"])
-            for day in self.availability_days
+            {
+                "iso": day.isoformat(),
+                "label": day_label(day),
+                "box": box,
+                "start": self[f"from_{day.isoformat()}"],
+                "end": self[f"to_{day.isoformat()}"],
+            }
+            for day, box in zip(self.availability_days, boxes, strict=True)
         ]
 
     def clean_availability(self, cleaned) -> None:
