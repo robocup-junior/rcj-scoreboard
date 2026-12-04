@@ -274,6 +274,9 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         # Hooks for js/tournament_create.js. The browser-timezone default is
         # fresh-form only, so a re-render keeps the zone the user picked.
         self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
+        if not self.is_bound:
+            # Without JS, or a browser zone the list lacks, the untouched list saves this.
+            self.fields["timezone"].initial = settings.TIME_ZONE
         self.timezone_aliases = None
         if not self.is_bound and not self.initial.get("timezone"):
             # Legacy names browsers still report (Asia/Calcutta) that the list lacks.
