@@ -14,7 +14,7 @@ from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.views_helpers import _rescue_league, _run_stage
 from soccer.tests.scheduling_helpers import at
-from tests.helpers import give_permission
+from tests.helpers import give_permission, pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -363,3 +363,17 @@ def test_a_new_judge_alone_does_not_ask_about_the_fields_hours(host_client, w):
 
     assert r.status_code == 302, r.content.decode()
     assert RunPerson.objects.filter(run=w.run, user=judge).exists()
+
+
+def test_a_run_without_a_map_starts_the_map_list_empty_and_saving_the_time_keeps_it_so(
+    host_client, w
+):
+    w.run.map = None
+    w.run.save()
+    page = host_client.get(page_url(w.run)).content.decode()
+    assert not [row for row in pick_rows(page, "map") if row[2]]  # it must not take the first map
+
+    r = save(host_client, w.run, w.f2, "13:00", map="")
+    assert r.status_code == 400 and "required" in r.content.decode().lower()
+    w.run.refresh_from_db()
+    assert w.run.map_id is None and w.run.field == w.f1  # nothing was saved

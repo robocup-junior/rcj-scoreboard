@@ -12,6 +12,7 @@ from django.db import transaction
 from django.forms import formset_factory
 
 from core.ids import parse_pk
+from core.web.widgets import PickList
 from inspection import photo_slots as slots_lib
 from inspection.checklists import ADDABLE_KINDS, _free_name, add_item, parse_limit, update_item
 from inspection.models import ChecklistItem
@@ -33,7 +34,7 @@ class ItemForm(forms.Form):
         choices=ADDABLE_KINDS,
         initial=ChecklistItem.Kind.BOOL,
         required=False,
-        widget=forms.Select(attrs={"class": "form-select form-select-sm", "aria-label": "Kind"}),
+        widget=PickList(single=True, label="Kind", submit=False),
     )
     rule = forms.CharField(
         max_length=200,

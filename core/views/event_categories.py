@@ -62,6 +62,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                 # Where the items of this category can go: the Delete dialog's "Move them to".
                 "others_json": json.dumps([[o.pk, o.label] for o in movable if o.pk != c.pk]),
                 "reminders": _reminder_text(rules.get(c.key)),
+                "scheduling": dict(cats.SCHEDULING_CHOICES).get(c.default_scheduling, ""),
                 "has_rule": c.key in rules,
                 "deletable": not c.built_in and c.pk is not None,
             }

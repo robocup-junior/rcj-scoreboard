@@ -23,7 +23,13 @@ from core.tests.factories import (
     volunteer_csv,
 )
 from core.tests.volunteer_import_helpers import post_confirm
-from tests.helpers import give_permission, held_keys, permission_assignments
+from tests.helpers import (
+    give_permission,
+    held_keys,
+    permission_assignments,
+    pick_rows,
+    picked,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -1107,8 +1113,11 @@ def test_each_row_offers_not_set_and_the_picked_type(host_client, tour, vocabula
     PersonFactory(tournament=tour, league_type="onstage")
 
     body = host_client.get(_url("people", tour)).content.decode()
-    assert '<option value="">— not set —</option>' in body
-    assert '<option value="onstage" selected>OnStage</option>' in body
+    rows = pick_rows(
+        body, f"row_type_{PersonFactory._meta.model.objects.get(league_type='onstage').pk}"
+    )
+    assert ("", "— not set —", False) in rows
+    assert ("onstage", "OnStage", True) in rows
 
 
 @pytest.mark.parametrize(
@@ -1199,15 +1208,14 @@ def test_a_committee_sees_the_league_select_read_only(client, host, tour, vocabu
     name = f'name="row_type_{volunteer.pk}"'
     committee_html = _committee_client(client, tour, "rescue").get(_sport_url("rescue", tour))
     committee_html = committee_html.content.decode()
-    select = committee_html[committee_html.index(name) :].split(">", 1)[0]
-    assert "disabled" in select
-    # A disabled select is not submitted: the hidden copy keeps the no-JS save working.
+    # Read-only: the sport as text, no pick list; the hidden copy keeps the no-JS save working.
+    assert not pick_rows(committee_html, f"row_type_{volunteer.pk}")
     hidden = f'<input type="hidden" {name} value="rescue">'
     assert hidden in committee_html
     host_client = Client()  # `client` is now logged in as the committee
     host_client.force_login(host)
     host_html = host_client.get(_sport_url("rescue", tour)).content.decode()
-    assert "disabled" not in host_html[host_html.index(name) :].split(">", 1)[0]
+    assert picked(host_html, f"row_type_{volunteer.pk}") == "rescue"
     assert f'<input type="hidden" {name}' not in host_html
 
 

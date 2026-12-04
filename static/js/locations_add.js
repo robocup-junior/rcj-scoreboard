@@ -1,6 +1,6 @@
 /* The Add fields page (templates/locations/add.html, core.views.locations.FieldsAddView).
  *
- * The type select and the leagues pick list follow the group; a soccer type ticks the leagues set
+ * The Type pick list and the leagues pick list follow the group; a soccer type ticks the leagues set
  * to it until the user ticks leagues themselves (LF-05). The names are numbered on from the
  * highest number in use, as the server does, and drawn as dashed columns ("Line 3 (new)") on the
  * venue calendar below, after the existing ones of their group (RCJCalendar.setProposedColumns).
@@ -12,7 +12,7 @@
   const DATA = JSON.parse(document.getElementById('loc-add-data').textContent);
   const $ = (s) => form.querySelector(s);
   const el = {
-    group: $('[data-loc-group]'), type: $('[data-loc-type]'), typeRow: $('[data-loc-type-row]'),
+    group: $('[data-loc-group]'), typeRow: $('[data-loc-type-row]'),
     prefix: $('[data-loc-prefix]'), count: $('[data-loc-count]'), preview: $('[data-loc-preview]'), day: $('[data-loc-day]'),
   };
   const TYPED = ['soccer', 'rescue'];
@@ -21,10 +21,16 @@
   let prefixTouched = !!v.prefix;
   let leaguesTouched = !!(v.leagues && v.leagues.length);
   let ticking = false; // our own pick-list changes are not the user's
+  // Group and Type are pick lists (radio rows). Type has one list per group ([data-loc-type]);
+  // only the group's own list is enabled, so only its pick is sent.
+  const checkedIn = (scope) => scope.querySelector('input[type="radio"]:checked:not(:disabled)');
+  const groupValue = () => (checkedIn(el.group) || {}).value || '';
+  const typeValue = () => (checkedIn(el.typeRow) || {}).value || '';
+  const typeText = () => { const b = checkedIn(el.typeRow); return b ? b.closest('[data-pl-row]').textContent.trim() : ''; };
 
   const fieldset = (group) => form.querySelector('[data-loc-leagues="' + group + '"]');
   const pickedLeagues = () => {
-    const fs = fieldset(el.group.value);
+    const fs = fieldset(groupValue());
     return fs ? [...fs.querySelectorAll('input[name="leagues"]:checked')].map((b) => +b.value) : [];
   };
 
@@ -40,9 +46,17 @@
   function setGroup(group, type, leagues) {
     const typed = TYPED.includes(group);
     el.typeRow.hidden = !typed;
-    el.type.disabled = !typed;
-    el.type.replaceChildren(...(typed ? DATA.types[group] : []).map(([code, label]) => new Option(label, code)));
-    if (typed) el.type.value = type && DATA.types[group].some(([c]) => c === type) ? type : DATA.types[group][0][0];
+    for (const box of form.querySelectorAll('[data-loc-type]')) {
+      const mine = box.dataset.locType === group;
+      const radios = [...box.querySelectorAll('input[type="radio"]')];
+      box.hidden = !mine;
+      for (const r of radios) r.disabled = !mine;
+      if (!mine || !radios.length) continue;
+      const want = type && radios.some((r) => r.value === type) ? type : radios[0].value;
+      for (const r of radios) r.checked = r.value === want;
+      const list = box.querySelector('[data-picklist]');
+      if (list && list.picklist) list.picklist.refresh();
+    }
     for (const fs of form.querySelectorAll('[data-loc-leagues]')) {
       const mine = fs.dataset.locLeagues === group;
       fs.disabled = !mine; // a disabled fieldset is neither shown nor sent
@@ -60,15 +74,15 @@
 
   /* The leagues set to the chosen soccer type ("Other" ticks none). */
   function tickTypeLeagues() {
-    if (el.group.value !== 'soccer' || leaguesTouched) return;
-    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === el.type.value).map(([pk]) => pk);
+    if (groupValue() !== 'soccer' || leaguesTouched) return;
+    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === typeValue()).map(([pk]) => pk);
     const fs = fieldset('soccer');
     setLeagues(fs, [...fs.querySelectorAll('input[name="leagues"]')].filter((b) => !b.disabled && want.includes(b.value)).map((b) => b.value));
   }
 
   function defaultPrefix() {
-    const g = DATA.groups.find((x) => x.group === el.group.value);
-    if (el.group.value === 'rescue' && el.type.selectedIndex >= 0) return el.type.options[el.type.selectedIndex].text;
+    const g = DATA.groups.find((x) => x.group === groupValue());
+    if (groupValue() === 'rescue' && typeText()) return typeText();
     return g ? g.prefix : 'Field';
   }
 
@@ -85,7 +99,7 @@
 
   function preview() {
     const list = names();
-    const group = el.group.value;
+    const group = groupValue();
     if (!list) {
       el.preview.textContent = 'Enter a name start and how many (1 to ' + DATA.maxBulk + ').';
       if (cal()) cal().setProposedColumns(group, []);
@@ -95,7 +109,7 @@
     el.preview.textContent = 'Creates ' + shown.join(', ') + '.';
     if (!cal()) return;
     const typed = TYPED.includes(group);
-    const typeLine = typed && el.type.selectedIndex >= 0 ? el.type.options[el.type.selectedIndex].text : '';
+    const typeLine = typed ? typeText() : '';
     const test = typed && form.querySelector('[data-loc-test]').checked;
     const leagues = pickedLeagues();
     cal().setProposedColumns(group, list.map((name, i) => ({
@@ -120,14 +134,16 @@
   }
 
   /* --- wiring --- */
-  el.group.addEventListener('change', () => {
+  el.group.addEventListener('change', (e) => {
+    if (e.target.type !== 'radio') return; // not the pick list's search box
     leaguesTouched = false;
-    setGroup(el.group.value, null, []);
+    setGroup(groupValue(), null, []);
     tickTypeLeagues();
     if (!prefixTouched) el.prefix.value = defaultPrefix();
     preview();
   });
-  el.type.addEventListener('change', () => {
+  el.typeRow.addEventListener('change', (e) => {
+    if (e.target.type !== 'radio') return;
     tickTypeLeagues();
     if (!prefixTouched) el.prefix.value = defaultPrefix();
     preview();
@@ -154,7 +170,7 @@
   /* --- the first state (a refused add: what was typed). After every deferred script ran, so the
      pick lists and the calendar are set up. --- */
   function first() {
-    setGroup(el.group.value, v.table_type, v.leagues);
+    setGroup(groupValue(), v.table_type, v.leagues);
     tickTypeLeagues();
     if (!el.prefix.value) el.prefix.value = defaultPrefix();
     preview();

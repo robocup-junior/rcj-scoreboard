@@ -13,6 +13,7 @@ from core.models import Tournament
 from core.setup import wizard
 from core.tests.factories import LeagueFactory
 from tests.browser.conftest import open_picklist
+from tests.browser.picklist import pick
 from tests.helpers import make_caller
 
 
@@ -207,6 +208,5 @@ def test_ck_setup3_69_grid_start_sits_with_the_hours(host_page, smoke):
     timing = host_page.locator("fieldset", has=host_page.locator("legend", has_text="Match timing"))
     expect(timing.get_by_label("Grid start")).to_have_count(0)
     # a Rescue league has no grid
-    host_page.select_option("select[name=league_type]", "rescue") if host_page.locator(
-        "select[name=league_type]:not([disabled])"
-    ).count() else None
+    if host_page.locator("input[name=league_type]:not([disabled])").count():
+        pick(host_page.locator("#id_league_type"), value="rescue")

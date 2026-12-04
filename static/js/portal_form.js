@@ -148,8 +148,9 @@
     }
     const on = card.querySelector(".portal-chip.is-on");
     if (on) return on.dataset.value;
-    const dropdown = card.querySelector("select[data-widget=dropdown]");
-    return dropdown ? dropdown.value : "";
+    // A longer choice is a single pick list ("—" is its blank row).
+    const picked = card.querySelector("[data-widget=dropdown] input[type=radio]:checked");
+    return picked ? picked.value : "";
   }
 
   function setWidgetValue(card, value) {
@@ -178,8 +179,11 @@
       chip.classList.toggle("is-on", on);
       chip.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    const dropdown = card.querySelector("select[data-widget=dropdown]");
-    if (dropdown) dropdown.value = String(text);
+    const dropdown = card.querySelector("[data-widget=dropdown] [data-picklist]");
+    if (dropdown) {
+      if (dropdown.picklist) dropdown.picklist.set([String(text)]);
+      else dropdown.querySelectorAll("input[type=radio]").forEach(function (b) { b.checked = b.value === String(text); });
+    }
     (card.querySelector(".portal-chip") || dropdown).dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -209,9 +213,11 @@
         const count = link.querySelector("[data-count]");
         if (count) count.textContent = answered + "/" + inBlock.length;
       }
-      const option = form.querySelector('[data-sections-select] option[data-block="' + blockId + '"]');
-      if (option) {
-        option.textContent = (complete ? "✓ " : "") + option.dataset.title + " (" + answered + "/" + inBlock.length + ")";
+      const row = form.querySelector('[data-sections-select] input[value="block-' + blockId + '"]');
+      const title = link && link.querySelector(".portal-outline-name");
+      if (row && title) {
+        row.closest("[data-pl-row]").querySelector("label").textContent =
+          (complete ? "✓ " : "") + title.textContent.trim() + " (" + answered + "/" + inBlock.length + ")";
       }
     }
 
@@ -241,8 +247,8 @@
       const labelOf = function (key) {
         const chip = card.querySelector('.portal-chip[data-value="' + key + '"]');
         if (chip) return chip.textContent.trim();
-        const opt = card.querySelector('select[data-widget=dropdown] option[value="' + key + '"]');
-        if (opt) return opt.textContent.trim();
+        const opt = card.querySelector('[data-widget=dropdown] input[value="' + key + '"]');
+        if (opt) return opt.closest("[data-pl-row]").textContent.trim();
         const pick = card.querySelector('[data-widget=picker] input[name][value="' + key + '"]');
         const row = pick && pick.closest("[data-pl-row]");
         return row ? row.textContent.trim() : String(key);
@@ -384,7 +390,7 @@
         }
         updateTotal();
         change(card, false);
-      } else if (e.target.matches("select[data-widget=dropdown]")) {
+      } else if (e.target.closest("[data-widget=dropdown]") && e.target.type !== "search") {
         change(card, true);
       } else if (e.target.classList && e.target.classList.contains("portal-chip")) {
         change(card, true);
@@ -457,8 +463,9 @@
 
     // ---- the autosave delay
     if (delaySelect) {
-      delaySelect.addEventListener("change", function () {
-        delay = parseInt(delaySelect.value, 10);
+      delaySelect.addEventListener("change", function (e) {
+        if (e.target.type !== "radio") return; // the delay is a pick list
+        delay = parseInt(e.target.value, 10);
         Autosave.postJson(form.dataset.settingUrl, { seconds: delay }).then(function (res) {
           if (res.status < 200 || res.status >= 300) setStatus("failed", "⚠ Could not keep the autosave delay.");
         }, function () {
@@ -467,13 +474,15 @@
       });
     }
 
-    // ---- Sections dropdown (phones)
+    // ---- Sections pick list (phones): a pick jumps to the block and leaves the list on "Sections…"
     const sections = form.querySelector("[data-sections-select]");
     if (sections) {
-      sections.addEventListener("change", function () {
-        const target = sections.value && document.getElementById(sections.value);
+      sections.addEventListener("change", function (e) {
+        if (e.target.type !== "radio") return;
+        const target = e.target.value && document.getElementById(e.target.value);
         if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-        sections.value = "";
+        const list = sections.querySelector("[data-picklist]");
+        if (list && list.picklist) list.picklist.set([""]);
       });
     }
 

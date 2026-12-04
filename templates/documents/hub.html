@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz document_tags ui %}
+{% load static tz document_tags ui picklist_tags %}
 
 {% block page_title %}Documents · {% endblock %}
 {% block tournament_heading %}Documents{% endblock %}
@@ -16,11 +16,8 @@
     <input class="form-control" type="date" id="bar-date" name="date"></div>
   <div><label class="form-label" for="bar-time">Time</label>
     <input class="form-control" type="time" id="bar-time" name="time" value="23:59"></div>
-  <div><label class="form-label" for="bar-zone">Zone</label>
-    <select class="form-select" id="bar-zone" name="zone">
-      {% for value, label in zones %}<option value="{{ value }}"{% if value == zone_default %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      {% for region, options in zone_groups %}<optgroup label="{{ region }}">{% for value, label in options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</optgroup>{% endfor %}
-    </select></div>
+  <div><div class="form-label">Zone</div>
+    {% picklist "zone" zone_choices selected=zone_default single=True submit=False label="Zone" id="bar-zone" %}</div>
   {% include "documents/_deadline_buttons.html" with date_id="bar-date" time_id="bar-time" zone_id="bar-zone" %}
   <button type="submit" class="btn btn-primary btn-field" data-apply disabled>Set on the ticked rows (0)</button>
   <p class="muted w-100 mb-0">Tick rows below and set one deadline on all of them from here. A row that already has a different deadline is listed first, and you decide whether it is replaced.</p>
@@ -62,9 +59,7 @@
                 <form method="post" class="doc-inline" data-doc-inline>{% csrf_token %}
                   <input type="hidden" name="action" value="set_requirement">
                   <input type="hidden" name="item" value="{{ cell.config.pk }}">
-                  <select class="form-select form-select-sm" name="requirement" aria-label="Requirement of {{ cell.config.name }}">
-                    {% for value, label in requirements %}<option value="{{ value }}"{% if value == cell.config.requirement %} selected{% endif %}>{{ label }}</option>{% endfor %}
-                  </select>
+                  {% with pk=cell.config.pk|stringformat:"s" %}{% picklist "requirement" requirements selected=cell.config.requirement single=True submit=False label="Requirement of "|add:cell.config.name id="req-"|add:pk %}{% endwith %}
                   <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>Save</button>
                 </form>
                 {% endif %}
@@ -113,11 +108,8 @@
       {% if not tournament.is_archived %}
       <form method="get" action="{% url 'documents:add' slug=tournament.slug abbrev=row.league.abbrev %}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add a document to {{ row.league.abbrev }}">
         <input type="hidden" name="next" value="{{ request.get_full_path }}#league-{{ row.league.pk }}">
-        <div><label class="form-label" for="add-type-{{ row.league.pk }}">Add document</label>
-          <select class="form-select" id="add-type-{{ row.league.pk }}" name="type">
-            <option value="">An empty document</option>
-            {% for t in row.types %}<option value="{{ t.pk }}">From template: {{ t.name }}</option>{% endfor %}
-          </select></div>
+        <div><div class="form-label">Add document</div>
+          {% with pk=row.league.pk|stringformat:"s" %}{% picklist "type" row.type_choices selected=row.type_choices.0.0 single=True submit=False label="Add document" id="add-type-"|add:pk %}{% endwith %}</div>
         <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
           <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty document"></div>
         <button type="submit" class="btn btn-outline-secondary btn-field">Add document</button>

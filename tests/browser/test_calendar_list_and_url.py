@@ -15,6 +15,7 @@ from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, RefereeFactory
+from tests.browser.picklist import pick
 
 HALF_HOUR = dt.timedelta(minutes=30)
 
@@ -29,7 +30,7 @@ def at(tournament, day, hour, minute=0):
 
 def pick_day(page, tournament, day):
     date = tournament.start_date + dt.timedelta(days=day)
-    page.locator("[data-day-select]").select_option(date.isoformat())
+    pick(page.locator("[data-day-select]"), value=date.isoformat())
 
 
 def query_of(page):
@@ -134,7 +135,7 @@ def test_list_day_tab_shows_only_that_day_and_whole_tournament_shows_every_day(
     for row in rows(other):
         expect(row).to_be_hidden()
 
-    page.locator("[data-day-select]").select_option("tour")
+    pick(page.locator("[data-day-select]"), value="tour")
     for d in (0, 1, 2):
         expect(section(d)).to_be_visible()
     for d in (0, 1):

@@ -68,7 +68,7 @@
           </div>
           {% for err in row.field.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
         {% elif crit.kind == "choice" %}
-          <label class="insp-label" for="{{ row.field.id_for_label }}">{{ crit.label }}</label>
+          <div class="insp-label">{{ crit.label }}</div>
           {% if crit.rule %}<div class="insp-rule muted">{{ crit.rule }}</div>{% endif %}
           {{ row.field }}
           {% for err in row.field.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
@@ -95,7 +95,6 @@
 {% block page_actions %}
   <div class="page-actions insp-bar" role="group" aria-label="Page actions">
     <a class="btn btn-outline-secondary page-actions-back" href="{{ back_url }}">Cancel</a>
-    <label class="visually-hidden" for="{{ form.result.id_for_label }}">Result</label>
     {{ form.result }}
     <span class="page-actions-status" data-save-status aria-live="polite"></span>
     <button type="submit" class="btn btn-primary page-actions-primary" form="insp-form" data-save>Save</button>

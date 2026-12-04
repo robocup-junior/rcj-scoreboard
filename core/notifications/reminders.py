@@ -278,9 +278,19 @@ class ReminderError(ValueError):
 def parse_rows(post, name: str) -> list[int]:
     """The minutes of one editor: ``<name>__value`` and ``<name>__unit`` lists, in step.
 
-    A blank row is ignored; a bad one raises ``ReminderError`` naming it.
+    Each row's unit is a pick list of radios named ``<name>__unit.<row>`` (radios sharing a name
+    are one group), so the units are every ``<name>__unit`` / ``<name>__unit.*`` value in the
+    order the page posted them. A blank row is ignored; a bad one raises ``ReminderError``
+    naming it.
     """
-    values, units = post.getlist(f"{name}__value"), post.getlist(f"{name}__unit")
+    prefix = f"{name}__unit"
+    units = [
+        unit
+        for key in post
+        if key == prefix or key.startswith(prefix + ".")
+        for unit in post.getlist(key)
+    ]
+    values = post.getlist(f"{name}__value")
     sizes = dict(UNITS)
     out = []
     for raw, unit in zip(values, units, strict=False):

@@ -1,5 +1,5 @@
 {% extends "crud/form.html" %}
-{% load static %}
+{% load static picklist_tags %}
 {% block tournament_heading %}{{ form_title }}{% endblock %}
 
 {% block tournament_content %}
@@ -11,23 +11,15 @@
 {% block back_link %}{% endblock %}
 
 {% block form_before %}
-{% if template_groups %}
+{% if template_choices %}
   {# Add league: a standard league fills the form in (a GET; the POST carries ?template= on). #}
-  <form method="get" class="setup-section league-template">
+  {# data-pl-no-submit: the script below submits on a pick, the pick list must not as well. #}
+  <form method="get" class="setup-section league-template" data-template-pick data-pl-no-submit>
     {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
     {% if request.GET.sport %}<input type="hidden" name="sport" value="{{ request.GET.sport }}">{% endif %}
-    <label class="form-label" for="id_template">Start from</label>
-    <select class="form-select" id="id_template" name="template" aria-describedby="id_template_help" data-template-pick>
-      <option value="">Own league (empty)</option>
-      {% for label, rows in template_groups %}
-        <optgroup label="{{ label }}">
-          {% for row in rows %}
-            <option value="{{ row.entry.key }}"{% if row.entry.key == template_key and row.addable %} selected{% endif %}{% if not row.addable %} disabled{% endif %}>{{ row.entry.abbrev }} — {{ row.entry.name }}{% if row.league %} (already added{% if row.league.abbrev != row.entry.abbrev %} as {{ row.league.abbrev }}{% endif %}){% elif not row.entry.selectable %} (coming soon){% elif row.blocked %} (name or code taken){% endif %}</option>
-          {% endfor %}
-        </optgroup>
-      {% endfor %}
-    </select>
-    <div class="form-text" id="id_template_help">A standard RoboCupJunior league fills in the form below; change anything before you save. Leagues already in this tournament can't be added twice.</div>
+    <div class="form-label" id="id_template_label">Start from</div>
+    {% picklist "template" template_choices selected=template_key single=True label="Start from" id="id_template" %}
+    <div class="form-text" id="id_template_help">A standard RoboCupJunior league fills in the form below; change anything before you save. Leagues already in this tournament, or not ready yet, are not listed.</div>
     <noscript><button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Fill in</button></noscript>
   </form>
 {% endif %}
@@ -106,8 +98,8 @@
 <script src="{% static 'js/tiebreak_order_editor.js' %}" defer></script>
 <script>
   // Add league: picking a template reloads the form filled in from it.
-  document.querySelectorAll("[data-template-pick]").forEach(function (pick) {
-    pick.addEventListener("change", function () { pick.form.requestSubmit(); });
+  document.querySelectorAll("form[data-template-pick]").forEach(function (form) {
+    form.addEventListener("change", function (e) { if (e.target.name === "template") form.requestSubmit(); });
   });
   (function () {
     // The line under the scoring boxes spells out what a bye is worth, from the boxes above it.

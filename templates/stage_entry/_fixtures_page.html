@@ -32,7 +32,7 @@
         from outside to bring it in, or drag a team to a slot.{% else %}The teams of this stage.{% endif %}
       </p>
       {% if fx.teams %}
-        <div data-picklist data-pl-no-clear id="fx-team-list" class="fx2-teamlist">
+        <div data-picklist data-pl-no-clear id="fx-team-list" role="group" aria-label="Teams in this stage" class="fx2-teamlist">
           {% for t in fx.teams %}
             <div class="fx2-team" data-pl-row data-team="{{ t.team.pk }}" data-state="{{ t.state }}" data-base="{% if t.base %}1{% endif %}"
                  {% if fx.editable %}draggable="true"{% endif %}>

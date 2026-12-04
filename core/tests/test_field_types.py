@@ -7,6 +7,7 @@ from django.urls import reverse
 from core.fields import types as field_types
 from core.models import Field, FieldType, League
 from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
+from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -199,7 +200,7 @@ def test_a_rescue_type_moves_only_to_another_rescue_type(tournament):
 
 def test_the_types_page_adds_a_rescue_type(host_client, tournament):
     page = host_client.get(_url("field_types", tournament)).content.decode()
-    assert '<option value="rescue">Rescue</option>' in page
+    assert ("rescue", "Rescue", False) in pick_rows(page, "new_group")
     response = host_client.post(
         _url("field_types", tournament), {"new_name": "Super team arena", "new_group": "rescue"}
     )

@@ -264,8 +264,10 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         show_groups, show_picked = self.show_list(leagues, show)
         page["page_state"]["showPicks"] = show_picked
         add_url = reverse("tournament:locations_add", kwargs={"slug": self.tournament.slug})
+        types = {group: field_types.choices(self.tournament, group) for group in Field.TYPED_GROUPS}
         ctx.update(page)
         ctx.update(
+            type_choices=list(types.items()),
             show_groups=show_groups,
             show_picked=show_picked,
             add_url=f"{add_url}?sport={show}" if show else add_url,
@@ -274,10 +276,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             rescue_leagues=offered[Field.Group.RESCUE],
             panel_data={
                 "locations": locations,
-                "types": {
-                    group: field_types.choices(self.tournament, group)
-                    for group in Field.TYPED_GROUPS
-                },
+                "types": types,
                 # A soccer field's type ticks the leagues set to that type (LF-05).
                 "leagueTypes": {
                     lg.pk: lg.table_type
@@ -420,21 +419,21 @@ class FieldsAddView(LocationsView):
             offered[group] = [(lg.pk, f"{lg.name} ({lg.abbrev})") for lg in mine]
             pool = self.writable_leagues(group)
             writable[group] = [lg.pk for lg in (mine if pool is None else pool)]
+        types = {group: field_types.choices(self.tournament, group) for group in Field.TYPED_GROUPS}
         ctx.update(self.calendar_context(preset), add_preview=True)
         ctx.update(
             values=state,
             error=error,
             add_groups=groups,
+            group_choices=[(g["group"], f"{g['label']}s") for g in groups],
+            type_choices=list(types.items()),
             soccer_leagues=offered[Field.Group.SOCCER],
             rescue_leagues=offered[Field.Group.RESCUE],
             cancel_url=self.page_url(self.request.GET),
             add_data={
                 "groups": groups,
                 "values": state,
-                "types": {
-                    group: field_types.choices(self.tournament, group)
-                    for group in Field.TYPED_GROUPS
-                },
+                "types": types,
                 # A soccer field's type ticks the leagues set to that type (LF-05).
                 "leagueTypes": {
                     lg.pk: lg.table_type

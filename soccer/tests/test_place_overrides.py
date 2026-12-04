@@ -300,3 +300,23 @@ def test_award_gameplay_override_set_show_audit_reset_and_total(
     league.refresh_from_db()
     row = next(r for r in ar.award_ranking(league).rows if r.team == alpha)
     assert row.computed_gameplay is None and row.gameplay != 3
+
+
+def test_the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard(
+    client, cut_stage, host
+):
+    from tests.helpers import pick_rows
+
+    stage, _target = cut_stage
+    client.force_login(host)
+    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    page = client.get(reverse("soccer:stage_standings", kwargs=kw)).content.decode()
+    alpha = stage.league.teams.get(name="Alpha").pk
+    rows = pick_rows(page, "qualifies")
+    assert rows and not any(checked for *_, checked in rows)  # it must not open on "Qualified"
+    html = client.post(
+        reverse("soccer:qualify_override", kwargs=kw),
+        {"team": alpha, "reason": "Played an ineligible player", "action": "set"},
+        follow=True,
+    ).content.decode()
+    assert "Choose qualified or not qualified" in html and not QualifyOverride.objects.exists()
