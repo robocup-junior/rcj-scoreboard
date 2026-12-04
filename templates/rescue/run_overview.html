@@ -62,13 +62,15 @@
         {% if has_maps %}<div class="col"><span class="form-label d-block">Maps</span>{{ generator_form.maps }}{% if not map_names %}<div class="doc-hint"><a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Create maps</a> first.</div>{% endif %}</div>{% endif %}
         <div class="col"><span class="form-label d-block">Judges</span>{{ generator_form.judges }}<div class="form-text">{{ generator_form.judges.help_text }}</div></div>
       </div>
-      <div class="row g-3 mt-1 row-cols-1 row-cols-md-3">
+      <div class="row g-3 mt-1 row-cols-1 row-cols-md-2 row-cols-lg-4">
         <div class="col">{% include "tournament/_form_field.html" with field=generator_form.start_time %}</div>
         <div class="col">{% include "tournament/_form_field.html" with field=generator_form.break_minutes %}</div>
+        {% if has_maps %}<div class="col" data-map-change{% if not generator_form.asks_map_change %} hidden{% endif %}>{% include "tournament/_form_field.html" with field=generator_form.map_change_minutes %}</div>{% endif %}
         <div class="col">{% include "tournament/_form_field.html" with field=generator_form.schedule_mode %}</div>
       </div>
       <button type="submit" class="btn btn-primary">Preview</button>
     </form>
+    {% if has_maps %}<script src="{% static 'js/rescue_generator.js' %}" defer></script>{% endif %}
   </div>
   <div data-tab-csv{% if tab != "csv" %} hidden{% endif %}>
     <p class="card-intro">A CSV with the columns <code>Round,Team,{% if has_maps %}Map,{% endif %}Field,StartTime,NormalizationGroupId</code> (StartTime as <code>YYYY-MM-DDTHH:MM</code>), using the names of this stage's rounds{% if has_maps %} and maps{% endif %} and the tournament's rescue fields. It is previewed like a generated schedule.</p>

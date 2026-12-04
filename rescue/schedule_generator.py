@@ -23,6 +23,13 @@ for the earliest start at or after the cursor where those ``(team, field)`` pair
 ``None`` the times are the plain grid. After every round but a day's last the next one starts
 ``break_minutes`` later, rounded up to 5 minutes; ``fit`` then moves it past an Avoid item, so
 Avoid time and break never stack.
+
+``map_change_minutes`` (a stage with fewer fields than maps) changes how the days are cut. Without
+it every day plays one map per field, so the rounds are split into ``ceil(rounds / fields)``
+days (changing a field's map takes time, which the day's night gives). With it the generator no
+longer cuts days: it plays as many rounds as the calendar's hours allow, and ``fit`` carries the
+rest to the next morning. A round that puts another map on a field than that field's previous
+round starts at least ``max(break, map_change_minutes)`` after the previous round's end.
 """
 
 from __future__ import annotations
@@ -85,6 +92,7 @@ def generate_schedule(
     require_maps: bool = True,
     rng: random.Random | None = None,
     fit: Callable[[datetime, timedelta, list[tuple[str, str]]], datetime] | None = None,
+    map_change_minutes: int | None = None,
 ) -> list[GeneratedRun]:
     """Return the generated run list. Callers must run
     :func:`validate_schedule_inputs` first (also invoked here defensively).
@@ -113,6 +121,7 @@ def generate_schedule(
     if days is None:
         days = -(-num_rounds // num_fields)
     rounds_per_day = -(-num_rounds // days)
+    cut_days = map_change_minutes is None
 
     shuffled_teams = list(teams)
     rng.shuffle(shuffled_teams)
@@ -124,10 +133,17 @@ def generate_schedule(
     runs: list[GeneratedRun] = []
     start = start_time
     original_hour, original_minute = start_time.hour, start_time.minute
-    day_count = 0
     day = start_time  # the planned day; ``fit`` may push its last round into the next one
 
+    def map_of(r: int, idx: int) -> tuple[int, str]:
+        """The normalization group and map the field ``idx`` hosts in round ``r``."""
+        if schedule_mode == SCHEDULE_MODE_FIXED_MAP:
+            return r + 1, maps[r] if maps else ""
+        norm_id = idx + 1 + num_fields * (r // rounds_per_day)
+        return norm_id, maps[(norm_id - 1) % len(maps)] if maps else ""
+
     for r in range(num_rounds):
+        day_count = r // rounds_per_day  # the day the map rotation is on (not always a real day)
         # Rotate each field-column by one team so a different team visits
         # this field/normalization-group each round.
         columns = [(col[1:] + col[:1]) if col else col for col in columns]
@@ -151,12 +167,7 @@ def generate_schedule(
             if fit is not None and occupied:
                 start = fit(start, length, [(team, fields[idx]) for idx, team in occupied])
             for idx, team_name in occupied:
-                if schedule_mode == SCHEDULE_MODE_FIXED_MAP:
-                    norm_id = r + 1
-                    map_name = maps[r] if maps else ""
-                else:
-                    norm_id = idx + 1 + (num_fields * day_count)
-                    map_name = maps[(norm_id - 1) % len(maps)] if maps else ""
+                norm_id, map_name = map_of(r, idx)
 
                 runs.append(
                     GeneratedRun(
@@ -170,10 +181,17 @@ def generate_schedule(
                 )
             start = _after(start, length)
 
-        is_last_round_of_day = (r + 1) % rounds_per_day == 0
+        is_last_round_of_day = cut_days and (r + 1) % rounds_per_day == 0
         is_last_round_overall = r == num_rounds - 1
         if not is_last_round_of_day:
-            start = _up_to_five(_after(start, timedelta(minutes=break_minutes)))
+            gap = break_minutes
+            if (
+                map_change_minutes is not None
+                and not is_last_round_overall
+                and any(map_of(r + 1, i)[1] != map_of(r, i)[1] for i in range(num_fields))
+            ):
+                gap = max(break_minutes, map_change_minutes)
+            start = _up_to_five(_after(start, timedelta(minutes=gap)))
         elif not is_last_round_overall:
             # The morning after the planned day; a cursor the calendar already pushed past it
             # carries on from where it is, so no day is skipped.
@@ -186,7 +204,6 @@ def generate_schedule(
                 # UTC round trip moves it to the real instant the stored run
                 # will have, so the preview and the saved run agree.
                 start = start.astimezone(UTC).astimezone(start.tzinfo)
-            day_count += 1
 
     return runs
 

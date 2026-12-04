@@ -752,6 +752,15 @@ class RescueScheduleGeneratorForm(forms.Form):
     break_minutes = forms.IntegerField(
         min_value=0, initial=15, label="Break between rounds (minutes)"
     )
+    map_change_minutes = forms.IntegerField(
+        required=False,
+        min_value=0,
+        label="Time to change a field's map (minutes)",
+        help_text=(
+            "Time needed to rebuild a field for the next map before runs on it can start. "
+            "Leave empty to play one map per field each day."
+        ),
+    )
     #: Read and shown in the tournament's timezone (see ``__init__``).
     start_time = forms.DateTimeField(label="First run")
     schedule_mode = forms.ChoiceField(
@@ -793,8 +802,22 @@ class RescueScheduleGeneratorForm(forms.Form):
             tzinfo=self.fields["start_time"].tournament_timezone,
         )
 
+    @property
+    def asks_map_change(self) -> bool:
+        """Whether the map change time is shown: a map stage whose picked fields are fewer than
+        its picked maps (the page's script follows the two lists)."""
+        if self.stage.stage_type not in MAP_STAGE_TYPES:
+            return False
+        picked = {
+            name: (self.data.getlist(name) if self.is_bound else self.fields[name].initial)
+            for name in ("fields_", "maps")
+        }
+        return len(picked["fields_"]) < len(picked["maps"])
+
     def clean(self):
         cleaned = super().clean()
+        if not self.asks_map_change:
+            cleaned["map_change_minutes"] = None
         rounds = cleaned.get("rounds")
         maps = cleaned.get("maps")
         if self.stage.stage_type in MAP_STAGE_TYPES and rounds is not None and maps is not None:

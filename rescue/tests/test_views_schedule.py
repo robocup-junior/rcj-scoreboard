@@ -89,6 +89,34 @@ def test_the_generator_starts_on_the_first_day_at_its_start_time_with_every_map(
     assert form["maps"].value() == [m.pk for m in w.maps]
 
 
+def _change_time_block(response):
+    html = response.content.decode()
+    return html[html.index("data-map-change") :].split(">", 1)[0]
+
+
+def test_the_map_change_time_is_shown_only_with_fewer_fields_than_maps(client):
+    w = World(client, rounds=3, fields=2)  # 3 maps
+    assert "hidden" not in _change_time_block(client.get(w.url))
+    # The fields picked fewer than the maps: shown; as many fields as maps: hidden again.
+    assert "hidden" not in _change_time_block(w.generate())
+    w.fields.append(RescueFieldFactory(tournament=w.t, name="F3"))
+    assert "hidden" in _change_time_block(w.generate())
+
+
+def test_a_map_change_time_keeps_the_generated_rounds_on_one_day_and_is_ignored_when_hidden(
+    client,
+):
+    w = World(client, teams=4, rounds=3, fields=2)
+    days = lambda response: {i["start"][:10] for i in _items(response)}  # noqa: E731
+    assert len(days(w.generate())) == 2
+    assert len(days(w.generate(map_change_minutes=30))) == 1
+    # As many fields as maps: the time is not asked, so the 30 gives no gap (a round takes 24
+    # minutes, the next starts at once, on the next 5 minutes).
+    w.fields.append(RescueFieldFactory(tournament=w.t, name="F3"))
+    starts = sorted({i["start"][11:] for i in _items(w.generate(map_change_minutes=30))})
+    assert starts == ["09:00", "09:12", "09:25", "09:37", "09:50", "10:02"]
+
+
 def test_a_typed_first_run_is_used_and_kept_in_the_form(client):
     w = World(client)
     response = w.generate(start_time=f"{DAY}T10:30")

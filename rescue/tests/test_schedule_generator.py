@@ -275,3 +275,76 @@ def test_a_round_the_calendar_pushes_into_the_next_morning_skips_no_day():
     assert min(r.start_time for r in runs if r.round_name == "R2") == datetime(
         2026, 7, 18, 10, tzinfo=UTC
     )
+
+
+def _three_maps(**overrides):
+    """3 rounds of 12 minutes (2 teams per field: a round lasts 24), 2 fields, 3 maps."""
+    return generate_schedule(
+        **_base_kwargs(
+            rounds=["R1", "R2", "R3"],
+            maps=["M1", "M2", "M3"],
+            days=None,
+            slot_minutes=[12] * 3,
+            break_minutes=10,
+            **overrides,
+        )
+    )
+
+
+def _round_starts(runs):
+    return {
+        r.round_name: r.start_time
+        for r in runs
+        if r.start_time == min(x.start_time for x in runs if x.round_name == r.round_name)
+    }
+
+
+def test_without_a_map_change_time_the_rounds_split_over_the_days_of_one_map_per_field():
+    starts = _round_starts(_three_maps())
+    assert starts["R2"].date() == starts["R1"].date()
+    assert starts["R3"] == datetime(2026, 7, 18, 10, 0)
+
+
+def test_a_map_change_time_keeps_the_rounds_on_one_day_with_the_gap_where_a_map_changes():
+    runs = _three_maps(map_change_minutes=30)
+    starts = _round_starts(runs)
+    # R1 9:00-9:24; R2 keeps the maps: the 10-minute break (9:34, up to 9:35); R3 has new maps
+    # on both fields: R2 ends 9:59, + 30 = 10:29, up to 10:30.
+    assert starts == {
+        "R1": datetime(2026, 7, 17, 9, 0),
+        "R2": datetime(2026, 7, 17, 9, 35),
+        "R3": datetime(2026, 7, 17, 10, 30),
+    }
+    # The maps still rotate as without it: R3 plays maps no field had before on that field.
+    assert {r.map_name for r in runs if r.round_name == "R3"} == {"M3", "M1"}
+
+
+def test_a_map_change_time_shorter_than_the_break_changes_nothing():
+    starts = _round_starts(_three_maps(map_change_minutes=5))
+    assert starts["R3"] == datetime(2026, 7, 17, 10, 10)  # R2 ends 9:59 + the 10-minute break
+
+
+def _r3_with_fields_closing_at(hour, minute):
+    closes = datetime(2026, 7, 17, hour, minute)
+    morning = datetime(2026, 7, 18, 9, 0)
+
+    def fit(start, length, pairs):  # the fields close at ``closes`` and open at 9:00 again
+        return morning if start + length > closes and start < morning else start
+
+    return _round_starts(_three_maps(map_change_minutes=30, fit=fit))["R3"]
+
+
+def test_a_round_past_the_end_of_the_day_moves_to_the_next_morning():
+    # R3 would start at 10:30 (its first runs end 10:42).
+    assert _r3_with_fields_closing_at(10, 42) == datetime(2026, 7, 17, 10, 30)
+    assert _r3_with_fields_closing_at(10, 41) == datetime(2026, 7, 18, 9, 0)
+
+
+def test_an_avoid_item_during_the_map_change_wins_without_stacking():
+    avoid = (datetime(2026, 7, 17, 10, 0), datetime(2026, 7, 17, 10, 40))
+
+    def fit(start, length, pairs):
+        return avoid[1] if start < avoid[1] and avoid[0] < start + length else start
+
+    starts = _round_starts(_three_maps(map_change_minutes=30, fit=fit))
+    assert starts["R3"] == datetime(2026, 7, 17, 10, 40)  # not 10:40 + 30

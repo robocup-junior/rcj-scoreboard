@@ -306,6 +306,7 @@ class RescueRunsView(
                 schedule_mode=data["schedule_mode"],
                 require_maps=_is_map_stage(stage),
                 fit=calendar_fit(stage, teams, fields),
+                map_change_minutes=data["map_change_minutes"],
             )
         except ValueError as exc:
             form.add_error(None, str(exc))
