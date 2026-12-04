@@ -22,7 +22,7 @@ from rescue.tests.factories import (
     RescueRoundFactory,
     RescueRunFactory,
 )
-from rescue.tests.views_helpers import _run_stage, _runs_url, _staff
+from rescue.tests.views_helpers import _rescue_league, _run_stage, _runs_url, _staff
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -144,6 +144,16 @@ def test_the_preview_writes_nothing_until_save(client):
     response = w.save(items)
     assert response.status_code == 302
     assert RescueRun.objects.filter(stage=w.stage).count() == 8
+
+
+def test_the_preview_calendar_has_only_this_leagues_fields(client):
+    w = World(client)
+    other = RescueFieldFactory(tournament=w.t, name="Maze 1")
+    other.leagues.add(_rescue_league(w.t, abbrev="RM"))
+
+    tables = w.generate().context["mini"]["data"]["tables"]
+
+    assert {t["name"] for t in tables} == {"F1", "F2"}
 
 
 def test_every_selected_field_is_used_when_rounds_are_fewer_than_fields(client):
