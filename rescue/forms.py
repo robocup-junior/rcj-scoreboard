@@ -1,5 +1,6 @@
 """Forms for Rescue-specific tournament workflows."""
 
+import copy
 import datetime
 import json
 
@@ -32,7 +33,13 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
-from rescue.run_writes import NO_SHOW_LOG, clear_no_show
+from rescue.run_writes import (
+    CLEARING_STATUSES,
+    NO_SHOW_LOG,
+    clear_no_show,
+    plan_status,
+    status_change,
+)
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 
 
@@ -682,26 +689,41 @@ class RescueRunForm(forms.ModelForm):
             # A team that did not come has no result, whatever the form carried.
             cleaned["score"] = cleaned["time_seconds"] = 0
         has_result = cleaned.get("score") or cleaned.get("time_seconds")
-        if status in RescueRun.UNPLAYED_STATUSES and has_result:
-            if "status" in self.changed_data:
+        moved = status and "status" in self.changed_data
+        if moved:
+            # The same rules as the bulk "Set status" (``rescue.run_writes.plan_status``), seen
+            # with the result the form carries.
+            probe = copy.copy(self.instance)  # not yet updated by the form: still the old run
+            probe.score, probe.time_seconds = (
+                cleaned.get("score") or 0,
+                cleaned.get("time_seconds") or 0,
+            )
+            refusal, _wipes = plan_status(probe, status)
+            if refusal:
+                self.add_error("status", refusal[:1].upper() + refusal[1:] + ".")
+            elif status in CLEARING_STATUSES and has_result:
                 self.add_error(
                     "status",
                     "A run with a score or time is played: choose Running, Scored or Signed "
-                    "(unplayed runs are not ranked), or clear the score and time.",
+                    "(unplayed and cancelled runs have no result), or clear the score and time.",
                 )
-            else:
-                cleaned["status"] = RescueRun.status_for_result(
-                    status, cleaned.get("score"), cleaned.get("time_seconds")
-                )
+        elif status in RescueRun.UNPLAYED_STATUSES and has_result:
+            cleaned["status"] = RescueRun.status_for_result(
+                status, cleaned.get("score"), cleaned.get("time_seconds")
+            )
         return cleaned
 
     def save(self, commit=True):
         self.instance.stage = self.stage
-        if self.instance.status == RescueRun.Status.NO_SHOW:
+        if "status" in self.changed_data:
+            # Leave the data consistent for the state moved to, as the bulk action does (a result
+            # cleared in the form but not the raw score or judge log, the no-show marker).
+            status_change(self.instance, self.instance.status, save=False)
+        elif self.instance.status == RescueRun.Status.NO_SHOW:
             self.instance.raw_score = 0
             self.instance.judge_log = dict(NO_SHOW_LOG)
         else:
-            clear_no_show(self.instance)  # staff moved it out of NO_SHOW
+            clear_no_show(self.instance)
         return super().save(commit=commit)
 
 

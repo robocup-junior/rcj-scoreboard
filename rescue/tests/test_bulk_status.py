@@ -8,7 +8,14 @@ from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.run_writes import NO_SHOW_LOG, plan_status, status_change
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.views_helpers import _run_stage, _runs_url, _staff
+from rescue.tests.views_helpers import (
+    _edit_version,
+    _run_edit_data,
+    _run_edit_url,
+    _run_stage,
+    _runs_url,
+    _staff,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -201,3 +208,50 @@ def test_the_bulk_bar_starts_hidden_and_each_row_names_the_statuses_that_wipe_it
     )
     assert 'data-wipes="pending ready cancelled"' in page
     assert scored.pk
+
+
+# -- the run's edit page follows the same rules --------------------------------------------------
+
+
+def _edit(client, run, **changes):
+    """Post the run's edit form with ``changes`` as staff would; the run is re-read."""
+    stage = run.stage
+    tournament = stage.league.tournament
+    client.force_login(_staff(tournament, "rescue.committee"))
+    version = _edit_version(client, tournament, stage, run)
+    url = _run_edit_url(tournament, stage.league, stage, run)
+    response = client.post(url, _run_edit_data(run, version, **changes))
+    run.refresh_from_db()
+    return response
+
+
+def test_a_signed_run_is_not_moved_on_the_edit_page_either(client):
+    run = _scored(S.SIGNED)
+    response = _edit(client, run, status="pending", score=0, time_seconds=0)
+    assert response.status_code == 400 and run.status == S.SIGNED
+    assert run.score == 55 and "signed off" in response.content.decode().lower()
+
+
+def test_clearing_the_score_in_the_form_wipes_what_the_form_does_not_show(client):
+    run = _scored()
+    assert _edit(client, run, status="pending", score=0, time_seconds=0).status_code == 302
+    assert (run.status, run.score, run.raw_score, run.time_seconds, run.judge_log) == (
+        S.PENDING,
+        0,
+        0,
+        0,
+        {},
+    )
+
+
+def test_cancelling_a_scored_run_in_the_form_needs_its_score_cleared_first(client):
+    run = _scored()
+    assert _edit(client, run, status="cancelled").status_code == 400  # the score is still there
+    assert (run.status, run.score) == (S.SCORED, 55)
+    assert _edit(client, run, status="cancelled", score=0, time_seconds=0).status_code == 302
+    assert (run.status, run.raw_score, run.judge_log) == (S.CANCELLED, 0, {})
+
+
+def test_a_cancelled_run_that_kept_its_result_is_flagged_when_it_would_be_wiped():
+    run = _scored(S.CANCELLED)
+    assert plan_status(run, S.PENDING) == (None, True)

@@ -86,7 +86,7 @@ def plan_status(run, to) -> tuple[str | None, bool]:
 
     - Signed (locked by the team's sign-off) moves only to Scored, which keeps the result.
     - Pending, Ready: from the other of the two the status only changes; from Running, Scored,
-      No show or Cancelled the result is wiped (``reset_result``) and a no-show marker dropped.
+      No show or Cancelled the result (a Cancelled run may still hold one) is wiped (``reset_result``) and a no-show marker dropped.
     - Running: from Pending, Ready, Cancelled or No show only the status changes (a no-show
       marker is dropped); from Scored it reopens the run and keeps the result.
     - Scored: needs a result (a score, a time or a judge log); keeps it. Signed likewise, from
@@ -109,7 +109,7 @@ def plan_status(run, to) -> tuple[str | None, bool]:
             return f"no result to mark as {S(to).label.lower()}", False
         if to == S.SIGNED and frm not in (S.RUNNING, S.SCORED):
             return "only a Running or Scored run is signed", False
-    return None, to in CLEARING_STATUSES and result and frm in (S.RUNNING, S.SCORED)
+    return None, to in CLEARING_STATUSES and result
 
 
 def status_change(run, to, *, save=True) -> None:
