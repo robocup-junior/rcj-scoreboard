@@ -114,22 +114,54 @@ def test_single_mode_optional_has_a_none_row_that_clears(tour):
     assert form.is_valid() and form.cleaned_data["team"] is None
 
 
-def _checked(widget, value):
-    html = widget.render("f", value)
+def _checked_in(html):
     return re.findall(r'value="([^"]*)"[^>]*checked', html)
 
 
-def test_a_single_list_without_a_none_row_ticks_its_first_row_like_a_select():
+def _checked(widget, value):
+    return _checked_in(widget.render("f", value))
+
+
+def test_a_plain_single_list_without_an_empty_choice_ticks_its_first_row_like_a_select():
     choices = [("a", "A"), ("b", "B")]
     required = PickList(single=True, choices=choices)
     required.is_required = True
     assert _checked(required, None) == ["a"]
+    assert _checked(required, "b") == ["b"]  # a current value wins
+    optional = PickList(single=True, choices=choices)  # a select without a blank option, too
+    assert _checked(optional, None) == ["a"]
     empty = PickList(single=True, choices=choices, start_empty=True)
     empty.is_required = True
     assert _checked(empty, None) == [] and _checked(empty, "b") == ["b"]
-    assert _checked(required, "b") == ["b"]  # a current value wins
-    optional = PickList(single=True, choices=choices)  # no required flag, no blank choice either
-    assert _checked(optional, None) == ["a"]
+
+
+def test_a_single_list_with_a_placeholder_choice_starts_with_nothing_ticked(tour):
+    from django.template import Context, Template
+
+    class F(forms.Form):
+        region = forms.ChoiceField(
+            choices=[("", "Choose a region"), ("de", "Germany")],
+            widget=PickList(single=True, label="Region"),
+        )
+
+    form = F()
+    html = str(form["region"])
+    assert _checked_in(html) == [] and not form.is_valid()  # a select showed the placeholder
+    assert "region" in F({}).errors  # nothing posted: required
+    assert _checked_in(str(F({})["region"])) == []  # and the re-render guesses nothing
+    tag = Template('{% load picklist_tags %}{% picklist "q" pairs single=True label="Q" %}').render(
+        Context({"pairs": [("yes", "Yes"), ("no", "No")]})
+    )
+    assert _checked_in(tag) == []  # a template list starts empty unless it passes selected
+
+
+def test_a_required_list_of_model_objects_starts_empty_and_says_required(tour):
+    TeamFactory(league=LeagueFactory(tournament=tour), name="Alpha")
+    F = _team_form(required=True)
+    assert _checked_in(str(F()["team"])) == []
+    form = F({})
+    assert not form.is_valid() and "team" in form.errors
+    assert _checked_in(str(form["team"])) == []  # the re-render ticks nothing either
 
 
 def test_a_single_list_with_a_none_row_starts_on_none_and_a_multi_list_on_nothing():

@@ -109,7 +109,7 @@
       <form method="get" action="{% url 'documents:add' slug=tournament.slug abbrev=row.league.abbrev %}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add a document to {{ row.league.abbrev }}">
         <input type="hidden" name="next" value="{{ request.get_full_path }}#league-{{ row.league.pk }}">
         <div><div class="form-label">Add document</div>
-          {% with pk=row.league.pk|stringformat:"s" %}{% picklist "type" row.type_choices single=True submit=False label="Add document" id="add-type-"|add:pk %}{% endwith %}</div>
+          {% with pk=row.league.pk|stringformat:"s" %}{% picklist "type" row.type_choices selected=row.type_choices.0.0 single=True submit=False label="Add document" id="add-type-"|add:pk %}{% endwith %}</div>
         <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
           <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty document"></div>
         <button type="submit" class="btn btn-outline-secondary btn-field">Add document</button>

@@ -33,7 +33,7 @@
         <div class="mb-3" data-loc-type-row>
           <div class="form-label">Type</div>
           {# One Type list per field group; the script shows (and sends) the location's own. #}
-          {% for group, types in type_choices %}<div data-loc-type="{{ group }}" hidden>{% picklist "table_type" types single=True label="Type" id="loc-type-"|add:group %}</div>{% endfor %}
+          {% for group, types in type_choices %}<div data-loc-type="{{ group }}" hidden>{% picklist "table_type" types selected=types.0.0 single=True label="Type" id="loc-type-"|add:group %}</div>{% endfor %}
           {% if can_types %}<p class="form-text mb-0"><a href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a> are added and renamed on their own page.</p>{% endif %}
         </div>
 

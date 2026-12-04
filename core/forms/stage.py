@@ -158,7 +158,6 @@ class StageForm(forms.ModelForm):
             else:
                 # Nothing is suggested after a final: the host chooses the type.
                 self.fields["stage_type"].choices = [("", "Choose a type"), *_STAGE_TYPE_CHOICES]
-                self.fields["stage_type"].widget.start_empty = True
         if self.is_bound:
             # Drop the other types' values (stale JS-hidden inputs) before field
             # validation, or an invalid one would block a submit on a hidden field.

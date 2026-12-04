@@ -605,10 +605,25 @@ def form_findings(pool):
     return found
 
 
+def _raw_has_blank(choices):
+    for value, label in choices:
+        if isinstance(label, (list, tuple)):
+            if _raw_has_blank(label):
+                return True
+        elif str(value) == "":
+            return True
+    return False
+
+
 def single_list_problems(pool):
-    """Every single pick list of a form without a "none" row starts on its first row, as the
-    ``<select>`` it replaced did, so a fresh form posts a value (exactly one row ticked)."""
+    """Every single pick list of a form starts as the ``<select>`` it replaced did.
+
+    A plain ``ChoiceField`` without an empty choice posts its first option: exactly the first row
+    is ticked. One with an empty choice (a placeholder) and a ``ModelChoiceField`` (Django showed
+    "---------") start with nothing ticked, so a submit says "required"; an optional one keeps a
+    none row (``blank=True``) that is ticked. ``start_empty`` is nothing ticked."""
     problems = []
+    seen = 0
     for cls in {c for c in _all_subclasses(forms.BaseForm)}:
         if (
             cls.__module__.split(".")[0]
@@ -620,26 +635,38 @@ def single_list_problems(pool):
             widget = f.widget
             if not isinstance(widget, PickList) or not widget.single:
                 continue
-            if isinstance(f, forms.ModelChoiceField) and f.queryset is None:
+            seen += 1
+            model = isinstance(f, forms.ModelChoiceField)
+            if model and f.queryset is None:
                 continue  # the form sets it in __init__ from a run or stage it was not given
             widget.is_required = f.required
             rows = re.findall(
                 r'<input type="radio" name="x" value="([^"]*)"([^>]*)>', widget.render("x", None)
             )
-            optional = isinstance(f, forms.ModelChoiceField) and not f.required
-            if optional and rows and not any(value == "" for value, _ in rows):
-                problems.append(
-                    f"{cls.__module__}.{cls.__name__}.{name}: an optional ModelChoiceField "
-                    "lost its none row (pass blank=True; Django drops empty_label for a radio)"
-                )
-            if not rows or any(value == "" for value, _ in rows):
-                continue  # empty, or it has a none row
+            if not rows:
+                continue
+            where = f"{cls.__module__}.{cls.__name__}.{name}"
             ticked = [value for value, rest in rows if "checked" in rest]
-            if len(ticked) != 1:
+            has_none_row = any(value == "" for value, _ in rows)
+            if model and not f.required and not has_none_row:
                 problems.append(
-                    f"{cls.__module__}.{cls.__name__}.{name}: a single list without a none row "
-                    f"renders {len(ticked)} rows ticked, not 1"
+                    f"{where}: an optional ModelChoiceField lost its none row (pass blank=True; "
+                    "Django drops empty_label for a radio)"
                 )
+                continue
+            raw_blank = model or _raw_has_blank(f.choices)
+            if widget.start_empty or (raw_blank and f.required):
+                expected = []
+            elif raw_blank:
+                expected = [""]  # optional: the none row
+            else:
+                expected = [rows[0][0]]  # a select posted its first option
+            if ticked != expected:
+                problems.append(
+                    f"{where}: renders {ticked} ticked, the old <select> started on {expected}"
+                )
+    if seen < 20:
+        problems.append(f"the form check saw only {seen} single lists: it is broken")
     return sorted(problems)
 
 

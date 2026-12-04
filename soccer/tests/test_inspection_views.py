@@ -424,6 +424,15 @@ class TestModules:
         assert spare.robot is None
         assert Module.objects.filter(tournament=tournament).count() == 2
 
+    def test_an_empty_assign_says_so_and_a_bad_module_is_still_a_404(
+        self, committee_client, profile, team
+    ):
+        RobotFactory(team=team, number=1)
+        attach = module_url(team, "soccer:robot_module_attach")
+        response = committee_client.post(attach, {}, follow=True)
+        assert response.status_code == 200 and "Pick a module to assign" in html(response)
+        assert committee_client.post(attach, {"module_pk": "999999"}).status_code == 404
+
     def test_module_routes_of_a_rescue_league_are_404(self, client, host, tournament):
         from inspection.tests.factories import LeagueInspectionFactory, staff_client
 
