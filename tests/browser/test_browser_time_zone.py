@@ -5,7 +5,8 @@ from django.conf import settings
 from django.test import Client
 from playwright.sync_api import expect
 
-FORMS = ["/tournaments/new/", "/tournaments/request/"]
+# Site admins are redirected from the request form to the create form, so it needs an ordinary user.
+FORMS = [("/tournaments/new/", "admin_user"), ("/tournaments/request/", "user")]
 
 
 def _page(browser, live_server, user, zone):
@@ -29,10 +30,10 @@ def _zone(page):
     return page.locator("[data-pl-popover]").filter(has=page.locator('input[name="timezone"]'))
 
 
-@pytest.mark.parametrize("url", FORMS)
+@pytest.mark.parametrize(("url", "who"), FORMS)
 @pytest.mark.parametrize("zone", ["Europe/Vienna", "America/New_York"])
-def test_fresh_form_preselects_the_browser_zone(browser, live_server, admin_user, url, zone):
-    context, page = _page(browser, live_server, admin_user, zone)
+def test_fresh_form_preselects_the_browser_zone(browser, live_server, request, url, who, zone):
+    context, page = _page(browser, live_server, request.getfixturevalue(who), zone)
     try:
         page.goto(url)
         expect(_zone(page).locator("[data-pl-pop-btn]")).to_have_text(zone)
@@ -40,9 +41,9 @@ def test_fresh_form_preselects_the_browser_zone(browser, live_server, admin_user
         context.close()
 
 
-@pytest.mark.parametrize("url", FORMS)
-def test_re_render_keeps_the_posted_zone(browser, live_server, admin_user, url):
-    context, page = _page(browser, live_server, admin_user, "Europe/Vienna")
+@pytest.mark.parametrize(("url", "who"), FORMS)
+def test_re_render_keeps_the_posted_zone(browser, live_server, request, url, who):
+    context, page = _page(browser, live_server, request.getfixturevalue(who), "Europe/Vienna")
     try:
         page.goto(url)
         zone = _zone(page)
