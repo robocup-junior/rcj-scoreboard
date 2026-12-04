@@ -99,7 +99,8 @@ def generate_schedule(
 
     ``teams`` is shuffled (via ``rng``, defaulting to the module-level
     ``random``) before being dealt round-robin into ``len(fields)`` columns,
-    exactly like the source generator.
+    like the source generator. Unlike it, the teams run in the same order in every round:
+    each column's teams keep their slots and the columns move from field to field.
 
     ``require_maps=False`` (Rescue Simulation stages, which have no map
     concept -- source: ``models/simRun.js`` carries no ``map`` field)
@@ -144,10 +145,8 @@ def generate_schedule(
 
     for r in range(num_rounds):
         day_count = r // rounds_per_day  # the day the map rotation is on (not always a real day)
-        # Rotate each field-column by one team so a different team visits
-        # this field/normalization-group each round.
-        columns = [(col[1:] + col[:1]) if col else col for col in columns]
-
+        # A team keeps its slot (its place in the round) every round: the column of teams it was
+        # dealt into never changes, only the field that column plays on (``shift_count``).
         if num_fields == 4 and days == 2:
             table = _FOUR_FIELD_TWO_DAY_SHIFTS[day_count] if day_count < 2 else None
             shift_count = table[r % num_fields] if table else r % num_fields

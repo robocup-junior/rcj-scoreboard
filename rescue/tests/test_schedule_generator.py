@@ -348,3 +348,39 @@ def test_an_avoid_item_during_the_map_change_wins_without_stacking():
 
     starts = _round_starts(_three_maps(map_change_minutes=30, fit=fit))
     assert starts["R3"] == datetime(2026, 7, 17, 10, 40)  # not 10:40 + 30
+
+
+def _four_fields(n_teams, mode):
+    return generate_schedule(
+        **_base_kwargs(
+            teams=[f"T{i}" for i in range(n_teams)],
+            fields=[f"F{i}" for i in range(4)],
+            days=None,
+            schedule_mode=mode,
+        )
+    )
+
+
+@pytest.mark.parametrize("mode", [SCHEDULE_MODE_SCRAMBLED, SCHEDULE_MODE_FIXED_MAP])
+@pytest.mark.parametrize("n_teams", [8, 10])
+def test_a_team_keeps_its_slot_in_every_round(n_teams, mode):
+    runs = _four_fields(n_teams, mode)
+    slots = {}  # team -> its slot (the rank of its start within the round) per round
+    for round_name in ("R1", "R2", "R3", "R4"):
+        times = sorted({r.start_time for r in runs if r.round_name == round_name})
+        for r in runs:
+            if r.round_name == round_name:
+                slots.setdefault(r.team_name, []).append(times.index(r.start_time))
+    assert len(slots) == n_teams
+    assert all(len(set(per_round)) == 1 for per_round in slots.values()), slots
+
+
+@pytest.mark.parametrize("n_teams", [8, 10])
+def test_every_team_plays_every_field_and_map_once_and_a_field_keeps_its_map(n_teams):
+    runs = _four_fields(n_teams, SCHEDULE_MODE_SCRAMBLED)
+    for team in {r.team_name for r in runs}:
+        mine = [r for r in runs if r.team_name == team]
+        assert sorted(r.map_name for r in mine) == ["M1", "M2", "M3", "M4"]
+        assert sorted(r.field_name for r in mine) == ["F0", "F1", "F2", "F3"]
+        assert len({r.start_time for r in mine}) == 4  # never two runs at once
+    assert len({(r.field_name, r.map_name) for r in runs}) == 4  # one map per field
