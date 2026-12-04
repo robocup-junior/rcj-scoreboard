@@ -438,8 +438,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
                 DAYS_FIELD,
                 ", ".join(day_label(day) for day in sorted(crossing))
                 + (" has a window" if len(crossing) == 1 else " have windows")
-                + " past midnight. Change it in the referee calendar; saving it here would lose "
-                "the hours after midnight.",
+                + " past midnight, which this page cannot rewrite without losing the hours "
+                "across midnight. Change it in the referee calendar (the referee must be "
+                "active) or with the referee CSV import.",
             )
             return
         problems = availability_problems(person, self.availability_picks(), changed)

@@ -630,16 +630,22 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
 
 
 def _warn_replaced_windows(row: ParsedRow, tournament, tz) -> None:
-    """A create row that joins a person already here (by e-mail, else name) replaces the windows
+    """A create row that joins a person already here (by e-mail or sign-in account, else name) replaces the windows
     that person gave on their application: say so. No assignment check is needed: a person
     without a referee add-on has no matches (the same check, ``availability_problems``, guards
     every other way hours change)."""
+    from django.contrib.auth import get_user_model
+
     from core.people.service import person_without_referee
 
     email = (row.data.get("login_email") or "").strip()
     person = None
     if email:
-        person = tournament.people.filter(email__iexact=email, referee__isnull=True).first()
+        # As the confirm finds them: the person with that e-mail, or on that sign-in account.
+        account = get_user_model().objects.filter(email__iexact=email).first()
+        kind, other = referee_email_holder(tournament, email, account, new=True)
+        if kind == "join":
+            person = other
     if person is None:
         person = person_without_referee(
             tournament, row.data["first_name"], row.data["last_name"], email_less=bool(email)

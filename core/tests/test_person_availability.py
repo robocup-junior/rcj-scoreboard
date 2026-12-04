@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from core.models import PersonAvailability
-from core.people.availability import day_picks, save_days, whole_day_hours
+from core.people.availability import crossing_days, day_picks, save_days, whole_day_hours
 from core.people.models import Person
 from core.people.service import give_role, referee_role
 from core.tests.factories import (
@@ -454,3 +454,93 @@ def test_the_person_page_refuses_to_rewrite_a_window_past_midnight(host_client, 
     assert response.status_code == 400
     assert "past midnight" in str(response.context["form"].errors["available_days"])
     assert _local(person) == [f"{day:%d} 20:00-02:00"]
+
+
+def _past_midnight(person, day):
+    tz = zoneinfo.ZoneInfo(person.tournament.timezone)
+    return PersonAvailability.objects.create(
+        person=person,
+        starts_at=datetime.datetime.combine(day, datetime.time(20), tzinfo=tz),
+        ends_at=datetime.datetime.combine(
+            day + datetime.timedelta(days=1), datetime.time(2), tzinfo=tz
+        ),
+    )
+
+
+def test_a_window_past_midnight_shows_on_both_days_it_touches(public_tournament):
+    t = public_tournament
+    person = PersonFactory(tournament=t)
+    _past_midnight(person, _day(t, 0))
+    picks = day_picks(person)
+    assert picks[_day(t, 0)] == (datetime.time(20), datetime.time(23, 59))
+    assert picks[_day(t, 1)] == (datetime.time(0), datetime.time(2))
+    assert crossing_days(person, {_day(t, 0), _day(t, 1), _day(t, 2)}) == {_day(t, 0), _day(t, 1)}
+
+
+def test_the_person_page_will_not_edit_the_later_day_of_a_window_past_midnight(
+    host_client, public_tournament
+):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    _past_midnight(person, _day(t, 0))
+    isos = [_day(t, 0).isoformat(), _day(t, 1).isoformat()]
+    response = _person_page(
+        host_client,
+        t,
+        person,
+        available_days=isos,
+        # Day one as the form shows it (20:00 to the end of the day): only day two changes.
+        **{f"from_{isos[0]}": "20:00", f"to_{isos[0]}": "23:59"},
+        **{f"from_{isos[1]}": "09:00", f"to_{isos[1]}": "10:00"},
+    )
+    assert response.status_code == 400
+    assert _local(person) == [f"{_day(t, 0):%d} 20:00-02:00"]
+
+
+def test_the_past_midnight_error_shows_at_the_days_and_the_summary_link_has_a_target(
+    host_client, public_tournament
+):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    _past_midnight(person, _day(t, 0))
+    iso = _day(t, 0).isoformat()
+    html = _person_page(
+        host_client,
+        t,
+        person,
+        available_days=[iso],
+        **{f"from_{iso}": "09:00", f"to_{iso}": "12:00"},
+    ).content.decode()
+    assert 'id="id_available_days"' in html  # what the summary's "Days they can help" links to
+    assert 'id="id_available_days_errors"' in html
+    assert "(the referee must be active)" in html
+
+
+def test_an_approved_referee_joining_through_an_approve_at_once_link_is_told_what_was_kept(
+    client, assigned
+):
+    from django.contrib.messages import get_messages
+
+    from core.models import JoinLink
+    from core.tests.factories import RoleFactory
+
+    t = assigned.tournament
+    role = RoleFactory(tournament=t, name="Judge", sport="rescue")
+    link = JoinLink.create_for(t, auto_approve=True, roles=[role])
+    assert link.approves_at_once and not link.enlists_referee
+    client.force_login(assigned.user)
+    iso = _day(t, 0).isoformat()
+    response = client.post(
+        reverse("core:join_code", args=[link.code]),
+        {
+            "first_name": "A",
+            "last_name": "B",
+            "available_days": [iso],
+            f"from_{iso}": "12:00",
+            f"to_{iso}": "14:00",  # the 10:00 match is not inside it
+        },
+    )
+    assert response.status_code == 302
+    texts = [str(m) for m in get_messages(response.wsgi_request)]
+    assert any("left as they were" in text and assigned.match.code in text for text in texts)
+    assert day_picks(assigned.person)[_day(t, 0)] is None  # still the whole day

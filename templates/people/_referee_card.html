@@ -11,7 +11,7 @@
      data-picker="{% if form.review_after %}{{ form.wish_roles.html_name }}{% endif %}"
      data-roles="{{ form.card_role_ids|join:' ' }}"{% if form.card_always %} data-always{% endif %}
      data-notice="Referee questions added below.">
-  <p class="form-text mt-0">{% if form.card_always %}This link signs you up as a referee.{% else %}Because you picked <strong>{{ form.card_wish_label }}</strong>.{% endif %} Only the organizers see these answers.</p>
+  <p class="form-text mt-0">{% if form.card_always %}This link signs you up as a referee.{% else %}Because you picked <strong>{{ form.card_wish_label }}</strong>.{% endif %} Only the organizers and the Soccer committee see these answers.</p>
   <p class="form-text referee-card-nojs">Only if you picked {{ form.card_wish_label }}; otherwise leave this empty.</p>
   {% include "tournament/_form_field.html" with field=form.leagues %}
   {% include "tournament/_form_field.html" with field=form.wanted_leagues %}

@@ -5,7 +5,8 @@
   form. Needs ``form``. {% endcomment %}
 <div class="availability" data-availability>
   <p class="form-text mt-0 mb-2">{{ form.available_days.help_text }}<span class="avail-nojs"> Leave the times empty for the whole day.</span></p>
-  <ul class="availability-times-list">
+  {% if form.available_days.errors %}<span id="{{ form.available_days|error_id }}" class="invalid-feedback d-block mb-2">{% for err in form.available_days.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+  <ul class="availability-times-list" id="{{ form.available_days.auto_id }}" tabindex="-1">
     {% for row in form.availability_rows %}
     <li class="avail-day" data-avail-day>
       <span class="avail-head form-check mb-0">

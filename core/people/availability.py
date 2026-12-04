@@ -80,19 +80,44 @@ def day_picks(
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     if whole is False:
         whole = whole_day_hours(tournament)
+    # A window past midnight counts on each day it touches, cut at the midnights.
     by_day: dict[datetime.date, list] = {}
     for row in person.availability.all():
-        by_day.setdefault(row.starts_at.astimezone(tz).date(), []).append(row)
+        for day, segment in _day_segments(row.starts_at, row.ends_at, tz):
+            by_day.setdefault(day, []).append(segment)
     picks = {}
     for day, rows in sorted(by_day.items()):
-        start = min(r.starts_at for r in rows).astimezone(tz)
-        end = max(r.ends_at for r in rows).astimezone(tz)
+        start = min(r[0] for r in rows)
+        end = max(r[1] for r in rows)
         times = (start.time(), end.time() if end.date() == day else datetime.time(23, 59))
         full_day = (
             times == whole if whole is not None else end - start >= datetime.timedelta(days=1)
         )
         picks[day] = None if full_day else times
     return picks
+
+
+def _day_segments(starts_at, ends_at, tz):
+    """``[(day, (start, end))]``: the window cut at local midnights, in ``tz``."""
+    start, end = starts_at.astimezone(tz), ends_at.astimezone(tz)
+    segments = []
+    day = start.date()
+    while True:
+        midnight = datetime.datetime.combine(
+            day + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+        )
+        segments.append(
+            (
+                day,
+                (
+                    max(start, datetime.datetime.combine(day, datetime.time(), tzinfo=tz)),
+                    min(end, midnight),
+                ),
+            )
+        )
+        if end <= midnight:
+            return segments
+        day += datetime.timedelta(days=1)
 
 
 def save_days(person, picks, *, days=None) -> None:
@@ -121,20 +146,17 @@ def save_days(person, picks, *, days=None) -> None:
 
 
 def crossing_days(person, days) -> set[datetime.date]:
-    """The ``days`` that hold a window running past midnight (it starts that day and ends after
-    the next midnight; a whole calendar day, to midnight itself, does not). :func:`save_days`
-    rewrites a day by its start date and would lose the hours after midnight, so a save that
+    """The ``days`` that a window running past midnight touches, on either side of the midnight
+    (a whole calendar day, to midnight itself, does not run past it). :func:`save_days` rewrites
+    a day by its start date and would lose or double the hours across midnight, so a save that
     would rewrite such a day is refused (the calendar and the CSV import can make them)."""
     tz = zoneinfo.ZoneInfo(person.tournament.timezone)
     crossing = set()
     for row in person.availability.all():
-        start = row.starts_at.astimezone(tz)
-        midnight = datetime.datetime.combine(
-            start.date() + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
-        )
-        if start.date() in days and row.ends_at > midnight:
-            crossing.add(start.date())
-    return crossing
+        segments = _day_segments(row.starts_at, row.ends_at, tz)
+        if len(segments) > 1:
+            crossing.update(day for day, _ in segments)
+    return crossing & set(days)
 
 
 def wanted_windows(person, picks, days) -> list[tuple[datetime.datetime, datetime.datetime]]:

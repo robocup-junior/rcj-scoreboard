@@ -474,3 +474,11 @@ def test_the_wish_list_is_grouped_by_sport_with_one_label_pattern(public_tournam
     assert sports == sorted(sports, key=["Rescue", "OnStage", "Soccer"].index)
     assert "Soccer: Referee" in labels and not any("·" in label for label in labels)
     assert "Rescue: Judge" in labels  # "Rescue judge" in the same pattern
+
+
+def test_the_card_names_teams_without_their_schools(client, volunteer, public_tournament, setup):
+    """Any signed-in account opens the application; a team's school is not public."""
+    html = client.get(_url(public_tournament)).content.decode()
+    assert "Alpha" in html and "Beta" in html
+    assert "Gymnasium Nord" not in html
+    assert "Only the organizers and the Soccer committee see these answers." in html

@@ -587,3 +587,25 @@ def test_a_create_row_with_the_availability_column_says_it_replaces_the_persons_
     assert person.availability.get().ends_at - person.availability.get().starts_at == (
         datetime.timedelta(hours=1)
     )
+
+
+def test_the_preview_finds_a_person_joined_through_their_sign_in_account(
+    host_client, tournament, league
+):
+    """The confirm joins a new referee to the person on the file's login account, so the
+    preview says that person's availability is replaced too."""
+    account = UserFactory(email="mia@example.org")
+    person = PersonFactory(
+        tournament=tournament, first_name="Other", last_name="Name", user=account, email=""
+    )
+    save_days(person, {tournament.start_date: None})
+    day = _day(tournament)
+    header = "first_name,last_name,eligible_leagues,available_windows,login_email"
+    response = _upload(
+        host_client,
+        tournament,
+        f'Mia,Schulz,IR,"{day} 09:00-10:00",mia@example.org',
+        header=header,
+    )
+    assert b"already gave availability" in response.content
+    assert b"availability that replaces what the person gave" in response.content

@@ -137,6 +137,8 @@ class JoinView(FormView):
 
     template_name = "join/form.html"
     form_class = VolunteerForm
+    #: Days an approved referee's application left as they were (``record_application``).
+    availability_kept: list = []
 
     def dispatch(self, request, *args, **kwargs):
         # Before any lookup, so a signed-out caller learns nothing about the code.
@@ -287,6 +289,13 @@ class JoinView(FormView):
             ):
                 return self._my_matches()
             raise
+        if self.availability_kept:
+            # Whichever way they joined: days kept as they were are said once.
+            messages.warning(
+                self.request,
+                "These days were left as they were: " + "; ".join(self.availability_kept) + ". "
+                "Ask the organizers to change them.",
+            )
         if link.approves_at_once:
             if link.gives_referee:
                 messages.success(self.request, f"You joined {tournament.name} as a referee.")
@@ -301,12 +310,6 @@ class JoinView(FormView):
                 self.request,
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
             )
-            if kept := getattr(applicant, "availability_kept", None):
-                messages.warning(
-                    self.request,
-                    "These days were left as they were: " + "; ".join(kept) + ". "
-                    "Ask the organizers to change them.",
-                )
             return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(self.request, "Request sent. You will get an email once it is decided.")
         return redirect("core:join_code", code=link.code)
@@ -314,7 +317,7 @@ class JoinView(FormView):
     def _ask(self, form, can, wanted) -> Person:
         """The application a person who joined through a link leaves for the approvers: their
         wishes, then the wanted leagues ranked before the ones they only can referee."""
-        return record_application(
+        person = record_application(
             self.tournament,
             self.request.user,
             first_name=form.cleaned_data["first_name"],
@@ -328,6 +331,8 @@ class JoinView(FormView):
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
         )
+        self.availability_kept = getattr(person, "availability_kept", [])
+        return person
 
     def _offers(self, can, wanted) -> bool:
         """At once through a link without the referee role, they picked leagues to referee: an
@@ -356,6 +361,7 @@ class JoinView(FormView):
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
         )
+        self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None
 
 
