@@ -98,15 +98,11 @@ def label_of(run) -> str:
 def double_booked(tournament) -> set[int]:
     """The scheduled runs of ``tournament`` whose judge is on another run at the same time."""
     spans: dict[int, list] = {}
-    seats = (
-        RunPerson.objects.filter(
-            role=people.JUDGE,
-            run__stage__league__tournament=tournament,
-            run__start_time__isnull=False,
-        )
-        .exclude(run__status=RescueRun.Status.CANCELLED)
-        .select_related("run__round", "run__map")
-    )
+    seats = RunPerson.objects.filter(
+        role=people.JUDGE,
+        run__stage__league__tournament=tournament,
+        run__start_time__isnull=False,
+    ).select_related("run__round", "run__map")
     for seat in seats:
         run = seat.run
         spans.setdefault(seat.user_id, []).append(

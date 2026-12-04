@@ -84,8 +84,8 @@ def test_the_judges_no_show_scores_zero_and_locks_the_run(client, stage_type):
     assert 'name="no_show"' not in client.get(url).content.decode()
 
 
-@pytest.mark.parametrize("locked", [RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED])
-def test_a_signed_or_cancelled_run_cannot_be_marked_no_show(client, locked):
+@pytest.mark.parametrize("locked", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
+def test_a_signed_or_no_show_run_cannot_be_marked_no_show(client, locked):
     tournament, stage, run = _world(status=locked, score=42, raw_score=42)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -138,7 +138,7 @@ def test_a_no_show_alone_ranks_the_team_with_zero():
 
 
 def test_staff_set_and_undo_a_no_show_on_the_edit_form(client):
-    tournament, stage, run = _world(status=RescueRun.Status.READY, score=0)
+    tournament, stage, run = _world(status=RescueRun.Status.PENDING, score=0)
     client.force_login(_staff(tournament, "rescue.committee"))
 
     def edit(**changes):
@@ -153,8 +153,8 @@ def test_staff_set_and_undo_a_no_show_on_the_edit_form(client):
     assert (run.status, run.score, run.raw_score, run.time_seconds) == (NO_SHOW, 0, 0, 0)
     assert run.judge_log == {"no_show": True}
 
-    assert edit(status="ready").status_code == 302
-    assert (run.status, run.score, run.judge_log) == (RescueRun.Status.READY, 0, {})
+    assert edit(status="pending").status_code == 302
+    assert (run.status, run.score, run.judge_log) == (RescueRun.Status.PENDING, 0, {})
 
 
 def test_the_runs_list_filters_and_marks_no_shows_in_bulk(client):

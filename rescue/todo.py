@@ -27,7 +27,7 @@ from rescue.models import (
 )
 
 #: A run in one of these statuses past its start has not been scored.
-_UNSCORED = (RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.RUNNING)
+_UNSCORED = (RescueRun.Status.PENDING, RescueRun.Status.RUNNING)
 
 
 @dataclass

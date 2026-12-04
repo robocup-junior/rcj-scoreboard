@@ -21,8 +21,7 @@ class RescueFeed:
     @staticmethod
     def ical(request):
         """The feed's runs (``core.ical.providers``). A league or whole-tournament feed carries
-        the placed runs of its rescue leagues as the public sees them (no draft stage, no
-        cancelled run), with the team and the field; a referee feed the runs the referee's
+        the placed runs of its rescue leagues as the public sees them (no draft stage), with the team and the field; a referee feed the runs the referee's
         account judges. A team's runs come with its schedule (``core.ical.team``)."""
         from core.ical.export import ExportItem
         from core.models import Stage
@@ -44,10 +43,8 @@ class RescueFeed:
             word = "Judge"
         else:
             return []
-        runs = (
-            runs.filter(start_time__isnull=False)
-            .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("stage__league", "team", "field", "map", "round")
+        runs = runs.filter(start_time__isnull=False).select_related(
+            "stage__league", "team", "field", "map", "round"
         )
         return [
             ExportItem(
@@ -70,7 +67,6 @@ class RescueFeed:
         locked = ctx.tournament.is_archived
         runs = list(
             RescueRun.objects.filter(stage__league__in=leagues)
-            .exclude(status=RescueRun.Status.CANCELLED)
             .select_related("stage__league", "team", "field", "map", "round")
             .order_by("start_time", "pk")
         )

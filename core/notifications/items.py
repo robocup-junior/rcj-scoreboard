@@ -244,7 +244,6 @@ def rescue_run_items(tournament) -> list[Item]:
         RescueRun.Status.SCORED,
         RescueRun.Status.SIGNED,
         RescueRun.Status.NO_SHOW,
-        RescueRun.Status.CANCELLED,
     )
     items = []
     for run in runs:
@@ -260,8 +259,7 @@ def rescue_run_items(tournament) -> list[Item]:
                     "round": run.round.name if run.round else "",
                     "status": run.status,
                 },
-                finished=run.status in done and run.status != RescueRun.Status.CANCELLED,
-                cancelled=run.status == RescueRun.Status.CANCELLED,
+                finished=run.status in done,
                 category=reminders.MATCH,
                 discipline="rescue",
                 league_id=run.stage.league_id,

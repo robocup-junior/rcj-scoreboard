@@ -167,12 +167,10 @@ class RescueRun(models.Model):
     ``MAP_STAGE_TYPES``)."""
 
     class Status(models.TextChoices):
-        PENDING = "pending", "Pending"
-        READY = "ready", "Ready"
+        PENDING = "pending", "Not started"
         RUNNING = "running", "Running"
         SCORED = "scored", "Scored"
         SIGNED = "signed", "Signed"
-        CANCELLED = "cancelled", "Cancelled"
         #: The team did not come: a played run with score 0 and no time (``run_writes.set_no_show``).
         NO_SHOW = "no_show", "No show"
 
@@ -271,7 +269,7 @@ class RescueRun(models.Model):
         )
 
     #: Statuses of a run that has not been played; such runs are not ranked.
-    UNPLAYED_STATUSES = (Status.PENDING, Status.READY)
+    UNPLAYED_STATUSES = (Status.PENDING,)
 
     @classmethod
     def status_for_result(cls, status, score, time_seconds):

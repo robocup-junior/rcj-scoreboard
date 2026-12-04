@@ -86,7 +86,7 @@ class Migration(migrations.Migration):
                 ('score', models.IntegerField(default=0)),
                 ('raw_score', models.IntegerField(default=0)),
                 ('time_seconds', models.PositiveIntegerField(default=0)),
-                ('status', models.CharField(choices=[('pending', 'Pending'), ('ready', 'Ready'), ('running', 'Running'), ('scored', 'Scored'), ('signed', 'Signed'), ('cancelled', 'Cancelled'), ('no_show', 'No show')], default='pending', max_length=16)),
+                ('status', models.CharField(choices=[('pending', 'Not started'), ('running', 'Running'), ('scored', 'Scored'), ('signed', 'Signed'), ('no_show', 'No show')], default='pending', max_length=16)),
                 ('adjustment', models.SmallIntegerField(default=0, help_text='Percentage adjustment applied to the raw score.', validators=[django.core.validators.MinValueValidator(-100), django.core.validators.MaxValueValidator(100)])),
                 ('comment', models.TextField(blank=True)),
                 ('judge_log', models.JSONField(blank=True, default=dict, help_text="Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/exitBonus/showedUp/misidentification) driving score/raw_score via rescue.judging's ported scoring engine. Empty when scored the plain manual way instead. Source: rcj-rescue-cms-1's persistent per-run tiles/LoPs/rescueOrder fields, consumed by helper/scoreCalculatorRules/2026.js.")),

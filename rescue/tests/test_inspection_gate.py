@@ -328,34 +328,20 @@ def test_run_edit_refuses_scoring_a_blocked_team_assigned_in_the_same_post(clien
     assert run.team_id == team.pk
 
 
-def test_run_edit_cancels_a_blocked_run(client):
-    """A no-show is cancelled without an inspection; its result still cannot change."""
+def test_run_edit_marks_a_blocked_run_a_no_show(client):
+    """A no-show needs no inspection; a result still cannot be entered."""
     tournament, stage, _team, run = _setup("block")
     _host(client, tournament)
-    resp, url = _edit(client, tournament, stage, run, _edit_data(run, status="cancelled", score=5))
+    resp, url = _edit(client, tournament, stage, run, _edit_data(run, status="scored", score=5))
     assert resp.status_code == 400
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
     statuses = [v for v, _ in client.get(url).context["form"].fields["status"].choices]
-    assert "cancelled" in statuses and "scored" not in statuses
-    resp, _ = _edit(client, tournament, stage, run, _edit_data(run, status="cancelled"))
+    assert "no_show" in statuses and "scored" not in statuses
+    resp, _ = _edit(client, tournament, stage, run, _edit_data(run, status="no_show"))
     assert resp.status_code == 302
     run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.CANCELLED, 0)
-
-
-def test_run_edit_gates_a_cancelled_run_that_is_scored_again(client):
-    """Cancelling skips the gate; giving the run a result again does not."""
-    tournament, stage, _team, run = _setup("block")
-    _host(client, tournament)
-    resp, _ = _edit(client, tournament, stage, run, _edit_data(run, status="cancelled"))
-    assert resp.status_code == 302
-    run.refresh_from_db()
-    resp, _ = _edit(client, tournament, stage, run, _edit_data(run, status="scored", score=50))
-    assert resp.status_code == 400
-    assert "cannot play" in resp.content.decode()
-    run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.CANCELLED, 0)
+    assert (run.status, run.score) == (RescueRun.Status.NO_SHOW, 0)
 
 
 def test_run_edit_moves_a_blocked_run_to_a_cleared_team_from_the_locked_form(client):
@@ -374,18 +360,18 @@ def test_run_edit_moves_a_blocked_run_to_a_cleared_team_from_the_locked_form(cli
     assert (run.team_id, run.score, run.status) == (cleared.pk, 0, RescueRun.Status.PENDING)
 
 
-def test_run_edit_reopens_a_cancelled_run_while_blocked(client):
-    """Back to Pending is a schedule edit; a result still needs the inspection."""
+def test_run_edit_reopens_a_no_show_run_while_blocked(client):
+    """Back to Not started is a schedule edit; a result still needs the inspection."""
     tournament, stage, _team, run = _setup("block")
     _host(client, tournament)
-    _edit(client, tournament, stage, run, _edit_data(run, status="cancelled"))
+    _edit(client, tournament, stage, run, _edit_data(run, status="no_show"))
     run.refresh_from_db()
     resp, url = _edit(client, tournament, stage, run, _edit_data(run, status="pending"))
     assert resp.status_code == 302
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
     statuses = [v for v, _ in client.get(url).context["form"].fields["status"].choices]
-    assert "ready" in statuses and "scored" not in statuses
+    assert "pending" in statuses and "scored" not in statuses
 
 
 @pytest.mark.parametrize("earlier_pass", [False, True])

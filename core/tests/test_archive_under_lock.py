@@ -881,14 +881,14 @@ def test_rescue_judge_refuses_an_archive_after_dispatch(
     host_client, tournament, dispatch_sees_live
 ):
     stage = _rescue_stage(tournament, RESCUE_STAGE_TYPE_SIMULATION)
-    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.READY)
+    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
     _archive(tournament)
     response = host_client.post(
         _rescue_url("stage_run_judge_simulation", stage, run_pk=run.pk), {"score": 10}
     )
     _assert_locked_page(response)
     run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.READY, 0)
+    assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
 
 
 @pytest.mark.parametrize("name", ["stage_map_editor", "stage_map_import"])

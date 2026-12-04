@@ -31,7 +31,7 @@ from decimal import Decimal
 from rescue.models import RescuePublishing, RescueRankingConfig, RescueRun
 
 #: Only runs that actually took place count toward the ranking (a NO_SHOW counts as a run
-#: scored 0). PENDING/READY runs are still scheduled and CANCELLED runs never happened; letting
+#: scored 0). Not started runs are still scheduled; letting
 #: their zero scores into the best-N list would drag down normalized means.
 RANKED_RUN_STATUSES = (
     RescueRun.Status.RUNNING,

@@ -349,18 +349,6 @@ def test_a_stale_run_shift_is_a_409_with_the_state(host_client, w):
     assert run.start_time == at(w.t, 9)
 
 
-def test_a_cancelled_run_is_refused_and_not_draggable(host_client, host, w):
-    w.run.status = RescueRun.Status.CANCELLED
-    w.run.save()
-    data = build_calendar_data(w.t, staff_snapshot(host, w.t))
-    runs = {m["id"] for m in data["matches"] + data["unplaced"] if m["kind"] == "run"}
-    assert w.run.pk not in runs
-    r = move(host_client, w.run, w.f1, "11:00")
-    assert r.status_code == 400
-    w.run.refresh_from_db()
-    assert w.run.start_time == at(w.t, 9)
-
-
 def test_two_judges_on_one_calendar_item_are_both_named(host_client, w):
     jo = UserFactory(first_name="Jo", last_name="Judge")
     al = UserFactory(first_name="Al", last_name="Aide")

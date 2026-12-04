@@ -89,9 +89,9 @@ def round_tables(league) -> list[RoundTable]:
             RescueRound.objects.filter(pk__in=published[stage.pk]), key=natural_name_key
         )
         runs = list(
-            RescueRun.objects.filter(stage=stage, team__isnull=False, round__in=rounds)
-            .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("team")
+            RescueRun.objects.filter(
+                stage=stage, team__isnull=False, round__in=rounds
+            ).select_related("team")
         )
         counting = counting_runs(
             [run for run in runs if run.status in PUBLIC_RUN_STATUSES], settings.rerun_rule

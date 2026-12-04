@@ -48,7 +48,7 @@ from rescue.forms import (
 )
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRound, RescueRun
-from rescue.run_writes import plan_status, status_change
+from rescue.run_writes import BULK_STATUS_CHOICES, plan_bulk_status, status_change
 from rescue.schedule_fit import calendar_fit
 from rescue.schedule_generator import generate_schedule
 from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
@@ -184,7 +184,9 @@ class RescueRunsView(
             )
             run.judge_busy = run.pk in busy
             # Statuses that would wipe this run's result: the bulk bar asks before applying them.
-            run.wipes = " ".join(to for to in RescueRun.Status.values if plan_status(run, to)[1])
+            run.wipes = " ".join(
+                to for to, _label in BULK_STATUS_CHOICES if plan_bulk_status(run, to)[1]
+            )
         rounds = dict(stage.rescue_rounds.values_list("pk", "name"))
         fields = self.field_names(stage)
         teams = self.team_names(stage)
@@ -214,6 +216,7 @@ class RescueRunsView(
             "page_query": query.urlencode(),
             "runs": page.object_list,
             "played_statuses": PLAYED_RUN_STATUSES,
+            "bulk_status_choices": BULK_STATUS_CHOICES,
             "can_set_status": Cap.RESULTS_ENTER in self.staff.caps(stage.league)
             and not self.tournament.is_archived,
         }
@@ -487,7 +490,7 @@ class RescueRunsView(
         if Cap.RESULTS_ENTER not in self.staff.caps(stage.league):
             raise PermissionDenied
         target = request.POST.get("status", "")
-        if target not in RescueRun.Status.values:
+        if target not in dict(BULK_STATUS_CHOICES):
             messages.error(request, "Pick the status to set.")
             return redirect(self.page_url())
         moved, left, stale = 0, [], 0
@@ -498,7 +501,7 @@ class RescueRunsView(
                 if shown.isdigit() and int(shown) != run.version:
                     stale += 1
                     continue
-                refusal, _destroys = plan_status(run, target)
+                refusal, _destroys = plan_bulk_status(run, target)
                 if refusal:
                     left.append(f"{plan.label_of(run)} ({refusal})")
                     continue

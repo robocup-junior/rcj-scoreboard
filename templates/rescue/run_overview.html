@@ -136,7 +136,7 @@
       </div>
       {% if can_set_status %}
       <div class="d-flex flex-wrap gap-2 align-items-start">
-        <div><div data-check="picked" data-check-name="status" data-check-for="set_status" data-check-message="Pick the status to set.">{% picklist "status" status_choices single=True empty="Pick a status" label="Status for the ticked runs" id="bulk-status" %}</div></div>
+        <div><div data-check="picked" data-check-name="status" data-check-for="set_status" data-check-message="Pick the status to set.">{% picklist "status" bulk_status_choices single=True empty="Pick a status" label="Status for the ticked runs" id="bulk-status" %}</div></div>
         <button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="set_status" data-bulk-status-button>Set status</button>
       </div>
       {% endif %}

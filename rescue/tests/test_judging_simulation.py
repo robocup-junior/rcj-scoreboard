@@ -100,7 +100,7 @@ def test_judge_simulation_post_clamps_time_to_600_seconds(client):
     assert run.time_seconds == 600
 
 
-@pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED])
+@pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
 def test_judge_simulation_post_rejected_when_locked(client, locked_status):
     tournament = TournamentFactory(is_public=False)
     stage = _simulation_stage(tournament)

@@ -224,7 +224,7 @@ def _map_run_status(doc):
     "2" means "scored, timer done". ``sign.captain``/``sign.referee`` are
     only populated once both signatures are collected on the digital
     scoresheet, which is scoreboard's SIGNED state. There is no CMS
-    analog for CANCELLED; an import never produces it.
+    analog for a cancelled run (a run that is not played is deleted, not cancelled).
     """
     sign = doc.get("sign") or {}
     if sign.get("captain") and sign.get("referee"):
@@ -239,7 +239,7 @@ def _map_run_status(doc):
     if raw_status >= 2:
         return RescueRun.Status.SCORED
     if raw_status == 1:
-        return RescueRun.Status.READY
+        return RescueRun.Status.PENDING
     return RescueRun.Status.RUNNING
 
 

@@ -5,8 +5,7 @@ and the ``"run"`` mover the calendar's move, unplace and shift endpoints dispatc
 Runs are movable (user decision 2026-11-18, replacing D-RES-03-1). ``evaluate_run_move`` says
 what a move would mean, like ``soccer.calendar.moves.evaluate`` does for a match:
 
-* refused (red, never written): the field is not a rescue field the run's league may use, or
-  the run is cancelled;
+* refused (red, never written): the field is not a rescue field the run's league may use;
 * amber (confirmable, by kind): the run falls outside the tournament's dates or the field's
   hours for its league, the field is a test field the run is not already on, the field is busy
   then (another run, a match, a calendar item holding it), the team is busy (its match, run or
@@ -97,7 +96,6 @@ def _other_runs(tournament, start, end, exclude):
             # No run is longer than a day: a cheap lower bound before the exact length check.
             start_time__gt=start - datetime.timedelta(days=1),
         )
-        .exclude(status=RescueRun.Status.CANCELLED)
         .exclude(pk__in=list(exclude))
         .select_related("team", "field", "map", "round")
     )
@@ -174,9 +172,6 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
     league = run.stage.league
-    if run.status == RescueRun.Status.CANCELLED:
-        verdict.refused.append("A cancelled run is not on the calendar.")
-        return verdict
     if location is None or not Field.usable_by(league).filter(pk=location.pk).exists():
         name = location.name if location is not None else "That location"
         verdict.refused.append(f"{name} is not a rescue field {league.abbrev} may use.")
@@ -300,9 +295,7 @@ def check_run_change(run, start, location, confirmed_kinds, *, judges=None, resi
     (``{"lines", "strong", "kinds"}``) or ``None``. Refused when ``verdict.refused``."""
     if start is None:
         verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
-        if run.status == RescueRun.Status.CANCELLED:
-            verdict.refused.append("A cancelled run is not on the calendar.")
-        elif location.pk != run.field_id and not (
+        if location.pk != run.field_id and not (
             Field.usable_by(run.stage.league).filter(pk=location.pk).exists()
         ):
             league = run.stage.league.abbrev

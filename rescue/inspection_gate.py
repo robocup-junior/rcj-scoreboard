@@ -18,7 +18,7 @@ from inspection.sports import SportDefaults
 from rescue.models import RescueRun
 
 #: A run in these statuses can still be played (and so be gated).
-OPEN_STATUSES = (RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.RUNNING)
+OPEN_STATUSES = (RescueRun.Status.PENDING, RescueRun.Status.RUNNING)
 
 
 def run_labels(runs) -> dict[int, str]:
@@ -29,7 +29,6 @@ def run_labels(runs) -> dict[int, str]:
     mine: dict[int, dict[int, list[int]]] = {}
     for team_id, stage_id, pk in (
         RescueRun.objects.filter(team_id__in={run.team_id for run in runs})
-        .exclude(status=RescueRun.Status.CANCELLED)
         .order_by(F("start_time").asc(nulls_last=True), "pk")
         .values_list("team_id", "stage_id", "pk")
     ):
@@ -55,9 +54,7 @@ def run_error(robot, setup, run, *, correcting=False) -> str | None:
     """Why a full inspection cannot be recorded for ``run`` (None when it can)."""
     if setup.mode != setup.Mode.EVERY_GAME:
         return "This league does not inspect before every run."
-    if run.status == RescueRun.Status.CANCELLED or (
-        not correcting and run.status not in OPEN_STATUSES
-    ):
+    if not correcting and run.status not in OPEN_STATUSES:
         return "That is not an upcoming run."
     if run.team_id != robot.team_id:
         return "That is not a run of this team."
@@ -75,7 +72,6 @@ class RescueOccasions(OccasionKind):
     noun_plural = "runs"
     start_field = "start_time"
     open_statuses = OPEN_STATUSES
-    cancelled_status = RescueRun.Status.CANCELLED
     pregame_word = "pre-run"
     names_single_robot = True
     panel_id = "before-run"

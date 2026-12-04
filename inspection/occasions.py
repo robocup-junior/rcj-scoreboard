@@ -33,7 +33,7 @@ class OccasionKind:
     noun: str  # "match" / "run": the key prefix, the words in messages, the removal kind
     start_field: str  # the model's start time ("scheduled_start", "start_time")
     open_statuses: tuple  # statuses that can still be played (and so be gated)
-    cancelled_status: str
+    cancelled_status: str | None = None  # a status that takes the row off the schedule, if any
     order_tail: tuple = ("pk",)  # tie-breakers after the start time
     select: tuple = ("stage__league__tournament",)
     noun_plural: str  # "matches" / "runs"
@@ -369,16 +369,13 @@ class OccasionKind:
 
     def _rows_on(self, team_ids, day: datetime.date, tournament):
         start, end = day_bounds(day, tournament_tz(tournament))
-        return (
-            self.queryset()
-            .filter(
-                self.team_q(team_ids),
-                **{f"{self.start_field}__gte": start, f"{self.start_field}__lt": end},
-            )
-            .exclude(status=self.cancelled_status)
-            .select_related(*self.select)
-            .order_by(self.start_field, "pk")
+        rows = self.queryset().filter(
+            self.team_q(team_ids),
+            **{f"{self.start_field}__gte": start, f"{self.start_field}__lt": end},
         )
+        if self.cancelled_status is not None:
+            rows = rows.exclude(status=self.cancelled_status)
+        return rows.select_related(*self.select).order_by(self.start_field, "pk")
 
     def first_occasions_on(self, teams, day: datetime.date) -> dict[int, Occasion]:
         """``{team id: its first occasion on the tournament-local day}`` for ``teams`` (all of

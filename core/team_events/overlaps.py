@@ -183,9 +183,7 @@ def overlap_warnings(
                 team_id__in=watched_teams,
                 start_time__gte=lo - _LONGEST_RUN,
                 start_time__lt=hi,
-            )
-            .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("round", "map")
+            ).select_related("round", "map")
         )
         if watched_teams
         else []

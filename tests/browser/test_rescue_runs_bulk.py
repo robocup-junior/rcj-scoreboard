@@ -61,7 +61,7 @@ def test_set_status_asks_in_red_with_the_count_before_it_clears_a_result(host_pa
     page.get_by_role("checkbox", name="Tick every run shown").check()
     bar = page.get_by_role("region", name="Actions for the ticked runs")
     bar.locator("[data-pl-popover]:has(#bulk-status) [data-pl-pop-btn]").click()
-    page.locator("#bulk-status").get_by_label("Pending", exact=True).check()
+    page.locator("#bulk-status").get_by_label("Not started", exact=True).check()
     bar.get_by_role("button", name="Set status").click()
 
     dialog = page.locator("dialog[open]")
@@ -71,7 +71,7 @@ def test_set_status_asks_in_red_with_the_count_before_it_clears_a_result(host_pa
 
     bar.get_by_role("button", name="Set status").click()
     page.locator("dialog[open]").get_by_role("button", name="Clear and set").click()
-    expect(page.get_by_text("1 run set to Pending")).to_be_visible()
+    expect(page.get_by_text("1 run set to Not started")).to_be_visible()
     assert not RescueRun.objects.filter(status="scored").exists()
     assert RescueRun.objects.filter(score=0, time_seconds=0).count() == 2
 
@@ -83,9 +83,9 @@ def test_set_status_to_a_state_that_wipes_nothing_does_not_ask(host_page, smoke)
     _tick(page, "Team 0")
     bar = page.get_by_role("region", name="Actions for the ticked runs")
     bar.locator("[data-pl-popover]:has(#bulk-status) [data-pl-pop-btn]").click()
-    page.locator("#bulk-status").get_by_label("Ready", exact=True).check()
+    page.locator("#bulk-status").get_by_label("No show", exact=True).check()
     bar.get_by_role("button", name="Set status").click()
-    expect(page.get_by_text("1 run set to Ready")).to_be_visible()
+    expect(page.get_by_text("1 run set to No show")).to_be_visible()
 
 
 def test_the_bulk_bar_says_what_is_missing_before_it_posts(host_page, smoke):

@@ -145,7 +145,7 @@ def test_run_overview_bulk_delete_skips_played_runs_and_reports_them(client, rol
         RescueRun.Status.NO_SHOW,
     }
     texts = [str(m) for m in get_messages(resp.wsgi_request)]
-    assert "Deleted 3 run(s)." in texts
+    assert "Deleted 1 run(s)." in texts
     assert any(text.startswith("Skipped 4 played run(s)") for text in texts)
 
 
@@ -176,10 +176,10 @@ def test_run_edit_updates_fields(client):
 
 def test_run_edit_rejects_form_opened_before_the_run_was_scored(client):
     """A host who opened the form before a judge scored the run must not
-    save READY/0 over the judge's result."""
+    save PENDING/0 over the judge's result."""
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, status=RescueRun.Status.READY)
+    run = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     stale_version = _edit_version(client, tournament, stage, run)
 
@@ -190,7 +190,7 @@ def test_run_edit_rejects_form_opened_before_the_run_was_scored(client):
 
     resp = client.post(
         _run_edit_url(tournament, stage.league, stage, run),
-        _run_edit_data(run, stale_version, status=RescueRun.Status.READY, score=0),
+        _run_edit_data(run, stale_version, status=RescueRun.Status.PENDING, score=0),
     )
 
     assert resp.status_code == 409

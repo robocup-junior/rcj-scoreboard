@@ -705,7 +705,7 @@ class RescueRunForm(forms.ModelForm):
                 self.add_error(
                     "status",
                     "A run with a score or time is played: choose Running, Scored or Signed "
-                    "(unplayed and cancelled runs have no result), or clear the score and time.",
+                    "(a run not started has no result), or clear the score and time.",
                 )
         elif status in RescueRun.UNPLAYED_STATUSES and has_result:
             cleaned["status"] = RescueRun.status_for_result(

@@ -13,14 +13,13 @@ from core.archive import lock_tournament
 from rescue.models import RescueRun
 
 #: Run statuses past which the judge UIs stop accepting scoring: SIGNED
-#: means the team has signed off on the result, CANCELLED means the run never
-#: happened. RUNNING/READY/PENDING/SCORED stay open, since re-judging (e.g. to
+#: means the team has signed off on the result, NO_SHOW that the team did not come.
+#: RUNNING/PENDING/SCORED stay open, since re-judging (e.g. to
 #: fix a mis-tap) is legitimate right up to sign-off. The judge views
 #: soft-reject (``messages.error`` + redirect) rather than 403, like
 #: ``rescue.views.maps._map_has_locked_runs``.
 LOCKED_JUDGE_RUN_STATUSES = (
     RescueRun.Status.SIGNED,
-    RescueRun.Status.CANCELLED,
     RescueRun.Status.NO_SHOW,
 )
 
@@ -69,30 +68,33 @@ def reset_result(run) -> None:
     run.judge_log = {}
 
 
-#: Moving a run to these states wipes its result (the run is not played, or never was).
-CLEARING_STATUSES = (
-    RescueRun.Status.PENDING,
-    RescueRun.Status.READY,
-    RescueRun.Status.CANCELLED,
-)
+#: Moving a run to Not started wipes its result.
+CLEARING_STATUSES = (RescueRun.Status.PENDING,)
+
+#: What the Runs page's bulk "Set status" offers (Running and Signed come from the judge screen).
+BULK_STATUS_CHOICES = [
+    (RescueRun.Status.PENDING, "Not started"),
+    (RescueRun.Status.NO_SHOW, "No show"),
+    (RescueRun.Status.SCORED, "Scored (reopens a signed run)"),
+]
 
 
 def plan_status(run, to) -> tuple[str | None, bool]:
-    """What staff's bulk "Set status" does to ``run`` when moving it to ``to``: ``(refusal,
-    destroys)``. ``refusal`` is the reason it is left as it is (``None``: it moves);
-    ``destroys`` is whether the move wipes a judged result (the bulk bar asks first).
+    """Whether ``run`` may move to ``to`` (the one rule table of the run's edit form and the Runs
+    page's bulk "Set status"): ``(refusal, destroys)``. ``refusal`` is the reason it is left as it
+    is (``None``: it moves); ``destroys`` is whether the move wipes a judged result (the bulk bar
+    asks first).
 
     From -> to (``status_change`` applies it; a run already there is skipped):
 
     - Signed (locked by the team's sign-off) moves only to Scored, which keeps the result.
-    - Pending, Ready: from the other of the two the status only changes; from Running, Scored,
-      No show or Cancelled the result (a Cancelled run may still hold one) is wiped (``reset_result``) and a no-show marker dropped.
-    - Running: from Pending, Ready, Cancelled or No show only the status changes (a no-show
-      marker is dropped); from Scored it reopens the run and keeps the result.
+    - Not started: from Running, Scored or No show the result is wiped (``reset_result``) and a
+      no-show marker dropped.
+    - Running: from Not started or No show only the status changes (a no-show marker is dropped);
+      from Scored it reopens the run and keeps the result.
     - Scored: needs a result (a score, a time or a judge log); keeps it. Signed likewise, from
       Running or Scored only.
-    - Cancelled: wipes a result like Pending does.
-    - No show: only from Pending or Ready, as the judge's button: score 0, no time, locked.
+    - No show: only from Not started, as the judge's button: score 0, no time, locked.
     """
     S = RescueRun.Status
     frm = run.status
@@ -103,13 +105,24 @@ def plan_status(run, to) -> tuple[str | None, bool]:
     result = has_result(run)
     if to == S.NO_SHOW:
         if frm not in RescueRun.UNPLAYED_STATUSES:
-            return "only runs not yet played (Pending, Ready) become a no show", False
+            return "only runs not yet started become a no show", False
     elif to in (S.SCORED, S.SIGNED):
         if not result:
             return f"no result to mark as {S(to).label.lower()}", False
         if to == S.SIGNED and frm not in (S.RUNNING, S.SCORED):
             return "only a Running or Scored run is signed", False
     return None, to in CLEARING_STATUSES and result
+
+
+def plan_bulk_status(run, to) -> tuple[str | None, bool]:
+    """:func:`plan_status` for the Runs page's bulk bar, which offers only Not started, No show
+    and Scored, and Scored only to reopen a Signed run."""
+    S = RescueRun.Status
+    if to not in dict(BULK_STATUS_CHOICES):
+        return "that status is set on the judge screen", False
+    if to == S.SCORED and run.status != S.SIGNED:
+        return "only a signed run is reopened as Scored", False
+    return plan_status(run, to)
 
 
 def status_change(run, to, *, save=True) -> None:
