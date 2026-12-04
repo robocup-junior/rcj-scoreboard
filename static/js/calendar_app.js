@@ -530,6 +530,7 @@
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
   }
   let G = null; // geometry of the last render
+  let gridW = 0; // the host's width when the last render ended: the resize observer re-renders only for another one
   function renderGrid() {
     const el = host();
     const sl = el.scrollLeft, st = el.scrollTop;
@@ -549,6 +550,7 @@
     for (const day of days) cal.append(renderDay(day, cols, total, height, league));
     el.append(cal);
     el.scrollLeft = sl; el.scrollTop = st;
+    gridW = el.clientWidth;
     if (SHIFT) drawShiftGhosts();
   }
   /* Runs of neighbouring columns of one group (Soccer fields, Rooms, Referees...): the header above their names. */
@@ -1709,14 +1711,15 @@
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
       body: JSON.stringify(size),
     }).catch(() => { /* the size just is not remembered */ });
-    // The grid follows a change of the host's width (the corner dragged, the window resized), never
-    // its first report (the page load) nor a mere height change, and never during a drag.
-    let width = el.clientWidth, first = true;
+    // The grid follows a change of the host's width since its last render (the corner dragged, the
+    // window resized), never its first report (the page load) nor a mere height change, and never
+    // during a drag. Showing the grid from the List view already rendered it at its width.
+    let first = true;
     new ResizeObserver(() => {
       if (first) { first = false; return; }
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (el.clientWidth !== width && S.view === 'calendar' && !el.hidden && !S.drag) { width = el.clientWidth; renderGrid(); }
+        if (el.clientWidth !== gridW && S.view === 'calendar' && !el.hidden && !S.drag) renderGrid();
         const now = el.style.width + '|' + el.style.height;
         if (now === last) return;
         last = now;
@@ -1727,7 +1730,7 @@
     if (reset) reset.addEventListener('click', () => {
       el.style.width = ''; el.style.height = '';
       save({ w: null, h: null }); last = '|';
-      if (S.view === 'calendar') { width = el.clientWidth; renderGrid(); }
+      if (S.view === 'calendar') renderGrid();
       toast('Grid size reset to the default', 'ok');
     });
   }
