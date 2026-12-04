@@ -27,7 +27,7 @@ def answered_leagues(person) -> tuple[list[int], list[int]] | None:
     return (can, want) if can else None
 
 
-def apply_answers(referee, *, actor=None) -> None:
+def apply_answers(referee) -> None:
     """Fill ``referee`` from its person's stored answers: organizations and regions when the
     referee has none, the leagues they can and want to referee (a league they want is marked so),
     their team conflicts (a referee already on matches of such a team leaves them) and the free
@@ -80,24 +80,44 @@ def apply_answers(referee, *, actor=None) -> None:
             person.save(update_fields=["notes"])
 
 
-def describe(person) -> list[tuple[str, str]]:
-    """``[(label, text)]`` of the answers, for the application review (blank ones left out)."""
+def answer_names(people) -> tuple[dict, dict]:
+    """``(leagues, teams)`` the answers of ``people`` name: ``{league id: name}`` and
+    ``{team id: team}``, two queries for the lot (``describe`` reads them for a page of people)."""
     from core.models import League, Team
 
+    league_ids, team_ids, tournaments = set(), set(), set()
+    for person in people:
+        answers = person.referee_answers or {}
+        if answers:
+            tournaments.add(person.tournament_id)
+            league_ids.update((answered_leagues(person) or ([], []))[0])
+            team_ids.update(answers.get("conflict_teams") or ())
+    leagues = dict(
+        League.objects.filter(tournament__in=tournaments, pk__in=league_ids).values_list(
+            "pk", "name"
+        )
+    )
+    teams = Team.objects.filter(league__tournament__in=tournaments, pk__in=team_ids)
+    return leagues, {team.pk: team for team in teams.select_related("league")}
+
+
+def describe(person, names=None) -> list[tuple[str, str]]:
+    """``[(label, text)]`` of the answers, for the application review (blank ones left out).
+    ``names`` is :func:`answer_names` of a page of people, else of this one."""
     answers = person.referee_answers or {}
     if not answers:
         return []
-    tournament = person.tournament_id
     can, want = answered_leagues(person) or ([], [])
-    names = dict(League.objects.filter(tournament=tournament, pk__in=can).values_list("pk", "name"))
-    teams = Team.objects.filter(
-        league__tournament=tournament, pk__in=answers.get("conflict_teams") or []
-    ).select_related("league")
+    league_names, team_by_id = names or answer_names([person])
+    teams = [team_by_id[pk] for pk in answers.get("conflict_teams") or [] if pk in team_by_id]
     rows = [
         ("Organizations", "; ".join(answers.get("organizations") or [])),
         ("Regions", regions_text(answers.get("regions"))),
-        ("Can referee", ", ".join(names[pk] for pk in can if pk in names and pk not in want)),
-        ("Wants to referee", ", ".join(names[pk] for pk in want if pk in names)),
+        (
+            "Can referee",
+            ", ".join(league_names[pk] for pk in can if pk in league_names and pk not in want),
+        ),
+        ("Wants to referee", ", ".join(league_names[pk] for pk in want if pk in league_names)),
         (
             "Conflicts with teams",
             ", ".join(f"{team.name} ({team.league.abbrev})" for team in teams),

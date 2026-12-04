@@ -1,10 +1,10 @@
-{% comment %} The days someone can help (core.forms.availability), one row per tournament day: a tick, and
+{% load form_extras %}{% comment %} The days someone can help (core.forms.availability), one row per tournament day: a tick, and
   once ticked "Whole day" / "From-to", and the two times only for From-to. static/js/availability.js
   does that; without it every row shows its tick and both times. The server ignores the times of an
   unticked day and reads an empty pair as the whole day. Used by the volunteer form and the person
   form. Needs ``form``. {% endcomment %}
 <div class="availability" data-availability>
-  <p class="form-text mt-0 mb-2">Tick the days you can come.<span class="avail-nojs"> Leave the times empty for the whole day.</span></p>
+  <p class="form-text mt-0 mb-2">{{ form.available_days.help_text }}<span class="avail-nojs"> Leave the times empty for the whole day.</span></p>
   <ul class="availability-times-list">
     {% for row in form.availability_rows %}
     <li class="avail-day" data-avail-day>
@@ -17,11 +17,12 @@
         <label class="avail-radio"><input type="radio" class="form-check-input" data-avail-from-to> From–to</label>
       </span>
       <span class="avail-times" data-avail-times-box>
-        <label class="visually-hidden" for="{{ row.start.id_for_label }}">{{ row.start.label }}</label>{{ row.start }}
+        <label class="visually-hidden" for="{{ row.start.id_for_label }}">{{ row.start.label }}</label>{{ row.start|render_with_error_aria }}
         <span aria-hidden="true">–</span>
-        <label class="visually-hidden" for="{{ row.end.id_for_label }}">{{ row.end.label }}</label>{{ row.end }}
+        <label class="visually-hidden" for="{{ row.end.id_for_label }}">{{ row.end.label }}</label>{{ row.end|render_with_error_aria }}
       </span>
-      {% if row.start.errors or row.end.errors %}<span class="invalid-feedback d-block">{% for err in row.start.errors %}{{ err }} {% endfor %}{% for err in row.end.errors %}{{ err }} {% endfor %}</span>{% endif %}
+      {% if row.start.errors %}<span id="{{ row.start|error_id }}" class="invalid-feedback d-block">{% for err in row.start.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+      {% if row.end.errors %}<span id="{{ row.end|error_id }}" class="invalid-feedback d-block">{% for err in row.end.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
     </li>
     {% endfor %}
   </ul>

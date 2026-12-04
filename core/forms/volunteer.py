@@ -302,8 +302,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         self.add_availability_fields(tournament, self.instance)
         self.fields[DAYS_FIELD].label = "Days they can help"
         self.fields[DAYS_FIELD].help_text = (
-            "Referee planning and the referee calendar read these. A day without times is the "
-            "whole day; days with several windows stay as they are until you change them."
+            "Tick the days they can help. Referee planning and the referee calendar read these. "
+            "A day without times is the whole day; days with several windows stay as they are "
+            "until you change them."
         )
         # One searchable pick list, grouped: built-in roles, general roles, then each league's.
         self.fields["assigned_roles"].choices = [

@@ -40,7 +40,7 @@ from core.people.applications import (
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
-from core.people.referee_answers import describe
+from core.people.referee_answers import answer_names, describe
 from core.people.service import give_role, notify_grant, set_status
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.roles import Cap, Sport
@@ -152,13 +152,14 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         people = [person for person in rows if self._matches(person, state.values)]
         offers = offer_labels(people, self._offer_sports())
+        answer_lookup = answer_names(people)
         for person in people:
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = sorted(
                 person.preferred_roles or [], key=lambda wish: wish["rank"]
             )
             person.availability_lines = availability_lines(person.day_picks)
-            person.referee_card = describe(person)
+            person.referee_card = describe(person, answer_lookup)
             if person.wishes_changed and person.join_link_id:
                 person.requested_roles = [role.label for role in person.join_link.roles.all()]
         sport_choices = dict(League.Type.ordered_choices())

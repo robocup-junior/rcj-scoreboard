@@ -30,6 +30,7 @@ class AvailabilityFieldsMixin:
             label="Days you can help",
             choices=[(day.isoformat(), day_label(day)) for day in self.availability_days],
             initial=[day.isoformat() for day in picks],
+            help_text="Tick the days you can come.",
         )
         for day in self.availability_days:
             for part, label in (("from", "From"), ("to", "To")):

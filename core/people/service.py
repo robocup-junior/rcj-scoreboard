@@ -380,7 +380,7 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
             referee.active = True
             referee.save(update_fields=["active"])
         fill_level_if_blank(referee)
-        apply_answers(referee, actor=actor)
+        apply_answers(referee)
         return referee
     answered = answered_leagues(person)
     if leagues is None and answered:
@@ -401,7 +401,7 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
     )
     log_bulk(eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
     fill_level_if_blank(referee)
-    apply_answers(referee, actor=actor)
+    apply_answers(referee)
     return referee
 
 

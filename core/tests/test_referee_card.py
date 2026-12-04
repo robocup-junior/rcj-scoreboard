@@ -11,7 +11,7 @@ from django.urls import reverse
 from core.forms.join import VolunteerForm, wish_choices, wish_label
 from core.models import JoinLink, VolunteerEvent
 from core.people.models import Person, Role
-from core.people.referee_answers import NOTE_HEADING, describe
+from core.people.referee_answers import NOTE_HEADING, answer_names, describe
 from core.people.service import (
     ensure_referee,
     group_options,
@@ -200,6 +200,26 @@ def test_the_answers_are_stored_and_shown_to_the_decider(
     assert shown["Wants to referee"] == setup["sl"].name
     assert "Beta" in shown["Conflicts with teams"]
     assert shown["Other conflicts"] == "My cousin's team is not registered yet"
+
+
+def test_describing_a_page_of_applicants_takes_two_queries(
+    client, volunteer, public_tournament, setup, django_assert_num_queries
+):
+    people = []
+    for _ in range(3):
+        person = PersonFactory(
+            tournament=public_tournament,
+            referee_answers={
+                "can": [setup["se"].pk],
+                "want": [],
+                "conflict_teams": [setup["beta"].pk],
+            },
+        )
+        people.append(person)
+    with django_assert_num_queries(2):
+        names = answer_names(people)
+        rows = [describe(person, names) for person in people]
+    assert all(dict(row)["Can referee"] == setup["se"].name for row in rows)
 
 
 def test_the_application_review_lists_the_card(
@@ -426,6 +446,12 @@ def test_the_error_summary_lists_the_card_and_time_errors(
     assert "Pick at least one league" in summary  # a referee-card field
     assert "Give both times" in summary  # a time field
     assert 'href="#id_leagues' in summary
+    # In the order of the cards on the page: the referee card, then the days.
+    assert summary.index("Pick at least one league") < summary.index("Give both times")
+    # The time input points at its error, so a screen reader reaching it from the summary hears it.
+    tag = re.search(rf'<input[^>]*id="id_to_{iso}"[^>]*>', html).group(0)
+    described = re.search(r'aria-describedby="([^"]+)"', tag)
+    assert described and f'<span id="{described.group(1)}"' in html
 
 
 def test_the_referee_wish_is_left_out_of_a_link_that_signs_referees_up(

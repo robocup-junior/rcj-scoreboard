@@ -24,7 +24,7 @@ from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
@@ -64,13 +64,13 @@ def world(tournament, league, stage):
         )
         RefereeLeagueEligibilityFactory(referee=ref, league=league)
         if not available:  # a window that does not cover the matches (the factory adds none)
-            RefereeAvailabilityFactory(
+            PersonAvailabilityFactory(
                 referee=ref,
                 starts_at=day - datetime.timedelta(hours=5),
                 ends_at=day - datetime.timedelta(hours=4),
             )
         else:
-            RefereeAvailabilityFactory(
+            PersonAvailabilityFactory(
                 referee=ref,
                 starts_at=day - datetime.timedelta(hours=1),
                 ends_at=day + datetime.timedelta(hours=9),

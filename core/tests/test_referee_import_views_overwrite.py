@@ -24,7 +24,7 @@ from core.tests.referee_import_views_helpers import client_as as client_as
 from core.tests.referee_import_views_helpers import vis as vis
 from soccer.models import Referee
 from soccer.tests.factories import (
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
@@ -70,7 +70,7 @@ def test_overwrite_changes_only_the_confirmed_referee(host_client, tournament, l
         experience_level=2,
     )
     RefereeLeagueEligibilityFactory(referee=tim, league=league)
-    RefereeAvailabilityFactory(referee=tim)
+    PersonAvailabilityFactory(referee=tim)
     RefereeTeamConflictFactory(referee=tim, team=TeamFactory(league=league, name="Robonauts"))
     ana = RefereeFactory(
         tournament=tournament,

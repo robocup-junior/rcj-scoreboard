@@ -101,7 +101,7 @@ class FieldHoursDayFactory(factory.django.DjangoModelFactory):
     date = factory.LazyAttribute(lambda o: o.field.tournament.start_date)
 
 
-class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
+class PersonAvailabilityFactory(factory.django.DjangoModelFactory):
     """A window of ``referee``'s person: 09:00-12:00 on the tournament's start date, in the
     tournament's timezone."""
 
@@ -189,7 +189,7 @@ class MatchRefereeFactory(factory.django.DjangoModelFactory):
                 starts_at__lte=match.scheduled_start,
                 ends_at__gte=match_end,
             ).exists():
-                RefereeAvailabilityFactory(
+                PersonAvailabilityFactory(
                     referee=referee,
                     starts_at=match.scheduled_start - datetime.timedelta(hours=1),
                     ends_at=match_end + datetime.timedelta(hours=1),

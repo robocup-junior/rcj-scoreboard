@@ -10,7 +10,7 @@ from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
@@ -53,7 +53,7 @@ def referee(tour):
 
 @pytest.fixture
 def window(referee):
-    return RefereeAvailabilityFactory(referee=referee)
+    return PersonAvailabilityFactory(referee=referee)
 
 
 @pytest.fixture

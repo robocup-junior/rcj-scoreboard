@@ -25,7 +25,7 @@ from soccer.services.advance import advance_state
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
@@ -397,7 +397,7 @@ class TestPlannedBracket:
         ref = RefereeFactory(tournament=tournament)
         RefereeLeagueEligibilityFactory(referee=ref, league=league)
         day_start = timezone.make_aware(dt.datetime.combine(tournament.start_date, dt.time(9, 0)))
-        RefereeAvailabilityFactory(
+        PersonAvailabilityFactory(
             referee=ref,
             starts_at=day_start - dt.timedelta(hours=1),
             ends_at=day_start + dt.timedelta(hours=8),

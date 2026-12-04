@@ -27,9 +27,9 @@ def test_raw_saves_are_not_audited():
     from django.core import serializers
 
     from core.models import PersonAvailability
-    from soccer.tests.factories import RefereeAvailabilityFactory
+    from soccer.tests.factories import PersonAvailabilityFactory
 
-    window = RefereeAvailabilityFactory()
+    window = PersonAvailabilityFactory()
     data = serializers.serialize("python", [window])
     pk = window.pk
     window.delete()

@@ -1,4 +1,4 @@
-{% load ui form_extras %}
+{% load static ui form_extras %}
 {% comment %} The volunteer application as one card per section (core.forms.join.VolunteerForm), on the
   tournament's volunteer page and on a join link's page: About you, Roles you would like, Refereeing
   and Documents you can review (each only while its role is picked: static/js/referee_card.js,
@@ -23,6 +23,7 @@
     <span id="{{ form.wish_roles|error_id }}" class="invalid-feedback d-block">{% for err in form.wish_roles.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>
   {% endif %}
   <div class="card-notices" aria-live="polite" data-card-notices></div>
+  <script src="{% static 'js/card_notice.js' %}" defer></script>
 {% endcard %}
 {% endif %}
 

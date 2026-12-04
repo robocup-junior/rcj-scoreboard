@@ -15,7 +15,7 @@ from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.referee_import_parser_helpers import HEADER, _day, _parse, _tz
 from core.tests.referee_import_parser_helpers import vis as vis
 from soccer.tests.factories import (
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
@@ -286,7 +286,7 @@ def test_missing_columns_leave_existing_values_alone_on_update(tournament, leagu
         experience_level=Decimal("4"),
     )
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
-    avail = RefereeAvailabilityFactory(referee=ref)
+    avail = PersonAvailabilityFactory(referee=ref)
     conflict = RefereeTeamConflictFactory(referee=ref, team=TeamFactory(league=league))
     result = parse_referee_file(
         io.BytesIO(b"first_name,last_name\nMia,Schulz\n"), "r.csv", tournament
@@ -311,7 +311,7 @@ def test_update_diff_is_human_readable(tournament, league, vis):
         tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
     )
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
-    RefereeAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
+    PersonAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
     old_team = TeamFactory(league=league, name="Robonauts")
     TeamFactory(league=vis, name="Zed")
     RefereeTeamConflictFactory(referee=ref, team=old_team)

@@ -18,13 +18,7 @@
     var input = document.querySelector('[data-ranked-picker] input[name^="' + prefix + '"]');
     picker = input && input.closest("[data-ranked-picker]");
   }
-  var notices = document.querySelector("[data-card-notices]");
-  var line = null;
-  if (notices && !always) {
-    line = document.createElement("p");
-    line.className = "form-text mb-0";
-    notices.appendChild(line);
-  }
+  var say = always ? function () {} : window.cardNotice(card, section.dataset.notice);
   section.classList.add("is-enhanced");
 
   // A rank input with a number is a picked role (ranked_picker.js numbers the picked list).
@@ -38,34 +32,12 @@
     );
   }
 
-  function say(on, announce) {
-    if (!line) return;
-    line.textContent = "";
-    if (!on) return;
-    line.appendChild(document.createTextNode(section.dataset.notice + " "));
-    var link = document.createElement("a");
-    link.href = "#" + card.id;
-    link.textContent = "Go to them";
-    link.addEventListener("click", function (event) {
-      // Not the bare #hash: following it would clear the focus the title takes.
-      var title = document.getElementById(card.id + "-title");
-      if (!title) return;
-      event.preventDefault();
-      title.tabIndex = -1;
-      title.focus();
-    });
-    line.appendChild(link);
-    if (announce && window.matchMedia("(max-width: 760px)").matches) {
-      line.scrollIntoView({ block: "nearest" });
-    }
-  }
-
   var was = null;
   function update() {
     var on = always || wished();
     card.hidden = !on;
     section.querySelectorAll("input, textarea, button").forEach(function (el) { el.disabled = !on; });
-    if (on !== was) say(on && !always, was !== null);
+    if (on !== was) say(on, was !== null);
     was = on;
   }
 

@@ -43,9 +43,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **When a volunteer can help, and the referee card (#588).** The days and times a volunteer
   can help are `PersonAvailability` windows on the Person (every volunteer, one list; referee
   planning and the referee calendar read it). A referee who applies also answers a referee card,
-  stored on `Person.referee_answers` until approval copies it to the referee: organizations and
-  regions (staff only), the leagues they can and want to referee, conflicts of interest as teams
-  and a free text. The free text goes into the person's notes, which only organizers read; the
+  stored on `Person.referee_answers`: organizations and regions (staff only), the leagues they
+  can and want to referee, conflicts of interest as teams and a free text. Approval copies them
+  to the referee, and the answers stay on the person afterwards (the Approved tab still shows
+  them, and they are applied again if the Referee role is given again), until the person is
+  deleted. The free text goes into the person's notes, which only organizers read; the
   organizers' page shows the card to whoever decides the application.
 - **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21
   (people phase 1): the former volunteer, volunteer request and staff grant records of one

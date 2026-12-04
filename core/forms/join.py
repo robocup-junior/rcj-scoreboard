@@ -110,8 +110,6 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
         "tshirt_size",
         "languages",
         "wish_roles",
-        DAYS_FIELD,
-        "application_note",
     )
 
     def __init__(self, *args, tournament, join_link=None, **kwargs):
@@ -141,7 +139,18 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
             (wish_label(r) for r in roles if r.is_referee), "Soccer: Referee"
         )
         self._add_review_counts(tournament, roles, join_link)
-        self.order_fields(self.field_order)
+        # The order of the cards on the page (people/_application_cards.html), which is also the
+        # order of ``error_fields``.
+        self.order_fields(
+            [
+                *self.field_order,
+                *CARD_FIELDS,
+                *(name for name in self.fields if name in self.review_names),
+                DAYS_FIELD,
+                *(name for name in self.fields if name in self.availability_names),
+                "application_note",
+            ]
+        )
 
     #: The least a Document reviewer wish asks for in total (shown in the section).
     review_min = MIN_TOTAL

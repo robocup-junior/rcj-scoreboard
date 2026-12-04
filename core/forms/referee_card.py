@@ -20,13 +20,13 @@ from core.people.referee_answers import NOTE_MAX
 from core.roles import Sport
 from core.web.widgets import PickList
 
-#: Every field of the card; none is asked unless the card is on.
+#: Every field of the card, in the order the card's fields in the order the card draws them (the application's error summary follows it).
 CARD_FIELDS = (
+    "leagues",
+    "wanted_leagues",
     "organizations",
     "home_region",
     "other_regions",
-    "leagues",
-    "wanted_leagues",
     "conflict_teams",
     "conflict_note",
 )

@@ -14,7 +14,7 @@ from core.tests.factories import TeamFactory
 from soccer.models import RefereePlanDraft
 from soccer.tests.factories import (
     MatchFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
@@ -41,7 +41,7 @@ def _fill(tournament, league, stage, *, teams, matches, referees):
     for _ in range(referees):
         ref = RefereeFactory(tournament=tournament, experience_level=Decimal("3.0"))
         RefereeLeagueEligibilityFactory(referee=ref, league=league)
-        RefereeAvailabilityFactory(
+        PersonAvailabilityFactory(
             referee=ref, starts_at=day, ends_at=day + datetime.timedelta(hours=10)
         )
     for _ in range(RefereePlanDraft.KEEP):
