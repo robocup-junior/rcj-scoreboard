@@ -261,3 +261,46 @@ def test_fields_and_rooms_columns_fill_the_width_under_a_full_width_card(host_pa
     assert abs(card["width"] - grid["width"]) < 1 and abs(grid["width"] - main["width"]) < 1
     last = page.locator(".cal2-col").last.bounding_box()
     assert grid["x"] + grid["width"] - (last["x"] + last["width"]) < 12  # no empty area right
+
+
+def test_the_grid_is_drawn_once_when_the_list_gives_way_to_it_and_again_for_a_new_width(
+    host_page, smoke
+):
+    """The resize observer drew the grid a second time 300 ms after the switch from the List, though
+    its width had not changed: every card was replaced a moment after it showed (a screenshot or
+    click on one failed at random). A new width still draws it again."""
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    item(smoke, "Briefing A", smoke.tournament.start_date, 10)
+    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=list")
+    page.evaluate(
+        """() => {
+            const host = document.querySelector('[data-calendar-host]');
+            window.__draws = 0;
+            new MutationObserver((records) => {
+                for (const r of records) for (const n of r.addedNodes) {
+                    if (n.matches && n.matches('.cal2-cal')) window.__draws++;
+                }
+            }).observe(host, { childList: true });
+            // Created after the page's own observer, so it is told in the same frame, after it.
+            window.__reports = 0;
+            new ResizeObserver(() => window.__reports++).observe(host);
+            return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        }"""
+    )
+    reports = page.evaluate("window.__reports")  # the hidden grid may be reported once at the start
+    now = dt.datetime.now(dt.UTC)
+    page.clock.install(time=now)
+    page.clock.pause_at(now + dt.timedelta(seconds=1))  # the observer's 300 ms wait runs on run_for
+
+    page.locator('[data-view-btn="calendar"]').click()
+    expect(page.locator(".cal2-cal")).to_be_visible()
+    page.wait_for_function(f"window.__reports > {reports}")
+    page.clock.run_for(1000)
+    assert page.evaluate("window.__draws") == 1
+
+    reports = page.evaluate("window.__reports")
+    page.locator("[data-calendar-host]").evaluate("e => { e.style.width = '640px'; }")
+    page.wait_for_function(f"window.__reports > {reports}")
+    page.clock.run_for(1000)
+    assert page.evaluate("window.__draws") == 2
