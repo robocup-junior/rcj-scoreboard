@@ -212,7 +212,7 @@ class Migration(migrations.Migration):
             name='RescueStageRules',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('rule_set', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='stage_links', to='rescue.rescueruleset')),
+                ('rule_set', models.ForeignKey(on_delete=django.db.models.deletion.RESTRICT, related_name='stage_links', to='rescue.rescueruleset')),
                 ('stage', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_rules', to='core.stage')),
             ],
         ),

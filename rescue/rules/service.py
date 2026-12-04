@@ -23,7 +23,6 @@ ADAPTERS = {
     RESCUE_STAGE_TYPE_MAZE: maze.observe,
     RESCUE_STAGE_TYPE_SIMULATION: simulation.observe,
 }
-DEFAULT_YEAR = 2026
 
 
 class NoRuleSet(Exception):
@@ -47,20 +46,10 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
         return link
     if link:  # the stage changed its type: the old league's rules no longer fit
         link.delete()
-    library.ensure_loaded()
-    tournament = stage.league.tournament
-    site = (
-        library.library_rows()
-        .filter(
-            league_type=stage.stage_type,
-            kind=RescueRuleSet.Kind.STANDARD,
-            year=DEFAULT_YEAR,
-            variant=wanted_variant(stage),
-        )
-        .first()
-    )
+    site = library.default_for(stage.stage_type, wanted_variant(stage))
     if site is None:
         return None
+    tournament = stage.league.tournament
     copy = RescueRuleSet.objects.filter(
         tournament=tournament, source=site, archived=False
     ).first() or library.copy_one(site, tournament)
@@ -114,27 +103,33 @@ def stored_payload(run) -> dict | None:
     return None
 
 
-def copy_stage_rules(source_league, target_league) -> None:
-    """Give each stage of ``target_league`` a copy of its same-named twin's rule set in
-    ``source_league`` (edits included, ``source`` still the library row), in place of the default
-    the new stage was just given. A rule set shared by several stages is copied once."""
-    copies: dict[int, RescueRuleSet] = {}
-    links = RescueStageRules.objects.filter(stage__league=source_league).select_related(
-        "rule_set", "stage"
-    )
-    for link in links:
-        twin = target_league.stages.filter(name=link.stage.name).first()
-        if twin is None:
-            continue
+def copy_rescue_stage_rules(pairs) -> None:
+    """Give each stage of every ``target`` league of ``pairs`` (``(source league, target league)``)
+    a copy of its same-named twin's rule set in the source league (edits included, ``source`` still
+    the library row), in place of the default the new stage was just given. A rule set several
+    stages share (even across leagues: Maze and Maze Entry) is copied once per target tournament."""
+    twins = []
+    for source_league, target_league in pairs:
+        links = RescueStageRules.objects.filter(stage__league=source_league).select_related(
+            "rule_set", "stage"
+        )
+        for link in links:
+            twin = target_league.stages.filter(name=link.stage.name).first()
+            if twin is not None:
+                twins.append((link.rule_set, twin, target_league.tournament))
+    # First drop every default the new stages were given, so no copy meets a name still taken.
+    for _source, twin, _tournament in twins:
         default = RescueStageRules.objects.filter(stage=twin).select_related("rule_set").first()
         if default is not None:
             default.delete()
             if not default.rule_set.stage_links.exists():
                 default.rule_set.delete()
-        source = link.rule_set
-        if source.pk not in copies:
-            copy = library.copy_one(source, target_league.tournament, name=source.name, link=False)
+    copies: dict[tuple[int, int], RescueRuleSet] = {}
+    for source, twin, tournament in twins:
+        key = (source.pk, tournament.pk)
+        if key not in copies:
+            copy = library.copy_one(source, tournament, link=False)
             copy.source = source.source
             copy.save(update_fields=["source"])
-            copies[source.pk] = copy
-        RescueStageRules.objects.create(stage=twin, rule_set=copies[source.pk])
+            copies[key] = copy
+        RescueStageRules.objects.create(stage=twin, rule_set=copies[key])

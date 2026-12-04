@@ -3,7 +3,8 @@
 Nothing re-scores by itself: editing or switching a rule set leaves stored scores alone. The
 Rules card offers "Re-score with the current rules"; its confirm page lists old and new score per
 run, and posting it applies them. A run that has no judge log (imported, or typed in by hand) or
-is signed off or cancelled is listed and left as it is."""
+is signed off or cancelled, or whose score or time was corrected by hand after judging, is
+listed and left as it is."""
 
 from __future__ import annotations
 
@@ -34,14 +35,29 @@ def _runs(stage):
 
 
 def stale_counts(stage) -> dict[int, int]:
-    """``{version number: runs}`` of the stage's runs scored with other rules than the current
-    ones (a version no longer holding the rule set's definition)."""
-    current = content_hash(rule_set_for(stage).definition)
+    """``{version number: runs}`` of the stage's runs that re-scoring would change: scored with
+    other rules than the current ones and free to re-score (not signed, cancelled or corrected by
+    hand)."""
     counts: dict[int, int] = {}
-    for run in _runs(stage).exclude(rule_version=None):
-        if run.rule_version.content_hash != current:
-            counts[run.rule_version.number] = counts.get(run.rule_version.number, 0) + 1
+    for row in plan(stage):
+        if row.new is not None and row.run.rule_version_id:
+            number = row.run.rule_version.number
+            counts[number] = counts.get(number, 0) + 1
     return counts
+
+
+def _corrected_by_hand(run, payload) -> bool:
+    """Whether the run's score or time is not what its judge log earns under the rules it was
+    scored with: somebody set it in the run form afterwards."""
+    if run.rule_version_id is None:
+        return False
+    try:
+        earned = compute(run, payload, run.rule_version.definition)
+    except InvalidJudgeLog:
+        return False
+    return earned["score"] != run.score or (
+        "time_seconds" in earned and earned["time_seconds"] != run.time_seconds
+    )
 
 
 def plan(stage) -> list[Row]:
@@ -59,6 +75,9 @@ def plan(stage) -> list[Row]:
             continue
         if run.status in LOCKED_JUDGE_RUN_STATUSES:
             rows.append(Row(run, None, "Locked: signed or cancelled"))
+            continue
+        if _corrected_by_hand(run, payload):
+            rows.append(Row(run, None, "Score corrected by hand: kept"))
             continue
         try:
             rows.append(Row(run, compute(run, payload, rule_set.definition)))

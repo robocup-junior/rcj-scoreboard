@@ -214,6 +214,7 @@ def test_only_staff_who_configure_the_league_may_edit(client):
 
 
 def test_a_copy_of_another_leagues_rules_cannot_be_opened_from_this_stage(client):
+    library.load_bundled()
     stage = _run_stage()
     tournament = stage.league.tournament
     maze = library.copy_to_tournament(

@@ -105,7 +105,7 @@ def _points(el, inst, value, qty, obs):
         lop = lops[inst.attrs["section"]] if isinstance(lops, list) else lops
         return max(inst.attrs["tiles"], 0) * table[min(lop, len(table) - 1)]
     if "by_attribute" in pts:
-        return pts["table"]["|".join(str(inst.attrs[a]) for a in pts["by_attribute"])]
+        return pts["table"].get("|".join(str(inst.attrs.get(a)) for a in pts["by_attribute"]), 0)
     return obs.inputs.get(pts["from_input"], 0)
 
 
@@ -150,13 +150,13 @@ def _run_element(el, obs, parents):
         units += qty
         first += judge == "visits" and value == 1
         if judge == "choice":
-            value_pts = next(c["points"] for c in el["choices"] if c["key"] == value)
+            value_pts = next((c["points"] for c in el["choices"] if c["key"] == value), 0)
         else:
             value_pts = _points(el, inst, value, qty, obs)
         mult = el.get("multiply_by_attribute")
         if mult:
             value_pts = Fraction(value_pts) * Fraction(
-                mult["table"][str(inst.attrs[mult["attribute"]])], 1000
+                mult["table"].get(str(inst.attrs.get(mult["attribute"])), 1000), 1000
             )
         total += value_pts
     return total, units, first, flags
@@ -227,7 +227,9 @@ def evaluate(defn: dict, obs: Observations) -> Result:
             value = min(value, bonus["max"])
         total += value
         if value:
-            breakdown.append({"element": bonus["key"], "label": bonus["label"], "points": value})
+            breakdown.append(
+                {"element": bonus["key"], "label": bonus["label"], "points": _shown(value)}
+            )
     final = defn["final"]
     raw = total if final["raw_score"] == "before_multipliers" else None
     for mult in defn["multipliers"]:
@@ -249,7 +251,11 @@ def evaluate(defn: dict, obs: Observations) -> Result:
         total += amount
         if amount:
             breakdown.append(
-                {"element": ded["key"], "label": ded.get("label", ded["key"]), "points": amount}
+                {
+                    "element": ded["key"],
+                    "label": ded.get("label", ded["key"]),
+                    "points": _shown(amount),
+                }
             )
     for bound, pick, label in (
         ("min", max, "Lowest possible score"),
@@ -267,8 +273,14 @@ def evaluate(defn: dict, obs: Observations) -> Result:
         limit = defn.get("time_limit_seconds")
         time_seconds = max(obs.time_seconds, 0)
         time_seconds = min(time_seconds, limit) if limit else time_seconds
-    score = int(total)
-    return Result(score, score if raw is None else int(raw), time_seconds, breakdown)
+    score = _whole(total)
+    return Result(score, score if raw is None else _whole(raw), time_seconds, breakdown)
+
+
+def _whole(total) -> int:
+    """The score as a whole number: a fraction (from a scaled element, with rounding off) rounds
+    half up rather than losing its decimals."""
+    return total if isinstance(total, int) else math.floor(total + Fraction(1, 2))
 
 
 def _shown(points):

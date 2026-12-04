@@ -366,6 +366,7 @@ def _templates_url(stage):
 
 
 def test_the_templates_tab_offers_only_rule_sets_that_fit_the_stage(client):
+    library.load_bundled()
     stage = _run_stage()
     _host_client(client, stage.league.tournament)
     page = client.get(_templates_url(stage)).content.decode()
@@ -386,6 +387,7 @@ def test_a_line_entry_stage_sees_only_the_entry_rules(client):
 
 
 def test_a_new_rule_set_from_a_stage_is_for_its_league_and_returns_to_the_stage(client):
+    library.load_bundled()
     stage = _run_stage(stage_type="maze")
     tournament = stage.league.tournament
     _host_client(client, tournament)
@@ -434,6 +436,7 @@ def test_the_site_library_creates_loads_and_lists_for_site_admins(client, django
 
 
 def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
+    library.load_bundled()
     stage = _run_stage()
     tournament = stage.league.tournament
     _host_client(client, tournament)

@@ -30,6 +30,7 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from core.web.ui import tab_list
+from rescue.models import RescueRun
 from rescue.rules import editor, editor_page, library, preview, rescore
 from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules
@@ -187,6 +188,12 @@ class RuleSetListMixin:
         elif action == "delete":
             if library.used_by(row):
                 messages.error(request, f"{row.name} is used by a stage and cannot be deleted.")
+            elif RescueRun.objects.filter(rule_version__rule_set=row).exists():
+                messages.error(
+                    request,
+                    f"{row.name} scored runs, so it cannot be deleted. Those runs keep the rules "
+                    "they were scored with.",
+                )
             else:
                 row.delete()
                 messages.success(request, "Rule set deleted.")
@@ -319,7 +326,7 @@ class EditorMixin:
             changes=changes,
             removed=removed,
             page_errors=list(page_errors),
-            is_draft=bool(changes),
+            is_draft=bool(changes) or bool(data and errors),
             back_url=self.back_url(),
             next_url=safe_next_url(self.request),
             used_by=library.used_by(rule_set),
@@ -352,13 +359,18 @@ class EditorMixin:
         if action.partition(":")[0] in ("add", "remove", "up", "down", "restore"):
             section = action.split(":")[1]
             tab = next((t[0] for t in editor.TABS if section in t[2]), None)
+            size = len(draft[section])
             try:
                 focus = editor.act(draft, action, rule_set.definition)
             except editor.CardError as exc:
                 return self.page(
                     rule_set, **shown, errors=errors, notice=str(exc), tab=tab, focus=exc.at
                 )
-            return self.page(rule_set, **shown, errors=errors, focus=focus, tab=tab)
+            # What was typed into a card, and its problem, move with the card.
+            data, errors = editor.follow(
+                data, errors, section, editor.moved_to(action, focus, size)
+            )
+            return self.page(rule_set, draft=draft, data=data, errors=errors, focus=focus, tab=tab)
         if not errors:
             errors, page_errors = editor.problems(draft)
         else:

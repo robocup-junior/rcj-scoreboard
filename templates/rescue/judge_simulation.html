@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block judge_form %}
-<div class="panel" data-simulation-judge data-max-time-seconds="{{ max_time_seconds }}">
+<div class="panel" data-simulation-judge {% if max_time_seconds %}data-max-time-seconds="{{ max_time_seconds }}"{% endif %}>
   <form method="post" class="panel-body" novalidate data-simulation-judge-form>
     {% csrf_token %}
 

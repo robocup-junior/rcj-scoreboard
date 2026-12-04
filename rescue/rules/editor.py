@@ -296,6 +296,8 @@ def _read_points(r: Reader, kind: str, old, definition: dict, source: dict):
         table = {}
         for k, v in r.rows("qty", ("k", "v")):
             table[k] = r.int_cell("qty", v or "0", "Points")
+        if all(k.isdigit() for k in table):  # 2 before 10
+            table = dict(sorted(table.items(), key=lambda item: int(item[0])))
         return {"by_quantity": table}
     if kind == "by_attempt":
         return {
@@ -625,6 +627,44 @@ def act(draft: dict, action: str, stored: dict | None = None) -> tuple[str, int 
         items[i], items[other] = items[other], items[i]
         return section, other
     return section, i
+
+
+def moved_to(action: str, focus, size: int) -> dict[int, int | None]:
+    """Where each item of the section the action worked on went: ``{old index: new index}``
+    (``None``: removed). ``focus``: what :func:`act` returned; ``size``: the section's length
+    before the action."""
+    name, _, rest = action.partition(":")
+    index = rest.partition(":")[2]
+    if name == "remove":
+        i = int(index)
+        return {j: None if j == i else j - (j > i) for j in range(size)}
+    if name in ("up", "down"):
+        i = int(index)
+        other = focus[1] if focus else i
+        return {j: other if j == i else i if j == other else j for j in range(size)}
+    if name == "restore" and focus:
+        return {j: j + (j >= focus[1]) for j in range(size)}
+    return {j: j for j in range(size)}
+
+
+def follow(data: dict, errors: dict, section: str, where: dict[int, int | None]):
+    """``data`` and ``errors`` with the fields and problems of ``section``'s cards moved to the
+    cards' new places, so a value typed into a card (and its error) stays with that card."""
+    prefix = re.compile(rf"{re.escape(section)}-(\d+)-(.*)", re.DOTALL)
+    moved = {}
+    for key, value in data.items():
+        m = prefix.fullmatch(key)
+        if not m:
+            moved[key] = value
+        elif where.get(int(m.group(1))) is not None:
+            moved[f"{section}-{where[int(m.group(1))]}-{m.group(2)}"] = value
+    found = {}
+    for (sec, i), problem in errors.items():
+        if sec != section:
+            found[(sec, i)] = problem
+        elif where.get(i) is not None:
+            found[(sec, where[i])] = problem
+    return moved, found
 
 
 def problems(draft: dict) -> tuple[dict, list[str]]:

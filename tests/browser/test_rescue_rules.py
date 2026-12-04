@@ -5,6 +5,7 @@ from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory
 from rescue.models import RescueRun
+from rescue.rules import library
 from rescue.rules.service import rule_set_for, score_run
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.test_judging_line import _map_with_two_checkpoints
@@ -98,7 +99,7 @@ def test_add_and_remove_change_the_page_and_only_save_stores_them(host_page, smo
     rule_set.refresh_from_db()
     assert rule_set.definition["elements"][-1]["label"] == "Bridge"
     page.locator(f"#elements-{count} summary").click()
-    page.locator(f"#elements-{count}").get_by_role("button", name="Remove", exact=True).click()
+    page.locator(f"#elements-{count}").locator('button[value^="remove:"]').click()
     expect(page.locator(f"#elements-{count}-label")).to_have_count(0)
     rule_set.refresh_from_db()
     assert len(rule_set.definition["elements"]) == count + 1  # Remove is only in the draft
@@ -131,6 +132,7 @@ def test_the_editor_shows_only_the_fields_of_the_chosen_points_and_warns_before_
 
 def test_copy_a_library_rule_set_from_the_stage_templates_tab(host_page, smoke):
     page = host_page
+    library.load_bundled()
     stage = _rescue_stage(smoke)
     rules = reverse(
         "rescue:stage_rules",
@@ -141,3 +143,25 @@ def test_copy_a_library_rule_set_from_the_stage_templates_tab(host_page, smoke):
     row = page.locator("tr", has_text="Rescue Line 2024")
     row.get_by_role("button", name="Copy to tournament").click()
     expect(page.get_by_text("Copied Rescue Line 2024")).to_be_visible()
+
+
+def test_a_value_typed_into_a_card_stays_with_it_when_a_card_above_is_removed(host_page, smoke):
+    page = host_page
+    stage = _rescue_stage(smoke)
+    rule_set = rule_set_for(stage)
+    first, second = (e["key"] for e in rule_set.definition["elements"][:2])
+    page.goto(_editor_url(smoke, stage))
+    page.locator("#elements-1 summary").click()
+    page.locator("#elements-1-max_total").fill("1.5")  # not a whole number
+    page.locator("#elements-0 summary").click()
+    page.locator('#elements-0 button[value="remove:elements:0"]').click()
+    # The second card is now the first, with its typed value and its problem.
+    expect(page.locator("#elements-0-max_total")).to_have_value("1.5")
+    expect(page.locator("#elements-0 .pill.danger")).to_be_visible()
+    page.locator("#elements-0-max_total").fill("4")
+    page.get_by_role("button", name="Save", exact=True).last.click()
+    expect(page.get_by_text("Saved.").first).to_be_visible()
+    rule_set.refresh_from_db()
+    saved = {e["key"]: e for e in rule_set.definition["elements"]}
+    assert first not in saved and saved[second]["max_total"] == 4
+    assert sum("max_total" in e for e in saved.values()) == 1

@@ -132,9 +132,7 @@ def _check_points(el, names, errors):
         errors.add("elements", el, f"{who}: this way of giving points is not known.", "points_kind")
     elif kind == "by_quantity":
         table = points["by_quantity"]
-        if not isinstance(table, dict) or sorted(table) != [
-            str(i) for i in range(1, len(table) + 1)
-        ]:
+        if not isinstance(table, dict) or set(table) != {str(i) for i in range(1, len(table) + 1)}:
             errors.add(
                 "elements", el, f"{who}: 'How many' must run 1, 2, 3 and so on without gaps.", "qty"
             )
@@ -197,8 +195,27 @@ def _check_element(el, names, errors):
     if el.get("judge") == "choice" and not el.get("choices"):
         errors.add("elements", el, f"{who}: add the choices the judge picks from.", "choice")
     _check_points(el, names, errors)
+    _check_fit(el, errors)
     _check_attributes(el, names, errors)
     _check_conditions(el.get("requires", []), "elements", el, names, errors)
+
+
+def _check_fit(el, errors):
+    """What the engine reads off an item must be there: a per-tile list needs the stretches of a
+    path (their length and number), and a judge's choice is one per run."""
+    source = el.get("source")
+    if not isinstance(source, dict):
+        return
+    points = el.get("points")
+    if isinstance(points, dict) and "per_tile_by_attempt" in points and "sections" not in source:
+        errors.add(
+            "elements",
+            el,
+            f"{_name(el)}: points per tile need the stretches between checkpoints as their source.",
+            "points_kind",
+        )
+    if el.get("judge") == "choice" and "run" not in source:
+        errors.add("elements", el, f"{_name(el)}: a choice is made once per run.", "source")
 
 
 def _check_attributes(el, names, errors):

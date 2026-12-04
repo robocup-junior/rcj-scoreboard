@@ -120,7 +120,7 @@ class RescueStageRules(models.Model):
         "core.Stage", on_delete=models.CASCADE, related_name="rescue_rules"
     )
     rule_set = models.ForeignKey(
-        RescueRuleSet, on_delete=models.PROTECT, related_name="stage_links"
+        RescueRuleSet, on_delete=models.RESTRICT, related_name="stage_links"
     )
 
     def __str__(self):

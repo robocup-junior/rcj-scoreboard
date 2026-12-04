@@ -67,7 +67,7 @@
           {% card_actions %}
             <button type="submit" name="action" value="up:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-secondary" aria-label="Move {{ card.title }} up"{% if card.first %} disabled{% endif %}>&uarr;</button>
             <button type="submit" name="action" value="down:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-secondary" aria-label="Move {{ card.title }} down"{% if card.last %} disabled{% endif %}>&darr;</button>
-            <button type="submit" name="action" value="remove:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-danger">Remove</button>
+            <button type="submit" name="action" value="remove:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-danger" aria-label="Remove {{ card.title }}">Remove</button>
           {% endcard_actions %}
           <div{% if card.focus %} data-rule-focus{% endif %}>
           {% if card.problem %}<div class="alert alert-danger" role="alert">{{ card.problem }}</div>{% endif %}

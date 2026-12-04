@@ -85,6 +85,7 @@ def _constant_multiplier(definition):
 def _choices(definition):
     gap = next(e for e in definition["elements"] if e["key"] == "gap")
     gap["judge"] = "choice"
+    gap["source"] = {"run": True}
     gap["choices"] = [
         {"key": "a", "label": "Option A", "points": 1},
         {"key": "b", "label": "Option B", "points": 2},
@@ -246,7 +247,7 @@ def test_a_card_added_to_any_list_can_be_removed_again_before_saving(
     page.get_by_role("button", name=add).click()
     new = page.locator(f"#{section}-{count}")
     expect(new).to_have_attribute("open", "")
-    new.get_by_role("button", name="Remove", exact=True).click()
+    new.locator('button[value^="remove:"]').click()
     expect(page.locator(f"#{section}-{count}")).to_have_count(0)
     _save(page)
     rule_set.refresh_from_db()

@@ -6,7 +6,7 @@
 
 {% block tournament_content %}
 {% card title="Runs scored with other rules" count=rows|length flush=True %}
-  <p class="card-intro">Each run is scored again from what the judge recorded, with the current rules of {{ active_rule_set.name }}. Check the new scores, then confirm. Runs entered by hand and signed or cancelled runs keep their score.</p>
+  <p class="card-intro">Each run is scored again from what the judge recorded, with the current rules of {{ active_rule_set.name }}. Check the new scores, then confirm. Runs entered by hand, runs whose score was corrected by hand and signed or cancelled runs keep their score.</p>
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Runs to re-score">
