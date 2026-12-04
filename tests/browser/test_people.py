@@ -75,8 +75,8 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     page.get_by_label("First name", exact=True).fill("Vera")
     page.get_by_label("Last name", exact=True).fill("Newcomer")
     page.get_by_role("button", name="Add Runner", exact=True).click()
-    page.get_by_role("button", name="Add Soccer · Referee", exact=True).click()
-    page.get_by_role("button", name="Move Soccer · Referee up", exact=True).click()
+    page.get_by_role("button", name="Add Soccer: Referee", exact=True).click()
+    page.get_by_role("button", name="Move Soccer: Referee up", exact=True).click()
     # The referee card asks for a league (a closed pick list).
     open_picklist(page, 'input[name="leagues"]')
     page.locator('input[name="leagues"]').check()
@@ -305,7 +305,7 @@ def test_ck_vol_54_non_soccer_link_does_not_make_a_referee(host_page, smoke, spo
     link = JoinLink.objects.get(tournament=smoke.tournament, label=label)
     page = host_page
     page.goto(f"/join/{link.code}/")
-    expect(page.get_by_text("Can referee", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Leagues you can referee", exact=True)).to_have_count(0)
     page.get_by_label("First name", exact=True).fill("Nora")
     page.get_by_label("Last name", exact=True).fill("Volunteer")
     page.get_by_role(

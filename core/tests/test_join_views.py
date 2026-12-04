@@ -266,7 +266,7 @@ class TestJoinPage:
         assert not Referee.objects.exists()
         # The checkboxes are a named group, and the error has an id of its own.
         html = response.content.decode()
-        assert '<legend class="form-label">Can referee</legend>' in html
+        assert '<legend class="form-label">Leagues you can referee</legend>' in html
         assert 'for=""' not in html
         assert 'aria-describedby="id_leagues_errors"' in html
         assert '<span id="id_leagues_errors"' in html

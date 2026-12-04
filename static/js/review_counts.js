@@ -6,6 +6,15 @@
 
   var section = document.querySelector("[data-review-counts]");
   if (!section) return;
+  var card = section.closest(".card-block") || section;
+  var notices = document.querySelector("[data-card-notices]");
+  var line = null;
+  if (notices) {
+    line = document.createElement("p");
+    line.className = "form-text mb-0";
+    notices.appendChild(line);
+  }
+  var was = null;
   var prefix = section.dataset.picker ? section.dataset.picker + "_" : "";
   var always = (section.dataset.always || "").split(" ").filter(Boolean);
   var rows = Array.prototype.slice.call(section.querySelectorAll("[data-review-roles]"));
@@ -40,7 +49,29 @@
       row.querySelectorAll("input").forEach(function (input) { input.disabled = !show; });
       any = any || show;
     });
-    section.hidden = !any;
+    card.hidden = !any;
+    if (line && any !== was) {
+      line.textContent = "";
+      if (any) {
+        line.appendChild(document.createTextNode(section.dataset.notice + " "));
+        var link = document.createElement("a");
+        link.href = "#" + card.id;
+        link.textContent = "Go to them";
+        link.addEventListener("click", function (event) {
+          // Not the bare #hash: following it would clear the focus the title takes.
+          var title = document.getElementById(card.id + "-title");
+          if (!title) return;
+          event.preventDefault();
+          title.tabIndex = -1;
+          title.focus();
+        });
+        line.appendChild(link);
+        if (was !== null && window.matchMedia("(max-width: 760px)").matches) {
+          line.scrollIntoView({ block: "nearest" });
+        }
+      }
+    }
+    was = any;
   }
 
   if (picker) {

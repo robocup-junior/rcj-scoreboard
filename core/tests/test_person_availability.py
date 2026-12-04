@@ -254,3 +254,14 @@ def test_giving_the_referee_role_never_copies_hours(public_tournament):
     person = PersonFactory(tournament=tournament)
     give_role(person, referee_role(tournament))
     assert person.referee.active and not person.availability.exists()
+
+
+def test_the_application_draws_one_row_per_day_with_its_tick_and_times(
+    client, volunteer, public_tournament
+):
+    html = client.get(
+        reverse("tournament:volunteer_form", kwargs={"slug": public_tournament.slug})
+    ).content.decode()
+    assert html.count("data-avail-day") == 3
+    assert 'type="checkbox" name="available_days"' in html
+    assert "Times (optional)" not in html and "<select" not in html.split("availability")[1]

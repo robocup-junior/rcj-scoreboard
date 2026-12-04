@@ -466,6 +466,11 @@ A ranked choice (the volunteer form's role wishes) is `core.web.widgets.RankedPi
 `RankedChoiceField`: two lists, `.ranker` (available, then picked in order of preference),
 driven by `static/js/ranked_picker.js`; without the script it is one rank input per choice.
 
+The days someone can help (`core.forms.availability.AvailabilityFieldsMixin`,
+`people/_availability_times.html`) are a row per day, not a pick list: a tick, then Whole day or
+From–to, then the two times only for From–to (`static/js/availability.js`). A pick list cannot
+hold a choice and times per row.
+
 A button next to an input is the input's height. One rule in `rcj-theme.css` does it for
 every inline row (a flex `form`/`div` holding a `.form-control`/`.form-select`, directly or
 in its label wrapper): its `.btn` children get the input's height and sit on its baseline.

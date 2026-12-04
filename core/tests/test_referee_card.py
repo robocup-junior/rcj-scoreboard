@@ -98,7 +98,7 @@ def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_
 
 def test_the_wish_picker_names_the_referee_under_soccer(public_tournament):
     labels = {role.pk: wish_label(role) for role in wish_choices(public_tournament)}
-    assert labels[referee_role(public_tournament).pk] == "Soccer · Referee"
+    assert labels[referee_role(public_tournament).pk] == "Soccer: Referee"
     desk = RoleFactory(tournament=public_tournament, name="Desk")
     assert wish_label(desk) == "Desk"
 
@@ -116,7 +116,7 @@ def test_the_card_is_on_the_page_and_its_fields_are_pick_lists(
         assert f'name="{name}"' in html
     assert "<select" not in html.split("data-referee-card")[1].split("referee_card.js")[0]
     # Without the script the card shows, with a note.
-    tag = re.search(r"<fieldset[^>]*data-referee-card[^>]*>", html).group(0)
+    tag = re.search(r"<section[^>]*id=\"referee-card\"[^>]*>", html).group(0)
     assert "referee-card-nojs" in html and " hidden" not in tag
 
 
@@ -390,3 +390,61 @@ def test_a_long_conflict_note_never_pushes_the_notes_past_their_limit(public_tou
     ensure_referee(full)
     full.refresh_from_db()
     assert full.notes == "y" * limit and full.referee_answers["conflict_note"] == "family"
+
+
+# -- the application form as cards (#590 redesign) ----------------------------------------------
+
+
+def test_the_form_is_one_card_per_section_in_order(client, volunteer, public_tournament, setup):
+    html = client.get(_url(public_tournament)).content.decode()
+    titles = re.findall(r'class="panel-title" id="([a-z-]+)-title"', html)
+    assert titles == [
+        "about-you",
+        "roles",
+        "referee-card",
+        "availability",
+        "anything-else",
+    ]
+    assert "Apply to volunteer" in html and "Send request" in html
+
+
+def test_the_error_summary_lists_the_card_and_time_errors(
+    client, volunteer, public_tournament, setup
+):
+    iso = public_tournament.start_date.isoformat()
+    response = _post(
+        client,
+        public_tournament,
+        referee_role(public_tournament),
+        available_days=[iso],
+        **{f"from_{iso}": "10:00"},  # one time only
+    )
+    assert response.status_code == 200
+    html = response.content.decode()
+    summary = html.split("data-error-summary")[1].split("</ul>")[0]
+    assert "Not sent" in html
+    assert "Pick at least one league" in summary  # a referee-card field
+    assert "Give both times" in summary  # a time field
+    assert 'href="#id_leagues' in summary
+
+
+def test_the_referee_wish_is_left_out_of_a_link_that_signs_referees_up(
+    client, volunteer, public_tournament, setup
+):
+    link = JoinLink.create_for(
+        public_tournament, label="Refs", roles=[referee_role(public_tournament)]
+    )
+    form = client.get(reverse("core:join_code", kwargs={"code": link.code})).context["form"]
+    assert referee_role(public_tournament) not in form.fields["wish_roles"].queryset
+    assert form.card_always
+
+
+def test_the_wish_list_is_grouped_by_sport_with_one_label_pattern(public_tournament, setup):
+    labels = [
+        wish_label(r)
+        for r in VolunteerForm(tournament=public_tournament).fields["wish_roles"].queryset
+    ]
+    sports = [label.split(":")[0] for label in labels if ":" in label]
+    assert sports == sorted(sports, key=["Rescue", "OnStage", "Soccer"].index)
+    assert "Soccer: Referee" in labels and not any("·" in label for label in labels)
+    assert "Rescue: Judge" in labels  # "Rescue judge" in the same pattern

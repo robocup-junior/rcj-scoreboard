@@ -121,9 +121,9 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
     user = make_caller("viewer", public_t)
     client.force_login(user)
     page = client.get(reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}))
-    assert page.status_code == 200 and "Can referee" not in page.content.decode()
+    assert page.status_code == 200 and "Leagues you can referee" not in page.content.decode()
     soccer = client.get(reverse("core:join_code", kwargs={"code": links["Soccer volunteers"].code}))
-    assert "Can referee" in soccer.content.decode()
+    assert "Leagues you can referee" in soccer.content.decode()
     response = client.post(
         reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}),
         {"first_name": "Rex", "last_name": "Rescue"},
