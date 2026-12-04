@@ -92,6 +92,14 @@ def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_
     groups = group_options(role_options(public_tournament), list(public_tournament.leagues.all()))
     by_label = {group.label: [option.name for option in group.options] for group in groups}
     assert "Referee" in by_label["Soccer"]
+    # With the Soccer built-ins, not apart from them: one group per sport, no "Built-in roles".
+    assert by_label["Soccer"][0] == "Soccer committee" and by_label["Soccer"][-1] == "Referee"
+    assert "Built-in roles" not in by_label
+    assert [label for label in by_label if label in ("Rescue", "OnStage", "Soccer")] == [
+        "Rescue",
+        "OnStage",
+        "Soccer",
+    ]
     assert by_label["General roles"] == [desk.name]
     assert next(group for group in groups if group.label == "Soccer").sport == "soccer"
 
@@ -482,3 +490,17 @@ def test_the_card_names_teams_without_their_schools(client, volunteer, public_to
     assert "Alpha" in html and "Beta" in html
     assert "Gymnasium Nord" not in html
     assert "Only the organizers and the Soccer committee see these answers." in html
+
+
+def test_every_role_list_keeps_the_referee_with_the_soccer_roles(public_tournament):
+    """A custom general role named before "Referee" must not come between it and Soccer's."""
+    from core.people.default_roles import in_role_order
+    from core.roles import ROLES, Sport
+
+    RoleFactory(tournament=public_tournament, name="Aardvark")
+    roles = in_role_order(public_tournament.roles.all())
+    labels = [role.name for role in roles]
+    soccer = [r.name for r in roles if r.permission and ROLES[r.permission].sport == Sport.SOCCER]
+    start = labels.index(soccer[0])
+    assert labels[start : start + len(soccer) + 1] == [*soccer, "Referee"]
+    assert labels[-1] == "Aardvark"

@@ -54,7 +54,6 @@ REFEREE_SUMMARY = (
     "Referees matches (My matches): enters the result of their own matches, no other permissions."
 )
 
-BUILTIN_GROUP_LABEL = "Built-in roles"
 GENERAL_GROUP_LABEL = "General roles"
 # By label ("Rescue judge") and by the name of the role carrying it ("Rescue: Robot inspector").
 BUILTIN_BY_LABEL = {
@@ -695,10 +694,12 @@ class RoleOption:
 
     @property
     def group_key(self):
-        """Built-in roles share a group; custom ones group by league, else by their sport (the
-        Referee role is a Soccer role); None: a general role of no sport."""
+        """A role groups by its sport, never by how it is stored (a permission key or not): a
+        built-in role with the sport's other roles that have no league (the Referee role is a
+        Soccer role like Soccer committee); a custom one by its league, else by its sport; None:
+        a general role of no sport."""
         if self.builtin:
-            return BUILTIN_GROUP_LABEL
+            return self.league_type
         if self.league is not None:
             return self.league.pk
         return self.sport or None
@@ -763,8 +764,8 @@ def editable_options(tournament, sport: str, *, organizer: bool) -> list[RoleOpt
 
 
 def group_options(options, leagues) -> list[RoleGroup]:
-    """Options grouped: built-in roles, general roles, the roles of a sport without a league
-    (Soccer: Referee), then each league that has roles.
+    """Options grouped: general roles, then each sport's roles without a league (its built-in
+    roles, then custom ones: Soccer committee ... Referee), then each league that has roles.
 
     Leagues come in the order ``leagues`` gives them; one without roles has no group.
     """
@@ -772,8 +773,6 @@ def group_options(options, leagues) -> list[RoleGroup]:
     for option in options:
         by_group.setdefault(option.group_key, []).append(option)
     groups = []
-    if BUILTIN_GROUP_LABEL in by_group:
-        groups.append(RoleGroup(BUILTIN_GROUP_LABEL, None, by_group[BUILTIN_GROUP_LABEL]))
     if None in by_group:
         groups.append(RoleGroup(GENERAL_GROUP_LABEL, None, by_group[None]))
     groups += [

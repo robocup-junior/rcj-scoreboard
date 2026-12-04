@@ -643,10 +643,13 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
         for group in ctx["stats_groups"]
         for role in group["roles"]
     }
-    assert counts[("Built-in roles", "Rescue judge")] == 1, "built-in roles count too"
-    assert [n for (_, name), n in counts.items() if name == "Referee"] == [0]
+    assert counts[("Rescue", "Rescue judge")] == 1, "built-in roles count too"
+    assert [n for (group, name), n in counts.items() if name == "Referee"] == [0]
+    assert counts[("Soccer", "Referee")] == 0, "the Referee role sits with Soccer's built-ins"
     assert {
-        key: n for key, n in counts.items() if key[0] != "Built-in roles" and key[1] != "Referee"
+        key: n
+        for key, n in counts.items()
+        if key[0] not in ("Rescue", "OnStage", "Soccer") and key[1] != "Referee"
     } == {
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
@@ -676,13 +679,19 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     assert list(response.context["people"]) == [ada], "the filters narrow the grid too"
     groups = response.context["grid_groups"]
     assert [g.label for g in groups] == [
-        "Built-in roles",
         "General roles",
+        "Rescue",
+        "OnStage",
+        "Soccer",
         "RES · Rescue",
         # Soccer stays because Ada holds a soccer role; OnStage is nobody's business here.
         "SOC · Soccer",
     ]
-    assert len(groups[0].options) == len(ROLES), "every built-in role is a column"
+    assert sum(option.builtin for g in groups for option in g.options) == len(ROLES), (
+        "every built-in role is a column"
+    )
+    soccer = next(g for g in groups if g.label == "Soccer")
+    assert [o.label for o in soccer.options][-1] == "Referee", "the Referee role is Soccer's"
     cells = {c["token"]: c["checked"] for c in response.context["people"][0].grid_cells}
     assert cells["rescue.judge"] is True
     assert cells["soccer.inspector"] is False
@@ -1487,7 +1496,9 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     # The new name is the role's name everywhere: Everyone, its filter, the Roles table, mail.
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
     everyone = host_client.get(_url("people", tournament))
-    assert ("soccer.inspector", "Score desk") in everyone.context["role_pick"]
+    assert ("soccer.inspector", "Score desk") in [
+        row for _group, rows in everyone.context["role_pick"] for row in rows
+    ]
     assert ">Score desk</span>" in everyone.content.decode()
     assert ">Score desk</th>" in host_client.get(_url("roles", tournament)).content.decode()
     mail.outbox.clear()

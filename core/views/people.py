@@ -356,8 +356,14 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         ctx["filters"] = self.filters
         ctx["filter_league_types"] = League.Type.ordered_choices()
         discipline_pick = [*League.Type.ordered_choices(), (NOT_SET, "Not set")]
-        role_pick = [(o.token, o.label) for o in self.options]
+        role_flat = {o.token: o.label for o in self.options}
         leagues = self.tournament.leagues.order_by("order", "abbrev")
+        # Grouped like the grid and the pickers: general roles, each sport's (Referee with
+        # Soccer's), then each league's.
+        role_pick = [
+            (group.label, [(o.token, o.label) for o in group.options])
+            for group in group_options(self.options, leagues)
+        ]
         ctx["leagues"] = leagues.filter(league_type=self.sport) if self.sport else leagues
         ctx["discipline_pick"] = discipline_pick
         ctx["role_pick"] = role_pick
@@ -372,7 +378,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
                 q_label="Name or e-mail",
                 choices=(
                     ("league_type", "Sport", dict(discipline_pick)),
-                    ("role", "Role", dict(role_pick)),
+                    ("role", "Role", role_flat),
                     ("unassigned", "Without roles", {"1": "yes"}),
                 ),
             )
@@ -488,10 +494,12 @@ class OnStagePeopleListView(_SportPeopleListView):
 
 
 def grid_groups(leagues, options, *, league_type="", people=()) -> list:
-    """Grid column groups: built-in roles, general roles, then each league that has roles.
+    """Grid column groups: general roles, each sport's roles without a league (its built-in
+    roles, and the Referee role with Soccer's), then each league that has roles.
 
     Filtered to one league type, the other types' leagues drop out, unless a listed
-    person holds one of their roles: hiding those would hide data.
+    person holds one of their roles: hiding those would hide data. A group with a built-in
+    role stays whatever the filter: any role you may give can be ticked for anyone.
     """
     held = {token for person in people for token in person.assigned_tokens}
     hide_others = league_type in League.Type.values
@@ -499,6 +507,7 @@ def grid_groups(leagues, options, *, league_type="", people=()) -> list:
         group
         for group in group_options(options, leagues)
         if (group.league is None and not group.sport)
+        or any(option.builtin for option in group.options)
         or not hide_others
         or (group.league.league_type if group.league else group.sport) == league_type
         or any(option.token in held for option in group.options)

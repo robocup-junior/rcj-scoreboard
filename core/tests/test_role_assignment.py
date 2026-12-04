@@ -384,7 +384,7 @@ def test_a_sport_page_shows_only_that_sports_and_general_roles(client, tournamen
 
     response = client.get(reverse("rescue:people", kwargs={"slug": tournament.slug}))
 
-    labels = {label for _token, label in response.context["role_pick"]}
+    labels = {label for _group, rows in response.context["role_pick"] for _token, label in rows}
     assert {rescue.label, general.label} <= labels
     assert soccer.label not in labels
     assert _referee_role(tournament).label not in labels

@@ -24,18 +24,27 @@ from core.people.service import (
     permission_role,
     role_names,
 )
-from core.roles import ROLES
+from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
 
 HOST_ADDED = "host"
 SELF_ADDED = "self"  # open sign-up, peer invites: nothing uses it yet
 
 _ORDER = {key: index for index, key in enumerate(ROLES)}
+#: Where the referee role sorts: right after the last Soccer permission role, with them.
+_REFEREE_AT = max(i for key, i in _ORDER.items() if ROLES[key].sport == Sport.SOCCER) + 0.5
 
 
 def in_role_order(roles) -> list[Role]:
-    """``roles`` with the permission roles first, in ``ROLES`` order, then the others by name."""
-    return sorted(roles, key=lambda role: (_ORDER.get(role.permission, len(_ORDER)), role.name))
+    """``roles`` with the permission roles first, in ``ROLES`` order, the referee role with the
+    Soccer ones (it is one), then the others by name."""
+
+    def place(role):
+        if role.permission in _ORDER:
+            return _ORDER[role.permission]
+        return _REFEREE_AT if role.is_referee else len(_ORDER)
+
+    return sorted(roles, key=lambda role: (place(role), role.name))
 
 
 def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
