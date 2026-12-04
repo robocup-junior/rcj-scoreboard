@@ -1,24 +1,24 @@
-"""Every chooser over teams, leagues, kinds of league, volunteers, referees, fields or regions is
-the pick list (W3-R6; CALF-6, FE-07, MV-1, TP-09; checklist CHOOSERS.md).
+"""Every drop-down, and every chooser over teams, leagues, kinds of league, volunteers, referees,
+fields or regions, is the pick list (#586; W3-R6; CALF-6, FE-07, MV-1, TP-09; checklist CHOOSERS.md).
 
-A chooser is a place where a person picks entities: a ``<select>``, a search box that narrows a
-list of entities, a group of 3+ checkboxes or radios, a ``<datalist>`` or a combobox. The one
-approved widget is the pick list (``core.web.widgets.PickList``, ``{% picklist %}``,
+There is no native ``<select>`` left (#586): a ``<select>`` of any kind, a form field that renders a
+``Select`` / ``SelectMultiple``, and JS that builds one all fail here, entity or not. Beyond
+that, a chooser is a place where a person picks entities: a search box that narrows a list of
+entities, a group of 3+ checkboxes or radios, a ``<datalist>`` or a combobox. The one approved
+widget is the pick list (``core.web.widgets.PickList``, ``{% picklist %}``,
 ``static/js/picklist.js``): a ``[data-picklist]`` root with ``[data-pl-row]`` rows, to which the
 script adds the search box and the footer count. Anything else fails here.
 
 Three layers, because each misses what the others see:
 
 1. **Rendered.** Crawl every GET page the host and one league-scoped role may open (Soccer and
-   Rescue, plus ``?edit=1``). Collect every ``<select>``,
-   every search-like text box outside a ``[data-picklist]``, every group of 3+ same-name
-   checkboxes or radios outside one, every ``<datalist>`` and ``role=combobox|listbox``. A
-   ``select`` or group is an *entity* chooser when its values are primary keys of the world's
-   Teams, Leagues, Fields, Referees or Volunteers, or its texts carry their names.
-2. **Static.** (a) every form field aimed at one of those models (or named like one) must use a
-   ``PickList`` widget; (b) a template grep for ``<select``, ``type="search"``, ``name="q"``,
-   ``<datalist``, ``role=combobox|listbox`` and hand-made entity checkboxes; (c) a JS grep for
-   hand-made choosers.
+   Rescue, plus ``?edit=1``). Collect every ``<select>``, every search-like text box outside a
+   ``[data-picklist]``, every group of 3+ same-name checkboxes or radios outside one, every
+   ``<datalist>`` and ``role=combobox|listbox``.
+2. **Static.** (a) every form field that renders a ``Select``/``SelectMultiple`` or is aimed at
+   one of the entity models (or named like one) must use a ``PickList`` widget; (b) a template
+   grep for ``<select``, ``type="search"``, ``name="q"``, ``<datalist``, ``role=combobox|listbox``
+   and hand-made entity checkboxes; (c) a JS grep for hand-made choosers and built selects.
 3. **The pick list itself.** Every ``[data-picklist]`` root found has its rows and checkboxes and
    its page loads ``picklist.js``, which builds the search box and the footer count (and the
    script still does), so a fake attribute fails.
@@ -26,10 +26,8 @@ Three layers, because each misses what the others see:
 The lists, each entry with one reason. Keys name the layer: ``route:<route name>.<field>``,
 ``tpl:<template>:<field>``, ``form:<Form>.<field>``, ``js:<file>``.
 
-* ``ALLOWED_SINGLE`` / ``ALLOWED_TEXT`` / ``ALLOWED_ROW_TICKS`` / ``ALLOWED_JS``: choosers that
-  stay as they are, and why.
-* ``NOT_ENTITY``: every other ``<select>`` and search box in a template; none picks a team,
-  league, discipline, volunteer, referee, field or region (CHOOSER-SWEEP D-15).
+* ``ALLOWED_HIDDEN_SELECT``: native selects hidden behind a script-driven control.
+* ``ALLOWED_TEXT`` / ``ALLOWED_ROW_TICKS`` / ``ALLOWED_JS``: choosers that stay as they are, and why.
 * ``KNOWN_GAPS``: choosers that must become the pick list and are not yet. Each names the sweep
   ID, its ledger rows and checklist row, and the task that builds it. They are expected failures
   (xfail); the test **fails** when a gap closes while still listed, so the closing task removes
@@ -78,13 +76,19 @@ CRAWL_CALLERS = ("host", "soccer.committee")
 # ---------------------------------------------------------------------------
 
 _D = "CHOOSER-SWEEP"
-ALLOWED_SINGLE: dict[str, str] = {
-    # D-1: "a match is on one table" (MV-1 a, the Match schedule table row; page12 frag-A:116).
-    "form:MatchScheduleForm.field": f"{_D} D-1: the match schedule's Table select; a match is on one table",
-    "route:soccer:match_schedule.field": f"{_D} D-1: the match schedule's Table select",
-    # MV-1 a: stays single.
-    "tpl:templates/tournament/dashboard.html:team": "public team finder (user OK 2026-11-18): the plain "
-    "select under team_finder.js, kept so the finder works without JavaScript",
+# Native selects that stay because a script-driven control hides them (#586): the control is what
+# people see and use, the select is only what the form submits.
+ALLOWED_HIDDEN_SELECT: dict[str, str] = {
+    "tpl:templates/stage/_seat_select.html:seat-{{ seat }}": "the fixture preview's seat selects are the source of truth behind its drag-and-drop seats (fixture_preview.js)",
+    "route:tournament:league_create.tiebreak_order": "the tiebreak order's no-JS fallback; tiebreak_order_editor.js hides it behind a drag-and-drop list",
+    "route:tournament:league_edit.tiebreak_order": "the tiebreak order's no-JS fallback; tiebreak_order_editor.js hides it behind a drag-and-drop list",
+    "form:_FieldAdminForm.tournament": "Django admin (superusers only): its own related-object widgets",
+    "form:_LeagueAdminForm.tournament": "Django admin (superusers only): its own related-object widgets",
+    "form:_LeagueAdminForm.league_type": "Django admin (superusers only): its own widgets",
+    "form:CalendarPaintForm.fields": "an id list posted by the calendar's script; no widget is rendered",
+    "form:CalendarPaintForm.dates": "an id list posted by the calendar's script; no widget is rendered",
+    "form:CalendarPaintForm.mode": "posted by the calendar's script; no widget is rendered",
+    "form:VolunteerForm.wish_roles": "the Roles pick-and-rank widget (RankedPicker, ranked_picker.js): two lists, not a drop-down",
 }
 
 ALLOWED_TEXT: dict[str, str] = {
@@ -151,77 +155,6 @@ ALLOWED_JS: dict[str, str] = {
     "js:rescue_map_editor.js": "the map editor's tile palette search, not an entity",
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
-    "js:team_finder.js": "public team finder (user OK 2026-11-18)",
-}
-
-_NOT_ENTITY_ENUM = f"{_D} a short list of options, not a team, league, discipline, volunteer, referee, field or region"
-NOT_ENTITY: dict[str, str] = {
-    "tpl:templates/field/type_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
-    "tpl:templates/inspection/setup.html:checklist": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
-    "tpl:templates/inspection/setup.html:existing": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
-    "tpl:templates/inspection/team_record.html:checklist": "IN-04 Q36: the user chose a dropdown of the checklists to compare with, 2026-11-14 (the texts name leagues, not the values)",
-    "tpl:templates/team/contact_kind_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
-    "tpl:templates/inspection/setup.html:moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
-    "tpl:templates/inspection/setup.html:new_moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
-    "form:CalendarPaintForm.fields": "an id list posted by the calendar's script; no widget is rendered",
-    **{
-        f"tpl:templates/{path}": reason
-        for path, reason in {
-            "activity/_filter_controls.html:source": f"{_D} Source is a short list of kinds (MV-1 a keeps it single)",
-            "documents/_type_filter_controls.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
-            "documents/_type_list.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
-            "interviews/templates.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-18)",
-            "inspection/_checklist_filter_controls.html:sport": f"{_D} Sport is the sports with inspection, a short list (user OK 2026-11-14)",
-            "inspection/_inspections_filter_controls.html:status": f"{_D} Status is passed / conditional / failed / missing, a short list (user OK 2026-11-15)",
-            "soccer/inspection/_module_filter_controls.html:assigned": f"{_D} Assigned is to a robot / not assigned, a short list (user OK 2026-11-15)",
-            "inspection/_checklist_list.html:league_type": f"{_D} For is the sports with inspection, a short list (user OK 2026-11-14)",
-            "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
-            "calendar/_by_bar.html:experience": "experience level of a referee (People view filter): a short list",
-            "calendar/_component.html:Day": "a day of the tournament, not an entity: user-requested compact drop-down (round 3)",
-            "calendar/_readonly.html:Day": "the read-only calendar's copy of calendar/_component.html:Day: a day of the tournament, not an entity",
-            "calendar/_component.html:Show by": "a view mode (location, people, team), not an entity: user-requested compact drop-down (round 3)",
-            "field/types.html:new_group": "group of a new field type (soccer or rescue): a short list",
-            "locations/add.html:group": "a location group to add (soccer field, rescue field, room), not an entity: user-requested compact drop-down (round 3)",
-            "locations/add.html:table_type": "field type of the group (1v1, 2v2, Line, Maze...)",
-            "locations/page.html:table_type": "field type of the group (1v1, 2v2, Line, Maze...)",
-            "mail/compose.html:template-pick": "which mail template: not an entity of the list",
-            "notifications/_reminder_editor.html:rem-category": "a category of event",
-            "notifications/_reminder_rows.html:{{ name }}__unit": "unit of a reminder (minutes, hours, days)",
-            "rescue/judge_line.html:select": "kind of victim or zone in the judge's screen",
-            "rescue/_map_save_as_modal.html:target_stage": "a stage, not an entity of the list",
-            "setup/stage_series.html:{{ prefix }}intake": "how a stage takes its teams",
-            "setup/stage_series.html:{{ prefix }}kind": "kind of stage",
-            "setup/stage_series.html:{{ prefix }}legs": "number of legs",
-            "setup/stage_series.html:{{ prefix }}size": "size of a stage",
-            "soccer/_match_referees.html:role": "Main / Assistant / Reserve; W3-A16 removes it (FLD-6 b)",
-            "soccer/_publish_split.html:verb": "what to do with the ticked matches",
-            "soccer/standings/_qualify_override.html:qualifies": "yes / no / automatic",
-            "stage/autoplace_confirm.html:round": "a round of a stage",
-            "team_events/categories.html:new_scheduling": "how a category is scheduled",
-            "team_events/categories.html:scheduling_{{ c.pk }}": "how a category is scheduled",
-            "team_events/category_delete.html:move_to": "another event category",
-            "team/import_preview.html:decision-{{ r.row_number }}-{{ forloop.counter0 }}": (
-                f"{_D} D-5: a decision about a contact's consent, not an entity"
-            ),
-            "documents/_block_builder.html:select": "documents port: kind of question in the form builder",
-            "documents/_reviewer_status_controls.html:r_document": "documents port: a document of the tournament, not a team, league or other listed entity",
-            "documents/_reviewer_status_controls.html:r_status": "documents port: review status",
-            "documents/_reviewers_controls.html:document": "documents port: a document of the tournament",
-            "documents/_status_controls.html:item": "documents port: a document of the tournament",
-            "documents/_answers_controls.html:document": "Answers tab: a document of the tournament, like the Status filter (user OK 2026-11-13)",
-            "documents/_answers_controls.html:block": f"{_D} a block name of a document, a short list (user OK 2026-11-13)",
-            "documents/_status_controls.html:status": "documents port: hand-in status",
-            "documents/hub.html:requirement": "documents port: Required / Optional / Off",
-            "documents/hub.html:type": "documents port: a template to add a document from",
-            "league/form.html:template": "Add league's Start from: a standard RCJ league to fill the form in from, like documents/hub.html:type (the drop-down the user asked for, 2026-11-28)",
-            "interviews/hub.html:template": "documents port: a template to add an interview from (user OK 2026-11-18)",
-            "documents/hub.html:zone": "documents port: time zone of a deadline",
-            "portal/document.html:Autosave delay": "team portal: 1 / 3 / 5 / 10 seconds, beside the save status (2026-11-13 team portal design)",
-            "portal/document.html:portal-sections": "team portal: the Sections jump dropdown on phones (2026-11-13 team portal design)",
-            "portal/document.html:{{ question.question_id }}": "documents port: a choice question's own options in a team's hand-in",
-            "people/_type_select.html:row_type_{{ person.pk }}": f"{_D} a person's sport on their row of Everyone: the sports, a short list, like the other sport selects",
-        }.items()
-    },
 }
 
 
@@ -274,78 +207,12 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "route:tournament:dashboard.approved-search",
         "js:approved_volunteers.js",
     ),
-    "C-11": _gap(
-        "CALF-6",
-        "none (Rescue proposal CH-1)",
-        "Rescue proposal CH-1 / X-12 (not built)",
-        "Rescue run page: plain field select",
-        "form:RunPageForm.field",
-        "route:rescue:stage_run.field",
-    ),
     "C-15": _gap(
         "CALF-6, WZ-09",
         "CK-CHOOSERS-21",
         "W3-D1-fu",
         "Choose leagues: hand-made checkbox per league",
         _P + "league/select.html:leagues",
-    ),
-    "C-20": _gap(
-        "CALF-6, MV-1",
-        "CK-CHOOSERS-09",
-        "W3-B5",
-        "Dashboard to-do: plain league filter select",
-        _P + "tournament/dashboard.html:Filter the to-do list by league",
-        "route:tournament:dashboard.select",
-    ),
-    "C-22": _gap(
-        "CALF-6, FE-07",
-        "CK-CHOOSERS-11",
-        "W3-B5",
-        "Fixture preview: plain team select per seat",
-        _P + "stage/_seat_select.html:seat-{{ seat }}",
-    ),
-    "C-23-filter": _gap(
-        "CALF-6, TP-09",
-        "CK-CHOOSERS-17",
-        "W3-B2",
-        "Teams list: Region filter is a single select; TP-09 makes it multi",
-        _P + "team/_filter_controls.html:region",
-    ),
-    "TP-09-inspection": _gap(
-        "TP-09",
-        "CK-FILTERBAR (W3-B2)",
-        "W3-B2",
-        "Teams list: Inspection filter is a single select; TP-09 makes it multi",
-        _P + "team/_filter_controls.html:inspection",
-    ),
-    "TP-09-status": _gap(
-        "TP-09",
-        "CK-FILTERBAR (W3-B2)",
-        "W3-B2",
-        "Referees list: Status filter is a single select; TP-09 makes it multi",
-        _P + "referee/_filter_controls.html:status",
-    ),
-    "TP-09-event": _gap(
-        "TP-09",
-        "CK-FILTERBAR (W3-B2)",
-        "W3-B2",
-        "Activity: Event filter is a single select; TP-09 makes it multi",
-        _P + "activity/_filter_controls.html:event",
-    ),
-    "C-25": _gap(
-        "CALF-6, MV-1",
-        "CK-CHOOSERS-18",
-        "W3-B2",
-        "Activity: Who is a plain select",
-        _P + "activity/_filter_controls.html:who",
-    ),
-    "C-27": _gap(
-        "CALF-6, FE-07",
-        "CK-CHOOSERS-14",
-        "W3-B5",
-        "Robot inspection: hand-made module combobox",
-        _P + "soccer/inspection/_robot_modules.html:module_pk",
-        "js:module_combobox.js",
     ),
 }
 
@@ -387,6 +254,13 @@ class Page(html.parser.HTMLParser):
         self._labels: list[dict] = []
         self._label_text: dict[str, str] = {}
         self._boxes: list[tuple[Chooser, str, list]] = []  # chooser, id, wrapping label
+        # What names a pick list, as picklist.js reads it (the data-label, a fieldset's legend, the
+        # .form-label just before it) and what a <details> drop-down of its own has (its summary).
+        self._last: dict[int, tuple[str, str]] = {}  # depth -> (class, text) of the last sibling
+        self._texts: list[dict] = []  # open elements whose text may name a list
+        self._pops: list[dict] = []  # open [data-pl-popover] wrappers
+        self._fieldsets: list[dict] = []
+        self._details: list[dict] = []
 
     def _in_picklist(self):
         return any(flag for _, flag in self.stack)
@@ -394,8 +268,33 @@ class Page(html.parser.HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         picklist = "data-picklist" in a
+        depth = len(self.stack)
+        if "data-pl-popover" in a:
+            before = self._last.get(depth, ("", ""))
+            self._pops.append({"depth": depth, "label": a.get("data-label", ""), "before": before})
+        if tag == "fieldset":
+            self._fieldsets.append({"depth": depth, "legend": ""})
+        elif tag == "details":
+            # Only a drop-down of its own keeps the list open and is named by its summary
+            # (picklist.js OWN_DROP); any other <details> (a card) holds the closed field.
+            own = "data-drop" in a or "item-pick" in a.get("class", "").split()
+            self._details.append({"depth": depth, "summary": "", "own": own})
+        classes = a.get("class", "").split()
+        if tag in ("legend", "summary") or "form-label" in classes:
+            self._texts.append({"tag": tag, "classes": classes, "text": "", "depth": depth})
+        if tag not in ("legend", "summary") and "form-label" not in classes:
+            self._last[depth] = ("", "")  # any other sibling: a label before it no longer counts
         if picklist:
-            self.roots.append({"attrs": a, "rows": 0, "boxes": 0})
+            pop = self._pops[-1] if self._pops else {"label": "", "before": ("", "")}
+            before_class, before_text = pop["before"]
+            named = (
+                a.get("aria-label")
+                or pop["label"]
+                or (self._fieldsets and self._fieldsets[-1]["legend"])
+                or any(d["summary"] for d in self._details if d["own"])
+                or ("form-label" in before_class.split() and before_text)
+            )
+            self.roots.append({"attrs": a, "rows": 0, "boxes": 0, "named": bool(named), "name": ""})
         if tag == "script" and a.get("src"):
             self.scripts.append(a["src"])
         if self._in_picklist() or picklist:
@@ -408,6 +307,7 @@ class Page(html.parser.HTMLParser):
                 and "data-pl-tick" not in a
             ):
                 root["boxes"] += 1
+                root["name"] = root["name"] or a.get("name", "")
         if tag == "select":
             self._select = Chooser(
                 "select", a.get("name", ""), a.get("id", ""), multiple="multiple" in a
@@ -457,10 +357,25 @@ class Page(html.parser.HTMLParser):
             label = self._labels.pop()
             if label["for"]:
                 self._label_text[label["for"]] = label["text"].strip()
+        for i in range(len(self._texts) - 1, -1, -1):
+            if self._texts[i]["tag"] == tag:
+                done = self._texts.pop(i)
+                text = " ".join(done["text"].split())
+                if tag == "legend" and self._fieldsets and not self._fieldsets[-1]["legend"]:
+                    self._fieldsets[-1]["legend"] = text
+                if tag == "summary" and self._details and not self._details[-1]["summary"]:
+                    self._details[-1]["summary"] = text
+                self._last[done["depth"]] = (" ".join(done["classes"]), text)
+                break
         if tag in _VOID:
             return
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
+                for stack in (self._pops, self._fieldsets, self._details):
+                    while stack and stack[-1]["depth"] >= i:
+                        stack.pop()
+                for depth in [d for d in self._last if d > i]:
+                    del self._last[depth]
                 del self.stack[i:]
                 break
 
@@ -469,6 +384,8 @@ class Page(html.parser.HTMLParser):
             self._option[1] += data
         for label in self._labels:
             label["text"] += data
+        for held in self._texts:
+            held["text"] += data
         self._tail = data
 
     def close(self):
@@ -503,6 +420,12 @@ def pick_list_problems(page: Page) -> list[str]:
     for root in page.roots:
         if root["rows"] and not root["boxes"]:
             problems.append("a [data-picklist] root whose rows hold no checkbox")
+        if not root["named"]:
+            problems.append(
+                f"a [data-picklist] without a name ({root['name'] or root['attrs'].get('id')}): "
+                "give it label= (data-label), a fieldset legend, a .form-label just before it, "
+                "or an aria-label"
+            )
         if root["rows"] and not loads_script:
             problems.append("a [data-picklist] page that does not load picklist.js (no search box)")
     problems += [
@@ -575,10 +498,12 @@ def rendered_findings(world):
         for c in page.choosers:
             if c.in_picklist:
                 continue  # reported by pick_list_problems
-            if c.kind in ("select", "group") and not is_entity(c, world):
+            if c.kind == "group" and not is_entity(c, world):
                 continue
             sample = " | ".join(t for _, t in c.options[:3])
-            found[f"route:{route}.{c.field}"] = f"{c.kind} on {route}" + (
+            # Row numbers (stage-319-...) vary from run to run: one key for every row.
+            field = re.sub(r"(?<=[-_])\d+(?=[-_]|$)", "N", c.field)
+            found[f"route:{route}.{field}"] = f"{c.kind} on {route}" + (
                 f", options: {sample}" if sample else ""
             )
     return found, sorted(set(problems)), roots
@@ -619,12 +544,18 @@ def form_findings(pool):
     found: dict[str, str] = {}
     for cls in {c for c in _all_subclasses(forms.BaseForm)}:
         if (
-            cls.__module__.split(".")[0] not in ("core", "rescue", "soccer")
+            cls.__module__.split(".")[0]
+            not in ("core", "documents", "inspection", "interviews", "rescue", "soccer")
             or ".tests" in cls.__module__
         ):
             continue
         for name, f in _fields_of(cls, pool).items():
             if isinstance(f.widget, PickList) or not isinstance(f.widget, _SELECTY):
+                continue
+            if isinstance(f.widget, forms.Select):  # any drop-down, entity or not (#586)
+                found[f"form:{cls.__name__}.{name}"] = (
+                    f"{type(f.widget).__name__} in {cls.__module__}"
+                )
                 continue
             queryset = getattr(f, "queryset", None)
             model = queryset.model.__name__ if isinstance(queryset, dj_models.QuerySet) else ""
@@ -633,6 +564,71 @@ def form_findings(pool):
                     f"{type(f.widget).__name__} in {cls.__module__}"
                 )
     return found
+
+
+def _raw_has_blank(choices):
+    for value, label in choices:
+        if isinstance(label, (list, tuple)):
+            if _raw_has_blank(label):
+                return True
+        elif str(value) == "":
+            return True
+    return False
+
+
+def single_list_problems(pool):
+    """Every single pick list of a form starts as the ``<select>`` it replaced did.
+
+    A plain ``ChoiceField`` without an empty choice posts its first option: exactly the first row
+    is ticked. One with an empty choice (a placeholder) and a ``ModelChoiceField`` (Django showed
+    "---------") start with nothing ticked, so a submit says "required"; an optional one keeps a
+    none row (``blank=True``) that is ticked. ``start_empty`` is nothing ticked."""
+    problems = []
+    seen = 0
+    for cls in {c for c in _all_subclasses(forms.BaseForm)}:
+        if (
+            cls.__module__.split(".")[0]
+            not in ("core", "documents", "inspection", "interviews", "rescue", "soccer")
+            or ".tests" in cls.__module__
+        ):
+            continue
+        for name, f in _fields_of(cls, pool).items():
+            widget = f.widget
+            if not isinstance(widget, PickList) or not widget.single:
+                continue
+            seen += 1
+            model = isinstance(f, forms.ModelChoiceField)
+            if model and f.queryset is None:
+                continue  # the form sets it in __init__ from a run or stage it was not given
+            widget.is_required = f.required
+            rows = re.findall(
+                r'<input type="radio" name="x" value="([^"]*)"([^>]*)>', widget.render("x", None)
+            )
+            if not rows:
+                continue
+            where = f"{cls.__module__}.{cls.__name__}.{name}"
+            ticked = [value for value, rest in rows if "checked" in rest]
+            has_none_row = any(value == "" for value, _ in rows)
+            if model and not f.required and not has_none_row:
+                problems.append(
+                    f"{where}: an optional ModelChoiceField lost its none row (pass blank=True; "
+                    "Django drops empty_label for a radio)"
+                )
+                continue
+            raw_blank = model or _raw_has_blank(f.choices)
+            if widget.start_empty or (raw_blank and f.required):
+                expected = []
+            elif raw_blank:
+                expected = [""]  # optional: the none row
+            else:
+                expected = [rows[0][0]]  # a select posted its first option
+            if ticked != expected:
+                problems.append(
+                    f"{where}: renders {ticked} ticked, the old <select> started on {expected}"
+                )
+    if seen < 20:
+        problems.append(f"the form check saw only {seen} single lists: it is broken")
+    return sorted(problems)
 
 
 _TAG = re.compile(r"<(select|datalist)\b[^>]*>|<input\b[^>]*>", re.I | re.S)
@@ -670,7 +666,7 @@ def template_findings():
 
 
 _JS_MARK = re.compile(
-    r"createElement\(\s*[\"'](select|datalist)[\"']|combobox|listbox|data-conflict-list|"
+    r"(createElement|\bel)\(\s*[\"'](select|datalist)[\"']|[\"'`]<select\b|combobox|listbox|data-conflict-list|"
     r"data-team-row|type=[\"']?search|data-approved-search|module-search|referee-conflict-search|"
     r"filter-q|filter-text|[-_]search[\"'\]]|search-input|getElementById\([\"'][^\"']*"
     r"(search|filter)"
@@ -697,11 +693,10 @@ def judge(found: dict[str, str], layers: set[str]):
     """``(unexpected, stale)`` for the findings of ``layers`` against all the lists."""
     covered: dict[str, str] = {}
     for table, label in (
-        (ALLOWED_SINGLE, "ALLOWED_SINGLE"),
+        (ALLOWED_HIDDEN_SELECT, "ALLOWED_HIDDEN_SELECT"),
         (ALLOWED_TEXT, "ALLOWED_TEXT"),
         (ALLOWED_ROW_TICKS, "ALLOWED_ROW_TICKS"),
         (ALLOWED_JS, "ALLOWED_JS"),
-        (NOT_ENTITY, "NOT_ENTITY"),
     ):
         covered.update({k: label for k in table})
     for gap_id, (_l, _c, _t, _w, marks) in KNOWN_GAPS.items():
@@ -745,6 +740,7 @@ def test_every_chooser_is_the_pick_list(settings, tmp_path):
         for key, where in sorted(stale.items())
     ]
     problems += [f"pick list contract: {p}" for p in pick_problems]
+    problems += single_list_problems(pool)
     if roots == 0:
         problems.append("the crawl found no [data-picklist] at all: the crawl itself is broken")
     assert not problems, "\n" + "\n".join(problems)
@@ -800,10 +796,36 @@ def test_the_detector_sees_a_plain_select_of_teams_and_a_fake_pick_list():
     assert pick_list_problems(fake)
     real = parse(
         '<script src="/static/js/picklist.js"></script>'
-        '<div data-picklist data-noun="x" data-search-label="s"><div data-pl-row>'
+        '<div data-picklist aria-label="t" data-noun="x" data-search-label="s"><div data-pl-row>'
         '<input type="checkbox" name="t" value="1"></div></div>'
     )
     assert not pick_list_problems(real)
+    nameless = parse('<div data-pl-popover data-label=""><div data-picklist></div></div>')
+    assert any("without a name" in p for p in pick_list_problems(nameless))
+    labelled = parse(
+        '<div><span class="form-label">Team</span><div data-pl-popover data-label="">'
+        "<div data-picklist></div></div></div>"
+    )
+    assert not any("without a name" in p for p in pick_list_problems(labelled))
+    card = parse(
+        "<details><summary>Card title</summary><div data-pl-popover><div data-picklist></div></div>"
+        "</details>"
+    )
+    assert any("without a name" in p for p in pick_list_problems(card))  # a card is not a name
+    own = parse(
+        "<details data-drop><summary>Leagues</summary><div data-pl-popover>"
+        "<div data-picklist></div></div></details>"
+    )
+    assert not any("without a name" in p for p in pick_list_problems(own))
+    apart = parse(
+        '<span class="form-label">Team</span><p>x</p><div data-pl-popover data-label="">'
+        "<div data-picklist></div></div>"
+    )
+    assert any("without a name" in p for p in pick_list_problems(apart))  # not right before it
+    legend = parse(
+        "<fieldset><legend>Who</legend><div data-pl-popover><div data-picklist></div></div></fieldset>"
+    )
+    assert not any("without a name" in p for p in pick_list_problems(legend))
     search = parse('<input type="search" name="q"><div data-picklist><input type="search"></div>')
     assert [c.in_picklist for c in search.choosers] == [False, True]
     boxes = parse("".join(f'<input type="checkbox" name="t" value="{i}">' for i in range(3)))

@@ -116,6 +116,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             focus=self.focus,
             copy_source=self.copy_source,
             kinds=series.KINDS,
+            legs=[(1, "Single"), (2, "Double")],
             intakes=series.INTAKES,
             knockout_sizes=series.knockout_choices(),
             other_leagues=self.tournament.leagues.exclude(league_type=League.Type.SOCCER).count(),

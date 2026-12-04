@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static picklist_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -37,15 +37,8 @@
       <section class="panel mb-3" aria-labelledby="text-title">
         <div class="panel-head"><div class="panel-title" id="text-title">Text</div></div>
         <div class="panel-body">
-          <label class="form-label" for="template-pick">Template</label>
-          <select class="form-select mb-2" id="template-pick">
-            <option value="">None</option>
-            {% for group in template_groups %}
-              <optgroup label="{{ group.label }}">
-                {% for t in group.templates %}<option value="{{ t.pk }}">{{ t.name }}</option>{% endfor %}
-              </optgroup>
-            {% endfor %}
-          </select>
+          <div class="form-label">Template</div>
+          <div class="mb-2">{% picklist "template_pick" template_choices single=True rows=8 label="Template" id="template-pick" %}</div>
           {% include "tournament/_form_field.html" with field=form.subject %}
           {% include "tournament/_form_field.html" with field=form.html_body %}
           <p class="muted mb-2">Variables: <code>${team_name}</code> <code>${league_name}</code> <code>${tournament_name}</code> <code>${deadline}</code> <code>${portal_url}</code></p>

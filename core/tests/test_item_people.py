@@ -29,7 +29,7 @@ from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission
+from tests.helpers import give_permission, pick_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -235,9 +235,9 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
         },
     )
     html = host_client.get(url).content.decode()
-    judge_options = re.search(r'<select name="judge"[^>]*>(.*?)</select>', html, re.S).group(1)
-    assert f'<option value="user:{judge.user_id}">Jo Judge</option>' in judge_options
-    assert "Nils Nojudge" not in judge_options
+    judge_options = pick_rows(html, "judge")
+    assert (f"user:{judge.user_id}", "Jo Judge", False) in judge_options
+    assert "Nils Nojudge" not in [label for _value, label, _checked in judge_options]
     version = re.search(r'name="version" value="([^"]*)"', html).group(1)
 
     response = host_client.post(

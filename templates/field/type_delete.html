@@ -1,4 +1,5 @@
 {% extends "tournament/_base_confirm.html" %}
+{% load picklist_tags %}
 
 {% block page_title %}Field types · {% endblock %}
 {% block tournament_heading %}Field types{% endblock %}
@@ -15,10 +16,8 @@
 {% block confirm_form_extra %}
   {% if use %}
     <div class="mb-3">
-      <label class="form-label" for="move_to">Move them to</label>
-      <select class="form-select" name="move_to" id="move_to" required>
-        {% for code, name in others %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
-      </select>
+      <div class="form-label">Move them to</div>
+      {% picklist "move_to" others selected=others.0.0 single=True label="Move them to" id="move_to" %}
     </div>
   {% endif %}
 {% endblock %}

@@ -280,7 +280,15 @@
   }
 
   /* ---- geometry ---- */
-  const syncDaySelect = () => { const s = $('[data-day-select]'); if (s) s.value = S.day; };
+  // Day and Show by are single pick lists inside [data-day-select] / [data-by-select].
+  const pickOf = (sel) => { const b = $(sel + ' input[type=radio]:checked'); return b ? b.value : ''; };
+  const pickSet = (sel, v) => {
+    const list = $(sel + ' [data-picklist]');
+    if (!list) return;
+    if (list.picklist) list.picklist.set([v]);
+    else list.querySelectorAll('input[type=radio]').forEach((b) => { b.checked = b.value === v; });
+  };
+  const syncDaySelect = () => pickSet('[data-day-select]', S.day);
   const winDays = () => (WIN && WIN.days ? WIN.days : [S.day]); // the small calendar: its days side by side
   const shownDays = () => (S.day === 'tour' ? D.days
     : WINDOW ? winDays().map((day) => D.days.find((d) => d.date === day) || { date: day, full: day }) // an item outside the tournament's days
@@ -833,8 +841,8 @@
    * by reminder_rows.js): the DOM holds them, nothing is mirrored in a list. */
   const remBox = () => $('[data-rem-rows]');
   const remMinutes = () => $$('[data-reminder-row]', remBox()).filter((r) => !r.closest('template')).map((r) => {
-    const v = r.querySelector('input[type=number]'), u = r.querySelector('select');
-    return Math.round(+v.value * remUnits.find((x) => x[0] === u.value)[1]);
+    const v = r.querySelector('input[type=number]'), u = window.RCJReminderRows.unit(r); // the unit is a pick list
+    return Math.round(+v.value * remUnits.find((x) => x[0] === u)[1]);
   }).filter((m) => m > 0);
   const remAt = () => $$('input[name="rem_at"]', remBox()).map((i) => i.value).filter(Boolean).map((v) => ({ at: v }));
   const remRows = () => remMinutes().concat(remAt());
@@ -849,9 +857,8 @@
     list.replaceChildren();
     for (const m of minutes || []) {
       const [value, unit] = remSplit(m);
-      list.append(rowsBox.querySelector('[data-reminder-template]').content.cloneNode(true));
-      const row = list.lastElementChild;
-      row.querySelector('input[type=number]').value = value; row.querySelector('select').value = unit;
+      const row = window.RCJReminderRows.append(rowsBox, unit);
+      row.querySelector('input[type=number]').value = value;
     }
     const atList = box.querySelector('[data-once-list]');
     atList.replaceChildren();
@@ -1651,8 +1658,7 @@
     }
     $$('[data-level-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.levelBtn === S.level ? 'true' : 'false'));
     $$('[data-calendar-only]').forEach((x) => { x.hidden = S.view !== 'calendar'; });
-    const bySelect = $('[data-by-select]');
-    if (bySelect) bySelect.value = D.by || 'location';
+    pickSet('[data-by-select]', D.by || 'location');
     const paintBtn = $('[data-paint-btn]');
     if (paintBtn && !D.canPaint) paintBtn.hidden = true; // People: the referees' hours; Team: none
     host().hidden = S.view !== 'calendar';
@@ -1742,7 +1748,11 @@
       toolsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
     const daySelect = $('[data-day-select]');
-    if (daySelect) daySelect.addEventListener('change', () => { if (S.day === daySelect.value) return; pushNav(); S.day = daySelect.value; renderAll(); });
+    if (daySelect) daySelect.addEventListener('change', (e) => {
+      const day = pickOf('[data-day-select]');
+      if (e.target.type !== 'radio' || S.day === day) return;
+      pushNav(); S.day = day; renderAll();
+    });
     // Back and Forward: the page as that entry's URL says (a full load; the entries are the page's own).
     if (STAGE == null && !RO) addEventListener('popstate', () => { location.reload(); });
     if (RO) {
@@ -1783,11 +1793,12 @@
     $('[data-unplace-btn]').addEventListener('click', unplaceSelected);
     $('[data-sel-clear]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
     const bySelect = $('[data-by-select]');
-    if (bySelect) bySelect.addEventListener('change', () => {
-      if (bySelect.value === (D.by || 'location')) return;
+    if (bySelect) bySelect.addEventListener('change', (e) => {
+      const by = pickOf('[data-by-select]');
+      if (e.target.type !== 'radio' || by === (D.by || 'location')) return;
       const p = new URLSearchParams(location.search);
       for (const key of BY_KEYS.people) p.delete(key);
-      if (bySelect.value !== 'location') p.set('by', bySelect.value);
+      if (by !== 'location') p.set('by', by);
       showBy(p);
     });
     root.addEventListener('submit', (e) => { // the People filters apply in place too

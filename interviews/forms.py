@@ -80,7 +80,10 @@ class TemplateForm(_SettingsForm):
             **HELP,
             "audience": "Offered when adding an interview to a league of this sport.",
         }
-        widgets = {"description": forms.Textarea(attrs={"rows": 4})}
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 4}),
+            "audience": PickList(single=True, label="For"),
+        }
 
     def __init__(self, *args, audiences, **kwargs):
         super().__init__(*args, **kwargs)

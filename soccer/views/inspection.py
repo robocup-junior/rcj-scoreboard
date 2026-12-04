@@ -167,6 +167,9 @@ class RobotModuleRegisterView(_RobotScopedMixin, View):
 
 class RobotModuleAttachView(_RobotScopedMixin, View):
     def write(self, request, *args, **kwargs):
+        if not request.POST.get("module_pk"):
+            messages.error(request, "Pick a module to assign.")
+            return self.redirect_to_robot()
         module = get_object_or_404(
             Module, pk=request.POST.get("module_pk"), tournament=self.tournament, robot__isnull=True
         )

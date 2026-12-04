@@ -21,11 +21,11 @@
     <input type="hidden" name="assign_checklist" value="{{ assign.checklist.pk }}">
     <strong>Use <em>{{ assign.checklist.name }}</em> for:</strong>
     <div class="my-2"><label><input type="radio" name="target" value="existing" checked> an existing point</label>
-      <select name="existing" class="form-select form-select-sm d-inline-block w-auto">{% for pk, text in assign.points %}<option value="{{ pk }}">{{ text }}</option>{% endfor %}</select></div>
+      {% picklist "existing" assign.points selected=assign.points.0.0 single=True submit=False label="Existing point" id="assign-existing" %}</div>
     <div class="my-2"><label><input type="radio" name="target" value="new"> a new point</label>
       {% picklist "new_league" assign.leagues selected=assign.league_selected single=True label="League of the new point" id="assign-new-league" %}
       <input type="text" name="new_name" class="form-control form-control-sm d-inline-block w-auto" placeholder="Name, e.g. After repairs">
-      <select name="new_moment" class="form-select form-select-sm d-inline-block w-auto">{% for value, label in moments %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+      {% picklist "new_moment" moments selected=moments.0.0 single=True submit=False label="When" id="assign-new-moment" %}</div>
     <button type="submit" class="btn btn-primary btn-sm">Assign</button>
     <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>
   </form>
@@ -98,9 +98,7 @@
                     <input type="hidden" name="action" value="set_checklist">
                     <input type="hidden" name="league" value="{{ league.abbrev }}">
                     <input type="hidden" name="point" value="{{ row.point.pk }}">
-                    <select name="checklist" class="form-select form-select-sm d-inline-block w-auto" aria-label="Checklist of {{ row.point.name }}">
-                      {% for pk, text in block.options %}<option value="{{ pk }}"{% if pk == row.point.checklist_id %} selected{% endif %}>{{ text }}</option>{% endfor %}
-                    </select>
+                    {% with pk=row.point.pk|stringformat:"s" %}{% picklist "checklist" block.options selected=row.point.checklist_id single=True label="Checklist of "|add:row.point.name id="point-checklist-"|add:pk %}{% endwith %}
                     <button type="submit" class="btn btn-outline-secondary btn-sm" data-auto-submit-fallback>Change</button>
                   </form>
                   {% if row.shared_with %}<span class="text-muted small">used by {{ row.shared_with|join:", " }}</span>{% endif %}
@@ -133,12 +131,10 @@
             <input type="hidden" name="action" value="add_point">
             <input type="hidden" name="league" value="{{ league.abbrev }}">
             <input type="text" name="name" class="form-control form-control-sm w-auto" placeholder="Name, e.g. After repairs" value="{{ add.name }}" aria-label="Name of the new point" maxlength="100">
-            <select name="moment" class="form-select form-select-sm w-auto" aria-label="When">
-              {% for value, label in moments %}<option value="{{ value }}"{% if add.moment == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-            </select>
-            <select name="checklist" class="form-select form-select-sm w-auto" aria-label="Checklist of the new point">
-              {% for pk, text in block.options %}<option value="{{ pk }}"{% if add %}{% if add.checklist == pk|stringformat:"s" %} selected{% endif %}{% elif pk == block.default_checklist %} selected{% endif %}>{{ text }}</option>{% endfor %}
-            </select>
+            {% with abbrev=league.abbrev %}
+            {% picklist "moment" moments selected=add.moment|default:moments.0.0 single=True submit=False label="When" id="add-moment-"|add:abbrev %}
+            {% if add %}{% picklist "checklist" block.options selected=add.checklist single=True submit=False label="Checklist of the new point" id="add-checklist-"|add:abbrev %}{% else %}{% picklist "checklist" block.options selected=block.default_checklist single=True submit=False label="Checklist of the new point" id="add-checklist-"|add:abbrev %}{% endif %}
+            {% endwith %}
             <button type="submit" class="btn btn-primary btn-sm">Add</button>
             <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>
             {% if add.error %}<span class="text-danger small align-self-center" role="alert" data-add-error>{{ add.error }}</span>{% endif %}

@@ -313,6 +313,7 @@ class AssignmentActions:
             rows.append(row)
         everything = ReviewAssignment.objects.filter(review_block__document__league__in=leagues)
         total = everything.values("review_block__document_id", "reviewer_id").distinct().count()
+        document_labels = {str(d.pk): f"{d.league.abbrev} · {d.name}" for d in documents}
         return {
             **filter_bar_context(
                 spec,
@@ -320,16 +321,11 @@ class AssignmentActions:
                 shown=len(rows),
                 total=total,
                 noun="assignment",
-                choices=(
-                    (
-                        "document",
-                        "Document",
-                        {str(d.pk): f"{d.league.abbrev} · {d.name}" for d in documents},
-                    ),
-                ),
+                choices=(("document", "Document", document_labels),),
             ),
             "league_groups": league_filter_groups(leagues),
             "selected_leagues": sorted(league_ids),
+            "document_choices": [("", "All documents"), *document_labels.items()],
             "documents": documents,
             "document": chosen,
             "assignments": rows,

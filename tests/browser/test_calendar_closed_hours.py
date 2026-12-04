@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 
 from core.tests.factories import FieldFactory
 from soccer.models import FieldHoursDay
+from tests.browser.picklist import pick
 
 
 @pytest.mark.parametrize("closed_day", [0, 1], ids=["closed_first_day", "closed_second_day"])
@@ -20,7 +21,7 @@ def test_a_closed_day_is_shaded_on_that_day_and_not_on_the_unset_day(host_page, 
 
     for day in (0, 1):
         date = t.start_date + dt.timedelta(days=day)
-        page.locator("[data-day-select]").select_option(date.isoformat())
+        pick(page.locator("[data-day-select]"), value=date.isoformat())
         shading = page.locator(f'.cal2-dbody[data-day="{date.isoformat()}"] .cal2-closed')
         if day != closed_day:
             expect(page.locator(f'.cal2-dbody[data-day="{date.isoformat()}"]')).to_be_visible()

@@ -30,6 +30,7 @@ from core.models import Field, User
 from core.people import service as people
 from core.roles import Cap
 from core.web.nav import safe_next_url
+from core.web.widgets import PickList
 from rescue.calendar_moves import (
     PLAYED,
     PLAYED_STATUSES,
@@ -69,9 +70,17 @@ class RunPageForm(forms.Form):
     opened at (the calendar's token)."""
 
     start_time = forms.DateTimeField(required=False, label="Time")
-    field = forms.ModelChoiceField(queryset=Field.objects.none(), label="Field")
-    map = forms.ModelChoiceField(queryset=None, label="Map")
-    judge = forms.ChoiceField(required=False, label="Judge")
+    field = forms.ModelChoiceField(
+        queryset=Field.objects.none(),
+        label="Field",
+        widget=PickList(single=True, rows=8, label="Field"),
+    )
+    map = forms.ModelChoiceField(
+        queryset=None, label="Map", widget=PickList(single=True, label="Map")
+    )
+    judge = forms.ChoiceField(
+        required=False, label="Judge", widget=PickList(single=True, rows=8, label="Judge")
+    )
     version = forms.IntegerField(widget=forms.HiddenInput)
 
     def __init__(self, *args, run, **kwargs):

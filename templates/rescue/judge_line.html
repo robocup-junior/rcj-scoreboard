@@ -1,5 +1,5 @@
 {% extends "rescue/_judge_base.html" %}
-{% load static %}
+{% load static picklist_tags %}
 
 {% block judge_form %}
 {{ path_tiles|json_script:"path-tiles-data" }}
@@ -44,14 +44,8 @@
         <div class="d-flex justify-content-between align-items-center mb-2">
           <strong>Victim evacuation order</strong>
           <div class="d-flex gap-2">
-            <select class="form-select form-select-sm" style="width:auto" data-victim-type>
-              <option value="LIVE">Live</option>
-              <option value="DEAD">Dead</option>
-            </select>
-            <select class="form-select form-select-sm" style="width:auto" data-zone-type>
-              <option value="GREEN">Green zone</option>
-              <option value="RED">Red zone</option>
-            </select>
+            <div data-victim-type>{% picklist "victim_type" victim_choices selected="LIVE" single=True popover="Victim" submit=False label="Victim" id="victim-type" %}</div>
+            <div data-zone-type>{% picklist "zone_type" zone_choices selected="GREEN" single=True popover="Zone" submit=False label="Evacuation zone" id="zone-type" %}</div>
             <button type="button" class="btn btn-sm btn-outline-secondary" data-add-rescue>Add</button>
           </div>
         </div>

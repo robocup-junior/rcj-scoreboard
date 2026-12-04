@@ -12,7 +12,7 @@ from core.models import UserPreference
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Document, Submission
 from documents.tests.factories import DocumentFactory, team_contact, team_document_url
-from tests.helpers import run_node
+from tests.helpers import picked, run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -135,7 +135,7 @@ def test_the_page_carries_the_users_autosave_delay(client, team, contact):
     )
     html = _page(client, team)
     assert 'data-delay="10"' in html
-    assert '<option value="10" selected>' in html
+    assert picked(html, "autosave_delay") == "10"
 
 
 def _setting_url(team):

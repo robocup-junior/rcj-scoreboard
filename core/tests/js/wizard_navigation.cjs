@@ -32,7 +32,7 @@ bar.nodes = {'[data-wizard-dialog]': dialog}; bar.contains = el => el === move;
 const form = new Element({method: 'post', action: cfg.formAction || '/t/old/edit/'});
 form.elements = [{name: 'name', type: 'text'}];
 form.fields = cfg.confirmation ? Object.entries(cfg.formValues || {}) : [['name', 'Before']];
-const category = new Element(); category.value = cfg.category || 'match';
+const category = new Element(); category.nodes = {'input[type="radio"]:checked': {value: cfg.category || 'match'}};
 const box = new Element(); box.value = cfg.level || 'everyone'; box.checked = true;
 box.matches = () => true;
 const tree = new Element(); tree.lists = {'input[name="level"]:checked': [box]};
@@ -60,7 +60,8 @@ global.document = {
   querySelectorAll: k => k === 'form' ? [form] : k === '[data-wizard-editor]' ? [root] : [],
   addEventListener() {}, createElement: () => new Element(), open() {}, write(html) { result.html = html; }, close() {},
 };
-global.window = {addEventListener() {}, location: {href: '/t/old/edit/', assign: u => result.assigned.push(u)}, confirm: () => true};
+global.window = {RCJReminderRows: {append: () => { const li = reminderRow(); list.children.push(li); return li; }, unit: () => 'minutes'},
+  addEventListener() {}, location: {href: '/t/old/edit/', assign: u => result.assigned.push(u)}, confirm: () => true};
 global.FormData = class extends Array { constructor(f) { super(...f.fields); } };
 global.setTimeout = (fn, ms) => { if (!ms) fn(); return 1; };
 global.clearTimeout = () => {};

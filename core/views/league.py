@@ -201,11 +201,21 @@ class LeagueCreateView(
         return {**super().get_form_kwargs(), "sport": self._sport()}
 
     def get_context_data(self, **kwargs):
-        groups = groupby(self.template_rows, key=lambda row: row.entry.league_type)
+        # Only the leagues Add league may create are offered; the help text says why others are not.
+        rows = [row for row in self.template_rows if row.addable]
+        groups = groupby(rows, key=lambda row: row.entry.league_type)
+        template_choices = [
+            (
+                League.Type(key).label,
+                [(r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs],
+            )
+            for key, rs in groups
+        ]
+        entry = self.template_entry()
         return super().get_context_data(
-            template_groups=[(League.Type(key).label, list(rows)) for key, rows in groups],
-            template_key=self.request.GET.get("template", ""),
-            template_entry=self.template_entry(),
+            template_choices=[("", "Own league (empty)"), *template_choices] if rows else [],
+            template_key=entry.key if entry else "",
+            template_entry=entry,
             **kwargs,
         )
 
