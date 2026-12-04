@@ -140,8 +140,11 @@ scoring is unchanged: the bundled keys equal the names the adapters already emit
 - An attribute is a choice of `values` or a whole `number`. `set_by: "map"` attributes come from the
   map (a victim's type; the rescue kits its health status allows, derived from its rings);
   `set_by: "judge"` attributes are recorded on the judge screen (a linear or floating tile).
-- Bundled types: Line: gap, speed bump, intersection, ramp, obstacle, seesaw (on a tile) and
-  checkpoint (along the path; the stretches between checkpoints are cut at it). Maze: checkpoint,
+- Bundled types: Line: gap, speed bump, intersection, ramp, obstacle, seesaw (on a tile),
+  checkpoint (along the path; the stretches between checkpoints are cut at it) and live and dead
+  victims (`where: "map"`, a count for the whole map: the evacuation condition's
+  `map_attribute: "live_victims"` reads it, and `schema.validate` refuses a `map_attribute` the rules
+  do not declare as a map-level type; an element cannot score one). Maze: checkpoint,
   speed bump, ramp, steps, blue tile (on a tile) and victim (on a tile edge, with the attributes
   above). Simulation has none.
 - **Judge-only things are not map items.** A rescue kit is deployed by the robot and counted by the

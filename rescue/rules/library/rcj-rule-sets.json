@@ -60,6 +60,20 @@
             "where": "path",
             "repeats": false,
             "attributes": []
+          },
+          {
+            "key": "live_victims",
+            "label": "Live victims",
+            "where": "map",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "dead_victims",
+            "label": "Dead victims",
+            "where": "map",
+            "repeats": false,
+            "attributes": []
           }
         ],
         "counters": [
@@ -337,6 +351,20 @@
             "key": "checkpoint",
             "label": "Checkpoint",
             "where": "path",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "live_victims",
+            "label": "Live victims",
+            "where": "map",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "dead_victims",
+            "label": "Dead victims",
+            "where": "map",
             "repeats": false,
             "attributes": []
           }
@@ -956,6 +984,20 @@
             "where": "path",
             "repeats": false,
             "attributes": []
+          },
+          {
+            "key": "live_victims",
+            "label": "Live victims",
+            "where": "map",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "dead_victims",
+            "label": "Dead victims",
+            "where": "map",
+            "repeats": false,
+            "attributes": []
           }
         ],
         "counters": [
@@ -1536,6 +1578,20 @@
             "key": "checkpoint",
             "label": "Checkpoint",
             "where": "path",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "live_victims",
+            "label": "Live victims",
+            "where": "map",
+            "repeats": false,
+            "attributes": []
+          },
+          {
+            "key": "dead_victims",
+            "label": "Dead victims",
+            "where": "map",
             "repeats": false,
             "attributes": []
           }

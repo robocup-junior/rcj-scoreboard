@@ -150,10 +150,8 @@ def observe(run_map, payload, rules):
     evac_index = int(definition.get("EvacuationAreaLoPIndex") or 0)
     lops = _clean_lops(payload.get("LoPs"), max(checkpoint_count(path) + 1, evac_index + 1))
     victims = definition.get("victims") or {}
-    live = int(victims.get("live") or 0)
-    order = _clean_rescue_order(
-        payload.get("rescueOrder"), max_live=live, max_dead=int(victims.get("dead") or 0)
-    )
+    live, dead = int(victims.get("live") or 0), int(victims.get("dead") or 0)
+    order = _clean_rescue_order(payload.get("rescueOrder"), max_live=live, max_dead=dead)
     exit_bonus, showed_up = bool(payload.get("exitBonus")), bool(payload.get("showedUp"))
 
     instances: dict[str, list[Instance]] = {}
@@ -192,7 +190,7 @@ def observe(run_map, payload, rules):
                 for e in order
             ]
         },
-        map_attrs={"live_victims": live},
+        map_attrs={"live_victims": live, "dead_victims": dead},
     )
     log = {
         "LoPs": lops,

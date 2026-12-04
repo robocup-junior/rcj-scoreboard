@@ -501,3 +501,26 @@ def test_a_table_by_category_may_only_read_attributes_of_the_map_item_it_scores(
     definition = _with_item()
     definition["elements"][0]["points"] = {"by_attribute": ["colour"], "table": {"red": 1}}
     assert any("has no attribute 'colour'" in p for p in validate(definition))
+
+
+def test_a_condition_reading_a_count_of_the_map_needs_that_count_declared():
+    cond = {"counter_at_least": {"of": "live_rescues", "map_attribute": "live_victims"}}
+    element = _element("a", {"run": True}, 1, requires=[cond])
+    declared = _definition(
+        map_items=[
+            {
+                "key": "live_victims",
+                "label": "Live victims",
+                "where": "map",
+                "repeats": False,
+                "attributes": [],
+            }
+        ],
+        elements=[element],
+    )
+    assert validate(declared) == []
+    assert any("count of the map" in p for p in validate(_definition(elements=[element])))
+    scored = _definition(
+        map_items=declared["map_items"], elements=[_element("b", {"map_items": "live_victims"}, 1)]
+    )
+    assert any("count of the whole map" in p for p in validate(scored))

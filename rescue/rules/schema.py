@@ -106,6 +106,17 @@ def _check_conditions(conds, section, item, names, errors):
             errors.add(
                 section, item, f"{_name(item)} has a condition these rules do not know.", "cond"
             )
+        elif (
+            name == "counter_at_least"
+            and "map_attribute" in arg
+            and arg["map_attribute"] not in names["map_counts"]
+        ):
+            errors.add(
+                section,
+                item,
+                f"{_name(item)} reads a count of the map that these rules do not declare.",
+                "cond",
+            )
 
 
 def _check_points(el, names, errors):
@@ -172,6 +183,13 @@ def _check_element(el, names, errors):
         errors.add("elements", el, f"{who} cannot belong to itself.", "source")
     elif "map_items" in source and source["map_items"] not in names["map_items"]:
         errors.add("elements", el, f"{who}: the map item it comes from no longer exists.", "source")
+    elif "map_items" in source and source["map_items"] in names["map_counts"]:
+        errors.add(
+            "elements",
+            el,
+            f"{who}: a count of the whole map is read by conditions, not scored.",
+            "source",
+        )
     elif "sections" in source and "checkpoint" not in names["map_items"]:
         errors.add("elements", el, f"{who}: the stretches need a Checkpoint map item.", "source")
     if el.get("judge", "check") not in JUDGES:
@@ -321,6 +339,11 @@ def validate_detailed(definition) -> list[tuple[str | None, str | None, str | No
     names = {
         "definition": definition,
         "map_items": _check_map_items(parts["map_items"], errors),
+        "map_counts": {
+            t["key"]
+            for t in parts["map_items"]
+            if isinstance(t, dict) and t.get("where") == "map" and isinstance(t.get("key"), str)
+        },
         "counters": _unique_keys(parts["counters"], "counters", "counter", errors),
         "inputs": _unique_keys(parts["inputs"], "inputs", "input", errors),
         "elements": _unique_keys(parts["elements"], "elements", "element", errors),

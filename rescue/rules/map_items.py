@@ -51,6 +51,8 @@ LINE = [
     _t("obstacle", "Obstacle", repeats=True),
     _t("seesaw", "Seesaw", repeats=True),
     _t("checkpoint", "Checkpoint", where="path"),
+    _t("live_victims", "Live victims", where="map"),
+    _t("dead_victims", "Dead victims", where="map"),
 ]
 MAZE = [
     _t("checkpoint", "Checkpoint"),
