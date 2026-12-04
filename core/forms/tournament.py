@@ -2,10 +2,10 @@ from django import forms
 from django.conf import settings
 
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
-from core.forms import RegionPickerMixin, TimezoneField
+from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
 from core.models import OrganizerRequest, Tournament
 from core.people.service import permission_role, role_names
-from core.regions import timezone_aliases, timezone_regions
+from core.regions import timezone_aliases
 from core.roles import ROLES, SPORTS_ORDERED
 from core.scopes import tournaments_editable_by
 from core.setup import setup_templates
@@ -322,9 +322,7 @@ class OrganizerRequestForm(forms.ModelForm):
         self.timezone_aliases = (
             None if self.is_bound else _timezone_aliases_for(self.fields["timezone"])
         )
-        self.region_timezones = timezone_regions(
-            slug for slug, _ in self.fields["region"].choices if slug
-        )
+        self.region_timezones = suggested_region_timezones(self.fields["region"])
 
     def clean_slug(self):
         # Re-checked on approval; this catches the common clash early.
