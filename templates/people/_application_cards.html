@@ -5,6 +5,8 @@
   review_counts.js), When you can help, Anything else, then the action row. Needs ``form``;
   ``submit_label`` and ``cancel_url`` name the buttons. {% endcomment %}
 {% include "_error_summary.html" with title="Not sent" intro="Fix the problems below and send again." %}
+{# Before the card scripts, which defer in order and call it: any page that can show either card. #}
+<script src="{% static 'js/card_notice.js' %}" defer></script>
 
 {% card title="About you" id="about-you" %}
   {% include "tournament/_form_field.html" with field=form.first_name %}
@@ -23,7 +25,6 @@
     <span id="{{ form.wish_roles|error_id }}" class="invalid-feedback d-block">{% for err in form.wish_roles.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>
   {% endif %}
   <div class="card-notices" aria-live="polite" data-card-notices></div>
-  <script src="{% static 'js/card_notice.js' %}" defer></script>
 {% endcard %}
 {% endif %}
 

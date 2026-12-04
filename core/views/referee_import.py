@@ -103,6 +103,7 @@ _ERROR_LABELS = {
     "name": "Name",
     "assignments": "Match assignments",
     "unassign": "Unassigned",
+    "replaced_windows": "Availability replaced",
     "__all__": "Row",
 }
 # ``ParsedRow.data`` key -> the file column that supplies it.
@@ -669,9 +670,9 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
     def check_windows(tournament, rows, columns):
         """Windows were checked against the dates at preview; ``objects.create()`` skips
         ``PersonAvailability.clean()``, so check them again against the locked dates."""
+        if "available_windows" not in columns:
+            return
         for row in rows:
-            if "available_windows" not in columns:
-                continue
             for start, end in windows_from_iso(row["data"]["windows"]):
                 try:
                     check_window_in_tournament(tournament, start, end)

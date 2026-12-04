@@ -2,6 +2,7 @@
 from-to times), staff edit it on the person page, and referee planning reads it (#588)."""
 
 import datetime
+import types
 import zoneinfo
 
 import pytest
@@ -297,3 +298,159 @@ def test_the_application_draws_one_row_per_day_with_its_tick_and_times(
     assert html.count("data-avail-day") == 3
     assert 'type="checkbox" name="available_days"' in html
     assert "Times (optional)" not in html and "<select" not in html.split("availability")[1]
+
+
+# -- hours under an assigned match, past midnight, and a replaced day (review run 4) -------------
+
+
+@pytest.fixture
+def assigned(public_tournament):
+    """An approved referee with a person (and account), the whole of day 0 and day 1, and a match
+    at 10:00 on day 0 that they are assigned to."""
+    from soccer.tests.factories import MatchRefereeFactory
+
+    tournament = public_tournament
+    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
+    tournament.save()
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    user = UserFactory()
+    referee = RefereeFactory(
+        tournament=tournament, person__user=user, person__status=Person.Status.APPROVED
+    )
+    RefereeLeagueEligibilityFactory(referee=referee, league=league)
+    person = referee.person
+    save_days(person, {_day(tournament, 0): None, _day(tournament, 1): None})
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    match = MatchFactory(
+        stage=StageFactory(league=league),
+        scheduled_start=datetime.datetime.combine(_day(tournament), datetime.time(10), tzinfo=tz),
+        duration=datetime.timedelta(minutes=25),
+    )
+    MatchRefereeFactory(match=match, referee=referee)
+    return types.SimpleNamespace(
+        tournament=tournament, user=user, person=person, referee=referee, match=match
+    )
+
+
+def _reapply(tournament, user, availability):
+    from core.people.applications import record_application
+
+    return record_application(
+        tournament, user, first_name="A", last_name="B", availability=availability
+    )
+
+
+def test_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered(assigned):
+    t = assigned.tournament
+    person = _reapply(
+        t,
+        assigned.user,
+        {
+            _day(t, 0): (datetime.time(12), datetime.time(14)),  # the 10:00 match is not in it
+            _day(t, 1): (datetime.time(13), datetime.time(15)),  # no match: replaced
+        },
+    )
+    day0, day1 = _day(t, 0), _day(t, 1)
+    picks = day_picks(person)
+    assert picks[day0] is None  # still the whole day
+    assert picks[day1] == (datetime.time(13), datetime.time(15))  # the old window is gone
+    assert len(person.availability.filter(starts_at__date=day1)) == 1
+    assert len(person.availability_kept) == 1
+    assert assigned.match.code in person.availability_kept[0]
+
+
+def test_re_applying_a_different_pick_on_an_existing_day_replaces_it(public_tournament):
+    from core.people.applications import record_application
+
+    t = public_tournament
+    user = UserFactory()
+    person = PersonFactory(tournament=t, user=user, status=Person.Status.APPROVED)
+    save_days(person, {_day(t, 0): (datetime.time(9), datetime.time(12))})
+    record_application(
+        t,
+        user,
+        first_name="A",
+        last_name="B",
+        availability={_day(t, 0): (datetime.time(13), datetime.time(15))},
+    )
+    assert _local(person) == [f"{_day(t, 0):%d} 13:00-15:00"]
+
+
+def test_a_day_with_a_window_past_midnight_is_left_alone(public_tournament):
+    t = public_tournament
+    user = UserFactory()
+    person = PersonFactory(tournament=t, user=user, status=Person.Status.APPROVED)
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    day = _day(t, 0)
+    PersonAvailability.objects.create(
+        person=person,
+        starts_at=datetime.datetime.combine(day, datetime.time(20), tzinfo=tz),
+        ends_at=datetime.datetime.combine(
+            day + datetime.timedelta(days=1), datetime.time(2), tzinfo=tz
+        ),
+    )
+    kept = _reapply(t, user, {day: (datetime.time(9), datetime.time(12))})
+    assert _local(kept) == [f"{day:%d} 20:00-02:00"]  # the hours after midnight survive
+    assert "past midnight" in kept.availability_kept[0]
+
+
+def _person_page(host_client, tournament, person, **data):
+    url = reverse("tournament:person_edit", kwargs={"slug": tournament.slug, "pk": person.pk})
+    base = {"first_name": person.first_name, "last_name": person.last_name}
+    return host_client.post(url, {**base, **data})
+
+
+def test_the_person_page_asks_before_taking_hours_from_under_an_assigned_match(
+    host_client, assigned
+):
+    t, person = assigned.tournament, assigned.person
+    iso1 = _day(t, 1).isoformat()
+    # Day 0 unticked: the 10:00 match would be outside their hours.
+    response = _person_page(host_client, t, person, available_days=[iso1])
+    assert response.status_code == 400
+    assert assigned.match.code in str(response.context["form"].errors["confirm_availability"])
+    assert person.availability.filter(starts_at__date=_day(t, 0)).exists()  # not saved
+    response = _person_page(
+        host_client, t, person, available_days=[iso1], confirm_availability="on"
+    )
+    assert response.status_code == 302
+    assert not person.availability.filter(starts_at__date=_day(t, 0)).exists()
+
+
+def test_the_person_page_does_not_ask_when_the_match_stays_covered(host_client, assigned):
+    t, person = assigned.tournament, assigned.person
+    isos = [_day(t, 0).isoformat(), _day(t, 1).isoformat()]
+    iso1 = isos[1]
+    response = _person_page(
+        host_client,
+        t,
+        person,
+        available_days=isos,
+        **{f"from_{iso1}": "09:00", f"to_{iso1}": "12:00"},  # day 1 has no match
+    )
+    assert response.status_code == 302
+
+
+def test_the_person_page_refuses_to_rewrite_a_window_past_midnight(host_client, public_tournament):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    day = _day(t, 0)
+    PersonAvailability.objects.create(
+        person=person,
+        starts_at=datetime.datetime.combine(day, datetime.time(20), tzinfo=tz),
+        ends_at=datetime.datetime.combine(
+            day + datetime.timedelta(days=1), datetime.time(2), tzinfo=tz
+        ),
+    )
+    iso = day.isoformat()
+    response = _person_page(
+        host_client,
+        t,
+        person,
+        available_days=[iso],
+        **{f"from_{iso}": "09:00", f"to_{iso}": "12:00"},
+    )
+    assert response.status_code == 400
+    assert "past midnight" in str(response.context["form"].errors["available_days"])
+    assert _local(person) == [f"{day:%d} 20:00-02:00"]

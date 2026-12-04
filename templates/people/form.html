@@ -18,6 +18,7 @@
 
   <h3 class="h6 mt-4">Availability</h3>
   {% include "people/_availability_times.html" %}
+  {% if form.confirm_availability.errors or form.confirm_availability.value %}{% include "tournament/_form_field.html" with field=form.confirm_availability %}{% endif %}
 
   <h3 class="h6 mt-4">Preferences</h3>
   {% include "tournament/_form_field.html" with field=form.preferences %}

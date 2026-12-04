@@ -230,6 +230,12 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 self.request,
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
             )
+            if kept := getattr(person, "availability_kept", None):
+                messages.warning(
+                    self.request,
+                    "These days were left as they were: " + "; ".join(kept) + ". "
+                    "Ask the organizers to change them.",
+                )
             return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(
             self.request,

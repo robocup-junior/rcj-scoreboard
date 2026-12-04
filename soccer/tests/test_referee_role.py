@@ -180,6 +180,7 @@ def test_the_person_form_refuses_to_untick_referee_while_matches_are_assigned(
         "last_name": person.last_name,
         "email": person.email,
         "assigned_roles": [],
+        "confirm_availability": "on",  # the post sends no days: the hours go, as the box allows
     }
 
     response = client.post(_url("person_edit", tournament, pk=person.pk), data)

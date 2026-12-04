@@ -22,8 +22,14 @@ from functools import cache
 from django.db.models import F, Q
 from django.utils import timezone
 
+from core.calendar.hours import day_label
 from core.models import Tournament
-from core.people.availability import day_picks, save_days
+from core.people.availability import (
+    availability_problems,
+    crossing_days,
+    day_picks,
+    save_days,
+)
 from core.people.default_roles import (
     RoleTick,
     assignable_keys,
@@ -403,12 +409,24 @@ def record_application(
     elif availability:
         # An approved person's days not ticked stay, and so does a day whose pick is what they
         # have (a day with several windows keeps them): only the days that differ are rewritten.
+        # So does a day this would take a referee off an assigned match, or that holds a window
+        # past midnight: those stay as they are and are named in ``availability_kept``, for the
+        # person to ask the organizers about (no decider is asked: nothing waits for one).
         have = day_picks(person)
-        save_days(
-            person,
-            availability,
-            days={day for day, pick in availability.items() if have.get(day, "off") != pick},
-        )
+        differing = {day for day, pick in availability.items() if have.get(day, "off") != pick}
+        crossing = crossing_days(person, differing)
+        person.availability_kept = [
+            f"{day_label(day)}: has a window past midnight, which only the organizers change"
+            for day in sorted(crossing)
+        ]
+        writable = set()
+        for day in sorted(differing - crossing):
+            problems = availability_problems(person, availability, {day})
+            if problems:
+                person.availability_kept.extend(problems)
+            else:
+                writable.add(day)
+        save_days(person, availability, days=writable)
     counts = review_counts or {}
     if approved:
         counts = {doc: count for doc, count in counts.items() if count is not None}

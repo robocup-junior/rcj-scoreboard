@@ -120,6 +120,58 @@ def save_days(person, picks, *, days=None) -> None:
         PersonAvailability.objects.create(person=person, starts_at=starts_at, ends_at=ends_at)
 
 
+def crossing_days(person, days) -> set[datetime.date]:
+    """The ``days`` that hold a window running past midnight (it starts that day and ends after
+    the next midnight; a whole calendar day, to midnight itself, does not). :func:`save_days`
+    rewrites a day by its start date and would lose the hours after midnight, so a save that
+    would rewrite such a day is refused (the calendar and the CSV import can make them)."""
+    tz = zoneinfo.ZoneInfo(person.tournament.timezone)
+    crossing = set()
+    for row in person.availability.all():
+        start = row.starts_at.astimezone(tz)
+        midnight = datetime.datetime.combine(
+            start.date() + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+        )
+        if start.date() in days and row.ends_at > midnight:
+            crossing.add(start.date())
+    return crossing
+
+
+def wanted_windows(person, picks, days) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """The person's windows after :func:`save_days` of ``picks`` on ``days``: the rows that
+    start on other days stay, the ``days`` take the picks."""
+    tournament = person.tournament
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    days = set(days)
+    whole = whole_day_hours(tournament)
+    kept = [
+        (row.starts_at, row.ends_at)
+        for row in person.availability.all()
+        if row.starts_at.astimezone(tz).date() not in days
+    ]
+    new = [
+        day_window(tournament, day, pick, whole=whole) for day, pick in picks.items() if day in days
+    ]
+    return [*kept, *new]
+
+
+def availability_problems(person, picks, days) -> list[str]:
+    """The scheduled match assignments that saving ``picks`` on ``days`` would leave outside the
+    person's hours, as messages (empty when safe, or when they are no referee). Counts only
+    problems the change creates: one assignment already outside the hours is not reported. The
+    one check the application, the person page and the referee CSV import share
+    (``core.referees.csv_import.assignment_problems``)."""
+    from core.referees.csv_import import assignment_problems, current_data, windows_to_iso
+    from soccer.models import Referee
+
+    referee = Referee.objects.filter(person=person).select_related("person").first()
+    if referee is None:
+        return []
+    current = current_data(referee)
+    data = {**current, "windows": windows_to_iso(wanted_windows(person, picks, days))}
+    return assignment_problems(referee, data, current)
+
+
 def availability_lines(picks) -> list[str]:
     """``["Sat 14 Mar: whole day", "Sun 15 Mar: 10:00-14:00"]`` for :func:`day_picks`."""
     from core.calendar.hours import day_label

@@ -570,3 +570,20 @@ def test_a_create_row_without_the_availability_column_keeps_the_persons_windows(
     _confirm(host_client, tournament)
     assert Referee.objects.filter(tournament=tournament, person=person).exists()
     assert list(person.availability.values_list("pk", flat=True)) == kept
+
+
+def test_a_create_row_with_the_availability_column_says_it_replaces_the_persons_windows(
+    host_client, tournament, league
+):
+    person = PersonFactory(tournament=tournament, first_name="Mia", last_name="Schulz", email="")
+    save_days(person, {tournament.start_date: None})
+    day = _day(tournament)
+    header = "first_name,last_name,eligible_leagues,available_windows"
+    response = _upload(host_client, tournament, f'Mia,Schulz,IR,"{day} 09:00-10:00"', header=header)
+    assert response.status_code == 200
+    assert b"already gave availability" in response.content  # the preview says so
+    _confirm(host_client, tournament)
+    assert person.availability.count() == 1
+    assert person.availability.get().ends_at - person.availability.get().starts_at == (
+        datetime.timedelta(hours=1)
+    )

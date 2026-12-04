@@ -605,6 +605,8 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
             for key, default in _DEFAULTS.items():
                 row.data.setdefault(key, list(default) if isinstance(default, list) else default)
             _check_notify_consent(row, tournament)
+            if "available_windows" in present:
+                _warn_replaced_windows(row, tournament, tz)
         elif row.action == "update":
             _fill_from_existing(row, existing[row.existing_pk], state, lookups, tz)
             if not row.diff:
@@ -625,6 +627,33 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
             row.data["unassign_match_ids"] = [match.pk for match in matches]
             row.warnings["unassign"] = _unassign_text(matches, row.data)
     return rows
+
+
+def _warn_replaced_windows(row: ParsedRow, tournament, tz) -> None:
+    """A create row that joins a person already here (by e-mail, else name) replaces the windows
+    that person gave on their application: say so. No assignment check is needed: a person
+    without a referee add-on has no matches (the same check, ``availability_problems``, guards
+    every other way hours change)."""
+    from core.people.service import person_without_referee
+
+    email = (row.data.get("login_email") or "").strip()
+    person = None
+    if email:
+        person = tournament.people.filter(email__iexact=email, referee__isnull=True).first()
+    if person is None:
+        person = person_without_referee(
+            tournament, row.data["first_name"], row.data["last_name"], email_less=bool(email)
+        )
+    if person is None:
+        return
+    have = sorted((r.starts_at, r.ends_at) for r in person.availability.all())
+    wanted = sorted(windows_from_iso(row.data.get("windows", [])))
+    if have and have != wanted:
+        before = "; ".join(format_window(start, end, tz) for start, end in have)
+        row.warnings["replaced_windows"] = (
+            f"Joins {person.full_name}, who already gave availability ({before}): the file's "
+            "windows replace it."
+        )
 
 
 def _unassign_text(matches, data) -> str:

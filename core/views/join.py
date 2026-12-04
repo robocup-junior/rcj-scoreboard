@@ -301,6 +301,12 @@ class JoinView(FormView):
                 self.request,
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
             )
+            if kept := getattr(applicant, "availability_kept", None):
+                messages.warning(
+                    self.request,
+                    "These days were left as they were: " + "; ".join(kept) + ". "
+                    "Ask the organizers to change them.",
+                )
             return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(self.request, "Request sent. You will get an email once it is decided.")
         return redirect("core:join_code", code=link.code)

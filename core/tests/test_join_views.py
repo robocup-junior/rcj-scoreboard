@@ -823,3 +823,39 @@ def test_an_auto_approve_link_names_no_committee_role(client, joiner, tournament
         "Soccer committee",
         "Soccer: Robot inspector",
     ]
+
+
+class TestApprovedPersonRefereeWishOnALinkWithoutTheReferee:
+    def test_an_approved_person_who_wishes_the_referee_keeps_it_as_a_referee_wish(
+        self, client, joiner, tournament
+    ):
+        link = JoinLink.create_for(tournament, label="Rescue volunteers")
+        league = LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
+        person = make_applicant(
+            tournament=tournament, user=joiner, status="approved", referee=False
+        )
+        response = client.post(
+            _join_url(link.code),
+            {
+                "first_name": "G",
+                "last_name": "H",
+                f"wish_roles_{referee_role(tournament).pk}": "1",
+                "leagues": [league.pk],
+            },
+        )
+        assert response.status_code == 302, response.context["form"].errors
+        person.refresh_from_db()
+        assert person.offers_to_referee
+        assert [w["role_name"] for w in person.preferred_roles].count("Volunteer") == 0
+        assert any(w["league"] == league.name for w in person.preferred_roles)
+
+
+def test_every_application_page_loads_the_notice_script_before_the_card_scripts(
+    client, joiner, tournament, code
+):
+    """An approve-at-once link has no roles card, but its review card still calls the script."""
+    html = client.get(_join_url(code)).content.decode()
+    assert html.count("js/card_notice.js") == 1
+    assert "js/review_counts.js" not in html or html.index("card_notice.js") < html.index(
+        "review_counts.js"
+    )
