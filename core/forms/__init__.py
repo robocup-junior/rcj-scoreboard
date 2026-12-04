@@ -53,6 +53,11 @@ def admin_region_choices(user):
     return BLANK_CHOICE_DASH + choices
 
 
+def suggested_region_timezones(region_field):
+    """Browser-zone suggestions for a region field (js/tournament_create.js, via json_script)."""
+    return timezone_regions(slug for slug, _ in region_field.choices if slug)
+
+
 class RegionPickerMixin:
     """Scope the ``region`` field to regions ``user`` administers; ``clean_region`` re-checks."""
 
@@ -61,8 +66,7 @@ class RegionPickerMixin:
         self._user = user
         region = self.fields["region"]
         region.choices = admin_region_choices(user)
-        # Regions to suggest by browser timezone (js/tournament_create.js, via json_script).
-        self.region_timezones = timezone_regions(slug for slug, _ in region.choices if slug)
+        self.region_timezones = suggested_region_timezones(region)
 
     def clean_region(self):
         region = self.cleaned_data["region"]
