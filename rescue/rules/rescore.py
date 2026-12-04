@@ -46,6 +46,14 @@ def stale_counts(stage) -> dict[int, int]:
     return counts
 
 
+def older_counts(stage) -> int:
+    """How many scored runs were scored with other rules than the current ones, whether or not
+    re-scoring can change them (no scoring is done: versions are compared by hash)."""
+    current = content_hash(rule_set_for(stage).definition)
+    runs = _runs(stage).exclude(rule_version=None)
+    return sum(1 for run in runs if run.rule_version.content_hash != current)
+
+
 def _corrected_by_hand(run) -> bool:
     """Whether the run's score or time is not what the rules gave it when it was scored (the judge
     log keeps that as ``earned``): somebody set it in the run form afterwards."""

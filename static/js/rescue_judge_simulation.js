@@ -45,6 +45,9 @@
 
   // The stage rule set's time limit (600 s in the bundled rules); no limit means no cap.
   const maxTimeSeconds = parseInt(root.dataset.maxTimeSeconds, 10) || Infinity;
+  // The Score input's lowest and highest value in the rules (the server clamps with them too).
+  const minScore = root.dataset.minScore === undefined ? -Infinity : parseInt(root.dataset.minScore, 10);
+  const maxScore = root.dataset.maxScore === undefined ? Infinity : parseInt(root.dataset.maxScore, 10);
 
   const pad2 = (n) => String(n).padStart(2, "0");
 
@@ -120,7 +123,7 @@
   // authoritative score.
 
   function calculateSimulationScorePreview(score, minutes, seconds, maxSeconds) {
-    const clampedScore = Math.max(Math.trunc(score) || 0, -1000);
+    const clampedScore = Math.min(Math.max(Math.trunc(score) || 0, minScore), maxScore);
     let totalSeconds = Math.max((Math.trunc(minutes) || 0) * 60 + (Math.trunc(seconds) || 0), 0);
     totalSeconds = Math.min(totalSeconds, Math.max(maxSeconds, 0));
     return { score: clampedScore, timeSeconds: totalSeconds };

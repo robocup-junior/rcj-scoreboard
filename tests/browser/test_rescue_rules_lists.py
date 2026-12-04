@@ -2,6 +2,7 @@
 condition list can be removed again, in the draft and in the saved rules, and a removal survives
 Save."""
 
+import re
 from copy import deepcopy
 
 import pytest
@@ -11,6 +12,8 @@ from playwright.sync_api import expect
 from core.tests.factories import LeagueFactory
 from rescue.rules.service import rule_set_for
 from rescue.tests.views_helpers import _run_stage
+
+ROW_REMOVE = re.compile(r"^Remove (row|condition|attribute value)")
 
 
 def _stage(smoke, stage_type="line"):
@@ -175,7 +178,7 @@ def test_a_saved_row_of_a_nested_list_can_be_removed_and_the_removal_is_saved(
     last = {"qty": 1, "att": 3, "tile": 2}.get(base, 0)
     row = _row(page, card, f"{card}-", base, last)
     expect(row).to_be_visible()
-    row.get_by_role("button", name="Remove row").click()
+    row.get_by_role("button", name=ROW_REMOVE).click()
     expect(row).to_be_hidden()
     _save(page)
     rule_set.refresh_from_db()
@@ -216,8 +219,8 @@ def test_a_row_just_typed_into_a_nested_list_can_be_removed_before_saving(host_p
         else:
             page.locator(f'[name="{name}"]').fill(value)
     row = _row(page, card, prefix, base, n)
-    expect(row.get_by_role("button", name="Remove row")).to_be_visible()
-    row.get_by_role("button", name="Remove row").click()
+    expect(row.get_by_role("button", name=ROW_REMOVE)).to_be_visible()
+    row.get_by_role("button", name=ROW_REMOVE).click()
     _save(page)
     rule_set.refresh_from_db()
     assert rule_set.definition == before

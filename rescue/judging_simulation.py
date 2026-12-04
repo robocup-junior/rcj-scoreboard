@@ -119,7 +119,15 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
         if form is None:
             form = SimulationJudgeForm(initial=self._initial_from_run(run))
         try:
-            max_time = rule_set_for(stage).definition["time_limit_seconds"]
+            definition = rule_set_for(stage).definition
         except NoRuleSet:
-            max_time = None
-        return self._run_context(stage, run, form=form, max_time_seconds=max_time)
+            definition = {"time_limit_seconds": None, "inputs": []}
+        score_input = next((i for i in definition["inputs"] if i["key"] == "manual_score"), {})
+        return self._run_context(
+            stage,
+            run,
+            form=form,
+            max_time_seconds=definition["time_limit_seconds"],
+            min_score=score_input.get("min"),
+            max_score=score_input.get("max"),
+        )

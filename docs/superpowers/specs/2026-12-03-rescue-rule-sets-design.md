@@ -71,8 +71,10 @@ get-or-create safe under concurrency: the unique (rule_set, content_hash) decide
 (a PostgreSQL test runs two first scorings at once: one version, no error).
 
 **No creation while scoring (built, amendment 1).** A run stage gets its tournament copy of the
-default rule set (matching league type, 2026, `entry` variant for Line Entry; the bundled library is
-loaded first if the site has none) when the stage is saved: a `post_save` signal on `core.Stage`
+default rule set (named per league type and variant in `library.DEFAULTS`: Rescue Line 2026, Rescue
+Line Entry 2026, Rescue Maze 2026, Rescue Simulation 2026; if that library row is missing only it is
+loaded from the bundle, so edited library rows are never reset and a rule set a site admin makes
+cannot become the default; the rest of the library appears when a site admin loads the bundle) when the stage is saved: a `post_save` signal on `core.Stage`
 for Rescue stages calls the idempotent `ensure_stage_rules(stage)`, so provisioning, the stage form,
 CMS import and tests are all covered, and existing stages need no migration. `rule_set_for(stage)`
 never creates: a stage without a rule set makes the judge POST refuse with "This stage has no
@@ -253,6 +255,17 @@ bonus's `min`/`max`, a multiplier's `floor_milli`, and `final.min` / `final.max`
 never below 0" is `final.min = 0`, applied after the deductions; `schema.validate` refuses any other
 key on a deduction. When the limit changes the total, the breakdown gets a "Lowest possible score"
 (or "Highest possible score") line with the difference.
+
+### What `validate` refuses
+
+`schema.validate` checks the shape (known keys, whole numbers, references to counters, inputs, map
+items, elements and map-level counts), that a parent element is listed before its children, that a
+per-tile list sits on the stretches between checkpoints and a choice on a run source. Last, when
+nothing else is wrong, `dryrun` scores a synthetic run that touches every element, counter, choice
+and category of the rules (and one that recorded nothing) and refuses the set, at the item that
+fails, if the engine raises. A counter the adapter does not fill counts as 0; a missing category row
+scores 0 points and a missing scale row x1. These are what `validate` covers; it cannot know what a
+judge screen or a map will actually record.
 
 ### Assembly order (fixed, documented in the editor)
 

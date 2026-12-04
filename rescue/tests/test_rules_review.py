@@ -11,7 +11,8 @@ from core.models import Tournament
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
-from rescue.rules import library, rescore
+from rescue.models import RescueRun
+from rescue.rules import editor, library, rescore
 from rescue.rules.engine import Instance, Observations, evaluate
 from rescue.rules.models import RescueRuleSet
 from rescue.rules.schema import validate
@@ -317,3 +318,204 @@ def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_correcte
     rule_set.save()
     assert rescore.stale_counts(stage) == {1: 1}
     assert rescore.apply(stage) == 1
+
+
+# --- review round 2 ------------------------------------------------------------------------------------
+
+
+def _kit_above_victim():
+    definition = rule_set_for(_run_stage(stage_type="maze")).definition
+    keys = [e["key"] for e in definition["elements"]]
+    kit = keys.index("rescue_kit")
+    definition["elements"].insert(keys.index("victim"), definition["elements"].pop(kit))
+    return definition
+
+
+def test_an_element_listed_above_the_element_it_belongs_to_is_refused_and_names_the_move():
+    problems = validate(_kit_above_victim())
+    assert any(
+        "Rescue kit must come after Victim" in p and "move Rescue kit below Victim" in p
+        for p in problems
+    )
+    ok = _definition(
+        elements=[_element("p", {"run": True}, 1), _element("c", {"children_of": "p"}, 1)]
+    )
+    assert validate(ok) == []
+
+
+def test_a_cycle_keeps_its_own_message_and_is_not_also_an_order_problem():
+    cycle = _definition(
+        elements=[
+            _element("a", {"children_of": "b"}, 1),
+            _element("b", {"children_of": "a"}, 1),
+        ]
+    )
+    problems = validate(cycle)
+    assert any("belongs back to it" in p for p in problems)
+    assert not any("must come after" in p for p in problems)
+
+
+def test_moving_the_rescue_kit_above_its_victim_in_the_editor_is_refused_with_the_card_named(
+    client,
+):
+    stage = _run_stage(stage_type="maze")
+    rule_set = rule_set_for(stage)
+    _host_client(client, stage.league.tournament)
+    kit = [e["key"] for e in rule_set.definition["elements"]].index("rescue_kit")
+    url = _editor_url(stage, rule_set)
+    moved = client.post(
+        url, {**_fields(rule_set.definition, "maze"), "action": f"up:elements:{kit}"}
+    )
+    draft = json.loads(moved.context["draft_json"])
+    resp = client.post(url, {**_fields(draft, "maze"), "action": "save"})
+    assert resp.status_code == 400
+    assert b"must come after Victim" in resp.content
+    rule_set.refresh_from_db()
+    assert rule_set.definition == rule_set_for(stage).definition
+
+
+def test_an_attempt_counter_the_adapter_does_not_fill_counts_as_no_attempts():
+    el = _element(
+        "a",
+        {"sections": "checkpoints"},
+        {"per_tile_by_attempt": [5, 3], "attempt_counter": "extra"},
+    )
+    definition = _definition(
+        map_items=[_item("checkpoint", where="path")],
+        counters=[{"key": "extra", "label": "Extra", "scope": "section", "min": 0}],
+        elements=[el],
+    )
+    obs = Observations(
+        instances={"sections:checkpoints": [Instance("c", True, {"tiles": 2, "section": 0})]}
+    )
+    assert evaluate(definition, obs).score == 10  # first-attempt value, no IndexError
+
+
+@pytest.mark.parametrize("key", ["(", "(a+)+b", "a.*b"])
+def test_a_counter_key_with_regular_expression_characters_is_matched_as_plain_text(key):
+    import time
+
+    definition = _definition(
+        counters=[{"key": key, "label": "Odd", "scope": "run", "min": 0}],
+        deductions=[{"key": "d", "label": "D", "counter": key, "points": -1}],
+    )
+    started = time.monotonic()
+    assert editor.uses(definition, "counters", key) == ["D"]
+    assert editor.uses(definition, "counters", key + "x") == []
+    assert time.monotonic() - started < 0.5
+
+
+def test_the_dry_run_names_the_item_the_engine_fails_on(monkeypatch):
+    from rescue.rules import dryrun
+
+    real = dryrun.evaluate
+
+    def fail_on_bad(definition, obs):
+        if any(e["label"] == "Bad" for e in definition["elements"]):
+            raise IndexError
+        return real(definition, obs)
+
+    monkeypatch.setattr(dryrun, "evaluate", fail_on_bad)
+    bad = {**_element("b", {"run": True}, 1), "label": "Bad"}
+    problems = validate(_definition(elements=[_element("a", {"run": True}, 1), bad]))
+    assert problems == [
+        "Bad: the rules cannot score a run with this item. Check the counters, categories and choices it reads."
+    ]
+
+
+def test_the_dry_run_passes_every_bundled_rule_set():
+    data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
+    for entry in data["rule_sets"]:
+        assert validate(entry["definition"]) == [], entry["name"]
+
+
+def test_a_scaled_half_point_rounds_half_up_when_rounding_is_off():
+    victim = _item(
+        "victim",
+        attributes=[
+            {
+                "key": "kind",
+                "label": "Kind",
+                "set_by": "map",
+                "values": [{"key": "a", "label": "A"}],
+            }
+        ],
+    )
+    scaled = _element(
+        "s",
+        {"map_items": "victim"},
+        5,
+        multiply_by_attribute={"attribute": "kind", "table": {"a": 1500}},
+    )
+    definition = _definition(map_items=[victim], elements=[scaled])
+    obs = Observations(instances={"map_items:victim": [Instance("1", True, {"kind": "a"})]})
+    assert evaluate(definition, obs).score == 8  # 7.5, never 7
+
+
+def test_the_rules_page_does_not_say_every_run_is_current_while_a_signed_run_is_on_older_rules(
+    client,
+):
+    stage = _run_stage()
+    run = _scored_run(stage)
+    run.status = RescueRun.Status.SIGNED
+    run.save()
+    rule_set = rule_set_for(stage)
+    rule_set.definition["bonuses"][1]["constant"] = 7
+    rule_set.save()
+    _host_client(client, stage.league.tournament)
+    url = reverse(
+        "rescue:stage_rules",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+    page = client.get(url).content.decode()
+    assert "Every scored run used the current rules" not in page
+    assert "1 scored run still uses older rules and is kept as it is" in page
+    assert "Re-score with the current rules" not in page  # nothing it could change
+
+
+def test_the_stage_page_scores_no_runs_for_visitors_who_cannot_configure_the_league(monkeypatch):
+    from rescue.rules import views as rule_views
+
+    def boom(stage):
+        raise AssertionError("the public stage page must not score runs")
+
+    monkeypatch.setattr(rule_views.rescore, "stale_counts", boom)
+    card = rule_views.rules_card(_run_stage(), caps=set())
+    assert card["stale_runs"] == 0 and not card["can_configure"]
+
+
+def test_condition_rows_and_the_delete_confirm_read_plainly(client):
+    stage = _run_stage()
+    _host_client(client, stage.league.tournament)
+    rule_set = rule_set_for(stage)
+    page = client.get(_editor_url(stage, rule_set)).content.decode()
+    assert 'aria-label="Remove condition"' in page and "Remove row of" not in page
+    tab = reverse(
+        "rescue:stage_rules",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+    listing = client.get(tab, {"tab": "templates"}).content.decode()
+    assert "Scores already given keep the rules" not in listing
+
+
+def test_the_simulation_preview_is_told_the_score_inputs_limits(client):
+    from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
+
+    stage = _simulation_stage()
+    tournament = stage.league.tournament
+    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
+    rule_set = rule_set_for(stage)
+    rule_set.definition["inputs"][0]["min"] = -50
+    rule_set.definition["inputs"][0]["max"] = 400
+    rule_set.save()
+    _host_client(client, tournament)
+    page = client.get(_judge_url(tournament, stage.league, stage, run)).content.decode()
+    assert 'data-min-score="-50"' in page and 'data-max-score="400"' in page

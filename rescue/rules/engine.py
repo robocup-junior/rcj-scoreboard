@@ -79,6 +79,13 @@ def _cond(cond, obs, attrs, parent_ok, tally, total) -> bool:
     return have >= need
 
 
+def _per_section(counter, section: int) -> int:
+    """A counter's value in one section; a counter the adapter did not fill counts as 0."""
+    if isinstance(counter, list):
+        return counter[section] if 0 <= section < len(counter) else 0
+    return counter
+
+
 def _counter_total(obs, key) -> int:
     value = obs.counters.get(key, 0)
     return sum(value) if isinstance(value, list) else value
@@ -101,9 +108,8 @@ def _points(el, inst, value, qty, obs):
         return table[min(int(value), len(table)) - 1]
     if "per_tile_by_attempt" in pts:
         table = pts["per_tile_by_attempt"]
-        lops = obs.counters.get(pts["attempt_counter"], [])
-        lop = lops[inst.attrs["section"]] if isinstance(lops, list) else lops
-        return max(inst.attrs["tiles"], 0) * table[min(lop, len(table) - 1)]
+        lop = _per_section(obs.counters.get(pts["attempt_counter"], 0), inst.attrs["section"])
+        return max(inst.attrs["tiles"], 0) * table[max(min(lop, len(table) - 1), 0)]
     if "by_attribute" in pts:
         return pts["table"].get("|".join(str(inst.attrs.get(a)) for a in pts["by_attribute"]), 0)
     return obs.inputs.get(pts["from_input"], 0)
@@ -179,8 +185,9 @@ def _ordered_factor(mult, obs):
     minus = po.get("minus_per_counter")
     lop = 0
     if minus:
-        lops = obs.counters.get(minus["counter"], [])
-        lop = lops[obs.section_index[minus["section"]]] if isinstance(lops, list) else lops
+        lop = _per_section(
+            obs.counters.get(minus["counter"], 0), obs.section_index.get(minus["section"], 0)
+        )
     milli = max(
         po["factor_milli"] - (minus["milli"] * lop if minus else 0), po.get("floor_milli", 0)
     )

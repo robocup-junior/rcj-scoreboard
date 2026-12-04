@@ -9,6 +9,7 @@ documented in docs/superpowers/specs/2026-12-03-rescue-rule-sets-design.md.
 
 from __future__ import annotations
 
+from rescue.rules import dryrun
 from rescue.rules.map_items import WHERE, source_type
 
 SCHEMA = 1
@@ -305,6 +306,24 @@ def _check_cycles(elements, errors):
             cur = parent[cur]
 
 
+def _check_order(elements, errors):
+    """The engine scores elements in list order and a child reads its parent's result, so a
+    parent must come first."""
+    seen = set()
+    labels = {e["key"]: _name(e) for e in elements}
+    for el in elements:
+        parent = el["source"].get("children_of") if isinstance(el.get("source"), dict) else None
+        if parent and parent not in seen:
+            errors.add(
+                "elements",
+                el,
+                f"{_name(el)} must come after {labels[parent]}: move {_name(el)} below "
+                f"{labels[parent]}.",
+                "source",
+            )
+        seen.add(el["key"])
+
+
 def _check_terms(terms, bonus, names, errors):
     who = _name(bonus)
     for term in terms:
@@ -325,7 +344,9 @@ def _check_terms(terms, bonus, names, errors):
             errors.add("bonuses", bonus, f"{who}: 'times' must be a whole number.", "term")
 
 
-def validate_detailed(definition) -> list[tuple[str | None, str | None, str | None, str]]:
+def validate_detailed(
+    definition, run_it=True
+) -> list[tuple[str | None, str | None, str | None, str]]:
     """Every problem as ``(section, item key, field, sentence)``; empty if the rules are sound."""
     errors = _Errors()
     if not isinstance(definition, dict):
@@ -381,6 +402,8 @@ def validate_detailed(definition) -> list[tuple[str | None, str | None, str | No
             _check_element(el, names, errors)
     if not errors.items:
         _check_cycles(parts["elements"], errors)
+    if not errors.items:
+        _check_order(parts["elements"], errors)
     _unique_keys(parts["bonuses"], "bonuses", "bonus", errors)
     for bonus in parts["bonuses"]:
         _check_conditions(bonus.get("when", []), "bonuses", bonus, names, errors)
@@ -415,9 +438,13 @@ def validate_detailed(definition) -> list[tuple[str | None, str | None, str | No
         errors.add("final", None, "Multipliers need the score to be rounded.", "rounding")
     if final.get("raw_score") not in ("final", "before_multipliers"):
         errors.add("final", None, "Choose what the raw score is.", "raw_score")
+    if not errors.items and run_it:
+        for section, key, message in dryrun.problems(definition):
+            errors.items.append((None if section == "rules" else section, key, None, message))
     return errors.items
 
 
-def validate(definition) -> list[str]:
-    """Every problem with ``definition``, one plain sentence each; empty if it is sound."""
-    return [message for *_where, message in validate_detailed(definition)]
+def validate(definition, run_it=True) -> list[str]:
+    """Every problem with ``definition``, one plain sentence each; empty if it is sound. Unless
+    ``run_it`` is False, a sound-looking set is also scored on a synthetic run (``dryrun``)."""
+    return [message for *_where, message in validate_detailed(definition, run_it)]

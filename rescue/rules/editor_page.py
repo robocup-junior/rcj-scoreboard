@@ -141,7 +141,7 @@ def _field(prefix, name, label, kind, value="", *, choices=(), help="", show=Non
     }  # fmt: skip
 
 
-def _rows(prefix, base, label, cols, saved, *, show=None, help="", add="Add a row"):
+def _rows(prefix, base, label, cols, saved, *, show=None, help="", add="Add a row", noun="row"):
     """An editable table. One line per saved row and ``SPARE_ROWS`` blank ones (the script shows
     them one by one); ``cols`` are ``{"name", "label", "kind", "choices", "row_show"}``; a column
     with ``row_show=(other column, value prefix)`` only shows while that column's pick starts so."""
@@ -170,7 +170,7 @@ def _rows(prefix, base, label, cols, saved, *, show=None, help="", add="Add a ro
             )
         rows.append({"cells": cells, "spare": i >= len(saved)})
     field = _field(prefix, base, label, "rows", help=help, show=show)
-    return {**field, "rows": rows, "cols": cols, "add": add}
+    return {**field, "rows": rows, "cols": cols, "add": add, "noun": noun}
 
 
 def _cond_cols(d, *, parent):
@@ -214,7 +214,13 @@ def cond_words(cond, d) -> str:
 def _conds_field(prefix, d, conds, label="", *, parent=False):
     cols = _cond_cols(d, parent=parent)
     field = _rows(
-        prefix, "cond", label, cols, [list(r) for r in cond_rows(conds)], add="Add a condition"
+        prefix,
+        "cond",
+        label,
+        cols,
+        [list(r) for r in cond_rows(conds)],
+        add="Add a condition",
+        noun="condition",
     )
     for row, (kind, _n) in zip(field["rows"], cond_rows(conds), strict=False):
         if kind.startswith("keep:"):  # this row's list offers the condition it stands for
@@ -590,6 +596,7 @@ def map_item_card(ctx, item, i, v):
                     ],
                     rows,
                     add="Add an attribute value",
+                    noun="attribute value",
                     help="One row per value of a choice, such as a victim's type. Leave Value empty for a number. An attribute the judge sets, such as a linear or floating tile, is recorded on the judge screen.",
                 )
             ],

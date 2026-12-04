@@ -508,16 +508,14 @@ def new_item(section: str, definition: dict) -> dict:
 
 
 def uses(definition: dict, kind: str, key: str) -> list[str]:
-    """Labels of the items that read counter or input ``key``."""
-    pattern = (
-        rf'"(?:input|from_input)": "{key}"'
-        if kind == "inputs"
-        else rf'"(?:counter|attempt_counter|of)": "{key}"'
-    )
+    """Labels of the items that read counter or input ``key`` (matched as plain text)."""
+    names = ("input", "from_input") if kind == "inputs" else ("counter", "attempt_counter", "of")
+    wanted = [f'"{name}": {json.dumps(key)}' for name in names]
     found = []
     for part in ("elements", "bonuses", "multipliers", "deductions"):
         for item in definition[part]:
-            if re.search(pattern, json.dumps(item)):
+            text = json.dumps(item)
+            if any(w in text for w in wanted):
                 found.append(item.get("label", item["key"]))
     return found
 

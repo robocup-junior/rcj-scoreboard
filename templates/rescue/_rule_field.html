@@ -19,7 +19,7 @@
         {% else %}<input class="form-control" type="{% if c.kind == 'number' %}number{% else %}text{% endif %}" id="{{ c.id }}" name="{{ c.name }}" value="{{ c.value }}" aria-label="{{ c.label }}">{% endif %}
       </div>{% endif %}
       {% endfor %}
-      <div class="rule-row-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-row-remove aria-label="Remove row of {{ f.label|default:f.add }}" hidden>Remove row</button></div>
+      <div class="rule-row-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-row-remove aria-label="Remove {{ f.noun }}{% if f.label %} from {{ f.label }}{% endif %}" hidden>Remove row</button></div>
     </div>
     {% endfor %}
     <button type="button" class="btn btn-sm btn-outline-secondary" data-row-add hidden>{{ f.add }}</button>

@@ -547,8 +547,10 @@ class StageRulesView(
         if self.tab == "templates":
             ctx.update(self.list_context(), usable_type=stage.stage_type)
         elif current:
+            stale = sum(rescore.stale_counts(stage).values())
             ctx.update(
-                stale=sum(rescore.stale_counts(stage).values()),
+                stale=stale,
+                kept=rescore.older_counts(stage) - stale,
                 elements=current.definition["elements"],
                 edit_url=append_next(self.edit_url(current), self.request.get_full_path()),
             )
@@ -599,10 +601,11 @@ def rules_card(stage, caps) -> dict | None:
         rule_set = rule_set_for(stage)
     except NoRuleSet:
         return None
-    stale = rescore.stale_counts(stage)
+    can_configure = "league.configure" in caps
     return {
         "rule_set": rule_set,
         "elements": len(rule_set.definition["elements"]),
-        "stale_runs": sum(stale.values()),
-        "can_configure": "league.configure" in caps,
+        # Scoring the runs on older rules is for staff who see the card, not every visitor.
+        "stale_runs": sum(rescore.stale_counts(stage).values()) if can_configure else 0,
+        "can_configure": can_configure,
     }
