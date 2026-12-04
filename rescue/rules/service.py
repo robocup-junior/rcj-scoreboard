@@ -79,7 +79,13 @@ def compute(run, payload: dict, definition: dict) -> dict:
     fields = {
         "score": result.score,
         "raw_score": result.raw_score,
-        "judge_log": {**log, "breakdown": result.breakdown},
+        # "earned" is what the rules gave; a later difference with the run's score is a correction
+        # made by hand (re-score keeps those).
+        "judge_log": {
+            **log,
+            "breakdown": result.breakdown,
+            "earned": {"score": result.score, "time_seconds": result.time_seconds},
+        },
     }
     if result.time_seconds is not None:
         fields["time_seconds"] = result.time_seconds

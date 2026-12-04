@@ -46,17 +46,14 @@ def stale_counts(stage) -> dict[int, int]:
     return counts
 
 
-def _corrected_by_hand(run, payload) -> bool:
-    """Whether the run's score or time is not what its judge log earns under the rules it was
-    scored with: somebody set it in the run form afterwards."""
-    if run.rule_version_id is None:
-        return False
-    try:
-        earned = compute(run, payload, run.rule_version.definition)
-    except InvalidJudgeLog:
+def _corrected_by_hand(run) -> bool:
+    """Whether the run's score or time is not what the rules gave it when it was scored (the judge
+    log keeps that as ``earned``): somebody set it in the run form afterwards."""
+    earned = (run.judge_log or {}).get("earned")
+    if not earned:
         return False
     return earned["score"] != run.score or (
-        "time_seconds" in earned and earned["time_seconds"] != run.time_seconds
+        earned["time_seconds"] is not None and earned["time_seconds"] != run.time_seconds
     )
 
 
@@ -76,7 +73,7 @@ def plan(stage) -> list[Row]:
         if run.status in LOCKED_JUDGE_RUN_STATUSES:
             rows.append(Row(run, None, "Locked: signed or cancelled"))
             continue
-        if _corrected_by_hand(run, payload):
+        if _corrected_by_hand(run):
             rows.append(Row(run, None, "Score corrected by hand: kept"))
             continue
         try:

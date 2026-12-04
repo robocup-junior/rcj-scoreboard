@@ -302,3 +302,18 @@ def test_a_typed_value_and_its_problem_move_with_their_card(client, action):
     assert saved[second["key"]]["max_total"] == 4
     assert all("max_total" not in e for k, e in saved.items() if k != second["key"])
     assert (action.startswith("remove")) == (first["key"] not in saved)
+
+
+def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_corrected():
+    stage = _run_stage()
+    run = _scored_run(stage)
+    # What the old version would earn today differs from what it earned then (the map was edited or
+    # the engine changed): the run still has the score it was given, so it is not "corrected".
+    version = run.rule_version
+    version.definition["bonuses"][1]["constant"] = 99
+    version.save()
+    rule_set = rule_set_for(stage)
+    rule_set.definition["bonuses"][1]["constant"] = 7
+    rule_set.save()
+    assert rescore.stale_counts(stage) == {1: 1}
+    assert rescore.apply(stage) == 1
