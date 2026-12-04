@@ -307,16 +307,26 @@ def test_without_a_map_change_time_the_rounds_split_over_the_days_of_one_map_per
 
 def test_a_map_change_time_keeps_the_rounds_on_one_day_with_the_gap_where_a_map_changes():
     runs = _three_maps(map_change_minutes=30)
-    starts = _round_starts(runs)
-    # R1 9:00-9:24; R2 keeps the maps: the 10-minute break (9:34, up to 9:35); R3 has new maps
-    # on both fields: R2 ends 9:59, + 30 = 10:29, up to 10:30.
-    assert starts == {
+    # 3 maps on 2 fields: the maps move between rounds, so each round follows the last after the
+    # 30 minutes: R1 9:00-9:24, R2 9:54 (up to 9:55) to 10:19, R3 10:49 (up to 10:50).
+    assert _round_starts(runs) == {
         "R1": datetime(2026, 7, 17, 9, 0),
-        "R2": datetime(2026, 7, 17, 9, 35),
-        "R3": datetime(2026, 7, 17, 10, 30),
+        "R2": datetime(2026, 7, 17, 9, 55),
+        "R3": datetime(2026, 7, 17, 10, 50),
     }
-    # The maps still rotate as without it: R3 plays maps no field had before on that field.
     assert {r.map_name for r in runs if r.round_name == "R3"} == {"M3", "M1"}
+
+
+def test_the_same_maps_on_a_field_need_only_the_break():
+    runs = generate_schedule(
+        **_base_kwargs(
+            rounds=["R1", "R2", "R3", "R4"], days=None, map_change_minutes=30, break_minutes=10
+        )
+    )  # 4 maps on 2 fields: R1 and R2 play the same two maps, then R3 and R4 the other two
+    starts = _round_starts(runs)
+    assert starts["R2"] == datetime(2026, 7, 17, 9, 35)  # R1 ends 9:24 + the break
+    assert starts["R3"] == datetime(2026, 7, 17, 10, 30)  # R2 ends 9:59 + 30
+    assert starts["R4"] == datetime(2026, 7, 17, 11, 5)  # R3 ends 10:54 + the break
 
 
 def test_a_map_change_time_shorter_than_the_break_changes_nothing():
@@ -335,19 +345,20 @@ def _r3_with_fields_closing_at(hour, minute):
 
 
 def test_a_round_past_the_end_of_the_day_moves_to_the_next_morning():
-    # R3 would start at 10:30 (its first runs end 10:42).
-    assert _r3_with_fields_closing_at(10, 42) == datetime(2026, 7, 17, 10, 30)
-    assert _r3_with_fields_closing_at(10, 41) == datetime(2026, 7, 18, 9, 0)
+    # R3 would start at 10:50 (its first runs end 11:02).
+    assert _r3_with_fields_closing_at(11, 2) == datetime(2026, 7, 17, 10, 50)
+    assert _r3_with_fields_closing_at(11, 1) == datetime(2026, 7, 18, 9, 0)
 
 
 def test_an_avoid_item_during_the_map_change_wins_without_stacking():
-    avoid = (datetime(2026, 7, 17, 10, 0), datetime(2026, 7, 17, 10, 40))
+    avoid = (datetime(2026, 7, 17, 10, 30), datetime(2026, 7, 17, 11, 20))
 
     def fit(start, length, pairs):
         return avoid[1] if start < avoid[1] and avoid[0] < start + length else start
 
     starts = _round_starts(_three_maps(map_change_minutes=30, fit=fit))
-    assert starts["R3"] == datetime(2026, 7, 17, 10, 40)  # not 10:40 + 30
+    # R2 ends 10:19, so R3 would start 10:50, inside the Avoid item: at its end, not + 30.
+    assert starts["R3"] == datetime(2026, 7, 17, 11, 20)
 
 
 def _four_fields(n_teams, mode):
@@ -384,3 +395,61 @@ def test_every_team_plays_every_field_and_map_once_and_a_field_keeps_its_map(n_t
         assert sorted(r.field_name for r in mine) == ["F0", "F1", "F2", "F3"]
         assert len({r.start_time for r in mine}) == 4  # never two runs at once
     assert len({(r.field_name, r.map_name) for r in runs}) == 4  # one map per field
+
+
+@pytest.mark.parametrize("map_change_minutes", [None, 30])
+@pytest.mark.parametrize(("n_fields", "n_maps"), [(2, 3), (3, 4), (3, 5), (4, 5)])
+@pytest.mark.parametrize("n_teams", [6, 8, 10])
+def test_with_fewer_fields_than_maps_every_team_plays_every_map_once(
+    n_teams, n_fields, n_maps, map_change_minutes
+):
+    maps = [f"M{i}" for i in range(n_maps)]
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=[f"T{i}" for i in range(n_teams)],
+            rounds=[f"R{i}" for i in range(n_maps)],
+            fields=[f"F{i}" for i in range(n_fields)],
+            maps=maps,
+            days=None,
+            slot_minutes=[12] * n_maps,
+            map_change_minutes=map_change_minutes,
+        )
+    )
+    assert len(runs) == n_teams * n_maps
+    for team in {r.team_name for r in runs}:
+        mine = [r for r in runs if r.team_name == team]
+        assert sorted(r.map_name for r in mine) == maps
+        assert len({r.start_time for r in mine}) == n_maps  # never two runs at once
+        per_field = [sum(r.field_name == f"F{i}" for r in mine) for i in range(n_fields)]
+        assert max(per_field) - min(per_field) <= 1  # the fields as evenly as possible
+    assert len({(r.field_name, r.start_time) for r in runs}) == len(runs)
+    for round_name in {r.round_name for r in runs}:
+        hosted = {(r.field_name, r.map_name) for r in runs if r.round_name == round_name}
+        assert len({f for f, _ in hosted}) == len(hosted)  # a field hosts one map a round
+        assert len({m for _, m in hosted}) == len(hosted)  # no map on two fields at once
+
+
+@pytest.mark.parametrize("n_teams", [6, 8, 10])
+def test_with_fewer_fields_than_maps_a_team_keeps_its_slot_and_the_group_is_the_map(n_teams):
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=[f"T{i}" for i in range(n_teams)],
+            rounds=["R1", "R2", "R3"],
+            fields=["F1", "F2"],
+            maps=["M1", "M2", "M3"],
+            days=None,
+            slot_minutes=[12] * 3,
+        )
+    )
+    slots = {}
+    for round_name in ("R1", "R2", "R3"):
+        times = sorted({r.start_time for r in runs if r.round_name == round_name})
+        for r in runs:
+            if r.round_name == round_name:
+                slots.setdefault(r.team_name, []).append(times.index(r.start_time))
+    assert all(len(set(per_round)) == 1 for per_round in slots.values()), slots
+    assert {(r.map_name, r.normalization_group) for r in runs} == {
+        ("M1", 1),
+        ("M2", 2),
+        ("M3", 3),
+    }

@@ -30,6 +30,13 @@ days (changing a field's map takes time, which the day's night gives). With it t
 longer cuts days: it plays as many rounds as the calendar's hours allow, and ``fit`` carries the
 rest to the next morning. A round that puts another map on a field than that field's previous
 round starts at least ``max(break, map_change_minutes)`` after the previous round's end.
+
+Scrambled with fewer fields than maps that do not split into whole days (2 fields, 3 maps) cannot
+keep one map per field per day and still show every team every map. There the maps are dealt to
+the teams' columns (column ``c`` plays map ``(round + c) % maps`` in a round) and the columns
+move one field on each round: every team plays every map once and the fields as evenly as
+possible, and a field changes its map between rounds (give ``map_change_minutes`` for the time
+that takes). The normalization group is then the map's number.
 """
 
 from __future__ import annotations
@@ -136,22 +143,41 @@ def generate_schedule(
     original_hour, original_minute = start_time.hour, start_time.minute
     day = start_time  # the planned day; ``fit`` may push its last round into the next one
 
+    # Fewer fields than maps, and the maps do not split into whole days of one map per field:
+    # the day rotation cannot show every team every map, so the maps are dealt to the columns
+    # instead (a Latin rectangle: column ``c`` plays map ``(round + c) % maps`` in a round).
+    rotate_maps = (
+        schedule_mode == SCHEDULE_MODE_SCRAMBLED
+        and bool(maps)
+        and num_fields < len(maps)
+        and len(maps) % num_fields != 0
+    )
+
+    def shift_of(r: int) -> int:
+        """How far the columns are moved over the fields in round ``r``: field ``idx`` hosts
+        column ``(idx + shift) % fields``."""
+        if rotate_maps:
+            return r % num_fields
+        day_count = r // rounds_per_day  # the day the map rotation is on (not always a real day)
+        if num_fields == 4 and days == 2:
+            table = _FOUR_FIELD_TWO_DAY_SHIFTS[day_count] if day_count < 2 else None
+            return table[r % num_fields] if table else r % num_fields
+        return (day_count + r) % num_fields
+
     def map_of(r: int, idx: int) -> tuple[int, str]:
         """The normalization group and map the field ``idx`` hosts in round ``r``."""
         if schedule_mode == SCHEDULE_MODE_FIXED_MAP:
             return r + 1, maps[r] if maps else ""
+        if rotate_maps:
+            number = (r + (idx + shift_of(r)) % num_fields) % len(maps)
+            return number + 1, maps[number]
         norm_id = idx + 1 + num_fields * (r // rounds_per_day)
         return norm_id, maps[(norm_id - 1) % len(maps)] if maps else ""
 
     for r in range(num_rounds):
-        day_count = r // rounds_per_day  # the day the map rotation is on (not always a real day)
         # A team keeps its slot (its place in the round) every round: the column of teams it was
         # dealt into never changes, only the field that column plays on (``shift_count``).
-        if num_fields == 4 and days == 2:
-            table = _FOUR_FIELD_TWO_DAY_SHIFTS[day_count] if day_count < 2 else None
-            shift_count = table[r % num_fields] if table else r % num_fields
-        else:
-            shift_count = (day_count + r) % num_fields
+        shift_count = shift_of(r)
 
         shifted_columns = columns[shift_count:] + columns[:shift_count]
         max_len = max((len(c) for c in columns), default=0)
