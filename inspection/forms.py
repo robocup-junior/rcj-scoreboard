@@ -193,9 +193,11 @@ def build_inspection_form_class(category: str, checklist=None):
     # The result sits in the page's bottom bar, outside the form element, hence ``form=``.
     fields["result"] = forms.ChoiceField(
         choices=Inspection.Result.choices,
-        initial="",  # on purpose: nothing ticked, the inspector chooses
         widget=PickList(
-            single=True, label="Result", attrs={"form": "insp-form", "data-result": ""}
+            single=True,
+            label="Result",
+            start_empty=True,
+            attrs={"form": "insp-form", "data-result": ""},
         ),
     )
     fields["conditions"] = forms.CharField(

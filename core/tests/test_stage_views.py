@@ -663,6 +663,14 @@ def test_add_stage_after_a_final_starts_blank(host_client, league):
     assert form.fields["stage_type"].choices[0] == ("", "Choose a type")
 
 
+def test_a_failed_add_stage_after_a_final_does_not_guess_the_type(host_client, league):
+    from tests.helpers import pick_rows
+
+    _knockout(league, 2)
+    page = host_client.post(_url("stage_create", league), {"name": "X"}).content.decode()
+    assert [row[2] for row in pick_rows(page, "stage_type")].count(True) == 0
+
+
 def test_add_stage_after_semi_finals_keeps_its_default(host_client, league):
     _knockout(league, 4)
     form = host_client.get(_url("stage_create", league)).context["form"]

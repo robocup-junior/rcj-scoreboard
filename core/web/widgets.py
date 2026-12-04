@@ -116,8 +116,10 @@ class PickList(forms.CheckboxSelectMultiple):
         single=False,
         label="",
         select_all=False,
+        start_empty=False,
     ):
         super().__init__(attrs, choices)
+        self.start_empty = start_empty
         if single:
             self.input_type = "radio"
             self.allow_multiple_selected = False
@@ -158,12 +160,13 @@ class PickList(forms.CheckboxSelectMultiple):
                 row_path = (*path, *_as_path(self.group_by(value.instance)))
             yield row_path, value, label
 
-    def tree(self, name, selected, attrs=None, blank_ok=False):
+    def tree(self, name, selected, attrs=None):
         """Nodes of the list: ``{"option": opt}`` rows and ``{"group": ...}`` headings.
 
         A single list without a "none" row and without a value ticks its first row, as a
-        ``<select>`` shows its first option and posts it. ``blank_ok`` (the value is ``""``, set
-        on purpose, e.g. ``initial=""``) leaves nothing ticked so the host must choose."""
+        ``<select>`` shows its first option and posts it. ``start_empty=True`` leaves nothing
+        ticked, however often the form is shown (a bound re-render has no value either), so the
+        host must choose: a pick that must not be guessed."""
         attrs = dict(attrs or {})
         # Rows and group heads link their <label for> to an id: a list rendered without one gets
         # a per-render id, so two lists (even of the same name) never collide.
@@ -175,7 +178,7 @@ class PickList(forms.CheckboxSelectMultiple):
         groups: dict[tuple, dict] = {}
         rows = list(self._walk(self.choices, ()))
         no_none = all(str(v[1]) != "" for v in rows)
-        if self.single and rows and not blank_ok and not selected - {""} and no_none:
+        if self.single and rows and not self.start_empty and not selected - {""} and no_none:
             first = rows[0][1]
             selected = {str(first.value if hasattr(first, "value") else first)}
         for index, (path, value, label) in enumerate(rows):
@@ -249,7 +252,7 @@ class PickList(forms.CheckboxSelectMultiple):
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
         widget = context["widget"]
-        widget["tree"] = self.tree(name, widget["value"], widget["attrs"], blank_ok=value == "")
+        widget["tree"] = self.tree(name, widget["value"], widget["attrs"])
         widget["group_mode"] = self.group
         widget["noun"] = self.noun
         widget["noun_one"] = self.noun_one

@@ -164,6 +164,9 @@ class TestForms:
             value for value, _label in form_class().fields["result"].choices
         ]  # none picked at first
         assert "result" in form_class({"result": ""}).errors
+        # A post without the key (an unticked radio group) re-renders with nothing ticked.
+        bound = form_class({"notes": "x"})
+        assert "result" in bound.errors and "checked" not in str(bound["result"])
         assert "crit_voltage_v" in form_class({"crit_voltage_v": "-21", "result": "pass"}).errors
 
 

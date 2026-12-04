@@ -124,7 +124,9 @@ def test_a_single_list_without_a_none_row_ticks_its_first_row_like_a_select():
     required = PickList(single=True, choices=choices)
     required.is_required = True
     assert _checked(required, None) == ["a"]
-    assert _checked(required, "") == []  # a blank set on purpose (initial="") ticks nothing
+    empty = PickList(single=True, choices=choices, start_empty=True)
+    empty.is_required = True
+    assert _checked(empty, None) == [] and _checked(empty, "b") == ["b"]
     assert _checked(required, "b") == ["b"]  # a current value wins
     optional = PickList(single=True, choices=choices)  # no required flag, no blank choice either
     assert _checked(optional, None) == ["a"]
