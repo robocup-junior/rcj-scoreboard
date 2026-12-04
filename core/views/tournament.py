@@ -176,7 +176,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             else Team.objects.none()
         )
         ctx["team_finder_choices"] = [
-            (t.pk, f"{t.name} · {t.league.name}") for t in ctx["schedule_teams"]
+            ("", "Choose a team"),
+            *((t.pk, f"{t.name} · {t.league.name}") for t in ctx["schedule_teams"]),
         ]
         if public_view:
             ctx.update(self._public_context())

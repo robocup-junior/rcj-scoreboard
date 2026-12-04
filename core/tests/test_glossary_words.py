@@ -45,7 +45,7 @@ ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
         "an audit-log marker in a developer error, not a calendar item"
     ),
     (
-        r"^\s*Event\s*$|Any event|Named events",
+        r"^\s*Event\s*$|Event: any|Any event|Named events",
         (
             "templates/activity/_filter_controls.html",
             "core/views/activity.py",

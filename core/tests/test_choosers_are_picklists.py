@@ -314,10 +314,15 @@ class Page(html.parser.HTMLParser):
         if tag == "fieldset":
             self._fieldsets.append({"depth": depth, "legend": ""})
         elif tag == "details":
-            self._details.append({"depth": depth, "summary": ""})
+            # Only a drop-down of its own keeps the list open and is named by its summary
+            # (picklist.js OWN_DROP); any other <details> (a card) holds the closed field.
+            own = "data-drop" in a or "item-pick" in a.get("class", "").split()
+            self._details.append({"depth": depth, "summary": "", "own": own})
         classes = a.get("class", "").split()
         if tag in ("legend", "summary") or "form-label" in classes:
             self._texts.append({"tag": tag, "classes": classes, "text": "", "depth": depth})
+        if tag not in ("legend", "summary") and "form-label" not in classes:
+            self._last[depth] = ("", "")  # any other sibling: a label before it no longer counts
         if picklist:
             pop = self._pops[-1] if self._pops else {"label": "", "before": ("", "")}
             before_class, before_text = pop["before"]
@@ -325,7 +330,7 @@ class Page(html.parser.HTMLParser):
                 a.get("aria-label")
                 or pop["label"]
                 or (self._fieldsets and self._fieldsets[-1]["legend"])
-                or (self._details and self._details[-1]["summary"])
+                or any(d["summary"] for d in self._details if d["own"])
                 or ("form-label" in before_class.split() and before_text)
             )
             self.roots.append({"attrs": a, "rows": 0, "boxes": 0, "named": bool(named), "name": ""})
@@ -600,6 +605,44 @@ def form_findings(pool):
     return found
 
 
+def single_list_problems(pool):
+    """Every single pick list of a form without a "none" row starts on its first row, as the
+    ``<select>`` it replaced did, so a fresh form posts a value (exactly one row ticked)."""
+    problems = []
+    for cls in {c for c in _all_subclasses(forms.BaseForm)}:
+        if (
+            cls.__module__.split(".")[0]
+            not in ("core", "documents", "inspection", "interviews", "rescue", "soccer")
+            or ".tests" in cls.__module__
+        ):
+            continue
+        for name, f in _fields_of(cls, pool).items():
+            widget = f.widget
+            if not isinstance(widget, PickList) or not widget.single:
+                continue
+            if isinstance(f, forms.ModelChoiceField) and f.queryset is None:
+                continue  # the form sets it in __init__ from a run or stage it was not given
+            widget.is_required = f.required
+            rows = re.findall(
+                r'<input type="radio" name="x" value="([^"]*)"([^>]*)>', widget.render("x", None)
+            )
+            optional = isinstance(f, forms.ModelChoiceField) and not f.required
+            if optional and rows and not any(value == "" for value, _ in rows):
+                problems.append(
+                    f"{cls.__module__}.{cls.__name__}.{name}: an optional ModelChoiceField "
+                    "lost its none row (pass blank=True; Django drops empty_label for a radio)"
+                )
+            if not rows or any(value == "" for value, _ in rows):
+                continue  # empty, or it has a none row
+            ticked = [value for value, rest in rows if "checked" in rest]
+            if len(ticked) != 1:
+                problems.append(
+                    f"{cls.__module__}.{cls.__name__}.{name}: a single list without a none row "
+                    f"renders {len(ticked)} rows ticked, not 1"
+                )
+    return sorted(problems)
+
+
 _TAG = re.compile(r"<(select|datalist)\b[^>]*>|<input\b[^>]*>", re.I | re.S)
 _ATTR = lambda tag, attr: (  # noqa: E731
     m.group(1) if (m := re.search(rf'\b{attr}="([^"]*)"', tag)) else ""
@@ -710,6 +753,7 @@ def test_every_chooser_is_the_pick_list(settings, tmp_path):
         for key, where in sorted(stale.items())
     ]
     problems += [f"pick list contract: {p}" for p in pick_problems]
+    problems += single_list_problems(pool)
     if roots == 0:
         problems.append("the crawl found no [data-picklist] at all: the crawl itself is broken")
     assert not problems, "\n" + "\n".join(problems)
@@ -776,6 +820,21 @@ def test_the_detector_sees_a_plain_select_of_teams_and_a_fake_pick_list():
         "<div data-picklist></div></div></div>"
     )
     assert not any("without a name" in p for p in pick_list_problems(labelled))
+    card = parse(
+        "<details><summary>Card title</summary><div data-pl-popover><div data-picklist></div></div>"
+        "</details>"
+    )
+    assert any("without a name" in p for p in pick_list_problems(card))  # a card is not a name
+    own = parse(
+        "<details data-drop><summary>Leagues</summary><div data-pl-popover>"
+        "<div data-picklist></div></div></details>"
+    )
+    assert not any("without a name" in p for p in pick_list_problems(own))
+    apart = parse(
+        '<span class="form-label">Team</span><p>x</p><div data-pl-popover data-label="">'
+        "<div data-picklist></div></div>"
+    )
+    assert any("without a name" in p for p in pick_list_problems(apart))  # not right before it
     legend = parse(
         "<fieldset><legend>Who</legend><div data-pl-popover><div data-picklist></div></div></fieldset>"
     )

@@ -35,7 +35,10 @@ class PlanForm(forms.Form):
         required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
     )
     stage = forms.ModelChoiceField(
-        queryset=Stage.objects.none(), required=False, widget=PickList(single=True, label="Stage")
+        queryset=Stage.objects.none(),
+        required=False,
+        blank=True,  # keeps the none row (Django drops empty_label for a radio widget)
+        widget=PickList(single=True, label="Stage"),
     )
     mode = forms.ChoiceField(
         choices=[

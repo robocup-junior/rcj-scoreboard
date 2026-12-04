@@ -114,6 +114,31 @@ def test_single_mode_optional_has_a_none_row_that_clears(tour):
     assert form.is_valid() and form.cleaned_data["team"] is None
 
 
+def _checked(widget, value):
+    html = widget.render("f", value)
+    return re.findall(r'value="([^"]*)"[^>]*checked', html)
+
+
+def test_a_single_list_without_a_none_row_ticks_its_first_row_like_a_select():
+    choices = [("a", "A"), ("b", "B")]
+    required = PickList(single=True, choices=choices)
+    required.is_required = True
+    assert _checked(required, None) == ["a"]
+    assert _checked(required, "") == []  # a blank set on purpose (initial="") ticks nothing
+    assert _checked(required, "b") == ["b"]  # a current value wins
+    optional = PickList(single=True, choices=choices)  # no required flag, no blank choice either
+    assert _checked(optional, None) == ["a"]
+
+
+def test_a_single_list_with_a_none_row_starts_on_none_and_a_multi_list_on_nothing():
+    with_none = PickList(single=True, choices=[("", "None"), ("a", "A")])
+    assert _checked(with_none, None) == [] or _checked(with_none, None) == [""]
+    assert "a" not in _checked(with_none, None)
+    assert _checked(with_none, "a") == ["a"]
+    multi = PickList(choices=[("a", "A"), ("b", "B")])
+    assert _checked(multi, None) == []
+
+
 def test_single_mode_template_tag_takes_one_selected_value():
     from django.template import Context, Template
 

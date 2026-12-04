@@ -681,6 +681,7 @@
         var tag = t && t.tagName;
         if (danger && t === action) { e.preventDefault(); return; } // red needs a click, even when focused
         if (tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA" || tag === "A") return; // a focused button does its own thing
+        if (t && t.closest && t.closest(".rcj-select, [data-pl-popover]")) return; // Enter in a pick list's search or rows is the list's
         if (danger) { e.preventDefault(); return; } // red: Enter never runs it
         e.preventDefault();
         accept();

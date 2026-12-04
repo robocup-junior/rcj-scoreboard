@@ -116,6 +116,7 @@ class StageForm(forms.ModelForm):
     seed_source_stage = forms.ModelChoiceField(
         queryset=Stage.objects.none(),
         required=False,
+        blank=True,  # Django drops empty_label for a radio widget otherwise
         empty_label="Entered by hand",
         label="Teams come from",
         help_text="An earlier stage whose standings seed this one. Advance takes its top teams.",
