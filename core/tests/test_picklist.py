@@ -211,7 +211,9 @@ def render_to_string_tag():
 
 
 def test_conflict_teams_on_referee_form_is_a_pick_list(tour):
-    assert "data-picklist" in str(RefereeForm(tournament=tour)["conflict_teams"])
+    assert "data-picklist" in str(
+        RefereeForm(tournament=tour, instance=RefereeFactory(tournament=tour))["conflict_teams"]
+    )
 
 
 def test_referee_conflict_add_form_is_a_pick_list(tour):
@@ -242,7 +244,9 @@ def test_team_form_other_regions_is_a_pick_list(tour):
 
 
 def test_referee_other_regions_is_a_pick_list(tour):
-    assert "data-picklist" in str(RefereeForm(tournament=tour)["other_regions"])
+    assert "data-picklist" in str(
+        RefereeForm(tournament=tour, instance=RefereeFactory(tournament=tour))["other_regions"]
+    )
 
 
 def test_advance_pick_table_opts_in_and_keeps_its_order():

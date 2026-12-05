@@ -289,13 +289,8 @@ class JoinView(FormView):
             ):
                 return self._my_matches()
             raise
-        if self.availability_kept:
-            # Whichever way they joined: days kept as they were are said once.
-            messages.warning(
-                self.request,
-                "These days were left as they were: " + "; ".join(self.availability_kept) + ". "
-                "Ask the organizers to change them.",
-            )
+        # Whichever way they joined: days kept as they were are said once.
+        warn_kept_days(self.request, self.availability_kept)
         if link.approves_at_once:
             if link.gives_referee:
                 messages.success(self.request, f"You joined {tournament.name} as a referee.")
@@ -363,6 +358,17 @@ class JoinView(FormView):
         )
         self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None
+
+
+def warn_kept_days(request, kept) -> None:
+    """Say which days an approved referee's application left as they were (``kept``: the
+    ``availability_kept`` of ``record_application``'s person; nothing when empty)."""
+    if kept:
+        messages.warning(
+            request,
+            "These days were left as they were: " + "; ".join(kept) + ". "
+            "Ask the organizers to change them.",
+        )
 
 
 def notify_hosts(tournament, text, *, exclude) -> None:

@@ -17,7 +17,7 @@ from core.calendar.hours import day_label
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
-from core.people.availability import availability_problems, crossing_days, save_days
+from core.people.availability import availability_blocks, save_days
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
 from core.people.service import (
@@ -425,7 +425,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
 
     def _clean_availability_change(self, cleaned) -> None:
         """Hours cannot be taken from under an assigned match without asking, nor off a window
-        past midnight (:func:`core.people.availability.crossing_days`): the same checks the
+        past midnight (:func:`core.people.availability.availability_blocks`): the same checks the
         application and the referee import make."""
         person = self.instance
         if self.errors or person.pk is None:
@@ -433,7 +433,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         changed = self.availability_changed_days()
         if not changed:
             return
-        if crossing := crossing_days(person, changed):
+        crossing, problems = availability_blocks(person, self.availability_picks(), changed)
+        if crossing:
             self.add_error(
                 DAYS_FIELD,
                 ", ".join(day_label(day) for day in sorted(crossing))
@@ -443,7 +444,6 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
                 "active) or with the referee CSV import.",
             )
             return
-        problems = availability_problems(person, self.availability_picks(), changed)
         if problems and not cleaned.get("confirm_availability"):
             self.add_error(
                 "confirm_availability",

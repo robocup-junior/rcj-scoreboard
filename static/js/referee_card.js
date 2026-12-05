@@ -10,41 +10,29 @@
   var section = document.querySelector("[data-referee-card]");
   if (!section) return;
   var card = section.closest(".card-block") || section;
-  var prefix = section.dataset.picker ? section.dataset.picker + "_" : "";
   var roles = (section.dataset.roles || "").split(" ").filter(Boolean);
   var always = section.hasAttribute("data-always");
-  var picker = null;
-  if (prefix) {
-    var input = document.querySelector('[data-ranked-picker] input[name^="' + prefix + '"]');
-    picker = input && input.closest("[data-ranked-picker]");
-  }
+  var found = window.cardPicker(section, update);
   var say = always ? function () {} : window.cardNotice(card, section.dataset.notice);
   section.classList.add("is-enhanced");
 
   // A rank input with a number is a picked role (ranked_picker.js numbers the picked list).
   function wished() {
-    if (!picker) return false;
+    if (!found.picker) return false;
     return Array.prototype.some.call(
-      picker.querySelectorAll('input[name^="' + prefix + '"]'),
+      found.picker.querySelectorAll('input[name^="' + found.prefix + '"]'),
       function (rank) {
-        return rank.value && roles.indexOf(rank.name.slice(prefix.length)) !== -1;
+        return rank.value && roles.indexOf(rank.name.slice(found.prefix.length)) !== -1;
       }
     );
   }
 
-  var was = null;
   function update() {
     var on = always || wished();
     card.hidden = !on;
     section.querySelectorAll("input, textarea, button").forEach(function (el) { el.disabled = !on; });
-    if (on !== was) say(on, was !== null);
-    was = on;
+    say(on);
   }
 
-  if (picker) {
-    // After ranked_picker.js has moved the row and renumbered the inputs.
-    picker.addEventListener("click", function () { setTimeout(update, 0); });
-    picker.addEventListener("input", update);
-  }
   update();
 })();

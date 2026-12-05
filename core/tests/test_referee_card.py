@@ -5,7 +5,6 @@ import re
 from decimal import Decimal
 
 import pytest
-from django.core.cache import cache
 from django.urls import reverse
 
 from core.forms.join import VolunteerForm, wish_choices, wish_label
@@ -23,27 +22,15 @@ from core.tests.factories import (
     PersonFactory,
     RoleFactory,
     TeamFactory,
-    UserFactory,
 )
+from core.tests.volunteer_form_helpers import clear_cache as clear_cache
+from core.tests.volunteer_form_helpers import volunteer as volunteer
+from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from soccer.referees.conflicts import conflict_map
 from soccer.referees.experience import fill_level_if_blank, suggested_level
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def _clear_cache():
-    cache.clear()
-    yield
-    cache.clear()
-
-
-@pytest.fixture
-def volunteer(client):
-    user = UserFactory(first_name="Grace", last_name="Hopper")
-    client.force_login(user)
-    return user
 
 
 @pytest.fixture
@@ -57,17 +44,10 @@ def setup(public_tournament):
     return {"se": se, "sl": sl, "alpha": alpha, "beta": beta}
 
 
-def _url(tournament):
-    return reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
-
-
-def _wish(*roles):
-    return {f"wish_roles_{role.pk}": str(rank) for rank, role in enumerate(roles, start=1)}
-
-
 def _post(client, tournament, *roles, **extra):
     return client.post(
-        _url(tournament), {"first_name": "Grace", "last_name": "Hopper", **_wish(*roles), **extra}
+        volunteer_url(tournament),
+        {"first_name": "Grace", "last_name": "Hopper", **wishes(*roles), **extra},
     )
 
 
@@ -119,7 +99,7 @@ def test_the_wish_picker_names_the_referee_under_soccer(public_tournament):
 def test_the_card_is_on_the_page_and_its_fields_are_pick_lists(
     client, volunteer, public_tournament, setup
 ):
-    html = client.get(_url(public_tournament)).content.decode()
+    html = client.get(volunteer_url(public_tournament)).content.decode()
     assert "data-referee-card" in html
     assert f'data-roles="{referee_role(public_tournament).pk}"' in html
     for name in ("organizations", "home_region", "other_regions", "leagues", "conflict_teams"):
@@ -250,7 +230,7 @@ def test_asking_again_after_a_decline_starts_from_the_card(
     person = Person.objects.get(user=volunteer)
     person.status = Person.Status.DECLINED
     person.save(update_fields=["status"])
-    initial = client.get(_url(public_tournament)).context["form"].initial
+    initial = client.get(volunteer_url(public_tournament)).context["form"].initial
     assert initial["organizations"] == ["Gymnasium Nord", "Robo Club"]
     assert (initial["home_region"], initial["other_regions"]) == ("germany", ["austria"])
     assert (initial["leagues"], initial["wanted_leagues"]) == ([setup["se"].pk], [setup["sl"].pk])
@@ -394,8 +374,6 @@ def test_the_form_class_asks_the_card_from_the_referee_role(public_tournament, s
     form = VolunteerForm(tournament=public_tournament)
     assert form.card_role_ids == [role.pk]
     assert isinstance(role, Role) and role.sport == "soccer"
-    # The card is a block of its own: no card field in the plain loop.
-    assert not {"organizations", "leagues", "conflict_note"} & {f.name for f in form}
 
 
 def test_a_long_conflict_note_never_pushes_the_notes_past_their_limit(public_tournament):
@@ -426,7 +404,7 @@ def test_a_long_conflict_note_never_pushes_the_notes_past_their_limit(public_tou
 
 
 def test_the_form_is_one_card_per_section_in_order(client, volunteer, public_tournament, setup):
-    html = client.get(_url(public_tournament)).content.decode()
+    html = client.get(volunteer_url(public_tournament)).content.decode()
     titles = re.findall(r'class="panel-title" id="([a-z-]+)-title"', html)
     assert titles == [
         "about-you",
@@ -488,7 +466,7 @@ def test_the_wish_list_is_grouped_by_sport_with_one_label_pattern(public_tournam
 
 def test_the_card_names_teams_without_their_schools(client, volunteer, public_tournament, setup):
     """Any signed-in account opens the application; a team's school is not public."""
-    html = client.get(_url(public_tournament)).content.decode()
+    html = client.get(volunteer_url(public_tournament)).content.decode()
     assert "Alpha" in html and "Beta" in html
     assert "Gymnasium Nord" not in html
     assert "Only the organizers and the Soccer committee see these answers." in html

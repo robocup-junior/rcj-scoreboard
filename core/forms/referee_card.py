@@ -15,7 +15,12 @@ from core.affiliation import (
     add_regions_fields,
     clean_regions_fields,
 )
-from core.forms.referee import conflict_team_choices, conflict_teams_field
+from core.forms.referee import (
+    conflict_team_choices,
+    conflict_teams_field,
+    fold_wanted,
+    league_name,
+)
 from core.people.referee_answers import NOTE_MAX
 from core.roles import Sport
 from core.web.widgets import PickList
@@ -33,8 +38,8 @@ CARD_FIELDS = (
 
 
 class RefereeCardMixin:
-    """Adds the card's fields (``add_referee_card``), reads them (``referee_answers``) and keeps
-    every one of them out of the plain field loop: ``people/_referee_card.html`` lays them out."""
+    """Adds the card's fields (``add_referee_card``) and reads them (``referee_answers``):
+    ``people/_referee_card.html`` lays them out."""
 
     #: The card is on for everyone: the join link enlists referees.
     card_always = False
@@ -89,8 +94,7 @@ class RefereeCardMixin:
                 label=label,
                 help_text=help_text,
             )
-            # League.__str__ appends the tournament, which the page heading already names.
-            self.fields[name].label_from_instance = lambda league: league.name
+            self.fields[name].label_from_instance = league_name
         if self.offer_only:
             self.fields["leagues"].help_text = (
                 "Tick the leagues you offer to referee. The organizers decide on it; "
@@ -116,11 +120,7 @@ class RefereeCardMixin:
         )
 
     def clean_wanted_leagues(self):
-        """Wanting a league implies being able to: ``leagues`` then holds both (R32)."""
-        wanted = list(self.cleaned_data.get("wanted_leagues") or [])
-        can = list(self.cleaned_data.get("leagues") or [])
-        self.cleaned_data["leagues"] = can + [league for league in wanted if league not in can]
-        return wanted
+        return fold_wanted(self.cleaned_data)
 
     def clean_conflict_teams(self):
         return sorted(set(self.cleaned_data.get("conflict_teams") or ()))

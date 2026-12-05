@@ -23,12 +23,13 @@ from core.forms.referee_card import card_initial
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
 from core.people.applications import DETAILS, record_application, wished_roles
+from core.people.availability import day_picks
 from core.people.default_roles import grant_default_roles
 from core.people.models import Person
 from core.people.referee_answers import answered_leagues
 from core.people.service import ensure_referee, give_role, referee_role, set_status
 from core.people.slot_manager import slot_manager_url
-from core.views.join import notify_hosts, qr_svg
+from core.views.join import notify_hosts, qr_svg, warn_kept_days
 from documents.review_offers import offer_counts
 
 SUBMIT_RATE = "10/h"
@@ -169,7 +170,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         initial = {"first_name": person.first_name, "last_name": person.last_name}
         initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
-        initial.update(availability_initial(person), **card_initial(person))
+        initial.update(availability_initial(day_picks(person)), **card_initial(person))
         initial.update({f"review_{pk}": count for pk, count in offer_counts(person).items()})
         return initial
 
@@ -230,12 +231,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 self.request,
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
             )
-            if kept := getattr(person, "availability_kept", None):
-                messages.warning(
-                    self.request,
-                    "These days were left as they were: " + "; ".join(kept) + ". "
-                    "Ask the organizers to change them.",
-                )
+            warn_kept_days(self.request, getattr(person, "availability_kept", None))
             return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(
             self.request,

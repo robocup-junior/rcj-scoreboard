@@ -38,10 +38,10 @@ def _local(tour, day, hour, minute=0):
     )
 
 
-def test_referee_form_pins_tournament_and_scopes_leagues(tour):
+def test_referee_form_scopes_leagues_to_the_tournament(tour, referee):
     in_league = LeagueFactory(tournament=tour, abbrev="IR")
     other = LeagueFactory()
-    form = RefereeForm(data=_data(), tournament=tour)
+    form = RefereeForm(data=_data(), tournament=tour, instance=referee)
     pks = set(form.fields["leagues"].queryset.values_list("pk", flat=True))
     assert in_league.pk in pks
     assert other.pk not in pks
@@ -68,15 +68,15 @@ def test_sync_eligibility_adds_removes_and_is_idempotent(tour, referee):
     assert referee.league_eligibilities.count() == 2
 
 
-def test_blank_email_leaves_user_null(tour):
-    form = RefereeForm(data=_data(), tournament=tour)
+def test_blank_email_leaves_user_null(tour, referee):
+    form = RefereeForm(data=_data(), tournament=tour, instance=referee)
     assert form.is_valid(), form.errors
     assert form.save().person.user_id is None
 
 
-def test_new_email_is_stored_on_the_person_and_creates_no_account(tour):
+def test_new_email_is_stored_on_the_person_and_creates_no_account(tour, referee):
     users_before = User.objects.count()
-    form = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
+    form = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour, instance=referee)
     assert form.is_valid(), form.errors
     person = form.save().person
     assert (person.email, person.first_name, person.status) == (
@@ -92,9 +92,13 @@ def test_first_login_links_the_referee(tour, client):
     from django.core import mail
     from sesame.utils import get_query_string
 
-    referee = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
-    assert referee.is_valid(), referee.errors
-    referee = referee.save()
+    form = RefereeForm(
+        data=_data(email="Ref@Example.com"),
+        tournament=tour,
+        instance=RefereeFactory(tournament=tour),
+    )
+    assert form.is_valid(), form.errors
+    referee = form.save()
     other = RefereeFactory(tournament=tour)
     client.post("/accounts/login/", {"email": "ref@example.com"})
     assert len(mail.outbox) == 1
@@ -305,7 +309,6 @@ def test_moving_to_an_account_that_reviews_there_already_merges_the_assignments(
 
 def test_the_person_notes_are_the_organizers(tour):
     """I3: a referee manager who is no organizer neither sees nor overwrites them."""
-    from core.tests.factories import PersonFactory
     from tests.helpers import make_caller
 
     chair = make_caller("soccer.committee", tour)
@@ -323,26 +326,6 @@ def test_the_person_notes_are_the_organizers(tour):
     referee.person.refresh_from_db()
     assert referee.person.notes == "Organizers only"
 
-    # A new referee joining a person keeps the person's notes too.
-    PersonFactory(tournament=tour, email="vol@example.com", notes="Speaks French")
-    form = RefereeForm(
-        data=_data(email="vol@example.com", notes="Whistle"), tournament=tour, recorded_by=chair
-    )
-    assert form.is_valid(), form.errors
-    assert form.save().person.notes == "Speaks French"
-
-
-def test_a_new_referee_joins_the_person_with_that_email(tour):
-    from core.tests.factories import PersonFactory
-
-    person = PersonFactory(tournament=tour, email="vol@example.com", notes="Speaks French")
-    form = RefereeForm(data=_data(email="VOL@example.com", notes="Whistle"), tournament=tour)
-    assert form.is_valid(), form.errors
-    referee = form.save()
-    assert referee.person_id == person.pk
-    person.refresh_from_db()
-    assert (person.first_name, person.notes) == ("Ada", "Speaks French\n\nWhistle")
-
 
 def test_an_already_linked_referee_stays_linked_when_the_form_is_saved_unchanged(tour):
     user = UserFactory(email="ref@example.com")
@@ -352,9 +335,9 @@ def test_an_already_linked_referee_stays_linked_when_the_form_is_saved_unchanged
     assert form.save().person.user_id == user.pk
 
 
-def test_existing_email_links_without_duplicate_user(tour):
+def test_existing_email_links_without_duplicate_user(tour, referee):
     existing = UserFactory(email="ref@example.com")
-    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
+    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour, instance=referee)
     assert form.is_valid(), form.errors
     assert form.save().person.user_id == existing.pk
     assert User.objects.filter(email__iexact="ref@example.com").count() == 1
@@ -370,28 +353,30 @@ def test_edit_prefills_email_and_clearing_it_unlinks():
     assert form.save().person.user_id is None
 
 
-def test_email_already_linked_in_same_tournament_is_rejected(tour):
+def test_email_already_linked_in_same_tournament_is_rejected(tour, referee):
     RefereeFactory(tournament=tour, person__user=UserFactory(email="ref@example.com"))
-    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
+    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour, instance=referee)
     assert not form.is_valid()
     assert "email" in form.errors
 
 
-def test_login_email_shared_in_same_tournament_is_rejected_case_insensitively(tour):
+def test_login_email_shared_in_same_tournament_is_rejected_case_insensitively(tour, referee):
     RefereeFactory(
         tournament=tour,
         person__first_name="Grace",
         person__last_name="Hopper",
         person__email="ref@example.com",
     )
-    form = RefereeForm(data=_data(email="REF@Example.com"), tournament=tour)
+    form = RefereeForm(data=_data(email="REF@Example.com"), tournament=tour, instance=referee)
     assert not form.is_valid()
     assert "Grace Hopper" in form.errors["email"][0]
 
 
-def test_login_email_may_repeat_across_tournaments_and_on_the_same_referee(tour):
+def test_login_email_may_repeat_across_tournaments_and_on_the_same_referee(tour, referee):
     RefereeFactory(tournament=TournamentFactory(), person__email="ref@example.com")
-    assert RefereeForm(data=_data(email="ref@example.com"), tournament=tour).is_valid()
+    assert RefereeForm(
+        data=_data(email="ref@example.com"), tournament=tour, instance=referee
+    ).is_valid()
     own = RefereeFactory(tournament=tour, person__email="own@example.com")
     assert RefereeForm(
         data=_data(email="own@example.com"), tournament=tour, instance=own
@@ -408,9 +393,12 @@ def test_db_rejects_duplicate_login_email_in_a_tournament(tour):
     RefereeFactory(tournament=tour, person__email="")
 
 
-def test_the_referee_form_asks_for_no_time(tour):
+def test_the_referee_form_asks_for_no_time(tour, referee):
     """RF-01: availability is painted on the referee calendar, not typed here."""
-    for form in (RefereeForm(tournament=tour), RefereeForm(tournament=tour, data=_data())):
+    for form in (
+        RefereeForm(tournament=tour, instance=referee),
+        RefereeForm(tournament=tour, instance=referee, data=_data()),
+    ):
         assert not {f for f in form.fields if "availab" in f}
     assert "position" not in form.fields
     assert "or more counts as experienced" in form.fields["experience_level"].help_text
@@ -422,31 +410,33 @@ def test_the_referee_form_asks_for_no_time(tour):
 
 
 @pytest.mark.parametrize("value", ["0", "2.5", "5.0"])
-def test_experience_level_accepts_decimals_from_0_to_5(tour, value):
-    form = RefereeForm(data=_data(experience_level=value), tournament=tour)
+def test_experience_level_accepts_decimals_from_0_to_5(tour, referee, value):
+    form = RefereeForm(data=_data(experience_level=value), tournament=tour, instance=referee)
     assert form.is_valid(), form.errors
 
 
 @pytest.mark.parametrize("value", ["5.1", "-1", "2.55", "abc"])
-def test_experience_level_rejects_values_outside_the_scale(tour, value):
-    form = RefereeForm(data=_data(experience_level=value), tournament=tour)
+def test_experience_level_rejects_values_outside_the_scale(tour, referee, value):
+    form = RefereeForm(data=_data(experience_level=value), tournament=tour, instance=referee)
     assert not form.is_valid()
     assert "experience_level" in form.errors
 
 
-def test_experience_and_past_events_are_saved_and_optional(tour):
-    form = RefereeForm(data=_data(experience_level="2.5", past_events="4"), tournament=tour)
+def test_experience_and_past_events_are_saved_and_optional(tour, referee):
+    form = RefereeForm(
+        data=_data(experience_level="2.5", past_events="4"), tournament=tour, instance=referee
+    )
     assert form.is_valid(), form.errors
     saved = form.save()
     saved.refresh_from_db()
     assert (saved.experience_level, saved.past_events) == (Decimal("2.5"), 4)
-    blank = RefereeForm(data=_data(first_name="Bo"), tournament=tour)
+    blank = RefereeForm(data=_data(first_name="Bo"), tournament=tour, instance=referee)
     assert blank.is_valid(), blank.errors
     assert blank.save().experience_level is None
 
 
-def test_negative_past_events_are_rejected(tour):
-    form = RefereeForm(data=_data(past_events="-1"), tournament=tour)
+def test_negative_past_events_are_rejected(tour, referee):
+    form = RefereeForm(data=_data(past_events="-1"), tournament=tour, instance=referee)
     assert not form.is_valid()
 
 

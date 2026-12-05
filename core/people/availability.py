@@ -120,6 +120,14 @@ def _day_segments(starts_at, ends_at, tz):
         day += datetime.timedelta(days=1)
 
 
+def _picked_windows(tournament, picks, days) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """The windows of the ``picks`` that fall on ``days`` (a set)."""
+    whole = whole_day_hours(tournament)
+    return [
+        day_window(tournament, day, pick, whole=whole) for day, pick in picks.items() if day in days
+    ]
+
+
 def save_days(person, picks, *, days=None) -> None:
     """Make the person's availability on ``days`` (default: every tournament day) exactly
     ``picks`` (``{day: None | (from, to)}``): a window that already says the same stays, the
@@ -130,10 +138,7 @@ def save_days(person, picks, *, days=None) -> None:
     tournament = person.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     days = set(tournament_days(tournament) if days is None else days)
-    whole = whole_day_hours(tournament)
-    wanted = {
-        day_window(tournament, day, pick, whole=whole) for day, pick in picks.items() if day in days
-    }
+    wanted = set(_picked_windows(tournament, picks, days))
     for row in person.availability.all():
         if row.starts_at.astimezone(tz).date() not in days:
             continue
@@ -165,16 +170,12 @@ def wanted_windows(person, picks, days) -> list[tuple[datetime.datetime, datetim
     tournament = person.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     days = set(days)
-    whole = whole_day_hours(tournament)
     kept = [
         (row.starts_at, row.ends_at)
         for row in person.availability.all()
         if row.starts_at.astimezone(tz).date() not in days
     ]
-    new = [
-        day_window(tournament, day, pick, whole=whole) for day, pick in picks.items() if day in days
-    ]
-    return [*kept, *new]
+    return [*kept, *_picked_windows(tournament, picks, days)]
 
 
 def availability_problems(person, picks, days) -> list[str]:
@@ -192,6 +193,16 @@ def availability_problems(person, picks, days) -> list[str]:
     current = current_data(referee)
     data = {**current, "windows": windows_to_iso(wanted_windows(person, picks, days))}
     return assignment_problems(referee, data, current)
+
+
+def availability_blocks(person, picks, days) -> tuple[set[datetime.date], list[str]]:
+    """What stops a save of ``picks`` on ``days``, as ``(crossing, problems)``: the days that
+    hold a window past midnight (:func:`crossing_days`, never rewritten), and the
+    :func:`availability_problems` of the others, checked together (a caller that needs to know
+    which day holds a problem checks them one by one when this is not empty)."""
+    crossing = crossing_days(person, days)
+    rest = set(days) - crossing
+    return crossing, availability_problems(person, picks, rest) if rest else []
 
 
 def availability_lines(picks) -> list[str]:

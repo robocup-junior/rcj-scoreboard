@@ -178,23 +178,10 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
             )
         self.add_review_fields(documents)
 
-    def __iter__(self):
-        """The fields but those the page lays out itself: the review numbers
-        (``people/_review_counts.html``), the referee card and the times of each day."""
-        names = self.review_names | set(CARD_FIELDS) | self.availability_names | {DAYS_FIELD}
-        return (field for field in super().__iter__() if field.name not in names)
-
     @property
     def error_fields(self) -> list:
-        """The bound fields that have errors, in page order, whether or not the plain field loop
-        draws them (the referee card, the times and the review numbers do not): what
-        ``_error_summary.html`` lists."""
+        """The bound fields that have errors, in page order: what ``_error_summary.html`` lists."""
         return [self[name] for name in self.fields if name in self.errors]
-
-    @property
-    def review_after(self) -> str:
-        """The field the review numbers follow: the wishes, else none (they go last)."""
-        return "wish_roles" if "wish_roles" in self.fields else ""
 
     def clean_languages(self) -> str:
         """Stored as before: the names in the list's order, comma-separated."""

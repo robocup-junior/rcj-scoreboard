@@ -21,6 +21,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 
@@ -115,13 +116,6 @@ def test_a_window_must_touch_the_tournament():
 
 
 # -- the application ----------------------------------------------------------------------
-
-
-@pytest.fixture
-def volunteer(client):
-    user = UserFactory(first_name="Grace", last_name="Hopper")
-    client.force_login(user)
-    return user
 
 
 def _apply(client, tournament, **extra):

@@ -14,8 +14,7 @@ class AvailabilityFieldsMixin:
     """``available_days`` (a tick per tournament day) and, per day, optional ``from_<date>`` /
     ``to_<date>`` times: a ticked day with no times is the whole day. The page draws one row per
     day (``people/_availability_times.html``: tick, then Whole day / From-to, then the times only
-    for From-to): a form leaves ``availability_names`` and :data:`DAYS_FIELD` out of its plain
-    field loop. Not a pick list: a pick list cannot hold a choice and times per row."""
+    for From-to). Not a pick list: a pick list cannot hold a choice and times per row."""
 
     availability_days: list = []
     _picks_before: dict = {}
@@ -24,21 +23,20 @@ class AvailabilityFieldsMixin:
         self.availability_days = tournament_days(tournament)
         picks = day_picks(person) if person is not None and person.pk else {}
         self._picks_before = picks
+        if picks:
+            self.initial.update(availability_initial(picks))
         self.fields[DAYS_FIELD] = forms.MultipleChoiceField(
             required=False,
             widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
             label="Days you can help",
             choices=[(day.isoformat(), day_label(day)) for day in self.availability_days],
-            initial=[day.isoformat() for day in picks],
             help_text="Tick the days you can come.",
         )
         for day in self.availability_days:
             for part, label in (("from", "From"), ("to", "To")):
-                times = picks.get(day)
                 self.fields[f"{part}_{day.isoformat()}"] = forms.TimeField(
                     required=False,
                     label=f"{label} on {day_label(day)}",
-                    initial=times[0 if part == "from" else 1] if times else None,
                     widget=forms.TimeInput(
                         format="%H:%M",
                         attrs={"type": "time", "class": "form-control form-control-sm"},
@@ -112,9 +110,8 @@ class AvailabilityFieldsMixin:
         }
 
 
-def availability_initial(person) -> dict:
-    """The person's days and times as a form starts from them (a re-sent application)."""
-    picks = day_picks(person)
+def availability_initial(picks) -> dict:
+    """The days and times of :func:`day_picks` as a form starts from them."""
     initial = {DAYS_FIELD: [day.isoformat() for day in picks]}
     for day, times in picks.items():
         if times:

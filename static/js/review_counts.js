@@ -8,24 +8,18 @@
   if (!section) return;
   var card = section.closest(".card-block") || section;
   var say = window.cardNotice(card, section.dataset.notice);
-  var was = null;
-  var prefix = section.dataset.picker ? section.dataset.picker + "_" : "";
+  var found = window.cardPicker(section, update);
   var always = (section.dataset.always || "").split(" ").filter(Boolean);
   var rows = Array.prototype.slice.call(section.querySelectorAll("[data-review-roles]"));
-  var picker = null;
-  if (prefix) {
-    var input = document.querySelector('[data-ranked-picker] input[name^="' + prefix + '"]');
-    picker = input && input.closest("[data-ranked-picker]");
-  }
   section.classList.add("is-enhanced");
 
   // The ids of the picked roles: a rank input with a number (ranked_picker.js numbers the picked
   // list and blanks the others).
   function picked() {
     var ids = always.slice();
-    if (picker) {
-      picker.querySelectorAll('input[name^="' + prefix + '"]').forEach(function (rank) {
-        if (rank.value) ids.push(rank.name.slice(prefix.length));
+    if (found.picker) {
+      found.picker.querySelectorAll('input[name^="' + found.prefix + '"]').forEach(function (rank) {
+        if (rank.value) ids.push(rank.name.slice(found.prefix.length));
       });
     }
     return ids;
@@ -44,14 +38,8 @@
       any = any || show;
     });
     card.hidden = !any;
-    if (any !== was) say(any, was !== null);
-    was = any;
+    say(any);
   }
 
-  if (picker) {
-    // After ranked_picker.js has moved the row and renumbered the inputs.
-    picker.addEventListener("click", function () { setTimeout(update, 0); });
-    picker.addEventListener("input", update);
-  }
   update();
 })();

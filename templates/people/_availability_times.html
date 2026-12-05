@@ -5,7 +5,7 @@
   form. Needs ``form``. {% endcomment %}
 <div class="availability" data-availability>
   <p class="form-text mt-0 mb-2">{{ form.available_days.help_text }}<span class="avail-nojs"> Leave the times empty for the whole day.</span></p>
-  {% if form.available_days.errors %}<span id="{{ form.available_days|error_id }}" class="invalid-feedback d-block mb-2">{% for err in form.available_days.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+  {% include "people/_field_errors.html" with field=form.available_days extra="mb-2" %}
   <ul class="availability-times-list" id="{{ form.available_days.auto_id }}" tabindex="-1">
     {% for row in form.availability_rows %}
     <li class="avail-day" data-avail-day>
@@ -22,8 +22,8 @@
         <span aria-hidden="true">–</span>
         <label class="visually-hidden" for="{{ row.end.id_for_label }}">{{ row.end.label }}</label>{{ row.end|render_with_error_aria }}
       </span>
-      {% if row.start.errors %}<span id="{{ row.start|error_id }}" class="invalid-feedback d-block">{% for err in row.start.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
-      {% if row.end.errors %}<span id="{{ row.end|error_id }}" class="invalid-feedback d-block">{% for err in row.end.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+      {% include "people/_field_errors.html" with field=row.start %}
+      {% include "people/_field_errors.html" with field=row.end %}
     </li>
     {% endfor %}
   </ul>

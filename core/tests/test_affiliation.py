@@ -266,6 +266,7 @@ def test_referee_form_saves_several_organizations_and_regions():
             "other_regions": ["germany"],
         },
         tournament=tournament,
+        instance=RefereeFactory(tournament=tournament),
     )
     assert form.is_valid(), form.errors
     referee = form.save()
@@ -276,9 +277,11 @@ def test_referee_form_saves_several_organizations_and_regions():
 
 
 def test_referee_form_rejects_an_unknown_region():
+    referee = RefereeFactory()
     form = RefereeForm(
         data={"first_name": "Mia", "last_name": "Schulz", "home_region": "nowhere"},
-        tournament=TournamentFactory(),
+        tournament=referee.tournament,
+        instance=referee,
     )
     assert not form.is_valid()
     assert "home_region" in form.errors

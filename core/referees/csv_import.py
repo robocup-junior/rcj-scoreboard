@@ -27,7 +27,7 @@ from core.affiliation import (
 from core.csv_safe import csv_unsafe
 from core.models import League, PersonAvailability, Team
 from core.people.availability import check_window_in_tournament, format_window
-from core.people.service import referee_email_holder
+from core.people.service import new_referee_joins, referee_email_holder
 from core.teams.csv_import import (
     _EXTRA_CELLS_KEY,
     JSON_NUL_ERROR,
@@ -636,20 +636,11 @@ def _warn_replaced_windows(row: ParsedRow, tournament, tz) -> None:
     every other way hours change)."""
     from django.contrib.auth import get_user_model
 
-    from core.people.service import person_without_referee
-
     email = (row.data.get("login_email") or "").strip()
-    person = None
-    if email:
-        # As the confirm finds them: the person with that e-mail, or on that sign-in account.
-        account = get_user_model().objects.filter(email__iexact=email).first()
-        kind, other = referee_email_holder(tournament, email, account, new=True)
-        if kind == "join":
-            person = other
-    if person is None:
-        person = person_without_referee(
-            tournament, row.data["first_name"], row.data["last_name"], email_less=bool(email)
-        )
+    account = get_user_model().objects.filter(email__iexact=email).first() if email else None
+    _kind, person, _by_name = new_referee_joins(
+        tournament, email, account, row.data["first_name"], row.data["last_name"]
+    )
     if person is None:
         return
     have = sorted((r.starts_at, r.ends_at) for r in person.availability.all())

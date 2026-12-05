@@ -25,8 +25,8 @@ from django.utils import timezone
 from core.calendar.hours import day_label
 from core.models import Tournament
 from core.people.availability import (
+    availability_blocks,
     availability_problems,
-    crossing_days,
     day_picks,
     save_days,
 )
@@ -414,18 +414,19 @@ def record_application(
         # person to ask the organizers about (no decider is asked: nothing waits for one).
         have = day_picks(person)
         differing = {day for day, pick in availability.items() if have.get(day, "off") != pick}
-        crossing = crossing_days(person, differing)
+        crossing, problems = availability_blocks(person, availability, differing)
         person.availability_kept = [
             f"{day_label(day)}: has a window past midnight, which only the organizers change"
             for day in sorted(crossing)
         ]
-        writable = set()
-        for day in sorted(differing - crossing):
-            problems = availability_problems(person, availability, {day})
-            if problems:
-                person.availability_kept.extend(problems)
-            else:
-                writable.add(day)
+        writable = differing - crossing
+        if problems:
+            writable = set()
+            for day in sorted(differing - crossing):
+                if day_problems := availability_problems(person, availability, {day}):
+                    person.availability_kept.extend(day_problems)
+                else:
+                    writable.add(day)
         save_days(person, availability, days=writable)
     counts = review_counts or {}
     if approved:

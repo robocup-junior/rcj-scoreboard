@@ -264,6 +264,25 @@ def person_without_referee(
     return matches[0] if len(matches) == 1 else None
 
 
+def new_referee_joins(
+    tournament, email: str, account, first_name: str, last_name: str
+) -> tuple[str, Person | None, bool]:
+    """Who a new referee (a CSV row) joins, as ``(kind, person, by_name)``: ``kind`` is the
+    refusal of ``referee_email_holder`` (empty when there is none); ``person`` the one with that
+    e-mail or account without a referee here, else the one of that name
+    (``person_without_referee``, ``by_name`` True), else None. The preview's warning and the
+    confirm both ask this, so they name the same person."""
+    kind, person = (
+        referee_email_holder(tournament, email, account, new=True) if email else ("", None)
+    )
+    if kind not in ("", "join"):
+        return kind, None, False
+    if person is not None:
+        return "", person, False
+    person = person_without_referee(tournament, first_name, last_name, email_less=bool(email))
+    return "", person, person is not None
+
+
 def account_for_email(email: str):
     """The login account for ``email`` (any case), created when there is none yet."""
     email = email.strip().lower()
@@ -375,31 +394,30 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
         person.set_disciplines([*person.discipline_list, Sport.SOCCER])
         person.save(update_fields=["league_type", "disciplines"])
     referee = Referee.objects.filter(person=person).first()
-    if referee is not None:
-        if not referee.active:
-            referee.active = True
-            referee.save(update_fields=["active"])
-        fill_level_if_blank(referee)
-        apply_answers(referee)
-        return referee
-    answered = answered_leagues(person)
-    if leagues is None and answered:
-        # The leagues they answered on the application (R32), else every soccer league.
-        by_pk = person.tournament.leagues.in_bulk(answered[0])
-        leagues = [by_pk[pk] for pk in answered[0] if pk in by_pk]
-        wanted = [by_pk[pk] for pk in answered[1] if pk in by_pk]
-    if leagues is None:
-        leagues = person.tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order")
-    leagues = list(leagues)
-    referee = Referee.objects.create(tournament=person.tournament, person=person, active=True)
-    wanted_ids = None if wanted is None else {league.pk for league in wanted}
-    eligibilities = RefereeLeagueEligibility.objects.bulk_create(
-        RefereeLeagueEligibility(
-            referee=referee, league=league, wants=wanted_ids is None or league.pk in wanted_ids
+    if referee is not None and not referee.active:
+        referee.active = True
+        referee.save(update_fields=["active"])
+    if referee is None:
+        answered = answered_leagues(person)
+        if leagues is None and answered:
+            # The leagues they answered on the application (R32), else every soccer league.
+            by_pk = person.tournament.leagues.in_bulk(answered[0])
+            leagues = [by_pk[pk] for pk in answered[0] if pk in by_pk]
+            wanted = [by_pk[pk] for pk in answered[1] if pk in by_pk]
+        if leagues is None:
+            leagues = person.tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order")
+        leagues = list(leagues)
+        referee = Referee.objects.create(tournament=person.tournament, person=person, active=True)
+        wanted_ids = None if wanted is None else {league.pk for league in wanted}
+        eligibilities = RefereeLeagueEligibility.objects.bulk_create(
+            RefereeLeagueEligibility(
+                referee=referee, league=league, wants=wanted_ids is None or league.pk in wanted_ids
+            )
+            for league in leagues
         )
-        for league in leagues
-    )
-    log_bulk(eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+        log_bulk(
+            eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes
+        )
     fill_level_if_blank(referee)
     apply_answers(referee)
     return referee

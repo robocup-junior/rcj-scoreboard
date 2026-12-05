@@ -8,7 +8,7 @@
 {% if form.review_documents %}
 {% card title="Documents you can review" id="review-counts" %}
 <div class="review-counts" data-review-counts
-     data-picker="{% if form.review_after %}{{ form.wish_roles.html_name }}{% endif %}"
+     data-picker="{% if "wish_roles" in form.fields %}{{ form.wish_roles.html_name }}{% endif %}"
      data-always="{{ form.review_always|join:' ' }}"
      data-notice="Document review questions added below.">
   <p class="form-text mt-0">

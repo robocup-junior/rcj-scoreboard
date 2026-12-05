@@ -321,9 +321,16 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).
-class _RefereeFormMixin(
-    TournamentLockedPostMixin, FormPageMixin, NextUrlMixin, CapabilityRequiredMixin
+class RefereeEditPage(
+    TournamentLockedPostMixin,
+    FormPageMixin,
+    NextUrlMixin,
+    CapabilityRequiredMixin,
+    _RefereeScopedMixin,
+    UpdateView,
 ):
+    """The manager's rendering of a referee's page (see ``RefereeDetailView``)."""
+
     template_name = "referee/form.html"
     form_class = RefereeForm
     required_caps = Cap.REFEREES_MANAGE
@@ -377,10 +384,6 @@ class _RefereeFormMixin(
 
     def get_cancel_url(self):
         return self.with_next(self.url("tournament:referee_list"))
-
-
-class RefereeEditPage(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
-    """The manager's rendering of a referee's page (see ``RefereeDetailView``)."""
 
     def get_object(self, queryset=None):
         return self.referee

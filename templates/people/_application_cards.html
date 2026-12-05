@@ -21,9 +21,7 @@
 {% card title="Roles you would like" id="roles" %}
   <p class="form-text mt-0">{{ form.wish_roles.help_text }}</p>
   {% if form.wish_roles.errors %}{{ form.wish_roles|render_with_error_aria }}{% else %}{{ form.wish_roles }}{% endif %}
-  {% if form.wish_roles.errors %}
-    <span id="{{ form.wish_roles|error_id }}" class="invalid-feedback d-block">{% for err in form.wish_roles.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>
-  {% endif %}
+  {% include "people/_field_errors.html" with field=form.wish_roles %}
   <div class="card-notices" aria-live="polite" data-card-notices></div>
 {% endcard %}
 {% endif %}

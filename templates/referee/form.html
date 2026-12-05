@@ -3,14 +3,12 @@
 {% block tournament_heading %}{{ form_title }}{% endblock %}
 
 {% block tournament_actions %}
-  {% if referee and "referees.manage" in caps %}
+  {% if "referees.manage" in caps %}
     <a class="btn btn-outline-danger btn-sm"
        href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
   {% endif %}
-  {% if referee %}
-    <a class="btn btn-outline-secondary btn-sm ms-2"
-       href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
-  {% endif %}
+  <a class="btn btn-outline-secondary btn-sm ms-2"
+     href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -76,7 +74,7 @@
   </fieldset>
   <fieldset class="setup-section" aria-describedby="referee-conflicts-help{% if form.conflict_teams.errors %} referee-conflicts-errors{% endif %}">
     <legend>Conflicts of interest</legend>
-    <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Organizers and admins can record why on the referee's page.{% endif %}</p>
+    <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }} Organizers and admins can record why on the referee's page.</p>
     {% include "referee/_unassign_confirm.html" %}
     {% if form.conflict_teams.field.choices %}
       <div class="setup-leagues setup-conflicts" data-conflict-list>{{ form.conflict_teams }}</div>
@@ -100,5 +98,5 @@
 {% endblock %}
 
 {% block form_after %}
-{% if referee %}{% include "referee/_page_extras.html" %}{% endif %}
+{% include "referee/_page_extras.html" %}
 {% endblock %}
