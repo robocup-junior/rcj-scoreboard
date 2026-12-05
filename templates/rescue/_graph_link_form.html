@@ -1,0 +1,13 @@
+{# The pop-up of one link (editor_forms.link_popup): its name and cap. The script reads [data-field] values and posts them as typed "values" with action=apply and link=<id>. #}
+<form data-graph-form data-kind="link" data-link="{{ link.id }}" novalidate>
+  <h2 class="h5 mb-1" id="rg-popup-title" tabindex="-1">Link</h2>
+  <p>From “{{ from_node }}” · {{ from_port }} to “{{ to_node }}” · {{ to_port }}{% if type_label %} <span class="pill mute">{{ type_label }}</span>{% endif %}</p>
+  {% if errors %}<div class="alert alert-danger" role="alert"><ul class="mb-0">{% for p in errors %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if notes %}<div class="alert alert-info" role="status"><ul class="mb-0">{% for p in notes %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
+  {% for f in fields %}{% include "rescue/_graph_field.html" %}{% endfor %}
+  <div class="d-flex flex-wrap gap-2 mt-3">
+    <button type="submit" class="btn btn-primary" data-rg-apply>Apply</button>
+    <button type="button" class="btn btn-outline-secondary" data-rg-close>Cancel</button>
+    <button type="button" class="btn btn-outline-danger ms-auto" data-rg-remove-link="{{ link.id }}">Remove link</button>
+  </div>
+</form>

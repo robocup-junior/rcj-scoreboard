@@ -19,7 +19,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.shorturl import SiteAdminRequiredMixin
-from core.web.nav import append_next, safe_next_url
+from core.web.nav import append_next
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
@@ -29,7 +29,8 @@ from core.web.saved_filters import (
 )
 from core.web.ui import tab_list
 from rescue.models import RescueRun
-from rescue.rules import library, rescore
+from rescue.rules import library, preview, rescore
+from rescue.rules.editor_views import EditorMixin
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.library import library_rows
@@ -250,39 +251,6 @@ class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
         return redirect("rescue_rules:library")
 
 
-class EditorMixin:
-    """Read-only page of one rule set's nodes, until the graph editor replaces it."""
-
-    template_name = "rescue/rule_set_editor.html"
-    http_method_names = ["get", "head", "options"]
-
-    def rule_set(self) -> RescueRuleSet:
-        raise NotImplementedError
-
-    def list_url(self) -> str:
-        raise NotImplementedError
-
-    def back_url(self) -> str:
-        """Where Cancel goes: the page the editor was opened from (``?next=``), else the list."""
-        return safe_next_url(self.request) or self.list_url()
-
-    def get(self, request, *args, **kwargs):
-        rule_set = self.rule_set()
-        try:
-            graph = graph_model.read(rule_set.definition)
-        except graph_model.GraphFormatError:
-            graph = None
-        ctx = self.get_context_data(
-            rule_set=rule_set,
-            nodes=graph["nodes"] if graph else [],
-            old_format=graph is None,
-            back_url=self.back_url(),
-            used_by=library.used_by(rule_set),
-            copies=rule_set.copies.count() if rule_set.is_library else 0,
-        )
-        return self.render_to_response(ctx)
-
-
 class RuleSetEditView(
     TournamentLockedPostMixin,
     EditorMixin,
@@ -305,6 +273,10 @@ class RuleSetEditView(
             league_type=self._stage().stage_type,
             archived=False,
         )
+
+    @property
+    def can_try(self):
+        return bool(preview.stages_of(self.rule_set()))
 
     def rules_url(self):
         stage = self._stage()

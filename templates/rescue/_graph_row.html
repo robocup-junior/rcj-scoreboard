@@ -1,0 +1,11 @@
+{% load picklist_tags %}
+{# One row of a "rows" field; names and ids carry the row index ("__i__" in the template row: the script swaps it for the next number before inserting a copy, then runs RCJPickList.init on it). #}
+<tr data-row>
+  {% for c in row.cells %}
+  <td data-col="{{ c.key }}" data-kind="{{ c.kind }}">
+    {% if c.kind == "select" %}{% picklist c.name c.choices selected=c.value single=True label=c.label submit=False empty="Choose" id=c.id %}
+    {% else %}<input class="form-control form-control-sm" type="text" id="{{ c.id }}" name="{{ c.name }}" value="{{ c.value }}" aria-label="{{ c.label }}"{% if c.kind == "int" %} inputmode="numeric"{% endif %}>{% endif %}
+  </td>
+  {% endfor %}
+  <td><button type="button" class="btn btn-sm btn-outline-secondary" data-rows-remove aria-label="Remove row">Remove</button></td>
+</tr>

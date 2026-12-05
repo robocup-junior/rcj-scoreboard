@@ -153,12 +153,3 @@ def test_a_garbled_stored_graph_is_no_rule_set_not_a_crash():
         rule_set_for(stage)
     with pytest.raises(NoRuleSet, match="version 9"):
         score_run(RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage)), {})
-
-
-def test_the_editor_stub_lists_the_nodes_and_offers_no_post(client):
-    stage = _run_stage()
-    _host_client(client, stage.league.tournament)
-    url = _stage_url("rescue:rule_set_edit", stage, rule_set=rule_set_for_row(stage).pk)
-    page = client.get(url)
-    assert page.status_code == 200 and b"Showed up" in page.content
-    assert client.post(url, {}).status_code == 405
