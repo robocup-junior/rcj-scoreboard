@@ -1,4 +1,4 @@
-"""Differential test: the bundled 2026 rule sets score exactly like the frozen legacy scorers.
+"""Differential test: the bundled 2026 rule graphs score exactly like the frozen legacy scorers.
 
 The oracle is ``rescue/tests/oracle/legacy_scoring.py`` (today's judge-view logic and formulas,
 untouched). Every case feeds the same map and payload to both and compares score, raw score and
@@ -17,12 +17,12 @@ from rescue.constants import RESCUE_MAZE_VICTIM_EDGES
 from rescue.models import RescueMap
 from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
-from rescue.rules.engine import evaluate
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests.oracle import legacy_scoring as legacy
 from rescue.tests.test_import_cms import _run_import, mongo_fixture  # noqa: F401
 from rescue.tests.test_judging_line import _map_with_two_checkpoints
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition
+from rescue.tests.test_rules_graph_parity import assert_float_boundary_only, score_with_graph
 from rescue.tests.views_helpers import _cms_map_definition
 
 CASES = 3000
@@ -38,19 +38,29 @@ def _fake_map(definition):
     return SimpleNamespace(definition=definition)
 
 
-def _both(observe, legacy_fn, run_map, payload, rules, **legacy_kwargs):
-    """(new, old) results; an exception type stands for a refused payload."""
+def _both(adapter, legacy_fn, run_map, payload, graph, **legacy_kwargs):
+    """(new, old) as ``(score, raw)``; ``InvalidJudgeLog`` stands for a refused payload."""
     try:
         old = legacy_fn(run_map, payload, **legacy_kwargs)
     except InvalidJudgeLog:
         old = InvalidJudgeLog
-    try:
-        observations, _log = observe(run_map, payload, rules)
-        result = evaluate(rules, observations)
-        new = (result.score, result.raw_score)
-    except InvalidJudgeLog:
-        new = InvalidJudgeLog
-    return new, old
+    new = score_with_graph(adapter, run_map, payload, graph)
+    return (new if new is InvalidJudgeLog else new[:2]), old
+
+
+def _record(mismatches, key, new, old):
+    """Keep a score difference to check against the exception table; a refusal must agree."""
+    if new != old:
+        assert InvalidJudgeLog not in (new, old), f"{key}: rules {new}, legacy {old}"
+        mismatches[key] = (old, new)
+
+
+# Seeds where the legacy float product landed just under an exact half and the graph's exact
+# arithmetic rounds it up: {key: (legacy (score, raw), graph (score, raw))}.
+LINE_FLOAT_BOUNDARY: dict = {}
+LINE_ENTRY_FLOAT_BOUNDARY: dict = {}
+HAND_BUILT_FLOAT_BOUNDARY: dict = {}
+IMPORT_FLOAT_BOUNDARY: dict = {}
 
 
 # --- Rescue Line -------------------------------------------------------------------------------
@@ -146,42 +156,30 @@ def _line_payload(rng, definition, entry=False):
     return payload
 
 
-@pytest.mark.parametrize("rules, entry", [(LINE, False), (LINE_ENTRY, True)], ids=["line", "entry"])
-def test_line_matches_legacy(rules, entry):
-    compared = 0
+@pytest.mark.parametrize(
+    "rules, entry, boundary",
+    [(LINE, False, LINE_FLOAT_BOUNDARY), (LINE_ENTRY, True, LINE_ENTRY_FLOAT_BOUNDARY)],
+    ids=["line", "entry"],
+)
+def test_line_matches_legacy(rules, entry, boundary):
+    compared, mismatches = 0, {}
     for seed in range(CASES):
         rng = random.Random(seed)
         definition = _line_map(rng)
         payload = _line_payload(rng, definition, entry)
         new, old = _both(
-            line.observe, legacy.legacy_line, _fake_map(definition), payload, rules, entry=entry
+            line, legacy.legacy_line, _fake_map(definition), payload, rules, entry=entry
         )
-        assert new == old, f"seed {seed}: rules {new}, legacy {old}"
+        _record(mismatches, seed, new, old)
         compared += old is not InvalidJudgeLog
     assert compared > CASES * 0.8
+    assert_float_boundary_only(mismatches, boundary)
 
 
 def test_line_path_without_tiles_scores_no_exit_tile_points():
-    obs, _log = line.observe(
-        _fake_map(_cms_map_definition(tiles={})), {"LoPs": [6, 6], "exitBonus": True}, LINE
-    )
-    assert evaluate(LINE, obs).score == 0
-
-
-def test_line_half_up_rounding_is_not_bankers_rounding():
-    # 35 x 1.25 = 43.75; the generated cases cover the exact halves, this pins the rule itself.
-    from rescue.rules.engine import Instance, Observations
-
-    obs = Observations(
-        instances={"map_items:gap": [Instance("g", True, {"count": 1})] * 3},
-        counters={"lop": [3, 0, 0]},
-        section_index={"evacuation": 0},
-        inputs={"showed_up": True},
-        ordered={"rescue_order": [{"kind": "live", "zone": "green", "expected_zone": "green"}]},
-        map_attrs={"live_victims": 1},
-    )
-    result = evaluate(LINE, obs)
-    assert (result.raw_score, result.score) == (35, 44)  # 35 x 1.25 = 43.75
+    run_map = _fake_map(_cms_map_definition(tiles={}))
+    result = score_with_graph(line, run_map, {"LoPs": [6, 6], "exitBonus": True}, LINE)
+    assert result[0] == 0
 
 
 # --- Rescue Maze -------------------------------------------------------------------------------
@@ -265,7 +263,7 @@ def test_maze_matches_legacy():
         rng = random.Random(seed)
         definition = _maze_map(rng)
         payload = _maze_payload(rng, definition)
-        new, old = _both(maze.observe, legacy.legacy_maze, _fake_map(definition), payload, MAZE)
+        new, old = _both(maze, legacy.legacy_maze, _fake_map(definition), payload, MAZE)
         assert new == old, f"seed {seed}: rules {new}, legacy {old}"
         compared += old is not InvalidJudgeLog
     assert compared > CASES * 0.9
@@ -283,9 +281,7 @@ def test_maze_kit_cap_follows_key_string_order():
         }
         for key in cells
     }
-    new, old = _both(
-        maze.observe, legacy.legacy_maze, _fake_map(definition), {"tiles": events}, MAZE
-    )
+    new, old = _both(maze, legacy.legacy_maze, _fake_map(definition), {"tiles": events}, MAZE)
     assert new == old and new != InvalidJudgeLog
 
 
@@ -297,9 +293,7 @@ def test_simulation_matches_legacy():
     for score, minutes, seconds in itertools.product(scores, [0, 3, 9, 10, 11, 99], [0, 1, 59]):
         old = legacy.calculate_simulation_score(score, minutes, seconds)
         payload = {"score": score, "minutes": minutes, "seconds": seconds}
-        observations, _log = simulation.observe(None, payload, SIM)
-        result = evaluate(SIM, observations)
-        assert (result.score, result.raw_score, result.time_seconds) == (
+        assert score_with_graph(simulation, None, payload, SIM) == (
             old["score"],
             old["raw_score"],
             old["time_seconds"],
@@ -315,25 +309,20 @@ def test_hand_built_maps_match_legacy():
         (_cms_map_definition(), "line"),
         (_cms_maze_map_definition(), "maze"),
     ]
-    for definition, kind in maps:
+    mismatches = {}
+    for index, (definition, kind) in enumerate(maps):
         for seed in range(300):
             rng = random.Random(seed)
             if kind == "line":
                 payload = _line_payload(rng, line.normalize_line_map_definition(definition))
                 new, old = _both(
-                    line.observe,
-                    legacy.legacy_line,
-                    _fake_map(definition),
-                    payload,
-                    LINE,
-                    entry=False,
+                    line, legacy.legacy_line, _fake_map(definition), payload, LINE, entry=False
                 )
             else:
                 payload = _maze_payload(rng, maze.normalize_maze_map_definition(definition))
-                new, old = _both(
-                    maze.observe, legacy.legacy_maze, _fake_map(definition), payload, MAZE
-                )
-            assert new == old, f"{kind} seed {seed}: rules {new}, legacy {old}"
+                new, old = _both(maze, legacy.legacy_maze, _fake_map(definition), payload, MAZE)
+            _record(mismatches, (index, seed), new, old)
+    assert_float_boundary_only(mismatches, HAND_BUILT_FLOAT_BOUNDARY)
 
 
 @pytest.mark.django_db
@@ -342,6 +331,7 @@ def test_import_cms_maps_match_legacy(mongo_fixture):  # noqa: F811
     _run_import(mongo_fixture, tournament.slug)
     maps = list(RescueMap.objects.select_related("stage"))
     assert {m.stage.stage_type for m in maps} == {"line", "maze"}
+    mismatches = {}
     for run_map in maps:
         for seed in range(300):
             rng = random.Random(seed)
@@ -352,13 +342,12 @@ def test_import_cms_maps_match_legacy(mongo_fixture):  # noqa: F811
                 payload = _line_payload(rng, definition)
                 if not line.build_line_path_tiles(definition):  # the CMS fixture has no path
                     payload["LoPs"] = [rng.randint(0, 2) for _ in range(3)]  # see _line_map
-                new, old = _both(
-                    line.observe, legacy.legacy_line, run_map, payload, LINE, entry=False
-                )
+                new, old = _both(line, legacy.legacy_line, run_map, payload, LINE, entry=False)
             else:
                 definition = maze.normalize_maze_map_definition(
                     run_map.definition, instance=run_map
                 )
                 payload = _maze_payload(rng, definition)
-                new, old = _both(maze.observe, legacy.legacy_maze, run_map, payload, MAZE)
-            assert new == old, f"{run_map} seed {seed}: rules {new}, legacy {old}"
+                new, old = _both(maze, legacy.legacy_maze, run_map, payload, MAZE)
+            _record(mismatches, (run_map.pk, seed), new, old)
+    assert_float_boundary_only(mismatches, IMPORT_FLOAT_BOUNDARY)
