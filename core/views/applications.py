@@ -41,9 +41,9 @@ from core.people.availability import availability_lines, day_picks, whole_day_ho
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
 from core.people.referee_answers import answer_names, describe
-from core.people.service import give_role, notify_grant, set_status
+from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
 from core.people.slot_manager import SlotManagerNoticeMixin
-from core.roles import Cap, Sport
+from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.views.volunteer_form import _decision_toast_text, approve, make_referee
 from core.web.saved_filters import (
     FilterSpec,
@@ -80,15 +80,39 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         return {day.isoformat(): day_label(day) for day in tournament_days(self.tournament)}
 
     @cached_property
+    def role_groups(self) -> list[tuple[str, list[str]]]:
+        """The role names a wish can carry, grouped like the other role lists (general, then
+        each sport; a name once): the tournament's roles, "Volunteer", and "Referee" with
+        Soccer's. A referee role is wished as "Referee" (``REFEREE_WISH``), never by its own
+        name."""
+        by_sport: dict[str, list[str]] = {"": [], **{sport.value: [] for sport in SPORTS_ORDERED}}
+        roles = self.tournament.roles.filter(is_referee=False).order_by("name")
+        for name, sport in roles.values_list("name", "sport"):
+            by_sport.setdefault(sport, []).append(name)
+        by_sport[""].append(VOLUNTEER_WISH)
+        by_sport[Sport.SOCCER].append(REFEREE_WISH)
+        seen: set[str] = set()
+        groups = []
+        for sport, names in by_sport.items():
+            names = [name for name in dict.fromkeys(names) if name not in seen]
+            seen.update(names)
+            if names:
+                label = Sport(sport).label if sport else GENERAL_GROUP_LABEL
+                groups.append((label, names))
+        return groups
+
+    @cached_property
     def role_names(self) -> list[str]:
-        """The role names a wish can carry: the tournament's roles, and the league picks. A
-        referee role is wished as "Referee" (``REFEREE_WISH``), never by its own name."""
-        names = (
-            self.tournament.roles.filter(is_referee=False)
-            .order_by("name")
-            .values_list("name", flat=True)
+        return [name for _, names in self.role_groups for name in names]
+
+    @cached_property
+    def sees_referee_answers(self) -> bool:
+        """Only organizers and the Soccer committee read a referee's answers (the card on the
+        application says so): another sport's committee or a fellow volunteer who decides the
+        application does not."""
+        return Cap.TOURNAMENT_SETTINGS in self.staff.caps() or (
+            Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
         )
-        return list(dict.fromkeys([*names, REFEREE_WISH, VOLUNTEER_WISH]))
 
     @cached_property
     def filter_spec(self) -> FilterSpec:
@@ -152,14 +176,14 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         people = [person for person in rows if self._matches(person, state.values)]
         offers = offer_labels(people, self._offer_sports())
-        answer_lookup = answer_names(people)
+        answer_lookup = answer_names(people) if self.sees_referee_answers else None
         for person in people:
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = sorted(
                 person.preferred_roles or [], key=lambda wish: wish["rank"]
             )
             person.availability_lines = availability_lines(person.day_picks)
-            person.referee_card = describe(person, answer_lookup)
+            person.referee_card = describe(person, answer_lookup) if answer_lookup else []
             if person.wishes_changed and person.join_link_id:
                 person.requested_roles = [role.label for role in person.join_link.roles.all()]
         sport_choices = dict(League.Type.ordered_choices())
@@ -192,7 +216,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             changed_count=changed,
             people=people,
             sport_choices=list(sport_choices.items()),
-            role_choices=list(role_choices.items()),
+            role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),
         )
         return ctx

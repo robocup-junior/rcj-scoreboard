@@ -47,8 +47,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   can and want to referee, conflicts of interest as teams and a free text. Approval copies them
   to the referee, and the answers stay on the person afterwards (the Approved tab still shows
   them, and they are applied again if the Referee role is given again), until the person is
-  deleted. The free text goes into the person's notes, which only organizers read; the
-  organizers' page shows the card to whoever decides the application.
+  deleted. The free text goes into the person's notes, which only organizers read. The
+  Volunteer applications page shows the answers only to organizers and the Soccer committee;
+  another sport's committee or a fellow volunteer who decides the application does not see them.
 - **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21
   (people phase 1): the former volunteer, volunteer request and staff grant records of one
   human merge into one `Person` row per tournament (the referee hangs on it). The volunteer

@@ -511,8 +511,9 @@ def _giveable_referee_role(tournament, actor):
 def link_role_groups(tournament, actor, link=None) -> list[tuple[str, list]]:
     """The tick list of a join link form as ``(sport label, [(column label, tick)])`` grid
     groups: the link's roles, or the tournament default, never a committee role (a link never
-    gives one). The sport heads its columns: "Rescue: Robot inspector" is "Robot inspector".
-    The referee role closes the soccer group (it has no permission set, so no key of its own)."""
+    gives one). The sport heads its columns: "Rescue: Robot inspector" is "Robot inspector",
+    "Soccer: Referee" is "Referee". The referee role closes the soccer group (it has no
+    permission set, so no key of its own)."""
     ticked = None if link is None else [role.permission for role in link.roles.all()]
     groups: dict[str, list] = {}
     for tick in role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED):
@@ -529,5 +530,6 @@ def link_role_groups(tournament, actor, link=None) -> list[tuple[str, list]]:
             checked=link is not None and any(r.is_referee for r in link.roles.all()),
             disabled=False,
         )
-        groups.setdefault(Sport.SOCCER.label, []).append((referee.name, tick))
+        sport = Sport.SOCCER.label
+        groups.setdefault(sport, []).append((referee.name.removeprefix(f"{sport}: "), tick))
     return list(groups.items())

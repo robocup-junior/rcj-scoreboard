@@ -14,6 +14,7 @@ from core.people.referee_answers import NOTE_HEADING, answer_names, describe
 from core.people.service import (
     ensure_referee,
     group_options,
+    permission_role,
     referee_role,
     role_options,
 )
@@ -221,6 +222,45 @@ def test_the_application_review_lists_the_card(
     )
     html = page.content.decode()
     assert "Gymnasium Nord; Robo Club" in html and "My cousin&#x27;s team" in html
+
+
+def test_only_organizers_and_the_soccer_committee_see_the_answers_on_the_applications(
+    client_for, public_tournament, setup, volunteer, client
+):
+    """The card promises it: a Rescue committee that decides the same applicant (they also
+    wished a Rescue role) reads the application, not the referee's answers."""
+    public_tournament.volunteers_may_decide_requests = False
+    public_tournament.save()
+    rescue_judge = permission_role(public_tournament, "rescue.judge")
+    _post(client, public_tournament, rescue_judge, referee_role(public_tournament), **_card(setup))
+    url = reverse("tournament:applications", kwargs={"slug": public_tournament.slug})
+    for kind, sees in (("host", True), ("soccer.committee", True), ("rescue.committee", False)):
+        page = client_for(kind).get(url)
+        assert [p.full_name for p in page.context["people"]] == ["Grace Hopper"], kind
+        html = page.content.decode()
+        assert ("Gymnasium Nord" in html) is sees, kind
+        assert ("My cousin&#x27;s team" in html) is sees, kind
+        assert bool(page.context["people"][0].referee_card) is sees, kind
+
+
+def test_the_wished_role_filter_of_the_applications_is_grouped_by_sport(
+    client_for, public_tournament
+):
+    RoleFactory(tournament=public_tournament, name="Desk")
+    page = client_for("host").get(
+        reverse("tournament:applications", kwargs={"slug": public_tournament.slug})
+    )
+    groups = dict(page.context["role_choices"])
+    assert next(iter(groups)) == "General roles"
+    assert [label for label in groups if label in ("Rescue", "OnStage", "Soccer")] == [
+        "Rescue",
+        "OnStage",
+        "Soccer",
+    ]
+    names = {label: [name for name, _ in pairs] for label, pairs in groups.items()}
+    assert {"Desk", "Volunteer"} <= set(names["General roles"])
+    assert "Referee" in names["Soccer"] and "Referee" not in names["General roles"]
+    assert all("Soccer: Referee" not in group for group in names.values())
 
 
 def test_asking_again_after_a_decline_starts_from_the_card(

@@ -311,7 +311,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             "A day without times is the whole day; days with several windows stay as they are "
             "until you change them."
         )
-        # One searchable pick list, grouped: built-in roles, general roles, then each league's.
+        # One searchable pick list, grouped: general roles, each sport's, then each league's.
         self.fields["assigned_roles"].choices = [
             (group.label, [(o.token, o.label) for o in group.options])
             for group in group_options(self.options, self.leagues)

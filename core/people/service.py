@@ -466,10 +466,11 @@ def _retire_referee(person) -> None:
 def builtin_role_names(tournament, *, exclude=None) -> set[str]:
     """Lower-cased names a custom role may not take: every built-in role's label and
     ``display_label``, and the names the tournament's built-in roles carry now (``exclude``:
-    a role's own pk)."""
-    # The bare "Referee" too: it is what a referee wish names (``REFEREE_WISH``), so no custom
-    # role may take it.
+    the pk of the role being edited, which may keep or take back its own name)."""
+    # The bare "Referee" too: it is what a referee wish names (``REFEREE_WISH``).
     names = {*BUILTIN_BY_LABEL, REFEREE_WISH.lower(), REFEREE_ROLE.lower()}
+    if exclude is not None and Role.objects.filter(pk=exclude, is_referee=True).exists():
+        names.discard(REFEREE_ROLE.lower())
     stored = Role.objects.filter(
         Q(tournament=tournament) & (~Q(permission="") | Q(is_referee=True))
     )

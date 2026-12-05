@@ -363,6 +363,26 @@ def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tourname
     assert Role.objects.filter(pk=referee.pk).exists()
 
 
+def test_the_referee_role_saves_under_its_own_name_but_no_other_role_takes_it(
+    client, tournament, host
+):
+    referee = _referee_role(tournament)
+    other = RoleFactory(tournament=tournament, name="Desk")
+    client.force_login(host)
+    url = reverse("tournament:role_edit", kwargs={"slug": tournament.slug, "pk": referee.pk})
+
+    response = client.post(url, {"name": "Soccer: Referee", "position": 5})
+    assert response.status_code == 302
+    referee.refresh_from_db()
+    assert (referee.name, referee.position) == ("Soccer: Referee", 5)
+
+    taken = client.post(
+        reverse("tournament:role_edit", kwargs={"slug": tournament.slug, "pk": other.pk}),
+        {"name": "Soccer: Referee", "position": 0},
+    )
+    assert taken.status_code == 400 and "name" in taken.context["form"].errors
+
+
 def test_permission_roles_are_renamed_but_never_deleted_on_the_role_pages(client, tournament, host):
     judge = permission_role(tournament, "rescue.judge")
     client.force_login(host)

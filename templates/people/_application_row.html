@@ -8,7 +8,7 @@
     {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
     {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
   </td>
-  <td data-label="Wishes">
+  <td data-label="Wishes"><div class="stack-cell">
     {% if person.ranked_wishes %}
       <ol class="mb-0 ps-3">
         {% for wish in person.ranked_wishes %}<li>{{ wish.role_name }}{% if wish.league %} <span class="text-muted">· {{ wish.league }}</span>{% endif %}</li>{% endfor %}
@@ -21,9 +21,9 @@
         {% for label, text in person.referee_card %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text }}</dd>{% endfor %}
       </dl>
     {% endif %}
-  </td>
+  </div></td>
   <td data-label="Days available">
-    {% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}
+    <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}</div>
   </td>
   <td data-label="T-shirt size">{{ person.get_tshirt_size_display|default:"—" }}</td>
   <td data-label="Languages">{{ person.languages|default:"—" }}</td>
