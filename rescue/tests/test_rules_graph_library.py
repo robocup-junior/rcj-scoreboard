@@ -1,4 +1,4 @@
-"""The bundled 2026 Line, Maze and Simulation rule sets are rule graphs that check and score."""
+"""Every bundled rule set is a rule graph that checks and scores."""
 
 import json
 
@@ -11,7 +11,20 @@ from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.graph.check import check
 from rescue.rules.graph.evaluate import evaluate
 
-NAMES = ["Rescue Line 2026", "Rescue Maze 2026", "Rescue Simulation 2026"]
+TRIO = ["Rescue Line 2026", "Rescue Maze 2026", "Rescue Simulation 2026"]
+TECHNICAL = [
+    "Rescue Line Technical Challenge 2026",
+    "Rescue Maze Technical Challenge 2026",
+    "Rescue Simulation Technical Challenge 2026",
+]
+NAMES = [
+    *TRIO,
+    "Rescue Line Entry 2026",
+    "Rescue Line 2024",
+    "Rescue Maze 2024",
+    "Rescue Simulation 2024",
+    *TECHNICAL,
+]
 
 
 def _graph(name):
@@ -24,8 +37,13 @@ def graph(request):
     return _graph(request.param)
 
 
-def test_a_bundled_graph_has_no_check_problem_and_no_note(graph):
-    assert [p.as_json() for p in check(graph)] == []
+def test_a_bundled_graph_has_no_check_problem_and_no_note_unless_it_is_a_technical_challenge(graph):
+    problems = check(graph)
+    if graph["name"] in TECHNICAL:
+        # No adapter feeds a Technical Challenge: every input only notes that it is not bound.
+        assert {(p.level, p.code) for p in problems} == {("note", "no-binds")}
+    else:
+        assert [p.as_json() for p in problems] == []
 
 
 def test_a_bundled_graph_passes_the_dry_run(graph):
@@ -36,14 +54,34 @@ def test_every_input_is_bound_and_every_bind_fits_its_node_type(graph):
     binds = BINDS[graph["league"]]
     inputs = [n for n in graph["nodes"] if NODE_TYPES[n["type"]].kind == "input"]
     assert inputs
+    if graph["name"] in TECHNICAL:
+        assert not any(n["binds"] for n in inputs)
+        return
     for n in inputs:
         assert n["binds"] in binds, n["id"]
         assert binds[n["binds"]] == n["type"], n["id"]
     assert len({n["binds"] for n in inputs}) == len(inputs)
 
 
-def test_the_line_graph_has_one_rounding_node_before_final_and_the_evacuation_input_feeds_only_the_factor_list():
-    g = _graph("Rescue Line 2026")
+def test_only_the_ramp_of_line_entry_and_line_2024_counts_per_run_of_tiles():
+    for name, per_run in [
+        ("Rescue Line 2026", False),
+        ("Rescue Line Entry 2026", True),
+        ("Rescue Line 2024", True),
+    ]:
+        ticks = {
+            n["settings"]["mapItem"]: n["settings"]["perRun"]
+            for n in _graph(name)["nodes"]
+            if n["type"] == "tickMap"
+        }
+        assert ticks == {k: (per_run and k == "ramp") for k in ticks}
+
+
+@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026", "Rescue Line 2024"])
+def test_the_line_graph_has_one_rounding_node_before_final_and_the_evacuation_input_feeds_only_the_factor_list(
+    name,
+):
+    g = _graph(name)
     rounding = [n["id"] for n in g["nodes"] if n["type"] == "rounding"]
     assert len(rounding) == 1
     feeding_score = model.links_to(g, "final", "score")
@@ -58,9 +96,11 @@ def test_the_trio_keeps_the_library_metadata():
     entries = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
     by_name = {e["name"]: e for e in entries}
     for name in NAMES:
-        assert by_name[name]["year"] == 2026 and by_name[name]["kind"] == "standard"
-        assert by_name[name]["definition"]["name"] == name
-    assert by_name["Rescue Line 2024"]["definition"]["schema"] == 1
+        entry = by_name[name]
+        assert entry["definition"]["name"] == name
+        assert entry["definition"]["format"] == "rcj-rule-graph"
+        assert entry["kind"] == ("technical_challenge" if name in TECHNICAL else "standard")
+        assert entry["year"] == (2024 if "2024" in name else 2026)
 
 
 def test_the_line_graph_scores_the_hand_computed_example():
@@ -83,3 +123,40 @@ def test_the_line_graph_scores_the_hand_computed_example():
     assert result.raw_score == base
     assert result.score == (base * 14 + 5) // 10
     assert result.time_seconds is None
+
+
+def _score(name, **by_node):
+    g = _graph(name)
+    result = evaluate(g, {f"in_{k}": v for k, v in by_node.items()})
+    return result.score, result.time_seconds
+
+
+def test_line_technical_challenge_example():
+    # 3 intersections 30 + obstacle 20 + rescues 100 and 150 + safe zone 50 + 2 red turns 160
+    # + left the rescue zone 35 + exit bonus 45 - 2 positioning errors * 5 = 35.
+    run = {
+        "intersection": 3, "obstacle": 1, "red_turn": 2, "lop": 2, "exit": True, "safe_zone": True,
+        "rescue_zone_exit": True, "rescue": [{"choice": "level1"}, {"choice": "level2"}], "time": 999,
+    }  # fmt: skip
+    assert _score("Rescue Line Technical Challenge 2026", **run) == (580, 480)
+    # The exit bonus never goes below 0 and needs the exit.
+    assert _score("Rescue Line Technical Challenge 2026", lop=20, exit=True) == (0, None)
+    assert _score("Rescue Line Technical Challenge 2026", obstacle=2, lop=1) == (40, None)
+
+
+def test_maze_technical_challenge_example():
+    # Zones capped at 2 (20), deployments capped at 3 (15), exit bonus 10, 2 misidentifications -10.
+    run = {"zone": 5, "deployment": 4, "exit": True, "misid": 2}
+    assert _score("Rescue Maze Technical Challenge 2026", **run) == (35, None)
+    assert _score("Rescue Maze Technical Challenge 2026", misid=3) == (0, None)
+
+
+def test_simulation_technical_challenge_example():
+    # Area error under 10% 200 + 2 correct targets 100 + 1 wrong 25 + 3 dances 30
+    # - 1 misidentification 5 - 2 lack of progress 10 = 340.
+    run = {
+        "area": [{"choice": "under10"}], "ct_correct": 2, "ct_wrong": 1, "dance": 3,
+        "misid": 1, "lop": 2, "time": 100,
+    }  # fmt: skip
+    assert _score("Rescue Simulation Technical Challenge 2026", **run) == (340, 100)
+    assert _score("Rescue Simulation Technical Challenge 2026", misid=2) == (0, None)
