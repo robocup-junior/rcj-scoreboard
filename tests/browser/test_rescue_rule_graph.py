@@ -208,3 +208,127 @@ def test_delete_removes_a_selected_node_and_its_links(host_page, smoke):
     assert graph["links"] == []
     expect(page.locator("#rg-node-a")).to_have_count(0)
     expect(page.locator(".rg-link")).to_have_count(0)
+
+
+def _loose_ceiling(page):
+    """A Ceiling with no number, on a bare canvas, once the server has described its ports."""
+    _bare_canvas(page, [("c1", "ceiling", 20, 40)])
+    page.evaluate(
+        """() => RuleGraph.update((g) => {
+            const node = g.nodes.find((n) => n.id === "c1");
+            node.label = "Cap";
+            node.settings = {};
+        })"""
+    )
+    expect(page.get_by_role("list", name="Problems").get_by_text("needs a number")).to_be_visible()
+
+
+def _node_settings(page, node_id: str) -> dict:
+    return next(n for n in _graph(page)["nodes"] if n["id"] == node_id)["settings"]
+
+
+def test_a_node_pop_up_edits_its_values_and_shows_a_problem_under_its_field(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    _loose_ceiling(page)
+    page.locator("#rg-node-c1").focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("#rg-popup-title")).to_have_text("Ceiling (highest)")
+    expect(dialog.locator('[data-field="value"] [data-field-error]')).to_contain_text(
+        "needs a number"
+    )
+    field = dialog.get_by_label("Highest")
+    expect(field).to_be_focused()
+    field.fill("100")
+    dialog.get_by_role("button", name="Apply").click()
+    expect(dialog).to_be_hidden()
+    assert _node_settings(page, "c1")["value"] == 100
+    expect(page.get_by_role("list", name="Problems").get_by_text("needs a number")).to_have_count(0)
+
+
+def test_four_decimals_are_refused_inside_the_pop_up(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    _bare_canvas(page, [("f1", "factorConst", 20, 40)])
+    before = _node_settings(page, "f1")
+    page.locator("#rg-node-f1").focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    expect(dialog).to_be_visible()
+    dialog.get_by_label("Factor (like 1.1)").fill("1.2345")
+    dialog.get_by_role("button", name="Apply").click()
+    expect(dialog.locator('[data-field="factorMilli"] [data-field-error]')).to_contain_text(
+        "more than 3 decimals"
+    )
+    expect(dialog).to_be_visible()
+    assert _node_settings(page, "f1") == before
+    dialog.get_by_label("Factor (like 1.1)").fill("1.235")
+    dialog.get_by_role("button", name="Apply").click()
+    expect(dialog).to_be_hidden()
+    assert _node_settings(page, "f1")["factorMilli"] == 1235
+
+
+def test_connect_to_wires_two_nodes_without_a_mouse(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    _bare_canvas(page, [("a", "fixed", 20, 40), ("b", "rounding", 330, 40)])
+    page.locator("#rg-node-a").focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    expect(dialog).to_be_visible()
+    block = dialog.locator('[data-connect-block][data-direction="to"][data-port="points"]')
+
+    def picked():
+        return block.evaluate(
+            "b => (b.querySelector('input[type=radio]:checked') || {}).value || ''"
+        )
+
+    block.locator("[data-pl-pop-btn]").focus()
+    page.keyboard.press("Enter")
+    for _ in range(8):
+        if picked() == "b/in":
+            break
+        page.keyboard.press("ArrowDown")
+    assert picked() == "b/in"
+    block.get_by_role("button", name="Connect", exact=True).focus()
+    page.keyboard.press("Enter")
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    (link,) = _graph(page)["links"]
+    assert link["from"] == {"node": "a", "port": "points"}
+    assert link["to"] == {"node": "b", "port": "in"}
+    assert link["type"] == "points"
+    expect(dialog.locator(f'[data-wire="{link["id"]}"]')).to_be_visible()
+    # The wire can be taken back from the same pop-up, with the keyboard.
+    dialog.locator("[data-rg-unlink]").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_function("RuleGraph.state.graph.links.length === 0")
+
+
+def test_a_problem_list_entry_opens_the_node_it_names(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    _loose_ceiling(page)
+    entry = page.get_by_role("list", name="Problems").get_by_role(
+        "button", name=re.compile("needs a number")
+    )
+    entry.focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("#rg-popup-title")).to_have_text("Ceiling (highest)")
+    expect(dialog.get_by_label("Highest")).to_be_focused()
+
+
+def test_escape_closes_the_pop_up_and_returns_focus_to_the_node(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    _loose_ceiling(page)
+    page.locator("#rg-node-c1").focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#rg-node-c1")).to_be_focused()

@@ -608,12 +608,46 @@
       : "Removed the link.");
   }
 
+  // A node is as tall as its ports, which the stored positions do not know: push a node down below
+  // the one it overlaps. Done once, as soon as the ports are known, and written to `pos` without
+  // marking the draft changed (the content hash ignores `pos`).
+  var separated = false;
+  function separate() {
+    var graph = RG.state.graph;
+    if (separated || !graph.nodes.length || !Object.keys(RG.state.ports).length) return;
+    separated = true;
+    var placed = [];
+    var moved = false;
+    graph.nodes.filter(function (n) { return n.pos && nodeEls[n.id]; })
+      .sort(function (a, b) { return a.pos.y - b.pos.y || a.pos.x - b.pos.x; })
+      .forEach(function (n) {
+        var w = nodeEls[n.id].offsetWidth;
+        var h = nodeEls[n.id].offsetHeight;
+        var again = true;
+        while (again) {
+          again = false;
+          placed.forEach(function (p) {
+            if (n.pos.x < p.x + p.w && n.pos.x + w > p.x && n.pos.y < p.y + p.h + GAP && n.pos.y + h + GAP > p.y) {
+              n.pos.y = p.y + p.h + GAP;
+              again = true;
+              moved = true;
+            }
+          });
+        }
+        placed.push({ x: n.pos.x, y: n.pos.y, w: w, h: h });
+      });
+    if (!moved) return;
+    document.getElementById("rg-graph").value = JSON.stringify(graph);
+    render();
+  }
+
   // ---- start ------------------------------------------------------------------------------------
   RG.on("change", render);
-  RG.on("problems", render);
+  RG.on("problems", function () { render(); separate(); });
   RG.on("select", applySelection);
   buildPalette();
   canvas.setAttribute("role", "group");
   render();
   if (layout(RG.state.graph)) RG.update(function () {}); // saves the positions and redraws
+  separate();
 })();
