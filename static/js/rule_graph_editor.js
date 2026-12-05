@@ -6,6 +6,7 @@
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
 //                              "open" ({kind, id, field}: open the pop-up of that node or link)
 //   RuleGraph.select(kind, id) select a node or link (kind null clears), and focus its element
+//   RuleGraph.open(kind, id, field)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
 //   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
 // DOM it finds: #rule-editor-form[data-rg-editor], #rg-graph, #rg-data, [data-rg-problems],
@@ -194,14 +195,19 @@
     if (element) element.focus();
   };
 
+  RG.open = function (kind, id, field) {
+    RG.select(kind, id);
+    emit("open", { kind: kind, id: id, field: field || "" });
+  };
+
   function pick(button, byKeyboard) {
     var link = button.dataset.link || button.dataset.rgLink || "";
     var node = button.dataset.node || button.dataset.rgNode || "";
     var kind = node ? "node" : "link";
     var id = node || link;
-    RG.select(kind, id);
     // Enter on a button clicks it with detail 0: that is the "open its pop-up" path.
-    if (byKeyboard) emit("open", { kind: kind, id: id, field: button.dataset.field || button.dataset.rgField || "" });
+    if (byKeyboard) RG.open(kind, id, button.dataset.field || button.dataset.rgField || "");
+    else RG.select(kind, id);
   }
 
   if (list) {

@@ -447,6 +447,7 @@ def describe() -> dict:
                 "group": t.group,
                 "blurb": t.blurb,
                 "color": t.color,
+                "defaults": t.defaults,
             }
             for t in NODE_TYPES.values()
         },
