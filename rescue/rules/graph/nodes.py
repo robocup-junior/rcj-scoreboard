@@ -183,3 +183,103 @@ def _final(settings, ins, run_value):
         "raw": round_half_up(raw[0]) if raw else score,
         "time": time[0] if time else None,
     }
+
+
+# Lists and factors ------------------------------------------------------------------------------
+
+MAX_EXPONENT = 1000
+
+
+def _int_keys(table) -> list[tuple[int, object]]:
+    pairs = []
+    for key, pts in (table or {}).items():
+        try:
+            pairs.append((int(key), pts))
+        except TypeError, ValueError:
+            continue
+    return sorted(pairs)
+
+
+def _pts(value):
+    return value if isinstance(value, int | Fraction) else 0
+
+
+def _indexed(table, index: int):
+    return _pts(table[index]) if isinstance(table, list) and 0 <= index < len(table) else 0
+
+
+@register("table")
+def _table(settings, ins, run_value):
+    lookup, where = settings.get("lookup"), settings.get("rowsWhere")
+    table, points, units, used = settings.get("table"), 0, 0, 0
+    keys = _int_keys(table) if lookup == "quantity" else []
+    for row in _rows(_first(ins, "rows", [])):
+        if where and not row.get(where):
+            continue
+        if lookup == "category":
+            key = "|".join(str(row.get(f, "")) for f in settings.get("by") or [])
+            points += _pts((table or {}).get(key, 0))
+            units += 1
+        elif lookup == "attempt":
+            attempt = to_int(row.get(settings.get("field")))
+            if attempt > 0 and isinstance(table, list) and table:
+                points += _indexed(table, min(attempt, len(table)) - 1)
+                units += 1
+        elif lookup == "quantity":
+            qty = to_int(row.get(settings.get("field")))
+            if settings.get("capField"):
+                qty = min(qty, max(to_int(row.get(settings["capField"])), 0))
+            if settings.get("totalCap") is not None:
+                qty = min(qty, max(settings["totalCap"] - used, 0))
+            if qty > 0:
+                used += qty
+                units += qty
+                points += next((_pts(p) for k, p in reversed(keys) if k <= qty), 0)
+        elif lookup == "perTile":
+            tiles = max(to_int(row.get(settings.get("tilesField"))), 0)
+            n = len(table) if isinstance(table, list) else 0
+            points += tiles * _indexed(
+                table, max(min(to_int(row.get(settings.get("attemptsField"))), n - 1), 0)
+            )
+            units += 1
+    return {"points": points, "units": units}
+
+
+@register("rowCount")
+def _row_count(settings, ins, run_value):
+    rows, field, mode = _rows(_first(ins, "rows", [])), settings.get("field"), settings.get("mode")
+    if mode == "sum":
+        return {"count": sum(max(to_int(r.get(field)), 0) for r in rows)}
+    if mode == "first":
+        return {"count": sum(1 for r in rows if to_int(r.get(field)) == 1)}
+    return {"count": sum(1 for r in rows if r.get(field))}
+
+
+def _power(milli: int, count) -> Fraction:
+    return Fraction(milli, 1000) ** min(max(to_int(count), 0), MAX_EXPONENT)
+
+
+@register("factorCount")
+def _factor_count(settings, ins, run_value):
+    return {"factor": _power(settings.get("factorMilli") or 1000, _first(ins, "count"))}
+
+
+@register("factorList")
+def _factor_list(settings, ins, run_value):
+    milli = max(
+        (settings.get("factorMilli") or 0)
+        - (settings.get("lessMilli") or 0) * to_int(_first(ins, "less")),
+        settings.get("floorMilli") or 0,
+    )
+    needed, right_zone = to_int(_first(ins, "needed")), settings.get("rightZone") or {}
+    counted = live = 0
+    for e in _rows(_first(ins, "entries", [])):
+        kind, zone = e.get(settings.get("kindField")), e.get(settings.get("zoneField"))
+        right = right_zone.get(kind) if isinstance(kind, str) else None
+        if right is None or zone != right:
+            continue
+        if settings.get("deadAfterLive") and kind == settings.get("deadKind") and live < needed:
+            continue
+        counted += 1
+        live += kind == settings.get("liveKind")
+    return {"factor": _power(milli, counted)}
