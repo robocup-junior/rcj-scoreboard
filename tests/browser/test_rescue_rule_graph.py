@@ -7,7 +7,12 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory
+from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
+from rescue.models import RescueRun
+from rescue.rules import library
+from rescue.rules.models import RescueRuleSet
 from rescue.rules.service import rule_set_for
+from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 
 
@@ -332,3 +337,150 @@ def test_escape_closes_the_pop_up_and_returns_focus_to_the_node(host_page, smoke
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     expect(page.locator("#rg-node-c1")).to_be_focused()
+
+
+def _simulation_stage(smoke):
+    library.load_bundled()
+    league = LeagueFactory(tournament=smoke.tournament, league_type="rescue", abbrev="RSC")
+    return _run_stage(league=league, stage_type=RESCUE_STAGE_TYPE_SIMULATION)
+
+
+def _judge_a_run(page, smoke, stage, *, score: int, minutes: int, seconds: int) -> RescueRun:
+    run = RescueRunFactory(
+        stage=stage,
+        map=None,
+        field=RescueFieldFactory(tournament=smoke.tournament),
+        status=RescueRun.Status.PENDING,
+    )
+    page.goto(
+        reverse(
+            "rescue:stage_run_judge_simulation",
+            kwargs={
+                "slug": smoke.tournament.slug,
+                "abbrev": "RSC",
+                "pk": stage.pk,
+                "run_pk": run.pk,
+            },
+        )
+    )
+    page.get_by_label("Score", exact=True).fill(str(score))
+    page.get_by_label("Minutes").fill(str(minutes))
+    page.get_by_label("Seconds").fill(str(seconds))
+    page.get_by_role("button", name="Finish & Save").click()
+    page.wait_for_url(re.compile(r"/runs/"))
+    run.refresh_from_db()
+    return run
+
+
+def _connect(page, node_id: str, port: str, target: str):
+    """Wire ``node_id``'s output ``port`` to ``target`` ("node/port") with the "Connect to..." pop-up."""
+    page.locator(f"#rg-node-{node_id}").focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    expect(dialog).to_be_visible()
+    block = dialog.locator(f'[data-connect-block][data-direction="to"][data-port="{port}"]')
+    block.locator("[data-pl-pop-btn]").click()
+    block.locator(f'input[type=radio][value="{target}"]').check()
+    block.get_by_role("button", name="Connect", exact=True).click()
+    expect(dialog.locator("[data-wire]")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+
+def test_build_a_simulation_rule_set_from_nothing_fix_a_problem_save_and_judge_a_run(
+    host_page, smoke
+):
+    """A new rule set has no judge fields: a palette Count node has no ``binds`` (the judge
+    screen field it reads), so a run could not feed it. The test therefore copies the stage's
+    "Rescue Simulation 2026" rules, whose Score and Time inputs keep ``sim.score`` and ``sim.time``,
+    cuts the wires from its "One point per score point" and Time nodes to the Final score, and
+    builds the rest from the palette and the pop-ups (a Ceiling, then every wire)."""
+    page = host_page
+    stage = _simulation_stage(smoke)
+    old = rule_set_for(stage)
+    rules = reverse(
+        "rescue:stage_rules",
+        kwargs={"slug": smoke.tournament.slug, "abbrev": "RSC", "pk": stage.pk},
+    )
+    page.goto(rules + "?tab=templates")
+    page.locator(f'tr[data-rule-set="{old.pk}"]').get_by_role(
+        "button", name="Copy", exact=True
+    ).click()
+    expect(page.get_by_text("Copied as")).to_be_visible()
+    copy = RescueRuleSet.objects.exclude(pk=old.pk).get(tournament=smoke.tournament)
+    assert {n["binds"] for n in copy.definition["nodes"] if n.get("binds")} == {
+        "sim.score",
+        "sim.time",
+    }
+    page.locator(f'tr[data-rule-set="{copy.pk}"]').get_by_role("link", name="Edit").click()
+    page.wait_for_function("window.RuleGraph")
+    # Cut the two wires into the Final score, one with the keyboard.
+    for link in [lk for lk in _graph(page)["links"] if lk["to"]["node"] == "final"]:
+        page.locator(f"#rg-link-{link['id']}").focus()
+        page.keyboard.press("Delete")
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    problems = page.get_by_role("list", name="Problems")
+    expect(problems.get_by_text("Final score” needs a link").first).to_be_visible()
+    # A Ceiling from the palette: nothing leads into it or out of it yet.
+    page.get_by_role("button", name="Ceiling (highest)", exact=True).focus()
+    page.keyboard.press("Enter")
+    ceiling = _graph(page)["nodes"][-1]["id"]
+    assert _node_settings(page, ceiling)["value"] != 100
+    page.wait_for_function(f"(RuleGraph.state.ports[{ceiling!r}] || []).length > 0")
+    expect(problems.get_by_text("does not lead to the Final score").first).to_be_visible()
+    _connect(page, "pp_score", "points", f"{ceiling}/in")
+    _connect(page, ceiling, "out", "final/score")
+    _connect(page, "in_time", "time", "final/time")
+    # The ceiling is fixed in its own pop-up: 100.
+    page.locator(f"#rg-node-{ceiling}").focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    dialog.get_by_label("Highest").fill("100")
+    dialog.get_by_role("button", name="Apply").click()
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#rg-problem-count")).to_have_text("No problems")
+    page.get_by_role("button", name="Save", exact=True).last.click()
+    expect(page.get_by_text("Saved.").first).to_be_visible()
+    copy.refresh_from_db()
+    assert any(
+        n["type"] == "ceiling" and n["settings"]["value"] == 100 for n in copy.definition["nodes"]
+    )
+    page.goto(rules + "?tab=templates")
+    page.locator(f'tr[data-rule-set="{copy.pk}"]').get_by_role(
+        "button", name="Use for this stage"
+    ).click()
+    expect(page.get_by_text("now scores with")).to_be_visible()
+    run = _judge_a_run(page, smoke, stage, score=140, minutes=5, seconds=3)
+    assert run.score == 100
+    assert run.time_seconds == 303
+
+
+def test_a_new_input_with_no_binds_is_a_note_and_stays_empty_during_a_run(host_page, smoke):
+    page = host_page
+    stage = _simulation_stage(smoke)
+    rule_set = rule_set_for(stage)
+    page.goto(
+        reverse(
+            "rescue:rule_set_edit",
+            kwargs={
+                "slug": smoke.tournament.slug,
+                "abbrev": "RSC",
+                "pk": stage.pk,
+                "rule_set": rule_set.pk,
+            },
+        )
+    )
+    page.wait_for_function("window.RuleGraph")
+    page.get_by_role("button", name="Tick", exact=True).focus()
+    page.keyboard.press("Enter")
+    tick = _graph(page)["nodes"][-1]
+    assert "binds" not in tick or not tick["binds"]
+    note = page.get_by_role("list", name="Problems").locator(
+        "li[data-level=note]", has_text="always scores its default"
+    )
+    expect(note).to_have_count(1)
+    page.get_by_role("button", name="Save", exact=True).last.click()
+    expect(page.get_by_text("Saved.").first).to_be_visible()
+    run = _judge_a_run(page, smoke, stage, score=140, minutes=5, seconds=3)
+    assert run.score == 140
+    assert run.judge_log["breakdown"]
