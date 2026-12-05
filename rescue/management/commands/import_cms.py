@@ -234,11 +234,9 @@ def _map_run_status(doc):
         raw_status = int(doc.get("status") or 0)
     except TypeError, ValueError:
         raw_status = 0
-    if not started and raw_status <= 0:
-        return RescueRun.Status.PENDING
     if raw_status >= 2:
         return RescueRun.Status.SCORED
-    if raw_status == 1:
+    if raw_status == 1 or (not started and raw_status <= 0):
         return RescueRun.Status.PENDING
     return RescueRun.Status.RUNNING
 
@@ -419,47 +417,50 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
         _record_upsert(stats, "ranking_config", created)
 
 
-def _import_named(
-    collection, model, entity, competition_id, tournament, stats, *, strict, group=None
-):
-    """CMS ``Field`` (competition.js fieldSchema) -> rescue-group core.Field.
-    Tournament-scoped, no league -- matches the source exactly. With ``group`` the row is
-    looked up in that group only; a name already used by a location of another group stops
-    the import."""
-    objs_by_id = {}
+def _named_docs(collection, competition_id, entity, stats, *, strict):
+    """``(doc, name)`` of the competition's rows of ``collection`` that have a name; a blank or
+    missing one is a row error."""
     for doc in collection.find({"competition": competition_id}):
         name = (doc.get("name") or "").strip()
         if not name:
             _handle_row_error(stats, strict, entity, f"{entity} {doc['_id']}: blank/missing name.")
             continue
-        lookup, defaults = {"tournament": tournament, "name": name}, {}
-        if group is not None:
-            clash = model.objects.filter(**lookup).exclude(group=group).first()
-            if clash is not None:
-                raise CommandError(
-                    f"[{entity}] CMS field {name!r} has the name of a location in "
-                    f"{clash.get_group_display()}; rename that location on "
-                    f"{clash.rename_page} and import again."
-                )
-            lookup["group"] = group
-            defaults["short_name"] = model.free_short_name(tournament.pk, name)
-        obj, created = model.objects.get_or_create(**lookup, defaults=defaults)
-        _record_upsert(stats, entity, created)
-        objs_by_id[doc["_id"]] = obj
-    return objs_by_id
+        yield doc, name
+
+
+def _import_fields(collection, competition_id, tournament, stats, *, strict):
+    """CMS ``Field`` (competition.js fieldSchema) -> rescue-group core.Field. Tournament-scoped,
+    no league -- matches the source exactly. The row is looked up in the rescue group only; a
+    name already used by a location of another group stops the import."""
+    fields_by_id = {}
+    for doc, name in _named_docs(collection, competition_id, "field", stats, strict=strict):
+        clash = Field.objects.filter(tournament=tournament, name=name).exclude(
+            group=Field.Group.RESCUE
+        )
+        if (clash := clash.first()) is not None:
+            raise CommandError(
+                f"[field] CMS field {name!r} has the name of a location in "
+                f"{clash.get_group_display()}; rename that location on "
+                f"{clash.rename_page} and import again."
+            )
+        field_, created = Field.objects.get_or_create(
+            tournament=tournament,
+            name=name,
+            group=Field.Group.RESCUE,
+            defaults={"short_name": Field.free_short_name(tournament.pk, name)},
+        )
+        _record_upsert(stats, "field", created)
+        fields_by_id[doc["_id"]] = field_
+    return fields_by_id
 
 
 def _round_names(collection, competition_id, stats, *, strict):
     """CMS ``Round`` (roundSchema) is per competition; here a round belongs to a stage, so only
     the names are read now and ``_import_runs`` creates the round in each run's stage."""
-    names = {}
-    for doc in collection.find({"competition": competition_id}):
-        name = (doc.get("name") or "").strip()
-        if not name:
-            _handle_row_error(stats, strict, "round", f"round {doc['_id']}: blank/missing name.")
-            continue
-        names[doc["_id"]] = name
-    return names
+    return {
+        doc["_id"]: name
+        for doc, name in _named_docs(collection, competition_id, "round", stats, strict=strict)
+    }
 
 
 def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, strict):
@@ -864,15 +865,8 @@ class Command(BaseCommand):
             _import_ranking_configs(competition_doc, stages_by_code, stats)
 
             round_names = _round_names(db.rounds, competition_id, stats, strict=strict)
-            fields_by_id = _import_named(
-                db.fields,
-                Field,
-                "field",
-                competition_id,
-                tournament,
-                stats,
-                strict=strict,
-                group=Field.Group.RESCUE,
+            fields_by_id = _import_fields(
+                db.fields, competition_id, tournament, stats, strict=strict
             )
             teams_by_id = _import_teams(
                 db, competition_id, tournament, leagues_by_code, stats, strict=strict

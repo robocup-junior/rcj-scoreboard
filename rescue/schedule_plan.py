@@ -21,6 +21,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 
 from core.activity.audit import created_changes, import_context, log_bulk
+from core.calendar.component import plan_item
 from core.models import Field, Team, User, tournament_tz
 from core.people import service as people
 from rescue.calendar_moves import AVOID_PERIOD, LOCATION, RunVerdict, evaluate_run_move
@@ -233,28 +234,17 @@ def to_json(tournament, planned: list[Planned]) -> list[dict]:
     """The proposed runs for the page, in local time: what ``parse`` reads back (``round``,
     ``team``, ``table``, ``map``, ``group``, ``judge``, ``start``) plus the card's label, the
     check's ``level`` and ``reasons``, and the time and field in words."""
-    tz = tournament_tz(tournament)
-    out = []
-    for p in planned:
-        start, end = p.start.astimezone(tz), p.end.astimezone(tz)
-        out.append(
-            {
-                "round": p.round.pk if p.round else None,
-                "team": p.team.pk if p.team else None,
-                "table": p.field.pk,
-                "map": p.map.pk if p.map else None,
-                "group": p.group,
-                "judge": str(p.judge.pk) if p.judge else "",
-                "start": f"{start:%Y-%m-%dT%H:%M}",
-                "end": f"{end:%Y-%m-%dT%H:%M}",
-                "label": p.label,
-                "level": p.level,
-                "reasons": p.reasons,
-                "when": f"{start:%a %d %b %H:%M}-{end:%H:%M}",
-                "where": p.field.name,
-            }
-        )
-    return out
+    return [
+        {
+            **plan_item(tournament, p.start, p.end, p.field, p.label, p.level, p.reasons),
+            "round": p.round.pk if p.round else None,
+            "team": p.team.pk if p.team else None,
+            "map": p.map.pk if p.map else None,
+            "group": p.group,
+            "judge": str(p.judge.pk) if p.judge else "",
+        }
+        for p in planned
+    ]
 
 
 def parse(stage, raw: str) -> list[Planned]:

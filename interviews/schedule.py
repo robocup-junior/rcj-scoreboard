@@ -29,6 +29,7 @@ from core import audience as audience_module
 from core import audience_readers
 from core.calendar.availability import intersect_windows
 from core.calendar.busy import holds
+from core.calendar.component import plan_item
 from core.calendar.hours import TournamentHours
 from core.models import Field, Team, tournament_tz
 from core.people.service import INTERVIEWER
@@ -551,26 +552,23 @@ def slots_json(tournament, slots: list[Slot]) -> list[dict]:
     """The slots for the page, in local time: what ``apply`` reads back (``interviews``,
     ``teams``, ``table`` (the room), ``start``, ``end``) plus the name, the check's ``level`` and
     ``reasons``, and the time and room in words."""
-    tz = tournament_tz(tournament)
-    out = []
-    for slot in slots:
-        start, end = slot.start.astimezone(tz), slot.end.astimezone(tz)
-        out.append(
-            {
-                "interviews": [i.pk for i in slot.interviews],
-                "teams": [t.pk for t in slot.teams],
-                "table": slot.room.pk,
-                "start": f"{start:%Y-%m-%dT%H:%M}",
-                "end": f"{end:%Y-%m-%dT%H:%M}",
-                "name": slot.name,
-                "label": ", ".join(t.name for t in slot.teams),  # the calendar card's title
-                "level": slot.level,
-                "reasons": slot.reasons,
-                "when": f"{start:%a %d %b %H:%M}-{end:%H:%M}",
-                "where": slot.room.name,
-            }
-        )
-    return out
+    return [
+        {
+            **plan_item(
+                tournament,
+                slot.start,
+                slot.end,
+                slot.room,
+                ", ".join(t.name for t in slot.teams),  # the calendar card's title
+                slot.level,
+                slot.reasons,
+            ),
+            "interviews": [i.pk for i in slot.interviews],
+            "teams": [t.pk for t in slot.teams],
+            "name": slot.name,
+        }
+        for slot in slots
+    ]
 
 
 def _parse(tournament, interviews, raw: str) -> list[Slot]:

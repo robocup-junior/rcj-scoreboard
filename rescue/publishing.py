@@ -19,13 +19,6 @@ from rescue.models import RescuePublishedRound, RescuePublishing, RescueRound, R
 from rescue.ranking import counting_runs, effective_score, normalized_scores
 from rescue.ranking_overall import compute_overall
 
-#: Only a scored run shows publicly; a run that is still running or not played is shown as "—".
-PUBLIC_RUN_STATUSES = (
-    RescueRun.Status.SCORED,
-    RescueRun.Status.SIGNED,
-    RescueRun.Status.NO_SHOW,
-)
-
 
 @dataclass
 class RoundTable:
@@ -94,7 +87,7 @@ def round_tables(league) -> list[RoundTable]:
             ).select_related("team")
         )
         counting = counting_runs(
-            [run for run in runs if run.status in PUBLIC_RUN_STATUSES], settings.rerun_rule
+            [run for run in runs if run.status in RescueRun.FINISHED_STATUSES], settings.rerun_rule
         )
         shown = {run.pk: effective_score(run) for run in counting}
         if normalized:

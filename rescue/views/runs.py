@@ -71,7 +71,7 @@ def _run_as_posted(form, saved_status):
 
 
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Edit one run's result, round and team from the run overview (its time, field, map and
+    """Edit one run's result, round and team from the Runs page (its time, field, map and
     judge: the run page, ``rescue.run_page``).
 
     POST re-reads the run under a row lock and refuses a form opened before the

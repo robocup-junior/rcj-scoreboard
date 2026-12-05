@@ -26,6 +26,7 @@ from rescue.constants import (
 )
 from rescue.models import (
     MAP_STAGE_TYPES,
+    ROUND_MINUTES,
     RUN_STAGE_TYPES,
     RescueMap,
     RescuePublishing,
@@ -35,9 +36,9 @@ from rescue.models import (
 )
 from rescue.run_writes import (
     CLEARING_STATUSES,
-    NO_SHOW_LOG,
     clear_no_show,
     plan_status,
+    set_no_show,
     status_change,
 )
 from rescue.schedule_generator import (
@@ -59,22 +60,6 @@ class RescueStageForm(forms.ModelForm):
         fields = ["name", "stage_type"]
 
 
-class RescueRoundForm(forms.ModelForm):
-    """Rename a round of a stage or change its run length (the Runs page's Rounds card)."""
-
-    class Meta:
-        model = RescueRound
-        fields = ["name", "slot_minutes"]
-        labels = {"slot_minutes": "Run length (minutes)"}
-
-    def clean_name(self):
-        name = self.cleaned_data["name"]
-        taken = RescueRound.objects.filter(stage_id=self.instance.stage_id, name=name)
-        if taken.exclude(pk=self.instance.pk).exists():
-            raise forms.ValidationError(f'Round "{name}" already exists in this stage.')
-        return name
-
-
 def check_attrs(kind, minimum=None, message="", *, required=True, maximum=None) -> dict:
     """The widget attributes of a rule of ``static/js/form_checks.js`` (checked in the browser
     before posting; the form's own validation stays the authority)."""
@@ -88,32 +73,67 @@ def check_attrs(kind, minimum=None, message="", *, required=True, maximum=None) 
     return attrs
 
 
+def whole_number(message, *, min_value, max_value=None, **kwargs) -> forms.IntegerField:
+    """An integer field whose bounds are written once: the browser check, the field's own
+    validation and its error all say ``message`` (without the script the post comes back with
+    the same words)."""
+    field = forms.IntegerField(
+        min_value=min_value,
+        max_value=max_value,
+        error_messages={key: message for key in ("invalid", "min_value", "max_value", "required")},
+        **kwargs,
+    )
+    field.widget.attrs.update(
+        check_attrs("min", min_value, message, maximum=max_value, required=field.required)
+    )
+    return field
+
+
+def minutes_message(what, low, high=None) -> str:
+    """ "Enter <what> as a whole number of minutes, 1 to 480." (or "0 or more")."""
+    span = f"{low} to {high}" if high is not None else f"{low} or more"
+    return f"Enter {what} as a whole number of minutes, {span}."
+
+
+ROUND_LENGTH_MESSAGE = minutes_message("the run length", *ROUND_MINUTES)
+
+
+class RescueRoundForm(forms.ModelForm):
+    """Rename a round of a stage or change its run length (the Runs page's Rounds card)."""
+
+    slot_minutes = whole_number(
+        ROUND_LENGTH_MESSAGE, min_value=ROUND_MINUTES[0], max_value=ROUND_MINUTES[1]
+    )
+
+    class Meta:
+        model = RescueRound
+        fields = ["name", "slot_minutes"]
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        taken = RescueRound.objects.filter(stage_id=self.instance.stage_id, name=name)
+        if taken.exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError(f'Round "{name}" already exists in this stage.')
+        return name
+
+
 class RescueRoundsForm(forms.Form):
     """Add ``count`` rounds of one run length to a stage, named on from its highest "R<n>"."""
 
-    count = forms.IntegerField(min_value=1, max_value=20, initial=3, label="Rounds")
-    slot_minutes = forms.IntegerField(
-        min_value=1, max_value=480, initial=12, label="Run length (minutes)"
+    count = whole_number(
+        "Add 1 to 20 rounds: enter a whole number in that range.",
+        min_value=1,
+        max_value=20,
+        initial=3,
+        label="Rounds",
     )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)  # static/js/form_checks.js says the same before posting
-        self.fields["count"].widget.attrs.update(
-            check_attrs(
-                "min",
-                1,
-                "Add 1 to 20 rounds: enter a whole number in that range.",
-                maximum=20,
-            )
-        )
-        self.fields["slot_minutes"].widget.attrs.update(
-            check_attrs(
-                "min",
-                1,
-                "Enter the run length as a whole number of minutes, 1 to 480.",
-                maximum=480,
-            )
-        )
+    slot_minutes = whole_number(
+        ROUND_LENGTH_MESSAGE,
+        min_value=ROUND_MINUTES[0],
+        max_value=ROUND_MINUTES[1],
+        initial=12,
+        label="Run length (minutes)",
+    )
 
     def save(self, stage) -> list[RescueRound]:
         names = stage.rescue_rounds.values_list("name", flat=True)
@@ -661,7 +681,7 @@ class RescueMazeMapImportForm(forms.Form):
 
 
 class RescueRunForm(forms.ModelForm):
-    """A run's result and its round, team and normalization group, from the run overview. Its
+    """A run's result and its round, team and normalization group, from the Runs page. Its
     time, field, map and judge are set on the run page (``rescue.run_page``), which runs the
     calendar's move check; bulk scheduling goes through the schedule generator
     (``RescueScheduleGeneratorForm``)."""
@@ -681,7 +701,7 @@ class RescueRunForm(forms.ModelForm):
         widgets = {
             "round": PickList(single=True, rows=6, label="Round"),
             "team": PickList(single=True, rows=8, label="Team"),
-            "status": PickList(single=True, rows=6, label="Status"),
+            "status": PickList(single=True, label="Status"),
             "comment": forms.Textarea(attrs={"rows": 2}),
         }
 
@@ -736,17 +756,15 @@ class RescueRunForm(forms.ModelForm):
             # cleared in the form but not the raw score or judge log, the no-show marker).
             status_change(self.instance, self.instance.status, save=False)
         elif self.instance.status == RescueRun.Status.NO_SHOW:
-            self.instance.raw_score = 0
-            self.instance.judge_log = dict(NO_SHOW_LOG)
+            set_no_show(self.instance, save=False)  # ``clean`` has already zeroed score and time
         else:
             clear_no_show(self.instance)
         return super().save(commit=commit)
 
 
-#: Schedule-mode choices for the generator, matching the source CMS exactly
-#: (``games_bulk.js``): "scrambled" rotates teams across fields/maps so every
-#: team plays every map once; "fixedMap" pins one map/normalization group to
-#: the whole round across every field.
+#: Schedule-mode choices for the generator (the names are the source CMS's, ``games_bulk.js``):
+#: "scrambled" moves the teams over the fields and maps so every team plays every map once;
+#: "fixedMap" pins one map/normalization group to the whole round across every field.
 SCHEDULE_MODE_CHOICES = [
     (SCHEDULE_MODE_SCRAMBLED, "Scrambled / Rotating Normalization Groups"),
     (SCHEDULE_MODE_FIXED_MAP, "Fixed Map / Fixed Normalization Group"),
@@ -807,16 +825,21 @@ class RescueScheduleGeneratorForm(forms.Form):
         widget=PickList(rows=6, noun="judges selected"),
         help_text="Optional. Each field gets one of them, in turn; change it per run afterwards.",
     )
-    break_minutes = forms.IntegerField(
-        min_value=0, initial=15, label="Break between rounds (minutes)"
+    break_minutes = whole_number(
+        minutes_message("the break", 0),
+        min_value=0,
+        initial=15,
+        label="Break / setup time between rounds (minutes)",
+        help_text="Time before the next round starts: the break and the setup of the next round.",
     )
-    map_change_minutes = forms.IntegerField(
-        required=False,
+    map_change_minutes = whole_number(
+        minutes_message("the time", 1) + " Or leave it empty.",
         min_value=1,
+        required=False,
         label="Time to change a field's map (minutes)",
         help_text=(
-            "Time needed to rebuild a field for the next map before runs on it can start. "
-            "Leave empty to play one map per field each day."
+            "Time needed to rebuild a field for another map before runs on it can start. Empty: "
+            "0, only the break between rounds."
         ),
     )
     #: Read and shown in the tournament's timezone (see ``__init__``).
@@ -837,17 +860,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.fields["start_time"].widget.attrs.update(
             check_attrs("filled", message="Enter when the first run starts.")
         )
-        self.fields["break_minutes"].widget.attrs.update(
-            check_attrs("min", 0, "The break is a whole number of minutes, 0 or more.")
-        )
-        self.fields["map_change_minutes"].widget.attrs.update(
-            check_attrs(
-                "min",
-                1,
-                "Enter the minutes as a whole number of 1 or more, or leave it empty.",
-                required=False,
-            )
-        )
+
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
         self.fields["rounds"].queryset = stage.rescue_rounds.order_by("name")
         # Like auto-place, the generator never uses a test field.
@@ -878,20 +891,26 @@ class RescueScheduleGeneratorForm(forms.Form):
     @property
     def asks_map_change(self) -> bool:
         """Whether the map change time is shown: a map stage where a field changes its map between
-        rounds (``schedule_generator.fields_change_maps``: not with as many fields as maps, or
-        a multiple of them; the page's script follows the two lists)."""
+        rounds (``schedule_generator.fields_change_maps``, by the mode and the picked fields and
+        maps; the page's script follows the lists)."""
         if self.stage.stage_type not in MAP_STAGE_TYPES:
             return False
         picked = {
             name: (self.data.getlist(name) if self.is_bound else self.fields[name].initial)
             for name in ("fields_", "maps")
         }
-        return fields_change_maps(len(picked["fields_"]), len(picked["maps"]))
+        mode = (
+            self.data.get("schedule_mode")
+            if self.is_bound
+            else self.fields["schedule_mode"].initial
+        )
+        return fields_change_maps(len(picked["fields_"]), len(picked["maps"]), mode)
 
     def clean(self):
         cleaned = super().clean()
-        if not self.asks_map_change:
-            cleaned["map_change_minutes"] = None
+        # Empty, or not asked (nothing changes map): 0, the break alone.
+        if not self.asks_map_change or cleaned.get("map_change_minutes") is None:
+            cleaned["map_change_minutes"] = 0
         rounds = cleaned.get("rounds")
         maps = cleaned.get("maps")
         if self.stage.stage_type in MAP_STAGE_TYPES and rounds is not None and maps is not None:
@@ -905,7 +924,6 @@ class RescueScheduleGeneratorForm(forms.Form):
 
 
 class RescueCsvImportForm(forms.Form):
-    """Upload a filled-in schedule CSV template (Bulk Registration -> CSV
-    Import tab)."""
+    """Upload a filled-in schedule CSV template (the Runs page's Import CSV tab)."""
 
     file = forms.FileField()

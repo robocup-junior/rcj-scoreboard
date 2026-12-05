@@ -227,8 +227,9 @@ def _copy_rescue(source, target, leagues, report) -> None:
                     stage_type=stage.stage_type,
                     order=copy.stages.count() + 1,  # after the provisioned Main competition
                 )
+        twins = {s.name: s for s in copy.stages.all()}
         for ranking in RescueRankingConfig.objects.filter(stage__league=config.league):
-            twin = copy.stages.filter(name=ranking.stage.name).first()
+            twin = twins.get(ranking.stage.name)
             if twin is not None and not hasattr(twin, "rescue_ranking_config"):
                 RescueRankingConfig.objects.create(
                     stage=twin,
@@ -236,7 +237,7 @@ def _copy_rescue(source, target, leagues, report) -> None:
                     best_n=ranking.best_n,
                 )
         for row in RescueRound.objects.filter(stage__league=config.league).select_related("stage"):
-            twin = copy.stages.filter(name=row.stage.name).first()
+            twin = twins.get(row.stage.name)
             if twin is not None:
                 RescueRound.objects.get_or_create(
                     stage=twin, name=row.name, defaults={"slot_minutes": row.slot_minutes}

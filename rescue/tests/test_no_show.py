@@ -7,7 +7,6 @@ from decimal import Decimal
 
 import pytest
 from django.contrib.messages import get_messages
-from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.roles import ROLES, Cap
@@ -15,14 +14,15 @@ from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from inspection.tests.factories import LeagueInspectionFactory
 from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
-    RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
 from rescue.models import RescueRankingConfig, RescueRun, RunPerson
 from rescue.ranking import compute_ranking
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
+    JUDGE_URLS,
     _edit_version,
+    _judge_url,
     _member,
     _run_edit_data,
     _run_edit_url,
@@ -35,23 +35,6 @@ from tests.helpers import give_permission
 pytestmark = pytest.mark.django_db
 
 NO_SHOW = RescueRun.Status.NO_SHOW
-JUDGE_URLS = {
-    RESCUE_STAGE_TYPE_LINE: "rescue:stage_run_judge_line",
-    RESCUE_STAGE_TYPE_MAZE: "rescue:stage_run_judge_maze",
-    RESCUE_STAGE_TYPE_SIMULATION: "rescue:stage_run_judge_simulation",
-}
-
-
-def _judge_url(stage, run):
-    return reverse(
-        JUDGE_URLS[stage.stage_type],
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
 
 
 def _world(stage_type=RESCUE_STAGE_TYPE_LINE, **run):

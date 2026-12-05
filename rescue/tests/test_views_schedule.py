@@ -9,13 +9,13 @@ from datetime import date, datetime, time, timedelta
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
-from django.db.models import Count, Max
 from django.urls import reverse
 
 from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
+from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRound, RescueRun, RunPerson
 from rescue.tests.factories import (
     RescueFieldFactory,
@@ -23,7 +23,13 @@ from rescue.tests.factories import (
     RescueRoundFactory,
     RescueRunFactory,
 )
-from rescue.tests.views_helpers import _rescue_league, _run_stage, _runs_url, _staff
+from rescue.tests.views_helpers import (
+    _judge_url,
+    _rescue_league,
+    _run_stage,
+    _runs_url,
+    _staff,
+)
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -34,10 +40,10 @@ DAY = date(2026, 7, 17)
 class World:
     """A Line stage with 4 teams, 2 rounds of 12 minutes, 2 fields and 2 maps."""
 
-    def __init__(self, client, *, teams=4, rounds=2, fields=2):
+    def __init__(self, client, *, teams=4, rounds=2, fields=2, stage_type=RESCUE_STAGE_TYPE_LINE):
         self.t = TournamentFactory(is_public=False, start_date=DAY, end_date=DAY + timedelta(1))
         self.tz = zoneinfo.ZoneInfo(self.t.timezone)
-        self.stage = _run_stage(self.t)
+        self.stage = _run_stage(self.t, stage_type=stage_type)
         self.teams = [TeamFactory(league=self.stage.league, name=f"Team {i}") for i in range(teams)]
         self.rounds = [
             RescueRoundFactory(stage=self.stage, name=f"R{i + 1}") for i in range(rounds)
@@ -45,7 +51,11 @@ class World:
         self.fields = [
             RescueFieldFactory(tournament=self.t, name=f"F{i + 1}") for i in range(fields)
         ]
-        self.maps = [RescueMapFactory(stage=self.stage, name=f"Map {i + 1}") for i in range(rounds)]
+        self.maps = (
+            []
+            if stage_type == RESCUE_STAGE_TYPE_SIMULATION
+            else [RescueMapFactory(stage=self.stage, name=f"Map {i + 1}") for i in range(rounds)]
+        )
         self.client = client
         client.force_login(_staff(self.t, "rescue.committee"))
 
@@ -68,12 +78,8 @@ class World:
             "schedule_mode": "scrambled",
             **extra,
         }
-        return self.client.post(self.url, data)
-
-    def state(self):
-        """The stage's runs as the preview carries them (``plan_state``)."""
-        seen = RescueRun.objects.filter(stage=self.stage).aggregate(n=Count("pk"), last=Max("pk"))
-        return f"{seen['n']}:{seen['last'] or 0}"
+        self.previewed = self.client.post(self.url, data)
+        return self.previewed
 
     def save(self, items, source="generated", plan_state=None):
         return self.client.post(
@@ -82,7 +88,9 @@ class World:
                 "action": "save",
                 "source": source,
                 "items": json.dumps(items),
-                "plan_state": self.state() if plan_state is None else plan_state,
+                "plan_state": self.previewed.context["plan_state"]
+                if plan_state is None
+                else plan_state,
             },
         )
 
@@ -106,27 +114,47 @@ def _change_time_block(response):
     return html[html.index("data-map-change") :].split(">", 1)[0]
 
 
-def test_the_map_change_time_is_shown_only_with_fewer_fields_than_maps(client):
+def test_the_map_change_time_is_shown_when_a_field_changes_its_map(client):
     w = World(client, rounds=3, fields=2)  # 3 maps
     assert "hidden" not in _change_time_block(client.get(w.url))
-    # The fields picked fewer than the maps: shown; as many fields as maps: hidden again.
     assert "hidden" not in _change_time_block(w.generate())
+    # As many fields as maps: each keeps its map, hidden. 4 fields and 3 maps change: shown.
     w.fields.append(RescueFieldFactory(tournament=w.t, name="F3"))
     assert "hidden" in _change_time_block(w.generate())
+    w.fields.append(RescueFieldFactory(tournament=w.t, name="F4"))
+    assert "hidden" not in _change_time_block(w.generate())
 
 
-def test_a_map_change_time_keeps_the_generated_rounds_on_one_day_and_is_ignored_when_hidden(
-    client,
-):
-    w = World(client, teams=4, rounds=3, fields=2)
+def test_the_map_change_time_is_shown_in_fixed_map_mode_too(client):
+    w = World(client, rounds=2, fields=2)  # 2 maps on 2 fields: Scrambled keeps each map
+    assert "hidden" in _change_time_block(w.generate())
+    assert "hidden" not in _change_time_block(w.generate(schedule_mode="fixedMap"))
+
+
+def test_a_simulation_stage_has_no_map_change_time_and_plays_its_rounds_on_one_day(client):
+    w = World(client, teams=4, rounds=3, fields=1, stage_type=RESCUE_STAGE_TYPE_SIMULATION)
+    assert "data-map-change" not in client.get(w.url).content.decode()
+    response = w.generate(map_change_minutes=45)
+    days = {i["start"][:10] for i in _items(response)}
+    assert days == {f"{DAY}"}  # the first day: each round follows the last on it
+    starts = sorted({i["start"][11:] for i in _items(response)})
+    assert starts[0] == "09:00" and len(starts) == 12  # 4 teams x 3 rounds, one field
+
+
+def test_an_empty_map_change_time_is_the_break_alone_and_a_set_one_adds_the_gap(client):
+    w = World(client, teams=4, rounds=3, fields=2)  # 3 maps move between rounds
     days = lambda response: {i["start"][:10] for i in _items(response)}  # noqa: E731
-    assert len(days(w.generate())) == 2
-    assert len(days(w.generate(map_change_minutes=30))) == 1
-    # As many fields as maps: the time is not asked, so the 30 gives no gap (a round takes 24
-    # minutes, the next starts at once, on the next 5 minutes).
-    w.fields.append(RescueFieldFactory(tournament=w.t, name="F3"))
-    starts = sorted({i["start"][11:] for i in _items(w.generate(map_change_minutes=30))})
+    first = w.generate()
+    assert len(days(first)) == 1
+    starts = sorted({i["start"][11:] for i in _items(first)})
     assert starts == ["09:00", "09:12", "09:25", "09:37", "09:50", "10:02"]
+    # 45 minutes to rebuild a field: R2 and R3 each wait for it.
+    later = sorted({i["start"][11:] for i in _items(w.generate(map_change_minutes=45))})
+    assert later == ["09:00", "09:12", "10:10", "10:22", "11:20", "11:32"]
+    # With as many fields as maps nothing changes map: the 45 is not asked and not used.
+    w.fields.append(RescueFieldFactory(tournament=w.t, name="F3"))
+    kept = sorted({i["start"][11:] for i in _items(w.generate(map_change_minutes=45))})
+    assert kept == ["09:00", "09:12", "09:25", "09:37", "09:50", "10:02"]
 
 
 def test_a_typed_first_run_is_used_and_kept_in_the_form(client):
@@ -287,7 +315,8 @@ def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client
     header = "Round,Team,Map,Field,StartTime,NormalizationGroupId\n"
     good = io.BytesIO((header + f"R1,Team 0,Map 1,F1,{DAY}T10:00,1\n").encode())
     good.name = "runs.csv"
-    items = _items(client.post(w.url, {"action": "import_csv", "file": good}))
+    w.previewed = client.post(w.url, {"action": "import_csv", "file": good})
+    items = _items(w.previewed)
     assert not RescueRun.objects.exists()
     w.save(items, source="csv")
     run = RescueRun.objects.get()
@@ -322,19 +351,8 @@ def test_the_seated_judge_opens_the_judge_screen_of_their_run_only(client):
     RunPerson.objects.create(run=seated, user=jo, role="rescue.judge")
     client.force_login(jo)
 
-    def judge_url(run):
-        return reverse(
-            "rescue:stage_run_judge_line",
-            kwargs={
-                "slug": w.t.slug,
-                "abbrev": w.stage.league.abbrev,
-                "pk": w.stage.pk,
-                "run_pk": run.pk,
-            },
-        )
-
-    assert client.get(judge_url(seated)).status_code == 200
-    assert client.get(judge_url(other)).status_code == 403
+    assert client.get(_judge_url(w.stage, seated)).status_code == 200
+    assert client.get(_judge_url(w.stage, other)).status_code == 403
 
 
 def test_the_seated_judge_scores_their_run_and_stays_on_its_judge_screen(client):

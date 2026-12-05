@@ -43,18 +43,20 @@ One page, top to bottom (cards, DESIGN.md):
 1. **Rounds** card: the stage's rounds (name, run length, runs), "Add N rounds of M minutes"
    (named on from the last R-number), a run length per round, Delete while a round has no runs.
 2. **Schedule** card with two tabs, Generate and Import CSV (the CSV format as today). Generate
-   keeps the generator's distribution (teams x rounds x fields, scrambled or fixed map); the run
+   keeps the generator's mix (teams x rounds x fields, scrambled or fixed map); the run
    length comes from each round, not a form field. One break between rounds (a number of minutes,
-   rounded up to 5), and, when a field changes its map between rounds, a "Time to change a
-   field's map" (empty: one map per field per day, the rounds split over `ceil(rounds / fields)`
-   days). Scrambled gives every team every map once, whatever the number of fields and maps; the
+   rounded up to 5; for Simulation it is "break / setup time"), and, when a field changes its map
+   between rounds (Fixed map too, not Simulation, which has no maps), a "Time to change a
+   field's map" (empty: 0, only the break). Rounds follow each other on the same day as the
+   hours allow; the break or the map change time (the longer) separates them, and `fit` carries
+   a round into the next morning when the hours end. Scrambled gives every team every map once, whatever the number of fields and maps; the
    teams keep the same running order every round and only change field. The old rule "rounds
    must divide by the number of fields" (and the Days box it needed) goes: every selected field
    gets runs. The fields and the maps are pick lists, and so are the teams (no team search).
    Optional judges: pick people holding the Rescue judge role; each field gets one of them in
    turn. The form checks what is missing before it posts.
 3. **Preview** (after Generate or Import, nothing written): the small calendar with the proposed
-   runs dashed, every planned day side by side, the rescue field columns; drag a run to another
+   runs dashed, every planned day side by side, this league's fields (and any field a proposed run is on); drag a run to another
    time or field and the server's run move check (`rescue.calendar_moves.evaluate_run_move`)
    answers live, on the card and in the table below it (round, team, field, time, judge, checks;
    a judge can be changed there). Save writes the runs (and judge seats) as they are shown, once: a second post of the same preview, or one made after the stage's runs changed, saves nothing. The Runs filters wait while a preview is open.
@@ -80,7 +82,7 @@ before; no extra draft state.
 
 ## Generator and the calendar
 
-`generate_schedule` keeps its distribution. It takes one run length per round and an optional
+`generate_schedule` keeps its mix of teams, fields and maps (a fixed team order, the maps dealt to the field columns). It takes one run length per round and an optional
 `fit(start, length, pairs) → start`: before a slot (one start time, one run per field) is placed,
 `fit` moves it to the earliest time at or after the cursor where every field of the slot is open
 for the league (`TournamentHours.placement`; a field with no hours at all is not clipped, as the
@@ -112,6 +114,6 @@ calendars already used the round. The iCal summary carries the round too.
 ## Builder's calls
 
 - Round edits need `schedule.edit` on the stage's league (they are part of scheduling now).
-- Judges at scheduling: one judge per field, in the order picked; changed per run in the preview.
+- Judges at scheduling: one judge per field, dealt in the pick list's alphabetical order; changed per run in the preview.
 - POST renders the preview (no session stash): reloading asks the browser to resend, which plans
   again. Save posts the shown rows back and re-checks them before writing.

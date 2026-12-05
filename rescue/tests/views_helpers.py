@@ -11,8 +11,32 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
+from rescue.constants import (
+    RESCUE_APP_LABEL,
+    RESCUE_STAGE_TYPE_LINE,
+    RESCUE_STAGE_TYPE_MAZE,
+    RESCUE_STAGE_TYPE_SIMULATION,
+)
 from tests.helpers import give_permission
+
+JUDGE_URLS = {
+    RESCUE_STAGE_TYPE_LINE: "rescue:stage_run_judge_line",
+    RESCUE_STAGE_TYPE_MAZE: "rescue:stage_run_judge_maze",
+    RESCUE_STAGE_TYPE_SIMULATION: "rescue:stage_run_judge_simulation",
+}
+
+
+def _judge_url(stage, run):
+    """The judge screen of ``run`` for its stage's type."""
+    return reverse(
+        JUDGE_URLS[stage.stage_type],
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": run.pk,
+        },
+    )
 
 
 def _landing_url(tournament):

@@ -40,7 +40,6 @@ def test_rounds_need_not_divide_by_fields_and_every_field_is_used(n_rounds, n_fi
             rounds=[f"R{i}" for i in range(n_rounds)],
             fields=[f"F{i}" for i in range(n_fields)],
             maps=[f"M{i}" for i in range(n_rounds)],
-            days=None,
             slot_minutes=[12] * n_rounds,
         )
     )
@@ -71,7 +70,6 @@ def test_each_round_advances_by_its_own_minutes():
             rounds=["R1", "R2"],
             fields=["F1", "F2"],
             maps=["M1", "M2"],
-            days=1,
             slot_minutes=[10, 20],
             break_minutes=20,
         )
@@ -92,7 +90,6 @@ def _one_lane(**overrides):
 def test_the_break_follows_every_round_of_a_day():
     runs = _one_lane(
         rounds=["R1", "R2", "R3"],
-        days=1,
         slot_minutes=[10] * 3,
         break_minutes=15,
         start_time=datetime(2026, 7, 17, 9, 0),
@@ -100,22 +97,24 @@ def test_the_break_follows_every_round_of_a_day():
     assert [(r.start_time.hour, r.start_time.minute) for r in runs] == [(9, 0), (9, 25), (9, 50)]
 
 
-def test_no_break_after_the_last_round_of_a_day():
+def test_a_simulation_stage_plays_its_rounds_on_one_day_with_the_break_between_them():
+    """A stage without maps (Simulation): one field, three rounds, as production lays them out."""
     runs = _one_lane(
-        rounds=["R1", "R2"],
-        days=2,
-        slot_minutes=[10] * 2,
-        break_minutes=600,
+        rounds=["R1", "R2", "R3"],
+        slot_minutes=[60, 60, 60],
+        break_minutes=30,
         start_time=datetime(2026, 7, 17, 9, 0),
     )
-    # The next day starts at its usual morning time, not 600 minutes later.
-    assert runs[1].start_time == datetime(2026, 7, 18, 10, 0)
+    assert [r.start_time for r in runs] == [
+        datetime(2026, 7, 17, 9, 0),
+        datetime(2026, 7, 17, 10, 30),
+        datetime(2026, 7, 17, 12, 0),
+    ]
 
 
 def _round_two(slot, **overrides):
     runs = _one_lane(
         rounds=["R1", "R2"],
-        days=1,
         slot_minutes=[slot, 10],
         break_minutes=15,
         start_time=datetime(2026, 7, 17, 9, 0),
@@ -133,7 +132,6 @@ def test_runs_of_a_round_are_back_to_back():
     runs = _one_lane(
         teams=["A", "B", "C"],
         rounds=["R1"],
-        days=1,
         slot_minutes=[12],
         break_minutes=15,
         start_time=datetime(2026, 7, 17, 9, 0),
@@ -157,7 +155,6 @@ def _base_kwargs(**overrides):
         rounds=["R1", "R2", "R3", "R4"],
         fields=["F1", "F2"],
         maps=["M1", "M2", "M3", "M4"],
-        days=2,
         slot_minutes=[12] * 4,
         break_minutes=36,
         start_time=datetime(2026, 7, 17, 9, 0),
@@ -213,7 +210,6 @@ def test_generate_schedule_keeps_slot_length_across_dst_change(start):
             rounds=["R1"],
             fields=["F1"],
             maps=["M1"],
-            days=1,
             slot_minutes=[30],
             start_time=start,
         )
@@ -221,39 +217,6 @@ def test_generate_schedule_keeps_slot_length_across_dst_change(start):
     instants = sorted(r.start_time.astimezone(UTC) for r in runs)
     gaps = {(b - a).total_seconds() / 60 for a, b in pairwise(instants)}
     assert gaps == {30}
-
-
-@pytest.mark.parametrize(
-    ("first_day_start", "expected_day_two"),
-    [
-        # 01:30 + 1h lands on 02:30, which Berlin skips: move to 03:30.
-        ((1, 30), (3, 30)),
-        # 02:30 + 1h is 03:30, a real time: keep it.
-        ((2, 30), (3, 30)),
-    ],
-)
-def test_generate_schedule_next_day_start_is_a_real_local_time_across_dst_gap(
-    first_day_start, expected_day_two
-):
-    """Day two starts one hour after day one's clock time. On the
-    spring-forward day that target can be skipped; the preview
-    (``isoformat``) and the stored instant must agree on the local time."""
-    berlin = ZoneInfo("Europe/Berlin")
-    runs = generate_schedule(
-        **_base_kwargs(
-            teams=["A"],
-            rounds=["R1", "R2"],
-            fields=["F1"],
-            maps=["M1", "M2"],
-            days=2,
-            slot_minutes=[12, 12],
-            start_time=datetime(2027, 3, 27, *first_day_start, tzinfo=berlin),
-        )
-    )
-    day_two = next(r.start_time for r in runs if r.round_name == "R2")
-    stored = datetime.fromisoformat(day_two.isoformat()).astimezone(berlin)
-    assert stored.replace(tzinfo=None) == day_two.replace(tzinfo=None)
-    assert (stored.hour, stored.minute) == expected_day_two
 
 
 def test_a_round_the_calendar_pushes_into_the_next_morning_skips_no_day():
@@ -273,8 +236,9 @@ def test_a_round_the_calendar_pushes_into_the_next_morning_skips_no_day():
         fit=lambda start, length, pairs: max(start, day_two),
     )
     assert {r.start_time.date() for r in runs} == {day_two.date()}
+    # R1 runs 09:30-09:54; R2 follows at once, on the next 5 minutes.
     assert min(r.start_time for r in runs if r.round_name == "R2") == datetime(
-        2026, 7, 18, 10, tzinfo=UTC
+        2026, 7, 18, 9, 55, tzinfo=UTC
     )
 
 
@@ -284,7 +248,6 @@ def _three_maps(**overrides):
         **_base_kwargs(
             rounds=["R1", "R2", "R3"],
             maps=["M1", "M2", "M3"],
-            days=None,
             slot_minutes=[12] * 3,
             break_minutes=10,
             **overrides,
@@ -300,10 +263,14 @@ def _round_starts(runs):
     }
 
 
-def test_without_a_map_change_time_the_rounds_split_over_the_days_of_one_map_per_field():
-    starts = _round_starts(_three_maps())
-    assert starts["R2"].date() == starts["R1"].date()
-    assert starts["R3"] == datetime(2026, 7, 18, 10, 0)
+def test_without_a_map_change_time_a_field_changes_its_map_after_the_break_alone():
+    # 2 fields, 3 maps: the maps move between rounds. Empty = 0 minutes: only the break (10) applies,
+    # R1 9:00-9:24, R2 9:35-9:59, R3 10:10; every round on the same day.
+    assert _round_starts(_three_maps()) == {
+        "R1": datetime(2026, 7, 17, 9, 0),
+        "R2": datetime(2026, 7, 17, 9, 35),
+        "R3": datetime(2026, 7, 17, 10, 10),
+    }
 
 
 def test_a_map_change_time_keeps_the_rounds_on_one_day_with_the_gap_where_a_map_changes():
@@ -320,9 +287,7 @@ def test_a_map_change_time_keeps_the_rounds_on_one_day_with_the_gap_where_a_map_
 
 def test_the_same_maps_on_a_field_need_only_the_break():
     runs = generate_schedule(
-        **_base_kwargs(
-            rounds=["R1", "R2", "R3", "R4"], days=None, map_change_minutes=30, break_minutes=10
-        )
+        **_base_kwargs(rounds=["R1", "R2", "R3", "R4"], map_change_minutes=30, break_minutes=10)
     )  # 4 maps on 2 fields: R1 and R2 play the same two maps, then R3 and R4 the other two
     starts = _round_starts(runs)
     assert starts["R2"] == datetime(2026, 7, 17, 9, 35)  # R1 ends 9:24 + the break
@@ -367,7 +332,6 @@ def _four_fields(n_teams, mode):
         **_base_kwargs(
             teams=[f"T{i}" for i in range(n_teams)],
             fields=[f"F{i}" for i in range(4)],
-            days=None,
             schedule_mode=mode,
         )
     )
@@ -398,7 +362,7 @@ def test_every_team_plays_every_field_and_map_once_and_a_field_keeps_its_map(n_t
     assert len({(r.field_name, r.map_name) for r in runs}) == 4  # one map per field
 
 
-@pytest.mark.parametrize("map_change_minutes", [None, 30])
+@pytest.mark.parametrize("map_change_minutes", [0, 30])
 @pytest.mark.parametrize(("n_fields", "n_maps"), [(2, 3), (3, 4), (3, 5), (4, 5)])
 @pytest.mark.parametrize("n_teams", [6, 8, 10])
 def test_with_fewer_fields_than_maps_every_team_plays_every_map_once(
@@ -411,7 +375,6 @@ def test_with_fewer_fields_than_maps_every_team_plays_every_map_once(
             rounds=[f"R{i}" for i in range(n_maps)],
             fields=[f"F{i}" for i in range(n_fields)],
             maps=maps,
-            days=None,
             slot_minutes=[12] * n_maps,
             map_change_minutes=map_change_minutes,
         )
@@ -438,7 +401,6 @@ def test_with_fewer_fields_than_maps_a_team_keeps_its_slot_and_the_group_is_the_
             rounds=["R1", "R2", "R3"],
             fields=["F1", "F2"],
             maps=["M1", "M2", "M3"],
-            days=None,
             slot_minutes=[12] * 3,
         )
     )
@@ -456,7 +418,7 @@ def test_with_fewer_fields_than_maps_a_team_keeps_its_slot_and_the_group_is_the_
     }
 
 
-@pytest.mark.parametrize("map_change_minutes", [None, 20])
+@pytest.mark.parametrize("map_change_minutes", [0, 20])
 @pytest.mark.parametrize(
     ("n_fields", "n_maps", "n_teams"), list(product(range(1, 6), range(1, 6), range(3, 13)))
 )
@@ -470,7 +432,6 @@ def test_scrambled_every_team_plays_every_map_once_whatever_the_field_and_map_co
             rounds=[f"R{i}" for i in range(n_maps)],
             fields=[f"F{i}" for i in range(n_fields)],
             maps=maps,
-            days=None,
             slot_minutes=[12] * n_maps,
             map_change_minutes=map_change_minutes,
         )
@@ -497,46 +458,99 @@ def test_the_map_change_time_is_asked_when_a_field_changes_its_map():
     assert (
         fields_change_maps(3, 2) and not fields_change_maps(0, 3) and not fields_change_maps(3, 0)
     )
+    # Fixed map changes the map every round, however many fields.
+    assert fields_change_maps(4, 4, SCHEDULE_MODE_FIXED_MAP)
+    assert fields_change_maps(2, 2, SCHEDULE_MODE_FIXED_MAP)
+    assert not fields_change_maps(2, 1, SCHEDULE_MODE_FIXED_MAP)
 
 
-def _pushed_round(pushed_to, *, slot=120):
-    """Two rounds on two days; the calendar pushes R1 (``slot`` minutes) to ``pushed_to``."""
+@pytest.mark.parametrize("mode", [SCHEDULE_MODE_SCRAMBLED, SCHEDULE_MODE_FIXED_MAP])
+@pytest.mark.parametrize(("n_fields", "n_maps"), list(product(range(1, 6), range(1, 6))))
+def test_the_map_change_time_is_asked_exactly_when_a_field_changes_its_map(n_fields, n_maps, mode):
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=[f"T{i}" for i in range(8)],
+            rounds=[f"R{i}" for i in range(n_maps)],
+            fields=[f"F{i}" for i in range(n_fields)],
+            maps=[f"M{i}" for i in range(n_maps)],
+            slot_minutes=[12] * n_maps,
+            schedule_mode=mode,
+        )
+    )
+    hosted = {}
+    for r in runs:
+        hosted.setdefault(r.field_name, {})[r.round_name] = r.map_name
+    changes = any(len(set(per_round.values())) > 1 for per_round in hosted.values())
+    assert changes == fields_change_maps(n_fields, n_maps, mode)
+
+
+def test_the_round_after_one_the_calendar_pushed_follows_after_the_break():
+    """R1 (two hours) does not fit on day one: the calendar pushes it to 09:30 on the 18th, and R2
+    follows its end by the break, not at some imposed morning time."""
 
     def fit(start, length, pairs):
-        return pushed_to if start < pushed_to and length == timedelta(minutes=slot) else start
+        pushed = datetime(2026, 7, 18, 9, 30)
+        return pushed if start < pushed and length == timedelta(minutes=120) else start
 
     runs = _one_lane(
         rounds=["R1", "R2"],
-        days=2,
-        slot_minutes=[slot, 10],
+        slot_minutes=[120, 10],
         break_minutes=15,
         start_time=datetime(2026, 7, 17, 9, 0),
         fit=fit,
     )
-    return runs[0].start_time, runs[1].start_time
+    assert [r.start_time for r in runs] == [
+        datetime(2026, 7, 18, 9, 30),
+        datetime(2026, 7, 18, 11, 45),
+    ]
 
 
-def test_a_round_pushed_to_after_the_next_mornings_start_is_followed_by_the_break():
-    # R1 runs 09:30-11:30 on the 18th, past the 10:00 start: R2 follows after the 15-minute break.
-    first, second = _pushed_round(datetime(2026, 7, 18, 9, 30))
-    assert first == datetime(2026, 7, 18, 9, 30)
-    assert second == datetime(2026, 7, 18, 11, 45)
-
-
-def test_a_round_pushed_to_end_before_the_next_mornings_start_is_followed_by_the_morning():
-    # R1 runs 07:00-09:00 on the 18th: the morning start (10:00) is later than the break.
-    first, second = _pushed_round(datetime(2026, 7, 18, 7, 0))
-    assert (first, second) == (datetime(2026, 7, 18, 7, 0), datetime(2026, 7, 18, 10, 0))
-
-
-def test_a_new_day_needs_no_map_change_time_but_a_change_on_the_same_day_does():
+def test_a_map_change_needs_its_time_and_the_same_maps_only_the_break():
     # 2 fields, 4 maps, map change 30: R2 follows R1 after the break (the same maps stay), R3
-    # (new maps) after 30 minutes; the day cut is off, and no morning start is imposed.
+    # (new maps) after 30 minutes.
     runs = generate_schedule(
-        **_base_kwargs(
-            rounds=["R1", "R2", "R3", "R4"], days=None, map_change_minutes=30, break_minutes=10
-        )
+        **_base_kwargs(rounds=["R1", "R2", "R3", "R4"], map_change_minutes=30, break_minutes=10)
     )
     starts = _round_starts(runs)
     assert starts["R2"] - starts["R1"] == timedelta(minutes=35)
     assert starts["R3"] - starts["R2"] == timedelta(minutes=55)
+
+
+@pytest.mark.parametrize("n_fields", [1, 2, 3])
+def test_a_simulation_stage_never_asks_for_a_map_change_and_keeps_every_round_on_the_day(
+    n_fields,
+):
+    runs = generate_schedule(
+        teams=[f"T{i}" for i in range(6)],
+        rounds=["R1", "R2", "R3"],
+        fields=[f"F{i}" for i in range(n_fields)],
+        maps=[],
+        require_maps=False,
+        slot_minutes=[20, 20, 20],
+        break_minutes=10,
+        map_change_minutes=45,  # nothing changes map: the 45 is never used
+        start_time=datetime(2026, 7, 17, 9, 0),
+        rng=random.Random(1),
+    )
+    assert {r.start_time.date() for r in runs} == {datetime(2026, 7, 17).date()}
+    starts = _round_starts(runs)
+    round_and_break = -(-6 // n_fields) * 20 + 10
+    assert starts["R2"] - starts["R1"] == timedelta(minutes=round_and_break + -round_and_break % 5)
+    assert {r.map_name for r in runs} == {""}
+
+
+def test_fixed_map_changes_the_map_every_round_after_the_map_change_time():
+    runs = generate_schedule(
+        **_base_kwargs(
+            rounds=["R1", "R2"],
+            maps=["M1", "M2"],
+            slot_minutes=[12, 12],
+            break_minutes=10,
+            map_change_minutes=40,
+            schedule_mode=SCHEDULE_MODE_FIXED_MAP,
+        )
+    )
+    starts = _round_starts(runs)
+    assert starts["R2"] - starts["R1"] == timedelta(
+        minutes=65
+    )  # a round (24), then the change (40), up to 5 minutes

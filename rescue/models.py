@@ -89,6 +89,10 @@ class RescueLeagueConfig(models.Model):
         return f"{self.league}: {self.get_subleague_display()}"
 
 
+#: The run length of a round, in minutes (the model, the forms and the browser checks agree).
+ROUND_MINUTES = (1, 480)
+
+
 class RescueRound(models.Model):
     """A named round (e.g. "R1") of one Rescue stage, with its own run length. The tournament
     is ``stage.league.tournament``."""
@@ -97,10 +101,10 @@ class RescueRound(models.Model):
     name = models.CharField(max_length=80)
     slot_minutes = models.PositiveSmallIntegerField(
         default=12,
-        validators=[MinValueValidator(1), MaxValueValidator(480)],
+        validators=[MinValueValidator(ROUND_MINUTES[0]), MaxValueValidator(ROUND_MINUTES[1])],
         help_text=(
-            "How long a run of this round takes on the schedule, in minutes. The schedule "
-            "generator sets it; calendar items use it to see whether they overlap a run."
+            "How long a run of this round takes on the schedule, in minutes. It is set on the "
+            "Runs page's Rounds card; the schedule generator and calendar items read it."
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -270,6 +274,14 @@ class RescueRun(models.Model):
 
     #: Statuses of a run that has not been played; such runs are not ranked.
     UNPLAYED_STATUSES = (Status.PENDING,)
+    #: Statuses of a run that took place and carries a result (a no-show counts, scored 0): the
+    #: ranking counts them, they lock a map, the bulk Delete keeps them, moving one asks first.
+    PLAYED_STATUSES = (Status.RUNNING, Status.SCORED, Status.SIGNED, Status.NO_SHOW)
+    #: Statuses of a run that is over: shown as done on the calendar, the team schedule and in
+    #: reminders, and the only ones the public rounds show.
+    FINISHED_STATUSES = (Status.SCORED, Status.SIGNED, Status.NO_SHOW)
+    #: Statuses of a run that can still be played (gated by inspection) or is yet unscored.
+    OPEN_STATUSES = (Status.PENDING, Status.RUNNING)
 
     @classmethod
     def status_for_result(cls, status, score, time_seconds):

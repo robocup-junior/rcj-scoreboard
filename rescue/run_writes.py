@@ -27,6 +27,10 @@ LOCKED_JUDGE_RUN_STATUSES = (
 NO_SHOW_LOG = {"no_show": True}
 
 
+#: What a status move or a judge's no-show writes.
+_RESULT_FIELDS = ["status", "score", "raw_score", "time_seconds", "judge_log", "updated_at"]
+
+
 def set_no_show(run, *, save=True):
     """Mark ``run`` a no-show: a played run with score 0 and no time, locked for the judge UIs
     like a signed one. The caller holds the row lock and has checked ``run.status`` is not in
@@ -35,16 +39,7 @@ def set_no_show(run, *, save=True):
     run.score = run.raw_score = run.time_seconds = 0
     run.judge_log = dict(NO_SHOW_LOG)
     if save:
-        run.save(
-            update_fields=[
-                "status",
-                "score",
-                "raw_score",
-                "time_seconds",
-                "judge_log",
-                "updated_at",
-            ]
-        )
+        run.save(update_fields=_RESULT_FIELDS)
 
 
 def clear_no_show(run) -> None:
@@ -138,16 +133,7 @@ def status_change(run, to, *, save=True) -> None:
         clear_no_show(run)
     run.status = to
     if save:
-        run.save(
-            update_fields=[
-                "status",
-                "score",
-                "raw_score",
-                "time_seconds",
-                "judge_log",
-                "updated_at",
-            ]
-        )
+        run.save(update_fields=_RESULT_FIELDS)
 
 
 class InvalidJudgeLog(ValueError):

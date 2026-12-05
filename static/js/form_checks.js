@@ -18,12 +18,21 @@
 (function () {
   "use strict";
 
+  // A ticked checkbox with a value, or any ticked radio (the "none" row, value "", is a pick).
   function ticked(form, name) {
     return Array.prototype.some.call(form.elements, function (el) {
-      return el.name === name && (el.type === "checkbox" || el.type === "radio") && el.checked && el.value !== "";
-    }) || Array.prototype.some.call(form.elements, function (el) {
-      return el.name === name && el.type === "radio" && el.checked; // the "none" row (value "") is a pick
+      return el.name === name && el.checked && (el.type === "radio" || (el.type === "checkbox" && el.value !== ""));
     });
+  }
+
+  // The rules of a form: elements inside it, and controls that name it with form="id" (a row's
+  // input beside its own Save button).
+  function rulesOf(form) {
+    var found = new Set(form.querySelectorAll("[data-check]"));
+    Array.prototype.forEach.call(form.elements, function (el) {
+      if (el.hasAttribute("data-check")) found.add(el);
+    });
+    return Array.from(found);
   }
 
   function problem(form, rule) {
@@ -74,7 +83,7 @@
     if (!form || !form.hasAttribute("data-checks")) return;
     var action = button.value;
     var failed = [];
-    form.querySelectorAll("[data-check]").forEach(function (rule) {
+    rulesOf(form).forEach(function (rule) {
       clear(rule);
       if (rule.closest("[hidden]")) return;
       var only = rule.getAttribute("data-check-for");
@@ -93,7 +102,7 @@
   // hidden elements count: the bulk bar itself is hidden until a row is ticked.
   function dim(form) {
     form.querySelectorAll("[data-check-dim]").forEach(function (button) {
-      var failing = Array.prototype.some.call(form.querySelectorAll("[data-check]"), function (rule) {
+      var failing = rulesOf(form).some(function (rule) {
         var only = rule.getAttribute("data-check-for");
         return (!only || only.split(" ").indexOf(button.value) >= 0) && problem(form, rule);
       });
@@ -117,7 +126,7 @@
   document.addEventListener("change", function (event) {
     var form = event.target.closest && event.target.closest("form[data-checks]");
     if (!form) return;
-    form.querySelectorAll("[data-check]").forEach(function (rule) {
+    rulesOf(form).forEach(function (rule) {
       if (messageOf(rule) && !problem(form, rule)) clear(rule);
     });
     dim(form);

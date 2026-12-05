@@ -10,6 +10,7 @@ import csv
 import io
 import json
 from datetime import datetime
+from functools import cached_property
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -25,7 +26,7 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.busy import holds
-from core.calendar.component import mini_context
+from core.calendar.component import plan_calendar
 from core.concurrency import Stale
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.models import Field, User, tournament_tz
@@ -35,6 +36,7 @@ from core.teams.csv_import import ParsedImport, decode_upload
 from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
+    multi_cleaner,
     resolve_filters,
 )
 from core.web.ui import tab_list
@@ -48,11 +50,11 @@ from rescue.forms import (
 )
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRound, RescueRun
+from rescue.run_page import STATUS_PILL
 from rescue.run_writes import BULK_STATUS_CHOICES, plan_bulk_status, status_change
 from rescue.schedule_fit import calendar_fit
 from rescue.schedule_generator import generate_schedule
 from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
-from rescue.views.maps import PLAYED_RUN_STATUSES
 
 PAGE_SIZE = 50
 TABS = (("generate", "Generate"), ("csv", "Import CSV"))
@@ -60,10 +62,6 @@ TABS = (("generate", "Generate"), ("csv", "Import CSV"))
 
 #: The POST actions that work on the ticked runs.
 BULK_ACTIONS = frozenset({"assign_judge", "set_status", "delete"})
-
-
-def _minutes(moment) -> int:
-    return moment.hour * 60 + moment.minute
 
 
 class RescueRunsView(
@@ -80,8 +78,8 @@ class RescueRunsView(
     def run_stage(self):
         return _require_run_stage(_require_rescue_stage(self.stage))
 
-    def page_url(self, **query) -> str:
-        url = reverse(
+    def page_url(self) -> str:
+        return reverse(
             "rescue:stage_runs",
             kwargs={
                 "slug": self.tournament.slug,
@@ -89,41 +87,36 @@ class RescueRunsView(
                 "pk": self.stage.pk,
             },
         )
-        return url + (f"?tab={query['tab']}" if query.get("tab") else "")
 
     # -- the page --------------------------------------------------------------------
 
     def filter_spec(self, stage) -> FilterSpec:
-        def several(allowed):
-            return lambda v: [x for x in v.split(",") if x in allowed] or None
-
         rounds = {str(pk) for pk in stage.rescue_rounds.values_list("pk", flat=True)}
-        fields = {str(pk) for pk in self.field_names(stage)}
-        teams = {str(pk) for pk in self.team_names(stage)}
-        statuses = dict(RescueRun.Status.choices)
         return FilterSpec(
             key=f"rescue_runs:{stage.pk}",
             fields={
-                "round": several(rounds),
-                "field": several(fields),
-                "status": several(statuses),
+                "round": multi_cleaner(rounds),
+                "field": multi_cleaner({str(pk) for pk in self.field_names}),
+                "status": multi_cleaner(set(RescueRun.Status.values)),
                 "judge": lambda v: v if v == "none" else None,
-                "team": several(teams),
+                "team": multi_cleaner({str(pk) for pk in self.team_names}),
             },
             multi=frozenset({"round", "field", "status", "team"}),
         )
 
-    def field_names(self, stage) -> dict[int, str]:
+    @cached_property
+    def field_names(self) -> dict[int, str]:
         """The fields this league plays on, as the generator's Fields list (no test field)."""
         return dict(
-            Field.usable_by(stage.league)
+            Field.usable_by(self.run_stage.league)
             .filter(is_test=False)
             .order_by("name")
             .values_list("pk", "name")
         )
 
-    def team_names(self, stage) -> dict[int, str]:
-        return dict(stage.league.teams.order_by("name").values_list("pk", "name"))
+    @cached_property
+    def team_names(self) -> dict[int, str]:
+        return dict(self.run_stage.league.teams.order_by("name").values_list("pk", "name"))
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -140,6 +133,7 @@ class RescueRunsView(
             and not self.tournament.is_archived,
             rounds=stage.rescue_rounds.annotate(run_count=Count("runs")).order_by("name"),
             rounds_form=kwargs.get("rounds_form") or RescueRoundsForm(),
+            slot_attrs=RescueRoundForm().fields["slot_minutes"].widget.attrs,
             generator_form=kwargs.get("generator_form")
             or RescueScheduleGeneratorForm(stage=stage, judges=judges),
             csv_form=kwargs.get("csv_form") or RescueCsvImportForm(),
@@ -175,6 +169,7 @@ class RescueRunsView(
         seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
         busy = plan.double_booked(self.tournament)
         for run in page.object_list:
+            run.status_pill = STATUS_PILL[run.status]
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (
                 None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
@@ -188,8 +183,7 @@ class RescueRunsView(
                 to for to, _label in BULK_STATUS_CHOICES if plan_bulk_status(run, to)[1]
             )
         rounds = dict(stage.rescue_rounds.values_list("pk", "name"))
-        fields = self.field_names(stage)
-        teams = self.team_names(stage)
+        fields, teams = self.field_names, self.team_names
         query = self.request.GET.copy()
         query.pop("page", None)
         return {
@@ -223,21 +217,12 @@ class RescueRunsView(
     def preview_context(self, planned, source) -> dict:
         planned.sort(key=lambda p: (p.start, p.field.name, p.field.pk))
         items = plan.to_json(self.tournament, planned)
-        tz = tournament_tz(self.tournament)
-        first = planned[0] if planned else None
-        calendar = {}
-        if first is not None:
-            start, end = first.start.astimezone(tz), first.end.astimezone(tz)
-            calendar = mini_context(
-                self.tournament,
-                self.staff,
-                day=start.date().isoformat(),
-                days=sorted({p.start.astimezone(tz).date().isoformat() for p in planned}),
-                start=_minutes(start),
-                end=_minutes(end),
-                held=[first.field.pk],
-                only=set(self.field_names(self.run_stage)) | {p.field.pk for p in planned},
-            )
+        calendar = plan_calendar(
+            self.tournament,
+            self.staff,
+            [(p.start, p.end, p.field) for p in planned],
+            only=set(self.field_names) | {p.field.pk for p in planned},
+        )
         return {
             **calendar,
             "planned": list(zip(planned, items, strict=True)),
@@ -537,7 +522,7 @@ class RescueRunsView(
         """Delete the ticked runs that have not been played; played runs carry a result."""
         selected = self.selected(request, stage)
         count = selected.count()
-        _total, per_model = selected.exclude(status__in=PLAYED_RUN_STATUSES).delete()
+        _total, per_model = selected.exclude(status__in=RescueRun.PLAYED_STATUSES).delete()
         deleted = per_model.get(RescueRun._meta.label, 0)
         messages.success(request, f"Deleted {deleted} run(s).")
         if count - deleted:

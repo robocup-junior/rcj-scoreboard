@@ -33,7 +33,6 @@ from core.web.nav import safe_next_url
 from core.web.widgets import PickList
 from rescue.calendar_moves import (
     PLAYED,
-    PLAYED_STATUSES,
     check_run_change,
     commit_run_move,
 )
@@ -264,7 +263,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
             or judge != (current.user_id if current else None)
             # A played run's map is part of its result: changing it asks like a move.
             # With no round, the map sets how long the run holds its field, team and judge.
-            or (map_changed and (run.status in PLAYED_STATUSES or run.round_id is None))
+            or (map_changed and (run.status in RescueRun.PLAYED_STATUSES or run.round_id is None))
         )
         if moved:
             judges = {user.pk: user for user in User.objects.filter(pk=judge)} if judge else {}

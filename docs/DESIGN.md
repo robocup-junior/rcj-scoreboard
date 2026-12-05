@@ -403,7 +403,8 @@ Every filtered list and every table behaves the same way:
   until a row is ticked, reads "n selected" (a polite live region) and is replaced by a one-line hint
   (`data-bulk-hint="<name>"`) meanwhile; a `<noscript>` style shows it without the script.
   The bar sits under the table and sticks to the window's bottom (`.bulk-bar`, `rcj-components.css`; the card
-  clips instead of hiding its overflow, so the sticky works): "n selected" and **Unselect all**
+  clips instead of hiding its overflow, so the sticky works; only the Rescue Runs list has the bar
+  today, the documents hub and submissions have bulk actions without it): "n selected" and **Unselect all**
   (`data-bulk-clear`, focus moves to the header checkbox), then one pair per action (a pick list of fixed
   width + its `btn-primary` apply button, `aria-disabled` via `data-check-dim` until the list has a value;
   a click still shows what is missing), then the destructive action last as `btn-outline-danger`, pushed

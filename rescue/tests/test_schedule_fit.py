@@ -45,7 +45,6 @@ class Setup:
             rounds=["R1", "R2"],
             fields=[f.name for f in self.fields],
             maps=["M1", "M2"],
-            days=1,
             slot_minutes=[slot, slot],
             break_minutes=BREAK,
             start_time=self.at(9),

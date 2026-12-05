@@ -26,9 +26,6 @@ from rescue.models import (
     RescueRun,
 )
 
-#: A run in one of these statuses past its start has not been scored.
-_UNSCORED = (RescueRun.Status.PENDING, RescueRun.Status.RUNNING)
-
 
 @dataclass
 class RunStats:
@@ -61,9 +58,11 @@ def load(ctx: TodoContext) -> RescueData:
         .values("stage_id")
         .annotate(
             total=Count("pk"),
-            unscored_past=Count("pk", filter=Q(status__in=_UNSCORED, start_time__lt=ctx.now)),
+            unscored_past=Count(
+                "pk", filter=Q(status__in=RescueRun.OPEN_STATUSES, start_time__lt=ctx.now)
+            ),
             oldest_unscored=Min(
-                "start_time", filter=Q(status__in=_UNSCORED, start_time__lt=ctx.now)
+                "start_time", filter=Q(status__in=RescueRun.OPEN_STATUSES, start_time__lt=ctx.now)
             ),
             first_start=Min("start_time"),
         )

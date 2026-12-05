@@ -8,13 +8,8 @@
   var button = form && form.querySelector("[data-bulk-status-button]");
   if (!button) return;
 
-  function picked() {
-    var radio = form.querySelector('input[type="radio"][name="status"]:checked');
-    return radio ? radio : null;
-  }
-
   function update() {
-    var radio = picked();
+    var radio = form.querySelector('input[type="radio"][name="status"]:checked');
     var n = 0;
     if (radio) {
       document.querySelectorAll('input[type="checkbox"][name="run_id"]:checked').forEach(function (box) {

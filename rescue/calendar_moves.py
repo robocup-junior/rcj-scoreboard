@@ -57,12 +57,6 @@ PLAYED_SENTENCE = (
     "This run is being played or has been played (running, scored, signed or a no show). "
     "Moving it changes when it was played."
 )
-PLAYED_STATUSES = (
-    RescueRun.Status.RUNNING,
-    RescueRun.Status.SCORED,
-    RescueRun.Status.SIGNED,
-    RescueRun.Status.NO_SHOW,
-)
 
 
 @dataclass
@@ -124,6 +118,34 @@ def _matches(tournament, start, end):
     return [m for m in rows if m.scheduled_start + effective_match_duration(m) > start]
 
 
+def tournament_span(days, tz):
+    """``(first moment, moment after the last)`` of the tournament's ``days``, aware in ``tz``: the
+    bound the generator and the move check share."""
+    return (
+        datetime.datetime.combine(days[0], datetime.time(), tzinfo=tz),
+        datetime.datetime.combine(
+            days[-1] + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+        ),
+    )
+
+
+def open_windows(hours, field, league, days, tz):
+    """The sorted aware ``(start, end)`` windows ``field`` is open for ``league`` on ``days``, or
+    ``None`` when it is not limited: a field nobody gave hours to (no painted day, no league or
+    tournament hours) is left alone, as auto-place does. The one rule of the schedule generator
+    (``rescue.schedule_fit``) and the run move check, which must agree."""
+    if not any(hours.decided(field, day) or hours.windows(field, day) for day in days):
+        return None
+    return sorted(
+        (
+            datetime.datetime.combine(day, a, tzinfo=tz),
+            datetime.datetime.combine(day, b, tzinfo=tz),
+        )
+        for day in days
+        for a, b in hours.placement(field, league, day)
+    )
+
+
 def _place_checks(run, start, end, location, tz, when, amber):
     """The checks a match move makes on its table (``soccer.schedule.changes``
     ``placement_problems``): the tournament's days, the location's hours for the run's league,
@@ -131,10 +153,7 @@ def _place_checks(run, start, end, location, tz, when, amber):
     tournament = run.stage.league.tournament
     league = run.stage.league
     days = tournament_days(tournament)
-    first = datetime.datetime.combine(days[0], datetime.time(), tzinfo=tz)
-    last = datetime.datetime.combine(
-        days[-1] + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
-    )
+    first, last = tournament_span(days, tz)
     if start < first or end > last:
         amber(
             OUTSIDE_DATES,
@@ -142,19 +161,9 @@ def _place_checks(run, start, end, location, tz, when, amber):
             f"tournament's dates ({days[0]:%a %d %b}-{days[-1]:%a %d %b}).",
         )
     hours = TournamentHours(tournament, [location])
-    # A location nobody gave hours to (no painted day, no league or tournament hours) is not
-    # checked, as auto-place leaves an unconfigured table alone.
-    if any(hours.decided(location, day) or hours.windows(location, day) for day in days):
-        windows = [
-            (
-                datetime.datetime.combine(day, a, tzinfo=tz),
-                datetime.datetime.combine(day, b, tzinfo=tz),
-            )
-            for day in days
-            for a, b in hours.placement(location, league, day)
-        ]
-        if not any(ws <= start and end <= we for ws, we in windows):
-            amber(OUTSIDE_HOURS, f"{location.name} is not open for {league.abbrev} at {when}.")
+    windows = open_windows(hours, location, league, days, tz)
+    if windows is not None and not any(ws <= start and end <= we for ws, we in windows):
+        amber(OUTSIDE_HOURS, f"{location.name} is not open for {league.abbrev} at {when}.")
     if location.is_test and location.pk != run.field_id:
         amber(
             TEST_FIELD,
@@ -170,7 +179,7 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
     new map), so it may end somewhere new even where it starts as before."""
     tournament = run.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
-    verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
+    verdict = RunVerdict(played=run.status in RescueRun.PLAYED_STATUSES)
     league = run.stage.league
     if location is None or not Field.usable_by(league).filter(pk=location.pk).exists():
         name = location.name if location is not None else "That location"
@@ -294,7 +303,7 @@ def check_run_change(run, start, location, confirmed_kinds, *, judges=None, resi
     field and judges: ``(verdict, ask)``, ``ask`` the confirmation still missing
     (``{"lines", "strong", "kinds"}``) or ``None``. Refused when ``verdict.refused``."""
     if start is None:
-        verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
+        verdict = RunVerdict(played=run.status in RescueRun.PLAYED_STATUSES)
         if location.pk != run.field_id and not (
             Field.usable_by(run.stage.league).filter(pk=location.pk).exists()
         ):

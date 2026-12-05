@@ -30,16 +30,6 @@ from decimal import Decimal
 
 from rescue.models import RescuePublishing, RescueRankingConfig, RescueRun
 
-#: Only runs that actually took place count toward the ranking (a NO_SHOW counts as a run
-#: scored 0). Not started runs are still scheduled; letting
-#: their zero scores into the best-N list would drag down normalized means.
-RANKED_RUN_STATUSES = (
-    RescueRun.Status.RUNNING,
-    RescueRun.Status.SCORED,
-    RescueRun.Status.SIGNED,
-    RescueRun.Status.NO_SHOW,  # played: score 0, so it pulls the team's result down
-)
-
 DEFAULT_BEST_N = 20
 
 
@@ -124,7 +114,7 @@ def compute_ranking(stage, *, config=None):
 
     runs = counting_runs(
         RescueRun.objects.filter(
-            stage=stage, team__isnull=False, status__in=RANKED_RUN_STATUSES
+            stage=stage, team__isnull=False, status__in=RescueRun.PLAYED_STATUSES
         ).select_related("team", "round"),
         rerun_rule_of(stage.league_id),
     )

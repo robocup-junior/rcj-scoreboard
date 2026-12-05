@@ -52,9 +52,8 @@ class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateVi
 
 
 class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
-    """Rescue stage hub: a lightweight summary linking out to the Maps
-    list, Schedule generator, and Run overview sub-sites, instead of the
-    single cluttered list the source CMS used (migration plan Phase 3a-C/D).
+    """Rescue stage hub: a lightweight summary linking out to the Maps and Runs pages, instead
+    of the single cluttered list the source CMS used (migration plan Phase 3a-C/D).
     """
 
     template_name = "rescue/stage.html"

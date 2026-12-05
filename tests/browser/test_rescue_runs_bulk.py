@@ -143,7 +143,7 @@ def test_the_generator_says_what_is_missing_before_it_posts(host_page, smoke):
     page.goto(_runs_url(t, stage.league, stage))
     preview = page.get_by_role("button", name="Preview", exact=True)
 
-    page.get_by_label("Break between rounds (minutes)").fill("-5")
+    page.get_by_label("Break / setup time between rounds (minutes)").fill("-5")
     page.get_by_label("First run").evaluate("el => { el.value = ''; }")
     for toggle_for in ("teams", "rounds", "fields_", "maps"):
         wrap = page.locator(f'[data-check-name="{toggle_for}"]')
@@ -158,7 +158,7 @@ def test_the_generator_says_what_is_missing_before_it_posts(host_page, smoke):
         "Pick at least one field.",
         "Pick at least one map.",
         "Enter when the first run starts.",
-        "The break is a whole number of minutes, 0 or more.",
+        "Enter the break as a whole number of minutes, 0 or more.",
     ):
         expect(page.get_by_text(message)).to_be_visible()
     expect(page.locator("[data-plan-form]")).to_have_count(0)  # nothing was posted

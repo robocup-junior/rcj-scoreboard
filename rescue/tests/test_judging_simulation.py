@@ -133,7 +133,7 @@ def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(clien
 
     assert resp.status_code in (302, 303)
     errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
-    assert errors and errors[0].startswith("This run is Signed and can no longer be judged")
+    assert errors == ["This run is locked and can no longer be judged."]
     run.refresh_from_db()
     assert (run.status, run.score, run.time_seconds) == (RescueRun.Status.SIGNED, 42, 0)
 

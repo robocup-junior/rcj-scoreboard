@@ -891,6 +891,19 @@ def test_rescue_judge_refuses_an_archive_after_dispatch(
     assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
 
 
+def test_rescue_runs_page_save_refuses_an_archive_after_dispatch(
+    host_client, tournament, dispatch_sees_live
+):
+    stage = _rescue_stage(tournament)
+    _archive(tournament)
+    response = host_client.post(
+        _rescue_url("stage_runs", stage),
+        {"action": "save", "source": "generated", "items": "[]", "plan_state": "0:0"},
+    )
+    _assert_locked_page(response)
+    assert not RescueRun.objects.filter(stage=stage).exists()
+
+
 @pytest.mark.parametrize("name", ["stage_map_editor", "stage_map_import"])
 def test_rescue_map_writes_refuse_an_archive_after_dispatch(
     host_client, tournament, dispatch_sees_live, name

@@ -42,10 +42,9 @@ def _map_count(value):
 class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     """Shared GET/POST plumbing of the Line, Maze and Simulation judge views.
 
-    Same permission/scoping as :class:`rescue.views.runs.RescueRunEditView`
-    (``Cap.RESULTS_ENTER`` + ``StageScopedMixin``, run looked up
-    scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
-    guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
+    Result staff (``Cap.RESULTS_ENTER``) and the judge seated on the run get in (``StageScopedMixin``,
+    run looked up scoped to the resolved stage), with the ``LOCKED_JUDGE_RUN_STATUSES`` guard of
+    :mod:`rescue.run_writes`, checked under a row lock on POST.
     Subclasses set ``template_name``/``stage_type``/``judge_url_name`` and
     implement ``_score`` and ``_context``.
     """

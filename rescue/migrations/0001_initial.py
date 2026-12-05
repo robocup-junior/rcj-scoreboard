@@ -61,7 +61,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=80)),
-                ('slot_minutes', models.PositiveSmallIntegerField(default=12, help_text='How long a run of this round takes on the schedule, in minutes. The schedule generator sets it; calendar items use it to see whether they overlap a run.', validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(480)])),
+                ('slot_minutes', models.PositiveSmallIntegerField(default=12, help_text='How long a run of this round takes on the schedule, in minutes. It is set on the Runs page\'s Rounds card; the schedule generator and calendar items read it.', validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(480)])),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('stage', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_rounds', to='core.stage')),
             ],
