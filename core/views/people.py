@@ -57,6 +57,7 @@ from core.people.csv_import import (
     spec_key,
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
+from core.people.grid import grid_groups
 from core.people.models import in_discipline
 from core.people.service import (
     REFEREE_ROLE,
@@ -491,27 +492,6 @@ class SoccerPeopleListView(_SportPeopleListView):
 
 class OnStagePeopleListView(_SportPeopleListView):
     fixed_sport = capability_sport = League.Type.ONSTAGE
-
-
-def grid_groups(leagues, options, *, league_type="", people=()) -> list:
-    """Grid column groups: general roles, each sport's roles without a league (its built-in
-    roles, and the Referee role with Soccer's), then each league that has roles.
-
-    Filtered to one league type, the other types' leagues drop out, unless a listed
-    person holds one of their roles: hiding those would hide data. A group with a built-in
-    role stays whatever the filter: any role you may give can be ticked for anyone.
-    """
-    held = {token for person in people for token in person.assigned_tokens}
-    hide_others = league_type in League.Type.values
-    return [
-        group
-        for group in group_options(options, leagues)
-        if (group.league is None and not group.sport)
-        or any(option.builtin for option in group.options)
-        or not hide_others
-        or (group.league.league_type if group.league else group.sport) == league_type
-        or any(option.token in held for option in group.options)
-    ]
 
 
 def _given_by(people) -> dict[int, dict[str, str]]:
