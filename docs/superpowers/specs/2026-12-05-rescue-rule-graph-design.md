@@ -28,7 +28,7 @@ Organizers and the Rescue committee should be able to build today's rules (Line,
 1. **Graph replaces the form editor.** Nodes and links open small pop-up forms; nothing else edits a rule set.
 2. **New PR from #592's branch**, #592 closed as superseded.
 3. **Judge screen later, and not in the graph.** Input nodes carry only what the rules need (kind, name, limits). They hold no judge-screen layout, help text, group, order or state, and the editor has no judge-screen preview. Linking input nodes to today's judge-screen fields happens automatically (see `binds`); new inputs stay empty until the judge-screen designer links them to its panels.
-4. **Lack of progress in the evacuation zone is its own judge input**, separate from the stretches between checkpoints. A rule set that wants them counted together wires both into a `sum` node.
+4. **Lack of progress in the evacuation zone is its own judge input** for the evacuation multiplier, separate from the per-stretch lack of progress that lowers tile points. A rule set that wants them counted together wires both into a `sum` node.
 5. **Arithmetic: exact, with a rounding node.** All factors are exact (thousandths), the engine computes with exact fractions, and Line 2026 has a visible `rounding` node (half up) before Final. The official Line 2026 rules (5.6, items 6–12) define the field score as `(line tracing score + exit bonus) × evacuation multiplier` with factors 1.4, −0.05 per evacuation lack of progress, never below 1.25, and say nothing about rounding; rounding to whole points half up keeps the stored whole-number score. Scores can differ from the old CMS by 1 point only where its floating point crossed a .5 boundary.
 
 ## Approaches considered
@@ -45,10 +45,10 @@ The candidate format from the spike (`project-map/rules-visual-prototype/graph-f
 
 Changes to the spike format:
 - Drop `factorList.arithmetic` (always exact).
-- The lack of progress of the stretch that contains the evacuation zone becomes its own `count` input (decision 4, `binds: line.lops_evac`), filled from the judge screen's existing slot for that stretch. In Line 2026 that one count feeds both the stretch's tile points and the evacuation multiplier, as the rules do (5.6 items 4 and 8: EZLP is the lack of progress "in the area containing an evacuation zone"); see "Settled after the builder check".
+- The lack of progress of the stretch that contains the evacuation zone becomes its own `count` input for the multiplier (decision 4, `binds: line.lops_evac`), filled from the judge screen's existing slot for that stretch. The stretch rows of the per-tile `list` keep their own lack-of-progress field (`binds: line.lops_section`), which for that stretch is the same slot, so its tile points still drop. The exit bonus's −5 per lack of progress reads a third bound count, `line.lops_total` (today's total of the per-stretch list). Same scores as today, no slot counted twice; see "Settled after the builder check".
 - Each input node gets `binds`: the name of the judge-screen field that fills it today (`line.lops_section`, `line.lops_evac`, `line.exit`, `line.showed_up`, `line.victims`, `maze.lops`, `maze.misidentifications`, `maze.exit`, `maze.tiles`, `maze.victims`, `sim.score`, `sim.time`, …), or empty for a new input. `binds` is never edited in the graph: the bundled graphs ship with it set, and a node keeps it when copied or edited (its kind must still fit the field, else it's cleared and the check notes it). Users never see or choose it in the pop-ups.
 
-The graph replaces the schema-1 `definition` on `RuleSetVersion` (field name kept or renamed by the builder; folded into `rescue/migrations/0001_initial.py`, no new migration file). Existing rule sets in already-migrated databases are not converted: no production yet, so Portainer and local demos are wiped (Merge Danger), and the bundled library ships as graphs.
+The graph replaces the schema-1 `definition` on `RuleSetVersion`; the field keeps its name, so the model and `rescue/migrations/0001_initial.py` don't change. Existing rule sets in already-migrated databases are not converted: no production yet, so Portainer and local demos are wiped (Merge Danger); until then, judging refuses an old-format rule set with "no scoring rules yet" instead of failing. All nine bundled rule sets ship as graphs: Line, Maze and Simulation 2026, Line Entry 2026, Line, Maze and Simulation 2024, and the three Technical Challenge sets.
 
 ## Node and link catalogue
 
@@ -66,7 +66,7 @@ Live in the editor and on Save (Save refuses errors): not exactly one Final; wro
 
 `rescue/rules/` gets a graph evaluator in Python: topological order from the wiring, exact fractions throughout, a link's cap applied on the way. It returns score, raw score, time and a per-node breakdown (stored in the judge log as today, JSON-safe). The schema-1 engine and the form editor are deleted once every caller uses the graph.
 
-Adapters turn a judge log from today's judge screens into the run inputs keyed by input node id, via `binds`. The Line adapter writes the evacuation stretch's lack of progress to its own input and leaves the other stretches in the section list.
+Adapters turn a judge log from today's judge screens into the run inputs keyed by input node id, via `binds`. The Line adapter fills `line.lops_section` per stretch row, `line.lops_evac` from the evacuation slot and `line.lops_total` from the sum of the per-stretch list.
 
 ## Editor (inside the existing rule set pages)
 
@@ -76,7 +76,7 @@ The rule set page keeps its list, versions, library and "used by" parts. Edit op
 
 - **Final is a whole number.** The stored score stays an integer. If the value reaching Final can have a fraction (any `factor` or division upstream) and no `rounding` node sits before Final, the graph check refuses it ("add a rounding node"). Maze and Simulation 2026 are whole numbers throughout and need no rounding node.
 - **Half up means toward +∞:** `floor(x + 1/2)`, as today's engine and the CMS do (−2.5 → −2, 2.5 → 3).
-- **Evacuation lack of progress, no judge-screen change, parity kept.** Today the evacuation count is `lops[EvacuationAreaLoPIndex]`, one slot of the per-stretch list (`rescue/rules/adapters/line.py:150-181`), so it lowers that stretch's tile points and the evacuation multiplier. The converted Line 2026 graph keeps exactly that: the evacuation input is its own node, wired to both the stretch's per-tile table and the `factorList` (the "add both" option). A future rule set can wire it to the multiplier only. The judge screen is unchanged.
+- **Evacuation lack of progress, no judge-screen change, parity kept.** Today the evacuation count is `lops[EvacuationAreaLoPIndex]`, one slot of the per-stretch list (`rescue/rules/adapters/line.py:150-181`), and in real maps that index is the last stretch's own slot (`static/js/rescue_map_editor.js:196`). The converted Line 2026 graph wires `line.lops_evac` only into the `factorList`; the stretch rows keep their own slot for tile points; the exit bonus reads `line.lops_total`. Wiring the evacuation input into the stretch table as well would count that slot twice. A future rule set can combine them with a `sum`. The judge screen is unchanged.
 - **Unbound inputs during a run:** tick = no, count / capped = 0, list = no rows, time = none. `factorList` with no counted entries gives ×1, `multiply` with no factors leaves points unchanged. The engine never raises on these.
 - **No float anywhere:** `factorCount` raises an exact fraction to a whole power; `factorList` has no arithmetic setting.
 - **Parity record:** before the schema-1 engine is deleted, the random runs and their #592 scores are generated once and committed as fixtures; the parity test then compares the graph engine with the fixtures, so it survives the deletion.
