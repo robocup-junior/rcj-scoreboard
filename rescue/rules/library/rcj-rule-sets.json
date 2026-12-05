@@ -9,289 +9,90 @@
       "variant": "",
       "notes": "",
       "definition": {
-        "schema": 1,
-        "time_limit_seconds": null,
-        "map_items": [
-          {
-            "key": "gap",
-            "label": "Gap",
-            "where": "tile",
-            "repeats": true,
-            "attributes": []
-          },
-          {
-            "key": "speedbump",
-            "label": "Speed bump",
-            "where": "tile",
-            "repeats": true,
-            "attributes": []
-          },
-          {
-            "key": "intersection",
-            "label": "Intersection",
-            "where": "tile",
-            "repeats": true,
-            "attributes": []
-          },
-          {
-            "key": "ramp",
-            "label": "Ramp",
-            "where": "tile",
-            "repeats": false,
-            "attributes": []
-          },
-          {
-            "key": "obstacle",
-            "label": "Obstacle",
-            "where": "tile",
-            "repeats": true,
-            "attributes": []
-          },
-          {
-            "key": "seesaw",
-            "label": "Seesaw",
-            "where": "tile",
-            "repeats": true,
-            "attributes": []
-          },
-          {
-            "key": "checkpoint",
-            "label": "Checkpoint",
-            "where": "path",
-            "repeats": false,
-            "attributes": []
-          },
-          {
-            "key": "live_victims",
-            "label": "Live victims",
-            "where": "map",
-            "repeats": false,
-            "attributes": []
-          },
-          {
-            "key": "dead_victims",
-            "label": "Dead victims",
-            "where": "map",
-            "repeats": false,
-            "attributes": []
-          }
-        ],
-        "counters": [
-          {
-            "key": "lop",
-            "label": "Lack of progress",
-            "scope": "section",
-            "min": 0
-          }
-        ],
-        "inputs": [
-          {
-            "key": "exit",
-            "label": "Exit bonus reached",
-            "kind": "check"
-          },
-          {
-            "key": "showed_up",
-            "label": "Showed up",
-            "kind": "check"
-          }
-        ],
-        "elements": [
-          {
-            "key": "section_tiles",
-            "label": "Tiles between checkpoints",
-            "group": "Path",
-            "source": {
-              "sections": "checkpoints"
-            },
-            "judge": "check",
-            "points": {
-              "per_tile_by_attempt": [
-                5,
-                3,
-                1,
-                0
-              ],
-              "attempt_counter": "lop"
-            }
-          },
-          {
-            "key": "last_section_tiles",
-            "label": "Tiles after the last checkpoint",
-            "group": "Path",
-            "source": {
-              "sections": "last"
-            },
-            "judge": "check",
-            "points": {
-              "per_tile_by_attempt": [
-                5,
-                3,
-                1,
-                0
-              ],
-              "attempt_counter": "lop"
-            },
-            "requires": [
-              {
-                "input": "exit"
-              }
-            ]
-          },
-          {
-            "key": "gap",
-            "label": "Gap",
-            "group": "Hazards",
-            "source": {
-              "map_items": "gap"
-            },
-            "judge": "check",
-            "points": 10
-          },
-          {
-            "key": "speedbump",
-            "label": "Speed bump",
-            "group": "Hazards",
-            "source": {
-              "map_items": "speedbump"
-            },
-            "judge": "check",
-            "points": 10
-          },
-          {
-            "key": "intersection",
-            "label": "Intersection",
-            "group": "Hazards",
-            "source": {
-              "map_items": "intersection"
-            },
-            "judge": "check",
-            "points": 10,
-            "times_map_count": true
-          },
-          {
-            "key": "ramp",
-            "label": "Ramp",
-            "group": "Hazards",
-            "source": {
-              "map_items": "ramp"
-            },
-            "judge": "check",
-            "points": 10,
-            "times_map_count": true,
-            "count_unit": "instance"
-          },
-          {
-            "key": "obstacle",
-            "label": "Obstacle",
-            "group": "Hazards",
-            "source": {
-              "map_items": "obstacle"
-            },
-            "judge": "check",
-            "points": 20,
-            "times_map_count": true
-          },
-          {
-            "key": "seesaw",
-            "label": "Seesaw",
-            "group": "Hazards",
-            "source": {
-              "map_items": "seesaw"
-            },
-            "judge": "check",
-            "points": 20,
-            "times_map_count": true
-          }
-        ],
-        "bonuses": [
-          {
-            "key": "exit_bonus",
-            "label": "Exit bonus",
-            "when": [
-              {
-                "input": "exit"
-              }
-            ],
-            "constant": 60,
-            "terms": [
-              {
-                "counter": "lop",
-                "times": -5
-              }
-            ],
-            "min": 0,
-            "max": null
-          },
-          {
-            "key": "showed_up",
-            "label": "Showed up",
-            "when": [
-              {
-                "any": [
-                  {
-                    "input": "showed_up"
-                  },
-                  {
-                    "total_positive": true
-                  }
-                ]
-              }
-            ],
-            "constant": 5,
-            "terms": [],
-            "min": null,
-            "max": null
-          }
-        ],
-        "multipliers": [
-          {
-            "key": "evacuation",
-            "label": "Evacuation zone multiplier",
-            "source": {
-              "ordered_choices": "rescue_order"
-            },
-            "per_occurrence": {
-              "factor_milli": 1400,
-              "minus_per_counter": {
-                "counter": "lop",
-                "section": "evacuation",
-                "milli": 50
-              },
-              "floor_milli": 1250,
-              "requires": [
-                {
-                  "choice_is": {
-                    "attribute": "zone",
-                    "equals_attribute": "expected_zone"
-                  }
-                },
-                {
-                  "counter_at_least": {
-                    "of": "live_rescues",
-                    "map_attribute": "live_victims",
-                    "only_when": {
-                      "kind": "dead"
-                    }
-                  }
-                }
-              ],
-              "tally": {
-                "live_rescues": {
-                  "kind": "live"
-                }
-              }
-            },
-            "arithmetic": "milli"
-          }
-        ],
-        "deductions": [],
-        "final": {
-          "rounding": "half_up",
-          "min": null,
-          "max": null,
-          "raw_score": "before_multipliers"
-        }
+      "format": "rcj-rule-graph",
+      "version": 1,
+      "name": "Rescue Line 2026",
+      "league": "line",
+      "nodes": [
+        {"id":"final","type":"final","label":"Final score","settings":{},"pos":{"x":3080,"y":0}},
+        {"id":"in_gap","type":"tickMap","label":"Gap","settings":{"mapItem":"gap","countAs":"one","perRun":false},"binds":"line.items.gap","pos":{"x":0,"y":0}},
+        {"id":"pp_gap","type":"pointsPer","label":"Gap points","settings":{"points":10},"pos":{"x":280,"y":0}},
+        {"id":"in_speedbump","type":"tickMap","label":"Speed bump","settings":{"mapItem":"speedbump","countAs":"one","perRun":false},"binds":"line.items.speedbump","pos":{"x":0,"y":110}},
+        {"id":"pp_speedbump","type":"pointsPer","label":"Speed bump points","settings":{"points":10},"pos":{"x":280,"y":110}},
+        {"id":"in_intersection","type":"tickMap","label":"Intersection","settings":{"mapItem":"intersection","countAs":"number","perRun":false},"binds":"line.items.intersection","pos":{"x":0,"y":220}},
+        {"id":"pp_intersection","type":"pointsPer","label":"Intersection points","settings":{"points":10},"pos":{"x":280,"y":220}},
+        {"id":"in_ramp","type":"tickMap","label":"Ramp","settings":{"mapItem":"ramp","countAs":"number","perRun":false},"binds":"line.items.ramp","pos":{"x":0,"y":330}},
+        {"id":"pp_ramp","type":"pointsPer","label":"Ramp points","settings":{"points":10},"pos":{"x":280,"y":330}},
+        {"id":"in_obstacle","type":"tickMap","label":"Obstacle","settings":{"mapItem":"obstacle","countAs":"number","perRun":false},"binds":"line.items.obstacle","pos":{"x":0,"y":440}},
+        {"id":"pp_obstacle","type":"pointsPer","label":"Obstacle points","settings":{"points":20},"pos":{"x":280,"y":440}},
+        {"id":"in_seesaw","type":"tickMap","label":"Seesaw","settings":{"mapItem":"seesaw","countAs":"number","perRun":false},"binds":"line.items.seesaw","pos":{"x":0,"y":550}},
+        {"id":"pp_seesaw","type":"pointsPer","label":"Seesaw points","settings":{"points":20},"pos":{"x":280,"y":550}},
+        {"id":"in_stretches","type":"list","label":"Stretches between checkpoints","settings":{"rows":{"from":"map","what":"stretches between checkpoints"},"fields":[{"key":"tiles","label":"Tiles","kind":"number","by":"map"},{"key":"reached","label":"Checkpoint reached","kind":"tick","by":"judge"},{"key":"lop","label":"Lack of progress","kind":"count","by":"judge","min":0}]},"binds":"line.stretches","pos":{"x":0,"y":660}},
+        {"id":"in_last","type":"list","label":"Stretch after the last checkpoint","settings":{"rows":{"from":"map","what":"the stretch after the last checkpoint"},"fields":[{"key":"tiles","label":"Tiles","kind":"number","by":"map"},{"key":"lop","label":"Lack of progress","kind":"count","by":"judge","min":0}]},"binds":"line.last_stretch","pos":{"x":0,"y":770}},
+        {"id":"in_evac_lop","type":"count","label":"Lack of progress in the evacuation zone","settings":{"min":0,"max":null},"binds":"line.lops_evac","pos":{"x":0,"y":880}},
+        {"id":"in_lops_total","type":"count","label":"Lack of progress, all","settings":{"min":0,"max":null},"binds":"line.lops_total","pos":{"x":0,"y":990}},
+        {"id":"in_live","type":"count","label":"Live victims on the map","settings":{"min":0,"max":null},"binds":"line.live_victims","pos":{"x":0,"y":1100}},
+        {"id":"in_order","type":"list","label":"Victims in the order rescued","settings":{"rows":{"from":"judge","what":"victims in the order rescued"},"fields":[{"key":"kind","label":"Victim","kind":"choice","by":"judge","options":[{"key":"live","label":"Live victim"},{"key":"dead","label":"Dead victim"}]},{"key":"zone","label":"Put in","kind":"choice","by":"judge","options":[{"key":"green","label":"Green zone"},{"key":"red","label":"Red zone"}]}]},"binds":"line.victims","pos":{"x":0,"y":1210}},
+        {"id":"in_exit","type":"tick","label":"Exit bonus reached","settings":{},"binds":"line.exit","pos":{"x":0,"y":1320}},
+        {"id":"in_showed","type":"tick","label":"Showed up","settings":{},"binds":"line.showed_up","pos":{"x":0,"y":1430}},
+        {"id":"t_stretch","type":"table","label":"Tiles between checkpoints","settings":{"lookup":"perTile","rowsWhere":"reached","by":[],"field":"","table":[5,3,1,0],"capField":"","totalCap":null,"tilesField":"tiles","attemptsField":"lop"},"pos":{"x":280,"y":660}},
+        {"id":"t_last","type":"table","label":"Tiles after the last checkpoint","settings":{"lookup":"perTile","rowsWhere":"","by":[],"field":"","table":[5,3,1,0],"capField":"","totalCap":null,"tilesField":"tiles","attemptsField":"lop"},"pos":{"x":280,"y":770}},
+        {"id":"c_last","type":"condition","label":"Only with the exit","settings":{"carries":"points","mode":"all","otherwise":0},"pos":{"x":560,"y":0}},
+        {"id":"sum_el","type":"sum","label":"Points from elements","settings":{"carries":"points"},"pos":{"x":840,"y":0}},
+        {"id":"pp_lop","type":"pointsPer","label":"Minus 5 per lack of progress","settings":{"points":-5},"pos":{"x":280,"y":880}},
+        {"id":"b_exit","type":"bonus","label":"Exit bonus","settings":{"constant":60},"pos":{"x":560,"y":110}},
+        {"id":"fl_exit","type":"floor","label":"Not below 0","settings":{"value":0},"pos":{"x":840,"y":110}},
+        {"id":"c_exit","type":"condition","label":"Only with the exit","settings":{"carries":"points","mode":"all","otherwise":0},"pos":{"x":1120,"y":0}},
+        {"id":"sum_a","type":"sum","label":"Elements + exit bonus","settings":{"carries":"points"},"pos":{"x":1400,"y":0}},
+        {"id":"cmp_pos","type":"compare","label":"Score so far above 0","settings":{"carries":"points","op":"gt","limit":0},"pos":{"x":1680,"y":0}},
+        {"id":"fx_5","type":"fixed","label":"Showed up: 5","settings":{"points":5},"pos":{"x":0,"y":1540}},
+        {"id":"c_show","type":"condition","label":"Only if showed up or scoring","settings":{"carries":"points","mode":"any","otherwise":0},"pos":{"x":1960,"y":0}},
+        {"id":"sum_raw","type":"sum","label":"Score before the multiplier","settings":{"carries":"points"},"pos":{"x":2240,"y":0}},
+        {"id":"fa_evac","type":"factorList","label":"Evacuation zone multiplier","settings":{"factorMilli":1400,"lessMilli":50,"floorMilli":1250,"kindField":"kind","zoneField":"zone","rightZone":{"live":"green","dead":"red"},"liveKind":"live","deadKind":"dead","deadAfterLive":true},"pos":{"x":280,"y":990}},
+        {"id":"mul","type":"multiply","label":"Multiply the score","settings":{},"pos":{"x":2520,"y":0}},
+        {"id":"rnd","type":"rounding","label":"Whole points","settings":{},"pos":{"x":2800,"y":0}}
+      ],
+      "links": [
+        {"id":"l1","type":"count","from":{"node":"in_gap","port":"ticked"},"to":{"node":"pp_gap","port":"count"}},
+        {"id":"l2","type":"count","from":{"node":"in_speedbump","port":"ticked"},"to":{"node":"pp_speedbump","port":"count"}},
+        {"id":"l3","type":"count","from":{"node":"in_intersection","port":"ticked"},"to":{"node":"pp_intersection","port":"count"}},
+        {"id":"l4","type":"count","from":{"node":"in_ramp","port":"ticked"},"to":{"node":"pp_ramp","port":"count"}},
+        {"id":"l5","type":"count","from":{"node":"in_obstacle","port":"ticked"},"to":{"node":"pp_obstacle","port":"count"}},
+        {"id":"l6","type":"count","from":{"node":"in_seesaw","port":"ticked"},"to":{"node":"pp_seesaw","port":"count"}},
+        {"id":"l7","type":"list","from":{"node":"in_stretches","port":"rows"},"to":{"node":"t_stretch","port":"rows"}},
+        {"id":"l8","type":"list","from":{"node":"in_last","port":"rows"},"to":{"node":"t_last","port":"rows"}},
+        {"id":"l9","type":"points","from":{"node":"t_last","port":"points"},"to":{"node":"c_last","port":"value"}},
+        {"id":"l10","type":"yesno","from":{"node":"in_exit","port":"value"},"to":{"node":"c_last","port":"if"}},
+        {"id":"l11","type":"points","from":{"node":"pp_gap","port":"points"},"to":{"node":"sum_el","port":"terms"}},
+        {"id":"l12","type":"points","from":{"node":"pp_speedbump","port":"points"},"to":{"node":"sum_el","port":"terms"}},
+        {"id":"l13","type":"points","from":{"node":"pp_intersection","port":"points"},"to":{"node":"sum_el","port":"terms"}},
+        {"id":"l14","type":"points","from":{"node":"pp_ramp","port":"points"},"to":{"node":"sum_el","port":"terms"}},
+        {"id":"l15","type":"points","from":{"node":"pp_obstacle","port":"points"},"to":{"node":"sum_el","port":"terms"}},
+        {"id":"l16","type":"points","from":{"node":"pp_seesaw","port":"points"},"to":{"node":"sum_el","port":"terms"}},
+        {"id":"l17","type":"points","from":{"node":"t_stretch","port":"points"},"to":{"node":"sum_el","port":"terms"}},
+        {"id":"l18","type":"points","from":{"node":"c_last","port":"out"},"to":{"node":"sum_el","port":"terms"}},
+        {"id":"l19","type":"count","from":{"node":"in_lops_total","port":"count"},"to":{"node":"pp_lop","port":"count"}},
+        {"id":"l20","type":"points","from":{"node":"pp_lop","port":"points"},"to":{"node":"b_exit","port":"terms"}},
+        {"id":"l21","type":"points","from":{"node":"b_exit","port":"points"},"to":{"node":"fl_exit","port":"in"}},
+        {"id":"l22","type":"points","from":{"node":"fl_exit","port":"out"},"to":{"node":"c_exit","port":"value"}},
+        {"id":"l23","type":"yesno","from":{"node":"in_exit","port":"value"},"to":{"node":"c_exit","port":"if"}},
+        {"id":"l24","type":"points","from":{"node":"sum_el","port":"out"},"to":{"node":"sum_a","port":"terms"}},
+        {"id":"l25","type":"points","from":{"node":"c_exit","port":"out"},"to":{"node":"sum_a","port":"terms"}},
+        {"id":"l26","type":"points","from":{"node":"sum_a","port":"out"},"to":{"node":"cmp_pos","port":"value"}},
+        {"id":"l27","type":"points","from":{"node":"fx_5","port":"points"},"to":{"node":"c_show","port":"value"}},
+        {"id":"l28","type":"yesno","from":{"node":"in_showed","port":"value"},"to":{"node":"c_show","port":"if"}},
+        {"id":"l29","type":"yesno","from":{"node":"cmp_pos","port":"result"},"to":{"node":"c_show","port":"if"}},
+        {"id":"l30","type":"points","from":{"node":"sum_a","port":"out"},"to":{"node":"sum_raw","port":"terms"}},
+        {"id":"l31","type":"points","from":{"node":"c_show","port":"out"},"to":{"node":"sum_raw","port":"terms"}},
+        {"id":"l32","type":"list","from":{"node":"in_order","port":"rows"},"to":{"node":"fa_evac","port":"entries"}},
+        {"id":"l33","type":"count","from":{"node":"in_evac_lop","port":"count"},"to":{"node":"fa_evac","port":"less"}},
+        {"id":"l34","type":"count","from":{"node":"in_live","port":"count"},"to":{"node":"fa_evac","port":"needed"}},
+        {"id":"l35","type":"points","from":{"node":"sum_raw","port":"out"},"to":{"node":"mul","port":"points"}},
+        {"id":"l36","type":"factor","from":{"node":"fa_evac","port":"factor"},"to":{"node":"mul","port":"factors"}},
+        {"id":"l37","type":"points","from":{"node":"mul","port":"out"},"to":{"node":"rnd","port":"in"}},
+        {"id":"l38","type":"points","from":{"node":"rnd","port":"out"},"to":{"node":"final","port":"score"}},
+        {"id":"l39","type":"points","from":{"node":"sum_raw","port":"out"},"to":{"node":"final","port":"raw"}}
+      ]
       }
     },
     {
@@ -595,289 +396,83 @@
       "variant": "",
       "notes": "Maze Entry maps carry no terrain or victims, so the same rules apply.",
       "definition": {
-        "schema": 1,
-        "time_limit_seconds": null,
-        "map_items": [
-          {
-            "key": "checkpoint",
-            "label": "Checkpoint",
-            "where": "tile",
-            "repeats": false,
-            "attributes": []
-          },
-          {
-            "key": "speedbump",
-            "label": "Speed bump",
-            "where": "tile",
-            "repeats": false,
-            "attributes": []
-          },
-          {
-            "key": "ramp",
-            "label": "Ramp",
-            "where": "tile",
-            "repeats": false,
-            "attributes": []
-          },
-          {
-            "key": "steps",
-            "label": "Steps",
-            "where": "tile",
-            "repeats": false,
-            "attributes": []
-          },
-          {
-            "key": "blue",
-            "label": "Blue tile",
-            "where": "tile",
-            "repeats": false,
-            "attributes": []
-          },
-          {
-            "key": "victim",
-            "label": "Victim",
-            "where": "tile_edge",
-            "repeats": true,
-            "attributes": [
-              {
-                "key": "victim_class",
-                "label": "Victim type",
-                "set_by": "map",
-                "values": [
-                  {
-                    "key": "letter",
-                    "label": "Letter victim"
-                  },
-                  {
-                    "key": "other",
-                    "label": "Cognitive or coloured victim"
-                  }
-                ]
-              },
-              {
-                "key": "kits_allowed",
-                "label": "Rescue kits allowed",
-                "set_by": "map",
-                "number": true
-              },
-              {
-                "key": "tile_class",
-                "label": "Tile type",
-                "set_by": "judge",
-                "values": [
-                  {
-                    "key": "linear",
-                    "label": "Linear tile"
-                  },
-                  {
-                    "key": "floating",
-                    "label": "Floating tile"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "counters": [
-          {
-            "key": "lop",
-            "label": "Lack of progress",
-            "scope": "run",
-            "min": 0
-          },
-          {
-            "key": "misidentification",
-            "label": "Misidentified victims",
-            "scope": "run",
-            "min": 0
-          }
-        ],
-        "inputs": [
-          {
-            "key": "exit",
-            "label": "Exit bonus reached",
-            "kind": "check"
-          }
-        ],
-        "elements": [
-          {
-            "key": "checkpoint",
-            "label": "Checkpoint",
-            "group": "Tiles",
-            "source": {
-              "map_items": "checkpoint"
-            },
-            "judge": "check",
-            "points": 10
-          },
-          {
-            "key": "speedbump",
-            "label": "Speed bump",
-            "group": "Tiles",
-            "source": {
-              "map_items": "speedbump"
-            },
-            "judge": "check",
-            "points": 5
-          },
-          {
-            "key": "ramp",
-            "label": "Ramp",
-            "group": "Tiles",
-            "source": {
-              "map_items": "ramp"
-            },
-            "judge": "check",
-            "points": 10
-          },
-          {
-            "key": "steps",
-            "label": "Steps",
-            "group": "Tiles",
-            "source": {
-              "map_items": "steps"
-            },
-            "judge": "check",
-            "points": 10
-          },
-          {
-            "key": "blue_tile",
-            "label": "Blue tile",
-            "group": "Tiles",
-            "source": {
-              "map_items": "blue"
-            },
-            "judge": "visits",
-            "points": {
-              "by_attempt": [
-                30,
-                20,
-                10,
-                0
-              ]
-            }
-          },
-          {
-            "key": "victim",
-            "label": "Victim",
-            "group": "Victims",
-            "source": {
-              "map_items": "victim"
-            },
-            "judge": "check",
-            "points": {
-              "by_attribute": [
-                "victim_class",
-                "tile_class"
-              ],
-              "table": {
-                "letter|linear": 5,
-                "letter|floating": 15,
-                "other|linear": 10,
-                "other|floating": 30
-              }
-            }
-          },
-          {
-            "key": "rescue_kit",
-            "label": "Rescue kit",
-            "group": "Victims",
-            "source": {
-              "children_of": "victim"
-            },
-            "judge": "count",
-            "points": {
-              "by_quantity": {
-                "1": 10,
-                "2": 30
-              }
-            },
-            "max_per_instance": {
-              "by_attribute": "kits_allowed"
-            },
-            "max_total": 8,
-            "requires": [
-              {
-                "parent_achieved": true
-              }
-            ]
-          }
-        ],
-        "bonuses": [
-          {
-            "key": "reliability",
-            "label": "Reliability bonus",
-            "when": [],
-            "constant": 0,
-            "terms": [
-              {
-                "count": "victim",
-                "times": 10
-              },
-              {
-                "count": "rescue_kit",
-                "times": 10
-              },
-              {
-                "count": "blue_tile",
-                "where": "first_visit",
-                "times": 10
-              },
-              {
-                "counter": "lop",
-                "times": -15
-              }
-            ],
-            "min": 0,
-            "max": null
-          },
-          {
-            "key": "exit_bonus",
-            "label": "Exit bonus",
-            "when": [
-              {
-                "input": "exit"
-              }
-            ],
-            "constant": 0,
-            "terms": [
-              {
-                "count": "victim",
-                "times": 10
-              },
-              {
-                "count": "blue_tile",
-                "where": "first_visit",
-                "times": 10
-              },
-              {
-                "count": "steps",
-                "times": 5
-              },
-              {
-                "count": "ramp",
-                "times": 5
-              }
-            ],
-            "min": null,
-            "max": null
-          }
-        ],
-        "multipliers": [],
-        "deductions": [
-          {
-            "key": "misidentification",
-            "label": "Misidentified victims",
-            "counter": "misidentification",
-            "points": -5
-          }
-        ],
-        "final": {
-          "rounding": "none",
-          "min": 0,
-          "max": null,
-          "raw_score": "final"
-        }
+      "format": "rcj-rule-graph",
+      "version": 1,
+      "name": "Rescue Maze 2026",
+      "league": "maze",
+      "nodes": [
+        {"id":"final","type":"final","label":"Final score","settings":{},"pos":{"x":1960,"y":0}},
+        {"id":"in_checkpoint","type":"tickMap","label":"Checkpoint","settings":{"mapItem":"checkpoint","countAs":"one","perRun":false},"binds":"maze.items.checkpoint","pos":{"x":0,"y":0}},
+        {"id":"pp_checkpoint","type":"pointsPer","label":"Checkpoint points","settings":{"points":10},"pos":{"x":280,"y":0}},
+        {"id":"in_speedbump","type":"tickMap","label":"Speed bump","settings":{"mapItem":"speedbump","countAs":"one","perRun":false},"binds":"maze.items.speedbump","pos":{"x":0,"y":110}},
+        {"id":"pp_speedbump","type":"pointsPer","label":"Speed bump points","settings":{"points":5},"pos":{"x":280,"y":110}},
+        {"id":"in_ramp","type":"tickMap","label":"Ramp","settings":{"mapItem":"ramp","countAs":"one","perRun":false},"binds":"maze.items.ramp","pos":{"x":0,"y":220}},
+        {"id":"pp_ramp","type":"pointsPer","label":"Ramp points","settings":{"points":10},"pos":{"x":280,"y":220}},
+        {"id":"in_steps","type":"tickMap","label":"Steps","settings":{"mapItem":"steps","countAs":"one","perRun":false},"binds":"maze.items.steps","pos":{"x":0,"y":330}},
+        {"id":"pp_steps","type":"pointsPer","label":"Steps points","settings":{"points":10},"pos":{"x":280,"y":330}},
+        {"id":"in_blue","type":"list","label":"Blue tiles","settings":{"rows":{"from":"map","what":"blue tiles"},"fields":[{"key":"visits","label":"Visit","kind":"count","by":"judge","min":0}]},"binds":"maze.blue","pos":{"x":0,"y":440}},
+        {"id":"in_victims","type":"list","label":"Victims","settings":{"rows":{"from":"map","what":"victims on the map"},"fields":[{"key":"type","label":"Victim type","kind":"choice","by":"map","options":[{"key":"letter","label":"Letter victim"},{"key":"other","label":"Cognitive or coloured victim"}]},{"key":"allowed","label":"Rescue kits allowed","kind":"number","by":"map"},{"key":"scored","label":"Identified","kind":"tick","by":"judge"},{"key":"tile","label":"Tile type","kind":"choice","by":"judge","options":[{"key":"linear","label":"Linear tile"},{"key":"floating","label":"Floating tile"}]},{"key":"kits","label":"Rescue kits deployed","kind":"capped","by":"judge","max":{"field":"allowed"}}]},"binds":"maze.victims","pos":{"x":0,"y":550}},
+        {"id":"in_lop","type":"count","label":"Lack of progress","settings":{"min":0,"max":null},"binds":"maze.lops","pos":{"x":0,"y":660}},
+        {"id":"in_misid","type":"count","label":"Misidentified victims","settings":{"min":0,"max":null},"binds":"maze.misidentifications","pos":{"x":0,"y":770}},
+        {"id":"in_exit","type":"tick","label":"Exit bonus reached","settings":{},"binds":"maze.exit","pos":{"x":0,"y":880}},
+        {"id":"t_blue","type":"table","label":"Blue tile","settings":{"lookup":"attempt","rowsWhere":"","by":[],"field":"visits","table":[30,20,10,0],"capField":"","totalCap":null,"tilesField":"","attemptsField":""},"pos":{"x":280,"y":440}},
+        {"id":"t_victim","type":"table","label":"Victim","settings":{"lookup":"category","rowsWhere":"scored","by":["type","tile"],"field":"","table":{"letter|linear":5,"letter|floating":15,"other|linear":10,"other|floating":30},"capField":"","totalCap":null,"tilesField":"","attemptsField":""},"pos":{"x":280,"y":550}},
+        {"id":"t_kit","type":"table","label":"Rescue kit","settings":{"lookup":"quantity","rowsWhere":"scored","by":[],"field":"kits","table":{"1":10,"2":30},"capField":"allowed","totalCap":8,"tilesField":"","attemptsField":""},"pos":{"x":280,"y":660}},
+        {"id":"rc_first","type":"rowCount","label":"Blue tiles on the first visit","settings":{"mode":"first","field":"visits"},"pos":{"x":280,"y":770}},
+        {"id":"pp_v10","type":"pointsPer","label":"10 per victim","settings":{"points":10},"pos":{"x":560,"y":0}},
+        {"id":"pp_k10","type":"pointsPer","label":"10 per rescue kit","settings":{"points":10},"pos":{"x":560,"y":110}},
+        {"id":"pp_b10","type":"pointsPer","label":"10 per first-visit blue tile","settings":{"points":10},"pos":{"x":560,"y":220}},
+        {"id":"pp_lop","type":"pointsPer","label":"Minus 15 per lack of progress","settings":{"points":-15},"pos":{"x":280,"y":880}},
+        {"id":"b_rel","type":"bonus","label":"Reliability bonus","settings":{"constant":0},"pos":{"x":840,"y":0}},
+        {"id":"fl_rel","type":"floor","label":"Not below 0","settings":{"value":0},"pos":{"x":1120,"y":0}},
+        {"id":"pp_steps5","type":"pointsPer","label":"5 per steps tile","settings":{"points":5},"pos":{"x":280,"y":990}},
+        {"id":"pp_ramp5","type":"pointsPer","label":"5 per ramp","settings":{"points":5},"pos":{"x":280,"y":1100}},
+        {"id":"b_exit","type":"bonus","label":"Exit bonus","settings":{"constant":0},"pos":{"x":840,"y":110}},
+        {"id":"c_exit","type":"condition","label":"Only with the exit","settings":{"carries":"points","mode":"all","otherwise":0},"pos":{"x":1120,"y":110}},
+        {"id":"de_misid","type":"deduction","label":"Misidentified victims","settings":{"pointsOff":5},"pos":{"x":280,"y":1210}},
+        {"id":"sum_all","type":"sum","label":"Total","settings":{"carries":"points"},"pos":{"x":1400,"y":0}},
+        {"id":"fl_final","type":"floor","label":"Never below 0","settings":{"value":0},"pos":{"x":1680,"y":0}}
+      ],
+      "links": [
+        {"id":"l1","type":"count","from":{"node":"in_checkpoint","port":"ticked"},"to":{"node":"pp_checkpoint","port":"count"}},
+        {"id":"l2","type":"count","from":{"node":"in_speedbump","port":"ticked"},"to":{"node":"pp_speedbump","port":"count"}},
+        {"id":"l3","type":"count","from":{"node":"in_ramp","port":"ticked"},"to":{"node":"pp_ramp","port":"count"}},
+        {"id":"l4","type":"count","from":{"node":"in_steps","port":"ticked"},"to":{"node":"pp_steps","port":"count"}},
+        {"id":"l5","type":"list","from":{"node":"in_blue","port":"rows"},"to":{"node":"t_blue","port":"rows"}},
+        {"id":"l6","type":"list","from":{"node":"in_victims","port":"rows"},"to":{"node":"t_victim","port":"rows"}},
+        {"id":"l7","type":"list","from":{"node":"in_victims","port":"rows"},"to":{"node":"t_kit","port":"rows"}},
+        {"id":"l8","type":"list","from":{"node":"in_blue","port":"rows"},"to":{"node":"rc_first","port":"rows"}},
+        {"id":"l9","type":"count","from":{"node":"t_victim","port":"units"},"to":{"node":"pp_v10","port":"count"}},
+        {"id":"l10","type":"count","from":{"node":"t_kit","port":"units"},"to":{"node":"pp_k10","port":"count"}},
+        {"id":"l11","type":"count","from":{"node":"rc_first","port":"count"},"to":{"node":"pp_b10","port":"count"}},
+        {"id":"l12","type":"count","from":{"node":"in_lop","port":"count"},"to":{"node":"pp_lop","port":"count"}},
+        {"id":"l13","type":"points","from":{"node":"pp_v10","port":"points"},"to":{"node":"b_rel","port":"terms"}},
+        {"id":"l14","type":"points","from":{"node":"pp_k10","port":"points"},"to":{"node":"b_rel","port":"terms"}},
+        {"id":"l15","type":"points","from":{"node":"pp_b10","port":"points"},"to":{"node":"b_rel","port":"terms"}},
+        {"id":"l16","type":"points","from":{"node":"pp_lop","port":"points"},"to":{"node":"b_rel","port":"terms"}},
+        {"id":"l17","type":"points","from":{"node":"b_rel","port":"points"},"to":{"node":"fl_rel","port":"in"}},
+        {"id":"l18","type":"count","from":{"node":"in_steps","port":"ticked"},"to":{"node":"pp_steps5","port":"count"}},
+        {"id":"l19","type":"count","from":{"node":"in_ramp","port":"ticked"},"to":{"node":"pp_ramp5","port":"count"}},
+        {"id":"l20","type":"points","from":{"node":"pp_v10","port":"points"},"to":{"node":"b_exit","port":"terms"}},
+        {"id":"l21","type":"points","from":{"node":"pp_b10","port":"points"},"to":{"node":"b_exit","port":"terms"}},
+        {"id":"l22","type":"points","from":{"node":"pp_steps5","port":"points"},"to":{"node":"b_exit","port":"terms"}},
+        {"id":"l23","type":"points","from":{"node":"pp_ramp5","port":"points"},"to":{"node":"b_exit","port":"terms"}},
+        {"id":"l24","type":"points","from":{"node":"b_exit","port":"points"},"to":{"node":"c_exit","port":"value"}},
+        {"id":"l25","type":"yesno","from":{"node":"in_exit","port":"value"},"to":{"node":"c_exit","port":"if"}},
+        {"id":"l26","type":"count","from":{"node":"in_misid","port":"count"},"to":{"node":"de_misid","port":"count"}},
+        {"id":"l27","type":"points","from":{"node":"pp_checkpoint","port":"points"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l28","type":"points","from":{"node":"pp_speedbump","port":"points"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l29","type":"points","from":{"node":"pp_ramp","port":"points"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l30","type":"points","from":{"node":"pp_steps","port":"points"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l31","type":"points","from":{"node":"t_blue","port":"points"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l32","type":"points","from":{"node":"t_victim","port":"points"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l33","type":"points","from":{"node":"t_kit","port":"points"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l34","type":"points","from":{"node":"fl_rel","port":"out"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l35","type":"points","from":{"node":"c_exit","port":"out"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l36","type":"points","from":{"node":"de_misid","port":"points"},"to":{"node":"sum_all","port":"terms"}},
+        {"id":"l37","type":"points","from":{"node":"sum_all","port":"out"},"to":{"node":"fl_final","port":"in"}},
+        {"id":"l38","type":"points","from":{"node":"fl_final","port":"out"},"to":{"node":"final","port":"score"}}
+      ]
       }
     },
     {
@@ -888,41 +483,21 @@
       "variant": "",
       "notes": "",
       "definition": {
-        "schema": 1,
-        "time_limit_seconds": 600,
-        "map_items": [],
-        "counters": [],
-        "inputs": [
-          {
-            "key": "manual_score",
-            "label": "Score",
-            "kind": "number",
-            "min": -1000
-          }
-        ],
-        "elements": [
-          {
-            "key": "score",
-            "label": "Score typed by the judge",
-            "group": "Score",
-            "source": {
-              "run": true
-            },
-            "judge": "check",
-            "points": {
-              "from_input": "manual_score"
-            }
-          }
-        ],
-        "bonuses": [],
-        "multipliers": [],
-        "deductions": [],
-        "final": {
-          "rounding": "none",
-          "min": null,
-          "max": null,
-          "raw_score": "final"
-        }
+      "format": "rcj-rule-graph",
+      "version": 1,
+      "name": "Rescue Simulation 2026",
+      "league": "simulation",
+      "nodes": [
+        {"id":"final","type":"final","label":"Final score","settings":{},"pos":{"x":560,"y":0}},
+        {"id":"in_score","type":"count","label":"Score","settings":{"min":-1000,"max":null},"binds":"sim.score","pos":{"x":0,"y":0}},
+        {"id":"in_time","type":"time","label":"Time","settings":{"limit":600},"binds":"sim.time","pos":{"x":0,"y":110}},
+        {"id":"pp_score","type":"pointsPer","label":"One point per score point","settings":{"points":1},"pos":{"x":280,"y":0}}
+      ],
+      "links": [
+        {"id":"l1","type":"count","from":{"node":"in_score","port":"count"},"to":{"node":"pp_score","port":"count"}},
+        {"id":"l2","type":"points","from":{"node":"pp_score","port":"points"},"to":{"node":"final","port":"score"}},
+        {"id":"l3","type":"time","from":{"node":"in_time","port":"time"},"to":{"node":"final","port":"time"}}
+      ]
       }
     },
     {
