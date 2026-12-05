@@ -4,7 +4,7 @@ Supersedes the form editor of PR #592. Branch `feat/rescue-rules-graph`, started
 
 ## Intent
 
-Organizers and the Rescue committee should be able to build today's rules (Line, Maze, Simulation 2026) and new rule sets without code. Today a rule set is a fixed structure filled in through a large form, and the engine applies its parts in a fixed order. That covers the current rules but not much else. The rule set becomes a **graph**: input nodes for what the judge records, calculation nodes, one Final score node, joined by typed links. The order of scoring follows the wiring. The graph is also the source the later judge-screen designer and map builder read, so the input nodes already carry what a judge screen needs.
+Organizers and the Rescue committee should be able to build today's rules (Line, Maze, Simulation 2026) and new rule sets without code. Today a rule set is a fixed structure filled in through a large form, and the engine applies its parts in a fixed order. That covers the current rules but not much else. The rule set becomes a **graph**: input nodes for what the judge records, calculation nodes, one Final score node, joined by typed links. The order of scoring follows the wiring. The graph describes the rules only: what is recorded, the values, and how they combine. How the judge screen looks (panels, placement, help texts, states) is not part of the graph; the later judge-screen designer links its panels to the graph's input nodes.
 
 ## Goals
 
@@ -27,7 +27,7 @@ Organizers and the Rescue committee should be able to build today's rules (Line,
 
 1. **Graph replaces the form editor.** Nodes and links open small pop-up forms; nothing else edits a rule set.
 2. **New PR from #592's branch**, #592 closed as superseded.
-3. **Judge screen later.** Input nodes that match a field today's judge screens deliver are bound to it; others stay empty until the judge-screen designer exists.
+3. **Judge screen later, and not in the graph.** Input nodes carry only what the rules need (kind, name, limits). They hold no judge-screen layout, help text, group, order or state, and the editor has no judge-screen preview. Linking input nodes to today's judge-screen fields happens automatically (see `binds`); new inputs stay empty until the judge-screen designer links them to its panels.
 4. **Lack of progress in the evacuation zone is its own judge input**, separate from the stretches between checkpoints. A rule set that wants them counted together wires both into a `sum` node.
 5. **Arithmetic: exact, with a rounding node.** All factors are exact (thousandths), the engine computes with exact fractions, and Line 2026 has a visible `rounding` node (half up) before Final. The official Line 2026 rules (5.6, items 6–12) define the field score as `(line tracing score + exit bonus) × evacuation multiplier` with factors 1.4, −0.05 per evacuation lack of progress, never below 1.25, and say nothing about rounding; rounding to whole points half up keeps the stored whole-number score. Scores can differ from the old CMS by 1 point only where its floating point crossed a .5 boundary.
 
@@ -41,12 +41,12 @@ Organizers and the Rescue committee should be able to build today's rules (Line,
 
 ## Storage format
 
-The candidate format from the spike (`project-map/rules-visual-prototype/graph-format.md`, version 1) is the starting point: `{format: "rcj-rule-graph", version, name, league, nodes[], links[]}`. Nodes have `id`, `type`, `label`, `settings`, `screen` (input nodes: group, help, state shown/after/hidden, order), `pos`. Links have `id`, `type`, `from {node, port}`, `to {node, port}`, `settings` (optional label, cap). Settings are integers only (factors in thousandths). Unknown settings keys are kept; a reader refuses a higher version; node types are never repurposed.
+The candidate format from the spike (`project-map/rules-visual-prototype/graph-format.md`, version 1) is the starting point: `{format: "rcj-rule-graph", version, name, league, nodes[], links[]}`. Nodes have `id`, `type`, `label`, `settings`, `pos`. The spike's `screen` block (group, help, state, order) is dropped. Links have `id`, `type`, `from {node, port}`, `to {node, port}`, `settings` (optional label, cap). Settings are integers only (factors in thousandths). Unknown settings keys are kept; a reader refuses a higher version; node types are never repurposed.
 
 Changes to the spike format:
 - Drop `factorList.arithmetic` (always exact).
 - The lack of progress of the stretch that contains the evacuation zone becomes its own `count` input (decision 4, `binds: line.lops_evac`), filled from the judge screen's existing slot for that stretch. In Line 2026 that one count feeds both the stretch's tile points and the evacuation multiplier, as the rules do (5.6 items 4 and 8: EZLP is the lack of progress "in the area containing an evacuation zone"); see "Settled after the builder check".
-- Each input node gets `binds`: the name of the judge-screen field that fills it today (`line.lops_section`, `line.lops_evac`, `line.exit`, `line.showed_up`, `line.victims`, `maze.lops`, `maze.misidentifications`, `maze.exit`, `maze.tiles`, `maze.victims`, `sim.score`, `sim.time`, …), or empty for a new input.
+- Each input node gets `binds`: the name of the judge-screen field that fills it today (`line.lops_section`, `line.lops_evac`, `line.exit`, `line.showed_up`, `line.victims`, `maze.lops`, `maze.misidentifications`, `maze.exit`, `maze.tiles`, `maze.victims`, `sim.score`, `sim.time`, …), or empty for a new input. `binds` is never edited in the graph: the bundled graphs ship with it set, and a node keeps it when copied or edited (its kind must still fit the field, else it's cleared and the check notes it). Users never see or choose it in the pop-ups.
 
 The graph replaces the schema-1 `definition` on `RuleSetVersion` (field name kept or renamed by the builder; folded into `rescue/migrations/0001_initial.py`, no new migration file). Existing rule sets in already-migrated databases are not converted: no production yet, so Portainer and local demos are wiped (Merge Danger), and the bundled library ships as graphs.
 
@@ -70,7 +70,7 @@ Adapters turn a judge log from today's judge screens into the run inputs keyed b
 
 ## Editor (inside the existing rule set pages)
 
-The rule set page keeps its list, versions, library and "used by" parts. Edit opens the graph canvas in the page's existing layout (not a separate app): palette, canvas, the live problem list and a read-only judge-screen preview built from the input nodes. Clicking a node or link opens a small pop-up form; Save stores a new version as today. Keyboard and screen-reader access as settled below. The spike's `graph.html` and `graph-engine.js` are the reference; the builder decides whether to port them to the app's JS conventions or rewrite.
+The rule set page keeps its list, versions, library and "used by" parts. Edit opens the graph canvas in the page's existing layout (not a separate app): palette, canvas and the live problem list. Clicking a node or link opens a small pop-up form with only rule settings (name, values, limits, link type); there are no judge-screen fields. Save stores a new version as today. Keyboard and screen-reader access as settled below. The spike's `graph.html` and `graph-engine.js` are the reference; the builder decides whether to port them to the app's JS conventions or rewrite.
 
 ### Settled after the builder check (my calls, marked for the user)
 
