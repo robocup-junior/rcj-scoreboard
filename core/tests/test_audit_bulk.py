@@ -286,7 +286,13 @@ def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
     preview = host_client.post(url, {"action": "import_csv", "file": upload})
 
     host_client.post(
-        url, {"action": "save", "source": "csv", "items": preview.context["items_json"]}
+        url,
+        {
+            "action": "save",
+            "source": "csv",
+            "items": preview.context["items_json"],
+            "plan_state": preview.context["plan_state"],
+        },
     )
 
     created = new_entries(before, RescueRun, LogEntry.Action.CREATE)
