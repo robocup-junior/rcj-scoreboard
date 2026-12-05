@@ -53,7 +53,8 @@
     </div>
     <div class="rg-main">
       {% card title="Rules" id="rg-canvas-card" %}
-        <p class="card-intro">Inputs on the left are what the judge records; they flow through calculations into the Final score. Click a node or a link to change it.</p>
+        <p class="card-intro">Inputs on the left are what the judge records; they flow through calculations into the Final score. Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. Drag the canvas's bottom-right corner to resize it.</p>
+        <div class="mb-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button></div>
         <div id="rg-canvas" class="rg-canvas" data-rg-canvas tabindex="0" aria-label="Rule graph"></div>
         <noscript><div class="alert alert-warning mt-2" role="status">The graph editor needs JavaScript.</div></noscript>
       {% endcard %}
@@ -87,5 +88,6 @@
 <dialog id="rg-dialog" class="rg-dialog" data-rg-dialog aria-labelledby="rg-popup-title"></dialog>
 <script src="{% static 'js/rule_graph_editor.js' %}"></script>
 <script src="{% static 'js/rule_graph_canvas.js' %}"></script>
+<script src="{% static 'js/rule_graph_resize.js' %}"></script>
 <script src="{% static 'js/rule_graph_dialogs.js' %}"></script>
 {% endblock %}

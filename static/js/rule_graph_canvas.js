@@ -5,11 +5,13 @@
 // the wrong direction or type while dragging. What it adds on RuleGraph:
 //   RuleGraph.addNode(type, at)  add a node of that palette type (defaults from the catalogue) at a
 //                                free spot, select it and return its id; it opens no pop-up
-// It calls RuleGraph.open(kind, id) when a node or link is clicked or gets Enter, and removes the
-// selected node (with its links) or link on Delete. DOM it draws, inside [data-rg-canvas]:
-//   .rg-node#rg-node-<id>     role=group, tabindex=0, data-rg-kind=node, data-rg-id; head .rg-node-head
+// A click selects a node or link (Shift/Ctrl/Cmd adds to the selection, a click on the empty canvas
+// clears it). It calls RuleGraph.open(kind, id) on a double click or Enter, and removes the selection
+// (a node with its links) on Delete or Backspace, with an Undo toast. DOM it draws, inside [data-rg-canvas]:
+//   .rg-node#rg-node-<id>     role=group, tabindex=0, data-rg-kind=node, data-rg-id; aria-current when
+//                             selected; head .rg-node-head
 //   .rg-port[data-node][data-port][data-dir][data-type]   button inside the node, with a .rg-dot
-//   g.rg-link#rg-link-<id>    role=button, tabindex=0, data-rg-kind=link, data-rg-id
+//   g.rg-link#rg-link-<id>    role=button, tabindex=0, aria-pressed=selected, data-rg-kind=link, data-rg-id
 //   #rg-hint                  the live region beside the canvas: why a wire was refused
 (function () {
   "use strict";
@@ -26,13 +28,14 @@
   var MARGIN = 40;
   var DRAG_AFTER = 4;
   var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them. " +
-    "Press Enter on a node or link to change it, Delete to remove it.";
+    "Click selects (Shift-click adds), double-click or Enter changes, Delete removes.";
   var types = (RG.palette && RG.palette.types) || {};
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
   var nodeEls = {};
   var linkEls = {};
   var drag = null;
   var suppressClick = false;
+  var pointerDown = false; // the focus a mouse press gives is not a selection: the click decides
 
   // ---- structure -------------------------------------------------------------------------------
   var inner = div("rg-inner");
@@ -159,8 +162,8 @@
       el.appendChild(row);
     }
     var problems = found.errors + found.notes;
-    el.setAttribute("aria-label", (node.label || info.label) + ", " + info.label + ", " +
-      (problems ? plural(problems, "problem") : "no problems"));
+    el._label = (node.label || info.label) + ", " + info.label + ", " +
+      (problems ? plural(problems, "problem") : "no problems");
   }
 
   function fill(el, node, used) {
@@ -174,6 +177,7 @@
       build(el, node, ports, found, used);
     }
     el.className = "rg-node" + (found.errors ? " rg-invalid" : found.notes ? " rg-note" : "");
+    el.classList.toggle("is-selected", el._on === true);
     if (!(drag && drag.moving && drag.id === node.id) && node.pos) {
       el.style.left = node.pos.x + "px";
       el.style.top = node.pos.y + "px";
@@ -281,21 +285,27 @@
     drawLinks();
   }
 
-  function applySelection() {
-    var sel = RG.state.selection;
-    Object.keys(nodeEls).forEach(function (id) { mark(nodeEls[id], sel.kind === "node" && sel.id === id); });
-    Object.keys(linkEls).forEach(function (id) {
-      var g = linkEls[id];
-      var on = sel.kind === "link" && sel.id === id;
-      mark(g, on);
-      g.classList.toggle("is-selected", on);
-    });
+  function isSelected(kind, id) {
+    return RG.state.selected.some(function (item) { return item.kind === kind && item.id === id; });
   }
 
-  function mark(el, on) {
-    el.classList.toggle("is-selected", on);
-    if (on) el.setAttribute("aria-current", "true");
-    else el.removeAttribute("aria-current");
+  // A node is a group (aria-selected is not valid on one): aria-current and ", selected" in its name.
+  // A link is a button: aria-pressed.
+  function applySelection() {
+    Object.keys(nodeEls).forEach(function (id) {
+      var el = nodeEls[id];
+      var on = isSelected("node", id);
+      el._on = on;
+      el.classList.toggle("is-selected", on);
+      if (on) el.setAttribute("aria-current", "true");
+      else el.removeAttribute("aria-current");
+      el.setAttribute("aria-label", el._label + (on ? ", selected" : ""));
+    });
+    Object.keys(linkEls).forEach(function (id) {
+      var on = isSelected("link", id);
+      linkEls[id].classList.toggle("is-selected", on);
+      linkEls[id].setAttribute("aria-pressed", on ? "true" : "false");
+    });
   }
 
   // ---- placing nodes ---------------------------------------------------------------------------
@@ -557,55 +567,94 @@
     return target.closest ? target.closest("[data-rg-kind]") : null;
   }
 
+  function nameOf(item) {
+    if (item.kind === "node") return nodeName(item.id);
+    var link = RG.state.graph.links.filter(function (l) { return l.id === item.id; })[0];
+    return link ? "link from " + nodeName(link.from.node) + " to " + nodeName(link.to.node) : "link";
+  }
+
+  function announceSelection() {
+    var chosen = RG.state.selected;
+    say(!chosen.length ? "Nothing selected." : chosen.length === 1 ? "Selected " + nameOf(chosen[0]) + "." :
+      "Selected " + chosen.length + " items.");
+  }
+
+  canvas.addEventListener("pointerdown", function () { pointerDown = true; }, true);
+  document.addEventListener("pointerup", function () {
+    setTimeout(function () { pointerDown = false; }, 0);
+  });
+
   canvas.addEventListener("click", function (ev) {
     if (suppressClick) {
       suppressClick = false;
       return;
     }
+    var more = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+    var item = itemOf(ev.target);
+    if (item) RG.select(item.dataset.rgKind, item.dataset.rgId, more);
+    else if (ev.target === canvas || ev.target === inner || ev.target === svg) {
+      if (more) return;
+      RG.select(null);
+    } else return;
+    announceSelection();
+  });
+
+  canvas.addEventListener("dblclick", function (ev) {
     var item = itemOf(ev.target);
     if (item) RG.open(item.dataset.rgKind, item.dataset.rgId);
-    else if (ev.target === canvas || ev.target === inner || ev.target === svg) RG.select(null);
   });
 
   canvas.addEventListener("keydown", function (ev) {
     var item = itemOf(ev.target);
-    if (!item || item !== ev.target) return; // keys on a port button keep their own meaning
-    var kind = item.dataset.rgKind;
-    var id = item.dataset.rgId;
-    if (ev.key === "Enter" || (ev.key === " " && kind === "link")) {
+    var gone = ev.key === "Delete" || ev.key === "Backspace";
+    if (ev.target !== canvas && (!item || item !== ev.target)) return; // keys on a port button keep their own meaning
+    if (!item && !gone) return;
+    if (gone) {
       ev.preventDefault();
-      RG.open(kind, id);
-    } else if (ev.key === "Delete" || ev.key === "Backspace") {
+      var focused = item && { kind: item.dataset.rgKind, id: item.dataset.rgId };
+      // The focused item is deleted alone unless it is part of the selection.
+      remove(!focused || isSelected(focused.kind, focused.id) ? RG.state.selected.slice() : [focused]);
+    } else if (ev.key === "Enter" || (ev.key === " " && item.dataset.rgKind === "link")) {
       ev.preventDefault();
-      remove(kind, id);
+      RG.open(item.dataset.rgKind, item.dataset.rgId);
     }
   });
 
   canvas.addEventListener("focusin", function (ev) {
     var item = itemOf(ev.target);
-    var sel = RG.state.selection;
-    if (item && (sel.kind !== item.dataset.rgKind || sel.id !== item.dataset.rgId)) {
-      RG.select(item.dataset.rgKind, item.dataset.rgId);
-    }
+    if (pointerDown || !item || isSelected(item.dataset.rgKind, item.dataset.rgId)) return;
+    RG.select(item.dataset.rgKind, item.dataset.rgId);
   });
 
-  function remove(kind, id) {
-    var name = kind === "node" ? nodeName(id) : "";
-    var before = RG.state.graph.links.length;
-    RG.update(function (graph) {
-      if (kind === "node") {
-        graph.nodes = graph.nodes.filter(function (n) { return n.id !== id; });
-        graph.links = graph.links.filter(function (l) { return l.from.node !== id && l.to.node !== id; });
-      } else {
-        graph.links = graph.links.filter(function (l) { return l.id !== id; });
-      }
+  function remove(targets) {
+    var graph = RG.state.graph;
+    var nodes = {};
+    var links = {};
+    targets.forEach(function (t) { (t.kind === "node" ? nodes : links)[t.id] = true; });
+    var nodeCount = graph.nodes.filter(function (n) { return nodes[n.id]; }).length;
+    var linkCount = graph.links.filter(function (l) {
+      return links[l.id] || nodes[l.from.node] || nodes[l.to.node];
+    }).length;
+    if (!nodeCount && !linkCount) return;
+    var name = nodeCount === 1 ? nodeName(Object.keys(nodes)[0]) : "";
+    var before = JSON.parse(JSON.stringify(graph));
+    RG.update(function (g) {
+      g.nodes = g.nodes.filter(function (n) { return !nodes[n.id]; });
+      g.links = g.links.filter(function (l) { return !links[l.id] && !nodes[l.from.node] && !nodes[l.to.node]; });
     });
     RG.select(null);
     canvas.focus();
-    var gone = before - RG.state.graph.links.length;
-    say(kind === "node"
-      ? "Removed " + name + (gone ? " and " + plural(gone, "link") : "") + "."
-      : "Removed the link.");
+    var parts = [];
+    if (nodeCount) parts.push(name || plural(nodeCount, "node"));
+    if (linkCount) parts.push(plural(linkCount, "link"));
+    var text = "Removed " + parts.join(" and ") + ".";
+    say(text);
+    if (window.rcjToast) {
+      window.rcjToast(text, { level: "success", undo: function () {
+        RG.update(function () { return before; });
+        say("Put back.");
+      } });
+    }
   }
 
   // A node is as tall as its ports, which the stored positions do not know: push a node down below

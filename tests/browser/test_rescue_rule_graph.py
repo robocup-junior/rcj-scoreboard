@@ -215,6 +215,122 @@ def test_delete_removes_a_selected_node_and_its_links(host_page, smoke):
     expect(page.locator(".rg-link")).to_have_count(0)
 
 
+def _on_link(page, action: str):
+    """Click or double-click the middle of the first link: its path is a flat line, so Playwright
+    finds no box to aim at."""
+    x, y = page.evaluate(
+        """() => {
+            const p = document.querySelector(".rg-link-hit");
+            const pt = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(p.getScreenCTM());
+            return [pt.x, pt.y];
+        }"""
+    )
+    getattr(page.mouse, action)(x, y)
+
+
+def _two_nodes(page):
+    _bare_canvas(page, [("a", "fixed", 20, 40), ("b", "rounding", 330, 40)])
+    return page.locator("#rg-node-a .rg-node-head"), page.locator("#rg-node-b .rg-node-head")
+
+
+def test_a_click_selects_a_node_without_opening_it_and_says_so(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    head_a, _ = _two_nodes(page)
+    head_a.click()
+    node = page.locator("#rg-node-a")
+    expect(node).to_have_attribute("aria-current", "true")
+    expect(node).to_have_attribute("aria-label", re.compile(r", selected$"))
+    expect(node).to_have_class(re.compile(r"\bis-selected\b"))
+    expect(page.locator("#rg-hint")).to_have_text(re.compile(r"^Selected "))
+    expect(page.locator("#rg-dialog")).to_be_hidden()
+    # A click on the empty canvas clears it.
+    box = page.locator("#rg-canvas").bounding_box()
+    page.mouse.click(box["x"] + box["width"] - 80, box["y"] + box["height"] - 80)
+    expect(node).not_to_have_attribute("aria-current", "true")
+    expect(page.locator("#rg-hint")).to_have_text("Nothing selected.")
+    assert page.evaluate("RuleGraph.state.selected.length") == 0
+
+
+def test_a_click_selects_a_link_and_a_drag_does_not_select(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    head_a, _ = _two_nodes(page)
+    _drag(page, _port(page, "a", "points"), _port(page, "b", "in"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    link = page.locator(".rg-link").first
+    expect(link).to_have_attribute("aria-pressed", "false")
+    _on_link(page, "click")
+    expect(link).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#rg-dialog")).to_be_hidden()
+    page.mouse.click(5, 5)  # off the canvas: nothing changes
+    box = head_a.bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 20, box["y"] + 60, steps=4)
+    page.mouse.up()
+    # The drag moved the node and left the selection as it was.
+    expect(link).to_have_attribute("aria-pressed", "true")
+    assert page.evaluate("RuleGraph.state.selected.map((i) => i.kind + i.id).join()").startswith(
+        "link"
+    )
+
+
+def test_shift_click_adds_to_the_selection_and_delete_removes_both(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    head_a, head_b = _two_nodes(page)
+    head_a.click()
+    head_b.click(modifiers=["Shift"])
+    expect(page.locator(".rg-node.is-selected")).to_have_count(2)
+    expect(page.locator("#rg-hint")).to_have_text("Selected 2 items.")
+    page.keyboard.press("Delete")
+    page.wait_for_function("RuleGraph.state.graph.nodes.length === 1")
+    assert [n["id"] for n in _graph(page)["nodes"]] == ["final"]
+    # Undo puts both back.
+    page.get_by_role("button", name="Undo").click()
+    page.wait_for_function("RuleGraph.state.graph.nodes.length === 3")
+
+
+def test_a_double_click_opens_the_pop_up_of_a_node_and_of_a_link(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    head_a, _ = _two_nodes(page)
+    _drag(page, _port(page, "a", "points"), _port(page, "b", "in"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    dialog = page.locator("#rg-dialog")
+    head_a.dblclick()
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("#rg-popup-title")).to_have_text(
+        page.evaluate("RuleGraph.palette.types.fixed.label")
+    )
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    _on_link(page, "dblclick")
+    expect(dialog).to_be_visible()
+
+
+def test_the_canvas_size_is_kept_across_reloads_and_resets(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    # The browser's resize handle sets the inline size; set it the same way.
+    page.evaluate(
+        "() => { const c = document.getElementById('rg-canvas'); c.style.width = '640px'; c.style.height = '420px'; }"
+    )
+    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size') !== null")
+    page.reload()
+    page.wait_for_function("window.RuleGraph")
+    canvas = page.locator("#rg-canvas")
+    expect(canvas).to_have_css("height", "420px")
+    expect(canvas).to_have_css("width", "640px")
+    page.get_by_role("button", name="Default size").click()
+    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size')") is None
+    assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
+    page.reload()
+    page.wait_for_function("window.RuleGraph")
+    assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
+
+
 def _loose_ceiling(page):
     """A Ceiling with no number, on a bare canvas, once the server has described its ports."""
     _bare_canvas(page, [("c1", "ceiling", 20, 40)])

@@ -1,11 +1,13 @@
 // The rule graph editor's client state (templates/rescue/rule_set_editor.html). Rule logic stays on
 // the server: this keeps the draft graph in the hidden field, asks the server to check it after each
 // change, and draws the problem list. Later scripts (canvas, pop-ups) build on window.RuleGraph:
-//   RuleGraph.state            {graph, selection: {kind, id}, problems, ports, cleared}
+//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, cleared}
+//                              (selection is the last of selected: the item Enter opens)
 //   RuleGraph.update(fn)       fn(graph) edits state.graph in place (or returns a new graph)
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
 //                              "open" ({kind, id, field}: open the pop-up of that node or link)
-//   RuleGraph.select(kind, id) select a node or link (kind null clears), and focus its element
+//   RuleGraph.select(kind, id, add)  select a node or link (kind null clears), and focus its element;
+//                              add true toggles it in the selection instead of replacing it
 //   RuleGraph.open(kind, id, field)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
 //   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
@@ -35,6 +37,7 @@
     state: {
       graph: parse(field.value),
       selection: { kind: null, id: "" },
+      selected: [],
       problems: data.problems || [],
       ports: data.ports || {},
       cleared: [],
@@ -187,11 +190,19 @@
   }
 
   // ---- selection and the problem list ------------------------------------------------------
-  RG.select = function (kind, id) {
-    RG.state.selection = { kind: kind || null, id: kind ? id : "" };
+  RG.select = function (kind, id, add) {
+    var chosen = RG.state.selected;
+    if (!kind) chosen = [];
+    else if (add) {
+      var rest = chosen.filter(function (item) { return item.kind !== kind || item.id !== id; });
+      chosen = rest.length === chosen.length ? chosen.concat({ kind: kind, id: id }) : rest;
+    } else chosen = [{ kind: kind, id: id }];
+    RG.state.selected = chosen;
+    var last = chosen[chosen.length - 1];
+    RG.state.selection = last ? { kind: last.kind, id: last.id } : { kind: null, id: "" };
     emit("select", RG.state.selection);
-    if (!kind) return;
-    var element = document.getElementById("rg-" + kind + "-" + id);
+    if (!kind || !chosen.length) return;
+    var element = document.getElementById("rg-" + last.kind + "-" + last.id);
     if (element) element.focus();
   };
 
