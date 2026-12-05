@@ -1,8 +1,8 @@
 """Unit tests for rescue.schedule_generator (pure, no DB)."""
 
 import random
-from datetime import UTC, datetime, time
-from itertools import pairwise
+from datetime import UTC, datetime, time, timedelta
+from itertools import pairwise, product
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -10,6 +10,7 @@ import pytest
 from rescue.schedule_generator import (
     SCHEDULE_MODE_FIXED_MAP,
     SCHEDULE_MODE_SCRAMBLED,
+    fields_change_maps,
     generate_schedule,
     validate_schedule_inputs,
 )
@@ -453,3 +454,89 @@ def test_with_fewer_fields_than_maps_a_team_keeps_its_slot_and_the_group_is_the_
         ("M2", 2),
         ("M3", 3),
     }
+
+
+@pytest.mark.parametrize("map_change_minutes", [None, 20])
+@pytest.mark.parametrize(
+    ("n_fields", "n_maps", "n_teams"), list(product(range(1, 6), range(1, 6), range(3, 13)))
+)
+def test_scrambled_every_team_plays_every_map_once_whatever_the_field_and_map_counts(
+    n_fields, n_maps, n_teams, map_change_minutes
+):
+    maps = [f"M{i}" for i in range(n_maps)]
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=[f"T{i}" for i in range(n_teams)],
+            rounds=[f"R{i}" for i in range(n_maps)],
+            fields=[f"F{i}" for i in range(n_fields)],
+            maps=maps,
+            days=None,
+            slot_minutes=[12] * n_maps,
+            map_change_minutes=map_change_minutes,
+        )
+    )
+    assert len(runs) == n_teams * n_maps  # each team once per round
+    for team in {r.team_name for r in runs}:
+        mine = [r for r in runs if r.team_name == team]
+        assert sorted(r.map_name for r in mine) == maps, (team, [r.map_name for r in mine])
+        assert len({r.round_name for r in mine}) == n_maps
+        assert len({r.start_time for r in mine}) == n_maps  # never two runs at once
+    assert len({(r.field_name, r.start_time) for r in runs}) == len(runs)  # no field twice
+    slots = {}
+    for round_name in {r.round_name for r in runs}:
+        times = sorted({r.start_time for r in runs if r.round_name == round_name})
+        for r in runs:
+            if r.round_name == round_name:
+                slots.setdefault(r.team_name, set()).add(times.index(r.start_time))
+    assert all(len(per_round) == 1 for per_round in slots.values())  # the same running order
+
+
+def test_the_map_change_time_is_asked_when_a_field_changes_its_map():
+    assert not fields_change_maps(4, 4) and not fields_change_maps(4, 2)
+    assert fields_change_maps(2, 4) and fields_change_maps(2, 3) and fields_change_maps(4, 3)
+    assert (
+        fields_change_maps(3, 2) and not fields_change_maps(0, 3) and not fields_change_maps(3, 0)
+    )
+
+
+def _pushed_round(pushed_to, *, slot=120):
+    """Two rounds on two days; the calendar pushes R1 (``slot`` minutes) to ``pushed_to``."""
+
+    def fit(start, length, pairs):
+        return pushed_to if start < pushed_to and length == timedelta(minutes=slot) else start
+
+    runs = _one_lane(
+        rounds=["R1", "R2"],
+        days=2,
+        slot_minutes=[slot, 10],
+        break_minutes=15,
+        start_time=datetime(2026, 7, 17, 9, 0),
+        fit=fit,
+    )
+    return runs[0].start_time, runs[1].start_time
+
+
+def test_a_round_pushed_to_after_the_next_mornings_start_is_followed_by_the_break():
+    # R1 runs 09:30-11:30 on the 18th, past the 10:00 start: R2 follows after the 15-minute break.
+    first, second = _pushed_round(datetime(2026, 7, 18, 9, 30))
+    assert first == datetime(2026, 7, 18, 9, 30)
+    assert second == datetime(2026, 7, 18, 11, 45)
+
+
+def test_a_round_pushed_to_end_before_the_next_mornings_start_is_followed_by_the_morning():
+    # R1 runs 07:00-09:00 on the 18th: the morning start (10:00) is later than the break.
+    first, second = _pushed_round(datetime(2026, 7, 18, 7, 0))
+    assert (first, second) == (datetime(2026, 7, 18, 7, 0), datetime(2026, 7, 18, 10, 0))
+
+
+def test_a_new_day_needs_no_map_change_time_but_a_change_on_the_same_day_does():
+    # 2 fields, 4 maps, map change 30: R2 follows R1 after the break (the same maps stay), R3
+    # (new maps) after 30 minutes; the day cut is off, and no morning start is imposed.
+    runs = generate_schedule(
+        **_base_kwargs(
+            rounds=["R1", "R2", "R3", "R4"], days=None, map_change_minutes=30, break_minutes=10
+        )
+    )
+    starts = _round_starts(runs)
+    assert starts["R2"] - starts["R1"] == timedelta(minutes=35)
+    assert starts["R3"] - starts["R2"] == timedelta(minutes=55)

@@ -5,8 +5,8 @@
 //   data-check="picked"   a wrapper (a pick list): at least one box or radio named
 //                         data-check-name is ticked (a control outside the form with form="id" counts)
 //   data-check="filled"   an input: not empty
-//   data-check="min"      an input: a whole number of at least data-check-min (empty passes unless
-//                         data-check-required is set)
+//   data-check="min"      an input: a whole number of at least data-check-min (and at most
+//                         data-check-max when set; empty passes unless data-check-required is set)
 //   data-check-message    the text shown under the element (a div.invalid-feedback, role="alert")
 //   data-check-for        "a b": the rule applies only to the submit button whose value is a or b
 //   data-check-dim        on a submit button: aria-disabled (dimmed, still clickable) while one of the rules
@@ -33,7 +33,9 @@
     if (kind === "filled") return value === "";
     if (kind === "min") {
       if (value === "") return rule.hasAttribute("data-check-required");
-      return !/^-?\d+$/.test(value) || parseInt(value, 10) < parseInt(rule.getAttribute("data-check-min"), 10);
+      var most = rule.getAttribute("data-check-max");
+      return !/^-?\d+$/.test(value) || parseInt(value, 10) < parseInt(rule.getAttribute("data-check-min"), 10)
+        || (most !== null && parseInt(value, 10) > parseInt(most, 10));
     }
     return false;
   }

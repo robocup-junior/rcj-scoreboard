@@ -162,3 +162,19 @@ def test_the_generator_says_what_is_missing_before_it_posts(host_page, smoke):
     ):
         expect(page.get_by_text(message)).to_be_visible()
     expect(page.locator("[data-plan-form]")).to_have_count(0)  # nothing was posted
+
+
+def test_add_rounds_says_when_a_number_is_out_of_range_before_it_posts(host_page, smoke):
+    stage = _run_stage(smoke.tournament)
+    page = host_page
+    page.goto(_runs_url(smoke.tournament, stage.league, stage))
+    page.locator("#id_count").fill("25")
+    page.get_by_label("Run length (minutes)").fill("500")
+    page.get_by_role("button", name="Add rounds").click()
+    expect(
+        page.get_by_text("Add 1 to 20 rounds: enter a whole number in that range.")
+    ).to_be_visible()
+    expect(
+        page.get_by_text("Enter the run length as a whole number of minutes, 1 to 480.")
+    ).to_be_visible()
+    assert not stage.rescue_rounds.exists()

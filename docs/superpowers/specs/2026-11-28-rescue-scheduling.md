@@ -43,20 +43,28 @@ One page, top to bottom (cards, DESIGN.md):
 1. **Rounds** card: the stage's rounds (name, run length, runs), "Add N rounds of M minutes"
    (named on from the last R-number), a run length per round, Delete while a round has no runs.
 2. **Schedule** card with two tabs, Generate and Import CSV (the CSV format as today). Generate
-   keeps the generator's distribution (teams × rounds × fields, scrambled or fixed map, small
-   break, lunch); the run length now comes from each round, not a form field. The old rule
-   "rounds must divide by the number of fields" (and the Days box it needed) goes: every selected
-   field gets runs, the days follow from rounds / fields rounded up (the scenario run of
-   2026-11-28 had 3 rounds on 4 fields). Optional judges: pick people holding the Rescue judge
-   role; each field gets one of them in turn.
+   keeps the generator's distribution (teams x rounds x fields, scrambled or fixed map); the run
+   length comes from each round, not a form field. One break between rounds (a number of minutes,
+   rounded up to 5), and, when a field changes its map between rounds, a "Time to change a
+   field's map" (empty: one map per field per day, the rounds split over `ceil(rounds / fields)`
+   days). Scrambled gives every team every map once, whatever the number of fields and maps; the
+   teams keep the same running order every round and only change field. The old rule "rounds
+   must divide by the number of fields" (and the Days box it needed) goes: every selected field
+   gets runs. The fields and the maps are pick lists, and so are the teams (no team search).
+   Optional judges: pick people holding the Rescue judge role; each field gets one of them in
+   turn. The form checks what is missing before it posts.
 3. **Preview** (after Generate or Import, nothing written): the small calendar with the proposed
    runs dashed, every planned day side by side, the rescue field columns; drag a run to another
    time or field and the server's run move check (`rescue.calendar_moves.evaluate_run_move`)
    answers live, on the card and in the table below it (round, team, field, time, judge, checks;
-   a judge can be changed there). Save writes the runs (and judge seats) as they are shown.
-4. **Runs** list: the saved runs with the saved filter bar (round, field, status, team search),
-   a "No judge" pill where nobody judges, a "Judge busy" pill when the judge is on another run
-   then, and bulk actions on the ticked runs: Assign judge, Delete.
+   a judge can be changed there). Save writes the runs (and judge seats) as they are shown, once: a second post of the same preview, or one made after the stage's runs changed, saves nothing. The Runs filters wait while a preview is open.
+4. **Runs** list: the saved runs with the saved filter bar (round, field, status, team), a "No
+   judge" pill where nobody judges, a "Judge busy" pill when the judge is on another run then.
+   The bulk bar under the table appears once runs are ticked: Assign judge, Set status (Not
+   started, No show, and Scored to reopen a Signed run) and Delete. The run statuses are Not
+   started, Running, Scored, Signed and No show; Ready and Cancelled are gone (Delete a run
+   that will not be played). One rule table (`rescue.run_writes.plan_status`) decides every
+   status move: the bulk bar, the run edit page and the judge's No show button.
 
 The old schedule URL (`rescue:stage_schedule`) is removed, not redirected: the to-do item and
 every link point at the Runs page. The tournament-wide Rounds page (`rescue:rounds`), its delete

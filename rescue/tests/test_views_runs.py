@@ -272,3 +272,15 @@ def test_rescue_write_denial_names_the_role(client, page):
     assert (
         role_denied_message("Rescue committee and organizers", tournament) in resp.content.decode()
     )
+
+
+def test_add_rounds_refuses_a_count_and_a_length_past_their_maximum(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    client.force_login(_staff(tournament, "rescue.committee"))
+    for data in ({"count": 21, "slot_minutes": 12}, {"count": 3, "slot_minutes": 481}):
+        resp = client.post(
+            _runs_url(tournament, stage.league, stage), {"action": "add_rounds", **data}
+        )
+        assert resp.status_code == 400
+    assert not stage.rescue_rounds.exists()

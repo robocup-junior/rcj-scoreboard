@@ -15,7 +15,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, ProtectedError
+from django.db.models import Count, Max, ProtectedError
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -215,7 +215,6 @@ class RescueRunsView(
             "page": page,
             "page_query": query.urlencode(),
             "runs": page.object_list,
-            "played_statuses": PLAYED_RUN_STATUSES,
             "bulk_status_choices": BULK_STATUS_CHOICES,
             "can_set_status": Cap.RESULTS_ENTER in self.staff.caps(stage.league)
             and not self.tournament.is_archived,
@@ -244,6 +243,7 @@ class RescueRunsView(
             "planned": list(zip(planned, items, strict=True)),
             "items_json": json.dumps(items),
             "plan_data": {"items": items, "groups": ["rescue"]},
+            "plan_state": self.stage_state(self.run_stage),
             "source": source,
             "warned": sum(1 for p in planned if p.reasons),
         }
@@ -399,8 +399,22 @@ class RescueRunsView(
         plan.check(stage, planned)
         return JsonResponse({"items": plan.to_json(self.tournament, planned)})
 
+    def stage_state(self, stage) -> str:
+        """The stage's runs as a preview saw them (how many, the newest): a preview saves only
+        while this still holds, so a second post of the same Save (a double click, a reload) or
+        a save after the runs changed writes nothing."""
+        seen = RescueRun.objects.filter(stage=stage).aggregate(n=Count("pk"), last=Max("pk"))
+        return f"{seen['n']}:{seen['last'] or 0}"
+
     def save(self, request, stage):
         source = request.POST.get("source", "")
+        if request.POST.get("plan_state") != self.stage_state(stage):
+            messages.error(
+                request,
+                "Nothing was saved: the runs of this stage changed after the preview was made "
+                "(or it was already saved). Preview again to see where things stand.",
+            )
+            return redirect(self.page_url())
         try:
             planned = plan.parse(stage, request.POST.get("items", ""))
         except plan.PlanError as exc:

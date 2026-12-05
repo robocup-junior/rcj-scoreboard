@@ -9,6 +9,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
+from django.db.models import Count, Max
 from django.urls import reverse
 
 from core.calendar.page import build_calendar_data
@@ -69,9 +70,20 @@ class World:
         }
         return self.client.post(self.url, data)
 
-    def save(self, items, source="generated"):
+    def state(self):
+        """The stage's runs as the preview carries them (``plan_state``)."""
+        seen = RescueRun.objects.filter(stage=self.stage).aggregate(n=Count("pk"), last=Max("pk"))
+        return f"{seen['n']}:{seen['last'] or 0}"
+
+    def save(self, items, source="generated", plan_state=None):
         return self.client.post(
-            self.url, {"action": "save", "source": source, "items": json.dumps(items)}
+            self.url,
+            {
+                "action": "save",
+                "source": source,
+                "items": json.dumps(items),
+                "plan_state": self.state() if plan_state is None else plan_state,
+            },
         )
 
 
@@ -372,3 +384,45 @@ def test_the_generator_refuses_what_the_browser_checks_before_posting(client, ba
     response = w.generate(**bad)
     assert response.status_code == 400
     assert not RescueRun.objects.exists()
+
+
+def test_a_preview_is_saved_once_a_second_post_of_the_same_save_writes_nothing(client):
+    w = World(client)
+    response = w.generate()
+    state = response.context["plan_state"]
+    items = _items(response)
+
+    assert w.save(items, plan_state=state).status_code == 302
+    assert RescueRun.objects.filter(stage=w.stage).count() == 8
+
+    second = w.save(items, plan_state=state)  # a double click, a reload of the saved page
+    assert second.status_code == 302
+    assert RescueRun.objects.filter(stage=w.stage).count() == 8
+    assert "already saved" in " ".join(str(m) for m in get_messages(second.wsgi_request))
+
+
+def test_a_preview_made_before_the_runs_changed_is_refused(client):
+    w = World(client)
+    response = w.generate()
+    RescueRunFactory(stage=w.stage)  # someone adds a run in another tab
+    assert w.save(_items(response), plan_state=response.context["plan_state"]).status_code == 302
+    assert RescueRun.objects.filter(stage=w.stage).count() == 1
+
+
+def test_a_post_without_the_previews_state_saves_nothing(client):
+    w = World(client)
+    items = _items(w.generate())
+    client.post(w.url, {"action": "save", "source": "generated", "items": json.dumps(items)})
+    assert not RescueRun.objects.filter(stage=w.stage).exists()
+
+
+def test_the_runs_filters_wait_while_a_preview_is_open(client):
+    """A filter reloads the page by GET, which has no preview: it would drop the proposed runs
+    and every drag and judge pick without a word."""
+    w = World(client)
+    RescueRunFactory(stage=w.stage, round=w.rounds[0], field=w.fields[0], map=w.maps[0])
+    assert "runs-round" in client.get(w.url).content.decode()
+
+    preview = w.generate().content.decode()
+    assert "Proposed runs" in preview
+    assert "runs-round" not in preview and "The filters wait while a preview is open" in preview

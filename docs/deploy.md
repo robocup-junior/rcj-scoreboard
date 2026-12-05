@@ -159,6 +159,11 @@ demo scenario (`demo-scenario/fixes/rounds-per-stage.py`, run with `manage.py sh
 each tournament round per stage that has runs in it, copies rounds without runs to every Rescue
 run stage, and writes an Activity entry per tournament.
 
+The same release removes the run statuses Ready and Cancelled (the choices are in `0001_initial`
+too). A kept database still holds runs with those values and no rule handles them: convert Ready
+runs to Not started (`pending`) and delete the Cancelled runs, with the one-off script kept next
+to the project notes (`project-map/582-statuses.py`, run with `manage.py shell`), or wipe it.
+
 ## Notes for the migration reset release (#556)
 
 The migrations of core, soccer, rescue, documents, inspection and interviews were replaced by

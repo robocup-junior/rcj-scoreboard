@@ -112,17 +112,23 @@
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="source" value="{{ source }}">
     <input type="hidden" name="items" value="{{ items_json }}">
-    <button type="submit" class="btn btn-primary">Save</button>
+    <input type="hidden" name="plan_state" value="{{ plan_state }}">
+    <button type="submit" class="btn btn-primary" data-submit-once>Save</button>
     <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
     <span class="muted">Saves these runs{% if source == "csv" %} from the CSV{% endif %} with their judges; the warnings stay visible on the calendar.</span>
   </form>
   {% endif %}
 {% endcard %}
-{{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/plan_preview.js' %}" defer></script>
+{{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/plan_preview.js' %}" defer></script><script src="{% static 'js/submit_once.js' %}" defer></script>
 {% endif %}
 
 {% card title="Runs" id="runs" flush=True %}
-  {% include "_saved_filter_bar.html" with controls="rescue/_run_filter_controls.html" live=1 %}
+  {% if planned %}
+    {# A filter reloads the page by GET, which has no preview: while one is open, the filters wait (the runs shown follow the saved filter). #}
+    <p class="panel-body muted mb-0" data-filters-wait>The filters wait while a preview is open: save or cancel it first.</p>
+  {% else %}
+    {% include "_saved_filter_bar.html" with controls="rescue/_run_filter_controls.html" live=1 %}
+  {% endif %}
   {% if runs %}
   <div class="table-wrap">
     <table class="table table-sm stack" aria-label="Runs">
@@ -168,7 +174,7 @@
       <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
     </div>
     <div class="bulk-pair">
-      <div class="bulk-field"><div data-check="picked" data-check-name="judge" data-check-for="assign_judge" data-check-message="Pick a judge, or Nobody yet, to assign.">{# selected="-" matches no row: nothing is ticked, not even "Nobody yet", so Assign judge is refused until a pick is made #}{% picklist "judge" judges selected="-" single=True empty="Pick a judge" label="Judge for the ticked runs" id="bulk-judge" rows=4 %}</div></div>
+      <div class="bulk-field"><div data-check="picked" data-check-name="judge" data-check-for="assign_judge" data-check-message="Pick a judge, or Nobody yet, to assign.">{# selected="-" matches no row. Without it the list ticks its "Nobody yet" row, and an untouched bar would assign nobody; with it nothing is ticked until a pick is made #}{% picklist "judge" judges selected="-" single=True empty="Pick a judge" label="Judge for the ticked runs" id="bulk-judge" rows=4 %}</div></div>
       <button type="submit" class="btn btn-field btn-primary" name="action" value="assign_judge" data-check-dim>Assign judge</button>
     </div>
     {% if can_set_status %}

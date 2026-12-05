@@ -11,7 +11,7 @@ what a move would mean, like ``soccer.calendar.moves.evaluate`` does for a match
   then (another run, a match, a calendar item holding it), the team is busy (its match, run or
   calendar item), or a judge seated on the run is busy (another run's seat, a match they
   referee, a calendar item seat);
-* played: a running, scored or signed run moves only with the red confirmation, as a played
+* played: a running, scored, signed or no-show run moves only with the red confirmation, as a played
   match.
 
 Lengths are ``RescueRun.length`` (the round's slot), the same the calendar card shows.
@@ -54,8 +54,8 @@ OUTSIDE_HOURS = "run_outside_hours"
 TEST_FIELD = "run_test_field"
 PLAYED = "played_run"
 PLAYED_SENTENCE = (
-    "This run is being played or has been played (running, scored or signed). Moving it "
-    "changes when it was played."
+    "This run is being played or has been played (running, scored, signed or a no show). "
+    "Moving it changes when it was played."
 )
 PLAYED_STATUSES = (
     RescueRun.Status.RUNNING,

@@ -276,3 +276,12 @@ def test_clearing_the_score_in_the_form_wipes_what_the_form_does_not_show(client
         0,
         {},
     )
+
+
+def test_the_bulk_judge_list_starts_with_nothing_ticked_not_even_nobody_yet(client):
+    """Left to itself the list ticks its "Nobody yet" row, and an untouched bar would unassign."""
+    stage, url = _page(client)
+    RescueRunFactory(stage=stage, status=S.PENDING)
+    page = client.get(url).content.decode()
+    judge = page.split('id="bulk-judge"')[1].split('id="bulk-status"')[0]
+    assert 'type="radio"' in judge and "checked" not in judge

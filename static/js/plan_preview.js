@@ -92,7 +92,8 @@
       return;
     }
     unchecked.clear();
-    j.items.forEach((it, n) => Object.assign(slots[n], { level: it.level, reasons: it.reasons, when: it.when, where: it.where }));
+    // The answer's end is the length the saved run will have (its round's), whatever a resize drew.
+    j.items.forEach((it, n) => Object.assign(slots[n], { level: it.level, reasons: it.reasons, when: it.when, where: it.where, end: it.end || slots[n].end }));
     cal.setProposed(proposed());
     if (input) input.value = JSON.stringify(slots);
     fill();

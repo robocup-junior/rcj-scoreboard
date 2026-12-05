@@ -11,14 +11,14 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.roles import ROLES, Cap
-from core.tests.factories import TeamFactory, TournamentFactory
+from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from inspection.tests.factories import LeagueInspectionFactory
 from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
-from rescue.models import RescueRankingConfig, RescueRun
+from rescue.models import RescueRankingConfig, RescueRun, RunPerson
 from rescue.ranking import compute_ranking
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
@@ -30,6 +30,7 @@ from rescue.tests.views_helpers import (
     _runs_url,
     _staff,
 )
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -63,9 +64,7 @@ def _world(stage_type=RESCUE_STAGE_TYPE_LINE, **run):
 
 @pytest.mark.parametrize("stage_type", list(JUDGE_URLS))
 def test_the_judges_no_show_scores_zero_and_locks_the_run(client, stage_type):
-    tournament, stage, run = _world(
-        stage_type, status=RescueRun.Status.RUNNING, score=40, raw_score=40, time_seconds=90
-    )
+    tournament, stage, run = _world(stage_type, status=RescueRun.Status.PENDING, score=0)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     url = _judge_url(stage, run)
 
@@ -82,6 +81,27 @@ def test_the_judges_no_show_scores_zero_and_locks_the_run(client, stage_type):
     run.refresh_from_db()
     assert (run.status, run.score) == (NO_SHOW, 0)
     assert 'name="no_show"' not in client.get(url).content.decode()
+
+
+@pytest.mark.parametrize("stage_type", list(JUDGE_URLS))
+@pytest.mark.parametrize("status", [RescueRun.Status.RUNNING, RescueRun.Status.SCORED])
+def test_the_judges_no_show_never_wipes_a_run_with_a_result(client, stage_type, status):
+    """The staff paths refuse it; so does the judge's button (a stale screen, a re-opened run)."""
+    tournament, stage, run = _world(
+        stage_type, status=status, score=40, raw_score=40, time_seconds=90
+    )
+    run.judge_log = {"tiles": {"1": ["checkpoint"]}}
+    run.save()
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    url = _judge_url(stage, run)
+
+    assert 'name="no_show"' not in client.get(url).content.decode()
+    resp = client.post(url, {"no_show": "1"})
+
+    run.refresh_from_db()
+    assert (run.status, run.score, run.raw_score, run.time_seconds) == (status, 40, 40, 90)
+    assert run.judge_log == {"tiles": {"1": ["checkpoint"]}}
+    assert "only runs not yet started" in " ".join(str(m) for m in get_messages(resp.wsgi_request))
 
 
 @pytest.mark.parametrize("locked", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
@@ -218,3 +238,16 @@ def test_the_judges_no_show_follows_the_inspection_gate(client):
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
     assert "cannot play" in " ".join(str(m) for m in get_messages(resp.wsgi_request))
+
+
+def test_a_judge_without_the_right_to_enter_results_is_not_offered_the_manual_edit(client):
+    tournament, stage, run = _world(status=RescueRun.Status.PENDING, score=0)
+    url = _judge_url(stage, run)
+    judge = UserFactory()
+    give_permission(judge, tournament, "rescue.judge")
+    RunPerson.objects.create(run=run, user=judge, role="rescue.judge")
+    client.force_login(judge)
+    page = client.get(url)
+    assert page.status_code == 200 and "Manual edit instead" not in page.content.decode()
+    client.force_login(_staff(tournament, "rescue.committee"))
+    assert "Manual edit instead" in client.get(url).content.decode()

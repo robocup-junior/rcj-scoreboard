@@ -31,12 +31,13 @@ longer cuts days: it plays as many rounds as the calendar's hours allow, and ``f
 rest to the next morning. A round that puts another map on a field than that field's previous
 round starts at least ``max(break, map_change_minutes)`` after the previous round's end.
 
-Scrambled with fewer fields than maps that do not split into whole days (2 fields, 3 maps) cannot
-keep one map per field per day and still show every team every map. There the maps are dealt to
-the teams' columns (column ``c`` plays map ``(round + c) % maps`` in a round) and the columns
-move one field on each round: every team plays every map once and the fields as evenly as
-possible, and a field changes its map between rounds (give ``map_change_minutes`` for the time
-that takes). The normalization group is then the map's number.
+Scrambled gives every team every map once, whatever the field and map counts. When the fewer of
+the two divides the larger (4 fields and 4 or 2 maps, 2 fields and 4 maps) the day rotation does it:
+one map per field per day, the teams moving over the fields. Otherwise (2 fields and 3 maps, 4
+fields and 3 maps) the maps are dealt to the teams' columns (column ``c`` plays map ``(round + c) %
+maps`` in a round) and the columns move one field on each round: the fields as evenly as possible,
+and a field changes its map between rounds (give ``map_change_minutes`` for the time that takes,
+see ``fields_change_maps``). The normalization group is then the map's number.
 """
 
 from __future__ import annotations
@@ -66,6 +67,25 @@ class GeneratedRun:
     field_name: str
     start_time: datetime
     normalization_group: int
+
+
+def needs_map_rotation(num_fields: int, num_maps: int) -> bool:
+    """Whether Scrambled must deal the maps to the columns: the fewer of fields and maps does not
+    divide the larger. When it does, the day rotation (one map per field per day, or a map per
+    field when there are more fields) shows every team every map once."""
+    low, high = sorted((num_fields, num_maps))
+    return low > 0 and high % low != 0
+
+
+def fields_change_maps(num_fields: int, num_maps: int) -> bool:
+    """Whether a field hosts another map from one round to the next in Scrambled (so the map
+    change time matters): always, but with at least as many fields as maps that divide evenly,
+    where each field keeps its map."""
+    return (
+        num_fields > 0
+        and num_maps > 0
+        and not (num_fields >= num_maps and num_fields % num_maps == 0)
+    )
 
 
 def _after(moment: datetime, delta: timedelta) -> datetime:
@@ -143,14 +163,14 @@ def generate_schedule(
     original_hour, original_minute = start_time.hour, start_time.minute
     day = start_time  # the planned day; ``fit`` may push its last round into the next one
 
-    # Fewer fields than maps, and the maps do not split into whole days of one map per field:
-    # the day rotation cannot show every team every map, so the maps are dealt to the columns
-    # instead (a Latin rectangle: column ``c`` plays map ``(round + c) % maps`` in a round).
+    # The fields and the maps do not divide into each other (2 fields and 3 maps, 4 fields and
+    # 3 maps): the day rotation cannot show every team every map, so the maps are dealt to the
+    # columns instead (a Latin rectangle: column ``c`` plays map ``(round + c) % maps`` in a
+    # round).
     rotate_maps = (
         schedule_mode == SCHEDULE_MODE_SCRAMBLED
         and bool(maps)
-        and num_fields < len(maps)
-        and len(maps) % num_fields != 0
+        and needs_map_rotation(num_fields, len(maps))
     )
 
     def shift_of(r: int) -> int:
@@ -218,12 +238,13 @@ def generate_schedule(
                 gap = max(break_minutes, map_change_minutes)
             start = _up_to_five(_after(start, timedelta(minutes=gap)))
         elif not is_last_round_overall:
-            # The morning after the planned day; a cursor the calendar already pushed past it
-            # carries on from where it is, so no day is skipped.
+            # The morning after the planned day, or, when the calendar pushed the round that far
+            # (its hours ended), after that round and the usual break: the field still has to be
+            # cleared. A new day needs no map change time: the night covers it.
             morning = (day + timedelta(days=1)).replace(
                 hour=original_hour, minute=original_minute, second=0, microsecond=0
             ) + timedelta(hours=1)
-            start = day = max(start, morning)
+            start = day = max(morning, _up_to_five(_after(start, timedelta(minutes=break_minutes))))
             if start.tzinfo is not None:
                 # The wall-clock target can fall in a spring-forward gap; a
                 # UTC round trip moves it to the real instant the stored run

@@ -486,3 +486,9 @@ def test_a_run_already_on_a_test_field_moves_along_it_without_asking(host_client
     w.f1.save()
     r = move(host_client, w.run, w.f1, "12:00")
     assert r.status_code == 200, r.content
+
+
+def test_the_played_warning_names_a_no_show():
+    from rescue.calendar_moves import PLAYED_SENTENCE
+
+    assert "no show" in PLAYED_SENTENCE

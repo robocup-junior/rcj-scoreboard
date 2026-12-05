@@ -40,7 +40,11 @@ from rescue.run_writes import (
     plan_status,
     status_change,
 )
-from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
+from rescue.schedule_generator import (
+    SCHEDULE_MODE_FIXED_MAP,
+    SCHEDULE_MODE_SCRAMBLED,
+    fields_change_maps,
+)
 
 
 class RescueStageForm(forms.ModelForm):
@@ -71,12 +75,14 @@ class RescueRoundForm(forms.ModelForm):
         return name
 
 
-def check_attrs(kind, minimum=None, message="", *, required=True) -> dict:
+def check_attrs(kind, minimum=None, message="", *, required=True, maximum=None) -> dict:
     """The widget attributes of a rule of ``static/js/form_checks.js`` (checked in the browser
     before posting; the form's own validation stays the authority)."""
     attrs = {"data-check": kind, "data-check-message": message}
     if minimum is not None:
         attrs["data-check-min"] = str(minimum)
+    if maximum is not None:
+        attrs["data-check-max"] = str(maximum)
     if required:
         attrs["data-check-required"] = ""
     return attrs
@@ -93,10 +99,20 @@ class RescueRoundsForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)  # static/js/form_checks.js says the same before posting
         self.fields["count"].widget.attrs.update(
-            check_attrs("min", 1, "Add at least one round: enter a whole number of 1 or more.")
+            check_attrs(
+                "min",
+                1,
+                "Add 1 to 20 rounds: enter a whole number in that range.",
+                maximum=20,
+            )
         )
         self.fields["slot_minutes"].widget.attrs.update(
-            check_attrs("min", 1, "Enter the run length as a whole number of minutes, 1 or more.")
+            check_attrs(
+                "min",
+                1,
+                "Enter the run length as a whole number of minutes, 1 to 480.",
+                maximum=480,
+            )
         )
 
     def save(self, stage) -> list[RescueRound]:
@@ -861,15 +877,16 @@ class RescueScheduleGeneratorForm(forms.Form):
 
     @property
     def asks_map_change(self) -> bool:
-        """Whether the map change time is shown: a map stage whose picked fields are fewer than
-        its picked maps (the page's script follows the two lists)."""
+        """Whether the map change time is shown: a map stage where a field changes its map between
+        rounds (``schedule_generator.fields_change_maps``: not with as many fields as maps, or
+        a multiple of them; the page's script follows the two lists)."""
         if self.stage.stage_type not in MAP_STAGE_TYPES:
             return False
         picked = {
             name: (self.data.getlist(name) if self.is_bound else self.fields[name].initial)
             for name in ("fields_", "maps")
         }
-        return len(picked["fields_"]) < len(picked["maps"])
+        return fields_change_maps(len(picked["fields_"]), len(picked["maps"]))
 
     def clean(self):
         cleaned = super().clean()

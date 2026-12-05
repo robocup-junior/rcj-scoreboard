@@ -26,6 +26,7 @@ from rescue.run_writes import (
     LOCKED_JUDGE_RUN_STATUSES,
     JudgeRunLocked,
     lock_run_for_judging,
+    plan_status,
     set_no_show,
 )
 from rescue.views.guards import _require_rescue_stage
@@ -139,7 +140,13 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         )
 
     def _save_no_show(self, request, stage, run):
-        """The judge's "No show": score 0, no time, the run locked like a signed one."""
+        """The judge's "No show": score 0, no time, the run locked like a signed one. Only a run
+        not yet started (``run_writes.plan_status``, the rule of the staff paths): a run with a
+        result is never wiped from this button, however stale the judge's screen."""
+        refusal, _wipes = plan_status(run, RescueRun.Status.NO_SHOW)
+        if refusal:
+            messages.error(request, f"Not marked as a no show: {refusal}.")
+            return self._judge_redirect(stage, run)
         set_no_show(run)
         messages.success(request, "Run marked as a no show.")
         return self._after_judging(stage, run)
@@ -152,6 +159,9 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "run": run,
             "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
+            "can_no_show": plan_status(run, RescueRun.Status.NO_SHOW)[0] is None,
+            # Manual edit needs the right to enter results, which a seated judge lacks.
+            "can_edit_run": self.holds(Cap.RESULTS_ENTER),
             # A seated judge without the Runs page gets no Cancel link to it.
             "can_list": self.holds(Cap.SCHEDULE_VIEW),
             **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
