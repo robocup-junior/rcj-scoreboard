@@ -1,4 +1,4 @@
-"""Rescue Line: the map and the judge's payload as observations for the engine.
+"""Rescue Line: the map and the judge's payload as values for the graph's binds.
 
 Port of the source CMS's ``initRunData.js`` ``initLine``: every path position of the map lists its
 scorable items, the judge marks what the robot achieved, and the checkpoints cut the path into
@@ -8,8 +8,8 @@ sections. The payload checks that the Line judge view used to do live here, with
 from __future__ import annotations
 
 from rescue.forms import normalize_line_map_definition
+from rescue.rules.adapters.binds import LINE_ITEMS
 from rescue.rules.adapters.common import map_count
-from rescue.rules.engine import Instance, Observations
 from rescue.run_writes import InvalidJudgeLog
 
 
@@ -71,11 +71,13 @@ def build_line_path_tiles(definition, *, entry_rules=False):
     return path
 
 
-def entry_rules(rules: dict) -> bool:
+def entry_rules(graph: dict) -> bool:
     """Whether the rules count one ramp per run of ramp tiles (Line Entry)."""
     return any(
-        e.get("count_unit") == "consecutive_run" and e["source"] == {"map_items": "ramp"}
-        for e in rules["elements"]
+        n.get("type") == "tickMap"
+        and n.get("binds") == "line.items.ramp"
+        and (n.get("settings") or {}).get("perRun")
+        for n in graph["nodes"]
     )
 
 
@@ -142,10 +144,10 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
     return cleaned
 
 
-def observe(run_map, payload, rules):
-    """``(observations, cleaned judge log)`` of one Line run. Raises :class:`InvalidJudgeLog`."""
+def observe(run_map, payload, graph):
+    """``(values by bind, cleaned judge log)`` of one Line run. Raises :class:`InvalidJudgeLog`."""
     definition = normalize_line_map_definition(run_map.definition or {}, instance=run_map)
-    path = build_line_path_tiles(definition, entry_rules=entry_rules(rules))
+    path = build_line_path_tiles(definition, entry_rules=entry_rules(graph))
     scored = _clean_scored_tiles(payload.get("tiles"), path)
     evac_index = int(definition.get("EvacuationAreaLoPIndex") or 0)
     lops = _clean_lops(payload.get("LoPs"), max(checkpoint_count(path) + 1, evac_index + 1))
@@ -154,44 +156,39 @@ def observe(run_map, payload, rules):
     order = _clean_rescue_order(payload.get("rescueOrder"), max_live=live, max_dead=dead)
     exit_bonus, showed_up = bool(payload.get("exitBonus")), bool(payload.get("showedUp"))
 
-    instances: dict[str, list[Instance]] = {}
-    last_checkpoint, sections = 0, 0
+    items: dict[str, list[dict]] = {kind: [] for kind in LINE_ITEMS}
+    stretches = []
+    last_checkpoint = 0
     for pos, entry in enumerate(path):
         done = scored.get(str(entry["index"]), ())
         for item in entry["items"]:
             name = item["item"]
             if name == "checkpoint":
-                inst = Instance(
-                    f"checkpoint:{sections}",
-                    name in done,
-                    {"tiles": pos - last_checkpoint, "section": sections},
+                stretches.append(
+                    {
+                        "tiles": pos - last_checkpoint,
+                        "reached": name in done,
+                        "lop": lops[len(stretches)],
+                    }
                 )
-                instances.setdefault("sections:checkpoints", []).append(inst)
-                last_checkpoint, sections = pos, sections + 1
+                last_checkpoint = pos
             else:
-                inst = Instance(f"{pos}:{name}", name in done, {"count": item["count"]})
-                instances.setdefault(f"map_items:{name}", []).append(inst)
+                items[name].append({"done": name in done, "n": item["count"]})
     # The stretch after the last checkpoint; it only earns with the exit bonus.
-    instances["sections:last"] = [
-        Instance("last", True, {"tiles": len(path) - last_checkpoint - 1, "section": sections})
-    ]
-    obs = Observations(
-        instances=instances,
-        counters={"lop": lops},
-        section_index={"evacuation": evac_index},
-        inputs={"exit": exit_bonus, "showed_up": showed_up},
-        ordered={
-            "rescue_order": [
-                {
-                    "kind": e["victimType"].lower(),
-                    "zone": e["zoneType"].lower(),
-                    "expected_zone": "green" if e["victimType"] == "LIVE" else "red",
-                }
-                for e in order
-            ]
-        },
-        map_attrs={"live_victims": live, "dead_victims": dead},
-    )
+    last_stretch = [{"tiles": len(path) - last_checkpoint - 1, "lop": lops[len(stretches)]}]
+    values = {
+        **{f"line.items.{kind}": rows for kind, rows in items.items()},
+        "line.stretches": stretches,
+        "line.last_stretch": last_stretch,
+        "line.lops_evac": lops[evac_index],
+        "line.lops_total": sum(lops),
+        "line.live_victims": live,
+        "line.victims": [
+            {"kind": e["victimType"].lower(), "zone": e["zoneType"].lower()} for e in order
+        ],
+        "line.exit": exit_bonus,
+        "line.showed_up": showed_up,
+    }
     log = {
         "LoPs": lops,
         "tiles": scored,
@@ -199,4 +196,4 @@ def observe(run_map, payload, rules):
         "exitBonus": exit_bonus,
         "showedUp": showed_up,
     }
-    return obs, log
+    return values, log

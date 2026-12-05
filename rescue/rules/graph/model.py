@@ -89,21 +89,18 @@ def canonical(graph: dict) -> dict:
 
 
 def normalize_binds(graph: dict) -> list[str]:
-    """Clear each ``binds`` that does not fit its node; one sentence per cleared bind."""
+    """Clear each ``binds`` that is unknown for the league or fits another node type; one sentence each."""
+    from rescue.rules.adapters.binds import BINDS
+
+    league = BINDS.get(graph.get("league"), {})
     notes = []
     for n in graph["nodes"]:
         bind = n.get("binds")
-        if not bind or _is_input(n):
+        if not bind or league.get(bind) == n.get("type"):
             continue
         n["binds"] = ""
         notes.append(
-            f"“{n.get('label') or n.get('type')}” is not an input, so its link to the judge screen was cleared."
+            f"The link of “{n.get('label') or n.get('type')}” to the judge screen was cleared: "
+            "it does not fit this node."
         )
     return notes
-
-
-def _is_input(n: dict) -> bool:
-    from rescue.rules.graph.catalogue import NODE_TYPES
-
-    spec = NODE_TYPES.get(n.get("type"))
-    return spec is not None and spec.kind == "input"
