@@ -17,7 +17,7 @@ from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph import model
-from rescue.rules.graph.evaluate import evaluate
+from rescue.rules.graph.evaluate import NodeError, evaluate
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 
 ADAPTERS = {
@@ -83,7 +83,12 @@ def compute(run, payload: dict, graph: dict) -> dict:
     earns ``run`` under the rule ``graph``. Raises ``InvalidJudgeLog`` for a payload that does not
     fit the map. Writes nothing."""
     values, log = ADAPTERS[run.stage.stage_type](run.map, payload, graph)
-    result = evaluate(graph, inputs_by_binds(graph, values))
+    try:
+        result = evaluate(graph, inputs_by_binds(graph, values))
+    except NodeError as error:
+        # Judging must never 500 on a saved rule set: a node that cannot score this run is
+        # reported like a stage without usable rules.
+        raise NoRuleSet(f"{run.stage}: the rules cannot score this run ({error}).") from error
     fields = {
         "score": result.score,
         "raw_score": result.raw_score,
@@ -104,6 +109,10 @@ def score_run(run, payload: dict) -> dict:
     """:func:`compute` with the stage's rule set, plus the ``rule_version`` to store. Raises
     :class:`NoRuleSet` for a stage without rules; writes nothing but the rule version."""
     version = rule_set_for(run.stage).current_version()
+    try:
+        model.read(version.definition)
+    except model.GraphFormatError as error:
+        raise NoRuleSet(f"{run.stage}: {error}") from error
     return {**compute(run, payload, version.definition), "rule_version": version}
 
 

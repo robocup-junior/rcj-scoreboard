@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from rescue.models import RescueRun
 from rescue.rules.models import content_hash
-from rescue.rules.service import compute, rule_set_for, stored_payload
+from rescue.rules.service import NoRuleSet, compute, rule_set_for, stored_payload
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, InvalidJudgeLog
 
 
@@ -88,6 +88,8 @@ def plan(stage) -> list[Row]:
             rows.append(Row(run, compute(run, payload, rule_set.definition)))
         except InvalidJudgeLog:
             rows.append(Row(run, None, "Its judge log no longer fits the map"))
+        except NoRuleSet:
+            rows.append(Row(run, None, "The rules cannot score this run"))
     return rows
 
 
