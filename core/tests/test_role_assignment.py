@@ -99,8 +99,8 @@ def test_the_referee_role_is_a_plain_role_without_permission(tournament):
     referee = Role.objects.get(tournament=tournament, is_referee=True)
 
     assert referee == referee_role(tournament)
-    assert ensure_builtin_roles(tournament)["Referee"] == referee
-    assert (referee.name, referee.sport, referee.league) == ("Referee", "soccer", None)
+    assert ensure_builtin_roles(tournament)["Soccer: Referee"] == referee
+    assert (referee.name, referee.sport, referee.league) == ("Soccer: Referee", "soccer", None)
     assert referee.permission == ""
     # Never a default role: a decider gives it by hand.
     assert referee not in tournament.default_roles.all()
@@ -343,7 +343,7 @@ def test_a_role_may_not_take_a_renamed_built_in_roles_name(tournament):
 
 def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tournament, host):
     referee = _referee_role(tournament)
-    assert referee.name == "Referee"
+    assert referee.name == "Soccer: Referee"
     client.force_login(host)
     kwargs = {"slug": tournament.slug, "pk": referee.pk}
 

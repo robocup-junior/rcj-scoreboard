@@ -70,7 +70,7 @@ def test_a_tournament_made_by_create_has_its_builtin_roles_and_default_list():
         sorted(ROLES)
     )
     referee = tournament.roles.get(is_referee=True)
-    assert (referee.name, referee.permission, referee.league_id) == ("Referee", "", None)
+    assert (referee.name, referee.permission, referee.league_id) == ("Soccer: Referee", "", None)
     assert {role.permission for role in tournament.default_roles.all()} == DEFAULTS
     tournament.save()  # only a new row gets them
     assert tournament.roles.count() == len(ROLES) + 1

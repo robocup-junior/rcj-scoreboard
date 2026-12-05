@@ -91,9 +91,11 @@ def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_
     desk = RoleFactory(tournament=public_tournament, name="Desk")
     groups = group_options(role_options(public_tournament), list(public_tournament.leagues.all()))
     by_label = {group.label: [option.name for option in group.options] for group in groups}
-    assert "Referee" in by_label["Soccer"]
+    assert "Soccer: Referee" in by_label["Soccer"]
     # With the Soccer built-ins, not apart from them: one group per sport, no "Built-in roles".
-    assert by_label["Soccer"][0] == "Soccer committee" and by_label["Soccer"][-1] == "Referee"
+    assert (
+        by_label["Soccer"][0] == "Soccer committee" and by_label["Soccer"][-1] == "Soccer: Referee"
+    )
     assert "Built-in roles" not in by_label
     assert [label for label in by_label if label in ("Rescue", "OnStage", "Soccer")] == [
         "Rescue",
@@ -502,5 +504,5 @@ def test_every_role_list_keeps_the_referee_with_the_soccer_roles(public_tourname
     labels = [role.name for role in roles]
     soccer = [r.name for r in roles if r.permission and ROLES[r.permission].sport == Sport.SOCCER]
     start = labels.index(soccer[0])
-    assert labels[start : start + len(soccer) + 1] == [*soccer, "Referee"]
+    assert labels[start : start + len(soccer) + 1] == [*soccer, "Soccer: Referee"]
     assert labels[-1] == "Aardvark"

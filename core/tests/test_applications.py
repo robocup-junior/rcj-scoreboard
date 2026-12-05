@@ -986,7 +986,9 @@ class TestWhoMayDecide:
         role = referee_role(tournament)
         _decide(host_client, req, decision="approve", roles_shown="1", roles=[role.pk])
         grants = [
-            m for m in mail.outbox if m.subject == f"You are now Referee at {tournament.name}"
+            m
+            for m in mail.outbox
+            if m.subject == f"You are now Soccer: Referee at {tournament.name}"
         ]
         assert len(grants) == 1
 

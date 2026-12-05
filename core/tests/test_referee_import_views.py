@@ -404,7 +404,7 @@ def test_unchanged_referees_need_no_tick(host_client, tournament, league):
     assert [(e.content_type.model, e.object_repr) for e in _logged_since(before)] == [
         ("referee", "Roth, Tim"),
         # Set inactive, Tim loses the referee role (Ruling AU).
-        ("roleassignment", "Roth, Tim -> Referee"),
+        ("roleassignment", "Roth, Tim -> Soccer: Referee"),
     ]
 
 

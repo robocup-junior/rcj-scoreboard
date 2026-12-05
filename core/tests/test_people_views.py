@@ -644,12 +644,12 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
         for role in group["roles"]
     }
     assert counts[("Rescue", "Rescue judge")] == 1, "built-in roles count too"
-    assert [n for (group, name), n in counts.items() if name == "Referee"] == [0]
-    assert counts[("Soccer", "Referee")] == 0, "the Referee role sits with Soccer's built-ins"
+    assert [n for (group, name), n in counts.items() if name == "Soccer: Referee"] == [0]
+    assert counts[("Soccer", "Soccer: Referee")] == 0, "the Referee role is a Soccer built-in"
     assert {
         key: n
         for key, n in counts.items()
-        if key[0] not in ("Rescue", "OnStage", "Soccer") and key[1] != "Referee"
+        if key[0] not in ("Rescue", "OnStage", "Soccer") and key[1] != "Soccer: Referee"
     } == {
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
@@ -691,7 +691,9 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
         "every built-in role is a column"
     )
     soccer = next(g for g in groups if g.label == "Soccer")
-    assert [o.label for o in soccer.options][-1] == "Referee", "the Referee role is Soccer's"
+    assert [o.label for o in soccer.options][-1] == "Soccer: Referee", (
+        "the Referee role is Soccer's"
+    )
     cells = {c["token"]: c["checked"] for c in response.context["people"][0].grid_cells}
     assert cells["rescue.judge"] is True
     assert cells["soccer.inspector"] is False
@@ -1505,7 +1507,7 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
     assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
 
-    for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer committee", "Referee"):
+    for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer committee", "Referee", "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
@@ -1574,10 +1576,10 @@ def test_roles_page_lists_the_referee_role_among_the_built_ins_only(host_client,
     response = host_client.get(_url("roles", tour))
     body = response.content.decode()
     entry = next(e for e in response.context["builtin_roles"] if e["role"] == referee)
-    assert entry["name"] == "Referee"
+    assert entry["name"] == "Soccer: Referee"
     assert len(response.context["builtin_roles"]) == len(ROLES) + 1
     assert referee not in response.context["volunteer_roles"]
-    assert 'aria-label="Rename Referee"' in body
+    assert 'aria-label="Rename Soccer: Referee"' in body
     delete = _url("role_delete", tour, pk=referee.pk)
     assert f'href="{delete}"' not in body
     assert host_client.get(delete).status_code == 404

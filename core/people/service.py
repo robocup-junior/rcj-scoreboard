@@ -41,15 +41,16 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
-from core.people.models import Person, Role, RoleAssignment
+from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, SPORTS_ORDERED, Sport
 
 logger = logging.getLogger(__name__)
 
-#: The name of the soccer role whose holders referee (``Role.is_referee``): a built-in role with
-#: no permission set (a referee edits only the matches they referee, which their referee add-on
-#: gives; results for every match belong to the Soccer committee).
-REFEREE_ROLE = "Referee"
+#: The name of the soccer role whose holders referee (``Role.is_referee``), named like the other
+#: Soccer roles ("Soccer: Robot inspector", ``core.roles.Role.display_label``): a built-in role
+#: with no permission set (a referee edits only the matches they referee, which their referee
+#: add-on gives; results for every match belong to the Soccer committee).
+REFEREE_ROLE = "Soccer: Referee"
 REFEREE_SUMMARY = (
     "Referees matches (My matches): enters the result of their own matches, no other permissions."
 )
@@ -448,7 +449,9 @@ def builtin_role_names(tournament, *, exclude=None) -> set[str]:
     """Lower-cased names a custom role may not take: every built-in role's label and
     ``display_label``, and the names the tournament's built-in roles carry now (``exclude``:
     a role's own pk)."""
-    names = set(BUILTIN_BY_LABEL)
+    # The bare "Referee" too: it is what a referee wish names (``REFEREE_WISH``), so no custom
+    # role may take it.
+    names = {*BUILTIN_BY_LABEL, REFEREE_WISH.lower(), REFEREE_ROLE.lower()}
     stored = Role.objects.filter(
         Q(tournament=tournament) & (~Q(permission="") | Q(is_referee=True))
     )
