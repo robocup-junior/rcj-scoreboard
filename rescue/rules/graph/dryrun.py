@@ -1,0 +1,109 @@
+"""Sample runs built from a graph's input nodes alone, and the Save-time dry run on them.
+
+``problems`` never raises: a graph the evaluator cannot run comes back as ``dry-run`` problems,
+naming the node when the evaluator knows it.
+"""
+
+from itertools import islice, product
+
+from rescue.rules.graph import model
+from rescue.rules.graph.catalogue import NODE_TYPES
+from rescue.rules.graph.check import Problem
+from rescue.rules.graph.evaluate import NodeError, evaluate
+
+MAX_ROWS = 12
+_FALLBACK_MAX = 3
+
+
+def _int(value, default):
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _inputs(graph) -> list[dict]:
+    try:
+        nodes = model.read(graph)["nodes"]
+    except model.GraphFormatError:
+        return []
+    return [
+        n
+        for n in nodes
+        if isinstance(n.get("id"), str)
+        and isinstance(n.get("type"), str)
+        and n["type"] in NODE_TYPES
+        and NODE_TYPES[n["type"]].kind == "input"
+    ]
+
+
+def _settings(node) -> dict:
+    return node["settings"] if isinstance(node.get("settings"), dict) else {}
+
+
+def _choice_keys(field) -> list:
+    options = field.get("options")
+    keys = (
+        [o.get("key") for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+    )
+    return keys or [""]
+
+
+def _rows(node, *, full: bool) -> list[dict]:
+    fields = _settings(node).get("fields")
+    fields = [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
+    choices = [f for f in fields if f.get("kind") == "choice"]
+    rows = []
+    for combo in islice(product(*(_choice_keys(f) for f in choices)), MAX_ROWS):
+        row = {f.get("key"): key for f, key in zip(choices, combo, strict=True)}
+        for f in fields:
+            kind = f.get("kind")
+            if kind == "tick":
+                row[f.get("key")] = full
+            elif kind in ("count", "capped"):
+                row[f.get("key")] = _int(f.get("max"), _FALLBACK_MAX) if full else 1
+            elif kind == "number":
+                row[f.get("key")] = 2 if full else 0
+        rows.append(row)
+    return rows
+
+
+def _fill(node, *, full: bool, index: int):
+    """The value one input holds in a filled run; ``full`` records everything, else every other input."""
+    kind, settings = node["type"], _settings(node)
+    if kind == "tick":
+        return full or index % 2 == 0
+    if kind == "tickMap":
+        return [{"done": True, "n": 1}, {"done": full, "n": 2}]
+    if kind in ("count", "capped"):
+        return _int(settings.get("max"), _FALLBACK_MAX) if full else 1
+    if kind == "list":
+        return _rows(node, full=full)
+    return 1  # time
+
+
+def sample_runs(graph) -> list[dict]:
+    """Everything recorded; nothing recorded; a mixed run (zeros, half the ticks, no time on odd inputs)."""
+    inputs = _inputs(graph)
+    mixed = {
+        n["id"]: _fill(n, full=False, index=i)
+        for i, n in enumerate(inputs)
+        if n["type"] != "time" or i % 2 == 0
+    }
+    return [{n["id"]: _fill(n, full=True, index=i) for i, n in enumerate(inputs)}, {}, mixed]
+
+
+def problems(graph) -> list[Problem]:
+    try:
+        model.read(graph)
+    except model.GraphFormatError as error:
+        return [Problem("error", "dry-run", str(error))]
+    found: dict = {}
+    for run in sample_runs(graph):
+        try:
+            evaluate(graph, run)
+        except NodeError as error:
+            found.setdefault(error.node_id, f"The rules cannot be scored: {error}")
+        except Exception as error:  # a garbled graph must come back as a problem, whatever broke
+            found.setdefault(None, f"The rules cannot be scored: {type(error).__name__}: {error}")
+    return [
+        Problem("error", "dry-run", message, [] if node_id is None else [node_id])
+        for node_id, message in found.items()
+    ]
