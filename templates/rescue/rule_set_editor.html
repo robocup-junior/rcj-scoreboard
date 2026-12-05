@@ -6,6 +6,7 @@
 {% block tournament_heading %}{{ rule_set.name }}{% endblock %}
 
 {% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/rule_graph.css' %}">
 <p class="muted">{{ rule_set.get_league_type_display }} &middot; {% if rule_set.kind == "standard" %}Competition{% else %}{{ rule_set.get_kind_display }}{% endif %} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
   {% if rule_set.is_library %}This is the library original: saving changes it only. The {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own rules until an organizer uses Update from library.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}no stage yet{% endif %}.
   Saving changes the rules for runs scored from now on. Runs scored before keep their score until you re-score them.{% endif %}</p>
@@ -84,4 +85,5 @@
     <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
   </div>
 </form>
+<script src="{% static 'js/rule_graph_editor.js' %}"></script>
 {% endblock %}
