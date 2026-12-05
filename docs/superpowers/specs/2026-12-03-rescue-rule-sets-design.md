@@ -1,6 +1,8 @@
 # Rescue rule sets: editable scoring rules (design)
 
 Status: approved for phase 1 by the main session, 2026-12-03. Issue: see the PR.
+
+The definition format, the engine and the editor are superseded by [2026-12-05-rescue-rule-graph-design.md](2026-12-05-rescue-rule-graph-design.md); the data model, library, versions, stage links and re-scoring stay.
 Amendments after approval (main session) and decisions made while building are marked **(built)**.
 Research behind it (local, not in the repo): `project-map/rules-research/current-scoring.md`
 (today's code, input space for the differential test) and `scoring-elements.md` (2024/2026

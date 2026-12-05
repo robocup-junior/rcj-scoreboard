@@ -2,6 +2,8 @@
 
 Supersedes the form editor of PR #592. Branch `feat/rescue-rules-graph`, started from `feat/rescue-rules` (#592); the new PR says "Supersedes #592", and #592 is closed when it opens.
 
+Format: [2026-12-05-rescue-rule-graph-format.md](2026-12-05-rescue-rule-graph-format.md). Plan: [../plans/2026-12-05-rescue-rule-graph.md](../plans/2026-12-05-rescue-rule-graph.md), whose "Findings against the design and the code" section is **Resolved in the plan** (evacuation wiring, the 9 bundled rule sets, dropped `filledBy`, unwired line/maze time, oracle parity, old-format rows, breakdown readers).
+
 ## Intent
 
 Organizers and the Rescue committee should be able to build today's rules (Line, Maze, Simulation 2026) and new rule sets without code. Today a rule set is a fixed structure filled in through a large form, and the engine applies its parts in a fixed order. That covers the current rules but not much else. The rule set becomes a **graph**: input nodes for what the judge records, calculation nodes, one Final score node, joined by typed links. The order of scoring follows the wiring. The graph describes the rules only: what is recorded, the values, and how they combine. How the judge screen looks (panels, placement, help texts, states) is not part of the graph; the later judge-screen designer links its panels to the graph's input nodes.
