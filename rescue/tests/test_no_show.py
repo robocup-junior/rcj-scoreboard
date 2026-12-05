@@ -97,6 +97,26 @@ def test_a_signed_or_no_show_run_cannot_be_marked_no_show(client, locked):
     assert (run.status, run.score) == (locked, 42)
 
 
+@pytest.mark.parametrize("stage_type", list(JUDGE_URLS))
+def test_a_seated_judge_who_lost_the_judge_role_can_neither_score_nor_mark_no_show(
+    client, stage_type
+):
+    tournament, stage, run = _world(stage_type, status=RescueRun.Status.PENDING, score=0)
+    url = _judge_url(stage, run)
+    judge = UserFactory()
+    role = give_permission(judge, tournament, "rescue.judge")
+    RunPerson.objects.create(run=run, user=judge, role="rescue.judge")
+    client.force_login(judge)
+    assert client.get(url).status_code == 200  # seated and holding the role
+
+    role.delete()
+
+    assert client.get(url).status_code == 403
+    assert client.post(url, {"no_show": "1"}).status_code == 403
+    run.refresh_from_db()
+    assert run.status == RescueRun.Status.PENDING
+
+
 def _games(rows, name):
     return next(r for r in rows if r.team.name == name)
 

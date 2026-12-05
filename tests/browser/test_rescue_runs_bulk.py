@@ -178,3 +178,15 @@ def test_add_rounds_says_when_a_number_is_out_of_range_before_it_posts(host_page
         page.get_by_text("Enter the run length as a whole number of minutes, 1 to 480.")
     ).to_be_visible()
     assert not stage.rescue_rounds.exists()
+
+
+def test_a_round_row_says_when_its_name_is_empty_before_it_posts(host_page, smoke):
+    stage = _run_stage(smoke.tournament)
+    round_ = RescueRoundFactory(stage=stage, name="R1")
+    page = host_page
+    page.goto(_runs_url(smoke.tournament, stage.league, stage))
+    page.get_by_label("Name of R1").fill("")
+    page.get_by_role("button", name="Save").first.click()
+    expect(page.get_by_text("Enter the round's name.")).to_be_visible()
+    round_.refresh_from_db()
+    assert round_.name == "R1"

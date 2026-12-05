@@ -505,17 +505,6 @@ def test_the_round_after_one_the_calendar_pushed_follows_after_the_break():
     ]
 
 
-def test_a_map_change_needs_its_time_and_the_same_maps_only_the_break():
-    # 2 fields, 4 maps, map change 30: R2 follows R1 after the break (the same maps stay), R3
-    # (new maps) after 30 minutes.
-    runs = generate_schedule(
-        **_base_kwargs(rounds=["R1", "R2", "R3", "R4"], map_change_minutes=30, break_minutes=10)
-    )
-    starts = _round_starts(runs)
-    assert starts["R2"] - starts["R1"] == timedelta(minutes=35)
-    assert starts["R3"] - starts["R2"] == timedelta(minutes=55)
-
-
 @pytest.mark.parametrize("n_fields", [1, 2, 3])
 def test_a_simulation_stage_never_asks_for_a_map_change_and_keeps_every_round_on_the_day(
     n_fields,

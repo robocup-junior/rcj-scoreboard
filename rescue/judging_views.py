@@ -52,13 +52,14 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     required_caps = Cap.RESULTS_ENTER
 
     def has_required_role(self, user, tournament) -> bool:
-        """Result staff, or the judge seated on this run (as a match's referee enters its
-        result, ``soccer.views.match_edit.MatchEditAccessMixin``)."""
+        """Result staff, or the judge seated on this run while they still hold the Rescue judge
+        role (as a match's referee enters its result while an active referee,
+        ``soccer.permissions.can_edit_match``)."""
         # Filtered by the URL's ids, not ``self.stage``: a stage of another league answers the
         # gate's 403 first, as for anyone without the right.
-        return (
-            super().has_required_role(user, tournament)
-            or RunPerson.objects.filter(
+        return super().has_required_role(user, tournament) or (
+            JUDGE in self.staff.grants
+            and RunPerson.objects.filter(
                 run_id=self.kwargs.get("run_pk"),
                 run__stage_id=self.kwargs.get("pk"),
                 run__stage__league=self.league,

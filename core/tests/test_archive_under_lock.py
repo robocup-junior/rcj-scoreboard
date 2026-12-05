@@ -38,7 +38,9 @@ from rescue.constants import (
 from rescue.models import RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import (
+    RescueFieldFactory,
     RescueMapFactory,
+    RescueRoundFactory,
     RescueRunFactory,
 )
 from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
@@ -895,11 +897,38 @@ def test_rescue_runs_page_save_refuses_an_archive_after_dispatch(
     host_client, tournament, dispatch_sees_live
 ):
     stage = _rescue_stage(tournament)
-    _archive(tournament)
-    response = host_client.post(
-        _rescue_url("stage_runs", stage),
-        {"action": "save", "source": "generated", "items": "[]", "plan_state": "0:0"},
+    url = _rescue_url("stage_runs", stage)
+    team = TeamFactory(league=stage.league)
+    rescue_round = RescueRoundFactory(stage=stage)
+    field = RescueFieldFactory(tournament=tournament)
+    map_ = RescueMapFactory(stage=stage)
+    start = tournament.start_date.isoformat()
+    preview = host_client.post(
+        url,
+        {
+            "action": "generate",
+            "teams": [team.pk],
+            "rounds": [rescue_round.pk],
+            "fields_": [field.pk],
+            "maps": [map_.pk],
+            "break_minutes": 0,
+            "start_time": f"{start}T09:00",
+            "schedule_mode": "scrambled",
+        },
     )
+    assert json.loads(preview.context["items_json"])  # a real plan, which a Save would write
+    _archive(tournament)
+
+    response = host_client.post(
+        url,
+        {
+            "action": "save",
+            "source": "generated",
+            "items": preview.context["items_json"],
+            "plan_state": preview.context["plan_state"],
+        },
+    )
+
     _assert_locked_page(response)
     assert not RescueRun.objects.filter(stage=stage).exists()
 

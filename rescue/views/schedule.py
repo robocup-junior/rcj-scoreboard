@@ -133,7 +133,9 @@ class RescueRunsView(
             and not self.tournament.is_archived,
             rounds=stage.rescue_rounds.annotate(run_count=Count("runs")).order_by("name"),
             rounds_form=kwargs.get("rounds_form") or RescueRoundsForm(),
-            slot_attrs=RescueRoundForm().fields["slot_minutes"].widget.attrs,
+            round_attrs={
+                name: field.widget.attrs for name, field in RescueRoundForm().fields.items()
+            },
             generator_form=kwargs.get("generator_form")
             or RescueScheduleGeneratorForm(stage=stage, judges=judges),
             csv_form=kwargs.get("csv_form") or RescueCsvImportForm(),
@@ -143,15 +145,19 @@ class RescueRunsView(
             # The "none" row first: the preview's per-run and the bulk Judge pick lists.
             judges=[("", "Nobody yet"), *sorted(judges.items(), key=lambda j: j[1].casefold())],
         )
-        ctx.update(self.runs_context(stage))
-        if kwargs.get("planned") is not None:
+        previewing = kwargs.get("planned") is not None
+        ctx.update(self.runs_context(stage, previewing=previewing))
+        if previewing:
             ctx.update(self.preview_context(kwargs["planned"], kwargs.get("source", "")))
         return ctx
 
-    def runs_context(self, stage) -> dict:
+    def runs_context(self, stage, *, previewing=False) -> dict:
+        """The runs list and its filter bar. While a preview is open the bar and the paging
+        wait (a GET drops the preview), and the list is the first page of every run: a saved
+        filter would hide its bar but still cut the list."""
         spec = self.filter_spec(stage)
         state = resolve_filters(self.request, self.tournament, spec)
-        values = state.values
+        values = {} if previewing else state.values
         every = RescueRun.objects.filter(stage=stage)
         runs = every.select_related("round", "team", "field", "map", "stage__league__tournament")
         if "round" in values:
@@ -164,7 +170,9 @@ class RescueRunsView(
             runs = runs.filter(status__in=values["status"])
         if "judge" in values:
             runs = runs.exclude(people__role=people.JUDGE)
-        page = Paginator(runs, PAGE_SIZE).get_page(self.request.GET.get("page"))
+        page = Paginator(runs, PAGE_SIZE).get_page(
+            None if previewing else self.request.GET.get("page")
+        )
         blocks = KIND.blocks(page.object_list)
         seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
         busy = plan.double_booked(self.tournament)

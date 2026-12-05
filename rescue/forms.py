@@ -108,6 +108,9 @@ class RescueRoundForm(forms.ModelForm):
     class Meta:
         model = RescueRound
         fields = ["name", "slot_minutes"]
+        widgets = {
+            "name": forms.TextInput(attrs=check_attrs("filled", message="Enter the round's name."))
+        }
 
     def clean_name(self):
         name = self.cleaned_data["name"]
@@ -833,8 +836,8 @@ class RescueScheduleGeneratorForm(forms.Form):
         help_text="Time before the next round starts: the break and the setup of the next round.",
     )
     map_change_minutes = whole_number(
-        minutes_message("the time", 1) + " Or leave it empty.",
-        min_value=1,
+        minutes_message("the time", 0) + " Or leave it empty.",
+        min_value=0,
         required=False,
         label="Time to change a field's map (minutes)",
         help_text=(

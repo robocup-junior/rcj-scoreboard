@@ -129,6 +129,16 @@ def tournament_span(days, tz):
     )
 
 
+#: A run of a field without hours is "in the night" before or after these local hours.
+NIGHT_FROM, NIGHT_TO = datetime.time(22), datetime.time(6)
+
+
+def is_night(start, end, tz) -> bool:
+    """Whether a run from ``start`` to ``end`` is not inside one day's 06:00-22:00."""
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    return start.date() != end.date() or start.time() < NIGHT_TO or end.time() > NIGHT_FROM
+
+
 def open_windows(hours, field, league, days, tz):
     """The sorted aware ``(start, end)`` windows ``field`` is open for ``league`` on ``days``, or
     ``None`` when it is not limited: a field nobody gave hours to (no painted day, no league or
@@ -162,7 +172,16 @@ def _place_checks(run, start, end, location, tz, when, amber):
         )
     hours = TournamentHours(tournament, [location])
     windows = open_windows(hours, location, league, days, tz)
-    if windows is not None and not any(ws <= start and end <= we for ws, we in windows):
+    if windows is None:
+        # No hours set: nothing limits the run, but one in the night is most likely a plan that
+        # ran past the end of the day, so it asks (the generator does not clip it).
+        if is_night(start, end, tz):
+            amber(
+                OUTSIDE_HOURS,
+                f"{location.name} has no opening hours set and {when} is in the night: set "
+                f"its hours on Fields & rooms, or move the run.",
+            )
+    elif not any(ws <= start and end <= we for ws, we in windows):
         amber(OUTSIDE_HOURS, f"{location.name} is not open for {league.abbrev} at {when}.")
     if location.is_test and location.pk != run.field_id:
         amber(

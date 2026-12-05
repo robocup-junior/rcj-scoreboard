@@ -17,8 +17,6 @@ from inspection.service import day_bounds, robots_per_team, tournament_today
 from inspection.sports import SportDefaults
 from rescue.models import RescueRun
 
-#: A run in these statuses can still be played (and so be gated).
-
 
 def run_labels(runs) -> dict[int, str]:
     """``{run pk: "run 2"}``: a run's place among its team's runs of the stage, by start time;

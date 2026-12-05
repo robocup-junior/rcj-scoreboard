@@ -17,8 +17,8 @@
       {% for round in rounds %}
         <tr>
           {% if can_edit %}
-          <th scope="row" class="stack-title"><form id="round-{{ round.pk }}" method="post" novalidate data-checks>{% csrf_token %}<input type="hidden" name="action" value="edit_round"><input type="hidden" name="round" value="{{ round.pk }}"></form><input class="form-control form-control-sm" name="name" value="{{ round.name }}" maxlength="80" required form="round-{{ round.pk }}" aria-label="Name of {{ round.name }}" style="max-width:14rem"></th>
-          <td data-label="Run length"><span class="d-inline-flex align-items-center gap-1"><input class="form-control form-control-sm" type="number" {% for name, value in slot_attrs.items %}{{ name }}="{{ value }}" {% endfor %}name="slot_minutes" value="{{ round.slot_minutes }}" required form="round-{{ round.pk }}" aria-label="Run length of {{ round.name }} in minutes" style="width:5.5rem"> min</span></td>
+          <th scope="row" class="stack-title"><form id="round-{{ round.pk }}" method="post" novalidate data-checks>{% csrf_token %}<input type="hidden" name="action" value="edit_round"><input type="hidden" name="round" value="{{ round.pk }}"></form><input class="form-control form-control-sm" name="name" value="{{ round.name }}" maxlength="80" {% for name, value in round_attrs.name.items %}{{ name }}="{{ value }}" {% endfor %}form="round-{{ round.pk }}" aria-label="Name of {{ round.name }}" style="max-width:14rem"></th>
+          <td data-label="Run length"><span class="d-inline-flex align-items-center gap-1"><input class="form-control form-control-sm" type="number" {% for name, value in round_attrs.slot_minutes.items %}{{ name }}="{{ value }}" {% endfor %}name="slot_minutes" value="{{ round.slot_minutes }}" required form="round-{{ round.pk }}" aria-label="Run length of {{ round.name }} in minutes" style="width:5.5rem"> min</span></td>
           {% else %}
           <th scope="row" class="stack-title">{{ round.name }}</th>
           <td data-label="Run length">{{ round.slot_minutes }} min</td>
@@ -124,8 +124,8 @@
 
 {% card title="Runs" id="runs" flush=True %}
   {% if planned %}
-    {# A filter reloads the page by GET, which has no preview: while one is open, the filters wait (the runs shown follow the saved filter). #}
-    <p class="panel-body muted mb-0">The filters wait while a preview is open: save or cancel it first.</p>
+    {# A filter or a page link reloads by GET, which has no preview: while one is open they wait, and the list is every run (first page). #}
+    <p class="panel-body muted mb-0">The filters and the paging wait while a preview is open: save or cancel it first. Until then the list shows the first {{ page.paginator.per_page }} runs, unfiltered.</p>
   {% else %}
     {% include "_saved_filter_bar.html" with controls="rescue/_run_filter_controls.html" live=1 %}
   {% endif %}
@@ -186,7 +186,7 @@
     <button type="submit" class="btn btn-field btn-outline-danger bulk-delete" name="action" value="delete" data-confirm-button="Delete the ticked runs? Played runs are kept." data-confirm-label="Delete" data-confirm-danger>Delete</button>
   </form>
   {% endif %}
-  {% if page.paginator.num_pages > 1 %}
+  {% if page.paginator.num_pages > 1 and not planned %}
     <div class="panel-body d-flex gap-2 align-items-center">
       {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.previous_page_number }}">&larr; Previous</a>{% endif %}
       <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>

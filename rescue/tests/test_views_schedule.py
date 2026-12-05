@@ -141,6 +141,23 @@ def test_a_simulation_stage_has_no_map_change_time_and_plays_its_rounds_on_one_d
     assert starts[0] == "09:00" and len(starts) == 12  # 4 teams x 3 rounds, one field
 
 
+def test_a_typed_zero_map_change_time_is_accepted_like_an_empty_one(client):
+    w = World(client)
+    assert w.generate(map_change_minutes="0").status_code == 200
+    assert w.generate(map_change_minutes="-1").status_code == 400
+
+
+def test_a_run_in_the_night_on_a_field_without_hours_is_flagged_not_clipped(client):
+    w = World(client)
+
+    items = _items(w.generate(start_time=f"{DAY}T23:00", break_minutes=0))
+
+    assert any(it["start"].startswith(f"{DAY}T23:") for it in items)  # not clipped
+    assert any("is in the night" in r for it in items for r in it["reasons"])
+    morning = _items(w.generate(start_time=f"{DAY}T09:00"))
+    assert not any("is in the night" in r for it in morning for r in it["reasons"])
+
+
 def test_an_empty_map_change_time_is_the_break_alone_and_a_set_one_adds_the_gap(client):
     w = World(client, teams=4, rounds=3, fields=2)  # 3 maps move between rounds
     days = lambda response: {i["start"][:10] for i in _items(response)}  # noqa: E731
@@ -388,7 +405,7 @@ def test_the_seated_judge_scores_their_run_and_stays_on_its_judge_screen(client)
     "bad",
     [
         {"break_minutes": -1},
-        {"map_change_minutes": 0},
+        {"map_change_minutes": -1},
         {"map_change_minutes": "abc"},
         {"start_time": ""},
         {"teams": []},
@@ -443,4 +460,20 @@ def test_the_runs_filters_wait_while_a_preview_is_open(client):
 
     preview = w.generate().content.decode()
     assert "Proposed runs" in preview
-    assert "runs-round" not in preview and "The filters wait while a preview is open" in preview
+    assert "runs-round" not in preview and "The filters and the paging wait" in preview
+
+
+def test_while_a_preview_is_open_the_list_is_unfiltered_and_has_no_paging(client, monkeypatch):
+    """A saved filter would hide its bar but still cut the list; a page link drops the preview."""
+    monkeypatch.setattr("rescue.views.schedule.PAGE_SIZE", 1)
+    w = World(client)
+    for i in range(3):
+        RescueRunFactory(stage=w.stage, round=w.rounds[i % 2], field=w.fields[0], map=w.maps[0])
+    client.get(w.url + f"?round={w.rounds[0].pk}")  # saved as the user's filter
+    filtered = client.get(w.url)
+    assert filtered.context["page"].paginator.count == 2 and "Next" in filtered.content.decode()
+
+    previewing = w.generate()
+
+    assert previewing.context["page"].paginator.count == 3
+    assert "Next" not in previewing.content.decode()
