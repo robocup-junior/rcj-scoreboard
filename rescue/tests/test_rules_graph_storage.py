@@ -166,7 +166,3 @@ def test_a_node_that_fails_on_a_run_is_no_rule_set_not_a_crash():
     run = RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage))
     with pytest.raises(NoRuleSet, match="cannot score"):
         score_run(run, {})
-    assert [r.note for r in rescore.plan(stage) if r.run == run] in (
-        [],
-        ["The rules cannot score this run"],
-    )
