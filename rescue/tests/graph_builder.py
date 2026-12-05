@@ -57,3 +57,8 @@ class GraphBuilder:
             n["pos"] = {"x": d * 280, "y": rows.get(d, 0) * 110}
             rows[d] = rows.get(d, 0) + 1
         return self
+
+
+def set_node(graph: dict, node_id: str, **settings) -> None:
+    """Change settings of one node of a stored graph, in place."""
+    model.node(graph, node_id)["settings"].update(settings)

@@ -1,120 +1,24 @@
 {% extends base_template %}
-{% load static ui picklist_tags %}
-{# The rule set editor: one form with a tab per part of the rules; Add, Remove and the arrows change the draft the page shows, and Save stores it. Needs: rule_set, tabs (editor_page.build), editor_tabs, active_tab, back_url; a stage's editor also stage and rules_url. #}
+{% load ui %}
+{# Read-only list of a rule set's nodes; the graph editor replaces it. Needs: rule_set, nodes, old_format, back_url, used_by, copies; a stage's editor also stage and rules_url. #}
 {% block page_title %}{{ rule_set.name }} · {% endblock %}
 {% block topbar_crumbs_extra %}{% if rules_url %}<span class="sep">/</span><a href="{{ rules_url }}">Rules</a>{% endif %}<span class="sep">/</span><span class="cur">{{ rule_set.name }}</span>{% endblock %}
 {% block tournament_heading %}{{ rule_set.name }}{% endblock %}
 
 {% block tournament_content %}
-<link rel="stylesheet" href="{% static 'css/rule_editor.css' %}">
 <p class="muted">{{ rule_set.get_league_type_display }} &middot; {% if rule_set.kind == "standard" %}Competition{% else %}{{ rule_set.get_kind_display }}{% endif %} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
-  {% if rule_set.is_library %}This is the library original: saving changes it only. The {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own rules until an organizer uses Update from library.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}no stage yet{% endif %}.
-  Saving changes the rules for runs scored from now on. Runs scored before keep their score until you re-score them.{% endif %}</p>
+  {% if rule_set.is_library %}This is the library original. The {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own rules until an organizer uses Update from library.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}no stage yet{% endif %}.{% endif %}</p>
 {% if rule_set.notes %}<p class="muted">{{ rule_set.notes }}</p>{% endif %}
-{% if page_errors or problems %}
-<div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
-  <h2 class="h6 alert-heading mb-1">Not saved</h2>
-  <p class="mb-1">Fix the problems below and save again.</p>
-  <ul class="mb-0">
-    {% for text in page_errors %}<li>{{ text }}</li>{% endfor %}
-    {% for p in problems %}<li><a href="#{{ p.id }}" class="alert-link jump-link">{{ p.text }}</a></li>{% endfor %}
-  </ul>
-</div>
+{% if old_format %}
+<div class="alert alert-warning" role="status">This rule set is in an old format that this site no longer scores with. Stages that use it have no scoring rules yet. Choose another rule set, or start a new one.</div>
 {% endif %}
-
-{% if notice %}<div class="alert alert-warning" role="status">{{ notice }}</div>{% endif %}
-<form method="post" id="rule-editor-form" data-rule-editor{% if is_draft %} data-unsaved{% endif %} novalidate>
-  {% csrf_token %}
-  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-  <input type="hidden" name="draft" value="{{ draft_json }}">
-  {# The first submit button is the one Enter presses: it is Save, not the first card's arrow. #}
-  <button type="submit" name="action" value="save" class="d-none" tabindex="-1" aria-hidden="true">Save</button>
-  {% if changes %}
-  <div class="alert alert-warning" role="status" data-draft-bar>
-    <strong>Not saved yet.</strong> {{ changes|join:", "|capfirst }}. Save to keep the changes, or Cancel to drop them.
-    {% for r in removed %}<button type="submit" name="action" value="restore:{{ r.section }}:{{ r.key }}" class="btn btn-sm btn-outline-secondary ms-1">Put back {{ r.label }}</button>{% endfor %}
+{% card title="Nodes" count=nodes|length flush=True %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Nodes">
+      <thead><tr><th>Name</th><th>Type</th></tr></thead>
+      <tbody>{% for n in nodes %}<tr><td>{{ n.label }}</td><td>{{ n.type }}</td></tr>{% endfor %}</tbody>
+    </table>
   </div>
-  {% endif %}
-  {% page_tabs editor_tabs label="Parts of the rules" mode="panels" %}
-
-  {% if can_try %}
-  {% card title="Try these changes" %}
-    <p class="muted">Score a run that was already scored with the changes on this page, before you save them. Nothing is stored.</p>
-    <div class="d-flex flex-wrap gap-2 align-items-end">
-      <div><span class="form-label d-block">Run</span>{% picklist "try_run" try_choices selected=try_run single=True label="Run to try" submit=False empty="A blank run" id="try-run" %}</div>
-      <button type="submit" name="action" value="try" class="btn btn-outline-secondary">Try these changes</button>
-    </div>
-    {% if tried %}
-      {% if tried.error %}<p class="mt-3 mb-0">{{ tried.error }}</p>{% else %}
-      <p class="mt-3">Score with these changes: <strong>{{ tried.score }}</strong>{% if tried.stored is not None %}. Scored now: {{ tried.stored }}.{% endif %}</p>
-      <div class="table-wrap"><table class="table table-sm table-borderless mb-0" aria-label="Score by item">
-        <thead><tr><th>Item</th><th class="text-end">With these changes</th>{% if tried.has_before %}<th class="text-end">Scored now</th>{% endif %}</tr></thead>
-        <tbody>{% for r in tried.rows %}<tr{% if r.changed %} class="rule-changed"{% endif %}><td>{{ r.label }}</td><td class="text-end mono">{{ r.after|default:"–" }}</td>{% if tried.has_before %}<td class="text-end mono">{{ r.before|default:"–" }}</td>{% endif %}</tr>{% endfor %}</tbody>
-      </table></div>
-      {% endif %}
-    {% endif %}
-  {% endcard %}
-  {% endif %}
-
-  {% for tab in tabs %}
-  <div class="rule-panel" data-tab-{{ tab.key }} data-rule-panel="{{ tab.key }}"{% if tab.key != active_tab %} hidden{% endif %}>
-    <p class="muted">{{ tab.intro }}</p>
-    {% for section in tab.sections %}
-      {% if section.title %}<h2 class="rule-section-title">{{ section.title }}</h2>{% endif %}
-      {% for card in section.cards %}
-        {% card id=card.id title=card.title subtitle=card.summary collapsible=True collapsed=card.closed %}
-          {% card_pills %}{% if card.has_problem %}<span class="pill danger">Needs fixing</span>{% endif %}{% endcard_pills %}
-          {% card_actions %}
-            <button type="submit" name="action" value="up:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-secondary" aria-label="Move {{ card.title }} up"{% if card.first %} disabled{% endif %}>&uarr;</button>
-            <button type="submit" name="action" value="down:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-secondary" aria-label="Move {{ card.title }} down"{% if card.last %} disabled{% endif %}>&darr;</button>
-            <button type="submit" name="action" value="remove:{{ section.key }}:{{ card.index }}" class="btn btn-sm btn-outline-danger" aria-label="Remove {{ card.title }}">Remove</button>
-          {% endcard_actions %}
-          <div{% if card.focus %} data-rule-focus{% endif %}>
-          {% if card.problem %}<div class="alert alert-danger" role="alert">{{ card.problem }}</div>{% endif %}
-          {% if card.note %}<p class="muted small">{{ card.note }}</p>{% endif %}
-          {% include "rescue/_rule_groups.html" with groups=card.groups %}
-          </div>
-        {% endcard %}
-      {% empty %}
-        {% card title=section.title|default:tab.label %}{% card_empty "None yet." %}{% endcard %}
-      {% endfor %}
-      <p><button type="submit" name="action" value="add:{{ section.key }}" class="btn btn-outline-secondary">{{ section.add_label }}</button></p>
-    {% endfor %}
-    {% if tab.final %}
-      {% card id="final-0" title="How the Final score is calculated" %}
-        {% if tab.final.problem %}<div class="alert alert-danger" role="alert">{{ tab.final.problem }}</div>{% endif %}
-        <p class="rule-formula">{{ tab.final.formula.sentence }}</p>
-        <p class="muted small">Tick what counts towards the Final score. An item you untick is still recorded and shown, but it does not change the Final score. The calculation is built from the rules on this page each time the page is drawn (Add, Remove, Try, Save), not while you type.</p>
-        <ol class="rule-steps">
-        {% for step in tab.final.formula.steps %}
-          <li>
-            <strong>{{ step.title }}</strong>
-            {% if step.text %}<span class="muted">{{ step.text }}</span>{% endif %}
-            {% for item in step.items %}
-            <div class="form-check{% if item.error %} rule-invalid{% endif %}">
-              <input type="hidden" name="final-0-{{ item.seen }}" value="1">
-              <input type="checkbox" class="form-check-input{% if item.error %} is-invalid{% endif %}" id="final-0-{{ item.name }}" name="final-0-{{ item.name }}" value="1"{% if item.counts %} checked{% endif %}>
-              <label class="form-check-label" for="final-0-{{ item.name }}">{{ item.label }}</label>
-              {% if item.error %}<div class="invalid-feedback d-block">{{ item.error }}</div>{% endif %}
-            </div>
-            {% endfor %}
-          </li>
-        {% endfor %}
-        </ol>
-        {% for note in tab.final.formula.notes %}<p class="muted small mb-1">{{ note }}</p>{% endfor %}
-      {% endcard %}
-      {% card id="final-limits" title="Rounding and limits" subtitle=tab.final.summary %}
-        {% include "rescue/_rule_groups.html" with groups=tab.final.groups %}
-      {% endcard %}
-    {% endif %}
-  </div>
-  {% endfor %}
-
-  <div class="d-flex flex-wrap gap-2 align-items-center mt-3 rule-savebar{% if changes %} is-draft{% endif %}">
-    <button type="submit" name="action" value="save" class="btn btn-primary">Save</button>
-    <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
-  </div>
-</form>
-<script src="{% static 'js/editor_tabs.js' %}"></script>
-<script src="{% static 'js/rule_editor.js' %}"></script>
+{% endcard %}
+<a class="btn btn-outline-secondary" href="{{ back_url }}">Back</a>
 {% endblock %}

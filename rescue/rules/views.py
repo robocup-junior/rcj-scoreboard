@@ -7,8 +7,6 @@ Library and copies share one list template and one editor, as in the other templ
 from __future__ import annotations
 
 import datetime
-import json
-from urllib.parse import quote
 
 from django.contrib import messages
 from django.db.models import Count
@@ -31,10 +29,11 @@ from core.web.saved_filters import (
 )
 from core.web.ui import tab_list
 from rescue.models import RescueRun
-from rescue.rules import editor, editor_page, library, preview, rescore
+from rescue.rules import library, rescore
+from rescue.rules.graph import model as graph_model
+from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules
-from rescue.rules.schema import empty_definition
 from rescue.rules.service import NoRuleSet, rule_set_for, wanted_variant
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
@@ -218,7 +217,7 @@ class RuleSetListMixin:
             variant=self.fixed.get("variant", ""),
             kind=self.fixed.get("kind", RescueRuleSet.Kind.STANDARD),
             year=datetime.date.today().year,
-            definition=empty_definition(),
+            definition=graph_model.empty_graph(league_type, name),
         )
         messages.success(request, f"Created the rule set {row.name}.")
         return row
@@ -252,11 +251,10 @@ class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
 
 
 class EditorMixin:
-    """One rule set in one page: tabs of cards, one form, one Save. Add, Remove and the arrows
-    change the draft the page shows; nothing reaches the stored rules until Save."""
+    """Read-only page of one rule set's nodes, until the graph editor replaces it."""
 
     template_name = "rescue/rule_set_editor.html"
-    can_try = False
+    http_method_names = ["get", "head", "options"]
 
     def rule_set(self) -> RescueRuleSet:
         raise NotImplementedError
@@ -268,127 +266,21 @@ class EditorMixin:
         """Where Cancel goes: the page the editor was opened from (``?next=``), else the list."""
         return safe_next_url(self.request) or self.list_url()
 
-    def page(
-        self,
-        rule_set,
-        *,
-        draft=None,
-        data=None,
-        errors=None,
-        page_errors=(),
-        focus=None,
-        tab=None,
-        status=200,
-        tried=None,
-        notice="",
-    ):
-        """The editor showing ``draft`` (default: the saved rules); ``data`` is what was typed,
-        shown in the cards that have a problem."""
-        errors = errors or {}
-        built = editor_page.build(
-            draft or rule_set.definition,
-            rule_set.league_type,
-            data=data,
-            errors=errors,
-            focus=focus,
-            counts=preview.map_counts(rule_set, rule_set.definition),
-        )
-        keys = [t["key"] for t in built["tabs"]]
-        broken = next((t["key"] for t in built["tabs"] if t["n_problems"]), None)
-        wanted = self.request.GET.get("tab")
-        active = tab or broken or (wanted if wanted in keys else keys[0])
-        base = self.request.get_full_path().split("#")[0].split("?")[0]
-        keep = f"next={quote(safe_next_url(self.request))}&" if safe_next_url(self.request) else ""
-        tabs = [
-            (
-                t["key"],
-                t["label"] + (f" · {t['n_problems']} to fix" if t["n_problems"] else ""),
-                f"{base}?{keep}tab={t['key']}",
-            )
-            for t in built["tabs"]
-        ]
-        try_run = (data or {}).get("try_run") or ""
-        changes, removed = editor.changes(rule_set.definition, draft or rule_set.definition)
+    def get(self, request, *args, **kwargs):
+        rule_set = self.rule_set()
+        try:
+            graph = graph_model.read(rule_set.definition)
+        except graph_model.GraphFormatError:
+            graph = None
         ctx = self.get_context_data(
             rule_set=rule_set,
-            editor_tabs=tab_list(active, tabs),
-            tabs=built["tabs"],
-            active_tab=active,
-            can_try=self.can_try,
-            try_choices=preview.run_choices(rule_set) if self.can_try else [],
-            try_run=try_run,
-            tried=tried,
-            draft_json=json.dumps(draft or rule_set.definition, separators=(",", ":")),
-            problems=self.problem_links(draft or rule_set.definition, errors)
-            if status == 400
-            else [],
-            notice=notice,
-            changes=changes,
-            removed=removed,
-            page_errors=list(page_errors),
-            is_draft=bool(changes) or bool(data and errors),
+            nodes=graph["nodes"] if graph else [],
+            old_format=graph is None,
             back_url=self.back_url(),
-            next_url=safe_next_url(self.request),
             used_by=library.used_by(rule_set),
             copies=rule_set.copies.count() if rule_set.is_library else 0,
         )
-        return self.render_to_response(ctx, status=status)
-
-    def problem_links(self, draft, errors):
-        """The "Not saved" summary: one line per card with a problem, naming the card."""
-        links = []
-        for (section, i), found in sorted(errors.items()):
-            text = next(iter(found.values()))
-            title = "Final score" if section == "final" else draft[section][i].get("label", "")
-            if title and not text.startswith(title):
-                text = f"{title}: {text[:1].lower()}{text[1:]}"
-            links.append(
-                {"id": f"{section}-{i}" if section != "final" else "final-0", "text": text}
-            )
-        return links
-
-    def get(self, request, *args, **kwargs):
-        return self.page(self.rule_set())
-
-    def save_draft(self, request):
-        rule_set = self.rule_set()
-        data = editor.flat(request.POST)
-        draft, errors = editor.read_draft(rule_set.definition, data, rule_set.league_type)
-        action = data.get("action", "save")
-        shown = {"draft": draft, "data": data}
-        if action.partition(":")[0] in ("add", "remove", "up", "down", "restore"):
-            section = action.split(":")[1]
-            tab = next((t[0] for t in editor.TABS if section in t[2]), None)
-            size = len(draft[section])
-            try:
-                focus = editor.act(draft, action, rule_set.definition)
-            except editor.CardError as exc:
-                return self.page(
-                    rule_set, **shown, errors=errors, notice=str(exc), tab=tab, focus=exc.at
-                )
-            # What was typed into a card, and its problem, move with the card.
-            data, errors = editor.follow(
-                data, errors, section, editor.moved_to(action, focus, size)
-            )
-            return self.page(rule_set, draft=draft, data=data, errors=errors, focus=focus, tab=tab)
-        if not errors:
-            errors, page_errors = editor.problems(draft)
-        else:
-            page_errors = []
-        if errors or page_errors:
-            return self.page(rule_set, **shown, errors=errors, page_errors=page_errors, status=400)
-        if action == "try":
-            tried = preview.try_it(rule_set, draft, data.get("try_run"))
-            return self.page(rule_set, **shown, tried=tried or {"error": "Nothing to try yet."})
-        if draft != rule_set.definition:
-            rule_set.definition = draft
-            rule_set.save(update_fields=["definition", "updated_at"])
-            messages.success(
-                request, "Saved. Runs already scored keep the rules they were scored with."
-            )
-        else:
-            messages.info(request, "Nothing to save: there are no changes.")
-        return redirect(request.get_full_path())
+        return self.render_to_response(ctx)
 
 
 class RuleSetEditView(
@@ -414,10 +306,6 @@ class RuleSetEditView(
             archived=False,
         )
 
-    @property
-    def can_try(self):
-        return bool(preview.stages_of(self.rule_set()))
-
     def rules_url(self):
         stage = self._stage()
         return reverse(
@@ -438,9 +326,6 @@ class RuleSetEditView(
         )
         return ctx
 
-    def locked_post(self, request, *args, **kwargs):
-        return self.save_draft(request)
-
 
 class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
     def get_context_data(self, **kwargs):
@@ -453,9 +338,6 @@ class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
 
     def list_url(self):
         return reverse("rescue_rules:library")
-
-    def post(self, request, *args, **kwargs):
-        return self.save_draft(request)
 
 
 class StageRulesView(
@@ -521,7 +403,9 @@ class StageRulesView(
             current = rule_set_for(stage)
         except NoRuleSet:
             current = None
+        link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
         ctx.update(
+            old_format_rule_set=link.rule_set if link and current is None else None,
             tournament=self.tournament,
             league=stage.league,
             stage=stage,
@@ -551,7 +435,7 @@ class StageRulesView(
             ctx.update(
                 stale=stale,
                 kept=rescore.older_counts(stage) - stale,
-                elements=current.definition["elements"],
+                inputs=input_nodes(current.definition),
                 edit_url=append_next(self.edit_url(current), self.request.get_full_path()),
             )
         return ctx
@@ -582,17 +466,30 @@ class StageRescoreView(StageRulesView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["rows"] = rescore.plan(self._stage())
+        ctx["rows"] = rescore.plan(self._stage()) if ctx["active_rule_set"] else []
         ctx["writable"] = sum(1 for r in ctx["rows"] if r.new is not None)
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
-        count = rescore.apply(stage)
+        try:
+            count = rescore.apply(stage)
+        except NoRuleSet:
+            messages.error(request, "This stage has no scoring rules yet.")
+            return redirect(self.page_url())
         messages.success(request, f"Re-scored {count} run{'s' if count != 1 else ''}.")
         return redirect(
             "rescue:stage", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
         )
+
+
+def input_nodes(graph: dict) -> list[dict]:
+    """The judge inputs of a rule graph: its input nodes, in the order they are stored."""
+    return [
+        n
+        for n in graph["nodes"]
+        if NODE_TYPES.get(n.get("type"), None) and NODE_TYPES[n["type"]].kind == "input"
+    ]
 
 
 def rules_card(stage, caps) -> dict | None:
@@ -604,7 +501,7 @@ def rules_card(stage, caps) -> dict | None:
     can_configure = "league.configure" in caps
     return {
         "rule_set": rule_set,
-        "elements": len(rule_set.definition["elements"]),
+        "inputs": input_nodes(rule_set.definition),
         # Scoring the runs on older rules is for staff who see the card, not every visitor.
         "stale_runs": sum(rescore.stale_counts(stage).values()) if can_configure else 0,
         "can_configure": can_configure,

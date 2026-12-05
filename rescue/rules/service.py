@@ -15,7 +15,9 @@ from rescue.constants import (
 )
 from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
-from rescue.rules.engine import evaluate
+from rescue.rules.adapters.binds import inputs_by_binds
+from rescue.rules.graph import model
+from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 
 ADAPTERS = {
@@ -64,18 +66,24 @@ def stage_saved(sender, instance, created, raw=False, **kwargs):
 
 
 def rule_set_for(stage) -> RescueRuleSet:
+    """The stage's rule set; :class:`NoRuleSet` when it has none or stores rules this site cannot
+    read (an old-format row)."""
     link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
     if link is None:
         raise NoRuleSet(f"{stage} has no rule set.")
+    try:
+        model.read(link.rule_set.definition)
+    except model.GraphFormatError as error:
+        raise NoRuleSet(f"{stage}: {error}") from error
     return link.rule_set
 
 
-def compute(run, payload: dict, definition: dict) -> dict:
-    """The fields (score, raw_score, judge_log and, for Simulation, time) ``payload`` earns
-    ``run`` under ``definition``. Raises ``InvalidJudgeLog`` for a payload that does not fit the
-    map. Writes nothing."""
-    observations, log = ADAPTERS[run.stage.stage_type](run.map, payload, definition)
-    result = evaluate(definition, observations)
+def compute(run, payload: dict, graph: dict) -> dict:
+    """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
+    earns ``run`` under the rule ``graph``. Raises ``InvalidJudgeLog`` for a payload that does not
+    fit the map. Writes nothing."""
+    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, graph)
+    result = evaluate(graph, inputs_by_binds(graph, values))
     fields = {
         "score": result.score,
         "raw_score": result.raw_score,

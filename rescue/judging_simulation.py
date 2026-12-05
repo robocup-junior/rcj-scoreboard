@@ -40,6 +40,7 @@ from django.shortcuts import redirect, render
 
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging_views import JudgeRunViewBase
+from rescue.rules.adapters.simulation import limits
 from rescue.rules.service import NoRuleSet, rule_set_for
 
 
@@ -119,15 +120,14 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
         if form is None:
             form = SimulationJudgeForm(initial=self._initial_from_run(run))
         try:
-            definition = rule_set_for(stage).definition
+            bounds = limits(rule_set_for(stage).definition)
         except NoRuleSet:
-            definition = {"time_limit_seconds": None, "inputs": []}
-        score_input = next((i for i in definition["inputs"] if i["key"] == "manual_score"), {})
+            bounds = limits({"nodes": []})
         return self._run_context(
             stage,
             run,
             form=form,
-            max_time_seconds=definition["time_limit_seconds"],
-            min_score=score_input.get("min"),
-            max_score=score_input.get("max"),
+            max_time_seconds=bounds["max_time_seconds"],
+            min_score=bounds["min_score"],
+            max_score=bounds["max_score"],
         )

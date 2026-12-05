@@ -1,4 +1,4 @@
-"""What the editor shows about the real stages: how many items each element matches on the maps
+"""What the editor shows about the real stages: how many rows each input gets on the maps
 of the stages that use the rule set, and "Try it": a stored run (or a blank one) scored under
 rules that are not saved yet."""
 
@@ -7,7 +7,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from rescue.models import RescueMap, RescueRun
-from rescue.rules.engine import source_key
+from rescue.rules.adapters.binds import inputs_by_binds
+from rescue.rules.graph.evaluate import NodeError, from_json
 from rescue.rules.service import ADAPTERS, compute, stored_payload
 from rescue.run_writes import InvalidJudgeLog
 
@@ -16,33 +17,22 @@ def stages_of(rule_set):
     return [link.stage for link in rule_set.stage_links.select_related("stage__league")]
 
 
-def map_counts(rule_set, definition) -> dict[str, str]:
-    """``{element key: "6 on Main competition maps"}``; empty when no stage with maps uses it."""
+def map_counts(rule_set, graph) -> dict[str, str]:
+    """``{input node id: "6 on Main competition maps"}`` for the inputs that hold rows (tile
+    items, stretches, victims); empty when no stage with maps uses the rule set."""
     stages = [s for s in stages_of(rule_set) if s.stage_type in ("line", "maze")]
     maps = list(RescueMap.objects.filter(stage__in=stages).select_related("stage"))
     if not maps:
         return {}
     totals: dict[str, int] = {}
     for run_map in maps:
-        observe = ADAPTERS[run_map.stage.stage_type]
         try:
-            observations, _log = observe(run_map, {}, definition)
+            values, _log = ADAPTERS[run_map.stage.stage_type](run_map, {}, graph)
         except InvalidJudgeLog:
             continue
-        sizes = {}
-        for el in definition["elements"]:
-            source = el["source"]
-            if "children_of" in source:
-                parent = next(
-                    e for e in definition["elements"] if e["key"] == source["children_of"]
-                )
-                key = source_key(parent["source"], parent["key"])
-            else:
-                key = source_key(source, el["key"])
-            if key and "run" not in el["source"]:  # a once-per-run element matches nothing on a map
-                sizes[el["key"]] = len(observations.instances.get(key, []))
-        for k, n in sizes.items():
-            totals[k] = totals.get(k, 0) + n
+        for node_id, value in inputs_by_binds(graph, values).items():
+            if isinstance(value, list):
+                totals[node_id] = totals.get(node_id, 0) + len(value)
     names = " and ".join(sorted({s.name for s in stages}))
     return {k: f"{n} on {names} maps" if n else f"none on {names} maps" for k, n in totals.items()}
 
@@ -64,16 +54,22 @@ def run_choices(rule_set):
     return rows
 
 
+def _number(value) -> str:
+    if isinstance(value, dict):  # an exact fraction, stored as {"n", "d"}
+        return f"{from_json(value):.3f}".rstrip("0").rstrip(".")
+    return str(value)
+
+
 def _shown(entry) -> str:
     if entry is None:
         return ""
-    if "factor" in entry:
-        return f"x {entry['factor']:g}"
-    return str(entry["points"])
+    if entry["kind"] == "factor":
+        return f"\u00d7 {_number(entry['value'])}"
+    return _number(entry["value"])
 
 
-def try_it(rule_set, definition, run_pk) -> dict | None:
-    """The run scored under ``definition``: ``score``, ``stored`` (what the run has now) and
+def try_it(rule_set, graph, run_pk) -> dict | None:
+    """The run scored under ``graph``: ``score``, ``stored`` (what the run has now) and
     ``rows`` of ``(label, before, after)`` for every item that scored in either; None when the
     rule set has no stage to take a map from."""
     stages = stages_of(rule_set)
@@ -99,11 +95,12 @@ def try_it(rule_set, definition, run_pk) -> dict | None:
         run = SimpleNamespace(stage=stage, map=run_map, score=None, judge_log={})
         payload = {"score": 0, "minutes": 0, "seconds": 0} if run_map is None else {}
     try:
-        fields = compute(run, payload, definition)
-    except InvalidJudgeLog, KeyError, IndexError:
+        fields = compute(run, payload, graph)
+    except InvalidJudgeLog, NodeError, KeyError, IndexError:
         return {"error": "These rules cannot score that run yet."}
-    now = {b["element"]: b for b in fields["judge_log"]["breakdown"]}
-    before = {b["element"]: b for b in (run.judge_log or {}).get("breakdown", [])}
+    now = {b["node"]: b for b in fields["judge_log"]["breakdown"]}
+    # Entries of a run scored by the old engine have no "node": nothing to compare with.
+    before = {b["node"]: b for b in (run.judge_log or {}).get("breakdown", []) if "node" in b}
     rows = [
         {
             "label": (now.get(k) or before[k])["label"],

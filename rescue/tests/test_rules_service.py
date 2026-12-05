@@ -1,7 +1,6 @@
-"""Rule sets: the schema, the engine's primitives, versions, the library, stages, re-score and the
-editor. The bundled rules' agreement with the old scorers is in test_rules_parity.py."""
+"""Rule sets: versions, the library, stages, re-score and the Rules pages. The bundled rules'
+agreement with the old scorers is in test_rules_parity.py."""
 
-import json
 import threading
 
 import pytest
@@ -14,136 +13,17 @@ from core.tests.factories import TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRun
 from rescue.rules import library, rescore
-from rescue.rules.engine import Instance, Observations, evaluate
+from rescue.rules.graph import model as graph_model
 from rescue.rules.models import RescueRuleSet, RescueRuleSetVersion, RescueStageRules
-from rescue.rules.schema import empty_definition, validate
 from rescue.rules.service import NoRuleSet, ensure_stage_rules, rule_set_for, score_run
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
+from rescue.tests.graph_builder import set_node
 from rescue.tests.test_judging_line import _map_with_two_checkpoints
 from rescue.tests.views_helpers import _member, _rescue_league, _run_stage
 
 pytestmark = pytest.mark.django_db
 
 PAYLOAD = {"tiles": {"1": ["checkpoint"], "4": ["checkpoint"]}, "LoPs": [0, 0]}
-
-
-def _definition(**parts):
-    definition = {**empty_definition(), **parts}
-    definition["final"] = {
-        **empty_definition()["final"],
-        "rounding": "none",
-        **parts.get("final", {}),
-    }
-    return definition
-
-
-def _element(key, source, points, **extra):
-    return {"key": key, "label": key, "source": source, "judge": "check", "points": points, **extra}
-
-
-# --- schema ------------------------------------------------------------------------------------
-
-
-def test_the_bundled_rule_sets_are_valid():
-    data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
-    for entry in data["rule_sets"]:
-        assert validate(entry["definition"]) == [], entry["name"]
-
-
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        ({"elements": [_element("a", {"map_items": "gap"}, 1.5)]}, "must be whole"),
-        ({"elements": [_element("a", {"children_of": "nope"}, 1)]}, "no longer exists"),
-        (
-            {
-                "elements": [
-                    _element("a", {"children_of": "b"}, 1),
-                    _element("b", {"children_of": "a"}, 1),
-                ]
-            },
-            "belongs back to it",
-        ),
-        (
-            {"elements": [_element("a", {"run": True}, {"by_quantity": {"1": 5, "3": 9}})]},
-            "without gaps",
-        ),
-        (
-            {"bonuses": [{"key": "b", "label": "B", "terms": [{"count": "ghost"}]}]},
-            "no longer exists",
-        ),
-        ({"deductions": [{"key": "d", "counter": "ghost", "points": -1}]}, "choose the counter"),
-    ],
-)
-def test_validate_names_the_problem(change, message):
-    problems = validate(_definition(**change))
-    assert any(message in p for p in problems), problems
-
-
-# --- engine primitives ---------------------------------------------------------------------------
-
-
-def test_a_child_counts_only_when_its_parent_counted_and_the_total_cap_follows_the_order():
-    kit = _element(
-        "kit",
-        {"children_of": "victim"},
-        {"by_quantity": {"1": 10, "2": 30}},
-        judge="count",
-        max_total=3,
-        requires=[{"parent_achieved": True}],
-    )
-    definition = _definition(elements=[_element("victim", {"map_items": "victim"}, 5), kit])
-    victims = [Instance("a", True, child_value=2), Instance("b", False, child_value=2)]
-    victims += [Instance("c", True, child_value=2)]
-    result = evaluate(definition, Observations(instances={"map_items:victim": victims}))
-    # a: 5 + kits 2 -> 30; b: not identified, its kits do not count; c: 5 + 1 kit left -> 10.
-    assert result.score == 5 + 30 + 5 + 10
-
-
-def test_points_by_visit_use_the_last_value_for_later_visits():
-    blue = _element("blue", {"map_items": "blue"}, {"by_attempt": [30, 20, 10, 0]}, judge="visits")
-    obs = Observations(
-        instances={"map_items:blue": [Instance("x", 1), Instance("y", 3), Instance("z", 9)]}
-    )
-    assert evaluate(_definition(elements=[blue]), obs).score == 30 + 10 + 0
-
-
-def test_the_lowest_possible_score_is_applied_after_the_deductions_and_shown_in_the_breakdown():
-    definition = _definition(
-        counters=[{"key": "mis", "label": "Mis", "scope": "run"}],
-        elements=[_element("a", {"run": True}, 12)],
-        deductions=[{"key": "d", "counter": "mis", "points": -5}],
-        final={"min": 0},
-    )
-    obs = Observations(instances={"run:a": [Instance("a", True)]}, counters={"mis": 5})
-    result = evaluate(definition, obs)
-    assert result.score == 0
-    assert result.breakdown[-1] == {
-        "element": "final_min",
-        "label": "Lowest possible score",
-        "points": 13,
-    }
-    assert evaluate({**definition, "final": {**definition["final"], "min": None}}, obs).score == -13
-
-
-def test_a_deduction_with_a_floor_of_its_own_is_refused():
-    definition = _definition(
-        counters=[{"key": "mis", "label": "Mis", "scope": "run"}],
-        deductions=[
-            {"key": "d", "label": "D", "counter": "mis", "points": -5, "floor": "zero_total"}
-        ],
-    )
-    assert any("setting these rules do not know" in p for p in validate(definition))
-
-
-def test_a_multiplier_is_exact_and_halves_round_up():
-    definition = _definition(
-        elements=[_element("a", {"run": True}, 15)],
-        multipliers=[{"key": "m", "label": "M", "source": {"constant_milli": 1100}}],
-        final={"rounding": "half_up"},
-    )
-    obs = Observations(instances={"run:a": [Instance("a", True)]})
-    assert evaluate(definition, obs).score == 17  # 16.5
 
 
 # --- stages, versions, library ---------------------------------------------------------------
@@ -191,12 +71,12 @@ def test_scoring_stores_the_version_and_the_breakdown_and_editing_keeps_old_runs
     stage = _run_stage()
     first = _scored_run(stage)
     assert first.score == 25
-    assert [b["element"] for b in first.judge_log["breakdown"]] == ["section_tiles", "showed_up"]
+    assert {"t_stretch", "fx_5"} <= {b["node"] for b in first.judge_log["breakdown"]}
     again = _scored_run(stage)
     assert again.rule_version == first.rule_version  # same rules, same version
 
     rule_set = rule_set_for(stage)
-    rule_set.definition["bonuses"][1]["constant"] = 7
+    set_node(rule_set.definition, "fx_5", points=7)
     rule_set.save()
     later = _scored_run(stage)
     assert later.rule_version.number == 2
@@ -239,7 +119,7 @@ def test_update_from_library_resets_a_copy_and_leaves_scores_alone():
     stage = _run_stage()
     run = _scored_run(stage)
     copy = rule_set_for(stage)
-    copy.definition["bonuses"][1]["constant"] = 9
+    set_node(copy.definition, "fx_5", points=9)
     copy.save()
     library.update_from_library(copy)
     copy.refresh_from_db()
@@ -253,12 +133,12 @@ def test_load_bundled_is_idempotent_and_never_touches_copies():
     count = library.library_rows().count()
     stage = _run_stage()
     copy = rule_set_for(stage)
-    copy.definition["bonuses"][1]["constant"] = 9
+    set_node(copy.definition, "fx_5", points=9)
     copy.save()
     assert library.load_bundled() == 0
     assert library.library_rows().count() == count
     copy.refresh_from_db()
-    assert copy.definition["bonuses"][1]["constant"] == 9
+    assert graph_model.node(copy.definition, "fx_5")["settings"]["points"] == 9
 
 
 # --- re-score ----------------------------------------------------------------------------------------
@@ -272,7 +152,7 @@ def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
     )
     assert rescore.plan(stage)[0].run == by_hand  # not re-scorable, listed
     rule_set = rule_set_for(stage)
-    rule_set.definition["bonuses"][1]["constant"] = 7
+    set_node(rule_set.definition, "fx_5", points=7)
     rule_set.save()
     assert rescore.stale_counts(stage) == {1: 1}
     rows = {row.run.pk: row for row in rescore.plan(stage)}
@@ -292,7 +172,7 @@ def test_a_signed_run_is_not_re_scored():
     run.status = RescueRun.Status.SIGNED
     run.save()
     rule_set = rule_set_for(stage)
-    rule_set.definition["bonuses"][1]["constant"] = 7
+    set_node(rule_set.definition, "fx_5", points=7)
     rule_set.save()
     assert rescore.apply(stage) == 0
     run.refresh_from_db()
@@ -307,7 +187,7 @@ def test_copying_the_setup_carries_the_edited_rules_and_leaves_no_second_default
     league = _rescue_league(source)
     provision_rescue_league(league, "line")
     rule_set = rule_set_for(league.stages.get())
-    rule_set.definition["bonuses"][1]["constant"] = 9
+    set_node(rule_set.definition, "fx_5", points=9)
     rule_set.save()
 
     copy_setup(source, target)
@@ -331,7 +211,7 @@ def test_the_rules_card_offers_re_scoring_after_an_edit_and_the_tab_copies_from_
     tournament = stage.league.tournament
     _scored_run(stage)
     rule_set = rule_set_for(stage)
-    rule_set.definition["bonuses"][1]["constant"] = 7
+    set_node(rule_set.definition, "fx_5", points=7)
     rule_set.save()
     _host_client(client, tournament)
     kwargs = {"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
@@ -396,7 +276,7 @@ def test_a_new_rule_set_from_a_stage_is_for_its_league_and_returns_to_the_stage(
     assert resp.status_code == 302 and resp.url == url
     row = RescueRuleSet.objects.get(tournament=tournament, name="Club cup")
     assert (row.league_type, row.kind, row.variant) == ("maze", "standard", "")
-    assert validate(row.definition) == []
+    assert graph_model.read(row.definition)["league"] == "maze"  # an empty graph to build on
     site = library.library_rows().get(name="Rescue Maze 2024")
     resp = client.post(url, {"action": "copy_library", "rule_set": site.pk})
     assert (
@@ -444,7 +324,7 @@ def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
         "rescue:stage_rules",
         kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
     )
-    assert b"Scoring elements" in client.get(url).content
+    assert b"Judge inputs" in client.get(url).content
     other = library.copy_to_tournament(
         [library.library_rows().get(name="Rescue Line 2024")], tournament
     )[0]
@@ -459,71 +339,3 @@ def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
         ).count()
         == 2
     )
-
-
-# --- map items ----------------------------------------------------------------------------------------
-
-
-def _with_item(**item):
-    return _definition(
-        map_items=[
-            {
-                "key": "tile",
-                "label": "Tile",
-                "where": "tile",
-                "repeats": False,
-                "attributes": [],
-                **item,
-            }
-        ],
-        elements=[_element("a", {"map_items": "tile"}, 1)],
-    )
-
-
-def test_an_element_must_come_from_a_map_item_the_rules_declare():
-    assert validate(_with_item()) == []
-    missing = _definition(elements=[_element("a", {"map_items": "ghost"}, 1)])
-    assert any("map item it comes from no longer exists" in p for p in validate(missing))
-
-
-def test_a_map_item_says_where_it_sits_and_each_attribute_is_a_choice_or_a_number():
-    assert any("choose where it sits" in p for p in validate(_with_item(where="nowhere")))
-    both = {
-        "key": "x",
-        "label": "X",
-        "set_by": "map",
-        "number": True,
-        "values": [{"key": "a", "label": "A"}],
-    }
-    assert any("either a choice or a number" in p for p in validate(_with_item(attributes=[both])))
-    nobody = {"key": "x", "label": "X", "number": True}
-    assert any("say who sets" in p for p in validate(_with_item(attributes=[nobody])))
-
-
-def test_a_table_by_category_may_only_read_attributes_of_the_map_item_it_scores():
-    definition = _with_item()
-    definition["elements"][0]["points"] = {"by_attribute": ["colour"], "table": {"red": 1}}
-    assert any("has no attribute 'colour'" in p for p in validate(definition))
-
-
-def test_a_condition_reading_a_count_of_the_map_needs_that_count_declared():
-    cond = {"counter_at_least": {"of": "live_rescues", "map_attribute": "live_victims"}}
-    element = _element("a", {"run": True}, 1, requires=[cond])
-    declared = _definition(
-        map_items=[
-            {
-                "key": "live_victims",
-                "label": "Live victims",
-                "where": "map",
-                "repeats": False,
-                "attributes": [],
-            }
-        ],
-        elements=[element],
-    )
-    assert validate(declared) == []
-    assert any("count of the map" in p for p in validate(_definition(elements=[element])))
-    scored = _definition(
-        map_items=declared["map_items"], elements=[_element("b", {"map_items": "live_victims"}, 1)]
-    )
-    assert any("count of the whole map" in p for p in validate(scored))

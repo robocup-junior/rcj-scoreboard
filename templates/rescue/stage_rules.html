@@ -17,20 +17,22 @@
 </div>
 {% endif %}
 {% card title=active_rule_set.name %}
-  <p>{{ elements|length }} scoring element{{ elements|length|pluralize }}.{% if kept > 0 %} <span class="muted">{{ kept }} scored run{{ kept|pluralize }} still {{ kept|pluralize:"uses,use" }} older rules and {{ kept|pluralize:"is,are" }} kept as {{ kept|pluralize:"it is,they are" }} (signed, cancelled or corrected by hand).</span>{% elif not stale %} <span class="muted">Every scored run used the current rules.</span>{% endif %}</p>
+  <p>{{ inputs|length }} judge input{{ inputs|length|pluralize }}.{% if kept > 0 %} <span class="muted">{{ kept }} scored run{{ kept|pluralize }} still {{ kept|pluralize:"uses,use" }} older rules and {{ kept|pluralize:"is,are" }} kept as {{ kept|pluralize:"it is,they are" }} (signed, cancelled or corrected by hand).</span>{% elif not stale %} <span class="muted">Every scored run used the current rules.</span>{% endif %}</p>
   <div class="d-flex flex-wrap gap-2">
     <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit the rules</a>
     <a class="btn btn-outline-secondary" href="?tab=templates">Choose another rule set</a>
   </div>
 {% endcard %}
-{% card title="Scoring elements" count=elements|length flush=True %}
+{% card title="Judge inputs" count=inputs|length flush=True %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Scoring elements">
-      <thead><tr><th>Name</th><th>Group</th></tr></thead>
-      <tbody>{% for e in elements %}<tr><td>{{ e.label }}</td><td>{{ e.group }}</td></tr>{% endfor %}</tbody>
+    <table class="table table-sm table-borderless" aria-label="Judge inputs">
+      <thead><tr><th>Name</th><th>Kind</th></tr></thead>
+      <tbody>{% for n in inputs %}<tr><td>{{ n.label }}</td><td>{{ n.type }}</td></tr>{% endfor %}</tbody>
     </table>
   </div>
 {% endcard %}
+{% elif old_format_rule_set %}
+{% card title="Rules" %}<p class="mb-0">This stage has no scoring rules yet: {{ old_format_rule_set.name }} is in an old format this site no longer scores with. Choose another rule set on the Rule sets tab.</p>{% endcard %}
 {% else %}
 {% card title="Rules" %}<p class="mb-0">This stage has no rule set yet. Choose one on the Rule sets tab.</p>{% endcard %}
 {% endif %}

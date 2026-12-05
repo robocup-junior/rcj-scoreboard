@@ -10,8 +10,9 @@ from pathlib import Path
 
 from django.db import transaction
 
+from rescue.rules.graph import check as graph_check
+from rescue.rules.graph import dryrun
 from rescue.rules.models import RescueRuleSet
-from rescue.rules.schema import validate
 
 BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
 COPY_FIELDS = ("league_type", "kind", "year", "variant", "notes", "definition")
@@ -30,9 +31,11 @@ def load_bundled(only: str = "") -> int:
     for entry in data["rule_sets"]:
         if only and entry["name"] != only:
             continue
-        problems = validate(entry["definition"])
-        if problems:
-            raise ValueError(f"{entry['name']}: {problems[0]}")
+        found = graph_check.errors(
+            [*graph_check.check(entry["definition"]), *dryrun.problems(entry["definition"])]
+        )
+        if found:
+            raise ValueError(f"{entry['name']}: {found[0].message}")
         fields = {f: entry[f] for f in COPY_FIELDS}
         row = RescueRuleSet.objects.filter(
             tournament__isnull=True, name=entry["name"], archived=False
