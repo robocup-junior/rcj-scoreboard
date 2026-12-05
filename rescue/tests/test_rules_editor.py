@@ -22,6 +22,11 @@ def _fields(definition, league_type):
     for tab in built["tabs"]:
         groups = [g for s in tab["sections"] for c in s["cards"] for g in c["groups"]]
         groups += tab["final"]["groups"] if tab["final"] else []
+        for step in tab["final"]["formula"]["steps"] if tab["final"] else []:
+            for item in step["items"]:
+                post[f"final-0-{item['seen']}"] = "1"
+                if item["counts"]:
+                    post[f"final-0-{item['name']}"] = "1"
         for group in groups:
             for f in group["fields"]:
                 if f["kind"] == "rows":

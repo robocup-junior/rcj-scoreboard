@@ -26,6 +26,7 @@ from rescue.rules.editor import (
     term_value,
     uses,
 )
+from rescue.rules.formula import describe
 from rescue.rules.map_items import (
     WHERE,
     attribute_label,
@@ -720,6 +721,8 @@ def build(draft, league_type, *, data=None, errors=None, focus=None, counts=None
                     _TYPED.reset(token)
                 _mark(groups, errs)
                 n_problems += bool(errs)
+                if item.get("counts", True) is False:
+                    summary += " \u00b7 not counted in the Final score"
                 cards.append({
                     "id": f"{section}-{i}", "section": section, "index": i, "title": item.get("label", item["key"]),
                     "summary": summary, "note": note, "groups": [{"title": t, "fields": fs} for t, fs in groups],
@@ -741,7 +744,12 @@ def build(draft, league_type, *, data=None, errors=None, focus=None, counts=None
             groups = final_groups(draft, _values(data, "final-0-", bool(errs)))
             _mark(groups, errs)
             n_problems += bool(errs)
+            formula = describe(draft, sub(data, "final-0-") if errs else None)
+            for step in formula["steps"]:
+                for item in step["items"]:
+                    item["error"] = errs.get(item["name"], "")
             final = {
+                "formula": formula,
                 "groups": [{"title": t, "fields": fs} for t, fs in groups],
                 "problem": errs.get("_card", ""),
                 "summary": final_summary(draft),

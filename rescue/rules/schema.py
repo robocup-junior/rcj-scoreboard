@@ -22,9 +22,9 @@ TOP_KEYS = {
 }  # fmt: skip
 ELEMENT_KEYS = {
     "key", "label", "group", "source", "judge", "choices", "points", "times_map_count", "count_unit",
-    "max_per_instance", "max_total", "requires", "multiply_by_attribute",
+    "max_per_instance", "max_total", "requires", "multiply_by_attribute", "counts",
 }  # fmt: skip
-DEDUCTION_KEYS = {"key", "label", "counter", "points"}
+DEDUCTION_KEYS = {"key", "label", "counter", "points", "counts"}
 POINT_KINDS = ("by_quantity", "by_attempt", "per_tile_by_attempt", "by_attribute", "from_input")
 
 
@@ -324,6 +324,40 @@ def _check_order(elements, errors):
         seen.add(el["key"])
 
 
+def _check_counts(parts, errors):
+    """Each element, bonus, multiplier and deduction may say ``counts: false``: it is recorded but
+    the Final score leaves it out. A bonus that adds up the points of an element needs that
+    element's points to count."""
+    for section in ("elements", "bonuses", "multipliers", "deductions"):
+        for item in parts[section]:
+            if isinstance(item, dict) and not isinstance(item.get("counts", True), bool):
+                errors.add(
+                    section,
+                    item,
+                    f"{_name(item)}: say whether it counts towards the Final score.",
+                    "counts",
+                )
+    uncounted = {
+        e["key"]: _name(e)
+        for e in parts["elements"]
+        if isinstance(e, dict) and e.get("counts", True) is False
+    }
+    for bonus in parts["bonuses"]:
+        if not isinstance(bonus, dict) or bonus.get("counts", True) is False:
+            continue
+        for term in bonus.get("terms", []):
+            key = term.get("element_points") if isinstance(term, dict) else None
+            if key in uncounted:
+                errors.add(
+                    "final",
+                    None,
+                    f"{_name(bonus)} adds up the points of {uncounted[key]}, so "
+                    f"{uncounted[key]} has to count towards the Final score "
+                    f"(or {_name(bonus)} must not count either).",
+                    f"counts_elements_{key}",
+                )
+
+
 def _check_terms(terms, bonus, names, errors):
     who = _name(bonus)
     for term in terms:
@@ -431,6 +465,7 @@ def validate_detailed(
             errors.add(
                 "deductions", ded, f"{_name(ded)}: choose the counter it is taken for.", "counter"
             )
+    _check_counts(parts, errors)
     final = definition.get("final") or {}
     if final.get("rounding") not in ("half_up", "none"):
         errors.add("final", None, "Choose how the score is rounded.", "rounding")

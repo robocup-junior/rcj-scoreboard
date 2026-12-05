@@ -165,3 +165,32 @@ def test_a_value_typed_into_a_card_stays_with_it_when_a_card_above_is_removed(ho
     saved = {e["key"]: e for e in rule_set.definition["elements"]}
     assert first not in saved and saved[second]["max_total"] == 4
     assert sum("max_total" in e for e in saved.values()) == 1
+
+
+def test_the_final_score_tab_shows_the_calculation_and_a_ticked_off_bonus_stops_counting(
+    host_page, smoke
+):
+    page = host_page
+    stage = _rescue_stage(smoke)
+    run = _scored_run(stage)
+    old_score = run.score
+    rule_set = rule_set_for(stage)
+    showed_up = _index(rule_set, "bonuses", "showed_up")
+    page.goto(_editor_url(smoke, stage))
+    page.get_by_role("link", name="Final score").click()
+    expect(
+        page.get_by_text("Final score = (points from the scoring elements + bonuses)")
+    ).to_be_visible()
+    page.locator("#final-0-counts_bonuses_showed_up").uncheck()
+    page.get_by_role("button", name="Save", exact=True).last.click()
+    expect(page.get_by_text("Saved.").first).to_be_visible()
+    rule_set.refresh_from_db()
+    assert rule_set.definition["bonuses"][showed_up]["counts"] is False
+    page.get_by_role("link", name="Final score").click()
+    expect(page.locator("#final-0-counts_bonuses_showed_up")).not_to_be_checked()
+    page.goto(_stage_url(smoke, stage))
+    page.locator("a.card-link", has_text="Rules").click()
+    page.get_by_role("link", name="Re-score with the current rules").click()
+    page.get_by_role("button", name="Re-score 1 run").click()
+    run.refresh_from_db()
+    assert run.score < old_score

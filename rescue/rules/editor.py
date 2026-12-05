@@ -30,7 +30,7 @@ TABS = (
     ("counters", "Counters and inputs", ("counters", "inputs"),
      "What the judge records besides the elements. Counters are tallies, such as lack of progress; inputs are run-wide ticks or numbers, such as the exit bonus. Bonuses and deductions use them."),
     ("final", "Final score", (),
-     "How the score is rounded and limited. Rounding comes after the multipliers and before the deductions; the lowest and highest score are applied last."),
+     "How the Final score is calculated, from these rules, and which items count towards it. An item that does not count is still recorded and shown, but it does not change the Final score."),
 )  # fmt: skip
 TAB_KEYS = tuple(t[0] for t in TABS)
 ADD_LABELS = {
@@ -461,6 +461,10 @@ def read_final(d: dict, definition: dict):
     final["min"] = r.int("min", "The lowest score")
     final["max"] = r.int("max", "The highest score")
     definition["time_limit_seconds"] = r.int("time_limit", "The time limit")
+    for section in ("elements", "bonuses", "multipliers", "deductions"):
+        for item in definition[section]:
+            if r.text(f"seen_{section}_{item['key']}"):  # the page showed this item's tick
+                _set(item, "counts", r.flag(f"counts_{section}_{item['key']}"), True)
     return r.errors
 
 

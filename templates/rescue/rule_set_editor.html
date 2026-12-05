@@ -81,8 +81,29 @@
       <p><button type="submit" name="action" value="add:{{ section.key }}" class="btn btn-outline-secondary">{{ section.add_label }}</button></p>
     {% endfor %}
     {% if tab.final %}
-      {% card id="final-0" title="Rounding and limits" subtitle=tab.final.summary %}
+      {% card id="final-0" title="How the Final score is calculated" %}
         {% if tab.final.problem %}<div class="alert alert-danger" role="alert">{{ tab.final.problem }}</div>{% endif %}
+        <p class="rule-formula">{{ tab.final.formula.sentence }}</p>
+        <p class="muted small">Tick what counts towards the Final score. An item you untick is still recorded and shown, but it does not change the Final score. The calculation is built from the rules on this page each time the page is drawn (Add, Remove, Try, Save), not while you type.</p>
+        <ol class="rule-steps">
+        {% for step in tab.final.formula.steps %}
+          <li>
+            <strong>{{ step.title }}</strong>
+            {% if step.text %}<span class="muted">{{ step.text }}</span>{% endif %}
+            {% for item in step.items %}
+            <div class="form-check{% if item.error %} rule-invalid{% endif %}">
+              <input type="hidden" name="final-0-{{ item.seen }}" value="1">
+              <input type="checkbox" class="form-check-input{% if item.error %} is-invalid{% endif %}" id="final-0-{{ item.name }}" name="final-0-{{ item.name }}" value="1"{% if item.counts %} checked{% endif %}>
+              <label class="form-check-label" for="final-0-{{ item.name }}">{{ item.label }}</label>
+              {% if item.error %}<div class="invalid-feedback d-block">{{ item.error }}</div>{% endif %}
+            </div>
+            {% endfor %}
+          </li>
+        {% endfor %}
+        </ol>
+        {% for note in tab.final.formula.notes %}<p class="muted small mb-1">{{ note }}</p>{% endfor %}
+      {% endcard %}
+      {% card id="final-limits" title="Rounding and limits" subtitle=tab.final.summary %}
         {% include "rescue/_rule_groups.html" with groups=tab.final.groups %}
       {% endcard %}
     {% endif %}

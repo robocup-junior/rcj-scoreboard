@@ -256,6 +256,17 @@ never below 0" is `final.min = 0`, applied after the deductions; `schema.validat
 key on a deduction. When the limit changes the total, the breakdown gets a "Lowest possible score"
 (or "Highest possible score") line with the difference.
 
+### What counts towards the Final score
+
+Every element, bonus, multiplier and deduction may carry `counts: false` (absent = true, so the
+bundled sets score exactly as before). The engine still evaluates the item and records it in the
+breakdown (marked `counts: false`, so a judge screen or score sheet shows it as recorded) but leaves
+it out of the total. A bonus that adds up the points of an element cannot count while that element
+does not: `validate` refuses it at the element's tick. Time as the tie-break is a fixed rule of the
+ranking, shown as a note. The Final score tab builds the plain-words formula (`rules/formula.py`)
+from the rule set each time the page is drawn (Add, Remove, Try, Save), not while typing; a worked
+example is not built.
+
 ### What `validate` refuses
 
 `schema.validate` checks the shape (known keys, whole numbers, references to counters, inputs, map

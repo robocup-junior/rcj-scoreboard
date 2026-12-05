@@ -30,3 +30,8 @@
   .rule-cell-label { display: block !important; }
   .rule-row-end { flex: 0 0 auto; align-self: flex-end; }
 }
+.rule-formula { font-size: 15px; font-weight: 500; margin: 0 0 10px; }
+.rule-steps { padding-left: 1.2rem; margin: 0 0 12px; }
+.rule-steps > li { margin: 0 0 10px; }
+.rule-steps .form-check { margin-left: .25rem; }
+.rule-steps .muted { margin-left: .4rem; }

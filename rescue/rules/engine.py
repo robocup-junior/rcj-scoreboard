@@ -219,9 +219,10 @@ def evaluate(defn: dict, obs: Observations) -> Result:
         counts[(el["key"], None)] = units
         counts[(el["key"], "first_visit")] = first
         points[el["key"]] = pts
-        total += pts
+        if el.get("counts", True):
+            total += pts
         if units:
-            breakdown.append({"element": el["key"], "label": el["label"], "points": _shown(pts)})
+            breakdown.append(_line(el, "points", _shown(pts)))
     for bonus in defn["bonuses"]:
         if not _holds(bonus.get("when", []), obs, total=total):
             continue
@@ -232,11 +233,10 @@ def evaluate(defn: dict, obs: Observations) -> Result:
             value = max(value, bonus["min"])
         if bonus.get("max") is not None:
             value = min(value, bonus["max"])
-        total += value
+        if bonus.get("counts", True):
+            total += value
         if value:
-            breakdown.append(
-                {"element": bonus["key"], "label": bonus["label"], "points": _shown(value)}
-            )
+            breakdown.append(_line(bonus, "points", _shown(value)))
     final = defn["final"]
     raw = total if final["raw_score"] == "before_multipliers" else None
     for mult in defn["multipliers"]:
@@ -246,24 +246,18 @@ def evaluate(defn: dict, obs: Observations) -> Result:
             factor = Fraction(mult["source"]["constant_milli"], 1000)
         else:
             continue
-        total = total * factor
+        if mult.get("counts", True):
+            total = total * factor
         if factor != 1:
-            breakdown.append(
-                {"element": mult["key"], "label": mult["label"], "factor": float(factor)}
-            )
+            breakdown.append(_line(mult, "factor", float(factor)))
     if final["rounding"] == "half_up":
         total = math.floor(total + (Fraction(1, 2) if isinstance(total, Fraction) else 0.5))
     for ded in defn["deductions"]:
         amount = _counter_total(obs, ded["counter"]) * ded["points"]
-        total += amount
+        if ded.get("counts", True):
+            total += amount
         if amount:
-            breakdown.append(
-                {
-                    "element": ded["key"],
-                    "label": ded.get("label", ded["key"]),
-                    "points": _shown(amount),
-                }
-            )
+            breakdown.append(_line(ded, "points", _shown(amount)))
     for bound, pick, label in (
         ("min", max, "Lowest possible score"),
         ("max", min, "Highest possible score"),
@@ -282,6 +276,14 @@ def evaluate(defn: dict, obs: Observations) -> Result:
         time_seconds = min(time_seconds, limit) if limit else time_seconds
     score = _whole(total)
     return Result(score, score if raw is None else _whole(raw), time_seconds, breakdown)
+
+
+def _line(item: dict, what: str, value) -> dict:
+    """A breakdown line; ``counts: false`` marks an item the Final score does not include."""
+    line = {"element": item["key"], "label": item.get("label", item["key"]), what: value}
+    if not item.get("counts", True):
+        line["counts"] = False
+    return line
 
 
 def _whole(total) -> int:
