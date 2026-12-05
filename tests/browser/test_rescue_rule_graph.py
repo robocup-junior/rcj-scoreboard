@@ -331,6 +331,59 @@ def test_the_canvas_size_is_kept_across_reloads_and_resets(host_page, smoke):
     assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
 
 
+def _widths(page):
+    return page.evaluate(
+        """() => ({
+            workspace: document.querySelector('.rg-workspace').getBoundingClientRect().width,
+            page: document.getElementById('rule-editor-form').clientWidth,
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        })"""
+    )
+
+
+def test_the_editor_widens_to_the_window_and_resets(host_page, smoke):
+    page = host_page
+    page.set_viewport_size({"width": 1920, "height": 1000})
+    _open_editor(page, smoke)
+    normal = _widths(page)
+    assert normal["workspace"] == normal["page"]
+    page.get_by_role("button", name="Full width").click()
+    wide = _widths(page)
+    assert wide["workspace"] > normal["page"] + 100
+    assert wide["overflow"] == 0
+    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size') !== null")
+    page.reload()
+    page.wait_for_function("window.RuleGraph")
+    assert _widths(page)["workspace"] == wide["workspace"]
+    # A narrower window clamps the widened editor to it: no sideways page scroll.
+    page.set_viewport_size({"width": 800, "height": 900})
+    small = _widths(page)
+    assert small["overflow"] == 0
+    assert small["workspace"] <= 800
+    page.set_viewport_size({"width": 1920, "height": 1000})
+    page.get_by_role("button", name="Default size").click()
+    assert _widths(page)["workspace"] == normal["page"]
+    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size')") is None
+
+
+def test_dragging_the_canvas_wider_than_the_card_widens_the_card(host_page, smoke):
+    page = host_page
+    page.set_viewport_size({"width": 1920, "height": 1000})
+    _open_editor(page, smoke)
+    normal = _widths(page)
+    # The browser's resize handle sets the inline width; set it the same way.
+    page.evaluate("document.getElementById('rg-canvas').style.width = '1300px'")
+    page.wait_for_function(
+        f"document.querySelector('.rg-workspace').getBoundingClientRect().width > {normal['page'] + 100}"
+    )
+    assert _widths(page)["overflow"] == 0
+    # The card now gives the canvas that width, so it takes the card's width again.
+    assert page.evaluate("document.getElementById('rg-canvas').style.width") == ""
+    page.wait_for_function("(JSON.parse(localStorage.getItem('rcj:rule-graph:size')) || {}).ww > 0")
+    page.get_by_role("button", name="Default size").click()
+    assert _widths(page)["workspace"] == normal["page"]
+
+
 def _loose_ceiling(page):
     """A Ceiling with no number, on a bare canvas, once the server has described its ports."""
     _bare_canvas(page, [("c1", "ceiling", 20, 40)])
