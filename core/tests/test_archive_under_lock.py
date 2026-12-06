@@ -29,6 +29,7 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
+from core.tests.person_page_helpers import person_page_data
 from core.tests.volunteer_import_helpers import post_confirm
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -409,14 +410,14 @@ def _tournament_url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
-def test_referee_edit_refuses_an_archive_after_dispatch(
+def test_person_page_refuses_an_archive_after_dispatch(
     host_client, tournament, archive_after_dispatch
 ):
     referee = RefereeFactory(
         tournament=tournament, person__first_name="Ada", person__last_name="Lovelace"
     )
-    url = _tournament_url("referee_edit", tournament, pk=referee.pk)
-    data = {"first_name": "Renamed", "last_name": "Lovelace", "active": "on"}
+    url = _tournament_url("person_edit", tournament, pk=referee.person_id)
+    data = person_page_data(referee.person, first_name="Renamed")
     _assert_locked_page(host_client.post(url, data))
     assert Referee.objects.get(pk=referee.pk).person.first_name == "Ada"
 

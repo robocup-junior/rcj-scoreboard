@@ -89,6 +89,44 @@ def _committee_decides(staff, applicant) -> bool:
     return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
 
 
+def person_sports(person) -> set[str]:
+    """The sports ``person`` belongs to: their wishes and join link (``wished_sports``), their
+    disciplines, the sports of the roles they hold, and soccer for a referee record."""
+    from soccer.models import Referee
+
+    sports = person.wished_sports() | set(person.discipline_list)
+    for assignment in person.assignments.select_related("role__league"):
+        role = assignment.role
+        sports.add(role.sport or (role.league.league_type if role.league_id else ""))
+    if Referee.objects.filter(person=person).exists():
+        sports.add(Sport.SOCCER.value)
+    sports.discard("")
+    return sports
+
+
+def scope_sports(staff, person) -> list[str]:
+    """The sports of ``person`` whose people ``staff`` manages (``volunteers.manage`` there), in
+    the order of the sports: the committee's way to the person's page. Someone of no sport is any
+    committee's, unless their wishes name only roles of no sport: then the organizers' alone
+    (the rule of :func:`_committee_decides`, Ruling AM)."""
+    sports = person_sports(person)
+    if not sports:
+        if person.preferred_roles:
+            return []
+        sports = {sport.value for sport in Sport}
+    return [
+        sport.value
+        for sport in Sport
+        if sport.value in sports and Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport)
+    ]
+
+
+def person_in_scope(staff, person) -> bool:
+    """Whether ``staff`` may open ``person``'s page: organizers any, a committee the people of a
+    sport it manages (:func:`scope_sports`)."""
+    return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps() or bool(scope_sports(staff, person))
+
+
 def peer_roles(user, tournament):
     """The roles of a sport ``user`` holds as an approved volunteer of ``tournament``, when the
     tournament lets volunteers decide: what they decide for and may give (Ruling AW)."""

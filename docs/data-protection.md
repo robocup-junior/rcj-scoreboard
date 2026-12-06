@@ -47,8 +47,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   can and want to referee, conflicts of interest as teams and a free text. Approval copies them
   to a new referee record once; an existing referee record is never changed by them (the
   committee owns it). The answers stay on the person afterwards (the Approved tab still shows
-  them, and what they add to the referee record is listed there, on the person page and on the
-  referee page as "Updated in their application", for the committee to apply by hand). That list
+  them, and what they add to the referee record is listed there and on the person's page, in the
+  Referee card, as "Updated in their application", for the committee to apply by hand). That list
   is what changed since the Soccer committee or an organizer last decided on the person
   (`Person.referee_answers_decided` keeps that copy; a Rescue or OnStage committee's decision
   does not advance it), until the person is deleted. The free text goes into the person's notes, which only organizers read. The
@@ -72,8 +72,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   excerpt of up to 80 characters. In the audit log gender, age, languages, the note and the
   referee card's answers (and the copy the committee last decided on) are masked;
   days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
-  tournament like the rest of the person. A person's notes are for organizers only: the people
-  form and the referee form show them to organizers alone.
+  tournament like the rest of the person. A person's notes are for organizers only: the person's
+  page (the only page of a person, with the Referee card for a referee) shows them to organizers alone.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).

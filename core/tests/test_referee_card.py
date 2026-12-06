@@ -25,6 +25,7 @@ from core.tests.factories import (
     RoleFactory,
     TeamFactory,
 )
+from core.tests.person_page_helpers import post_person_page
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from core.tests.volunteer_form_helpers import volunteer_url, wishes
@@ -386,20 +387,8 @@ def test_a_new_application_never_changes_an_existing_referee(
 
     referee, match = reapplied
     person = referee.person
-    # Staff save the person page with the referee role ticked, and the role is given again.
-    role = referee_role(public_tournament)
-    url = reverse(
-        "tournament:person_edit", kwargs={"slug": public_tournament.slug, "pk": person.pk}
-    )
-    response = host_client.post(
-        url,
-        {
-            "first_name": person.first_name,
-            "last_name": person.last_name,
-            "assigned_roles": [role.pk],
-            "confirm_availability": "on",  # the form posts no days: hours are not what is tested
-        },
-    )
+    # Staff save the person's page as it stands, and the role is given again.
+    response = post_person_page(host_client, public_tournament, person)
     assert response.status_code == 302, response.context["form"].errors
     make_referee(person, None, None, by=None, actor=None)
 
@@ -437,11 +426,17 @@ def test_the_committee_sees_what_the_application_adds_and_nobody_else_does(
                 "Other conflicts": "My cousin plays for Alpha",
             }
 
-    # The referee's page and the person's page (organizers) show it, and flag the match.
-    page = client_for("host").get(reverse("tournament:referee_detail", kwargs=kwargs))
-    assert "Updated in their application" in page.content.decode()
-    assert page.context["application_conflict_matches"] == [match]
-    assert "Updated in their application" in client_for("host").get(person_url).content.decode()
+    # The person's page, at the Referee card, shows it to organizers and the Soccer committee,
+    # and flags the match; the referee's old page forwards there.
+    for kind in ("host", "soccer.committee"):
+        page = client_for(kind).get(
+            reverse("tournament:referee_detail", kwargs=kwargs), follow=True
+        )
+        assert "Updated in their application" in page.content.decode(), kind
+        assert page.context["application_conflict_matches"] == [match]
+        assert page.redirect_chain[-1][0].startswith(person_url)
+    rescue = client_for("rescue.committee").get(person_url)
+    assert rescue.status_code == 403
     # Nothing was unassigned by looking.
     assert referee.match_assignments.filter(match=match).exists()
 
@@ -600,16 +595,17 @@ def test_a_referee_without_a_level_follows_later_ticks(public_tournament):
     assert referee.experience_level == Decimal("4.0")
 
 
-def test_the_referee_page_prefills_a_blank_level_from_the_ticks(host_client, public_tournament):
+def test_the_referee_card_prefills_a_blank_level_from_the_ticks(host_client, public_tournament):
     from soccer.models import Referee
 
     referee = RefereeFactory(tournament=public_tournament)
     referee.person.experience.set(_events(public_tournament, 3))
     assert Referee.objects.get(pk=referee.pk).experience_level is None
     url = reverse(
-        "tournament:referee_detail", kwargs={"slug": public_tournament.slug, "pk": referee.pk}
+        "tournament:person_edit",
+        kwargs={"slug": public_tournament.slug, "pk": referee.person_id},
     )
-    form = host_client.get(url).context["form"]
+    form = host_client.get(url).context["referee_form"]
     assert form.initial["experience_level"] == Decimal("3.0")
     assert "Prefilled with 3.0" in form.fields["experience_level"].help_text
 

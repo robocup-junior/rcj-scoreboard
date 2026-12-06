@@ -5,11 +5,10 @@
 {% endcomment %}
 
 {% block tournament_actions %}
-  {% if object.pk %}<a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete</a>{% endif %}
+  {% if object.pk and is_organizer %}<a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete</a>{% endif %}
 {% endblock %}
 
 {% block form_fields %}
-  {% if application_updates %}{% include "people/_answer_updates.html" with rows=application_updates %}{% endif %}
   {% for field in form.profile_fields %}
     {% include "tournament/_form_field.html" with field=field %}
   {% endfor %}
@@ -37,7 +36,12 @@
   {% endif %}
 
   <h3 class="h6 mt-4">Permissions</h3>
-  {% include "tournament/_form_field.html" with field=form.link_account %}
+  {% if "link_account" in form.fields %}{% include "tournament/_form_field.html" with field=form.link_account %}{% endif %}
   {% if form.confirm_reviews.errors or form.confirm_reviews.value %}{% include "tournament/_form_field.html" with field=form.confirm_reviews %}{% endif %}
   {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
+  {% if referee_form %}{% include "people/_referee_card_form.html" %}{% endif %}
+{% endblock %}
+
+{% block form_after %}
+  {% if referee_form %}{% include "people/_referee_after.html" %}{% endif %}
 {% endblock %}

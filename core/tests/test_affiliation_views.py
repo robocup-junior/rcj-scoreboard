@@ -13,6 +13,7 @@ from core.models import Team
 from core.referees.csv_import import COLUMNS as REFEREE_COLUMNS
 from core.teams.csv_import import COLUMNS as TEAM_COLUMNS
 from core.tests.factories import TeamFactory
+from core.tests.person_page_helpers import post_person_page
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
 
@@ -123,11 +124,12 @@ def test_referee_pages_show_school_and_region_only_to_referee_managers(
         _tournament_url("referee_list", public_tournament),
         _tournament_url("referee_detail", public_tournament, pk=referee.pk),
     ):
-        body = client_for(role).get(url).content.decode()
+        body = client_for(role).get(url, follow=True).content.decode()
         assert "Schulz" in body
         assert (SCHOOL in body) is sees, (role, url)
         assert (OTHER_SCHOOL in body) is sees, (role, url)
-        assert ("Slovakia, Japan" in body) is sees, (role, url)
+        if url.endswith("/referees/"):  # the list names them; the person's page shows them picked
+            assert ("Slovakia, Japan" in body) is sees, (role, url)
 
 
 # --- forms through the views ----------------------------------------------------------------
@@ -162,14 +164,13 @@ def test_team_form_shows_the_stored_values(host_client, league, team):
     assert 'aria-label="Home region"' in body and "Other regions" in body
 
 
-def test_host_edits_a_referee_affiliation_through_the_form(host_client, tournament):
+def test_host_edits_a_referee_affiliation_through_the_person_page(host_client, tournament):
     referee = RefereeFactory(tournament=tournament)
-    response = host_client.post(
-        _tournament_url("referee_edit", tournament, pk=referee.pk),
+    response = post_person_page(
+        host_client,
+        tournament,
+        referee.person,
         {
-            "first_name": "Mia",
-            "last_name": "Schulz",
-            "active": "on",
             "organizations": f"{SCHOOL}; {OTHER_SCHOOL}",
             "home_region": "slovakia",
             "other_regions": ["japan"],

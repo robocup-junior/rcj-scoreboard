@@ -61,6 +61,8 @@ READ_ONLY = frozenset(
     {
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
+        "tournament:referee_detail",  # forwards to the person's page, or the read-only page
+        "tournament:referee_edit",  # the retired edit URL: forwards to the person's page
         "tournament:dashboard",
         "tournament:calendar",
         "tournament:setup",
@@ -163,6 +165,7 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:volunteer_withdraw",
         "portal:calendar",
         "portal:document_upload_image",
         "portal:answer",
@@ -256,8 +259,6 @@ LOCKED = frozenset(
         "tournament:field_types",
         "tournament:field_type_delete",
         "tournament:referee_past_events",
-        "tournament:referee_detail",
-        "tournament:referee_edit",
         "tournament:referee_delete",
         "tournament:calendar_referees_paint",
         "tournament:referee_conflict_create",

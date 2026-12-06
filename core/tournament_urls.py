@@ -21,6 +21,7 @@ from core.views import (
     locations,
     outgoing_mails,
     people,
+    person_page,
     publish_popup,
     referee,
     referee_calendar,
@@ -187,7 +188,7 @@ referee_patterns = [
     ),
     path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
     path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
-    path("<int:pk>/edit/", referee.RefereeUpdateView.as_view(), name="referee_edit"),
+    path("<int:pk>/edit/", referee.RefereeEditRedirect.as_view(), name="referee_edit"),
     path(
         "<int:pk>/past-events/",
         referee.RefereePastEventsView.as_view(),
@@ -216,7 +217,7 @@ referee_patterns = [
 people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
-    path("<int:pk>/edit/", people.PersonUpdateView.as_view(), name="person_edit"),
+    path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path("<int:pk>/delete/", people.PersonDeleteView.as_view(), name="person_delete"),
     path("import/", people.PeopleImportUploadView.as_view(), name="people_import"),
     path(
@@ -567,4 +568,9 @@ urlpatterns = [
         name="mail_template_delete",
     ),
     path("volunteer/", volunteer_form.VolunteerFormView.as_view(), name="volunteer_form"),
+    path(
+        "volunteer/withdraw/",
+        volunteer_form.VolunteerWithdrawView.as_view(),
+        name="volunteer_withdraw",
+    ),
 ]

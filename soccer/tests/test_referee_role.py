@@ -9,6 +9,7 @@ from django.urls import reverse
 from core.people.models import Person, Role, RoleAssignment
 from core.people.service import assign_role, referee_role, unassign_role
 from core.tests.factories import LeagueFactory, PersonFactory, StageFactory, UserFactory
+from core.tests.person_page_helpers import person_page_data
 from soccer.models import Referee, RefereeLeagueEligibility, RefereeTeamConflict
 from soccer.tests.factories import (
     MatchFactory,
@@ -189,13 +190,7 @@ def test_the_person_form_refuses_to_untick_referee_while_matches_are_assigned(
 ):
     person, role, assignment = _held_referee_with_a_match(tournament)
     client = client_for("host")
-    data = {
-        "first_name": person.first_name,
-        "last_name": person.last_name,
-        "email": person.email,
-        "assigned_roles": [],
-        "confirm_availability": "on",  # the post sends no days: the hours go, as the box allows
-    }
+    data = person_page_data(person, assigned_roles=[])
 
     response = client.post(_url("person_edit", tournament, pk=person.pk), data)
 
@@ -248,24 +243,6 @@ def test_giving_the_referee_role_on_the_person_page_leaves_an_inactive_record_as
     referee.refresh_from_db()
     assert not referee.active
     assert Referee.objects.filter(person=referee.person).count() == 1
-
-
-def test_referee_form_mails_the_referee_role_once(client_for, tournament):
-    UserFactory(email="ada@example.org")
-    referee = RefereeFactory(tournament=tournament, person__first_name="Ada")
-    client_for("host").post(
-        _url("referee_edit", tournament, pk=referee.pk),
-        {
-            "first_name": "Ada",
-            "last_name": referee.person.last_name,
-            "active": True,
-            "email": "ada@example.org",
-            "grant_roles_shown": "1",
-        },
-    )
-    mails = [m for m in mail.outbox if m.to == ["ada@example.org"]]
-    assert len(mails) == 1
-    assert "Referee" in mails[0].subject
 
 
 def test_referee_import_matches_existing_person_by_email(client_for, tournament):

@@ -652,3 +652,19 @@ class TestAcceptingMakesAVolunteer:
         assert (person.status, person.tshirt_size, person.languages) == ("approved", "l", "English")
         assert _stored_days(person) == [_day(public_tournament, 0)]  # no days sent: kept
         assert person.preferred_roles[-1]["role_name"] == "Runner"
+
+
+@pytest.mark.parametrize("status", ["applied", "approved", "declined"])
+def test_the_sidebar_links_a_person_to_their_application(public_tournament, volunteer, status):
+    from django.test import RequestFactory
+    from django.urls import resolve
+
+    from core.web.context_processors import nav
+
+    path = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+    request = RequestFactory().get(path)
+    request.user = volunteer
+    request.resolver_match = resolve(path)
+    assert nav(request)["nav_my_application_url"] is None  # no person here yet
+    make_applicant(tournament=public_tournament, user=volunteer, status=status)
+    assert nav(request)["nav_my_application_url"] == volunteer_url(public_tournament)

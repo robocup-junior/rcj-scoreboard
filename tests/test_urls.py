@@ -430,6 +430,10 @@ EXPECTED_GATES = {
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
         "tournament:volunteer_form",
+        "tournament:volunteer_withdraw",
+    },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
+        "tournament:person_edit",
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
         "tournament:my_notifications",

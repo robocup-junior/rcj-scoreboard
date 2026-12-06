@@ -546,6 +546,17 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "",
         "Soccer's fixtures page sends Withdraw to the team page instead; the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
     ),
+    "tournament:person_edit": (
+        (
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "rescue.committee-private",
+            "rescue.committee-public",
+        ),
+        "GAP-person_edit",
+        "",
+        "the world's one person has no sport, so no sport's People list names them; a committee opens a person from its sport's People list (core/tests/test_person_page.py)",
+    ),
     "tournament:referee_detail": (
         (
             "referee-private",

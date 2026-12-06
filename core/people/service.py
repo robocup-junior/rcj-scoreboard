@@ -868,7 +868,7 @@ def grant_staff_defaults(person, keys, *, by) -> list[str]:
     return granted
 
 
-def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
+def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     """Give ``person`` exactly the roles ``tokens`` and return the permission keys newly given
     (what to mail).
 
@@ -876,11 +876,14 @@ def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
     from ``shown``, the ones the page displayed (default: what they hold now), so a page
     rendered before an account was linked never takes roles it could not show. Unknown pks
     are ignored. A change ``by`` may not make (:func:`assignable_roles`) is a
-    ``ValidationError`` and changes nothing.
+    ``ValidationError`` and changes nothing. ``scope``: the tokens the page offered; the roles
+    held outside them are not part of the change and stay as they are.
     """
     tournament = person.tournament
     tokens = set(tokens)
     held = assigned_tokens([person])[person.pk]
+    if scope is not None:
+        held &= set(scope)
     held_keys = held & ROLES.keys()
     shown = set(held_keys if shown is None else shown) & ROLES.keys()
     wanted_keys = tokens & ROLES.keys()

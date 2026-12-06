@@ -208,14 +208,3 @@ def answer_conflict_matches(referee) -> list:
         ).values_list("pk", flat=True)
     )
     return scheduled_assignments_against(referee, new)
-
-
-def person_updates(person, staff) -> dict:
-    """The person page's context for "Updated in their application" (``application_updates``):
-    nothing without a referee record, or for anyone but the organizers (who alone open the
-    notes)."""
-    from soccer.models import Referee
-
-    referee = Referee.objects.filter(person=person).select_related("person").first()
-    organizer = Cap.TOURNAMENT_SETTINGS in staff.caps()
-    return {"application_updates": answer_differences(referee)} if referee and organizer else {}

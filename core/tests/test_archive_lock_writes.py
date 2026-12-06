@@ -240,7 +240,7 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
 # answer (423, nothing written) is tested in test_notifications_follow.py.
 _OPEN_TO_VISITORS = {"tournament:team_follow"}
 # A page that is a form for its writer: an empty POST is a validation error, not a redirect.
-_FORM_PAGES = {"tournament:referee_detail"}
+_FORM_PAGES: set[str] = set()
 
 
 _PUBLIC_WRITES = sorted(

@@ -249,7 +249,8 @@ def test_the_referees_list_and_page_point_to_the_calendar(host_client, tournamen
     detail = host_client.get(
         reverse(
             "tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": refs["anna"].pk}
-        )
+        ),
+        follow=True,
     ).content.decode()
     assert "Show in the People view" in detail and "Add a window" not in detail
 

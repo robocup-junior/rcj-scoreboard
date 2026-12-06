@@ -257,7 +257,6 @@ CAPABILITIES = {
     **{
         f"tournament:{name}": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
         for name in (
-            "person_edit",
             "person_delete",
             "people_import",
             "people_import_confirm",
@@ -423,10 +422,7 @@ MEMBERS = frozenset(
 # (they do not use ``required_caps``). Anyone lacking it, a visitor included, gets a 403 (or the
 # 404 of a closed page). A value may be
 # ``(cap, sport)`` when the cap is read in one sport.
-PUBLIC_POST = {
-    # The referee page is the edit form for whoever holds referees.manage (DET-1).
-    "tournament:referee_detail": (Cap.REFEREES_MANAGE, SOCCER),
-}
+PUBLIC_POST: dict[str, tuple[Cap, str]] = {}
 
 # Views that, once the gate lets a caller in, look up an object named in the POST body and 404
 # when an empty POST names none. For them "allowed" is a 404 on POST; a denied caller still sees
@@ -508,8 +504,9 @@ NEEDS_HUB_SPORT = frozenset(
 )
 
 # Capability views whose gate is any of several capabilities, which a one-capability
-# ``CapabilityRule`` cannot say: they are pinned by an EXCEPTIONS rule instead.
-ANY_OF_CAPS = frozenset({"inspection:hub"})
+# ``CapabilityRule`` cannot say, or that also check the object (a person's page): they are pinned by
+# an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit"})
 
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
@@ -711,6 +708,17 @@ EXCEPTIONS: dict[str, Rule] = {
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
         "the tournament is public and not archived, or the caller already is its referee "
         '(else a 404 "closed" page for all signed in)',
+        denied=Outcome.NOT_FOUND,
+    ),
+    "tournament:person_edit": Rule(
+        lambda c, w: Cap.VOLUNTEERS_MANAGE in c.caps(None),
+        "volunteers.manage in some sport, then the person must be one of the sports they manage "
+        "(the world's person has none: any committee); core/tests/test_person_page.py",
+    ),
+    "tournament:volunteer_withdraw": Rule(
+        lambda c, w: c.sees(w.tournament.is_public),
+        "whoever can see the tournament: it only deletes the caller's own person, if any "
+        "(a private tournament is a 404 for the rest; core/tests/test_withdraw.py)",
         denied=Outcome.NOT_FOUND,
     ),
 }

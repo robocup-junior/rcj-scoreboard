@@ -17,6 +17,7 @@ from core.calendar.hours import day_label
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
+from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_blocks, save_days
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
@@ -303,6 +304,20 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         self.leagues = list(tournament.leagues.all())
         # Evaluated once: the form reads each option's role by its token.
         self.options = editable_options(tournament, self.sport, organizer=self.organizer)
+        if not self.organizer:
+            # Only what the Decide picker would offer them for a person of their sport.
+            offered = {
+                role.permission or str(role.pk)
+                for role in offered_roles(actor, tournament, HOST_OR_COMMITTEE)
+            }
+            self.options = [option for option in self.options if option.token in offered]
+        self._scope = None if self.organizer else {option.token for option in self.options}
+        # A committee that could not give every role the person holds may not move their account.
+        self.account_locked = bool(
+            not self.organizer
+            and self.instance.pk is not None
+            and not may_move_account(actor, self.instance)
+        )
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.fields[DAYS_FIELD].label = "Days they can help"
@@ -329,6 +344,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         if volunteer.pk is not None:
             held = assigned_tokens([volunteer])[volunteer.pk]
             # What this form displays as built-in roles: only these can be taken away by it.
+            if self._scope is not None:
+                held &= self._scope
             self._shown = held & ROLES.keys()
             initial = {
                 "experience": list(volunteer.experience.values_list("pk", flat=True)),
@@ -337,6 +354,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             }
             for name, value in initial.items():
                 self.fields[name].initial = value
+            if self.account_locked:
+                del self.fields["link_account"]
             # How many of each document they can review: of their reviewer roles' and wishes'
             # leagues (a committee: its sport's), with what they entered (Ruling AX).
             self.add_review_fields(person_documents(volunteer, self.sport), offer_counts(volunteer))
@@ -417,8 +436,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             self.add_error(
                 "external_id", "Another volunteer in this tournament already has that id."
             )
-        self._clean_link_account(cleaned, email)
-        self._clean_unlink(cleaned)
+        if not self.account_locked:
+            self._clean_link_account(cleaned, email)
+            self._clean_unlink(cleaned)
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         return cleaned
@@ -506,9 +526,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             self.cleaned_data.get("disciplines") if "disciplines" in self.fields else [self.sport]
         )
         self.instance.set_disciplines(disciplines or [])
-        self._unlink = not self.cleaned_data.get("link_account")
+        self._unlink = not self.account_locked and not self.cleaned_data.get("link_account")
         account = None
-        if not self._unlink and self.instance.user_id is None:
+        if not self._unlink and not self.account_locked and self.instance.user_id is None:
             # Looked up again: the address may have signed up since clean() ran. A linked
             # volunteer keeps their account, so editing the email never strands its grants.
             account = account_for_email(self.cleaned_data["email"])
@@ -530,7 +550,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             fill_level_if_blank(referee)  # more past tournaments ticked: a blank level follows
         save_offers(volunteer, self.review_values(self.review_documents))
         newly_granted = assign_roles(
-            volunteer, data["assigned_roles"], by=granted_by, shown=self._shown
+            volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)

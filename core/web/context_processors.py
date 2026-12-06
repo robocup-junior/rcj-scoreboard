@@ -23,6 +23,7 @@ from core.models import (
     TournamentMembership,
 )
 from core.people.applications import decidable_count
+from core.people.models import Person
 from core.people.service import role_names
 from core.roles import Cap
 from core.scopes import (
@@ -75,6 +76,7 @@ _EMPTY_NAV = {
     "nav_my_reviews_url": None,
     "nav_my_inspections_url": None,
     "nav_my_interviews_url": None,
+    "nav_my_application_url": None,
     "nav_filtered_lists": frozenset(),
     # Which sidebar section the current page belongs to (core.web.nav_sections).
     "nav_section_key": None,
@@ -324,6 +326,12 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         ),
         "nav_my_inspections_url": my_inspections_url(snapshot, slug),
         "nav_my_interviews_url": my_interviews_url(snapshot, slug),
+        # Anyone with a person here, applied or approved: their application (and its withdrawal).
+        "nav_my_application_url": (
+            reverse("tournament:volunteer_form", kwargs={"slug": slug})
+            if is_referee or Person.objects.filter(tournament__slug=slug, user=user).exists()
+            else None
+        ),
         "nav_filtered_lists": filtered_lists,
         "nav_draft_count": draft_count(user, slug, snapshot),
     }

@@ -100,14 +100,12 @@
           </div>
         </td>
         <td class="text-end stack-actions" data-label="">
-          {% if is_host %}
-            <span class="row-actions">
-              <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url_back_here 'tournament:person_edit' slug=tournament.slug pk=person.pk %}">Edit</a>
-              <a class="btn btn-sm btn-outline-danger"
-                 href="{% url 'tournament:person_delete' slug=tournament.slug pk=person.pk %}">Delete</a>
-            </span>
-          {% endif %}
+          <span class="row-actions">
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{% url_back_here 'tournament:person_edit' slug=tournament.slug pk=person.pk %}">Edit</a>
+            {% if is_host %}<a class="btn btn-sm btn-outline-danger"
+               href="{% url 'tournament:person_delete' slug=tournament.slug pk=person.pk %}">Delete</a>{% endif %}
+          </span>
         </td>
       </tr>
       {% endfor %}

@@ -21,6 +21,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from core.tests.person_page_helpers import person_page_data
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
@@ -390,8 +391,8 @@ def test_a_day_with_a_window_past_midnight_is_left_alone(public_tournament):
 
 def _person_page(host_client, tournament, person, **data):
     url = reverse("tournament:person_edit", kwargs={"slug": tournament.slug, "pk": person.pk})
-    base = {"first_name": person.first_name, "last_name": person.last_name}
-    return host_client.post(url, {**base, **data})
+    # As stored (a referee's card too); the box to save anyway is ticked only when a test says so.
+    return host_client.post(url, person_page_data(person, **{"confirm_availability": None, **data}))
 
 
 def test_the_person_page_asks_before_taking_hours_from_under_an_assigned_match(

@@ -99,7 +99,7 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
     application_note = Person._meta.get_field("application_note").formfield(
         label="Note to the organizers",
         widget=forms.Textarea(attrs={"rows": 3}),
-        help_text="For example, your experience.",
+        help_text="For example your experience, or something the organizers should change.",
     )
 
     field_order = (

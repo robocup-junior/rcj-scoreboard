@@ -12,7 +12,7 @@ from django.http import QueryDict
 from django.template.loader import render_to_string
 
 from core.forms.mail import MailComposeForm
-from core.forms.referee import RefereeConflictAddForm, RefereeForm
+from core.forms.referee import RefereeCardForm, RefereeConflictAddForm
 from core.forms.team import TeamForm
 from core.models import Team
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
@@ -210,9 +210,9 @@ def render_to_string_tag():
     )
 
 
-def test_conflict_teams_on_referee_form_is_a_pick_list(tour):
+def test_conflict_teams_on_the_referee_card_is_a_pick_list(tour):
     assert "data-picklist" in str(
-        RefereeForm(tournament=tour, instance=RefereeFactory(tournament=tour))["conflict_teams"]
+        RefereeCardForm(tournament=tour, instance=RefereeFactory(tournament=tour))["conflict_teams"]
     )
 
 
@@ -245,7 +245,7 @@ def test_team_form_other_regions_is_a_pick_list(tour):
 
 def test_referee_other_regions_is_a_pick_list(tour):
     assert "data-picklist" in str(
-        RefereeForm(tournament=tour, instance=RefereeFactory(tournament=tour))["other_regions"]
+        RefereeCardForm(tournament=tour, instance=RefereeFactory(tournament=tour))["other_regions"]
     )
 
 

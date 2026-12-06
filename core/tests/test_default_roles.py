@@ -364,29 +364,7 @@ def test_a_committee_member_cannot_post_a_role_it_may_not_grant(client, tourname
     assert not RoleAssignment.objects.filter(person__user__email="p@example.test").exists()
 
 
-# -- referee form: the roles hang on the person ---------------------------------
-
-
-def test_referee_form_roles_wait_on_the_person_until_sign_in(client, tournament, soccer_chair):
-    client.force_login(soccer_chair)
-    response = _referee_post(client, tournament, email="ref@example.test")
-    assert response.status_code == 302
-    person = tournament.referees.get().person
-    assert person.user_id is None
-    assert (
-        set(
-            person.assignments.exclude(role__permission="").values_list(
-                "role__permission", flat=True
-            )
-        )
-        == SOCCER_PEER
-    )
-
-    user = UserFactory(email="ref@example.test")
-    assert link_people(user) == [person]
-    person.refresh_from_db()
-    assert person.user_id == user.pk
-    assert _held(tournament, user.email) == SOCCER_PEER
+# -- a referee: the roles hang on the person ------------------------------------
 
 
 def test_a_factory_referee_gets_no_roles_at_sign_in(tournament):
@@ -395,109 +373,6 @@ def test_a_factory_referee_gets_no_roles_at_sign_in(tournament):
     user = UserFactory(email="ref@example.test")
     assert link_people(user) == [referee.person]
     assert not permission_assignments(tournament, user).exists()
-
-
-def test_referee_form_grant_is_inside_the_save(host_client, tournament, monkeypatch):
-    UserFactory(email="ref@example.test")
-
-    def boom(*args, **kwargs):
-        raise RuntimeError("grant failed")
-
-    monkeypatch.setattr("core.views.referee.grant_default_roles", boom)
-    with pytest.raises(RuntimeError):
-        _referee_post(host_client, tournament, email="ref@example.test")
-    # The save rolled back with the failed grant: nothing half-saved.
-    person = tournament.referees.get(person__first_name="Ada").person
-    assert person.email == "" and person.user_id is None
-    assert not person.assignments.exists()
-
-
-def test_referee_form_honours_a_narrowed_default_set(host_client, tournament):
-    _narrow(tournament, ["soccer.inspector"])
-    UserFactory(email="ref@example.test")
-    _referee_post(host_client, tournament, email="ref@example.test")
-    # The referee role comes with the referee, whatever the defaults, and holds no key.
-    assert _held(tournament, "ref@example.test") == {"soccer.inspector"}
-    assert RoleAssignment.objects.filter(
-        person__user__email="ref@example.test", role__is_referee=True
-    ).exists()
-
-
-# -- referee form with an existing account ---------------------------------------
-
-
-def _referee(tournament):
-    """Ada Lovelace's referee record: made when missing, as giving the Referee role does."""
-    return tournament.referees.filter(person__first_name="Ada").first() or RefereeFactory(
-        tournament=tournament, person__first_name="Ada", person__last_name="Lovelace"
-    )
-
-
-def _referee_post(client, tournament, **extra):
-    data = {"first_name": "Ada", "last_name": "Lovelace", "active": "on", **extra}
-    return client.post(_url("referee_edit", tournament, pk=_referee(tournament).pk), data)
-
-
-def test_referee_form_without_posted_ticks_grants_only_non_committee_defaults(
-    host_client, tournament
-):
-    person = UserFactory(email="ref@example.test")
-    page = host_client.get(_url("referee_detail", tournament, pk=_referee(tournament).pk))
-    # PR532 offers explicit ticks; never the referee role, which the form gives itself.
-    keys = {tick.key for tick in page.context["form"].role_ticks}
-    assert keys == ALL
-    response = _referee_post(host_client, tournament, email="ref@example.test")
-    assert response.status_code == 302
-    assert tournament.referees.get().person.user_id == person.pk
-    assert _held(tournament, "ref@example.test") == DEFAULTS
-    assert not TournamentMembership.objects.filter(user=person).exists()
-    assert len(mail.outbox) == 1
-    assert RoleAssignment.objects.filter(person__user=person).first().granted_by.is_active
-
-
-def test_referee_form_by_a_committee_member_grants_only_what_it_may(
-    client, tournament, soccer_chair
-):
-    UserFactory(email="ref@example.test")
-    client.force_login(soccer_chair)
-    response = _referee_post(client, tournament, email="ref@example.test")
-    assert response.status_code == 302
-    assert _held(tournament, "ref@example.test") == SOCCER_PEER
-
-
-def test_a_login_link_typed_by_a_committee_member_grants_no_committee_role(
-    client, tournament, soccer_chair
-):
-    client.force_login(soccer_chair)
-    assert _referee_post(client, tournament, email="later@example.test").status_code == 302
-    user = UserFactory(email="later@example.test")
-    assert len(link_people(user)) == 1
-    held = _held(tournament, "later@example.test")
-    assert held == SOCCER_PEER
-    assert not {"soccer.committee", "rescue.committee"} & held
-
-
-def test_referee_form_with_an_unknown_email_gives_the_roles_to_the_person(host_client, tournament):
-    _referee_post(host_client, tournament, email="new@example.test")
-    assert not _held(tournament, "new@example.test")  # no account yet: nothing applies
-    held = RoleAssignment.objects.filter(person__email="new@example.test").exclude(
-        role__permission=""
-    )
-    assert set(held.values_list("role__permission", flat=True)) == DEFAULTS
-    assert mail.outbox[0].to == ["new@example.test"]
-
-
-def test_resaving_a_linked_referee_does_not_regrant(host_client, tournament):
-    UserFactory(email="ref@example.test")
-    _referee_post(host_client, tournament, email="ref@example.test")
-    permission_assignments(tournament).filter(person__user__email="ref@example.test").delete()
-    referee = tournament.referees.get()
-    host_client.post(
-        _url("referee_edit", tournament, pk=referee.pk),
-        {"first_name": "Ada", "last_name": "L", "active": "on", "email": "ref@example.test"},
-    )
-    # Only the referee role, which an active referee always holds: no default comes back.
-    assert _held(tournament, "ref@example.test") == set()
 
 
 # -- settings form --------------------------------------------------------------

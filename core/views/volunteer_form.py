@@ -13,9 +13,11 @@ from django.db import transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.views.generic import View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
+from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.availability import availability_initial
 from core.forms.join import VolunteerForm, wish_choices
@@ -29,6 +31,7 @@ from core.people.models import Person
 from core.people.referee_answers import answered_leagues
 from core.people.service import ensure_referee, give_role, referee_role, set_status
 from core.people.slot_manager import slot_manager_url
+from core.people.withdraw import WithdrawRefused, can_withdraw, withdraw, withdrawal_recipients
 from core.views.join import notify_hosts, qr_svg, warn_kept_days
 from documents.review_offers import offer_counts
 
@@ -104,7 +107,9 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         status = person.status if person is not None else None
         if status == Person.Status.APPLIED:
             return self._render(volunteer_request=person)
-        if status == Person.Status.APPROVED:
+        if status == Person.Status.APPROVED and (
+            tournament.accepts_volunteer_requests or self.referee is not None
+        ):
             return None
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
@@ -172,6 +177,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if shown is not None and shown.status != Person.Status.APPLIED:
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
+        if person is not None and person.status in (Person.Status.APPLIED, Person.Status.APPROVED):
+            kwargs.setdefault("can_withdraw", can_withdraw(person))
         return super().get_context_data(**kwargs)
 
     def _consume_decision_toast(self, person):
@@ -222,6 +229,50 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             self.request,
             "Request sent. The organizers will review it, and you will get an email once they decide.",
         )
+        return redirect("tournament:volunteer_form", slug=tournament.slug)
+
+
+class VolunteerWithdrawView(LoginRequiredVisibleMixin, View):
+    """``/t/<slug>/volunteer/withdraw/``: the volunteer withdraws. Their person record goes with
+    everything attached and their future seats are released (``core.people.withdraw``); the
+    account stays. Refused for someone who has already helped, and under the archive lock."""
+
+    http_method_names = ["post"]
+
+    def dispatch(self, request, *args, **kwargs):
+        self.ensure_visible(request)  # first: a missing slug must answer like a private one
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        try:
+            with transaction.atomic():
+                lock_tournament(tournament.pk)
+                person = tournament.people.filter(user=request.user).first()
+                if person is None:
+                    messages.info(request, "You have no application here.")
+                    return redirect("tournament:volunteer_form", slug=tournament.slug)
+                recipients = list(withdrawal_recipients(person))
+                name = person.full_name
+                try:
+                    with audit_context(
+                        additional_data={"reason": "the volunteer withdrew their application"}
+                    ):
+                        withdraw(person)
+                except WithdrawRefused as exc:
+                    messages.error(request, str(exc))
+                    return redirect("tournament:volunteer_form", slug=tournament.slug)
+                PendingToast.objects.bulk_create(
+                    PendingToast(
+                        recipient=user,
+                        level=PendingToast.Level.INFO,
+                        text=f"{name} withdrew from {tournament.name}.",
+                    )
+                    for user in recipients
+                )
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        messages.success(request, f"You withdrew from {tournament.name}. Your account stays.")
         return redirect("tournament:volunteer_form", slug=tournament.slug)
 
 

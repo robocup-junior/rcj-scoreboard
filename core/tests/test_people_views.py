@@ -328,7 +328,9 @@ def test_a_committee_cannot_change_an_email_on_the_person_page(client, tournamen
     chair = _committee(client, tournament, "rescue")
     data = {"first_name": boss.first_name, "last_name": boss.last_name, "email": "mine@example.org"}
 
-    assert client.post(_url("person_edit", tournament, pk=boss.pk), data).status_code == 403
+    response = client.post(_url("person_edit", tournament, pk=boss.pk), data)
+    assert response.status_code == 400
+    assert "only an organizer" in str(response.context["form"].errors["email"])
     boss.refresh_from_db()
     assert boss.email == "boss@example.org"
     # The form itself refuses it too, whoever reaches it (core.people.default_roles.may_move_account).
@@ -593,12 +595,13 @@ def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary)
     assert theirs.league_type == "soccer", "another sport's volunteer is out of reach"
 
 
-def test_a_committee_sees_names_but_no_organizer_only_links(client, tournament):
+def test_a_committee_opens_the_person_page_but_sees_no_organizer_only_links(client, tournament):
     volunteer = PersonFactory(tournament=tournament, league_type="rescue", last_name="Lovelace")
     response = _committee_client(client, tournament, "rescue").get(_sport_url("rescue", tournament))
     html = response.content.decode()
     assert "Lovelace" in html
-    assert _url("person_edit", tournament, pk=volunteer.pk) not in html
+    assert _url("person_edit", tournament, pk=volunteer.pk) in html
+    assert _url("person_delete", tournament, pk=volunteer.pk) not in html
     assert _url("people_import", tournament) not in html
     assert _url("person_create", tournament) in html, "a committee adds people of its sport"
 
