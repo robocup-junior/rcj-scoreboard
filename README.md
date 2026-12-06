@@ -62,14 +62,16 @@ people, and the open questions on retention, are in
 ## Application flow
 
 The pages of the website and the journeys between them, one lane per area, with
-who can use each page. Open the image for the full-size chart; this preview is small.
-To edit it, download [`docs/flow/scoreboard-flow.drawio`](docs/flow/scoreboard-flow.drawio)
-(or the `.drawio.svg` below, which diagrams.net opens too) and open it in
-[diagrams.net](https://app.diagrams.net/) with File → Open From → Device. Then export it
-again as `.drawio.svg` (File → Export as → SVG, tick "Include a copy of my diagram"), save
-the `.drawio` beside it, and update the "Last updated" line in its title block.
+who can use each page. This is the top of the chart; open it for the whole chart.
 
-[![Application flow: the pages of the website and the journeys between them, one lane per area](docs/flow/scoreboard-flow.drawio.svg)](docs/flow/scoreboard-flow.drawio.svg)
+<a href="docs/flow/scoreboard-flow.drawio.svg"><img src="docs/flow/scoreboard-flow-preview.png" width="800" alt="Application flow: the pages of the website and the journeys between them, one lane per area"></a>
+
+Download [`docs/flow/scoreboard-flow.drawio`](docs/flow/scoreboard-flow.drawio) (diagrams.net also
+opens the `.drawio.svg`) and open it at [diagrams.net](https://app.diagrams.net/) with
+File → Open From → Device. To update it, edit it there and export again as `.drawio.svg`
+(File → Export as → SVG, tick "Include a copy of my diagram"), save the `.drawio` beside it, and
+update the "Last updated" line in its title block; or regenerate both with the local generator
+if you have it. The preview image is a screenshot of the top of the SVG.
 
 ## Repository layout
 
