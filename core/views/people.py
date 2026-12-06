@@ -816,7 +816,7 @@ class PersonUpdateView(_PersonFormMixin, _PersonScopedMixin, UpdateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["application_updates"] = person_updates(self.object, self.staff)
+        ctx.update(person_updates(self.object, self.staff))
         return ctx
 
 

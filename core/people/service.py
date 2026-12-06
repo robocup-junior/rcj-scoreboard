@@ -372,8 +372,8 @@ def ensure_builtin_roles(tournament) -> dict[str, Role]:
 
 
 def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
-    """``person``'s referee add-on (``soccer.Referee``), active: created when missing, an
-    inactive one reactivated. A referee helps with soccer: it joins their sports (after any
+    """``person``'s referee add-on (``soccer.Referee``), active: created when missing (an existing
+    one is left as it is). A referee helps with soccer: it joins their sports (after any
     they have), so the soccer pages list them.
 
     A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
@@ -394,9 +394,6 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
         person.set_disciplines([*person.discipline_list, Sport.SOCCER])
         person.save(update_fields=["league_type", "disciplines"])
     referee = Referee.objects.filter(person=person).first()
-    if referee is not None and not referee.active:
-        referee.active = True
-        referee.save(update_fields=["active"])
     if referee is None:
         answered = answered_leagues(person)
         if leagues is None and answered:
@@ -450,17 +447,14 @@ def referee_by_name(tournament, first_name: str, last_name: str):
     return referee
 
 
-def _retire_referee(person) -> None:
-    """``person`` holds no referee role any more: their referee add-on, if any, goes inactive
-    (it keeps its matches)."""
+def _remove_referee(person) -> None:
+    """``person`` holds no referee role any more: their referee record goes, with its leagues
+    and conflicts (their availability is the person's and stays). A referee with matches never
+    gets here (:func:`check_referee_role_free`)."""
     from soccer.models import Referee
 
-    if RoleAssignment.objects.filter(person=person, role__is_referee=True).exists():
-        return
-    referee = Referee.objects.filter(person=person, active=True).first()
-    if referee is not None:
-        referee.active = False
-        referee.save(update_fields=["active"])
+    if not RoleAssignment.objects.filter(person=person, role__is_referee=True).exists():
+        Referee.objects.filter(person=person).delete()
 
 
 def builtin_role_names(tournament, *, exclude=None) -> set[str]:
@@ -562,8 +556,8 @@ def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
 
 def check_referee_role_free(person, leaving) -> None:
     """``ValidationError`` when taking the roles ``leaving`` would leave ``person`` with no
-    referee role while their referee still has matches to play (Ruling AY): the matches
-    must be reassigned first. Played matches do not count."""
+    referee role while their referee has any match, played or still to play: the record keeps
+    its matches (set it inactive instead). Without matches it is deleted with the role."""
     leaving_pks = {role.pk for role in leaving if role.is_referee}
     if not leaving_pks:
         return
@@ -573,49 +567,41 @@ def check_referee_role_free(person, leaving) -> None:
         .exists()
     ):
         return
-    from soccer.models import Match, MatchReferee
+    from soccer.models import MatchReferee
 
-    count = (
-        MatchReferee.objects.filter(referee__person=person, match__status=Match.Status.SCHEDULED)
-        .values("match")
-        .distinct()
-        .count()
-    )
+    count = MatchReferee.objects.filter(referee__person=person).values("match").distinct().count()
     if count:
         raise ValidationError(
-            f"{person.full_name} is still the referee of {count} match(es) to play, so "
-            f"{'the referee role' if len(leaving_pks) == 1 else 'their referee roles'} "
-            "cannot be taken away. Reassign those matches first (the referee's page "
-            "lists them)."
+            f"{person.full_name} is the referee of {count} match(es), played or still to play, "
+            f"so {'the referee role' if len(leaving_pks) == 1 else 'their referee roles'} "
+            "cannot be taken away: the referee keeps their matches. To stop scheduling them, "
+            "set them inactive on their referee page."
         )
 
 
 def take_role(person, role: Role) -> bool:
     """Take ``role`` back from ``person``; a reviewer set also loses its reviewer rows unless
     another of the person's roles carries it (``documents.models`` does that on delete), and
-    their last referee role leaves their referee add-on inactive. Their last referee role
-    stays while their referee has matches to play (:func:`check_referee_role_free`, a
-    ``ValidationError``). No other gate. Returns whether they held it. The Person stays."""
+    their last referee role takes their referee record with it. Their last referee role stays
+    while their referee has any match (:func:`check_referee_role_free`, a ``ValidationError``).
+    No other gate. Returns whether they held it. The Person stays."""
     if role.is_referee and RoleAssignment.objects.filter(person=person, role=role).exists():
         check_referee_role_free(person, [role])
     return _drop_role(person, role)
 
 
-def _drop_role(person, role: Role) -> bool:
+def _drop_role(person, role: Role, *, remove_referee=True) -> bool:
     deleted, _ = RoleAssignment.objects.filter(person=person, role=role).delete()
-    if deleted and role.is_referee:
-        _retire_referee(person)
+    if deleted and role.is_referee and remove_referee:
+        _remove_referee(person)
     return bool(deleted)
 
 
 def give_referee_role(referee, *, by) -> list[Role]:
-    """A referee written by the referee form or import holds the tournament's referee role
-    while active and loses it while inactive (Ruling AU): ``[role]`` when it was newly given
-    (for the caller's one mail), else ``[]``."""
+    """A referee written by the referee form or import holds the tournament's referee role,
+    active or not (``active`` only says whether they are scheduled): ``[role]`` when it was
+    newly given (for the caller's one mail), else ``[]``."""
     role = referee_role(referee.tournament)
-    if not referee.active:
-        take_role(referee.person, role)
-        return []
     return [role] if give_role(referee.person, role, by=by)[1] else []
 
 
@@ -623,7 +609,7 @@ def take_referee_roles(person) -> None:
     """Take every referee role from ``person`` (their referee add-on is being deleted, which
     its matches refuse themselves)."""
     for role in Role.objects.filter(assignments__person=person, is_referee=True):
-        _drop_role(person, role)
+        _drop_role(person, role, remove_referee=False)
 
 
 def _gate(person, role: Role, by) -> None:

@@ -217,9 +217,11 @@ audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
 audit_register(PersonAvailability, tournament="person__tournament")
-# A person's personal data (gender, age, country, languages, the ID in the source system) and free text (notes, preferences, application note) is
-# masked like a referee's notes: the trail says it was set, changed or cleared, never what
-# it says, so the log holds no more of it than the name and contact a host already sees.
+# A person's personal data (gender, age, country, languages, the ID in the source system) and
+# free text (notes, preferences, application note, the referee card's answers and the copy the
+# committee last decided on) is masked like a referee's notes: the trail says it was set,
+# changed or cleared, never what it says, so the log holds no more of it than the name and
+# contact a host already sees.
 audit_register(
     Person,
     tournament="tournament",
@@ -234,6 +236,7 @@ audit_register(
         "languages",
         "application_note",
         "referee_answers",
+        "referee_answers_decided",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

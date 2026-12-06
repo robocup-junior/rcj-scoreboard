@@ -53,10 +53,6 @@ def runner(public_tournament):
     return RoleFactory(tournament=public_tournament, name="Runner")
 
 
-def _my_matches(tournament):
-    return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
-
-
 def _payload(**overrides):
     return {"first_name": "Grace", "last_name": "Hopper", **overrides}
 
@@ -286,11 +282,12 @@ class TestStatus:
         assert response.status_code == 200
         assert "volunteer_request" in response.context
 
-    def test_a_linked_referee_goes_to_my_matches(self, client, volunteer, public_tournament):
+    def test_a_linked_referee_gets_the_form_to_change_what_is_stored(
+        self, client, volunteer, public_tournament
+    ):
         RefereeFactory(tournament=public_tournament, person__user=volunteer)
-        for method in ("get", "post"):
-            response = getattr(client, method)(volunteer_url(public_tournament), _payload())
-            assert response["Location"] == _my_matches(public_tournament), method
+        response = client.get(volunteer_url(public_tournament))
+        assert response.status_code == 200 and b'name="first_name"' in response.content
         assert not Person.objects.filter(status="applied").exists()  # no application made
 
     def test_an_approved_referee_sees_the_approval(self, client, volunteer, public_tournament):
@@ -298,8 +295,8 @@ class TestStatus:
         RefereeFactory(tournament=public_tournament, person=req)
         response = client.get(volunteer_url(public_tournament))
         assert response.status_code == 200
-        assert response.context["volunteer_request"] == req
-        assert _my_matches(public_tournament).encode() in response.content
+        assert response.context["approved_request"] == req
+        assert b'name="first_name"' in response.content
 
     def test_declined_person_reapplies(self, client, volunteer, public_tournament, runner):
         person = make_applicant(
@@ -363,14 +360,6 @@ class TestStatus:
         assert b"declined your request" in response.content
         assert b"You can send a new one" not in response.content
 
-    def test_an_approved_user_who_is_no_longer_a_referee_may_ask_again(
-        self, client, volunteer, public_tournament
-    ):
-        req = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
-        RefereeFactory(tournament=public_tournament, person=req, active=False)
-        response = client.get(volunteer_url(public_tournament))
-        assert b'name="first_name"' in response.content
-
     def test_approved_person_keeps_status_and_roles(
         self, client, volunteer, public_tournament, runner
     ):
@@ -417,13 +406,48 @@ class TestStatus:
         assert person.wishes_changed_at is not None
         assert not PendingToast.objects.exists()
 
-    def test_an_approved_user_approved_without_refereeing_sees_the_approval(
+    @pytest.mark.parametrize(
+        ("extra", "changed"),
+        [
+            ({}, False),
+            ({"application_note": "I can also drive"}, True),
+            ({"tshirt_size": "xl"}, True),
+            ({"languages": ["German"]}, True),
+            ({"available_days": [0]}, True),
+        ],
+    )
+    def test_any_change_of_an_approved_volunteer_waits_for_a_decider(
+        self, client, volunteer, public_tournament, runner, extra, changed
+    ):
+        decided = timezone.now() - datetime.timedelta(days=3)
+        person = make_applicant(
+            tournament=public_tournament,
+            user=volunteer,
+            status="approved",
+            applied_at=decided,
+            decided_at=decided,
+        )
+        person.preferred_roles = [{"rank": 1, "role_name": "Runner", "league": None}]
+        person.application_note = "Hello"
+        person.save()
+        extra = dict(extra)
+        if "available_days" in extra:
+            extra["available_days"] = [_day(public_tournament, 0)]
+        response = client.post(
+            volunteer_url(public_tournament),
+            _payload(**{"application_note": "Hello", **extra}, **wishes(runner)),
+        )
+        assert response.status_code == 302
+        person.refresh_from_db()
+        assert (person.wishes_changed_at is not None) is changed
+
+    def test_an_approved_user_approved_without_refereeing_sees_the_approval_and_the_form(
         self, client, volunteer, public_tournament
     ):
         make_applicant(tournament=public_tournament, user=volunteer, status="approved")
         response = client.get(volunteer_url(public_tournament))
         assert b"approved your request" in response.content
-        assert b'name="first_name"' not in response.content
+        assert b'name="first_name"' in response.content
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")

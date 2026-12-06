@@ -98,42 +98,20 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         return bool(person and person.offers_to_referee and referee and referee.active)
 
     def _status_response(self):
-        """The response for a caller who cannot send a request now, else None."""
-        tournament, person, referee = self.tournament, self.person, self.referee
+        """The response for a caller who cannot send a request now, else None. An approved
+        volunteer always may: they send the form again to change anything in it."""
+        tournament, person = self.tournament, self.person
         status = person.status if person is not None else None
-        # Approved on their last application: a person a host added never applied, so has no
-        # request.
-        decided = (
-            status == Person.Status.APPROVED
-            and person.applied_at is not None
-            and person.decided_at is not None
-            and person.decided_at >= person.applied_at
-        )
-        # An approved applicant whose referee add-on went inactive and who holds no referee role
-        # may offer again.
-        lost_seat = (
-            decided
-            and person.offers_to_referee
-            and referee is not None
-            and not referee.active
-            and not person.assignments.filter(role__is_referee=True).exists()
-        )
-        if referee is not None and not lost_seat:
-            if decided:
-                return self._render(volunteer_request=person)
-            messages.info(self.request, f"You are already a referee in {tournament.name}.")
-            return redirect("tournament:my_matches", slug=tournament.slug)
-        if decided and not lost_seat:
-            return self._render(volunteer_request=person)
         if status == Person.Status.APPLIED:
             return self._render(volunteer_request=person)
+        if status == Person.Status.APPROVED:
+            return None
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
-        if self.staff.has_role and not lost_seat:
-            # VA-03: someone who already holds a role (a person given it here without applying,
-            # or one that only holds a host or admin seat) has no use for "Request to
-            # volunteer" (the button is hidden for them), so a typed or bookmarked URL says so
-            # too. An approved applicant who lost their referee seat may still ask again.
+        if self.staff.has_role and person is None:
+            # VA-03: someone who holds a role without a person here (a host or admin seat) has
+            # no use for "Request to volunteer" (the button is hidden for them), so a typed or
+            # bookmarked URL says so too.
             messages.info(self.request, "You already have a role in this tournament.")
             return redirect("tournament:dashboard", slug=tournament.slug)
         return None
@@ -164,9 +142,10 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def get_initial(self):
         user, person = self.request.user, self.person
-        if person is None or person.status != Person.Status.DECLINED:
+        if person is None or person.status == Person.Status.APPLIED:
             return {"first_name": user.first_name, "last_name": user.last_name}
-        # Asking again starts from what they sent last time.
+        # Asking again (after a decline, or changing an approved application) starts from what
+        # they sent last time.
         initial = {"first_name": person.first_name, "last_name": person.last_name}
         initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
@@ -181,7 +160,13 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         person = self.person
         if person is not None and person.status == Person.Status.DECLINED:
             kwargs.setdefault("denied_request", person)
-        shown = kwargs.get("denied_request") or kwargs.get("volunteer_request")
+        if person is not None and person.status == Person.Status.APPROVED:
+            kwargs.setdefault("approved_request", person)
+        shown = (
+            kwargs.get("denied_request")
+            or kwargs.get("approved_request")
+            or kwargs.get("volunteer_request")
+        )
         if kwargs.get("volunteer_request") is not None:
             kwargs["wishes"] = _wishes(kwargs["volunteer_request"])
         if shown is not None and shown.status != Person.Status.APPLIED:

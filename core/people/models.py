@@ -316,7 +316,17 @@ class Person(models.Model):
         help_text=(
             "What they answered on the referee card of the application: organizations, "
             "regions, leagues they can and want to referee, team conflicts and other "
-            "conflicts. A decider's approval copies it to the referee."
+            "conflicts. Approval copies it into a new referee record only; for an existing "
+            "one the committee sees what changed."
+        ),
+    )
+    referee_answers_decided = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "The referee answers as they were when the Soccer committee or an organizer last "
+            "decided on this person (or made the referee record from them). What differs from "
+            "this copy is shown as updated in their application."
         ),
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
@@ -337,7 +347,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "When an approved person last changed their wishes or join link; cleared once a "
+            "When an approved person last changed anything in their application (wishes, join "
+            "link, details, note, referee answers, days, review numbers); cleared once a "
             "decider saves their roles (Ruling G)."
         ),
     )

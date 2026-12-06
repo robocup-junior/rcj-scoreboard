@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from core.forms.join import VolunteerForm, wish_choices, wish_label
 from core.models import JoinLink, VolunteerEvent
+from core.people.applications import role_wish
 from core.people.models import Person, Role
 from core.people.referee_answers import NOTE_HEADING, answer_names, describe
 from core.people.service import (
@@ -361,6 +362,8 @@ def reapplied(public_tournament, setup):
         person__status=Person.Status.APPROVED,
         person__applied_at=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
         person__referee_answers=answers,
+        # What the committee saw when it made them a referee of SE.
+        person__referee_answers_decided={"can": [setup["se"].pk]},
     )
     RefereeLeagueEligibilityFactory(referee=referee, league=setup["se"])
     tz = zoneinfo.ZoneInfo(public_tournament.timezone)
@@ -428,8 +431,7 @@ def test_the_committee_sees_what_the_application_adds_and_nobody_else_does(
         if sees:
             [row] = page.context["people"]
             assert dict(row.referee_updates) == {
-                "Leagues to add": setup["sl"].name,
-                "Wants to referee": setup["sl"].name,
+                "Wants to referee": setup["sl"].name,  # once, not also under "Leagues to add"
                 "Organizations": "Robo Club",
                 "Conflicts with teams": f"Alpha ({setup['se'].abbrev})",
                 "Other conflicts": "My cousin plays for Alpha",
@@ -444,22 +446,98 @@ def test_the_committee_sees_what_the_application_adds_and_nobody_else_does(
     assert referee.match_assignments.filter(match=match).exists()
 
 
-def test_nothing_is_shown_once_the_referee_has_what_the_application_says(
+def _decide(client, tournament, person, roles=None):
+    return client.post(
+        reverse(
+            "tournament:application_decide",
+            kwargs={"slug": tournament.slug, "pk": person.pk},
+        ),
+        {"decision": "approve", **({"roles_shown": "1"} if roles is not None else {})},
+    )
+
+
+def test_the_block_stays_until_the_soccer_committee_decides(
     client_for, public_tournament, setup, reapplied
 ):
-    from core.people.referee_answers import answer_differences
-    from soccer.referees.assignments import update_conflicts
+    from django.utils import timezone
 
+    from core.people.referee_answers import answer_conflict_matches, answer_differences
+
+    public_tournament.volunteers_may_decide_requests = False
+    public_tournament.save()
     referee, match = reapplied
-    assert answer_differences(referee)
-    from soccer.models import RefereeLeagueEligibility
+    person = referee.person
+    person.wishes_changed_at = timezone.now()  # they sent the form again
+    person.save(update_fields=["wishes_changed_at"])
+    person.preferred_roles = [
+        {**role_wish(permission_role(public_tournament, "rescue.judge")), "rank": 1},
+        {**role_wish(referee_role(public_tournament)), "rank": 2},
+    ]
+    person.save(update_fields=["preferred_roles"])
+    assert answer_differences(referee) and answer_conflict_matches(referee) == [match]
 
-    RefereeLeagueEligibility.objects.create(referee=referee, league=setup["sl"], wants=True)
-    update_conflicts(referee, add={setup["alpha"].pk}, unassign={match.pk})
-    referee.organizations = ["Robo Club"]
-    referee.save(update_fields=["organizations"])
-    referee.person.notes = f"{NOTE_HEADING}: My cousin plays for Alpha"
-    referee.person.save(update_fields=["notes"])
+    # A Rescue committee decides the changed wishes: the mark clears, the block stays.
+    assert _decide(client_for("rescue.committee"), public_tournament, person).status_code == 302
+    person.refresh_from_db()
+    assert person.wishes_changed_at is None and person.decided_at is not None
+    assert person.referee_answers_decided == {"can": [setup["se"].pk]}
+    assert answer_differences(referee)
+    approved = reverse("tournament:applications_approved", kwargs={"slug": public_tournament.slug})
+    assert "Updated in their application" in client_for("host").get(approved).content.decode()
+
+    # The Soccer committee decides: the block is gone.
+    person.wishes_changed_at = timezone.now()
+    person.save(update_fields=["wishes_changed_at"])
+    assert _decide(client_for("soccer.committee"), public_tournament, person).status_code == 302
+    person.refresh_from_db()
+    assert person.referee_answers_decided == person.referee_answers
+    assert answer_differences(referee) == []
+    assert answer_conflict_matches(referee) == []
+
+    # A later change shows again, and only that.
+    person.referee_answers = {**person.referee_answers, "organizations": ["Robo Club", "Nord"]}
+    person.save(update_fields=["referee_answers"])
+    assert dict(answer_differences(referee)) == {"Organizations": "Nord"}
+
+
+def test_a_choice_the_committee_made_stays_made(public_tournament, setup, reapplied):
+    from core.people.referee_answers import answer_differences, keep_decided
+
+    referee, _ = reapplied
+    keep_decided(referee.person)
+    # They never gave the second league and took Alpha off on purpose: it does not come back.
+    assert not referee.conflicts.exists()
+    assert not referee.league_eligibilities.filter(league=setup["sl"]).exists()
+    assert answer_differences(referee) == []
+
+
+def test_a_longer_note_that_starts_like_the_old_one_shows_in_full(public_tournament, reapplied):
+    from core.people.referee_answers import answer_differences, keep_decided
+
+    referee, _ = reapplied
+    person = referee.person
+    keep_decided(person)
+    note = "My cousin plays for Alpha, and a friend plays for Beta."
+    person.referee_answers = {**person.referee_answers, "conflict_note": note}
+    person.save(update_fields=["referee_answers"])
+    assert dict(answer_differences(referee)) == {"Other conflicts": note}
+
+
+def test_a_new_referee_starts_with_its_answers_seen(
+    client, client_for, volunteer, public_tournament, setup
+):
+    from core.people.referee_answers import answer_differences
+
+    _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
+    person = Person.objects.get(user=volunteer)
+    _decide(client_for("host"), public_tournament, person)
+    person.refresh_from_db()
+    assert person.referee_answers_decided == person.referee_answers
+    referee = public_tournament.referees.get(person=person)
+    assert answer_differences(referee) == []
+    # The committee drops a league and a conflict on purpose: they do not come back.
+    referee.league_eligibilities.filter(league=setup["se"]).delete()
+    referee.conflicts.all().delete()
     assert answer_differences(referee) == []
 
 

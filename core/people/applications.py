@@ -12,9 +12,10 @@ role they hold (a referee holds the Referee role, so soccer), and gives only rol
 they hold themselves (Ruling AW). Nobody decides their own application.
 
 An approved person who sends the form again or follows another join link stays approved with
-their roles (Ruling G); when their wishes or join link change, ``wishes_changed_at`` is set, so the
-change waits for a decider (:func:`wishes_changed`) on the Approved tab and counts in the badge
-until one saves the roles they asked for (which clears it).
+their roles (Ruling G); when anything in the application changes (wishes, join link, details,
+note, referee answers, days, review numbers), ``wishes_changed_at`` is set, so the change waits
+for a decider (:func:`wishes_changed`) on the Approved tab and counts in the badge until one saves
+the roles they asked for (which clears it).
 """
 
 from functools import cache
@@ -351,8 +352,8 @@ def record_application(
     to their wishes and replaces the details, referee answers, availability and review numbers they
     filled in (a blank one keeps the stored value, so a review number is withdrawn by entering
     0); when that changes
-    their wishes or join link, ``wishes_changed_at`` marks it for a decider
-    (:func:`wishes_changed`, Rulings G and AE). The caller holds the tournament lock.
+    anything in it, ``wishes_changed_at`` marks it for a decider (:func:`wishes_changed`, Rulings
+    G and AE). The caller holds the tournament lock.
     """
     from documents.review_offers import save_offers
 
@@ -373,7 +374,7 @@ def record_application(
             status=Person.Status.APPLIED,
         )
     if person.status == Person.Status.APPROVED:
-        before = list(person.preferred_roles or [])
+        before = _application_state(person)
         person.add_wishes(picks)
         person.add_referee_wishes(leagues, offer=offer)
         for name, value in details.items():
@@ -382,11 +383,9 @@ def record_application(
         if referee_answers:
             person.referee_answers = referee_answers
         new_link = join_link is not None and join_link.pk != person.join_link_id
-        # Offering to referee without an active referee add-on (one whose seat was taken away)
-        # is new even when the wishes read the same.
+        # Offering to referee without an active referee record (an inactive one, or none) is new
+        # even when the wishes read the same.
         re_offer = offer and not tournament.referees.filter(person=person, active=True).exists()
-        if new_link or re_offer or person.preferred_roles != before:
-            person.wishes_changed_at = timezone.now()
     else:
         person.first_name, person.last_name = first_name, last_name
         person.status = Person.Status.APPLIED
@@ -432,7 +431,24 @@ def record_application(
     if approved:
         counts = {doc: count for doc, count in counts.items() if count is not None}
     save_offers(person, counts, replace=not approved)
+    if approved and (new_link or re_offer or _application_state(person) != before):
+        person.wishes_changed_at = timezone.now()
+        person.save(update_fields=["wishes_changed_at"])
     return person
+
+
+def _application_state(person) -> dict:
+    """What an application can change on an approved person: their wishes, details (with the
+    note), referee answers, days and review numbers. Every change waits for a decider."""
+    from documents.review_offers import offer_counts
+
+    return {
+        "wishes": list(person.preferred_roles or []),
+        "details": {name: getattr(person, name) for name in DETAILS},
+        "answers": person.referee_answers,
+        "days": day_picks(person),
+        "offers": offer_counts(person),
+    }
 
 
 # -- "What this means right now" (the People approvals box, CONCEPT-3) ----------------

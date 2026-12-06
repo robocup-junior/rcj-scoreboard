@@ -217,8 +217,8 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
         ("refereeleagueeligibility", create): 2,
         ("personavailability", create): 3,
         ("refereeteamconflict", create): 2,
-        # The active referees (Mia, Eva) hold the referee role; Tim is inactive.
-        ("roleassignment", create): 2,
+        # Every referee holds the referee role, inactive Tim too (``active`` is scheduling).
+        ("roleassignment", create): 3,
     }
     assert {e.actor_id for e in entries} == {host.pk}
     assert {e.additional_data["tournament_id"] for e in entries} == {tournament.pk}

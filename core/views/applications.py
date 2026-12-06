@@ -44,6 +44,7 @@ from core.people.referee_answers import (
     answer_differences,
     answer_names,
     describe,
+    keep_decided,
     may_see_answers,
 )
 from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
@@ -386,6 +387,10 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 decided_by=actor,
                 disciplines=person.join_link.join_disciplines if person.join_link_id else (),
             )
+        if may_see_answers(self.staff):
+            # They saw the referee answers as they are now: what changes later is "updated".
+            # A Rescue or OnStage committee's decision does not move this.
+            keep_decided(person)
         roles = self._picked(person)
         if person.user_id is not None and not person.user.is_active:
             return []  # a deactivated account gets no roles

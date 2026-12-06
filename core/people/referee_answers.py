@@ -4,13 +4,19 @@ The answers are stored on ``Person.referee_answers`` with the application and sh
 organizers and the Soccer committee (:func:`may_see_answers`). They fill a NEW referee record
 (``soccer.Referee``) once (:func:`apply_answers`, called from
 ``core.people.service.ensure_referee`` when it creates one). From then on the committee owns the
-record: later answers never change it. What differs is shown to the committee instead
-(:func:`answer_differences`, :func:`answer_conflict_matches`) to apply by hand on the referee page.
+record: later answers never change it. What changed in them since the Soccer committee or an
+organizer last decided on the person is shown to the committee instead
+(:func:`answer_differences`, :func:`answer_conflict_matches`) to apply by hand on the referee
+page: the answers are compared with ``Person.referee_answers_decided``, the copy
+:func:`keep_decided` takes then (and when the referee record is made from them), never with the
+referee record, so what the committee removed on purpose stays removed.
 
 Keys: ``organizations`` and ``regions`` (as on the referee), ``can`` and ``want`` (league ids,
 R32: wanting implies being able to), ``conflict_teams`` (team ids) and ``conflict_note`` (free
 text for conflicts the list cannot name: teams not registered yet, clubs, family).
 """
+
+import copy
 
 from core.affiliation import regions_text
 from core.people.models import Person
@@ -21,11 +27,15 @@ NOTE_HEADING = "Conflicts of interest (application)"
 NOTE_MAX = 500
 
 
+def _leagues(answers) -> tuple[list[int], list[int]]:
+    """``(can, want)`` league ids of ``answers`` (R32: what they want, they can)."""
+    want = list(answers.get("want") or [])
+    return list(dict.fromkeys([*(answers.get("can") or []), *want])), want
+
+
 def answered_leagues(person) -> tuple[list[int], list[int]] | None:
     """``(can, want)`` league ids they answered, or ``None`` when they named none."""
-    answers = person.referee_answers or {}
-    want = list(answers.get("want") or [])
-    can = list(dict.fromkeys([*(answers.get("can") or []), *want]))
+    can, want = _leagues(person.referee_answers or {})
     return (can, want) if can else None
 
 
@@ -33,7 +43,8 @@ def apply_answers(referee) -> None:
     """Fill a NEW ``referee`` from its person's stored answers: organizations and regions, the
     leagues they can and want to referee (a league they want is marked so), their team conflicts
     and the free text into the person's notes, which only organizers read. Only for a record
-    just made (``ensure_referee``): an existing one is never touched."""
+    just made (``ensure_referee``): an existing one is never touched. The answers are also what
+    the committee has seen (:func:`keep_decided`)."""
     from core.models import League, Team
     from soccer.models import RefereeLeagueEligibility
     from soccer.referees.assignments import update_conflicts
@@ -63,7 +74,7 @@ def apply_answers(referee) -> None:
         update_conflicts(referee, add=teams)
     note = (answers.get("conflict_note") or "").strip()
     text = f"{NOTE_HEADING}: {note}"
-    if note and not _note_applied(person, note):
+    if note and text not in person.notes:
         # ``Person.notes`` holds 1000 characters and a longer value would block every save of the
         # person and referee forms: the note is cut to fit (the full text stays in the answers,
         # which the application review shows).
@@ -71,11 +82,14 @@ def apply_answers(referee) -> None:
         if room > len(NOTE_HEADING) + 3:
             person.notes = f"{person.notes}\n\n{text[:room]}".strip()
             person.save(update_fields=["notes"])
+    keep_decided(person)
 
 
-def _note_applied(person, note: str) -> bool:
-    """The free text is in the person's notes (cut to fit, so only its start is compared)."""
-    return f"{NOTE_HEADING}: {note[:12]}" in person.notes
+def keep_decided(person) -> None:
+    """The committee has seen the person's referee answers as they are now: later changes to
+    them are what :func:`answer_differences` shows."""
+    person.referee_answers_decided = copy.deepcopy(person.referee_answers or {})
+    person.save(update_fields=["referee_answers_decided"])
 
 
 def may_see_answers(staff) -> bool:
@@ -134,76 +148,74 @@ def describe(person, names=None) -> list[tuple[str, str]]:
 
 
 def answer_differences(referee, names=None) -> list[tuple[str, str]]:
-    """``[(label, text)]`` of what the person's stored answers say that their existing
-    ``referee`` record does not: leagues to add, leagues they want, organizations, regions,
-    conflict teams and the free text. The committee applies it by hand on the referee page
-    (:func:`apply_answers` never changes an existing record). ``names``: :func:`answer_names`."""
+    """``[(label, text)]`` of what the person's referee answers say that the committee has not
+    seen: the answers compared with ``Person.referee_answers_decided`` (see the module
+    docstring). A league they want shows once, under "Wants to referee". ``names``:
+    :func:`answer_names`."""
     person = referee.person
     answers = person.referee_answers or {}
     if not answers:
         return []
-    can, want = answered_leagues(person) or ([], [])
+    seen = person.referee_answers_decided or {}
+    can, want = _leagues(answers)
+    seen_can, seen_want = _leagues(seen)
+    new_want = [pk for pk in want if pk not in seen_want]
+    new_can = [pk for pk in can if pk not in seen_can and pk not in new_want]
     league_names, team_by_id = names or answer_names([person])
-    rows_by_league = {row.league_id: row for row in referee.league_eligibilities.all()}
-    held = {row.team_id for row in referee.conflicts.all()}
     teams = [
         team_by_id[pk]
         for pk in answers.get("conflict_teams") or []
-        if pk in team_by_id and pk not in held
+        if pk in team_by_id and pk not in (seen.get("conflict_teams") or [])
     ]
     note = (answers.get("conflict_note") or "").strip()
     rows = [
-        (
-            "Leagues to add",
-            ", ".join(
-                league_names[pk] for pk in can if pk in league_names and pk not in rows_by_league
-            ),
-        ),
-        (
-            "Wants to referee",
-            ", ".join(
-                league_names[pk]
-                for pk in want
-                if pk in league_names and not (pk in rows_by_league and rows_by_league[pk].wants)
-            ),
-        ),
+        ("Leagues to add", ", ".join(league_names[pk] for pk in new_can if pk in league_names)),
+        ("Wants to referee", ", ".join(league_names[pk] for pk in new_want if pk in league_names)),
         (
             "Organizations",
             "; ".join(
-                o for o in answers.get("organizations") or [] if o not in referee.organizations
+                o
+                for o in answers.get("organizations") or []
+                if o not in (seen.get("organizations") or [])
             ),
         ),
         (
             "Regions",
-            regions_text([r for r in answers.get("regions") or [] if r not in referee.regions]),
+            regions_text(
+                [r for r in answers.get("regions") or [] if r not in (seen.get("regions") or [])]
+            ),
         ),
         ("Conflicts with teams", ", ".join(f"{t.name} ({t.league.abbrev})" for t in teams)),
-        ("Other conflicts", "" if not note or _note_applied(person, note) else note),
+        ("Other conflicts", note if note != (seen.get("conflict_note") or "").strip() else ""),
     ]
     return [(label, text) for label, text in rows if text]
 
 
 def answer_conflict_matches(referee) -> list:
     """The matches still to play where ``referee`` is assigned and a team plays that their
-    answers name as a conflict but the referee record does not yet: nothing is unassigned for
-    them, the committee decides."""
+    answers name as a conflict since the committee last decided (and the record does not hold):
+    nothing is unassigned for them, the committee decides."""
     from core.models import Team
     from soccer.referees.assignments import scheduled_assignments_against
 
-    answered = (referee.person.referee_answers or {}).get("conflict_teams") or []
+    person = referee.person
+    answered = (person.referee_answers or {}).get("conflict_teams") or []
+    seen = (person.referee_answers_decided or {}).get("conflict_teams") or []
     held = set(referee.conflicts.values_list("team_id", flat=True))
     new = set(
         Team.objects.filter(
-            league__tournament=referee.tournament_id, pk__in=set(answered) - held
+            league__tournament=referee.tournament_id, pk__in=set(answered) - set(seen) - held
         ).values_list("pk", flat=True)
     )
     return scheduled_assignments_against(referee, new)
 
 
-def person_updates(person, staff) -> list[tuple[str, str]]:
-    """:func:`answer_differences` of ``person``'s referee record for the person page: nothing
-    without a referee record, or for whoever may not read the answers."""
+def person_updates(person, staff) -> dict:
+    """The person page's context for "Updated in their application" (``application_updates``):
+    nothing without a referee record, or for anyone but the organizers (who alone open the
+    notes)."""
     from soccer.models import Referee
 
     referee = Referee.objects.filter(person=person).select_related("person").first()
-    return answer_differences(referee) if referee and may_see_answers(staff) else []
+    organizer = Cap.TOURNAMENT_SETTINGS in staff.caps()
+    return {"application_updates": answer_differences(referee)} if referee and organizer else {}
