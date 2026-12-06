@@ -276,7 +276,7 @@ def test_the_person_page_holds_every_link_the_old_referee_page_had(host_client, 
 
 def test_the_old_referee_urls_save_nothing(host_client, tour, referee):
     data = {"first_name": "Renamed", "last_name": "Person", "active": "on"}
-    assert host_client.post(_url("referee_detail", tour, pk=referee.pk), data).status_code == 403
+    assert host_client.post(_url("referee_detail", tour, pk=referee.pk), data).status_code == 405
     assert host_client.post(_url("referee_edit", tour, pk=referee.pk), data).status_code == 405
     referee.person.refresh_from_db()
     assert referee.person.first_name == "Ada"
@@ -293,7 +293,7 @@ def test_without_the_capability_the_page_is_read_only(client_for, tour, referee,
         _url("referee_detail", tour, pk=referee.pk),
         {"first_name": "X", "last_name": "Y", "active": "on"},
     )
-    assert response.status_code in (302, 403, 404)  # never a save
+    assert response.status_code == 405  # never a save
     referee.refresh_from_db()
     referee.person.refresh_from_db()
     assert referee.person.first_name != "X"
