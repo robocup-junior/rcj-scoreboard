@@ -1,0 +1,1453 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="scoreboard" name="Application flow">
+    <mxGraphModel grid="0" guides="1" page="0" dx="0" dy="0" defaultFontFamily="Helvetica" pageWidth="3400" pageHeight="9518">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="bg-legend" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="180" width="3320" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="label-legend" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;How to read this map&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="70" y="192" width="900" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t-arrow" value="&lt;div style=&quot;font-size:19px;line-height:28px&quot;&gt;&lt;b&gt;Next step&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="250" y="454" width="220" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t-dash" value="&lt;div style=&quot;font-size:19px;line-height:28px&quot;&gt;&lt;b&gt;Other way to the same page&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="680" y="454" width="420" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-public" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="570" width="2780" height="474" as="geometry" />
+        </mxCell>
+        <mxCell id="label-public" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Public pages · open to everyone, no sign-in&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="584" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-team" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="1094" width="2780" height="474" as="geometry" />
+        </mxCell>
+        <mxCell id="label-team" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Team portal · for team members and mentors&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="1108" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-mywork" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="1618" width="2780" height="890" as="geometry" />
+        </mxCell>
+        <mxCell id="label-mywork" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;My work · pages for the jobs assigned to you&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="1632" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-create" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="2558" width="2780" height="474" as="geometry" />
+        </mxCell>
+        <mxCell id="label-create" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Get a tournament · request, approve, create&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="2572" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-setup" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="3082" width="2780" height="314" as="geometry" />
+        </mxCell>
+        <mxCell id="label-setup" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Set up the tournament&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="3096" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-leagues" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="3446" width="2780" height="266" as="geometry" />
+        </mxCell>
+        <mxCell id="label-leagues" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Leagues, teams and stages&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="3460" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-people" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="3762" width="2780" height="474" as="geometry" />
+        </mxCell>
+        <mxCell id="label-people" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;People and volunteers&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="3776" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-calendar" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="4286" width="2780" height="266" as="geometry" />
+        </mxCell>
+        <mxCell id="label-calendar" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Calendar and venues&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="4300" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-messages" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="4602" width="2780" height="682" as="geometry" />
+        </mxCell>
+        <mxCell id="label-messages" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Messages and activity&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="4616" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-documents" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="5334" width="2780" height="266" as="geometry" />
+        </mxCell>
+        <mxCell id="label-documents" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Documents&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="5348" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-interviews" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="5650" width="2780" height="266" as="geometry" />
+        </mxCell>
+        <mxCell id="label-interviews" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Interviews · Soccer and Rescue&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="5664" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-inspection" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="5966" width="2780" height="498" as="geometry" />
+        </mxCell>
+        <mxCell id="label-inspection" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Inspection · Soccer and Rescue&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="5980" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-cabinet" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="6514" width="2780" height="266" as="geometry" />
+        </mxCell>
+        <mxCell id="label-cabinet" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Shared files&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="6528" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-rescue" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="6830" width="2780" height="522" as="geometry" />
+        </mxCell>
+        <mxCell id="label-rescue" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Rescue · Line, Maze and Simulation&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="6844" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-soccer" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="7402" width="2780" height="290" as="geometry" />
+        </mxCell>
+        <mxCell id="label-soccer" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Soccer · Round robin, Swiss and Knockout&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="7416" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-onstage" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="7742" width="2780" height="266" as="geometry" />
+        </mxCell>
+        <mxCell id="label-onstage" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;OnStage&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="7756" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-admin" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="8058" width="2780" height="682" as="geometry" />
+        </mxCell>
+        <mxCell id="label-admin" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Site and region admins&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="8072" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bg-roles" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="580" y="8790" width="2780" height="522" as="geometry" />
+        </mxCell>
+        <mxCell id="label-roles" value="&lt;div style=&quot;font-size:26px;line-height:28px&quot;&gt;&lt;b&gt;Who can do what · roles add access, they never replace each other&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=none;strokeColor=none;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="610" y="8804" width="1500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="home--signin" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="home" target="signin">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="290" y="746" as="sourcePoint" />
+            <mxPoint x="290" y="866" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="signin--landing" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="signin" target="landing">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="290" y="1018" as="sourcePoint" />
+            <mxPoint x="290" y="1138" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="landing--dash" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="landing" target="dash">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="290" y="1434" as="sourcePoint" />
+            <mxPoint x="290" y="3132" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pubdash--publeague" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="pubdash" target="publeague">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="684" as="sourcePoint" />
+            <mxPoint x="1190" y="684" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="publeague--pubsched" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="publeague" target="pubsched">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="684" as="sourcePoint" />
+            <mxPoint x="1750" y="684" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="publeague--pubstand" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="publeague" target="pubstand">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="684" as="sourcePoint" />
+            <mxPoint x="1750" y="892" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1690" y="684" />
+              <mxPoint x="1690" y="892" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pubsched--pubteam" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="pubsched" target="pubteam">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="684" as="sourcePoint" />
+            <mxPoint x="2310" y="684" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="home--pubdash" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="home" target="pubdash">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="614" as="sourcePoint" />
+            <mxPoint x="630" y="684" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="614" />
+              <mxPoint x="540" y="684" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tp0--tp1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="tp0" target="tp1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="1208" as="sourcePoint" />
+            <mxPoint x="1190" y="1208" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tp1--tp2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="tp1" target="tp2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="1208" as="sourcePoint" />
+            <mxPoint x="1750" y="1208" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tp1--tp3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="tp1" target="tp3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="1208" as="sourcePoint" />
+            <mxPoint x="1750" y="1416" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1690" y="1208" />
+              <mxPoint x="1690" y="1416" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="home--tp0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="home" target="tp0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="614" as="sourcePoint" />
+            <mxPoint x="630" y="1208" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="614" />
+              <mxPoint x="540" y="1208" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="mw0--mw1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="mw0" target="mw1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="1732" as="sourcePoint" />
+            <mxPoint x="1190" y="1732" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="mw0--mw2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="mw0" target="mw2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="1732" as="sourcePoint" />
+            <mxPoint x="1190" y="1940" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1130" y="1732" />
+              <mxPoint x="1130" y="1940" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="mw0--mw3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="mw0" target="mw3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="1732" as="sourcePoint" />
+            <mxPoint x="1190" y="2148" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1130" y="1732" />
+              <mxPoint x="1130" y="2148" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="mw0--mw4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="mw0" target="mw4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="1732" as="sourcePoint" />
+            <mxPoint x="1190" y="2356" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1130" y="1732" />
+              <mxPoint x="1130" y="2356" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="home--mw0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="home" target="mw0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="614" as="sourcePoint" />
+            <mxPoint x="630" y="1732" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="614" />
+              <mxPoint x="540" y="1732" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rq0--rq1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="rq0" target="rq1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="2672" as="sourcePoint" />
+            <mxPoint x="1190" y="2672" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rq1--rq2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="rq1" target="rq2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="2672" as="sourcePoint" />
+            <mxPoint x="1750" y="2672" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rq1--rq3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.34375;" edge="1" parent="1" source="rq1" target="rq3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="2672" as="sourcePoint" />
+            <mxPoint x="1750" y="2904" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1690" y="2672" />
+              <mxPoint x="1690" y="2904" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rq2--rq4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="rq2" target="rq4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="2672" as="sourcePoint" />
+            <mxPoint x="2310" y="2672" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="home--rq0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="home" target="rq0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="614" as="sourcePoint" />
+            <mxPoint x="630" y="2672" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="614" />
+              <mxPoint x="540" y="2672" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="su0--su1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.22;entryX=0;entryY=0.22;" edge="1" parent="1" source="su0" target="su1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="3196" as="sourcePoint" />
+            <mxPoint x="1190" y="3196" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="su1--su2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.22;entryX=0;entryY=0.22;" edge="1" parent="1" source="su1" target="su2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="3196" as="sourcePoint" />
+            <mxPoint x="1750" y="3196" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="su2--su3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.22;entryX=0;entryY=0.22;" edge="1" parent="1" source="su2" target="su3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="3196" as="sourcePoint" />
+            <mxPoint x="2310" y="3196" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--su0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.22;" edge="1" parent="1" source="dash" target="su0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="3196" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="3196" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg0--lg1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="lg0" target="lg1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="3560" as="sourcePoint" />
+            <mxPoint x="1190" y="3560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg1--lg2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="lg1" target="lg2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="3560" as="sourcePoint" />
+            <mxPoint x="1750" y="3560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg2--lg3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="lg2" target="lg3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="3560" as="sourcePoint" />
+            <mxPoint x="2310" y="3560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg3--lg4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="lg3" target="lg4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="3560" as="sourcePoint" />
+            <mxPoint x="2870" y="3560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--lg0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="lg0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="3560" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="3560" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pe0--pe1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="pe0" target="pe1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="3876" as="sourcePoint" />
+            <mxPoint x="1190" y="3876" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pe1--pe2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="pe1" target="pe2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="3876" as="sourcePoint" />
+            <mxPoint x="1750" y="3876" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pe2--pe3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="pe2" target="pe3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="3876" as="sourcePoint" />
+            <mxPoint x="2310" y="3876" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pe2--pe4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.34375;" edge="1" parent="1" source="pe2" target="pe4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="3876" as="sourcePoint" />
+            <mxPoint x="2310" y="4108" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="2250" y="3876" />
+              <mxPoint x="2250" y="4108" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pe3--pe5" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="pe3" target="pe5">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="3876" as="sourcePoint" />
+            <mxPoint x="2870" y="3876" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--pe0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="dash" target="pe0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="3876" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="3876" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ca0--ca1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="ca0" target="ca1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="4400" as="sourcePoint" />
+            <mxPoint x="1190" y="4400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ca1--ca2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="ca1" target="ca2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="4400" as="sourcePoint" />
+            <mxPoint x="1750" y="4400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ca2--ca3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="ca2" target="ca3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="4400" as="sourcePoint" />
+            <mxPoint x="2310" y="4400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ca3--ca4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="ca3" target="ca4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="4400" as="sourcePoint" />
+            <mxPoint x="2870" y="4400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--ca0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="ca0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="4400" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="4400" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ms0--ms1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="ms0" target="ms1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="4716" as="sourcePoint" />
+            <mxPoint x="1190" y="4716" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ms1--ms2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="ms1" target="ms2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="4716" as="sourcePoint" />
+            <mxPoint x="1750" y="4716" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--ms0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="ms0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="4716" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="4716" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--ms3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="ms3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="4924" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="4924" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--ms4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="ms4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="5132" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="5132" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="do0--do1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="do0" target="do1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="5448" as="sourcePoint" />
+            <mxPoint x="1190" y="5448" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="do1--do2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="do1" target="do2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="5448" as="sourcePoint" />
+            <mxPoint x="1750" y="5448" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="do2--do3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="do2" target="do3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="5448" as="sourcePoint" />
+            <mxPoint x="2310" y="5448" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="do3--do4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="do3" target="do4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="5448" as="sourcePoint" />
+            <mxPoint x="2870" y="5448" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--do0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="do0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="5448" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="5448" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="iv0--iv1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="iv0" target="iv1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="5764" as="sourcePoint" />
+            <mxPoint x="1190" y="5764" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="iv1--iv2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="iv1" target="iv2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="5764" as="sourcePoint" />
+            <mxPoint x="1750" y="5764" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="iv2--iv3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="iv2" target="iv3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="5764" as="sourcePoint" />
+            <mxPoint x="2310" y="5764" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="iv3--iv4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="iv3" target="iv4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="5764" as="sourcePoint" />
+            <mxPoint x="2870" y="5764" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--iv0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="iv0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="5764" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="5764" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="in0--in1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="in0" target="in1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="6080" as="sourcePoint" />
+            <mxPoint x="1190" y="6080" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="in1--in2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="in1" target="in2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="6080" as="sourcePoint" />
+            <mxPoint x="1750" y="6080" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="in2--in3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="in2" target="in3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="6080" as="sourcePoint" />
+            <mxPoint x="2310" y="6080" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="in3--in4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="in3" target="in4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="6080" as="sourcePoint" />
+            <mxPoint x="2870" y="6080" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="in3--in5" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="in3" target="in5">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="6080" as="sourcePoint" />
+            <mxPoint x="2870" y="6312" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="2810" y="6080" />
+              <mxPoint x="2810" y="6312" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--in0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="dash" target="in0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="6080" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="6080" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cb0--cb1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="cb0" target="cb1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="6628" as="sourcePoint" />
+            <mxPoint x="1190" y="6628" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cb1--cb2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="cb1" target="cb2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="6628" as="sourcePoint" />
+            <mxPoint x="1750" y="6628" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--cb0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="cb0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="6628" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="6628" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="re0--re1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="re0" target="re1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="6944" as="sourcePoint" />
+            <mxPoint x="1190" y="6944" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="re1--re2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="re1" target="re2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="6944" as="sourcePoint" />
+            <mxPoint x="1750" y="6944" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="re2--re3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="re2" target="re3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="6944" as="sourcePoint" />
+            <mxPoint x="2310" y="6944" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="re3--re4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="re3" target="re4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="6944" as="sourcePoint" />
+            <mxPoint x="2870" y="6944" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="re4--re5" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="re4" target="re5">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="3090" y="7076" as="sourcePoint" />
+            <mxPoint x="3090" y="7132" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--re0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="dash" target="re0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="6944" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="6944" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="so0--so1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="so0" target="so1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="7516" as="sourcePoint" />
+            <mxPoint x="1190" y="7516" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="so1--so2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="so1" target="so2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="7516" as="sourcePoint" />
+            <mxPoint x="1750" y="7516" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="so2--so3" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="so2" target="so3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2190" y="7516" as="sourcePoint" />
+            <mxPoint x="2310" y="7516" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="so3--so4" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="so3" target="so4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2750" y="7516" as="sourcePoint" />
+            <mxPoint x="2870" y="7516" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--so0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="dash" target="so0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="7516" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="7516" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="on0--on1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="on0" target="on1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1070" y="7856" as="sourcePoint" />
+            <mxPoint x="1190" y="7856" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="on1--on2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.2894736842105263;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="on1" target="on2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1630" y="7856" as="sourcePoint" />
+            <mxPoint x="1750" y="7856" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--on0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="on0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="7856" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="7856" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--ad0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="ad0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="8172" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="8172" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--ad1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="ad1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="8380" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="8380" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dash--ad2" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;exitX=1;exitY=0.25;entryX=0;entryY=0.2894736842105263;" edge="1" parent="1" source="dash" target="ad2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="3176" as="sourcePoint" />
+            <mxPoint x="630" y="8588" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="540" y="3176" />
+              <mxPoint x="540" y="8588" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="home--dash" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#7275ab;dashed=1;dashPattern=8 5;exitX=0;exitY=0.25;entryX=0;entryY=0.25;" edge="1" parent="1" source="home" target="dash">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="60" y="614" as="sourcePoint" />
+            <mxPoint x="60" y="3176" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="30" y="614" />
+              <mxPoint x="30" y="3176" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend-arrow-0" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#3f5f8a;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="90" y="474" as="sourcePoint" />
+            <mxPoint x="230" y="474" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend-arrow-1" value="" style="html=1;rounded=0;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#7275ab;dashed=1;dashPattern=8 5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="474" as="sourcePoint" />
+            <mxPoint x="660" y="474" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="title" value="&lt;div style=&quot;font-size:40px;line-height:28px&quot;&gt;&lt;b&gt;RCJ Scoreboard · Application flow&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:22px;line-height:24px;padding-top:6px&quot;&gt;What people can do in the website and where each journey leads. Start at Home on the left; every lane is one area of the app, read left to right. Badges show who uses a page; a person can hold several roles, and roles only add access in their own tournament and sport.&lt;br&gt;Last updated 2026-12-06 · built from main 0cc6f41b4 · pages and journeys, not every button or route.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#152c47;strokeColor=#152c47;fontColor=#ffffff;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="30" width="3320" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="sw0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Page or workspace&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="70" y="252" width="330" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="sw1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Decision or choice&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="430" y="252" width="330" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="sw2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Result&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="790" y="252" width="330" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="sw3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Stop or restriction&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff0ef;strokeColor=#cc8580;fontColor=#7c302c;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="252" width="330" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="sw4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Plain page&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1510" y="252" width="330" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Who can use a page&lt;/b&gt;&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="70" y="340" width="3260" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="88" y="390" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="166" y="390" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="237" y="390" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="350" y="390" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Referee" value="&lt;b&gt;Referee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d6ecff;strokeColor=#4a8bc4;fontColor=#0f3a66;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="462" y="390" width="81" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Inspector" value="&lt;b&gt;Inspector&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#e9dcff;strokeColor=#8a63c4;fontColor=#3d1f73;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="551" y="390" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Reviewer" value="&lt;b&gt;Reviewer&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#fff3b8;strokeColor=#b59a1a;fontColor=#5a4a00;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="653" y="390" width="92" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Interviewer" value="&lt;b&gt;Interviewer&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#c9f2f2;strokeColor=#3a9a9a;fontColor=#0b4545;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="753" y="390" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="866" y="390" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="sw-roles.Signed in" value="&lt;b&gt;Signed in&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="946" y="390" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pubdash" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Public tournament&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Open a public tournament card on Home. A&lt;br&gt;private tournament asks you to sign in first.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="640" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="pubdash.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="744" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="publeague" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Sport and league pages&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The Soccer, Rescue or OnStage page, then one&lt;br&gt;league.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="640" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="publeague.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="744" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pubsched" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Published schedule&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Next matches and the public calendar. Only&lt;br&gt;published, public items show.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="640" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="pubsched.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="744" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pubstand" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Standings and rankings&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Soccer standings, and in Rescue the rounds and&lt;br&gt;overall ranking the committee published.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="848" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="pubstand.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="952" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pubteam" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Team page&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Find a team, see its published schedule and&lt;br&gt;follow it for updates.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="640" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="pubteam.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="744" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="tp0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Team portal&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Open a team card under Your teams on Home.&lt;br&gt;Organizers can use View as team.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="1164" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="tp0.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="1268" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="tp1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Overview and coming up&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The team’s published calendar and what is next.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="1164" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="tp1.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="1244" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="tp2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Documents&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Hand in the assigned documents before the&lt;br&gt;deadline, or under the late policy.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="1164" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="tp2.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="1268" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="tp3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Shared files&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Open the files the team may see. Staff folders&lt;br&gt;stay hidden.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="1372" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="tp3.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="1476" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mw0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Your tasks on Home&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Reviews and interviews waiting for you, and&lt;br&gt;requests you are waiting on.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="1688" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="mw0.Signed in" value="&lt;b&gt;Signed in&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="1792" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mw1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;My matches&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;See your assigned matches and calendar. Score&lt;br&gt;them. No result entry for other matches.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="1688" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="mw1.Referee" value="&lt;b&gt;Referee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d6ecff;strokeColor=#4a8bc4;fontColor=#0f3a66;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="1792" width="81" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mw2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;My reviews&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Score assigned documents. Report a conflict or&lt;br&gt;ask staff to reopen a review.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="1896" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="mw2.Reviewer" value="&lt;b&gt;Reviewer&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#fff3b8;strokeColor=#b59a1a;fontColor=#5a4a00;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="2000" width="92" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mw3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;My interviews&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Score the team interviews assigned to you, not&lt;br&gt;the interview setup.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="2104" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="mw3.Interviewer" value="&lt;b&gt;Interviewer&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#c9f2f2;strokeColor=#3a9a9a;fontColor=#0b4545;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="2208" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mw4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;My inspections&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Record checks and photos for the robots of your&lt;br&gt;sport.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="2312" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="mw4.Inspector" value="&lt;b&gt;Inspector&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#e9dcff;strokeColor=#8a63c4;fontColor=#3d1f73;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="2416" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rq0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Request a tournament&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;On Home, any signed-in person asks with&lt;br&gt;region, dates and time zone. Admins create or&lt;br&gt;import (CatiGoal) directly instead.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="2628" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="rq0.Signed in" value="&lt;b&gt;Signed in&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="2756" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rq1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Review requests&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The region admins decide. Without a region&lt;br&gt;admin, the site admins do. Pending requests&lt;br&gt;show on Home.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="2628" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="rq1.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="2756" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rq2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Approve&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The form is prefilled; approving creates the&lt;br&gt;tournament and its first organizer.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="2628" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="rq2.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="2732" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rq3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Decline&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The request closes and the person is told.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff0ef;strokeColor=#cc8580;fontColor=#7c302c;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="2860" width="440" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="rq3.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="2940" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rq4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;New tournament&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Organizers open the setup wizard from its&lt;br&gt;dashboard.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="2628" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="rq4.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="2732" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="su0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Setup wizard&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Basics, Leagues, League settings, Fields,&lt;br&gt;Teams, People, Breaks and ceremonies,&lt;br&gt;Stages, Inspection, Documents, Reminders,&lt;br&gt;Modules. Start blank or from a template.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="3152" width="440" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="su0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="3304" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="su1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Continue, skip or close&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Unfinished steps stay on the dashboard to-do&lt;br&gt;list.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="3152" width="440" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="su1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="3256" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="su2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Settings&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Dates and hours, visibility, organizers and&lt;br&gt;venue.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="3152" width="440" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="su2.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="3256" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="su3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Archive&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;An archived tournament is read-only until&lt;br&gt;unarchived and is never picked after sign-in.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff0ef;strokeColor=#cc8580;fontColor=#7c302c;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="3152" width="440" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="su3.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="3256" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="lg0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Leagues&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The leagues by sport. Add league starts from a&lt;br&gt;catalog league, or an own league.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="3516" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="lg0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="3620" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="lg0.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="761" y="3620" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Add or edit a league&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Name, points, tiebreaks and hours. Delete asks&lt;br&gt;first.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="3516" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="3620" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Teams&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Add teams by hand or import a CSV: template,&lt;br&gt;preview, then confirm.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="3516" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="3620" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1881" y="3620" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Stages and entries&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;A league plays a series of stages. Add entries;&lt;br&gt;lock the team list.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="3516" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="3620" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;League overview&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Schedule, standings and the league’s tools.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="3516" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="3596" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;People&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Everyone in the tournament with their roles. Add&lt;br&gt;or import people from a CSV.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="3832" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="pe0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="3936" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe0.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="761" y="3936" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Join links and volunteer form&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Share a join link or QR code, or open&lt;br&gt;applications. Volunteers use the form or a join&lt;br&gt;code.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="3832" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="pe1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="3960" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Volunteer applications&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Organizers and the sport’s committee decide;&lt;br&gt;peers with the role can too, if enabled.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="3832" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="pe2.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="3936" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe2.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1881" y="3936" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Approve&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The roles are granted, or referee status.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="3832" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="pe3.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="3912" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe3.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2441" y="3912" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Decline&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;No role is granted.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff0ef;strokeColor=#cc8580;fontColor=#7c302c;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="4064" width="440" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="pe4.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="4144" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe4.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2441" y="4144" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="pe5" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Referees · Soccer&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The referee list: add, import, conflicts, past&lt;br&gt;tournaments.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="3832" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="pe5.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="3936" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ca0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Fields &amp;amp; rooms&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Add fields, rooms and other locations per sport,&lt;br&gt;with field types and hours.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="4356" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ca0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="4460" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ca0.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="761" y="4460" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ca1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Calendar&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Show by Location, People or Team. Add&lt;br&gt;calendar items like breaks and ceremonies.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="4356" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ca1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="4460" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ca1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1321" y="4460" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ca2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Place calendar items&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Schedule automatically, or drag, swap, move&lt;br&gt;and unplace matches, runs and items.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="4356" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ca2.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="4460" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ca3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Preview, then publish&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Only Publish moves saved changes to teams&lt;br&gt;and the public.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="4356" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ca3.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="4460" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ca3.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2441" y="4460" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ca4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Seen by teams and the public&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Public calendar, team portal and calendar feed&lt;br&gt;links. People on an item get reminders.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="4356" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ca4.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="4460" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ms0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Send a message&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Choose the recipients and a message template.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="4672" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ms0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="4752" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ms0.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="761" y="4752" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ms1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Draft, send or schedule&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Drafts and outgoing messages show what is&lt;br&gt;queued, and why.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="4672" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ms1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="4776" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ms1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1321" y="4776" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ms2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Outgoing messages&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Delivery history. Followers confirm or manage&lt;br&gt;their notifications.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="4672" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ms2.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="4776" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ms2.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1881" y="4776" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ms3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Notification settings&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Reminders, welcome message and schedule&lt;br&gt;change e-mails.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="4880" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ms3.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="4984" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ms4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Activity&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;What changed in the tournament, and a CSV&lt;br&gt;export.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="5088" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ms4.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="5192" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="do0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Documents&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Choose a document template or start blank. Set&lt;br&gt;questions, deadlines and which teams hand in.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="5404" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="do0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="5508" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="do0.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="761" y="5508" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="do1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Reviewers&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Assign reviewers to teams, or let assignment fill&lt;br&gt;the review load.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="5404" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="do1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="5508" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="do1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1321" y="5508" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="do2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Team hands in&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;On time: submitted. After the deadline: marked&lt;br&gt;late or blocked, by the policy.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="5404" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="do2.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="5508" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="do3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Review&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Reviewers score in My reviews. Staff resolve&lt;br&gt;conflicts and reopen reviews.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="5404" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="do3.Reviewer" value="&lt;b&gt;Reviewer&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#fff3b8;strokeColor=#b59a1a;fontColor=#5a4a00;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="5508" width="92" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="do4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Status and ranking&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Staff see who handed in and what is reviewed.&lt;br&gt;Scores can count toward a ranking.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="5404" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="do4.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="5508" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="iv0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Interviews&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Choose an interview template or start blank:&lt;br&gt;rubric, length, teams per interview.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="5720" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="iv0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="5824" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="iv0.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="761" y="5824" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="iv1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Assign teams and interviewers&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Decide who interviews which team.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="5720" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="iv1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="5800" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="iv1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1321" y="5800" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="iv2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Preview, then save&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Preview shows the time slots. Nothing is placed&lt;br&gt;on the calendar until you save.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="5720" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="iv2.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="5824" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="iv2.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1881" y="5824" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="iv3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Score&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Interviewers score their teams in My interviews.&lt;br&gt;Comments are for staff only.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="5720" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="iv3.Interviewer" value="&lt;b&gt;Interviewer&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#c9f2f2;strokeColor=#3a9a9a;fontColor=#0b4545;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="5824" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="iv4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Status and ranking&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Staff clear conflicts and reopen scores. Scores&lt;br&gt;can count toward a ranking.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="5720" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="iv4.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="5824" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="in0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Checklist templates&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;A site library of checklists, copied into each&lt;br&gt;tournament.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="6036" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="in0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="6140" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="in0.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="761" y="6140" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="in1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Inspection setup&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Per league: which checks, and when: once,&lt;br&gt;daily, or before every match or run. Block, warn&lt;br&gt;or ignore.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="6036" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="in1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="6164" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="in1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1321" y="6164" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="in2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Record an inspection&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Measured checks and photos per robot. Soccer&lt;br&gt;inspectors also attach registered modules.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="6036" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="in2.Inspector" value="&lt;b&gt;Inspector&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#e9dcff;strokeColor=#8a63c4;fontColor=#3d1f73;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="6140" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="in3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Result&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Pass clears the robot. Conditional leaves an&lt;br&gt;open condition.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="6036" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="in3.Inspector" value="&lt;b&gt;Inspector&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#e9dcff;strokeColor=#8a63c4;fontColor=#3d1f73;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="6140" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="in4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Cleared&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The robot may play.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="6036" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="in4.Inspector" value="&lt;b&gt;Inspector&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#e9dcff;strokeColor=#8a63c4;fontColor=#3d1f73;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="6116" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="in5" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Open condition&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Resolve it before play when the league blocks.&lt;br&gt;Clearing needs override rights.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff0ef;strokeColor=#cc8580;fontColor=#7c302c;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="6268" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="in5.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="6372" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cb0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Cabinet&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Manage folders for a sport, a league or a team.&lt;br&gt;The Everyone folder needs organizer rights.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="6584" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="cb0.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="6688" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cb0.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="761" y="6688" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cb1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Choose the audience&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Share at the right scope: whole tournament,&lt;br&gt;sport, league or team.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="6584" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="cb1.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="6688" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cb1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1321" y="6688" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="cb2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Team portal files&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Members and mentors open the files shared&lt;br&gt;with their team.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="6584" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="cb2.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="6688" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="re0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Rescue&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Open a Rescue league, its rounds and rankings.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="6900" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="re0.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="6980" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="re1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Stage, rounds and maps&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Create the stage and rounds, edit or import&lt;br&gt;maps (print as PDF), pick fields. A technical&lt;br&gt;challenge can have its own stage.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="6900" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="re1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="7028" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="re2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Generate or import runs&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Preview, then confirm. Schedule the runs on the&lt;br&gt;calendar.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="6900" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="re2.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="7004" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="re3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Judge a run&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Line, Maze and Simulation each have a score&lt;br&gt;screen. An inspection can warn or block first.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="6900" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="re3.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="7004" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="re4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Rank and publish&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Publish chosen rounds and the overall ranking&lt;br&gt;separately. Public pages show only those.&lt;br&gt;Corrections need extra rights.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="6900" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="re4.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="7028" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="re5" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Rankings&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Run, overall, document and interview rankings&lt;br&gt;are for staff with ranking access. The public&lt;br&gt;sees only what is published.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="7132" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="re5.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="7260" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="so0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Soccer&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Open a Soccer league: next matches, schedule&lt;br&gt;and standings.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="7472" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="so0.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="7576" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="so1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Stages, entries and fixtures&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Check entries and eligibility, then generate&lt;br&gt;fixtures or plan knockout slots.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="7472" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="so1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="7576" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="so2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Schedule and assign referees&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Place matches; the referee plan previews, then&lt;br&gt;applies. Drafts stay internal until published.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="7472" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="so2.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="7576" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="so3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Enter results&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Referees score their own matches. The results&lt;br&gt;desk enters any match and can reopen with&lt;br&gt;correction rights.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="7472" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="so3.Referee" value="&lt;b&gt;Referee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d6ecff;strokeColor=#4a8bc4;fontColor=#0f3a66;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="7600" width="81" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="so3.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2417" y="7600" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="so4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Standings, advance, final ranking&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Standings per stage and league. Advance&lt;br&gt;teams: preview seeding and pairings. Publish&lt;br&gt;the final ranking.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e3f5ec;strokeColor=#4f9a7b;fontColor=#16533d;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="7472" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="so4.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="7600" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="on0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;OnStage&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Open the league: documents, cabinet and the&lt;br&gt;tournament calendar.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="7812" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="on0.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="7916" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="on1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Common team and staff tools&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The team portal and document review work as in&lt;br&gt;the other sports.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="7812" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="on1.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="7916" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="on1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1279" y="7916" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="on2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;No judging screens&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;An OnStage judge role alone opens no judging&lt;br&gt;or result-entry page.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff0ef;strokeColor=#cc8580;fontColor=#7c302c;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="7812" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="on2.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="7916" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ad0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Short links&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Short links to tournament pages: create, edit,&lt;br&gt;delete.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="8128" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ad0.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="8232" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ad1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Template libraries&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Checklist, document and interview templates&lt;br&gt;that tournaments copy.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="8336" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ad1.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="8440" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ad2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;All tournaments&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Site admins reach every tournament and sport;&lt;br&gt;region admins act as organizers in their region.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#8aa3c4;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="8544" width="440" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="ad2.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="8648" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r0" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Team member or mentor&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Own team only: the portal, published team&lt;br&gt;calendar, document hand-in and shared files.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="8860" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r0.Team" value="&lt;b&gt;Team&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9f2e6;strokeColor=#4f9a7b;fontColor=#0f4a35;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="8964" width="63" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r1" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Sport committee&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Own sport: configure leagues, manage staff and&lt;br&gt;schedules, oversee results and sport tools. Not&lt;br&gt;the whole tournament.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="8860" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r1.Committee" value="&lt;b&gt;Committee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffd6e0;strokeColor=#c2587a;fontColor=#6b1633;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="8988" width="104" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r2" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Organizer (tournament host)&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Own tournament, all sports: settings, leagues,&lt;br&gt;venues, people, messages and the activity log.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="8860" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r2.Organizers" value="&lt;b&gt;Organizers&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffe3c2;strokeColor=#c47a1a;fontColor=#5a3300;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="8964" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r3" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Region admin&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Organizer-level access in their region. Create or&lt;br&gt;import tournaments and decide tournament&lt;br&gt;requests.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="8860" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r3.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="8988" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r4" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Site admin&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;All tournaments and sports, plus template&lt;br&gt;libraries, short links and administration.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="8860" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r4.Admin" value="&lt;b&gt;Admin&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d9d9d9;strokeColor=#666666;fontColor=#222222;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="8964" width="72" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r5" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Document reviewer · all sports&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Scores the documents assigned to them in My&lt;br&gt;reviews. Can report a conflict or ask staff to&lt;br&gt;reopen.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="630" y="9092" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r5.Reviewer" value="&lt;b&gt;Reviewer&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#fff3b8;strokeColor=#b59a1a;fontColor=#5a4a00;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="648" y="9220" width="92" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r6" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Interviewer · Soccer, Rescue&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Scores the interviews assigned to them in My&lt;br&gt;interviews, not the interview setup.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="9092" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r6.Interviewer" value="&lt;b&gt;Interviewer&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#c9f2f2;strokeColor=#3a9a9a;fontColor=#0b4545;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1208" y="9196" width="105" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r7" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Robot inspector · Soccer, Rescue&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Records checks and photos in My inspections.&lt;br&gt;Soccer inspectors attach registered modules.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="1750" y="9092" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r7.Inspector" value="&lt;b&gt;Inspector&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#e9dcff;strokeColor=#8a63c4;fontColor=#3d1f73;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1768" y="9196" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r8" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Referee · Soccer&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Sees and scores assigned matches in My&lt;br&gt;matches. No tournament-wide result entry.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2310" y="9092" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r8.Referee" value="&lt;b&gt;Referee&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#d6ecff;strokeColor=#4a8bc4;fontColor=#0f3a66;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2328" y="9196" width="81" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r9" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Judge · Rescue, OnStage&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Sees the tournament. No judging workspace or&lt;br&gt;result-entry permission from this role alone.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="2870" y="9092" width="440" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="r9.Signed in" value="&lt;b&gt;Signed in&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="2888" y="9196" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="home" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Scoreboard Home&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Cards for Your teams, Your tournaments and&lt;br&gt;public Tournaments. Enter a join code, or request&lt;br&gt;a tournament.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="60" y="570" width="460" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="home.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="78" y="698" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="signin" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Sign in by e-mail&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Enter your e-mail and open the link we send. A&lt;br&gt;private page asks for sign-in first.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="60" y="866" width="460" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="signin.Public" value="&lt;b&gt;Public&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#ffffff;strokeColor=#6b7f99;fontColor=#2b3f58;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="78" y="970" width="70" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="landing" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Where sign-in takes you&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The first match wins:&lt;br&gt;1 the page you asked for&lt;br&gt;2 your hosted tournament&lt;br&gt;3 your team portal, if it is your only link&lt;br&gt;4 My reviews or My interviews, if that is your only&lt;br&gt;role&lt;br&gt;5 your one tournament, or the one running now&lt;br&gt;6 Home&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#fff2d1;strokeColor=#b57a18;fontColor=#593800;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1138" width="460" height="296" as="geometry" />
+        </mxCell>
+        <mxCell id="landing.Signed in" value="&lt;b&gt;Signed in&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="78" y="1386" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="dash" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Tournament dashboard&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;The overview of one tournament and the start of&lt;br&gt;every lane below it. The sidebar shows only what&lt;br&gt;your roles allow.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#e8f1ff;strokeColor=#4a78b8;fontColor=#123969;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="60" y="3132" width="460" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="dash.Signed in" value="&lt;b&gt;Signed in&lt;/b&gt;" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;align=center;verticalAlign=middle;fontSize=16;fontFamily=Helvetica;fillColor=#eef0ff;strokeColor=#8b8bc3;fontColor=#323567;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="78" y="3260" width="94" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="footer" value="&lt;div style=&quot;font-size:22px;line-height:28px&quot;&gt;&lt;b&gt;Where this comes from&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:18px;line-height:24px;padding-top:6px&quot;&gt;Pages and journeys follow the routes and role grants on main. Rankings, calendar publishing and inspection results show only for the people the access rules allow. Open the .drawio file in diagrams.net to edit it.&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=18;spacingRight=18;spacingTop=11;strokeWidth=1.5;fillColor=#f5f8fc;strokeColor=#c9d6e6;fontColor=#152c47;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="9372" width="3320" height="86" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

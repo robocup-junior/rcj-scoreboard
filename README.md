@@ -59,6 +59,17 @@ is [`docs/catigoal.md`](docs/catigoal.md). What the app keeps about
 people, and the open questions on retention, are in
 [`docs/data-protection.md`](docs/data-protection.md).
 
+## Application flow
+
+[![Application flow: the pages of the website and the journeys between them, one lane per area](docs/flow/scoreboard-flow.drawio.svg)](docs/flow/scoreboard-flow.drawio.svg)
+
+Open the image for the full-size chart (the preview here is small). To edit it,
+download [`docs/flow/scoreboard-flow.drawio`](docs/flow/scoreboard-flow.drawio) (or the
+`.drawio.svg` above, which diagrams.net opens too) and open it in
+[diagrams.net](https://app.diagrams.net/) with File → Open From → Device. After a
+change, export it again as `.drawio.svg` (File → Export as → SVG, tick "Include a copy of my
+diagram") and save the `.drawio` beside it. Update the "Last updated" line in the title block.
+
 ## Repository layout
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the apps, the packages inside
