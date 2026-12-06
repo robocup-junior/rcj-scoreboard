@@ -9,6 +9,7 @@
 {% endblock %}
 
 {% block form_fields %}
+  {% if application_updates %}{% include "people/_answer_updates.html" with rows=application_updates %}{% endif %}
   {% for field in form.profile_fields %}
     {% include "tournament/_form_field.html" with field=field %}
   {% endfor %}

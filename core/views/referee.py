@@ -34,6 +34,7 @@ from core.models import Team
 from core.notifications.optin import own_toggle
 from core.people.default_roles import grant_default_roles
 from core.people.models import Person
+from core.people.referee_answers import answer_conflict_matches, answer_differences
 from core.people.service import give_referee_role, take_referee_roles
 from core.referees.schedule import (
     partition_assignments,
@@ -404,6 +405,10 @@ class RefereeEditPage(
             and counts.suggested != referee.past_events
             else []
         )
+        # What their application says that this record does not: applied by hand, never
+        # automatically (the committee owns the record).
+        ctx["application_updates"] = answer_differences(referee)
+        ctx["application_conflict_matches"] = answer_conflict_matches(referee)
         ctx["derived_conflicts"] = derived_conflicts(self.tournament, referee)
         ctx["can_see_reasons"] = can_see_reasons = self.staff_sees_reasons()
         ctx["conflicts"] = referee.conflicts.select_related("team__league").order_by(

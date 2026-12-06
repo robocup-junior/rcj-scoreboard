@@ -45,9 +45,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   planning and the referee calendar read it). A referee who applies also answers a referee card,
   stored on `Person.referee_answers`: organizations and regions (staff only), the leagues they
   can and want to referee, conflicts of interest as teams and a free text. Approval copies them
-  to the referee, and the answers stay on the person afterwards (the Approved tab still shows
-  them, and they are applied again if the Referee role is given again), until the person is
-  deleted. The free text goes into the person's notes, which only organizers read. The
+  to a new referee record once; an existing referee record is never changed by them (the
+  committee owns it). The answers stay on the person afterwards (the Approved tab still shows
+  them, and what they add to the referee record is listed there, on the person page and on the
+  referee page as "Updated in their application", for the committee to apply by hand), until
+  the person is deleted. The free text goes into the person's notes, which only organizers read. The
   Volunteer applications page shows the answers only to organizers and the Soccer committee;
   another sport's committee or a fellow volunteer who decides the application does not see them.
 - **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21

@@ -1,5 +1,13 @@
 {% load nav_extras form_extras %}
 {# Below the edit form: what the old detail page held, now part of the referee's one page (DET-1). #}
+{% if application_updates %}{% include "people/_answer_updates.html" with rows=application_updates %}{% endif %}
+{% if application_conflict_matches %}
+  <div class="alert alert-warning py-2" data-application-conflict-matches>
+    Their application names teams they must not referee, and they are assigned to
+    {% for match in application_conflict_matches %}<strong>{{ match }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}.
+    Nothing was changed: record the conflict above and take them off those matches if it stands.
+  </div>
+{% endif %}
 <p class="text-muted mt-4">
   Experience: {% if referee.experience_level is not None %}<strong>{{ referee.experience_level }}</strong> / 5{% if referee.is_experienced %} (experienced){% endif %}{% else %}not assessed{% endif %}
   {% if referee.past_events is not None %}&middot; <span title="{{ past_events.hover }}" data-past-events>{{ referee.past_events }} past tournament{{ referee.past_events|pluralize }}</span>{% endif %}

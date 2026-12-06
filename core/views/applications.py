@@ -40,7 +40,12 @@ from core.people.applications import (
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
-from core.people.referee_answers import answer_names, describe
+from core.people.referee_answers import (
+    answer_differences,
+    answer_names,
+    describe,
+    may_see_answers,
+)
 from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.roles import SPORTS_ORDERED, Cap, Sport
@@ -107,12 +112,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
 
     @cached_property
     def sees_referee_answers(self) -> bool:
-        """Only organizers and the Soccer committee read a referee's answers (the card on the
-        application says so): another sport's committee or a fellow volunteer who decides the
-        application does not."""
-        return Cap.TOURNAMENT_SETTINGS in self.staff.caps() or (
-            Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
-        )
+        """The card on the application says only organizers and the Soccer committee read the
+        answers (``may_see_answers``)."""
+        return may_see_answers(self.staff)
 
     @cached_property
     def filter_spec(self) -> FilterSpec:
@@ -177,6 +179,18 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         people = [person for person in rows if self._matches(person, state.values)]
         offers = offer_labels(people, self._offer_sports())
         answer_lookup = answer_names(people) if self.sees_referee_answers else None
+        referees = {}
+        if answer_lookup:
+            from soccer.models import Referee
+
+            # A person who already has a referee record: what their answers add is shown to the
+            # committee, never applied.
+            referees = {
+                referee.person_id: referee
+                for referee in Referee.objects.filter(person__in=people)
+                .select_related("person")
+                .prefetch_related("league_eligibilities", "conflicts")
+            }
         for person in people:
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = sorted(
@@ -184,6 +198,10 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             )
             person.availability_lines = availability_lines(person.day_picks)
             person.referee_card = describe(person, answer_lookup) if answer_lookup else []
+            referee = referees.get(person.pk)
+            person.referee_updates = (
+                answer_differences(referee, answer_lookup) if referee is not None else []
+            )
             if person.wishes_changed and person.join_link_id:
                 person.requested_roles = [role.label for role in person.join_link.roles.all()]
         sport_choices = dict(League.Type.ordered_choices())

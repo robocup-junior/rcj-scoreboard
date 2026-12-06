@@ -16,6 +16,9 @@
     {% else %}<span class="text-muted">—</span>{% endif %}
     {% if person.requested_roles %}<div><small>Asked for {{ person.requested_roles|join:", " }} ({{ person.join_link.label }})</small></div>{% endif %}
     {% if person.review_offers_shown %}<div><small>Can review: {{ person.review_offers_shown|join:", " }}</small></div>{% endif %}
+    {% if person.referee_updates %}
+      {% include "people/_answer_updates.html" with rows=person.referee_updates %}
+    {% endif %}
     {% if person.referee_card %}
       <dl class="small mb-0 mt-1 referee-card-answers">
         {% for label, text in person.referee_card %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text }}</dd>{% endfor %}

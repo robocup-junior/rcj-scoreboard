@@ -330,7 +330,137 @@ def test_a_referee_set_up_by_a_host_keeps_what_the_host_entered(public_tournamen
     ensure_referee(person)
     referee.refresh_from_db()
     assert referee.organizations == ["Host entered"]
-    assert referee.league_eligibilities.filter(league=setup["se"]).exists()  # added, none removed
+    # The committee owns an existing record: the answers add no league either.
+    assert not referee.league_eligibilities.exists()
+
+
+@pytest.fixture
+def reapplied(public_tournament, setup):
+    """An approved referee limited to the SE league and assigned to a match of Alpha, whose
+    application now names a second league (SL), Alpha as a conflict, an organization and a
+    note."""
+    import datetime
+    import zoneinfo
+
+    from soccer.tests.factories import (
+        MatchFactory,
+        MatchRefereeFactory,
+        RefereeLeagueEligibilityFactory,
+        StageFactory,
+    )
+
+    answers = {
+        "can": [setup["se"].pk, setup["sl"].pk],
+        "want": [setup["sl"].pk],
+        "organizations": ["Robo Club"],
+        "conflict_teams": [setup["alpha"].pk],
+        "conflict_note": "My cousin plays for Alpha",
+    }
+    referee = RefereeFactory(
+        tournament=public_tournament,
+        person__status=Person.Status.APPROVED,
+        person__applied_at=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+        person__referee_answers=answers,
+    )
+    RefereeLeagueEligibilityFactory(referee=referee, league=setup["se"])
+    tz = zoneinfo.ZoneInfo(public_tournament.timezone)
+    match = MatchFactory(
+        stage=StageFactory(league=setup["se"]),
+        home_team=setup["alpha"],
+        scheduled_start=datetime.datetime.combine(
+            public_tournament.start_date, datetime.time(10), tzinfo=tz
+        ),
+        duration=datetime.timedelta(minutes=25),
+    )
+    MatchRefereeFactory(match=match, referee=referee)
+    return referee, match
+
+
+def test_a_new_application_never_changes_an_existing_referee(
+    host_client, public_tournament, setup, reapplied
+):
+    from core.views.volunteer_form import make_referee
+
+    referee, match = reapplied
+    person = referee.person
+    # Staff save the person page with the referee role ticked, and the role is given again.
+    role = referee_role(public_tournament)
+    url = reverse(
+        "tournament:person_edit", kwargs={"slug": public_tournament.slug, "pk": person.pk}
+    )
+    response = host_client.post(
+        url,
+        {
+            "first_name": person.first_name,
+            "last_name": person.last_name,
+            "assigned_roles": [role.pk],
+            "confirm_availability": "on",  # the form posts no days: hours are not what is tested
+        },
+    )
+    assert response.status_code == 302, response.context["form"].errors
+    make_referee(person, None, None, by=None, actor=None)
+
+    referee.refresh_from_db()
+    person.refresh_from_db()
+    assert set(referee.league_eligibilities.values_list("league_id", flat=True)) == {setup["se"].pk}
+    assert referee.match_assignments.filter(match=match).exists()
+    assert not referee.conflicts.exists()
+    assert referee.organizations == []
+    assert NOTE_HEADING not in person.notes
+
+
+def test_the_committee_sees_what_the_application_adds_and_nobody_else_does(
+    client_for, public_tournament, setup, reapplied
+):
+    public_tournament.volunteers_may_decide_requests = False
+    public_tournament.save()
+    referee, match = reapplied
+    approved = reverse("tournament:applications_approved", kwargs={"slug": public_tournament.slug})
+    kwargs = {"slug": public_tournament.slug, "pk": referee.pk}
+    person_url = reverse(
+        "tournament:person_edit", kwargs={"slug": public_tournament.slug, "pk": referee.person.pk}
+    )
+
+    for kind, sees in (("host", True), ("soccer.committee", True), ("rescue.committee", False)):
+        page = client_for(kind).get(approved)
+        html = page.content.decode()
+        assert ("Updated in their application" in html) is sees, kind
+        if sees:
+            [row] = page.context["people"]
+            assert dict(row.referee_updates) == {
+                "Leagues to add": setup["sl"].name,
+                "Wants to referee": setup["sl"].name,
+                "Organizations": "Robo Club",
+                "Conflicts with teams": f"Alpha ({setup['se'].abbrev})",
+                "Other conflicts": "My cousin plays for Alpha",
+            }
+
+    # The referee's page and the person's page (organizers) show it, and flag the match.
+    page = client_for("host").get(reverse("tournament:referee_detail", kwargs=kwargs))
+    assert "Updated in their application" in page.content.decode()
+    assert page.context["application_conflict_matches"] == [match]
+    assert "Updated in their application" in client_for("host").get(person_url).content.decode()
+    # Nothing was unassigned by looking.
+    assert referee.match_assignments.filter(match=match).exists()
+
+
+def test_nothing_is_shown_once_the_referee_has_what_the_application_says(
+    client_for, public_tournament, setup, reapplied
+):
+    from core.people.referee_answers import answer_differences
+    from soccer.referees.assignments import update_conflicts
+
+    referee, match = reapplied
+    assert answer_differences(referee)
+    from soccer.models import RefereeLeagueEligibility
+
+    RefereeLeagueEligibility.objects.create(referee=referee, league=setup["sl"], wants=True)
+    update_conflicts(referee, add={setup["alpha"].pk}, unassign={match.pk})
+    referee.organizations = ["Robo Club"]
+    referee.save(update_fields=["organizations"])
+    referee.person.notes = f"{NOTE_HEADING}: My cousin plays for Alpha"
+    referee.person.save(update_fields=["notes"])
+    assert answer_differences(referee) == []
 
 
 # -- the experience level -----------------------------------------------------------------

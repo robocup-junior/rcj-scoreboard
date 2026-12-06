@@ -377,11 +377,11 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
     they have), so the soccer pages list them.
 
     A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
-    wants ``wanted`` of them (None: all, R32). An existing one keeps its leagues. Their
-    availability is the person's (``core.people.availability``), never copied. A referee
-    without an experience level gets the one their ticked past tournaments suggest
-    (``soccer.referees.experience.suggested_level``). Call it inside the caller's
-    transaction."""
+    wants ``wanted`` of them (None: all, R32), then takes the person's answers; an existing one
+    is never changed by them. Their availability is the person's (``core.people.availability``),
+    never copied. A referee without an experience level gets the one their ticked past
+    tournaments suggest (``soccer.referees.experience.suggested_level``). Call it inside the
+    caller's transaction."""
     from auditlog.models import LogEntry
 
     from core.activity.audit import created_changes, log_bulk
@@ -418,8 +418,8 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
         log_bulk(
             eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes
         )
+        apply_answers(referee)
     fill_level_if_blank(referee)
-    apply_answers(referee)
     return referee
 
 

@@ -59,6 +59,7 @@ from core.people.csv_import import (
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.grid import grid_groups
 from core.people.models import in_discipline
+from core.people.referee_answers import person_updates
 from core.people.service import (
     REFEREE_ROLE,
     REFEREE_SUMMARY,
@@ -812,6 +813,11 @@ def known_accounts(tournament) -> list:
 class PersonUpdateView(_PersonFormMixin, _PersonScopedMixin, UpdateView):
     def get_form_title(self):
         return f"Edit person: {self.object.full_name}"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["application_updates"] = person_updates(self.object, self.staff)
+        return ctx
 
 
 class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
