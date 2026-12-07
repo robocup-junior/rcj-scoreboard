@@ -103,7 +103,7 @@ def freeze_active_entries(stage):
     log_bulk(
         to_freeze,
         action=LogEntry.Action.UPDATE,
-        changes_for=lambda entry: updated_changes(entry, frozen_at=now),
+        changes_for=lambda entry: updated_changes(entry, frozen_at=max(now, entry.entered_at)),
     )
 
 
