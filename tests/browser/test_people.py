@@ -93,7 +93,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     _sign_in(context, live_server, smoke.host)
     page.goto(_url("applications", tournament))
     row = page.get_by_role("row").filter(has_text="Vera Newcomer")
-    expect(row.locator("ol li")).to_have_text(["Referee", "Runner"])
+    expect(row.locator("ol li")).to_have_text(["Soccer: Referee", "Runner"])
     expect(row.get_by_text("English, German", exact=True)).to_be_visible()
     # A Referee wish pre-ticks the referee role; a committee role never is.
     expect(row.get_by_label(referee.label, exact=True)).to_be_checked()
