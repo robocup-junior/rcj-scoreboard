@@ -3,7 +3,8 @@
 from contextlib import nullcontext
 
 from auditlog.models import LogEntry
-from django.db.models import F
+from django.db.models import F, Value
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from core.activity.audit import audit_context, log_bulk, updated_changes
@@ -96,7 +97,9 @@ def freeze_active_entries(stage):
     entries = stage.entries.filter(status=StageEntry.Status.ACTIVE, frozen_at__isnull=True)
     to_freeze = list(entries)
     now = timezone.now()
-    entries.update(frozen_at=now)
+    # Greatest: a clock that stepped back since the entries were added must not break the
+    # frozen_at >= entered_at CHECK.
+    entries.update(frozen_at=Greatest(Value(now), F("entered_at")))
     log_bulk(
         to_freeze,
         action=LogEntry.Action.UPDATE,
