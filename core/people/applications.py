@@ -12,10 +12,10 @@ role they hold (a referee holds the Referee role, so soccer), and gives only rol
 they hold themselves (Ruling AW). Nobody decides their own application.
 
 An approved person who sends the form again or follows another join link stays approved with
-their roles (Ruling G); when anything in the application changes (wishes, join link, details,
-note, referee answers, days, review numbers), ``wishes_changed_at`` is set, so the change waits
-for a decider (:func:`wishes_changed`) on the Approved tab and counts in the badge until one saves
-the roles they asked for (which clears it).
+their roles (Ruling G). Their personal details, days and review numbers are saved at once and
+wait for nobody. A change of wishes, referee answers or join link sets ``wishes_changed_at``, so it
+waits for a decider (:func:`wishes_changed`) and counts in the badge until one saves the person's
+page (which clears it); a changed note waits to be marked as read (``core.people.updates``).
 """
 
 from functools import cache
@@ -39,8 +39,8 @@ from core.people.default_roles import (
     is_committee,
 )
 from core.people.models import REFEREE_WISH, Person, Role, share_leagues
-from core.people.service import assignable_roles, set_account
-from core.people.updates import referee_updated_ids, snapshot
+from core.people.service import REFEREE_ROLE, assignable_roles, set_account
+from core.people.updates import note_unread, referee_updated_ids, snapshot
 from core.roles import ROLES, Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
@@ -66,6 +66,16 @@ def wishes_changed(person) -> bool:
 def awaits_decision(person) -> bool:
     """:data:`AWAITING` for one person."""
     return person.status == Person.Status.APPLIED or wishes_changed(person)
+
+
+def shown_wishes(person) -> list[dict]:
+    """``person``'s wishes, best first, each with the ``label`` the pages show: the referee wish
+    reads as the role does everywhere else ("Soccer: Referee"), not as the wish's own name."""
+    ranked = sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
+    return [
+        {**wish, "label": REFEREE_ROLE if wish["role_name"] == REFEREE_WISH else wish["role_name"]}
+        for wish in ranked
+    ]
 
 
 def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None:
@@ -172,9 +182,10 @@ def decidable_count(user, slug, staff, where=AWAITING) -> int:
 
 def decidable_applications(user, tournament, staff, people) -> list[Person]:
     """The applications among ``people`` (a queryset of the tournament's people) that ``user``
-    may decide, in the queryset's order. Each gets ``wishes_changed``, ``referee_updated``, ``updated`` (either of the two) and
-    ``awaits_decision`` (applied or updated);
-    one awaiting a decision also gets ``role_picks`` (:func:`add_role_picks`)."""
+    may decide, in the queryset's order. Each gets ``wishes_changed``, ``referee_updated``,
+    ``note_unread`` and ``updated`` (any of the three: the marker), and ``awaits_decision``
+    (still applied: the Approved tab decides nothing); those awaiting a decision also get
+    ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
         people.select_related("user", "join_link", "decided_by").prefetch_related(
             "join_link__roles", "availability"
@@ -194,8 +205,9 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
     for person in people:
         person.wishes_changed = wishes_changed(person)
         person.referee_updated = person.pk in referee_updated
-        person.updated = person.wishes_changed or person.referee_updated
-        person.awaits_decision = person.status == Person.Status.APPLIED or person.updated
+        person.note_unread = note_unread(person)
+        person.updated = person.wishes_changed or person.referee_updated or person.note_unread
+        person.awaits_decision = person.status == Person.Status.APPLIED
     add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
     return people
 
@@ -396,11 +408,12 @@ def record_application(
 
     A declined person is back to ``applied`` with what they sent now. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
-    to their wishes and replaces the details, referee answers, availability and review numbers they
-    filled in (a blank one keeps the stored value, so a review number is withdrawn by entering
-    0); when that changes
-    anything in it, ``wishes_changed_at`` marks it for a decider (:func:`wishes_changed`, Rulings
-    G and AE). The caller holds the tournament lock.
+    to their wishes and replaces the details (with the note), referee answers, availability and
+    review numbers they filled in (a blank one keeps the stored value, so a review number is
+    withdrawn by entering 0). Details, days and review numbers are saved at once; when the wishes
+    or the referee answers change, ``wishes_changed_at`` marks it for a decider
+    (:func:`wishes_changed`, Rulings G and AE), and a changed note is marked by the copy taken
+    here (``core.people.updates``). The caller holds the tournament lock.
     """
     from documents.review_offers import save_offers
 
@@ -489,17 +502,9 @@ def record_application(
 
 
 def _application_state(person) -> dict:
-    """What an application can change on an approved person: their wishes, details (with the
-    note), referee answers, days and review numbers. Every change waits for a decider."""
-    from documents.review_offers import offer_counts
-
-    return {
-        "wishes": list(person.preferred_roles or []),
-        "details": {name: getattr(person, name) for name in DETAILS},
-        "answers": person.referee_answers,
-        "days": day_picks(person),
-        "offers": offer_counts(person),
-    }
+    """What an application can change on an approved person that waits for a decider: their
+    wishes and referee answers. The rest is saved at once."""
+    return {"wishes": list(person.preferred_roles or []), "answers": person.referee_answers}
 
 
 # -- "What this means right now" (the People approvals box, CONCEPT-3) ----------------

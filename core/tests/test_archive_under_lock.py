@@ -739,17 +739,12 @@ def _delete_target(name, league):
         team = TeamFactory(league=league)
         kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": team.pk}
         return team, reverse(f"tournament:{name}", kwargs=kwargs), {}
-    if name == "referee_delete":
-        referee = RefereeFactory(tournament=tournament)
-        return referee, _tournament_url(name, tournament, pk=referee.pk), {}
     volunteer = PersonFactory(tournament=tournament)
     return volunteer, _tournament_url(name, tournament, pk=volunteer.pk), {}
 
 
 @both
-@pytest.mark.parametrize(
-    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "person_delete"]
-)
+@pytest.mark.parametrize("name", ["stage_delete", "league_delete", "team_delete", "person_delete"])
 def test_deletes_recheck_the_archive_under_the_lock(
     host_client, league, dispatch_sees_live, name, archived
 ):

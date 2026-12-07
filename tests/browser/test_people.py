@@ -159,7 +159,7 @@ def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_
     page.get_by_label("First name", exact=True).fill("Ada")
     page.get_by_label("Last name", exact=True).fill("Lovelace")
     page.get_by_label(re.compile(r"^E-?mail", re.I)).first.fill("ada@example.org")
-    page.locator("button[type=submit][form=person-form]").click()
+    page.locator("main form button[type=submit].btn-primary").last.click()
     expect(page.get_by_role("row").filter(has_text="Ada Lovelace")).to_have_count(1)
 
     search = page.get_by_label("Name or e-mail", exact=True)
@@ -328,3 +328,36 @@ def test_ck_vol_53_request_button_hidden_for_permissions(host_page, smoke):
     smoke.tournament.save()
     host_page.goto(f"/t/{smoke.tournament.slug}/")
     expect(host_page.get_by_role("link", name="Request to volunteer", exact=True)).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1600, 1000, 390])
+def test_the_new_wish_pill_sits_inside_its_line_and_clear_of_the_text_below(
+    host_page, smoke, width
+):
+    """The "New" pill after a wish never overlaps the line under the wishes (it once sat on the
+    edge of a box pulled up under the list)."""
+    from django.utils import timezone
+
+    first = {"role_name": "Referee", "league": None, "rank": 1}
+    second = {"role_name": "Soccer: Document reviewer", "league": None, "rank": 2}
+    person = PersonFactory(
+        tournament=smoke.tournament,
+        status="approved",
+        applied_at=timezone.now(),
+        decided_at=timezone.now(),
+        preferred_roles=[first, second],
+        application_decided={"wishes": [first], "note": ""},
+        wishes_changed_at=timezone.now(),
+    )
+    page = host_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(_url("person_edit", smoke.tournament, pk=person.pk))
+
+    pill = page.locator(".person-wishes .pill")
+    expect(pill).to_have_count(1)
+    expect(page.locator(".person-wishes li").first).to_contain_text("Soccer: Referee")
+    line = pill.locator("xpath=ancestor::li").bounding_box()
+    mark = pill.bounding_box()
+    below = page.locator("#upd-wishes").bounding_box()
+    assert line["y"] <= mark["y"] and mark["y"] + mark["height"] <= line["y"] + line["height"] + 0.5
+    assert mark["y"] + mark["height"] <= below["y"] + 0.5, (mark, below)

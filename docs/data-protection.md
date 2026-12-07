@@ -48,12 +48,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   to a new referee record once; an existing referee record is never changed by them (the
   committee owns it). The answers stay on the person afterwards (the Approved tab still shows
   them, and what they add to the referee record is listed there and on the person's page, in the
-  Referee card, as "Updated in their application", for the committee to apply by hand). That list
-  is what changed since the Soccer committee or an organizer last decided on the person
-  (`Person.referee_answers_decided` keeps that copy; a Rescue or OnStage committee's decision
-  does not advance it; `Person.application_decided` keeps the same kind of copy of the rest of
-  the application, wishes, details with the note, days and review numbers, which any decider's
-  decision advances; both are masked in the audit log), until the person is deleted. The free text goes into the person's notes, which only organizers read. The
+  Referee card, as "Updated" rows, for the committee to apply by hand). That list is what
+  changed since the Soccer committee or an organizer last saved the person's page
+  (`Person.referee_answers_decided` keeps that copy; a Rescue or OnStage committee's save does
+  not advance it; `Person.application_decided` keeps the wishes and the volunteer's note as any
+  decider last saw them; both are masked in the audit log), until the person is deleted. The free text goes into the person's notes, which only organizers read. The
   Volunteer applications page shows the answers only to organizers and the Soccer committee;
   another sport's committee or a fellow volunteer who decides the application does not see them.
 - **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21

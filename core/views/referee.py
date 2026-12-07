@@ -28,14 +28,13 @@ from core.mixins import (
 )
 from core.notifications.optin import own_toggle
 from core.people.models import Person
-from core.people.service import take_referee_roles
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
     referee_assignments_qs,
 )
 from core.roles import Cap, Sport
-from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.crud import FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -297,48 +296,6 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).
-class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
-    required_caps = Cap.REFEREES_MANAGE
-    capability_sport = Sport.SOCCER
-    protected_message = (
-        "This referee cannot be deleted because they are assigned to one or more "
-        "matches. Remove those assignments first."
-    )
-
-    def get_object(self, queryset=None):
-        return self.referee
-
-    def get_success_url(self):
-        return self.url("tournament:referee_list")
-
-    def form_valid(self, form):
-        # The person stays, with their other roles; only the referee role goes with the add-on.
-        # Inside the delete's transaction: a delete refused for its matches gives the role back.
-        take_referee_roles(self.object.person)
-        return super().form_valid(form)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        assignments = self.object.match_assignments.count()
-        if assignments:
-            warning = (
-                f"This referee is assigned to {assignments} match(es); remove those "
-                "assignments first or the delete will be refused."
-            )
-        else:
-            warning = (
-                "Their league eligibility and conflicts of interest will be removed too, and "
-                "they lose the referee role. The person stays, with their availability and "
-                "other roles."
-            )
-        ctx.update(
-            confirm_heading=f"Delete referee: {_full_name(self.object)}",
-            confirm_warning=warning,
-            submit_label="Delete referee",
-        )
-        return ctx
-
-
 class _RefereeConflictMixin(
     TournamentLockedPostMixin, CapabilityRequiredMixin, _RefereeScopedMixin
 ):

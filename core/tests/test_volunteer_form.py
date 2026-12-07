@@ -407,18 +407,23 @@ class TestStatus:
         assert not PendingToast.objects.exists()
 
     @pytest.mark.parametrize(
-        ("extra", "changed"),
+        ("extra", "note_waits"),
         [
             ({}, False),
             ({"application_note": "I can also drive"}, True),
-            ({"tshirt_size": "xl"}, True),
-            ({"languages": ["German"]}, True),
-            ({"available_days": [0]}, True),
+            ({"tshirt_size": "xl"}, False),
+            ({"languages": ["German"]}, False),
+            ({"available_days": [0]}, False),
         ],
     )
-    def test_any_change_of_an_approved_volunteer_waits_for_a_decider(
-        self, client, volunteer, public_tournament, runner, extra, changed
+    def test_only_a_note_waits_for_a_reader_among_an_approved_volunteers_details(
+        self, client, volunteer, public_tournament, runner, extra, note_waits
     ):
+        """Details and days are saved at once and wait for nobody; a new note waits to be
+        marked as read (``core.people.updates``). Wishes and referee answers set the other mark
+        (``test_a_changed_wish_waits_for_a_decider``)."""
+        from core.people.updates import note_unread
+
         decided = timezone.now() - datetime.timedelta(days=3)
         person = make_applicant(
             tournament=public_tournament,
@@ -439,7 +444,26 @@ class TestStatus:
         )
         assert response.status_code == 302
         person.refresh_from_db()
-        assert (person.wishes_changed_at is not None) is changed
+        assert person.wishes_changed_at is None
+        assert note_unread(person) is note_waits
+        for name, value in extra.items():  # saved at once
+            if name == "tshirt_size":
+                assert person.tshirt_size == value
+
+    def test_a_changed_wish_waits_for_a_decider(self, client, volunteer, public_tournament, runner):
+        decided = timezone.now() - datetime.timedelta(days=3)
+        person = make_applicant(
+            tournament=public_tournament,
+            user=volunteer,
+            status="approved",
+            applied_at=decided,
+            decided_at=decided,
+        )
+        person.preferred_roles = [{"rank": 1, "role_name": "Other", "league": None}]
+        person.save()
+        client.post(volunteer_url(public_tournament), _payload(**wishes(runner)))
+        person.refresh_from_db()
+        assert person.wishes_changed_at is not None
 
     def test_an_approved_user_approved_without_refereeing_sees_the_approval_and_the_form(
         self, client, volunteer, public_tournament

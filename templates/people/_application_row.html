@@ -1,4 +1,4 @@
-{# One application on Volunteer applications. Needs person (core.people.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, availability_lines, referee_card, referee_updates (what changed in an existing referee's answers since the last decision), requested_roles, review_offers_shown) and tournament. #}
+{# One application on Volunteer applications. Needs person (core.people.applications.decidable_applications: updated, awaits_decision (a waiting application), role_picks; the view adds ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown). An approved person has no button here: their updates are settled on their page, behind the name. and tournament. #}
 {% load picklist_tags %}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 <tr id="person-{{ person.pk }}">
@@ -10,7 +10,7 @@
   <td data-label="Wishes"><div class="stack-cell">
     {% if person.ranked_wishes %}
       <ol class="mb-0 ps-3">
-        {% for wish in person.ranked_wishes %}<li>{{ wish.role_name }}{% if wish.league %} <span class="text-muted">· {{ wish.league }}</span>{% endif %}</li>{% endfor %}
+        {% for wish in person.ranked_wishes %}<li>{{ wish.label }}{% if wish.league %} <span class="text-muted">· {{ wish.league }}</span>{% endif %}</li>{% endfor %}
       </ol>
     {% else %}<span class="text-muted">—</span>{% endif %}
     {% if person.requested_roles %}<div><small>Asked for {{ person.requested_roles|join:", " }} ({{ person.join_link.label }})</small></div>{% endif %}
@@ -39,14 +39,12 @@
   <td class="text-end stack-actions" data-label="">
     {% if person.awaits_decision %}
       <span class="row-actions">
-        <button type="submit" form="{{ person.role_idp }}-form" name="decision" value="approve" class="btn btn-sm btn-primary">{% if person.updated %}Save{% else %}Approve{% endif %}</button>
-        {% if not person.updated %}
-          <form method="post" action="{{ decide_action }}" class="d-inline"
-                data-confirm-label="Decline the application" data-confirm="Decline the application from {{ person.full_name }}? They get an email and can apply again later.">
-            {% csrf_token %}
-            <button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button>
-          </form>
-        {% endif %}
+        <button type="submit" form="{{ person.role_idp }}-form" name="decision" value="approve" class="btn btn-sm btn-primary">Approve</button>
+        <form method="post" action="{{ decide_action }}" class="d-inline"
+              data-confirm-label="Decline the application" data-confirm="Decline the application from {{ person.full_name }}? They get an email and can apply again later.">
+          {% csrf_token %}
+          <button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button>
+        </form>
       </span>
     {% elif person.decided_at %}
       <small class="text-muted">{% if person.status == "approved" %}Approved{% else %}Declined{% endif %}{% if person.decided_by %} by {{ person.decided_by.email }}{% endif %}</small>

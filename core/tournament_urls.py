@@ -194,7 +194,6 @@ referee_patterns = [
         referee.RefereePastEventsView.as_view(),
         name="referee_past_events",
     ),
-    path("<int:pk>/delete/", referee.RefereeDeleteView.as_view(), name="referee_delete"),
     path(
         "<int:pk>/conflicts/<int:cid>/reason/",
         referee.RefereeConflictReasonView.as_view(),

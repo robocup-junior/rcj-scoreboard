@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from core.tests.person_page_helpers import person_url, post_person_page
-from soccer.models import Referee, RefereeLeagueEligibility
+from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -198,18 +198,6 @@ def test_cross_tournament_referee_404s(host_client, tour, name):
     assert host_client.get(_url(name, tour, pk=foreign.pk)).status_code == 404
 
 
-@pytest.mark.parametrize("name", ["referee_delete"])
-def test_http_delete_is_rejected(host_client, tour, referee, name):
-    assert host_client.delete(_url(name, tour, pk=referee.pk)).status_code == 405
-
-
-def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, assigned_league):
-    response = host_client.post(_url("referee_delete", tour, pk=referee.pk))
-    assert response.status_code == 200
-    assert Referee.objects.filter(pk=referee.pk).exists()
-    assert b"cannot be deleted" in response.content.lower()
-
-
 @pytest.mark.parametrize("role, sees", [("referee", False), ("host", True)])
 def test_availability_is_hidden_from_the_public(client_for, tour, referee, window, role, sees):
     client = client_for(role)
@@ -268,7 +256,7 @@ def test_the_person_page_holds_every_link_the_old_referee_page_had(host_client, 
     page = page.decode()
     assert 'name="first_name"' in page  # the person's own form is the page
     assert "data-referee-card" in page  # with the Referee card in it
-    assert _url("referee_delete", tour, pk=referee.pk) in page
+    assert "Delete referee record" not in page
     assert _url("referee_matches", tour, pk=referee.pk) in page
     assert "Show in the People view" in page
     assert 'id="conflicts"' in page

@@ -238,14 +238,6 @@ def test_a_match_assigned_after_the_confirm_page_asks_again(
     assert _assigned(referee, first) and _assigned(referee, second)
 
 
-def test_delete_referee_warns_that_conflicts_go_too(host_client, tour, referee, conflict):
-    page = host_client.get(_url("referee_delete", tour, pk=referee.pk))
-    assert (
-        b"Their league eligibility and conflicts of interest will be removed too, and they "
-        b"lose the referee role." in page.content
-    )
-
-
 # --- who sees what -------------------------------------------------------------------------
 
 

@@ -131,7 +131,6 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(REFEREES_MANAGE; sport=soccer)": {
         "tournament:calendar_referees_paint",
-        "tournament:referee_delete",
         "tournament:referee_edit",
         "tournament:referee_past_events",
         "tournament:referee_import",

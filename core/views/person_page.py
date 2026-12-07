@@ -11,9 +11,15 @@ from django.views.generic.edit import UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
-from core.people.applications import person_in_scope, scope_sports, wishes_changed
+from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
 from core.people.models import Person
-from core.people.updates import application_rows, settle_application, settle_referee, settled
+from core.people.referee_answers import keep_decided, may_see_answers
+from core.people.updates import (
+    application_rows,
+    note_unread,
+    read_note,
+    settle_application,
+)
 from core.roles import Cap
 from core.views.people import SPORT_LIST_URLS, _notify, _PersonFormMixin
 from core.views.person_referee import PersonRefereeCardMixin
@@ -86,49 +92,48 @@ class PersonUpdateView(
             messages.warning(self.request, warning)
         return redirect(self.get_success_url())
 
+    def locked_post(self, request, *args, **kwargs):
+        """*Mark as read* on the volunteer's note saves nothing else; any other post is the form."""
+        if "mark_note_read" in request.POST:
+            read_note(self.person)
+            messages.success(request, f"Marked the note from {self.person.full_name} as read.")
+            return redirect(self.get_success_url())
+        return PersonRefereeCardMixin.post(self, request, *args, **kwargs)
+
     def settle_updates(self, person) -> None:
-        """The save counts as the decision for what the user may decide: the rows they settled
-        move to the copies, and the mark clears once no row is left
-        (``core.people.updates``)."""
-        choices = settled(self.request.POST)
-        settle_application(person, choices, by=self.request.user)
-        if self.referee is not None and Referee.objects.filter(pk=self.referee.pk).exists():
-            settle_referee(self.referee, choices)
+        """The save counts as the decision on what the user may decide: the wishes are seen and
+        the mark clears, and for organizers and the Soccer committee the referee answers are
+        seen too (``core.people.updates``); anyone else leaves those rows for them."""
+        settle_application(person, by=self.request.user)
+        if may_see_answers(self.staff):
+            keep_decided(person)
 
     @cached_property
     def application_update_rows(self) -> list:
         return application_rows(self.person)
 
-    def get_form(self, form_class=None):
-        form = super().get_form(form_class)
-        form.day_updates = {
-            row.key.split(":", 1)[1]: row
-            for row in self.application_update_rows
-            if row.key.startswith("day:")
-        }
-        return form
-
     def update_rows(self) -> list:
         """Every updated field the viewer may settle, in the order the page lists them."""
-        rows = [*self.application_update_rows, *self.referee_update_rows]
-        return sorted(rows, key=lambda row: row_order(row.key))
+        return [*self.application_update_rows, *self.referee_update_rows]
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         person = self.person
         rows = self.update_rows()
+        unread = note_unread(person)
         seen_wishes = {
             (wish["role_name"], wish.get("league"))
             for wish in (person.application_decided or {}).get("wishes", [])
         }
-        wishes = sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
+        wishes = shown_wishes(person)
         ctx.update(
             is_organizer=self.is_organizer,
             person=person,
             update_rows={row.key: row for row in rows},
-            update_count=len(rows),
+            update_count=len(rows) + unread,
             first_update=rows[0] if rows else None,
-            updated=bool(rows) or wishes_changed(person),
+            note_unread=bool(unread),
+            updated=bool(rows) or unread or wishes_changed(person),
             wishes=[
                 {
                     **wish,
@@ -144,12 +149,3 @@ class PersonUpdateView(
         )
         ctx.update(self.referee_context())
         return ctx
-
-
-_ORDER = ("wishes", "offers", "day", "leagues", "organizations", "regions", "conflict_teams")
-
-
-def row_order(key: str) -> tuple[int, str]:
-    """Rows in page order: roles, days, the Referee card, then the details."""
-    head = key.split(":", 1)[0]
-    return (_ORDER.index(head) if head in _ORDER else len(_ORDER), key)

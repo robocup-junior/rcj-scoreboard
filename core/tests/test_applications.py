@@ -433,23 +433,23 @@ class TestWishesChanged:
     ):
         page = host_client.get(_url("applications_approved", tournament))
         [row] = page.context["people"]
-        assert row.wishes_changed
-        inspector = permission_role(tournament, "soccer.inspector")
-        picks = {tick.key: tick for tick in row.role_picks}
-        assert picks[str(inspector.pk)].checked
+        assert row.wishes_changed and not row.awaits_decision
+        assert not hasattr(row, "role_picks")  # nothing to decide here: the person's page does
         html = page.content.decode()
         assert "Updated</span>" in html and "Inspectors" in html
         assert page.context["nav_application_count"] == 1
         assert changed.status == "approved"
 
-    def test_saving_gives_the_roles_once_and_clears_the_marker(
+    def test_saving_the_persons_page_gives_the_roles_once_and_clears_the_marker(
         self, host_client, host, tournament, changed
     ):
+        from core.tests.person_page_helpers import post_person_page
+
         inspector = permission_role(tournament, "soccer.inspector")
-        response = _decide(
-            host_client, changed, decision="approve", roles_shown="1", roles=[inspector.pk]
+        response = post_person_page(
+            host_client, tournament, changed, assigned_roles=[inspector.permission]
         )
-        assert response["Location"] == _url("applications_approved", tournament)
+        assert response.status_code == 302
         changed.refresh_from_db()
         assert changed.status == "approved"
         assert RoleAssignment.objects.filter(person=changed, role=inspector).exists()
@@ -510,21 +510,6 @@ class TestWishesChanged:
         assert row.pk == added.pk and row.wishes_changed
         labels = [tab["label"] for tab in approved.context["tabs"]]
         assert labels[1] == "Approved (1 updated)"
-
-    def test_a_forged_post_on_changed_wishes_gives_only_what_was_offered(self, tournament, changed):
-        peer = make_caller("soccer.inspector", tournament)  # an approved person: a peer
-        inspector = permission_role(tournament, "soccer.inspector")
-        forged = [
-            inspector.pk,
-            permission_role(tournament, "soccer.committee").pk,
-            referee_role(tournament).pk,
-        ]
-        _decide(_client(peer), changed, decision="approve", roles_shown="1", roles=forged)
-        given = set(RoleAssignment.objects.filter(person=changed).values_list("role", flat=True))
-        # Only the role the peer holds: no committee role, nor the referee role they cannot give.
-        assert given == {inspector.pk}
-        changed.refresh_from_db()
-        assert changed.wishes_changed_at is None
 
     def test_an_unchanged_approved_person_is_not_decided_again(self, host_client, tournament):
         person = make_applicant(tournament=tournament, status="approved")

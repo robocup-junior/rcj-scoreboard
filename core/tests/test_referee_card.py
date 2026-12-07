@@ -380,24 +380,40 @@ def reapplied(public_tournament, setup):
     return referee, match
 
 
+def referee_state(referee) -> dict:
+    """Everything an application could change about a referee, for one readable comparison."""
+    referee.refresh_from_db()
+    referee.person.refresh_from_db()
+    return {
+        "active": referee.active,
+        "leagues": sorted(referee.league_eligibilities.values_list("league_id", "wants")),
+        "organizations": referee.organizations,
+        "regions": referee.regions,
+        "conflicts": sorted(referee.conflicts.values_list("team_id", "reason")),
+        "assignments": sorted(referee.match_assignments.values_list("match_id", flat=True)),
+        "person notes": referee.person.notes,
+    }
+
+
 def test_a_new_application_never_changes_an_existing_referee(
     host_client, public_tournament, setup, reapplied
 ):
     from core.views.volunteer_form import make_referee
 
-    referee, match = reapplied
+    referee, _match = reapplied
     person = referee.person
+    before = referee_state(referee)
     # Staff save the person's page as it stands, and the role is given again.
     response = post_person_page(host_client, public_tournament, person)
     assert response.status_code == 302, response.context["form"].errors
     make_referee(person, None, None, by=None, actor=None)
 
-    referee.refresh_from_db()
-    person.refresh_from_db()
-    assert set(referee.league_eligibilities.values_list("league_id", flat=True)) == {setup["se"].pk}
-    assert referee.match_assignments.filter(match=match).exists()
-    assert not referee.conflicts.exists()
-    assert referee.organizations == []
+    after = referee_state(referee)
+    assert after == before, "\n".join(
+        f"{name}: {before[name]!r} -> {after[name]!r}"
+        for name in before
+        if before[name] != after[name]
+    )
     assert NOTE_HEADING not in person.notes
 
 
@@ -435,7 +451,6 @@ def test_the_committee_sees_the_updated_fields_and_nobody_else_does(
     rows = _rows(referee)
     # Only what the application changed since the last decision and the record lacks.
     assert set(rows) == {"leagues", "organizations", "conflict_teams", "conflict_note"}
-    assert rows["leagues"].kind == "waiting"
     assert setup["sl"].name in rows["leagues"].now and setup["sl"].name not in rows["leagues"].was
     assert rows["conflict_teams"].now == f"adds Alpha ({setup['se'].abbrev})"
     assert match.code in rows["conflict_teams"].extra  # the match they referee against them
@@ -461,19 +476,18 @@ def test_the_committee_sees_the_updated_fields_and_nobody_else_does(
     assert referee.match_assignments.filter(match=match).exists()
 
 
-def test_use_this_applies_to_the_record_and_settles_only_that_row(
+def test_use_this_applies_to_the_record_and_the_save_settles_the_rows(
     host_client, public_tournament, setup, reapplied
 ):
     from core.tests.person_page_helpers import post_person_page
 
     referee, _match = reapplied
-    # What "Use this" fills in the browser: the application's leagues, posted with the choice.
+    # What "Use this" fills in the browser: the application's leagues, posted with the card.
     response = post_person_page(
         host_client,
         public_tournament,
         referee.person,
         {"leagues": [setup["se"].pk, setup["sl"].pk], "wanted_leagues": [setup["sl"].pk]},
-        settle__leagues="take",
     )
     assert response.status_code == 302, response.context["referee_form"].errors
     referee.refresh_from_db()
@@ -482,28 +496,19 @@ def test_use_this_applies_to_the_record_and_settles_only_that_row(
         setup["sl"].pk: True,
     }
     referee.person.refresh_from_db()
-    assert referee.person.referee_answers_decided["can"] == [setup["se"].pk, setup["sl"].pk]
-    assert set(_rows(referee)) == {"organizations", "conflict_teams", "conflict_note"}
+    # The rows that were not used are kept as they are: the save is the decision.
+    assert referee.organizations == [] and not referee.conflicts.exists()
+    assert referee.person.referee_answers_decided == referee.person.referee_answers
+    assert _rows(referee) == {}
 
 
-def test_keep_current_settles_without_changing_the_record(
-    host_client, public_tournament, setup, reapplied
-):
-    from core.tests.person_page_helpers import post_person_page
-
-    referee, _match = reapplied
-    post_person_page(host_client, public_tournament, referee.person, settle__organizations="keep")
-    referee.refresh_from_db()
-    assert referee.organizations == []
-    assert "organizations" not in _rows(referee)
-    assert "leagues" in _rows(referee)  # a row left alone stays
-
-
-def test_a_referee_only_update_can_be_decided_and_clears(
+def test_a_referee_only_update_is_cleared_by_the_save_of_the_persons_page(
     client_for, public_tournament, setup, reapplied
 ):
     """Rosa's case: the answers differ from the last decision but nothing else changed. The
-    Approved tab offers Save for her, and saving settles every row."""
+    Approved tab marks her with no Decide button, and the person's page clears the marker."""
+    from core.tests.person_page_helpers import post_person_page
+
     public_tournament.volunteers_may_decide_requests = False
     public_tournament.save()
     referee, _match = reapplied
@@ -512,31 +517,31 @@ def test_a_referee_only_update_can_be_decided_and_clears(
     approved = reverse("tournament:applications_approved", kwargs={"slug": public_tournament.slug})
     page = client_for("soccer.committee").get(approved)
     [row] = page.context["people"]
-    assert row.updated and row.awaits_decision and not row.wishes_changed
-    assert "(1 updated)" in page.content.decode() and "Updated</span>" in page.content.decode()
+    html = page.content.decode()
+    assert row.updated and not row.awaits_decision and not row.wishes_changed
+    assert "(1 updated)" in html and "Updated</span>" in html and ">Save</button>" not in html
 
-    assert _decide(client_for("soccer.committee"), public_tournament, person).status_code == 302
+    response = post_person_page(client_for("soccer.committee"), public_tournament, person)
 
+    assert response.status_code == 302
     person.refresh_from_db()
     assert person.referee_answers_decided == person.referee_answers
-    assert person.application_decided  # the rest of the application is kept as seen, too
     assert _rows(referee) == {}
     page = client_for("soccer.committee").get(approved)
     assert not page.context["people"][0].updated
     assert "(1 updated)" not in page.content.decode()
 
 
-def test_a_rescue_decider_clears_their_part_and_leaves_the_referee_rows(
+def test_a_rescue_committee_clears_the_wishes_and_leaves_the_referee_rows(
     client_for, public_tournament, setup, reapplied
 ):
     from django.utils import timezone
 
     from core.people.updates import referee_updated_ids
     from core.scopes import staff_snapshot
+    from core.tests.person_page_helpers import post_person_page
     from tests.helpers import make_caller
 
-    public_tournament.volunteers_may_decide_requests = False
-    public_tournament.save()
     referee, _match = reapplied
     person = referee.person
     person.wishes_changed_at = timezone.now()  # they sent the form again
@@ -546,8 +551,11 @@ def test_a_rescue_decider_clears_their_part_and_leaves_the_referee_rows(
     ]
     person.save(update_fields=["wishes_changed_at", "preferred_roles"])
 
-    assert _decide(client_for("rescue.committee"), public_tournament, person).status_code == 302
+    response = post_person_page(
+        client_for("rescue.committee"), public_tournament, person, assigned_roles=[]
+    )
 
+    assert response.status_code == 302
     person.refresh_from_db()
     assert person.wishes_changed_at is None and person.decided_at is not None
     assert person.application_decided["wishes"] == person.preferred_roles  # their part advanced
@@ -555,8 +563,8 @@ def test_a_rescue_decider_clears_their_part_and_leaves_the_referee_rows(
     assert _rows(referee)  # the rows wait for organizers and the Soccer committee
     host = staff_snapshot(make_caller("host", public_tournament), public_tournament)
     assert referee_updated_ids(host, [person]) == {person.pk}
-    # The mark does not stay stuck for them: a Soccer decision settles the rest.
-    assert _decide(client_for("soccer.committee"), public_tournament, person).status_code == 302
+    # The marker does not stay stuck for them: a Soccer save settles the rest.
+    post_person_page(client_for("soccer.committee"), public_tournament, person)
     person.refresh_from_db()
     assert person.referee_answers_decided == person.referee_answers
     assert _rows(referee) == {}

@@ -602,14 +602,14 @@ fieldset:disabled .score-reset { display: none; }
 .person-sub { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
 .person-sub:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
 @media (min-width: 992px) { .person-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; } }
+.person-wishes li { padding: 2px 0; line-height: 1.7; }
+.person-wishes .pill { vertical-align: 1px; margin-left: 4px; }
 .field-update-wrap { margin: -8px 0 12px; }
-.person-note { margin-top: 12px; }
 .field-update { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border: 1px solid rgba(138,90,0,.3); border-radius: 8px; background: var(--warn-soft); color: var(--ink); }
 .field-update-text { flex: 1 1 260px; }
 .field-update-actions { display: inline-flex; gap: 6px; }
 .field-update.is-settled { opacity: .75; }
 .field-update .btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-.person-danger { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 24px; }
 @media (max-width: 760px) {
   .field-update-actions { width: 100%; }
   .field-update-actions .btn { flex: 1 1 0; min-height: 44px; }

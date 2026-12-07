@@ -1,6 +1,0 @@
-{# A form field with the update row of its key under it (people/_update_row.html), as one grid cell. Needs ``field`` and ``key`` (the row's key); ``update_rows`` is the page's context. #}
-{% load form_extras %}
-<div class="person-cell">
-{% include "tournament/_form_field.html" %}
-{% with u=update_rows|get_item:key %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
-</div>

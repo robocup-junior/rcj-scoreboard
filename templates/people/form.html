@@ -2,10 +2,11 @@
 {% load static ui form_extras %}
 {% comment %}
   The one page of a person (core.views.person_page.PersonUpdateView) and the Add person page: one <form>, one card per
-  section, the action bar at the end. Header (name, status, who decided and when, the count of updated fields), Roles
-  (their wishes read-only next to the assigned roles), Days they can help, Referee (referees.manage in Soccer, a referee
-  only), About them, Organizer notes, Sign-in account, then Save and the delete actions. An updated field has its update
-  row under it (people/_update_row.html); nothing is saved until Save.
+  section, Save and Delete person at the end. Header (name, status, who decided and when, the count of updated fields),
+  Roles (their wishes read-only next to the assigned roles), Days they can help, Referee (referees.manage in Soccer, a
+  referee only), About them, the volunteer's note, Organizer notes, Sign-in account. The wishes and the referee's fields
+  the application updated have an update row (people/_update_row.html); nothing is saved until Save. Personal details
+  and days are the volunteer's own and carry no row.
 {% endcomment %}
 
 {% block tournament_actions %}{% endblock %}
@@ -37,7 +38,7 @@
       <div class="alert alert-warning py-2" role="status" id="updates">
         Updated their application{% if object.wishes_changed_at %} on {{ object.wishes_changed_at|date:"j M, H:i" }}{% endif %}.
         {% if update_count %}{{ update_count }} field{{ update_count|pluralize }} below show{{ update_count|pluralize:"s," }} what changed.
-          <a href="#{{ first_update.dom_id }}" class="alert-link">Go to the first</a>{% endif %}
+          <a href="#{% if first_update %}{{ first_update.dom_id }}{% else %}note-update{% endif %}" class="alert-link">Go to the first</a>{% endif %}
       </div>
     {% endif %}
   </header>
@@ -58,11 +59,11 @@
       <div>
         <h3 class="h6">Their wishes <span class="text-muted fw-normal">(best first)</span></h3>
         {% if wishes %}
-          <ol class="ps-3 mb-1">
-            {% for wish in wishes %}<li>{{ wish.role_name }}{% if wish.league %} <span class="text-muted">&middot; {{ wish.league }}</span>{% endif %}{% if wish.new %} <span class="pill warn">New</span>{% endif %}</li>{% endfor %}
+          <ol class="ps-3 mb-1 person-wishes">
+            {% for wish in wishes %}<li>{{ wish.label }}{% if wish.league %} <span class="text-muted">&middot; {{ wish.league }}</span>{% endif %}{% if wish.new %} <span class="pill warn">New<span class="visually-hidden"> wish</span></span>{% endif %}</li>{% endfor %}
           </ol>
+          {% if update_rows.wishes %}<p class="form-text mt-1" id="{{ update_rows.wishes.dom_id }}">New wishes are marked. To give a role, tick it in Assigned roles and save.</p>{% endif %}
         {% else %}<p class="form-text mt-0">None.</p>{% endif %}
-        {% with u=update_rows|get_item:"wishes" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
         {% if requested_roles %}<p class="form-text">Asked for through {{ object.join_link.label }}: {{ requested_roles|join:", " }}.</p>{% endif %}
       </div>
       {% endif %}
@@ -77,7 +78,6 @@
       <ul class="review-counts-list mb-2">
         {% for doc, field in form.review_rows %}{% include "people/_review_count_row.html" %}{% endfor %}
       </ul>
-      {% with u=update_rows|get_item:"offers" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
     {% endif %}
   {% endcard %}
 
@@ -98,25 +98,39 @@
 
   {% card title="About them" id="about" %}
     <div class="person-grid">
-      {% include "people/_field_update.html" with field=form.first_name key="" %}
-      {% include "people/_field_update.html" with field=form.last_name key="" %}
-      {% include "people/_field_update.html" with field=form.email key="" %}
-      {% include "people/_field_update.html" with field=form.external_id key="" %}
-      {% include "people/_field_update.html" with field=form.gender key="detail:gender" %}
-      {% include "people/_field_update.html" with field=form.age key="detail:age" %}
-      {% include "people/_field_update.html" with field=form.country key="" %}
-      {% include "people/_field_update.html" with field=form.english_proficiency key="" %}
-      {% include "people/_field_update.html" with field=form.tshirt_size key="detail:tshirt_size" %}
-      {% include "people/_field_update.html" with field=form.languages key="detail:languages" %}
+      {% include "tournament/_form_field.html" with field=form.first_name %}
+      {% include "tournament/_form_field.html" with field=form.last_name %}
+      {% include "tournament/_form_field.html" with field=form.email %}
+      {% include "tournament/_form_field.html" with field=form.external_id %}
+      {% include "tournament/_form_field.html" with field=form.gender %}
+      {% include "tournament/_form_field.html" with field=form.age %}
+      {% include "tournament/_form_field.html" with field=form.country %}
+      {% include "tournament/_form_field.html" with field=form.english_proficiency %}
+      {% include "tournament/_form_field.html" with field=form.tshirt_size %}
+      {% include "tournament/_form_field.html" with field=form.languages %}
     </div>
-    {% if object.pk %}
-      <h3 class="h6 person-note mb-1">Their note</h3>
-      {% if object.application_note %}<p class="mb-2">{{ object.application_note|linebreaksbr }}</p>{% else %}<p class="form-text mt-0">None.</p>{% endif %}
-      {% with u=update_rows|get_item:"detail:application_note" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
-    {% endif %}
   {% endcard %}
 
+  {% if object.pk %}
+    {% card title="Note from the volunteer" id="note" %}
+      <p class="form-text mt-0">Written by {{ object.first_name }} on the volunteer page, any time. Only they change it.</p>
+      {% if object.application_note %}<p class="mb-2">{{ object.application_note|linebreaksbr }}</p>{% else %}<p class="form-text mt-0">None.</p>{% endif %}
+      {% if note_unread %}
+        <div class="form-text field-update" role="group" aria-labelledby="note-update-label" id="note-update">
+          <span class="field-update-text">
+            <span class="pill warn" id="note-update-label">Updated</span>
+            {% if seen_note %}<span class="diff-old"><span class="visually-hidden">earlier note: </span>{{ seen_note }}</span> &rarr;
+              <span class="diff-new"><span class="visually-hidden">new note: </span>{{ object.application_note|default:"(cleared)" }}</span>
+            {% else %}New note, not read yet.{% endif %}
+          </span>
+          <span class="field-update-actions"><button type="submit" form="note-read-form" name="mark_note_read" value="1" class="btn btn-sm btn-outline-secondary">Mark as read</button></span>
+        </div>
+      {% endif %}
+    {% endcard %}
+  {% endif %}
+
   {% if "notes" in form.fields %}{% card title="Organizer notes" id="notes" %}
+    <p class="form-text mt-0">Only organizers see this.</p>
     {% include "tournament/_form_field.html" with field=form.notes %}
     {% include "tournament/_form_field.html" with field=form.preferences %}
     {% include "tournament/_form_field.html" with field=form.experience %}
@@ -132,22 +146,22 @@
       {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
     {% endcard %}
   {% endif %}
+
+  <div class="d-flex flex-wrap gap-2 mb-4 person-actions">
+    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+    {% if object.pk and is_organizer %}<a class="btn btn-outline-danger ms-auto" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete person</a>{% endif %}
+  </div>
 </form>
+
+{% if object.pk and note_unread %}
+  <form method="post" id="note-read-form" action="{{ request.path }}">{% csrf_token %}</form>
+{% endif %}
 
 {% if referee_form and past_events_choices %}
   <form method="post" id="past-events-form" action="{% url 'tournament:referee_past_events' slug=tournament.slug pk=referee.pk %}">{% csrf_token %}</form>
 {% endif %}
 
-{% if object.pk %}
-  <div class="person-danger">
-    {% if referee_form %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete referee record</a>{% endif %}
-    {% if is_organizer %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete person</a>{% endif %}
-  </div>
-{% endif %}
 </div>
 <script src="{% static 'js/update_rows.js' %}" defer></script>
-{% endblock %}
-
-{% block page_actions %}
-  {% include "_page_actions.html" with back_url=cancel_url form_id="person-form" primary_label=submit_label %}
 {% endblock %}

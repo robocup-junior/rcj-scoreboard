@@ -575,7 +575,7 @@ def check_referee_role_free(person, leaving) -> None:
             f"{person.full_name} is the referee of {count} match(es), played or still to play, "
             f"so {'the referee role' if len(leaving_pks) == 1 else 'their referee roles'} "
             "cannot be taken away: the referee keeps their matches. To stop scheduling them, "
-            "set them inactive on their referee page."
+            "set them inactive in the Referee card of their page."
         )
 
 
@@ -603,13 +603,6 @@ def give_referee_role(referee, *, by) -> list[Role]:
     newly given (for the caller's one mail), else ``[]``."""
     role = referee_role(referee.tournament)
     return [role] if give_role(referee.person, role, by=by)[1] else []
-
-
-def take_referee_roles(person) -> None:
-    """Take every referee role from ``person`` (their referee add-on is being deleted, which
-    its matches refuse themselves)."""
-    for role in Role.objects.filter(assignments__person=person, is_referee=True):
-        _drop_role(person, role, remove_referee=False)
 
 
 def _gate(person, role: Role, by) -> None:

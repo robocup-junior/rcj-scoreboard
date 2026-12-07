@@ -74,3 +74,32 @@ def test_the_referee_card_on_the_person_page_saves_with_the_person(host_page, sm
     referee.person.refresh_from_db()
     assert referee.organizations == ["Robo Club"]
     assert referee.person.first_name == "Olga"
+
+
+def test_use_this_fills_the_referee_card_and_the_save_settles_the_row(host_page, smoke):
+    page = host_page
+    referee = RefereeFactory(
+        tournament=smoke.tournament,
+        person__first_name="Uma",
+        person__last_name="Rows",
+        person__status="approved",
+        person__referee_answers={"organizations": ["Robo Club"]},
+        person__referee_answers_decided={"organizations": ["Elsewhere"]},
+    )
+    page.goto(f"/t/{smoke.tournament.slug}/people/{referee.person_id}/edit/")
+    row = page.locator("#upd-organizations")
+    field = page.locator("#referee").get_by_label("Organizations / schools")
+    expect(row).to_contain_text("Robo Club")
+    expect(field).to_have_value("")
+
+    row.get_by_role("button", name="Use this").click()
+    expect(field).to_have_value("Robo Club")
+    row.get_by_role("button", name="Use this").click()  # pressed again: undone
+    expect(field).to_have_value("")
+    row.get_by_role("button", name="Use this").click()
+    page.get_by_role("button", name="Save").click()
+
+    referee.refresh_from_db()
+    assert referee.organizations == ["Robo Club"]
+    page.goto(f"/t/{smoke.tournament.slug}/people/{referee.person_id}/edit/")
+    expect(page.locator("#upd-organizations")).to_have_count(0)

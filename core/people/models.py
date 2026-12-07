@@ -333,9 +333,8 @@ class Person(models.Model):
         default=dict,
         blank=True,
         help_text=(
-            "The rest of the application (wishes, details with the note, days, review numbers) "
-            "as it was when a decider last decided on this person. What differs from this copy "
-            "is shown as updated in their application, field by field."
+            "The wishes and the volunteer's note as a decider last saw them. What differs from "
+            "this copy marks the person as updated."
         ),
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")

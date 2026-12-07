@@ -18,8 +18,6 @@ class AvailabilityFieldsMixin:
 
     availability_days: list = []
     _picks_before: dict = {}
-    #: ``{iso day: UpdateRow}`` the page draws under a changed day (the person's page).
-    day_updates: dict = {}
 
     def add_availability_fields(self, tournament, person=None) -> None:
         self.availability_days = tournament_days(tournament)
@@ -62,7 +60,6 @@ class AvailabilityFieldsMixin:
                 "box": box,
                 "start": self[f"from_{day.isoformat()}"],
                 "end": self[f"to_{day.isoformat()}"],
-                "update": self.day_updates.get(day.isoformat()),
             }
             for day, box in zip(self.availability_days, boxes, strict=True)
         ]

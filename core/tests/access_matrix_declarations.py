@@ -219,7 +219,6 @@ CAPABILITIES = {
     "tournament:referee_import_confirm": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_past_events": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
-    "tournament:referee_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:calendar_referees": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:calendar_referees_paint": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_conflict_reason": CapabilityRule(

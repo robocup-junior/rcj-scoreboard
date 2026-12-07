@@ -272,18 +272,6 @@ def test_referee_import_matches_existing_person_by_name(client_for, tournament):
     assert Person.objects.filter(tournament=tournament, last_name__iexact="lovelace").count() == 1
 
 
-def test_deleting_a_referee_keeps_the_person_and_takes_the_role(client_for, tournament):
-    referee = RefereeFactory(tournament=tournament)
-    person = referee.person
-    host = make_caller("host", tournament)
-    assign_role(person, referee_role(tournament), by=host)
-    response = client_for("host").post(_url("referee_delete", tournament, pk=referee.pk))
-    assert response.status_code == 302
-    assert not Referee.objects.filter(pk=referee.pk).exists()
-    assert Person.objects.filter(pk=person.pk).exists()
-    assert not person.assignments.exists()
-
-
 def test_deleting_a_person_deletes_their_referee_without_matches(client_for, tournament):
     referee = RefereeFactory(tournament=tournament)
     response = client_for("host").post(_url("person_delete", tournament, pk=referee.person.pk))

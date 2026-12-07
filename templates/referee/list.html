@@ -49,8 +49,6 @@
               <span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
                    href="{% url_with_next 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#referee">Edit</a>
-                <a class="btn btn-sm btn-outline-danger"
-                   href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
               </span>
             </td>
           {% endif %}
