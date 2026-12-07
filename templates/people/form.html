@@ -52,6 +52,7 @@
 <form method="post" id="person-form" novalidate>
   {% csrf_token %}
   {% include "_next_field.html" %}
+  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}">{% endif %}
 
   {% card title="Roles" id="roles" %}
     <div class="person-grid">
@@ -154,7 +155,7 @@
 </form>
 
 {% if object.pk and note_unread %}
-  <form method="post" id="note-read-form" action="{{ request.path }}">{% csrf_token %}</form>
+  <form method="post" id="note-read-form" action="{{ request.path }}">{% csrf_token %}<input type="hidden" name="shown_note" value="{{ shown.note }}"></form>
 {% endif %}
 
 {% if referee_form and past_events_choices %}

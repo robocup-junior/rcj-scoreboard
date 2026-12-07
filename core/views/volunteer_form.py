@@ -102,15 +102,18 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def _status_response(self):
         """The response for a caller who cannot send a request now, else None. An approved
-        volunteer always may: they send the form again to change anything in it."""
+        volunteer may while requests are open: they send the form again to change anything in
+        it; when they are closed they still get their application page, with Withdraw."""
         tournament, person = self.tournament, self.person
         status = person.status if person is not None else None
         if status == Person.Status.APPLIED:
             return self._render(volunteer_request=person)
-        if status == Person.Status.APPROVED and (
-            tournament.accepts_volunteer_requests or self.referee is not None
-        ):
-            return None
+        if status == Person.Status.APPROVED:
+            if tournament.accepts_volunteer_requests or self.referee is not None:
+                return None
+            # Requests are closed: they still see their application and can withdraw, but the
+            # form is not offered (a post lands here too and changes nothing).
+            return self._render(closed=True)
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
         if self.staff.has_role and person is None:
@@ -218,7 +221,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return archived_response(self.request, exc.tournament)
         if person.status == Person.Status.APPROVED:
             # Already approved: they stay so with their roles; changed wishes wait for a decider
-            # on the Approved tab (Rulings G and AE).
+            # on their page (Rulings G and AE).
             messages.info(
                 self.request,
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
@@ -329,7 +332,7 @@ def approve_without_decider(
     person.
 
     ``offer``: they offered to referee through a link without the referee role (Ruling AT). They
-    are approved without it; the offer waits for a decider on the Approved tab
+    are approved without it; the offer waits for a decider on the person's page
     (``wishes_changed_at``)."""
     tournament, user = link.tournament, request.user
     person = record_application(
@@ -346,7 +349,7 @@ def approve_without_decider(
         availability=availability,
     )
     approve(person, decided_by=None, disciplines=link.join_disciplines)
-    # The link gives what it gives: nothing else waits on the Approved tab, except an offer to
+    # The link gives what it gives: nothing else waits on the person's page, except an offer to
     # referee the link cannot give (stamped after the decision, so it counts as changed).
     waiting = timezone.now() if offer and not referee else None
     if person.wishes_changed_at != waiting:

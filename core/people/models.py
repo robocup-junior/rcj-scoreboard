@@ -530,6 +530,14 @@ class Person(models.Model):
         wished = {key(wish) for wish in wishes}
         rank = max((wish["rank"] for wish in wishes), default=0)
         for pick in picks:
+            # A Referee pick without a league adds nothing when they already offer to referee
+            # (as add_referee_wishes): a re-send would else grow a league-less wish.
+            if (
+                pick["role_name"] == REFEREE_WISH
+                and not pick["league"]
+                and any(wish["role_name"] == REFEREE_WISH for wish in wishes)
+            ):
+                continue
             if key(pick) not in wished:
                 wished.add(key(pick))
                 rank += 1

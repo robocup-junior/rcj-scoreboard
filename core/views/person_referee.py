@@ -75,7 +75,17 @@ class PersonRefereeCardMixin:
         card = self.referee_form
         if card is not None:
             if valid:
-                card.email = (form.cleaned_data.get("email") or "").strip().lower()
+                # Schedule emails go to the sign-in account: the one the person stays linked to,
+                # else the address posted (which may link or create one).
+                person = self.object
+                stays_linked = person.user_id and (
+                    form.account_locked or form.cleaned_data.get("link_account")
+                )
+                card.email = (
+                    (person.user.email if stays_linked else form.cleaned_data.get("email") or "")
+                    .strip()
+                    .lower()
+                )
             valid = card.is_valid() and valid
         return self.form_valid(form) if valid else self.form_invalid(form)
 

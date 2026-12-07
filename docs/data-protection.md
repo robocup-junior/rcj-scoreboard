@@ -38,7 +38,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   person's days available, T-shirt size and application status are stored as written. Other
   audited fields are stored as written.
 - **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
-  `Person.age` are kept (both optional, host-only, masked in the audit log); the volunteer form
+  `Person.age` are kept (both optional, masked in the audit log; organizers and the committee of the person's sport see them, see "Sport committees see volunteers' age, gender and preferences"); the volunteer form
   asks for them.
 - **When a volunteer can help, and the referee card (#588).** The days and times a volunteer
   can help are `PersonAvailability` windows on the Person (every volunteer, one list; referee
@@ -46,9 +46,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   stored on `Person.referee_answers`: organizations and regions (staff only), the leagues they
   can and want to referee, conflicts of interest as teams and a free text. Approval copies them
   to a new referee record once; an existing referee record is never changed by them (the
-  committee owns it). The answers stay on the person afterwards (the Approved tab still shows
-  them, and what they add to the referee record is listed there and on the person's page, in the
-  Referee card, as "Updated" rows, for the committee to apply by hand). That list is what
+  committee owns it). The answers stay on the person afterwards. The Volunteer applications page shows them only
+  until a referee record exists; afterwards what they add to the record is listed only on the
+  person's page, in the Referee card, as "Updated" rows, for the committee to apply by hand. That list is what
   changed since the Soccer committee or an organizer last saved the person's page
   (`Person.referee_answers_decided` keeps that copy; a Rescue or OnStage committee's save does
   not advance it; `Person.application_decided` keeps the wishes and the volunteer's note as any

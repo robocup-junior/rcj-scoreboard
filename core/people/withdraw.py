@@ -3,9 +3,9 @@ seats they held that are still to come are released. The account stays.
 
 Two checks decide whether they may, and the second one is the one that counts on a POST:
 
-* :func:`helped` names the work already recorded under their name (a played match, a judged
-  Rescue run with a result, a submitted review, an interview or inspection with a result, a
-  result entered): the page hides the button and says why.
+* :func:`helped` names the work already recorded under their name (a played match, a calendar
+  item that has started, a judged Rescue run with a result, a submitted review, an interview or
+  inspection with a result, a result entered): the page hides the button and says why.
 * Django's deletion collector, run over the person and their referee record, must reach only the
   models of :data:`DELETED_ON_WITHDRAW` and nothing it would protect (``PROTECT`` / ``RESTRICT``)
   or null out. A model nobody classified refuses the withdrawal, so a new table that points at a
@@ -14,8 +14,9 @@ Two checks decide whether they may, and the second one is the one that counts on
 """
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
+from django.utils import timezone
 
 #: What the collector may reach when a person withdraws: their application (wishes, answers,
 #: days, the roles given), the review numbers they offered, their referee record with its
@@ -36,8 +37,9 @@ DELETED_ON_WITHDRAW = frozenset(
 )
 
 #: Tables that point at a person or a referee and that BLOCK a withdrawal: recorded work.
-#: ``soccer.MatchReferee`` is the referee's seat on a match: seats on matches still to play are
-#: released first, one on a played match stays and the collector refuses (it is ``PROTECT``).
+#: ``soccer.MatchReferee`` is the referee's seat on a match: seats on matches not played (a
+#: cancelled one too) are released first, one on a played match stays and the collector refuses
+#: (it is ``PROTECT``).
 BLOCKS_WITHDRAWAL = frozenset({"soccer.MatchReferee"})
 
 LOCKED_LINE = (
@@ -52,6 +54,7 @@ class WithdrawRefused(Exception):
 
 def helped(person) -> list[str]:
     """What is recorded under ``person``'s name, as short phrases (empty: nothing yet)."""
+    from core.team_events.models import TeamEventReferee, TeamEventUser
     from soccer.models import Match, MatchReferee
 
     found = []
@@ -59,6 +62,18 @@ def helped(person) -> list[str]:
         referee__person=person, match__status__in=Match.REPORTED_STATUSES
     ).exists():
         found.append("refereed a match that was played")
+    started = timezone.now()
+    if TeamEventReferee.objects.filter(
+        referee__person=person, teamevent__starts_at__lte=started
+    ).exists() or (
+        person.user_id is not None
+        and TeamEventUser.objects.filter(
+            user_id=person.user_id,
+            teamevent__tournament=person.tournament,
+            teamevent__starts_at__lte=started,
+        ).exists()
+    ):
+        found.append("ran a calendar item that has started")
     user = person.user
     if user is None:
         return found
@@ -114,16 +129,11 @@ def withdrawal_recipients(person):
     """Who is told: the active hosts and the committees of the sports the person helped with
     (their disciplines, wishes and roles; a referee: soccer)."""
     from core.models import TournamentMembership, User
+    from core.people.applications import person_sports
     from core.people.service import held_permissions
-    from core.roles import ROLES, Sport
-    from soccer.models import Referee
+    from core.roles import ROLES
 
-    sports = set(person.discipline_list) | person.wished_sports()
-    for assignment in person.assignments.select_related("role__league"):
-        role = assignment.role
-        sports.add(role.sport or (role.league.league_type if role.league_id else ""))
-    if Referee.objects.filter(person=person).exists():
-        sports.add(Sport.SOCCER.value)
+    sports = person_sports(person)
     keys = [k for k, role in ROLES.items() if role.committee and role.sport in sports]
     tournament = person.tournament
     host_ids = TournamentMembership.objects.filter(
@@ -138,10 +148,11 @@ def withdrawal_recipients(person):
 
 
 def _release_future_seats(person) -> None:
-    """The seats ``person`` holds that are still to come: referee seats on matches not played,
+    """The seats ``person`` holds that are still to come: referee seats on matches not played
+    (one on a cancelled match is deleted directly, the match being closed to changes),
     Rescue judge seats on runs that have not started, open document reviews, interview
-    assignments without a submitted score and event seats."""
-    from core.team_events.models import TeamEventUser
+    assignments without a submitted score and seats on calendar items that have not started."""
+    from core.team_events.models import TeamEventReferee, TeamEventUser
     from documents.models import Review
     from interviews.models import InterviewAssignment, InterviewScore
     from rescue.models import RescueRun, RunPerson
@@ -153,7 +164,14 @@ def _release_future_seats(person) -> None:
         match__status__in=Match.REPORTED_STATUSES
     )
     for seat in seats.select_related("match"):
-        remove_referee(seat.match, seat.pk)
+        if seat.match.status == Match.Status.CANCELLED:
+            MatchReferee.objects.filter(pk=seat.pk).delete()
+            Match.objects.filter(pk=seat.match_id).update(version=F("version") + 1)
+        else:
+            remove_referee(seat.match, seat.pk)
+    TeamEventReferee.objects.filter(
+        referee__person=person, teamevent__starts_at__gt=timezone.now()
+    ).delete()
     user = person.user
     if user is None:
         return
@@ -177,7 +195,9 @@ def _release_future_seats(person) -> None:
     InterviewAssignment.objects.filter(
         interviewer=user, interview__league__tournament=tournament
     ).delete()
-    TeamEventUser.objects.filter(user=user, teamevent__tournament=tournament).delete()
+    TeamEventUser.objects.filter(
+        user=user, teamevent__tournament=tournament, teamevent__starts_at__gt=timezone.now()
+    ).delete()
 
 
 def _labels(collector) -> set[str]:
@@ -194,10 +214,14 @@ def withdraw(person) -> None:
     :class:`WithdrawRefused` (nothing changed) when they have helped or the deletion would reach
     a model outside :data:`DELETED_ON_WITHDRAW`. The caller holds the tournament lock."""
     from soccer.models import Referee
+    from soccer.referees.assignments import AssignmentError
 
     if helped(person):
         raise WithdrawRefused(LOCKED_LINE)
-    _release_future_seats(person)
+    try:
+        _release_future_seats(person)
+    except AssignmentError as exc:  # a match that refuses the change: say so, never a 500
+        raise WithdrawRefused(str(exc)) from exc
     referees = list(Referee.objects.filter(person=person))
     collector = Collector(using=person._state.db)
     try:

@@ -23,8 +23,7 @@
       var before = box ? el.checked : el.value;
       var after;
       if (box) {
-        if ("checked" in entry) { if (el.value !== entry.value) return; after = entry.checked; }
-        else if ("values" in entry) after = entry.values.indexOf(el.value) !== -1;
+        if ("values" in entry) after = entry.values.indexOf(el.value) !== -1;
         else after = el.value === entry.value;
       } else {
         after = entry.value;

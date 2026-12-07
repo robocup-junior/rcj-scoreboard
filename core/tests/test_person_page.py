@@ -223,6 +223,78 @@ def test_a_committee_cannot_move_the_account_of_someone_holding_a_hosts_roles(cl
     assert (boss.email, boss.user_id) == ("boss@example.org", account.pk)
 
 
+def test_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee(client_for, tour):
+    """The referee role has no permission set, so the account gate must count it as a role the
+    committee cannot give."""
+    account = UserFactory(email="ref@example.org")
+    person = _volunteer(tour, "rescue", email="ref@example.org", user=account)
+    RefereeFactory(tournament=tour, person=person)
+    give_role(person, referee_role(tour))
+    chair = client_for("rescue.committee")
+
+    page = chair.get(person_url(tour, person))
+    assert page.status_code == 200 and "link_account" not in page.context["form"].fields
+
+    for email in ("mine@example.org", ""):
+        response = post_person_page(chair, tour, person, email=email, assigned_roles=[])
+        assert response.status_code == 400, email
+        assert "only an organizer" in str(response.context["form"].errors["email"])
+    # The tick is hidden: a post without it must not unlink, and one with it must not link.
+    assert post_person_page(chair, tour, person, assigned_roles=[]).status_code == 302
+    link = post_person_page(chair, tour, person, link_account="on", assigned_roles=[])
+    assert link.status_code == 302
+    person.refresh_from_db()
+    assert (person.email, person.user_id) == ("ref@example.org", account.pk)
+
+
+def test_the_soccer_committee_still_changes_a_referees_account_e_mail(client_for, tour):
+    account = UserFactory(email="ref@example.org")
+    person = _volunteer(tour, "soccer", email="ref@example.org", user=account)
+    RefereeFactory(tournament=tour, person=person)
+    give_role(person, referee_role(tour))
+
+    response = post_person_page(
+        client_for("soccer.committee"), tour, person, email="new@example.org", link_account="on"
+    )
+
+    assert response.status_code == 302
+    person.refresh_from_db()
+    assert person.email == "new@example.org"  # the account stays linked, as for an organizer
+    assert person.user_id == account.pk
+
+
+def test_a_committee_keeps_the_sports_a_person_already_helps_in(client_for, tour):
+    person = _volunteer(tour, "rescue", email="")
+    person.set_disciplines(["rescue", "soccer"])
+    person.save()
+
+    response = post_person_page(client_for("soccer.committee"), tour, person, first_name="Ann")
+
+    assert response.status_code == 302
+    person.refresh_from_db()
+    assert person.discipline_list == ["rescue", "soccer"] and person.league_type == "rescue"
+
+
+def test_a_linked_referee_with_another_person_e_mail_saves_with_the_schedule_box_as_shown(
+    client_for, tour
+):
+    """The Schedule emails box belongs to the sign-in account: a person e-mail that differs from
+    it must not make the untouched box ask for the consent again."""
+    from core.notifications.optin import has_active_optin, record_optin
+
+    account = UserFactory(email="account@example.org")
+    person = _volunteer(tour, "soccer", email="contact@example.org", user=account)
+    RefereeFactory(tournament=tour, person=person)
+    give_role(person, referee_role(tour))
+    record_optin(tour, "account@example.org", source="host")
+
+    response = post_person_page(client_for("host"), tour, person, {"notify": "on"})
+
+    assert response.status_code == 302, response.context["referee_form"].errors
+    assert has_active_optin(tour, "account@example.org")
+    assert not has_active_optin(tour, "contact@example.org")
+
+
 def test_a_committee_keeps_the_account_choice_for_an_ordinary_volunteer(client_for, tour):
     account = UserFactory(email="ada@example.org")
     ada = _volunteer(tour, "rescue", "rescue.judge", email="ada@example.org", user=account)

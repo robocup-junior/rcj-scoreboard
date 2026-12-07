@@ -223,10 +223,24 @@ def _entered_a_result(tour, volunteer):
     report_match(match, 2, 1, reporter=volunteer.user)
 
 
+def _ran_a_calendar_item(tour, volunteer):
+    from core.team_events.models import TeamEvent, TeamEventReferee
+
+    start = timezone.now() - datetime.timedelta(hours=3)
+    event = TeamEvent.objects.create(
+        tournament=tour,
+        name="Interviews",
+        starts_at=start,
+        ends_at=start + datetime.timedelta(hours=1),
+    )
+    TeamEventReferee.objects.create(teamevent=event, referee=volunteer.referee)
+
+
 @pytest.mark.parametrize(
     "work",
     [
         _played_match,
+        _ran_a_calendar_item,
         _judged_run,
         _submitted_review,
         _scored_interview,
@@ -251,6 +265,56 @@ def test_recorded_work_hides_the_button_and_the_server_refuses(tour, volunteer, 
     assert RoleAssignment.objects.filter(person=volunteer).exists()
     with pytest.raises(WithdrawRefused):
         withdraw(volunteer)
+
+
+def test_a_seat_on_a_cancelled_match_is_released_and_the_match_is_bumped(tour, volunteer, me):
+    seat = _soccer_match(tour, volunteer.referee)
+    match = seat.match
+    match.status = Match.Status.CANCELLED
+    match.save()
+    version = Match.objects.get(pk=match.pk).version
+
+    assert helped(volunteer) == []
+    response = _post(me, tour)
+
+    assert response.status_code == 302
+    assert not Person.objects.filter(pk=volunteer.pk).exists()
+    assert not MatchReferee.objects.filter(pk=seat.pk).exists()
+    assert Match.objects.get(pk=match.pk).version == version + 1
+
+
+def test_a_match_that_refuses_the_change_refuses_the_withdrawal_with_its_message(
+    tour, volunteer, me, monkeypatch
+):
+    from soccer.referees import assignments
+
+    _soccer_match(tour, volunteer.referee)
+
+    def refuse(*args, **kwargs):
+        raise assignments.AssignmentError("The match is locked.")
+
+    monkeypatch.setattr(assignments, "remove_referee", refuse)
+
+    response = _post(me, tour)
+
+    assert response.status_code == 302
+    assert Person.objects.filter(pk=volunteer.pk).exists()
+    assert "The match is locked." in str(list(response.wsgi_request._messages))
+
+
+def test_only_the_seats_on_calendar_items_still_to_come_are_released(tour, volunteer, me):
+    from core.team_events.models import TeamEvent, TeamEventReferee
+
+    start = timezone.now() + datetime.timedelta(days=1)
+    event = TeamEvent.objects.create(
+        tournament=tour, name="Later", starts_at=start, ends_at=start + datetime.timedelta(hours=1)
+    )
+    TeamEventReferee.objects.create(teamevent=event, referee=volunteer.referee)
+
+    assert _post(me, tour).status_code == 302
+
+    assert not Person.objects.filter(pk=volunteer.pk).exists()
+    assert not TeamEventReferee.objects.filter(teamevent=event).exists()
 
 
 def test_a_person_without_an_application_gets_nothing_to_withdraw(tour):

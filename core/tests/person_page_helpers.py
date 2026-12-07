@@ -7,6 +7,7 @@ from django.urls import reverse
 from core.forms.availability import availability_initial
 from core.people.availability import day_picks
 from core.people.service import assigned_tokens
+from core.people.updates import shown_state
 from soccer.models import Referee
 
 
@@ -54,6 +55,9 @@ def person_page_data(person, card=None, **fields) -> dict:
         "confirm_availability": "on",  # a day left out goes, as the box allows
         **availability_initial(day_picks(person)),
     }
+    if person.pk:
+        # What the page shows, as it posts it back (``core.people.updates.shown_state``).
+        data.update({f"shown_{part}": token for part, token in shown_state(person).items()})
     if person.user_id:
         data["link_account"] = "on"
     data.update(fields)

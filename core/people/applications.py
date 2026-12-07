@@ -299,17 +299,26 @@ def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) 
         tournament=role.tournament_id, league__isnull=False, name__iexact=old_name.strip()
     ).values_list("league__name", flat=True)
     still_named = {name.strip().casefold() for name in league_roles}
-    for person in Person.objects.filter(tournament=role.tournament_id).exclude(preferred_roles=[]):
-        wishes = []
-        for wish in person.preferred_roles or []:
+
+    def renamed(wishes):
+        out = []
+        for wish in wishes or []:
             league = (wish["league"] or "").strip().casefold() or None
             ours = league == own_league if own_league else league not in still_named
             if wish["role_name"].strip().casefold() == old and ours:
                 wish = {**wish, "role_name": new_name}
-            wishes.append(wish)
+            out.append(wish)
+        return out
+
+    for person in Person.objects.filter(tournament=role.tournament_id).exclude(preferred_roles=[]):
+        wishes = renamed(person.preferred_roles)
         if wishes != person.preferred_roles:
             person.preferred_roles = wishes
-            person.save(update_fields=["preferred_roles"])
+            # The copy a decider last saw is renamed too, so a rename marks nobody as updated.
+            seen = person.application_decided or {}
+            if "wishes" in seen:
+                person.application_decided = {**seen, "wishes": renamed(seen["wishes"])}
+            person.save(update_fields=["preferred_roles", "application_decided"])
 
 
 def prefilled_roles(person, roles, defaults) -> list[Role]:
@@ -447,9 +456,12 @@ def record_application(
         if referee_answers:
             person.referee_answers = referee_answers
         new_link = join_link is not None and join_link.pk != person.join_link_id
-        # Offering to referee without an active referee record (an inactive one, or none) is new
-        # even when the wishes read the same.
-        re_offer = offer and not tournament.referees.filter(person=person, active=True).exists()
+        # Offering to referee while they hold no referee role is new even when the wishes read
+        # the same (their record is gone or they were taken off it). One who holds the role,
+        # active or not, sends nothing new: a decider sets them active again if they wish.
+        re_offer = offer and not any(
+            assignment.role.is_referee for assignment in person.assignments.select_related("role")
+        )
     else:
         person.first_name, person.last_name = first_name, last_name
         person.status = Person.Status.APPLIED
@@ -463,7 +475,8 @@ def record_application(
         for name, value in details.items():
             setattr(person, name, value)
         person.referee_answers = referee_answers or {}
-    person.join_link = join_link
+    if join_link is not None or person.status != Person.Status.APPROVED:
+        person.join_link = join_link  # an approved person's link stays when none is passed
     person.save()
     set_account(person, user)  # an unlinked person found by their e-mail is linked now
     approved = person.status == Person.Status.APPROVED
@@ -504,7 +517,11 @@ def record_application(
 def _application_state(person) -> dict:
     """What an application can change on an approved person that waits for a decider: their
     wishes and referee answers. The rest is saved at once."""
-    return {"wishes": list(person.preferred_roles or []), "answers": person.referee_answers}
+    answers = {
+        key: sorted(value, key=str) if isinstance(value, list) else value
+        for key, value in (person.referee_answers or {}).items()
+    }  # the order of a list the form sends is no change
+    return {"wishes": list(person.preferred_roles or []), "answers": answers}
 
 
 # -- "What this means right now" (the People approvals box, CONCEPT-3) ----------------

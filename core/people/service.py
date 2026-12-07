@@ -448,9 +448,9 @@ def referee_by_name(tournament, first_name: str, last_name: str):
 
 
 def _remove_referee(person) -> None:
-    """``person`` holds no referee role any more: their referee record goes, with its leagues
-    and conflicts (their availability is the person's and stays). A referee with matches never
-    gets here (:func:`check_referee_role_free`)."""
+    """``person`` holds no referee role any more: their referee record goes, with its leagues,
+    conflicts and calendar feed link (their availability is the person's and stays). A referee
+    with a match or a calendar-item seat never gets here (:func:`check_referee_role_free`)."""
     from soccer.models import Referee
 
     if not RoleAssignment.objects.filter(person=person, role__is_referee=True).exists():
@@ -556,8 +556,9 @@ def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
 
 def check_referee_role_free(person, leaving) -> None:
     """``ValidationError`` when taking the roles ``leaving`` would leave ``person`` with no
-    referee role while their referee has any match, played or still to play: the record keeps
-    its matches (set it inactive instead). Without matches it is deleted with the role."""
+    referee role while their referee has any match, played or still to play, or a seat on a
+    calendar item: the record keeps them (set it inactive instead). Without any, it is deleted
+    with the role, and its leagues, conflicts and calendar feed link go with it."""
     leaving_pks = {role.pk for role in leaving if role.is_referee}
     if not leaving_pks:
         return
@@ -567,15 +568,28 @@ def check_referee_role_free(person, leaving) -> None:
         .exists()
     ):
         return
+    from core.team_events.models import TeamEventReferee
     from soccer.models import MatchReferee
 
+    roles = "the referee role" if len(leaving_pks) == 1 else "their referee roles"
     count = MatchReferee.objects.filter(referee__person=person).values("match").distinct().count()
     if count:
         raise ValidationError(
             f"{person.full_name} is the referee of {count} match(es), played or still to play, "
-            f"so {'the referee role' if len(leaving_pks) == 1 else 'their referee roles'} "
-            "cannot be taken away: the referee keeps their matches. To stop scheduling them, "
-            "set them inactive in the Referee card of their page."
+            f"so {roles} cannot be taken away: the referee keeps their matches. To stop "
+            "scheduling them, set them inactive in the Referee card of their page."
+        )
+    items = list(
+        TeamEventReferee.objects.filter(referee__person=person)
+        .order_by("teamevent__starts_at", "teamevent__name")
+        .values_list("teamevent__name", flat=True)
+    )
+    if items:
+        shown = ", ".join(items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+        raise ValidationError(
+            f"{person.full_name} is the referee of {len(items)} calendar item(s) ({shown}), so "
+            f"{roles} cannot be taken away: take them off the item(s) first, or set them "
+            "inactive in the Referee card of their page."
         )
 
 
@@ -583,16 +597,17 @@ def take_role(person, role: Role) -> bool:
     """Take ``role`` back from ``person``; a reviewer set also loses its reviewer rows unless
     another of the person's roles carries it (``documents.models`` does that on delete), and
     their last referee role takes their referee record with it. Their last referee role stays
-    while their referee has any match (:func:`check_referee_role_free`, a ``ValidationError``).
+    while their referee has any match or calendar-item seat (:func:`check_referee_role_free`,
+    a ``ValidationError``).
     No other gate. Returns whether they held it. The Person stays."""
     if role.is_referee and RoleAssignment.objects.filter(person=person, role=role).exists():
         check_referee_role_free(person, [role])
     return _drop_role(person, role)
 
 
-def _drop_role(person, role: Role, *, remove_referee=True) -> bool:
+def _drop_role(person, role: Role) -> bool:
     deleted, _ = RoleAssignment.objects.filter(person=person, role=role).delete()
-    if deleted and role.is_referee and remove_referee:
+    if deleted and role.is_referee:
         _remove_referee(person)
     return bool(deleted)
 

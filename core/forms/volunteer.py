@@ -522,10 +522,12 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
     def save(self, commit=True):
         # Unlinking waits for sync_related: the staff roles shown are revoked from the
         # account still linked, which needs the link to exist until then.
-        disciplines = (
-            self.cleaned_data.get("disciplines") if "disciplines" in self.fields else [self.sport]
-        )
-        self.instance.set_disciplines(disciplines or [])
+        if "disciplines" in self.fields:
+            self.instance.set_disciplines(self.cleaned_data.get("disciplines") or [])
+        elif not self.instance.discipline_list:
+            # A committee adds its own sport to a person who has none; the sports a person
+            # already helps in are not its to change.
+            self.instance.set_disciplines([self.sport])
         self._unlink = not self.account_locked and not self.cleaned_data.get("link_account")
         account = None
         if not self._unlink and not self.account_locked and self.instance.user_id is None:

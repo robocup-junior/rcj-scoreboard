@@ -360,6 +360,32 @@ class TestStatus:
         assert b"declined your request" in response.content
         assert b"You can send a new one" not in response.content
 
+    def test_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_are_closed(
+        self, client, volunteer, public_tournament
+    ):
+        person = make_applicant(
+            tournament=public_tournament,
+            user=volunteer,
+            status="approved",
+            referee=False,
+            decided_at=None,
+        )
+        public_tournament.accept_volunteer_requests = False
+        public_tournament.save()
+
+        response = client.get(volunteer_url(public_tournament))
+        html = response.content.decode()
+        assert response.status_code == 200
+        assert "Withdraw</button>" in html and "<textarea" not in html
+        assert "approved your request on" not in html  # no decision date to print
+        assert "volunteer/withdraw/" in html
+        assert response.context["nav_my_application_url"] == volunteer_url(public_tournament)
+
+        posted = client.post(volunteer_url(public_tournament), _payload(application_note="Changed"))
+        assert posted.status_code == 200
+        person.refresh_from_db()
+        assert person.first_name == "Ada" and person.application_note != "Changed"
+
     def test_approved_person_keeps_status_and_roles(
         self, client, volunteer, public_tournament, runner
     ):

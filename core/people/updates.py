@@ -16,13 +16,14 @@ Three parts can be *updated*, and the person is marked while any is:
   *Keep current*. Saving the page as an organizer or the Soccer committee advances the copy.
 """
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 
 from django.utils import timezone
 
 from core.affiliation import regions_text
-from core.people.models import Person
+from core.people.models import REFEREE_WISH, Person
 
 #: The buttons a row offers, and the field *Use this* fills in the browser.
 KEEP, TAKE = "keep", "take"
@@ -94,32 +95,72 @@ def application_rows(person) -> list[UpdateRow]:
     return [UpdateRow("wishes", "Their wishes", "", "", ())]
 
 
-def settle_application(person, *, by) -> None:
+def _digest(value) -> str:
+    return hashlib.sha1(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def shown_state(person) -> dict[str, str]:
+    """What a reader is about to see of the application, as one short token per part (the
+    person's page posts them back): the wishes, the referee answers and the note. A save or
+    Mark as read moves a stored copy only for a part whose token still matches, so a re-send
+    that arrived while the page was open stays pending."""
+    return {
+        "wishes": _digest(person.preferred_roles or []),
+        "answers": _digest(person.referee_answers or {}),
+        "note": _digest(person.application_note or ""),
+    }
+
+
+def _wish_key(wish) -> tuple:
+    return (wish["role_name"], wish.get("league"))
+
+
+def settle_application(person, *, by, shown, referee_reader) -> None:
     """The person's page was saved: the wishes are the ones a decider has now seen, and the mark
-    for a decider is cleared (the save counts as the decision). A person with no copy yet gets
-    one."""
+    for a decider is cleared (the save counts as the decision), each only for what ``shown``
+    (:func:`shown_state` as the page posted it) still matches. A new Referee wish stays new for
+    a saver who does not read the referee side (``referee_reader`` False: another sport's
+    committee), and keeps the person marked. A person who applied and has no copy yet gets one."""
     if person.status != Person.Status.APPROVED:
         return
+    current = shown_state(person)
+    wishes_seen = shown.get("wishes") == current["wishes"]
+    answers_seen = shown.get("answers") == current["answers"]
     seen = dict(person.application_decided or {})
-    if seen:
-        seen["wishes"] = snapshot(person)["wishes"]
+    held_back = False
+    if seen and wishes_seen:
+        wishes = snapshot(person)["wishes"]
+        if not referee_reader:
+            old = {_wish_key(wish) for wish in seen.get("wishes", [])}
+            new_referee = [
+                wish
+                for wish in wishes
+                if wish["role_name"] == REFEREE_WISH and _wish_key(wish) not in old
+            ]
+            held_back = bool(new_referee)
+            wishes = [wish for wish in wishes if wish not in new_referee]
+        seen["wishes"] = wishes
         person.application_decided = seen
         person.save(update_fields=["application_decided"])
-    else:
+    elif not seen and wishes_seen and person.applied_at is not None:
         keep_application(person)
-    if person.wishes_changed_at is not None:
+    if wishes_seen and answers_seen and not held_back and person.wishes_changed_at is not None:
         person.wishes_changed_at = None
         person.decided_at = timezone.now()
         person.decided_by = by
         person.save(update_fields=["wishes_changed_at", "decided_at", "decided_by"])
 
 
-def read_note(person) -> None:
-    """*Mark as read*: the note as it is now is the one a reader has seen."""
+def read_note(person, shown) -> bool:
+    """*Mark as read*: the note the page showed (its token in ``shown``) is the one a reader has
+    seen. False, and nothing changes, when the note was sent again since."""
+    if shown.get("note") != shown_state(person)["note"]:
+        return False
     seen = dict(person.application_decided or {})
     seen["note"] = person.application_note or ""
     person.application_decided = seen
     person.save(update_fields=["application_decided"])
+    return True
 
 
 # -- the rows of the referee part -------------------------------------------------------------
@@ -209,7 +250,7 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
                 ],
             )
         )
-    held = set(referee.conflicts.values_list("team_id", flat=True))
+    held = {conflict.team_id for conflict in referee.conflicts.all()}  # the prefetched rows
     asked = list(answers.get("conflict_teams") or [])
     adds = [pk for pk in asked if pk not in held]
     if set(asked) != set(seen.get("conflict_teams") or []) and adds:

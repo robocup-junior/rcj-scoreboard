@@ -19,6 +19,7 @@ from core.people.updates import (
     note_unread,
     read_note,
     settle_application,
+    shown_state,
 )
 from core.roles import Cap
 from core.views.people import SPORT_LIST_URLS, _notify, _PersonFormMixin
@@ -92,20 +93,38 @@ class PersonUpdateView(
             messages.warning(self.request, warning)
         return redirect(self.get_success_url())
 
+    def shown(self) -> dict[str, str]:
+        """The tokens of what the page showed (:func:`core.people.updates.shown_state`)."""
+        post = self.request.POST
+        return {part: post.get(f"shown_{part}", "") for part in ("wishes", "answers", "note")}
+
     def locked_post(self, request, *args, **kwargs):
-        """*Mark as read* on the volunteer's note saves nothing else; any other post is the form."""
+        """*Mark as read* on the volunteer's note saves nothing else; any other post is the form.
+        The person is read again under the tournament lock: a re-send that committed while this
+        post waited is neither written over nor taken for seen."""
+        for name in ("person", "referee", "referee_form", "referee_update_rows"):
+            self.__dict__.pop(name, None)
         if "mark_note_read" in request.POST:
-            read_note(self.person)
-            messages.success(request, f"Marked the note from {self.person.full_name} as read.")
+            if read_note(self.person, self.shown()):
+                messages.success(request, f"Marked the note from {self.person.full_name} as read.")
+            else:
+                messages.warning(
+                    request,
+                    f"{self.person.full_name} sent the note again while you had the page open: "
+                    "read it now and mark it as read.",
+                )
             return redirect(self.get_success_url())
         return PersonRefereeCardMixin.post(self, request, *args, **kwargs)
 
     def settle_updates(self, person) -> None:
-        """The save counts as the decision on what the user may decide: the wishes are seen and
-        the mark clears, and for organizers and the Soccer committee the referee answers are
-        seen too (``core.people.updates``); anyone else leaves those rows for them."""
-        settle_application(person, by=self.request.user)
-        if may_see_answers(self.staff):
+        """The save counts as the decision on what the page showed and the user may decide: the
+        wishes are seen and the mark clears, and for organizers and the Soccer committee the
+        referee answers are seen too (``core.people.updates``); anyone else leaves those rows
+        for them. What was sent again since the page was shown stays pending."""
+        shown = self.shown()
+        reader = may_see_answers(self.staff)
+        settle_application(person, by=self.request.user, shown=shown, referee_reader=reader)
+        if reader and shown["answers"] == shown_state(person)["answers"]:
             keep_decided(person)
 
     @cached_property
@@ -121,10 +140,8 @@ class PersonUpdateView(
         person = self.person
         rows = self.update_rows()
         unread = note_unread(person)
-        seen_wishes = {
-            (wish["role_name"], wish.get("league"))
-            for wish in (person.application_decided or {}).get("wishes", [])
-        }
+        copy = person.application_decided or {}
+        seen_wishes = {(wish["role_name"], wish.get("league")) for wish in copy.get("wishes", [])}
         wishes = shown_wishes(person)
         ctx.update(
             person=person,
@@ -132,12 +149,13 @@ class PersonUpdateView(
             update_count=len(rows) + unread,
             first_update=rows[0] if rows else None,
             note_unread=bool(unread),
-            seen_note=(person.application_decided or {}).get("note", ""),
+            seen_note=copy.get("note", ""),
+            shown=shown_state(person),
             updated=bool(rows) or unread or wishes_changed(person),
             wishes=[
                 {
                     **wish,
-                    "new": bool(seen_wishes)
+                    "new": "wishes" in copy
                     and (wish["role_name"], wish.get("league")) not in seen_wishes,
                 }
                 for wish in wishes

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from core.activity.audit import audit_context
 from core.people.models import Role
 from core.people.service import (
+    assignable_roles,
     ensure_builtin_roles,
     give_role,
     grantable_keys,
@@ -113,13 +114,22 @@ def assignable_keys(actor, tournament) -> frozenset[str]:
 def may_move_account(actor, person) -> bool:
     """Whether ``actor`` may change the sign-in e-mail (so the account) of ``person``: only if
     they could give every role ``person`` holds, or a committee member could hand a host's
-    roles to an account of their choosing."""
+    roles, or a sport's referee role, to an account of their choosing. A role with a permission
+    set counts by that set; one without (the referee role, a custom role) by whether
+    :func:`core.people.service.assignable_roles` offers it."""
     allowed = assignable_keys(actor, person.tournament)
-    return all(
-        may_give(assignment.role, allowed)
-        for assignment in person.assignments.select_related("role")
-        if assignment.role.permission
-    )
+    givable = None
+    for assignment in person.assignments.select_related("role"):
+        role = assignment.role
+        if role.permission:
+            if not may_give(role, allowed):
+                return False
+            continue
+        if givable is None:
+            givable = set(assignable_roles(actor, person.tournament).values_list("pk", flat=True))
+        if role.pk not in givable:
+            return False
+    return True
 
 
 @dataclass(frozen=True)

@@ -15,10 +15,19 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.calendar.hours import tournament_days
+from core.models import JoinLink
 from core.people.applications import record_application, wishes_changed
 from core.people.models import Person, PersonAvailability
-from core.people.service import assign_role, referee_role
-from core.people.updates import application_rows, keep_application, note_unread, snapshot
+from core.people.referee_answers import keep_decided
+from core.people.service import assign_role, give_role, referee_role
+from core.people.updates import (
+    application_rows,
+    keep_application,
+    note_unread,
+    referee_rows,
+    shown_state,
+    snapshot,
+)
 from core.tests.factories import LeagueFactory, PersonFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
 from documents.models import ReviewOffer
@@ -34,7 +43,7 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 RESCUE_JUDGE = {"role_name": "Rescue: Judge", "league": None, "rank": 1}
-REFEREE = {"role_name": "Soccer: Referee", "league": None, "rank": 2}
+REFEREE = {"role_name": "Referee", "league": None, "rank": 2}  # the wish; shown as Soccer: Referee
 
 
 @pytest.fixture
@@ -93,6 +102,12 @@ def _change(person, **fields):
     for name, value in fields.items():
         setattr(person, name, value)
     person.save()
+
+
+def _read(person):
+    """The post of Mark as read: the note as the page showed it (the stored one)."""
+    person.refresh_from_db()
+    return {"mark_note_read": "1", "shown_note": shown_state(person)["note"]}
 
 
 def _page(client_for, tour, person, who="host"):
@@ -183,7 +198,164 @@ def test_the_copy_holds_the_wishes_and_the_note_only(volunteer):
     assert json.loads(json.dumps(snapshot(volunteer))) == snapshot(volunteer)
 
 
+# -- a save settles what the page showed, no more ------------------------------------------------------
+
+
+def test_a_resend_while_the_page_was_open_stays_pending_after_the_save(
+    host_client, tour, volunteer
+):
+    _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
+    data = person_page_data(volunteer)  # what the decider's page showed
+    _apply(volunteer, details={"application_note": "Second note"})  # then a re-send arrives
+    volunteer.refresh_from_db()
+    volunteer.preferred_roles = [
+        RESCUE_JUDGE,
+        REFEREE,
+        {**REFEREE, "role_name": "Runner", "rank": 3},
+    ]
+    volunteer.save()
+
+    response = host_client.post(person_url(tour, volunteer), data)
+
+    assert response.status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.wishes_changed_at is not None  # the newer wishes still wait
+    assert volunteer.application_decided["wishes"] == [RESCUE_JUDGE]  # nobody has read them
+    assert note_unread(volunteer)
+    assert [w["role_name"] for w in volunteer.preferred_roles][-1] == "Runner"  # not written over
+
+
+def test_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(
+    host_client, tour, volunteer
+):
+    _apply(volunteer, details={"application_note": "Second note"})
+    shown = _read(volunteer)  # the page showed the second note
+    _apply(volunteer, details={"application_note": "Third note"})
+
+    response = host_client.post(person_url(tour, volunteer), shown)
+
+    assert response.status_code == 302
+    volunteer.refresh_from_db()
+    assert note_unread(volunteer) and volunteer.application_decided["note"] == "First note"
+
+
+def test_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_committee(
+    client_for, tour, volunteer
+):
+    _change(
+        volunteer,
+        preferred_roles=[RESCUE_JUDGE, REFEREE],
+        wishes_changed_at=timezone.now(),
+    )
+
+    post_person_page(client_for("rescue.committee"), tour, volunteer, assigned_roles=[])
+
+    volunteer.refresh_from_db()
+    assert volunteer.wishes_changed_at is not None  # still marked: a wish waits for Soccer
+    assert [w["role_name"] for w in volunteer.application_decided["wishes"]] == ["Rescue: Judge"]
+    html = _page(client_for, tour, volunteer).content.decode()
+    assert re.search(r"Soccer: Referee <span class=\"pill warn\">New", html)
+
+    post_person_page(client_for("host"), tour, volunteer)
+    volunteer.refresh_from_db()
+    assert volunteer.wishes_changed_at is None and len(volunteer.application_decided["wishes"]) == 2
+
+
+def test_every_wish_is_new_when_the_copy_has_none(client_for, tour, volunteer):
+    _change(
+        volunteer,
+        application_decided={"wishes": [], "note": "First note"},
+        wishes_changed_at=timezone.now(),
+    )
+    page = _page(client_for, tour, volunteer)
+    assert [w["new"] for w in page.context["wishes"]] == [True]
+
+
+def test_renaming_a_role_marks_nobody_as_updated(tour):
+    from core.people.applications import rename_role_wishes
+    from core.tests.factories import RoleFactory
+
+    role = RoleFactory(tournament=tour, name="Runner")
+    wish = {"role_name": "Runner", "league": None, "rank": 1}
+    person = PersonFactory(
+        tournament=tour,
+        status=Person.Status.APPROVED,
+        applied_at=timezone.now(),
+        preferred_roles=[wish],
+    )
+    keep_application(person)
+
+    rename_role_wishes(role, "Runner", None, to=RoleFactory(tournament=tour, name="Marshal"))
+
+    person.refresh_from_db()
+    assert person.preferred_roles[0]["role_name"] == "Marshal"
+    assert application_rows(person) == []
+
+
+def test_saving_the_page_of_an_added_person_does_not_make_them_an_application(client_for, tour):
+    added = PersonFactory(tournament=tour, status="approved", league_type="rescue", applied_at=None)
+
+    post_person_page(client_for("host"), tour, added)
+
+    added.refresh_from_db()
+    assert added.application_decided == {}
+    approved = client_for("host").get(
+        reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
+    )
+    assert added.pk not in [p.pk for p in approved.context["people"]]
+
+
 # -- the volunteer's note --------------------------------------------------------------------------
+
+
+def test_an_unchanged_resend_marks_nobody_and_adds_nothing(tour, volunteer):
+    give_role(volunteer, referee_role(tour))
+    league = LeagueFactory(tournament=tour, league_type="soccer", name="Soccer Lightweight")
+    other = LeagueFactory(tournament=tour, league_type="soccer", name="Soccer Open")
+    _change(
+        volunteer,
+        preferred_roles=[RESCUE_JUDGE, {**REFEREE, "league": league.name}],
+        referee_answers={"can": [league.pk, other.pk], "organizations": ["Club"]},
+    )
+    keep_application(volunteer)
+    keep_decided(volunteer)
+    wishes_before = list(Person.objects.get(pk=volunteer.pk).preferred_roles)
+
+    person = _apply(
+        volunteer,
+        wishes=[],
+        referee=True,
+        referee_answers={"can": [other.pk, league.pk], "organizations": ["Club"]},
+    )
+
+    person.refresh_from_db()
+    assert person.wishes_changed_at is None  # the same answers in another order are no change
+    assert person.preferred_roles == wishes_before  # no league-less Referee wish was added
+
+
+def test_an_inactive_referee_who_still_holds_the_role_sends_nothing_new(tour, volunteer, referee):
+    person = referee.person
+    keep_application(person)
+    referee.active = False
+    referee.save()
+    person.preferred_roles = [{**REFEREE, "rank": 1}]
+    person.save()
+    keep_application(person)
+
+    _apply(person, wishes=[], referee=True)
+
+    person.refresh_from_db()
+    assert person.wishes_changed_at is None
+
+
+def test_an_approved_persons_join_link_stays_when_they_send_the_form_again(tour, volunteer):
+    link = JoinLink.objects.create(tournament=tour, label="Link")
+    volunteer.join_link = link
+    volunteer.save()
+
+    person = _apply(volunteer)
+
+    assert Person.objects.get(pk=person.pk).join_link_id == link.pk
 
 
 def test_a_changed_note_marks_the_person_and_mark_as_read_clears_only_that(
@@ -194,9 +366,10 @@ def test_a_changed_note_marks_the_person_and_mark_as_read_clears_only_that(
     html = _page(client_for, tour, volunteer).content.decode()
     assert re.search(r'id="note-title">Note from the volunteer', html)
     assert "Second note" in html and ">Mark as read</button>" in html
+    assert re.search(r"earlier note: </span>First note", html)  # the old text, then the new
     assert 'form="note-read-form"' in html
 
-    response = host_client.post(person_url(tour, volunteer), {"mark_note_read": "1"})
+    response = host_client.post(person_url(tour, volunteer), _read(volunteer))
 
     assert response.status_code == 302
     volunteer.refresh_from_db()
@@ -221,7 +394,7 @@ def test_marking_the_note_read_needs_no_valid_form_and_changes_nothing_else(
     _apply(volunteer, details={"application_note": "Second note"})
     before = Person.objects.values().get(pk=volunteer.pk)
 
-    host_client.post(person_url(tour, volunteer), {"mark_note_read": "1", "first_name": ""})
+    host_client.post(person_url(tour, volunteer), {**_read(volunteer), "first_name": ""})
 
     after = Person.objects.values().get(pk=volunteer.pk)
     changed = {name for name in before if before[name] != after[name]}
@@ -235,7 +408,7 @@ def test_a_reader_in_scope_sees_the_note_and_marks_it_read(client_for, tour, vol
     assert page.status_code == 200 and "Second note" in page.content.decode()
     assert "Mark as read" in page.content.decode()
 
-    response = client_for(who).post(person_url(tour, volunteer), {"mark_note_read": "1"})
+    response = client_for(who).post(person_url(tour, volunteer), _read(volunteer))
 
     assert response.status_code == 302
     volunteer.refresh_from_db()
@@ -245,7 +418,7 @@ def test_a_reader_in_scope_sees_the_note_and_marks_it_read(client_for, tour, vol
 def test_nobody_out_of_scope_marks_a_note_read(client_for, tour, volunteer):
     _apply(volunteer, details={"application_note": "Second note"})
     for who in ("soccer.committee", "referee"):
-        response = client_for(who).post(person_url(tour, volunteer), {"mark_note_read": "1"})
+        response = client_for(who).post(person_url(tour, volunteer), _read(volunteer))
         assert response.status_code == 403, who
     volunteer.refresh_from_db()
     assert note_unread(volunteer)
@@ -353,6 +526,54 @@ def test_the_role_stays_while_the_referee_has_a_match(host_client, tour, referee
     assert referee.person.assignments.exists()
 
 
+@pytest.fixture
+def seated(tour, referee):
+    """The referee runs a calendar item (one that already happened: it still counts)."""
+    from core.team_events.models import TeamEvent, TeamEventReferee
+
+    start = timezone.now() - datetime.timedelta(days=2)
+    event = TeamEvent.objects.create(
+        tournament=tour,
+        name="Interview day",
+        starts_at=start,
+        ends_at=start + datetime.timedelta(hours=1),
+    )
+    return TeamEventReferee.objects.create(teamevent=event, referee=referee)
+
+
+def test_the_role_stays_while_the_referee_runs_a_calendar_item(host_client, tour, referee, seated):
+    response = post_person_page(host_client, tour, referee.person, assigned_roles=[])
+
+    assert response.status_code == 400
+    assert (
+        "Interview day" in response.content.decode()
+        and "cannot be taken away" in response.content.decode()
+    )
+    assert (
+        type(referee).objects.filter(pk=referee.pk).exists()
+        and type(seated).objects.filter(pk=seated.pk).exists()
+    )
+
+
+def test_the_grid_refuses_the_same_and_keeps_the_seat(host_client, tour, referee, seated):
+    data = {
+        "row": [referee.person_id],
+        f"row_type_{referee.person_id}": "soccer",
+        f"row_roles_{referee.person_id}": [],
+    }
+
+    response = host_client.post(
+        reverse("tournament:people_inline_assign", kwargs={"slug": tour.slug}),
+        data,
+        headers={"X-Requested-With": "fetch", "Accept": "application/json"},
+    )
+
+    body = response.json()
+    assert body["ok"] is False and "calendar item" in body["message"]
+    assert type(seated).objects.filter(pk=seated.pk).exists()
+    assert referee.person.assignments.exists()
+
+
 # -- the approved tab and the markers ------------------------------------------------------------------
 
 
@@ -433,6 +654,33 @@ def test_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_r
     url = reverse("tournament:people", kwargs={"slug": tour.slug})
     assert "Updated</span>" in client_for("host").get(url).content.decode()
     assert "Updated</span>" in client_for("soccer.committee").get(url).content.decode()
+
+
+def test_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_save(
+    host_client, tour
+):
+    referee = RefereeFactory(
+        tournament=tour,
+        person__status="approved",
+        person__applied_at=timezone.now(),
+        person__referee_answers={"organizations": ["Robo Club"]},
+        person__referee_answers_decided={"organizations": ["Robo Club"]},
+    )
+    person = referee.person
+    keep_application(person)
+    data = person_page_data(person)  # the page as the decider's GET showed it
+    person.referee_answers = {"organizations": ["Robo Club", "Other Club"]}
+    person.save()  # the referee sends the form again before the decider saves
+
+    assert host_client.post(person_url(tour, person), data).status_code == 302
+
+    person.refresh_from_db()
+    assert person.referee_answers_decided == {"organizations": ["Robo Club"]}
+    assert [row.key for row in referee_rows(referee)] == ["organizations"]
+    # Saving the page as it shows now settles them.
+    assert post_person_page(host_client, tour, person).status_code == 302
+    person.refresh_from_db()
+    assert person.referee_answers_decided == person.referee_answers
 
 
 def test_volunteer_applications_link_the_name_sort_updated_first_and_count_them(
