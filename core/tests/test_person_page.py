@@ -6,7 +6,6 @@ person, and moves no account it could not give every role of."""
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.urls import reverse
 
 from core.people.models import RoleAssignment
 from core.people.service import give_role, permission_role, referee_role
@@ -74,18 +73,6 @@ def test_a_person_of_no_sport_is_any_committees_and_a_wish_for_a_role_of_no_spor
     )
     assert client_for("onstage.committee").get(person_url(tour, desk)).status_code == 403
     assert client_for("host").get(person_url(tour, desk)).status_code == 200
-
-
-def test_an_organizer_opens_every_page_and_deletes(client_for, tour):
-    page = client_for("host").get(person_url(tour, _volunteer(tour, "soccer")))
-    html = page.content.decode()
-    assert (
-        reverse("tournament:person_delete", kwargs={"slug": tour.slug, "pk": 1}).rsplit("/", 2)[0]
-        in html
-        or "/delete/" in html
-    )
-    chair = client_for("soccer.committee").get(person_url(tour, _volunteer(tour, "soccer")))
-    assert "/delete/" not in chair.content.decode()
 
 
 # -- the Referee card ---------------------------------------------------------------------

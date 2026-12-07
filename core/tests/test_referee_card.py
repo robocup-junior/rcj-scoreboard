@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from core.forms.join import VolunteerForm, wish_choices, wish_label
+from core.forms.join import VolunteerForm, wish_label
 from core.models import JoinLink, VolunteerEvent
 from core.people.applications import role_wish
 from core.people.models import Person, Role
@@ -87,13 +87,6 @@ def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_
     ]
     assert by_label["General roles"] == [desk.name]
     assert next(group for group in groups if group.label == "Soccer").sport == "soccer"
-
-
-def test_the_wish_picker_names_the_referee_under_soccer(public_tournament):
-    labels = {role.pk: wish_label(role) for role in wish_choices(public_tournament)}
-    assert labels[referee_role(public_tournament).pk] == "Soccer: Referee"
-    desk = RoleFactory(tournament=public_tournament, name="Desk")
-    assert wish_label(desk) == "Desk"
 
 
 # -- the card on the form ----------------------------------------------------------------
@@ -793,6 +786,9 @@ def test_the_wish_list_is_grouped_by_sport_with_one_label_pattern(public_tournam
     assert sports == sorted(sports, key=["Rescue", "OnStage", "Soccer"].index)
     assert "Soccer: Referee" in labels and not any("·" in label for label in labels)
     assert "Rescue: Judge" in labels  # "Rescue judge" in the same pattern
+    desk = RoleFactory(tournament=public_tournament, name="Desk")
+    assert wish_label(desk) == "Desk"
+    assert wish_label(referee_role(public_tournament)) == "Soccer: Referee"
 
 
 def test_the_card_names_teams_without_their_schools(client, volunteer, public_tournament, setup):

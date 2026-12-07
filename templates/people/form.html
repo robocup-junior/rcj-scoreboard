@@ -1,8 +1,8 @@
 {% extends "crud/form.html" %}
-{% load static ui form_extras %}
+{% load static ui %}
 {% comment %}
   The one page of a person (core.views.person_page.PersonUpdateView) and the Add person page: one <form>, one card per
-  section, Save and Delete person at the end. Header (name, status, who decided and when, the count of updated fields),
+  section, Save and Cancel at the end. Header (name, status, who decided and when, the count of updated fields),
   Roles (their wishes read-only next to the assigned roles), Days they can help, Referee (referees.manage in Soccer, a
   referee only), About them, the volunteer's note, Organizer notes, Sign-in account. The wishes and the referee's fields
   the application updated have an update row (people/_update_row.html); nothing is saved until Save. Personal details
@@ -150,7 +150,6 @@
   <div class="d-flex flex-wrap gap-2 mb-4 person-actions">
     <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
-    {% if object.pk and is_organizer %}<a class="btn btn-outline-danger ms-auto" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete person</a>{% endif %}
   </div>
 </form>
 

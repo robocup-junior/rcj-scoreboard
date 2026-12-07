@@ -64,10 +64,6 @@ class _RefereeScopedMixin(TournamentScopedMixin):
         url = self.url("tournament:person_edit", pk=self.referee.person_id)
         return append_next(url, next_url) + "#referee"
 
-    def staff_sees_reasons(self) -> bool:
-        """Hosts and admins: a conflict's reason may describe a family or school relationship."""
-        return Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS in self.staff.caps(None, Sport.SOCCER)
-
 
 STATUS_LABELS = {"active": "Active", "inactive": "Inactive"}
 

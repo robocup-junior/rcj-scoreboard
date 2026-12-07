@@ -127,12 +127,12 @@ class PersonUpdateView(
         }
         wishes = shown_wishes(person)
         ctx.update(
-            is_organizer=self.is_organizer,
             person=person,
             update_rows={row.key: row for row in rows},
             update_count=len(rows) + unread,
             first_update=rows[0] if rows else None,
             note_unread=bool(unread),
+            seen_note=(person.application_decided or {}).get("note", ""),
             updated=bool(rows) or unread or wishes_changed(person),
             wishes=[
                 {

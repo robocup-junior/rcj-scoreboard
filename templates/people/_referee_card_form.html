@@ -1,4 +1,3 @@
-{% load form_extras %}
 {# The Referee card of a person's page (core.views.person_referee), in the page's <form>: the referee's own fields, each with the update row of its application answer under it. Needs referee_form (core.forms.referee.RefereeCardForm), referee, tournament and update_rows. #}
 {% include "referee/_unassign_confirm.html" with form=referee_form %}
 
@@ -22,7 +21,7 @@
     {% include "tournament/_form_field.html" with field=referee_form.wanted_leagues %}
   </div>
   {% if not referee_form.leagues.field.queryset %}<p class="form-text">This tournament has no leagues yet. Eligibility can be added later.</p>{% endif %}
-  {% with u=update_rows|get_item:"leagues" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
+  {% include "people/_update_slot.html" with key="leagues" %}
 </section>
 
 <section class="person-sub" aria-labelledby="referee-org-title">
@@ -33,8 +32,8 @@
     {% include "tournament/_form_field.html" with field=referee_form.home_region %}
     {% include "tournament/_form_field.html" with field=referee_form.other_regions %}
   </div>
-  {% with u=update_rows|get_item:"organizations" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
-  {% with u=update_rows|get_item:"regions" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
+  {% include "people/_update_slot.html" with key="organizations" %}
+  {% include "people/_update_slot.html" with key="regions" %}
 </section>
 
 <section class="person-sub" aria-labelledby="referee-conflicts-title" id="conflicts">
@@ -44,8 +43,8 @@
   {% else %}
     <p class="form-text mt-0">This tournament has no soccer teams yet. Conflicts can be added later.</p>
   {% endif %}
-  {% with u=update_rows|get_item:"conflict_teams" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
-  {% with u=update_rows|get_item:"conflict_note" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
+  {% include "people/_update_slot.html" with key="conflict_teams" %}
+  {% include "people/_update_slot.html" with key="conflict_note" %}
   {% if conflicts %}
     <div class="table-wrap">
     <table class="table table-sm align-middle stack">

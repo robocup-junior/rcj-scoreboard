@@ -136,9 +136,10 @@ def test_detail_for_a_linked_low_role_hides_notes_and_shows_eligibility(client_f
     assert b"SECRET-internal-note" not in response.content
 
 
-def test_the_person_page_carries_next(host_client, tour, referee):
+def test_the_person_page_carries_next_and_cancels_back_to_it(host_client, tour, referee):
     response = host_client.get(person_url(tour, referee.person), {"next": BACK})
     assert response.context["next_url"] == BACK
+    assert f'href="{BACK}"'.encode() in response.content
 
 
 def test_list_links_carry_next(host_client, tour, referee):
@@ -185,11 +186,6 @@ def test_list_order_does_not_reveal_experience_to_non_managers(client_for, tour)
     RefereeFactory(tournament=tour, experience_level=None, person__last_name="Aaa")
     html = client_for("referee").get(_url("referee_list", tour)).content
     assert html.index(b"Aaa") < html.index(b"Zzz")
-
-
-def test_the_person_page_cancels_back_to_where_it_was_opened_from(host_client, tour, referee):
-    response = host_client.get(person_url(tour, referee.person), {"next": BACK})
-    assert f'href="{BACK}"'.encode() in response.content
 
 
 @pytest.mark.parametrize("name", ["referee_detail", "referee_edit"])
@@ -270,9 +266,8 @@ def test_the_old_referee_urls_save_nothing(host_client, tour, referee):
     assert referee.person.first_name == "Ada"
 
 
-@pytest.mark.parametrize("who", ["referee"])
-def test_without_the_capability_the_page_is_read_only(client_for, tour, referee, who):
-    client = client_for(who)
+def test_without_the_capability_the_page_is_read_only(client_for, tour, referee):
+    client = client_for("referee")
     page = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     assert "Lovelace" in page
     assert 'name="first_name"' not in page and "Delete" not in page

@@ -316,8 +316,8 @@ class Person(models.Model):
         help_text=(
             "What they answered on the referee card of the application: organizations, "
             "regions, leagues they can and want to referee, team conflicts and other "
-            "conflicts. Approval copies it into a new referee record only; for an existing "
-            "one the committee sees what changed."
+            "conflicts. A new referee record is filled from it; for an existing one the "
+            "committee sees what changed."
         ),
     )
     referee_answers_decided = models.JSONField(
@@ -326,7 +326,7 @@ class Person(models.Model):
         help_text=(
             "The referee answers as they were when the Soccer committee or an organizer last "
             "decided on this person (or made the referee record from them). What differs from "
-            "this copy is shown as updated in their application."
+            "this copy is shown as an update on their page."
         ),
     )
     application_decided = models.JSONField(
@@ -355,9 +355,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "When an approved person last changed anything in their application (wishes, join "
-            "link, details, note, referee answers, days, review numbers); cleared once a "
-            "decider saves their roles (Ruling G)."
+            "When an approved person last changed their wishes, referee answers or join link; "
+            "cleared once someone saves their page (Ruling G)."
         ),
     )
     decided_by = models.ForeignKey(

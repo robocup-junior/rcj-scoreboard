@@ -136,6 +136,10 @@ def test_new_wishes_mark_the_person_and_each_new_wish_is_marked_in_the_list(
     page = _page(client_for, tour, volunteer)
     html = page.content.decode()
     assert page.context["updated"] and page.context["update_count"] == 1
+    assert [(w["label"], w["new"]) for w in page.context["wishes"]] == [
+        ("Rescue: Judge", False),
+        ("Soccer: Referee", True),
+    ]
     # One way to show it: a pill on the new wish (with the role's own name) and one line to apply.
     assert re.search(r"Soccer: Referee <span class=\"pill warn\">New", html)
     assert html.count(">New<") == 1
@@ -266,10 +270,11 @@ def test_the_page_is_one_form_in_order_with_its_buttons_at_the_end(client_for, t
     assert titles == ["roles", "availability", "referee", "about", "note", "notes", "account"]
     assert html.count('id="person-form"') == 1
     assert html.index("person-header") < html.index('id="roles-title"')
-    # Save, Cancel and Delete person close the form; nothing is sticky; no delete for the record.
+    # Save and Cancel close the form; nothing is sticky; the page deletes nothing (Everyone does).
     form_end = html.index("</form>", html.index('id="person-form"'))
     assert html.index('id="account-title"') < html.index(">Save</button>") < form_end
-    assert html.index(">Save</button>") < html.index(">Delete person</a>") < form_end
+    assert html.index(">Save</button>") < html.index(">Cancel</a>") < form_end
+    assert "Delete" not in html[html.index('id="person-form"') :]
     assert "page-actions" not in html and "Delete referee record" not in html
     assert html.count(">Save</button>") == 1
     # The one place for each thing.
@@ -282,7 +287,7 @@ def test_the_page_is_one_form_in_order_with_its_buttons_at_the_end(client_for, t
 
 def test_a_committee_has_save_but_no_delete_and_no_organizer_notes(client_for, tour, volunteer):
     html = _page(client_for, tour, volunteer, "rescue.committee").content.decode()
-    assert ">Save</button>" in html and "Delete person" not in html
+    assert ">Save</button>" in html
     assert 'id="notes-title">Preferences and experience' in html
     assert "Organizer notes" not in html and 'id="note-title"' in html
 
@@ -303,17 +308,6 @@ def test_an_applicant_page_says_they_are_waiting(client_for, tour):
     )
     html = _page(client_for, tour, applicant).content.decode()
     assert "Waiting for approval" in html and "Volunteer applications" in html
-
-
-def test_the_roles_card_lists_their_wishes_with_the_new_one_marked(client_for, tour, volunteer):
-    _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
-    page = _page(client_for, tour, volunteer)
-    wishes = page.context["wishes"]
-    assert [(w["role_name"], w["new"]) for w in wishes] == [
-        ("Rescue: Judge", False),
-        ("Soccer: Referee", True),
-    ]
-    assert "Their wishes" in page.content.decode()
 
 
 # -- the referee record follows the role -------------------------------------------------------------

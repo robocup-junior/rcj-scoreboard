@@ -5,7 +5,7 @@ organizers and the Soccer committee (:func:`may_see_answers`). They fill a NEW r
 (``soccer.Referee``) once (:func:`apply_answers`, called from
 ``core.people.service.ensure_referee`` when it creates one). From then on the committee owns the
 record: later answers never change it. What changed in them since the Soccer committee or an
-organizer last decided on the person is shown on the person's page, one row per field, for the
+organizer last saved the person's page is shown on the person's page, one row per field, for the
 committee to take over or keep (``core.people.updates.referee_rows``): the answers are compared
 with ``Person.referee_answers_decided``, the copy :func:`keep_decided` takes then (and when the
 referee record is made from them), so what the committee removed on purpose stays removed.
