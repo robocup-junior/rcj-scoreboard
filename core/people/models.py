@@ -329,6 +329,15 @@ class Person(models.Model):
             "this copy is shown as updated in their application."
         ),
     )
+    application_decided = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "The rest of the application (wishes, details with the note, days, review numbers) "
+            "as it was when a decider last decided on this person. What differs from this copy "
+            "is shown as updated in their application, field by field."
+        ),
+    )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
     languages = models.CharField(max_length=200, blank=True, default="")
     application_note = models.TextField(

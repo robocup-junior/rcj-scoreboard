@@ -401,46 +401,6 @@ def test_a_new_application_never_changes_an_existing_referee(
     assert NOTE_HEADING not in person.notes
 
 
-def test_the_committee_sees_what_the_application_adds_and_nobody_else_does(
-    client_for, public_tournament, setup, reapplied
-):
-    public_tournament.volunteers_may_decide_requests = False
-    public_tournament.save()
-    referee, match = reapplied
-    approved = reverse("tournament:applications_approved", kwargs={"slug": public_tournament.slug})
-    kwargs = {"slug": public_tournament.slug, "pk": referee.pk}
-    person_url = reverse(
-        "tournament:person_edit", kwargs={"slug": public_tournament.slug, "pk": referee.person.pk}
-    )
-
-    for kind, sees in (("host", True), ("soccer.committee", True), ("rescue.committee", False)):
-        page = client_for(kind).get(approved)
-        html = page.content.decode()
-        assert ("Updated in their application" in html) is sees, kind
-        if sees:
-            [row] = page.context["people"]
-            assert dict(row.referee_updates) == {
-                "Wants to referee": setup["sl"].name,  # once, not also under "Leagues to add"
-                "Organizations": "Robo Club",
-                "Conflicts with teams": f"Alpha ({setup['se'].abbrev})",
-                "Other conflicts": "My cousin plays for Alpha",
-            }
-
-    # The person's page, at the Referee card, shows it to organizers and the Soccer committee,
-    # and flags the match; the referee's old page forwards there.
-    for kind in ("host", "soccer.committee"):
-        page = client_for(kind).get(
-            reverse("tournament:referee_detail", kwargs=kwargs), follow=True
-        )
-        assert "Updated in their application" in page.content.decode(), kind
-        assert page.context["application_conflict_matches"] == [match]
-        assert page.redirect_chain[-1][0].startswith(person_url)
-    rescue = client_for("rescue.committee").get(person_url)
-    assert rescue.status_code == 403
-    # Nothing was unassigned by looking.
-    assert referee.match_assignments.filter(match=match).exists()
-
-
 def _decide(client, tournament, person, roles=None):
     return client.post(
         reverse(
@@ -451,89 +411,208 @@ def _decide(client, tournament, person, roles=None):
     )
 
 
-def test_the_block_stays_until_the_soccer_committee_decides(
+def _rows(referee):
+    from core.people.updates import referee_rows
+
+    return {row.key: row for row in referee_rows(referee)}
+
+
+def test_the_committee_sees_the_updated_fields_and_nobody_else_does(
     client_for, public_tournament, setup, reapplied
 ):
-    from django.utils import timezone
-
-    from core.people.referee_answers import answer_conflict_matches, answer_differences
+    from core.people.updates import referee_updated_ids
+    from core.scopes import staff_snapshot
+    from tests.helpers import make_caller
 
     public_tournament.volunteers_may_decide_requests = False
     public_tournament.save()
     referee, match = reapplied
     person = referee.person
+    page_url = reverse(
+        "tournament:person_edit", kwargs={"slug": public_tournament.slug, "pk": person.pk}
+    )
+
+    rows = _rows(referee)
+    # Only what the application changed since the last decision and the record lacks.
+    assert set(rows) == {"leagues", "organizations", "conflict_teams", "conflict_note"}
+    assert rows["leagues"].kind == "waiting"
+    assert setup["sl"].name in rows["leagues"].now and setup["sl"].name not in rows["leagues"].was
+    assert rows["conflict_teams"].now == f"adds Alpha ({setup['se'].abbrev})"
+    assert match.code in rows["conflict_teams"].extra  # the match they referee against them
+    assert rows["conflict_note"].actions == ("keep",)
+
+    for kind, sees in (("host", True), ("soccer.committee", True), ("rescue.committee", False)):
+        staff = staff_snapshot(make_caller(kind, public_tournament), public_tournament)
+        assert (person.pk in referee_updated_ids(staff, [person])) is sees, kind
+    for kind in ("host", "soccer.committee"):
+        page = client_for(kind).get(
+            reverse(
+                "tournament:referee_detail",
+                kwargs={"slug": public_tournament.slug, "pk": referee.pk},
+            ),
+            follow=True,
+        )
+        html = page.content.decode()
+        assert page.redirect_chain[-1][0].startswith(page_url)
+        assert html.count("data-field-update") >= 4 and "Go to the first" in html, kind
+        assert set(page.context["update_rows"]) == set(rows)
+    assert client_for("rescue.committee").get(page_url).status_code == 403
+    # Nothing was unassigned by looking.
+    assert referee.match_assignments.filter(match=match).exists()
+
+
+def test_use_this_applies_to_the_record_and_settles_only_that_row(
+    host_client, public_tournament, setup, reapplied
+):
+    from core.tests.person_page_helpers import post_person_page
+
+    referee, _match = reapplied
+    # What "Use this" fills in the browser: the application's leagues, posted with the choice.
+    response = post_person_page(
+        host_client,
+        public_tournament,
+        referee.person,
+        {"leagues": [setup["se"].pk, setup["sl"].pk], "wanted_leagues": [setup["sl"].pk]},
+        settle__leagues="take",
+    )
+    assert response.status_code == 302, response.context["referee_form"].errors
+    referee.refresh_from_db()
+    assert dict(referee.league_eligibilities.values_list("league_id", "wants")) == {
+        setup["se"].pk: False,
+        setup["sl"].pk: True,
+    }
+    referee.person.refresh_from_db()
+    assert referee.person.referee_answers_decided["can"] == [setup["se"].pk, setup["sl"].pk]
+    assert set(_rows(referee)) == {"organizations", "conflict_teams", "conflict_note"}
+
+
+def test_keep_current_settles_without_changing_the_record(
+    host_client, public_tournament, setup, reapplied
+):
+    from core.tests.person_page_helpers import post_person_page
+
+    referee, _match = reapplied
+    post_person_page(host_client, public_tournament, referee.person, settle__organizations="keep")
+    referee.refresh_from_db()
+    assert referee.organizations == []
+    assert "organizations" not in _rows(referee)
+    assert "leagues" in _rows(referee)  # a row left alone stays
+
+
+def test_a_referee_only_update_can_be_decided_and_clears(
+    client_for, public_tournament, setup, reapplied
+):
+    """Rosa's case: the answers differ from the last decision but nothing else changed. The
+    Approved tab offers Save for her, and saving settles every row."""
+    public_tournament.volunteers_may_decide_requests = False
+    public_tournament.save()
+    referee, _match = reapplied
+    person = referee.person
+    assert person.wishes_changed_at is None
+    approved = reverse("tournament:applications_approved", kwargs={"slug": public_tournament.slug})
+    page = client_for("soccer.committee").get(approved)
+    [row] = page.context["people"]
+    assert row.updated and row.awaits_decision and not row.wishes_changed
+    assert "(1 updated)" in page.content.decode() and "Updated</span>" in page.content.decode()
+
+    assert _decide(client_for("soccer.committee"), public_tournament, person).status_code == 302
+
+    person.refresh_from_db()
+    assert person.referee_answers_decided == person.referee_answers
+    assert person.application_decided  # the rest of the application is kept as seen, too
+    assert _rows(referee) == {}
+    page = client_for("soccer.committee").get(approved)
+    assert not page.context["people"][0].updated
+    assert "(1 updated)" not in page.content.decode()
+
+
+def test_a_rescue_decider_clears_their_part_and_leaves_the_referee_rows(
+    client_for, public_tournament, setup, reapplied
+):
+    from django.utils import timezone
+
+    from core.people.updates import referee_updated_ids
+    from core.scopes import staff_snapshot
+    from tests.helpers import make_caller
+
+    public_tournament.volunteers_may_decide_requests = False
+    public_tournament.save()
+    referee, _match = reapplied
+    person = referee.person
     person.wishes_changed_at = timezone.now()  # they sent the form again
-    person.save(update_fields=["wishes_changed_at"])
     person.preferred_roles = [
         {**role_wish(permission_role(public_tournament, "rescue.judge")), "rank": 1},
         {**role_wish(referee_role(public_tournament)), "rank": 2},
     ]
-    person.save(update_fields=["preferred_roles"])
-    assert answer_differences(referee) and answer_conflict_matches(referee) == [match]
+    person.save(update_fields=["wishes_changed_at", "preferred_roles"])
 
-    # A Rescue committee decides the changed wishes: the mark clears, the block stays.
     assert _decide(client_for("rescue.committee"), public_tournament, person).status_code == 302
+
     person.refresh_from_db()
     assert person.wishes_changed_at is None and person.decided_at is not None
-    assert person.referee_answers_decided == {"can": [setup["se"].pk]}
-    assert answer_differences(referee)
-    approved = reverse("tournament:applications_approved", kwargs={"slug": public_tournament.slug})
-    assert "Updated in their application" in client_for("host").get(approved).content.decode()
-
-    # The Soccer committee decides: the block is gone.
-    person.wishes_changed_at = timezone.now()
-    person.save(update_fields=["wishes_changed_at"])
+    assert person.application_decided["wishes"] == person.preferred_roles  # their part advanced
+    assert person.referee_answers_decided == {"can": [setup["se"].pk]}  # the referee part did not
+    assert _rows(referee)  # the rows wait for organizers and the Soccer committee
+    host = staff_snapshot(make_caller("host", public_tournament), public_tournament)
+    assert referee_updated_ids(host, [person]) == {person.pk}
+    # The mark does not stay stuck for them: a Soccer decision settles the rest.
     assert _decide(client_for("soccer.committee"), public_tournament, person).status_code == 302
     person.refresh_from_db()
     assert person.referee_answers_decided == person.referee_answers
-    assert answer_differences(referee) == []
-    assert answer_conflict_matches(referee) == []
-
-    # A later change shows again, and only that.
-    person.referee_answers = {**person.referee_answers, "organizations": ["Robo Club", "Nord"]}
-    person.save(update_fields=["referee_answers"])
-    assert dict(answer_differences(referee)) == {"Organizations": "Nord"}
+    assert _rows(referee) == {}
 
 
 def test_a_choice_the_committee_made_stays_made(public_tournament, setup, reapplied):
-    from core.people.referee_answers import answer_differences, keep_decided
+    from core.people.referee_answers import keep_decided
 
     referee, _ = reapplied
     keep_decided(referee.person)
     # They never gave the second league and took Alpha off on purpose: it does not come back.
     assert not referee.conflicts.exists()
     assert not referee.league_eligibilities.filter(league=setup["sl"]).exists()
-    assert answer_differences(referee) == []
+    assert _rows(referee) == {}
 
 
-def test_a_longer_note_that_starts_like_the_old_one_shows_in_full(public_tournament, reapplied):
-    from core.people.referee_answers import answer_differences, keep_decided
+def test_a_dropped_organization_shows_as_a_row_and_a_longer_note_in_full(
+    public_tournament, reapplied
+):
+    from core.people.referee_answers import keep_decided
 
     referee, _ = reapplied
     person = referee.person
+    referee.organizations = ["Robo Club", "Nord"]
+    referee.save(update_fields=["organizations"])
+    person.referee_answers = {**person.referee_answers, "organizations": ["Robo Club", "Nord"]}
+    person.save(update_fields=["referee_answers"])
     keep_decided(person)
     note = "My cousin plays for Alpha, and a friend plays for Beta."
-    person.referee_answers = {**person.referee_answers, "conflict_note": note}
+    person.referee_answers = {
+        **person.referee_answers,
+        "organizations": ["Robo Club"],
+        "conflict_note": note,
+    }
     person.save(update_fields=["referee_answers"])
-    assert dict(answer_differences(referee)) == {"Other conflicts": note}
+    rows = _rows(referee)
+    assert (
+        rows["organizations"].was == "Robo Club; Nord" and rows["organizations"].now == "Robo Club"
+    )
+    assert rows["conflict_note"].now == note
 
 
 def test_a_new_referee_starts_with_its_answers_seen(
     client, client_for, volunteer, public_tournament, setup
 ):
-    from core.people.referee_answers import answer_differences
-
     _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
     person = Person.objects.get(user=volunteer)
     _decide(client_for("host"), public_tournament, person)
     person.refresh_from_db()
     assert person.referee_answers_decided == person.referee_answers
     referee = public_tournament.referees.get(person=person)
-    assert answer_differences(referee) == []
+    assert _rows(referee) == {}
     # The committee drops a league and a conflict on purpose: they do not come back.
     referee.league_eligibilities.filter(league=setup["se"]).delete()
     referee.conflicts.all().delete()
-    assert answer_differences(referee) == []
+    assert _rows(referee) == {}
 
 
 # -- the experience level -----------------------------------------------------------------

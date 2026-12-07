@@ -19,7 +19,7 @@ def test_ck_ref1_03_04_05_list_columns_and_no_times_on_the_referee_card(host_pag
     expect(page.get_by_role("link", name="New referee", exact=False)).to_have_count(0)
     expect(page.get_by_role("link", name="Nora NoTimes", exact=False)).to_be_visible()
     page.get_by_role("link", name="Nora NoTimes", exact=False).click()  # the person's page
-    card = page.locator("#referee[data-referee-card]")
+    card = page.locator("#referee")
     expect(card).to_be_visible()
     expect(card.locator('input[type="time"], input[type="datetime-local"]')).to_have_count(0)
     expect(page.get_by_text("First availability", exact=True)).to_have_count(0)
@@ -65,7 +65,7 @@ def test_the_referee_card_on_the_person_page_saves_with_the_person(host_page, sm
     )
     page.goto(f"/t/{smoke.tournament.slug}/referees/{referee.pk}/")  # the old URL forwards
     assert page.url.split("#")[0].endswith(f"/people/{referee.person_id}/edit/")
-    card = page.locator("#referee[data-referee-card]")
+    card = page.locator("#referee")
     expect(card).to_be_visible()
     page.get_by_label("First name").fill("Olga")
     card.get_by_label("Organizations / schools").fill("Robo Club")

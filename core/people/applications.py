@@ -40,6 +40,7 @@ from core.people.default_roles import (
 )
 from core.people.models import REFEREE_WISH, Person, Role, share_leagues
 from core.people.service import assignable_roles, set_account
+from core.people.updates import referee_updated_ids, snapshot
 from core.roles import ROLES, Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
@@ -171,7 +172,8 @@ def decidable_count(user, slug, staff, where=AWAITING) -> int:
 
 def decidable_applications(user, tournament, staff, people) -> list[Person]:
     """The applications among ``people`` (a queryset of the tournament's people) that ``user``
-    may decide, in the queryset's order. Each gets ``wishes_changed`` and ``awaits_decision``;
+    may decide, in the queryset's order. Each gets ``wishes_changed``, ``referee_updated``, ``updated`` (either of the two) and
+    ``awaits_decision`` (applied or updated);
     one awaiting a decision also gets ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
         people.select_related("user", "join_link", "decided_by").prefetch_related(
@@ -184,9 +186,16 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
         person.pk: decider_kind(user, tournament, staff, person, peer=peer) for person in people
     }
     people = [person for person in people if kinds[person.pk]]
+    # An organizer or the Soccer committee also has an update to settle when the referee's answers
+    # differ from what they last decided on (core.people.updates); anyone else never sees it.
+    referee_updated = referee_updated_ids(
+        staff, [person for person in people if person.status == Person.Status.APPROVED]
+    )
     for person in people:
         person.wishes_changed = wishes_changed(person)
-        person.awaits_decision = awaits_decision(person)
+        person.referee_updated = person.pk in referee_updated
+        person.updated = person.wishes_changed or person.referee_updated
+        person.awaits_decision = person.status == Person.Status.APPLIED or person.updated
     add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
     return people
 
@@ -413,6 +422,10 @@ def record_application(
         )
     if person.status == Person.Status.APPROVED:
         before = _application_state(person)
+        if not person.application_decided:
+            # Approved without a decision (a link that approves at once, or added by hand): what
+            # they had until now is what a decider would have seen.
+            person.application_decided = snapshot(person)
         person.add_wishes(picks)
         person.add_referee_wishes(leagues, offer=offer)
         for name, value in details.items():

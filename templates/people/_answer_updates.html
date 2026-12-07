@@ -1,7 +1,0 @@
-{# What changed in a referee's application answers since an organizer or the Soccer committee last decided on them (core.people.referee_answers.answer_differences): shown to those two, who apply it by hand on the referee page. Needs rows ((label, text) pairs). #}
-<div class="alert alert-info py-2 small" data-application-updates>
-  <strong>Updated in their application.</strong> Not applied to the referee: the committee changes the referee by hand. It stays until an organizer or the Soccer committee decides on them.
-  <dl class="mb-0 mt-1">
-    {% for label, text in rows %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text|linebreaksbr }}</dd>{% endfor %}
-  </dl>
-</div>

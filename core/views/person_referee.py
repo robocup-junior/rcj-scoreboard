@@ -12,9 +12,9 @@ from functools import cached_property
 
 from django.db import transaction
 
-from core.forms.referee import RefereeCardForm, RefereeConflictAddForm
+from core.forms.referee import RefereeCardForm
 from core.models import Team
-from core.people.referee_answers import answer_conflict_matches, answer_differences
+from core.people.updates import referee_rows
 from core.roles import Cap, Sport
 from soccer.models import Referee
 from soccer.referees.assignments import UnassignNeedsConfirmation
@@ -101,16 +101,26 @@ class PersonRefereeCardMixin:
             with transaction.atomic():
                 self.object = form.save()
                 self.save_referee(self.object)
-                return form.sync_related(self.object, granted_by=self.request.user)
+                granted = form.sync_related(self.object, granted_by=self.request.user)
+                self.settle_updates(self.object)
+                return granted
         except UnassignNeedsConfirmation as exc:
             # Nothing was saved: show the matches and ask before unassigning.
             self.referee_form.ask_unassign(exc)
             return None
 
+    def settle_updates(self, person) -> None:
+        """Hook, in the save's transaction: the rows of the page the user settled."""
+
     def finish_referee(self) -> None:
         """After the commit: the alerts for conflicts the save made."""
         if self.referee_form is not None:
             notify_new_conflicts(self.tournament)
+
+    @cached_property
+    def referee_update_rows(self) -> list:
+        """The updated fields of the referee's answers (``core.people.updates.referee_rows``)."""
+        return referee_rows(self.referee) if self.referee is not None else []
 
     def referee_context(self) -> dict:
         """The Referee card's context: the form and the parts below the page's form."""
@@ -131,14 +141,9 @@ class PersonRefereeCardMixin:
                 and counts.suggested != referee.past_events
                 else []
             ),
-            # What their application says that this record does not: applied by hand, never
-            # automatically (the committee owns the record).
-            "application_updates": answer_differences(referee),
-            "application_conflict_matches": answer_conflict_matches(referee),
             "derived_conflicts": derived_conflicts(self.tournament, referee),
             "can_see_reasons": reasons,
             "conflicts": referee.conflicts.select_related("team__league").order_by(
                 "team__league__order", "team__league__abbrev", "team__name", "id"
             ),
-            "conflict_form": RefereeConflictAddForm(referee=referee, can_see_reasons=reasons),
         }

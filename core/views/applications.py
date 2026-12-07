@@ -40,15 +40,10 @@ from core.people.applications import (
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
-from core.people.referee_answers import (
-    answer_differences,
-    answer_names,
-    describe,
-    keep_decided,
-    may_see_answers,
-)
+from core.people.referee_answers import answer_names, describe, keep_decided, may_see_answers
 from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
 from core.people.slot_manager import SlotManagerNoticeMixin
+from core.people.updates import keep_application, referee_updated_ids
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.views.volunteer_form import _decision_toast_text, approve, make_referee
 from core.web.saved_filters import (
@@ -60,6 +55,7 @@ from core.web.saved_filters import (
 )
 from core.web.ui import tab_items
 from documents.review_offers import offer_labels
+from soccer.models import Referee
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +136,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             self.request.user, self.tournament, self.staff, people.order_by("applied_at", "id")
         )
         if self.tab == "approved":
-            rows.sort(key=lambda person: not person.wishes_changed)  # changed wishes first
+            rows.sort(key=lambda person: not person.updated)  # updated applications first
         whole = whole_day_hours(self.tournament)
         for person in rows:
             person.day_picks = day_picks(person, whole=whole)
@@ -173,37 +169,51 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         committees = {s.value for s in Sport if Cap.VOLUNTEERS_MANAGE in self.staff.caps(None, s)}
         return committees | peer_sports(self.request.user, self.tournament)
 
+    def _updated_count(self) -> int:
+        """Approved people the caller may decide whose application is updated: changed since the
+        last decision, or (for those who read the answers) a referee's answers with an open row."""
+        changed = decidable_count(
+            self.request.user, self.tournament.slug, self.staff, where=CHANGED
+        )
+        if not self.sees_referee_answers:
+            return changed
+        referees = self.tournament.people.filter(
+            status=Person.Status.APPROVED, referee__isnull=False
+        ).exclude(referee_answers={})
+        return changed + sum(
+            person.referee_updated and not person.wishes_changed
+            for person in decidable_applications(
+                self.request.user, self.tournament, self.staff, referees
+            )
+        )
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         rows = self._rows()
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         people = [person for person in rows if self._matches(person, state.values)]
         offers = offer_labels(people, self._offer_sports())
-        answer_lookup = answer_names(people) if self.sees_referee_answers else None
-        referees = {}
-        if answer_lookup:
-            from soccer.models import Referee
-
-            # A person who already has a referee record: what their answers add is shown to the
-            # committee, never applied.
-            referees = {
-                referee.person_id: referee
-                for referee in Referee.objects.filter(person__in=people)
-                .select_related("person")
-                .prefetch_related("league_eligibilities", "conflicts")
-            }
+        # A person with a referee record has their answers on the person's page, with what
+        # changed; the row keeps the full answers only for someone who has no record yet.
+        with_record = set(
+            Referee.objects.filter(person__in=people).values_list("person_id", flat=True)
+        )
+        waiting_people = [person for person in people if person.pk not in with_record]
+        answer_lookup = (
+            answer_names(waiting_people) if self.sees_referee_answers and waiting_people else None
+        )
         for person in people:
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = sorted(
                 person.preferred_roles or [], key=lambda wish: wish["rank"]
             )
             person.availability_lines = availability_lines(person.day_picks)
-            person.referee_card = describe(person, answer_lookup) if answer_lookup else []
-            referee = referees.get(person.pk)
-            person.referee_updates = (
-                answer_differences(referee, answer_lookup) if referee is not None else []
+            person.referee_card = (
+                describe(person, answer_lookup)
+                if answer_lookup and person.pk not in with_record
+                else []
             )
-            if person.wishes_changed and person.join_link_id:
+            if person.updated and person.join_link_id:
                 person.requested_roles = [role.label for role in person.join_link.roles.all()]
         sport_choices = dict(League.Type.ordered_choices())
         role_choices = {name: name for name in self.role_names}
@@ -222,13 +232,11 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 ),
             )
         )
-        changed = decidable_count(
-            self.request.user, self.tournament.slug, self.staff, where=CHANGED
-        )
+        changed = self._updated_count()
         tabs = application_tabs(self, self.tab)
         for item in tabs:
             if item["key"] == "approved" and changed:
-                item["label"] = f"{item['label']} ({changed} changed)"
+                item["label"] = f"{item['label']} ({changed} updated)"
         ctx.update(
             tab=self.tab,
             tabs=tabs,
@@ -334,7 +342,12 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             lock_tournament(self.tournament.pk)
             # A double click, or a second decider at the same moment, finds it decided.
             person = Person.objects.select_for_update().filter(pk=self.target.pk).first()
-            changed = person is not None and decision == "approve" and wishes_changed(person)
+            changed = (
+                person is not None
+                and decision == "approve"
+                and person.status == Person.Status.APPROVED
+                and (wishes_changed(person) or bool(referee_updated_ids(self.staff, [person])))
+            )
             if person is None or not (person.status == Person.Status.APPLIED or changed):
                 person = None
             elif decision == "approve":
@@ -387,9 +400,11 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 decided_by=actor,
                 disciplines=person.join_link.join_disciplines if person.join_link_id else (),
             )
+        # Any decider saw the application as it is now: what changes later is "updated".
+        keep_application(person)
         if may_see_answers(self.staff):
-            # They saw the referee answers as they are now: what changes later is "updated".
-            # A Rescue or OnStage committee's decision does not move this.
+            # Only organizers and the Soccer committee read the referee answers: a Rescue or
+            # OnStage committee's decision leaves those rows for them.
             keep_decided(person)
         roles = self._picked(person)
         if person.user_id is not None and not person.user.is_active:

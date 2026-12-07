@@ -1,0 +1,7 @@
+{# One checkbox with its label beside it. Needs ``field``; ``label`` replaces the field's label. #}
+{% load form_extras %}
+<div class="form-check mb-1">
+  {{ field|render_with_error_aria }}
+  <label class="form-check-label" for="{{ field.id_for_label }}">{{ label|default:field.label }}</label>
+</div>
+{% if field.errors %}<div class="invalid-feedback d-block mb-1">{{ field.errors }}</div>{% endif %}

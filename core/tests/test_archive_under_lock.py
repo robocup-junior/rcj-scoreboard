@@ -73,7 +73,6 @@ from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
     RefereeFactory,
-    RefereeTeamConflictFactory,
     make_soccer_stage,
     report_match,
 )
@@ -420,20 +419,6 @@ def test_person_page_refuses_an_archive_after_dispatch(
     data = person_page_data(referee.person, first_name="Renamed")
     _assert_locked_page(host_client.post(url, data))
     assert Referee.objects.get(pk=referee.pk).person.first_name == "Ada"
-
-
-def test_conflict_add_and_remove_refuse_an_archive_after_dispatch(
-    host_client, tournament, archive_after_dispatch
-):
-    referee = RefereeFactory(tournament=tournament)
-    league = LeagueFactory(tournament=tournament)
-    kept = RefereeTeamConflictFactory(referee=referee, team=TeamFactory(league=league))
-    other = TeamFactory(league=league)
-    add_url = _tournament_url("referee_conflict_create", tournament, pk=referee.pk)
-    _assert_locked_page(host_client.post(add_url, {"teams": [other.pk]}))
-    delete_url = _tournament_url("referee_conflict_delete", tournament, pk=referee.pk, cid=kept.pk)
-    _assert_locked_page(host_client.post(delete_url))
-    assert list(RefereeTeamConflict.objects.values_list("pk", flat=True)) == [kept.pk]
 
 
 def test_update_conflicts_refuses_an_archive_after_the_check(tournament):

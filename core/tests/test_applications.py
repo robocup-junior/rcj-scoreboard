@@ -438,7 +438,7 @@ class TestWishesChanged:
         picks = {tick.key: tick for tick in row.role_picks}
         assert picks[str(inspector.pk)].checked
         html = page.content.decode()
-        assert "Changed</span>" in html and "Inspectors" in html
+        assert "Updated</span>" in html and "Inspectors" in html
         assert page.context["nav_application_count"] == 1
         assert changed.status == "approved"
 
@@ -504,12 +504,12 @@ class TestWishesChanged:
         host_client = client_for("host")
         waiting = host_client.get(_url("applications", public_tournament))
         assert waiting.context["people"] == []
-        assert "1 approved person changed their wishes" in waiting.content.decode()
+        assert "1 approved person updated their application" in waiting.content.decode()
         approved = host_client.get(_url("applications_approved", public_tournament))
         [row] = approved.context["people"]
         assert row.pk == added.pk and row.wishes_changed
         labels = [tab["label"] for tab in approved.context["tabs"]]
-        assert labels[1] == "Approved (1 changed)"
+        assert labels[1] == "Approved (1 updated)"
 
     def test_a_forged_post_on_changed_wishes_gives_only_what_was_offered(self, tournament, changed):
         peer = make_caller("soccer.inspector", tournament)  # an approved person: a peer

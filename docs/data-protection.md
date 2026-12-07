@@ -51,7 +51,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   Referee card, as "Updated in their application", for the committee to apply by hand). That list
   is what changed since the Soccer committee or an organizer last decided on the person
   (`Person.referee_answers_decided` keeps that copy; a Rescue or OnStage committee's decision
-  does not advance it), until the person is deleted. The free text goes into the person's notes, which only organizers read. The
+  does not advance it; `Person.application_decided` keeps the same kind of copy of the rest of
+  the application, wishes, details with the note, days and review numbers, which any decider's
+  decision advances; both are masked in the audit log), until the person is deleted. The free text goes into the person's notes, which only organizers read. The
   Volunteer applications page shows the answers only to organizers and the Soccer committee;
   another sport's committee or a fellow volunteer who decides the application does not see them.
 - **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21
@@ -70,7 +72,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   volunteers or referees who may decide (where the organizers allow it) decide only on the
   tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
   excerpt of up to 80 characters. In the audit log gender, age, languages, the note and the
-  referee card's answers (and the copy the committee last decided on) are masked;
+  referee card's answers (and the copies the deciders last decided on) are masked;
   days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
   tournament like the rest of the person. A person's notes are for organizers only: the person's
   page (the only page of a person, with the Referee card for a referee) shows them to organizers alone.

@@ -53,16 +53,16 @@
           {% include "people/_row_name.html" %}
         </td>
         <td data-label="Country">
-          {{ person.country.name }}
+          {{ person.country.name|default:"—" }}
         </td>
         <td data-label="Age">
           {{ person.age|default:"—" }}
         </td>
         <td data-label="Gender">
-          {{ person.get_gender_display }}
+          {{ person.get_gender_display|default:"—" }}
         </td>
         <td data-label="English">
-          {{ person.get_english_proficiency_display }}
+          {{ person.get_english_proficiency_display|default:"—" }}
         </td>
         <td data-label="Experience" class="text-end">
           {{ person.experience_count }}

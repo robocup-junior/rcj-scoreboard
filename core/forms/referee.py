@@ -156,20 +156,26 @@ class RefereeCardForm(UnassignConfirmMixin, forms.ModelForm):
 
     organizations = OrganizationsField()
 
-    notify = forms.BooleanField(required=False, label="Schedule emails")
+    notify = forms.BooleanField(
+        required=False,
+        label="Schedule emails",
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
     notify_consent = forms.BooleanField(
         required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
         label="The referee agreed to receive schedule emails",
         help_text="Needs the sign-in email above. The referee can switch the emails off themselves.",
     )
 
     conflict_teams = conflict_teams_field(
-        required=False, label="Conflicts of interest", help_text=CONFLICT_EDIT_HELP
+        required=False, label="Teams they must not referee", help_text=CONFLICT_EDIT_HELP
     )
 
     class Meta:
         model = Referee
         fields = ["active", "experience_level", "past_events", "organizations"]
+        widgets = {"active": forms.CheckboxInput(attrs={"class": "form-check-input"})}
 
     def __init__(self, *args, tournament, recorded_by=None, **kwargs):
         kwargs.setdefault("prefix", "referee")
@@ -360,37 +366,6 @@ def conflict_reason_field(rows):
         widget=forms.Textarea(attrs={"rows": rows}),
         help_text=REASON_HELP,
     )
-
-
-class RefereeConflictAddForm(UnassignConfirmMixin, forms.Form):
-    """Add conflicts with several teams at once; ``reason`` exists only for hosts.
-
-    Teams that already have a conflict are not offered but still accepted, so a repeated
-    submit is a no-op instead of an error.
-    """
-
-    teams = conflict_teams_field(label="Teams", help_text=CONFLICT_HELP)
-    reason = conflict_reason_field(rows=2)
-
-    def __init__(self, *args, referee, can_see_reasons, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.referee = referee
-        existing = set(referee.conflicts.values_list("team_id", flat=True))
-        self.fields["teams"].choices = conflict_team_choices(referee.tournament, exclude=existing)
-        self.fields["teams"].also_valid = frozenset(str(pk) for pk in existing)
-        if not can_see_reasons:
-            del self.fields["reason"]
-
-    def clean_teams(self):
-        return set(self.cleaned_data["teams"])
-
-    def save(self):
-        update_conflicts(
-            self.referee,
-            add=self.cleaned_data["teams"],
-            reason=self.cleaned_data.get("reason", ""),
-            unassign=self.confirmed_unassign(),
-        )
 
 
 class RefereeConflictReasonForm(forms.ModelForm):

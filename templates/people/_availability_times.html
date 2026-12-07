@@ -24,6 +24,7 @@
       </span>
       {% include "people/_field_errors.html" with field=row.start %}
       {% include "people/_field_errors.html" with field=row.end %}
+      {% if row.update %}<div class="field-update-wrap w-100">{% include "people/_update_row.html" with u=row.update %}</div>{% endif %}
     </li>
     {% endfor %}
   </ul>

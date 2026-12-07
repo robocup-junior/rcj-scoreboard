@@ -4,6 +4,8 @@ is stored, so a test names only what it changes."""
 
 from django.urls import reverse
 
+from core.forms.availability import availability_initial
+from core.people.availability import day_picks
 from core.people.service import assigned_tokens
 from soccer.models import Referee
 
@@ -37,8 +39,20 @@ def person_page_data(person, card=None, **fields) -> dict:
         "first_name": person.first_name,
         "last_name": person.last_name,
         "email": person.email or (person.user.email if person.user_id else ""),
+        "external_id": person.external_id or "",
+        "gender": person.gender,
+        "age": "" if person.age is None else person.age,
+        "country": person.country.code if person.country else "",
+        "english_proficiency": person.english_proficiency,
+        "tshirt_size": person.tshirt_size,
+        "languages": person.languages,
+        "notes": person.notes,
+        "preferences": person.preferences,
+        "experience": list(person.experience.values_list("pk", flat=True)),
+        "disciplines": person.discipline_list,
         "assigned_roles": sorted(assigned_tokens([person])[person.pk]),
-        "confirm_availability": "on",  # the post sends no days: the hours go, as the box allows
+        "confirm_availability": "on",  # a day left out goes, as the box allows
+        **availability_initial(day_picks(person)),
     }
     if person.user_id:
         data["link_account"] = "on"

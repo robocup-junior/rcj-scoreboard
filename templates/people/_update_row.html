@@ -1,0 +1,21 @@
+{# One updated field of a person's page (core.people.updates.UpdateRow, as ``u``): the old and the new value and the buttons that settle it. static/js/update_rows.js fills the field for the button that changes a value in the browser, and the hidden input says what was chosen; nothing is saved until Save. Pass ``u`` (and ``hook`` to name the field it sits under). #}
+<div class="form-text field-update" role="group" aria-labelledby="{{ u.dom_id }}-label" id="{{ u.dom_id }}" data-field-update data-fill="{{ u.fill_json }}">
+  <input type="hidden" name="{{ u.input_name }}" value="" data-settle>
+  <span class="field-update-text">
+    <span class="pill warn" id="{{ u.dom_id }}-label">Updated</span>
+    <span class="visually-hidden">{{ u.label }}:</span>
+    {% if u.kind == "saved" %}
+      was <span class="diff-old">{{ u.was }}</span> &rarr; now <span class="diff-new">{{ u.now }}</span> (already saved)
+    {% elif u.was %}
+      <span class="diff-old"><span class="visually-hidden">record: </span>{{ u.was }}</span> &rarr;
+      <span class="diff-new"><span class="visually-hidden">their application: </span>{{ u.now }}</span>
+    {% else %}
+      <span class="visually-hidden">their application: </span><span class="diff-new">{{ u.now }}</span>
+    {% endif %}
+  </span>
+  {% if u.extra %}<span class="field-update-extra d-block">{{ u.extra }}</span>{% endif %}
+  <span class="field-update-actions">
+    {% for choice, label in u.buttons %}<button type="button" class="btn btn-sm btn-outline-secondary" aria-pressed="false" data-choice="{{ choice }}">{{ label }}</button>{% endfor %}
+  </span>
+  <span class="visually-hidden" role="status" data-status></span>
+</div>

@@ -255,6 +255,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
     )
     link_account = forms.BooleanField(
         required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
         label="Give this person a sign-in account",
         help_text=(
             "Links (or creates) the account for the email above, so they can sign in "
@@ -264,10 +265,12 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
     )
     confirm_reviews = forms.BooleanField(
         required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
         label="Save anyway: they lose their document review assignments",
     )
     confirm_availability = forms.BooleanField(
         required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
         label="Save anyway: their assigned matches stay, outside these hours",
     )
 
@@ -282,6 +285,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             "age",
             "country",
             "english_proficiency",
+            "tshirt_size",
+            "languages",
             "notes",
             "preferences",
         ]
@@ -291,6 +296,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             "gender": PickList(single=True, label="Gender"),
             "country": PickList(single=True, rows=8, label="Country"),
             "english_proficiency": PickList(single=True, label="English proficiency"),
+            "tshirt_size": PickList(single=True, label="T-shirt size"),
         }
 
     def __init__(self, *args, tournament, actor=None, sport="", **kwargs):
@@ -318,6 +324,11 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             and self.instance.pk is not None
             and not may_move_account(actor, self.instance)
         )
+        for name in ("gender", "country", "english_proficiency", "tshirt_size"):
+            # An empty single pick names its none row, never Django's "---------".
+            choices = list(self.fields[name].choices)
+            if choices and choices[0][0] == "":
+                self.fields[name].choices = [("", "Not given"), *choices[1:]]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.fields[DAYS_FIELD].label = "Days they can help"
@@ -385,17 +396,6 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
                 "one: check that this is right."
             )
         return ""
-
-    def profile_fields(self):
-        """The model's own columns, rendered as a plain block above the grouped extras.
-
-        ``preferences`` and ``disciplines`` sit under their own heading instead.
-        """
-        return [
-            self[name]
-            for name in self._meta.fields
-            if name != "preferences" and name in self.fields
-        ]
 
     def clean_email(self):
         """A new e-mail moves the person's sign-in to another account: only for whoever could

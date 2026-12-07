@@ -196,19 +196,9 @@ referee_patterns = [
     ),
     path("<int:pk>/delete/", referee.RefereeDeleteView.as_view(), name="referee_delete"),
     path(
-        "<int:pk>/conflicts/new/",
-        referee.RefereeConflictCreateView.as_view(),
-        name="referee_conflict_create",
-    ),
-    path(
         "<int:pk>/conflicts/<int:cid>/reason/",
         referee.RefereeConflictReasonView.as_view(),
         name="referee_conflict_reason",
-    ),
-    path(
-        "<int:pk>/conflicts/<int:cid>/delete/",
-        referee.RefereeConflictDeleteView.as_view(),
-        name="referee_conflict_delete",
     ),
 ]
 

@@ -5,11 +5,10 @@ organizers and the Soccer committee (:func:`may_see_answers`). They fill a NEW r
 (``soccer.Referee``) once (:func:`apply_answers`, called from
 ``core.people.service.ensure_referee`` when it creates one). From then on the committee owns the
 record: later answers never change it. What changed in them since the Soccer committee or an
-organizer last decided on the person is shown to the committee instead
-(:func:`answer_differences`, :func:`answer_conflict_matches`) to apply by hand on the referee
-page: the answers are compared with ``Person.referee_answers_decided``, the copy
-:func:`keep_decided` takes then (and when the referee record is made from them), never with the
-referee record, so what the committee removed on purpose stays removed.
+organizer last decided on the person is shown on the person's page, one row per field, for the
+committee to take over or keep (``core.people.updates.referee_rows``): the answers are compared
+with ``Person.referee_answers_decided``, the copy :func:`keep_decided` takes then (and when the
+referee record is made from them), so what the committee removed on purpose stays removed.
 
 Keys: ``organizations`` and ``regions`` (as on the referee), ``can`` and ``want`` (league ids,
 R32: wanting implies being able to), ``conflict_teams`` (team ids) and ``conflict_note`` (free
@@ -87,7 +86,7 @@ def apply_answers(referee) -> None:
 
 def keep_decided(person) -> None:
     """The committee has seen the person's referee answers as they are now: later changes to
-    them are what :func:`answer_differences` shows."""
+    them are what the person's page shows as updated."""
     person.referee_answers_decided = copy.deepcopy(person.referee_answers or {})
     person.save(update_fields=["referee_answers_decided"])
 
@@ -145,66 +144,3 @@ def describe(person, names=None) -> list[tuple[str, str]]:
         ("Other conflicts", (answers.get("conflict_note") or "").strip()),
     ]
     return [(label, text) for label, text in rows if text]
-
-
-def answer_differences(referee, names=None) -> list[tuple[str, str]]:
-    """``[(label, text)]`` of what the person's referee answers say that the committee has not
-    seen: the answers compared with ``Person.referee_answers_decided`` (see the module
-    docstring). A league they want shows once, under "Wants to referee". ``names``:
-    :func:`answer_names`."""
-    person = referee.person
-    answers = person.referee_answers or {}
-    if not answers:
-        return []
-    seen = person.referee_answers_decided or {}
-    can, want = _leagues(answers)
-    seen_can, seen_want = _leagues(seen)
-    new_want = [pk for pk in want if pk not in seen_want]
-    new_can = [pk for pk in can if pk not in seen_can and pk not in new_want]
-    league_names, team_by_id = names or answer_names([person])
-    teams = [
-        team_by_id[pk]
-        for pk in answers.get("conflict_teams") or []
-        if pk in team_by_id and pk not in (seen.get("conflict_teams") or [])
-    ]
-    note = (answers.get("conflict_note") or "").strip()
-    rows = [
-        ("Leagues to add", ", ".join(league_names[pk] for pk in new_can if pk in league_names)),
-        ("Wants to referee", ", ".join(league_names[pk] for pk in new_want if pk in league_names)),
-        (
-            "Organizations",
-            "; ".join(
-                o
-                for o in answers.get("organizations") or []
-                if o not in (seen.get("organizations") or [])
-            ),
-        ),
-        (
-            "Regions",
-            regions_text(
-                [r for r in answers.get("regions") or [] if r not in (seen.get("regions") or [])]
-            ),
-        ),
-        ("Conflicts with teams", ", ".join(f"{t.name} ({t.league.abbrev})" for t in teams)),
-        ("Other conflicts", note if note != (seen.get("conflict_note") or "").strip() else ""),
-    ]
-    return [(label, text) for label, text in rows if text]
-
-
-def answer_conflict_matches(referee) -> list:
-    """The matches still to play where ``referee`` is assigned and a team plays that their
-    answers name as a conflict since the committee last decided (and the record does not hold):
-    nothing is unassigned for them, the committee decides."""
-    from core.models import Team
-    from soccer.referees.assignments import scheduled_assignments_against
-
-    person = referee.person
-    answered = (person.referee_answers or {}).get("conflict_teams") or []
-    seen = (person.referee_answers_decided or {}).get("conflict_teams") or []
-    held = set(referee.conflicts.values_list("team_id", flat=True))
-    new = set(
-        Team.objects.filter(
-            league__tournament=referee.tournament_id, pk__in=set(answered) - set(seen) - held
-        ).values_list("pk", flat=True)
-    )
-    return scheduled_assignments_against(referee, new)

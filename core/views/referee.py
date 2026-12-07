@@ -11,12 +11,11 @@ from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
-from django.views.generic import FormView, ListView, TemplateView
+from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.referee import (
-    RefereeConflictAddForm,
     RefereeConflictReasonForm,
     RefereePlanSettingsForm,
 )
@@ -46,7 +45,6 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from soccer.models import Referee, RefereePlanSettings
-from soccer.referees.assignments import UnassignNeedsConfirmation
 from soccer.referees.conflict_alerts import referee_notices
 
 
@@ -341,42 +339,6 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
         return ctx
 
 
-class RefereeConflictCreateView(
-    TournamentLockedPostMixin, FormPageMixin, CapabilityRequiredMixin, _RefereeScopedMixin, FormView
-):
-    """Add conflicts with several teams; the detail page posts here, errors render here."""
-
-    form_class = RefereeConflictAddForm
-    template_name = "referee/conflict_form.html"
-    required_caps = Cap.REFEREES_MANAGE
-    capability_sport = Sport.SOCCER
-    submit_label = "Add conflicts"
-
-    def get_form_kwargs(self):
-        return {
-            **super().get_form_kwargs(),
-            "referee": self.referee,
-            "can_see_reasons": self.staff_sees_reasons(),
-        }
-
-    def get_form_title(self):
-        return f"Conflicts of interest for {_full_name(self.referee)}"
-
-    def get_success_url(self):
-        return self.referee_page_url()
-
-    def get_context_data(self, **kwargs):
-        return super().get_context_data(referee=self.referee, **kwargs)
-
-    def form_valid(self, form):
-        try:
-            form.save()
-        except UnassignNeedsConfirmation as exc:
-            form.ask_unassign(exc)
-            return self.render_to_response(self.get_context_data(form=form))
-        return redirect(self.get_success_url())
-
-
 class _RefereeConflictMixin(
     TournamentLockedPostMixin, CapabilityRequiredMixin, _RefereeScopedMixin
 ):
@@ -403,27 +365,6 @@ class RefereeConflictReasonView(FormPageMixin, _RefereeConflictMixin, UpdateView
 
     def get_form_title(self):
         return f"Conflict reason: {_full_name(self.referee)} and {self.object.team.name}"
-
-
-class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
-    submit_label = "Remove conflict"
-
-    def get_confirm_heading(self):
-        return f"Remove conflict: {_full_name(self.referee)} and {self.object.team.name}"
-
-    def get_confirm_warning(self):
-        warning = (
-            f"Automatic scheduling may then pick {_full_name(self.referee)} for "
-            f"{self.object.team.name}'s matches, and assigning them by hand no longer asks "
-            "for a confirmation."
-        )
-        if self.object.reason:
-            # Named but never shown: a manager without the reason capability removes it too.
-            warning += (
-                " A reason was recorded for this conflict (only organizers and admins see it). "
-                "It is deleted too."
-            )
-        return warning
 
 
 class RefereePlanSettingsView(

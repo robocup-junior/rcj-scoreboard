@@ -1,47 +1,153 @@
 {% extends "crud/form.html" %}
+{% load static ui form_extras %}
 {% comment %}
-  Same page as crud/form.html, but the proxy fields (experience, availability, preferences,
-  assigned roles, account) are grouped under their own headings below the profile columns.
+  The one page of a person (core.views.person_page.PersonUpdateView) and the Add person page: one <form>, one card per
+  section, the action bar at the end. Header (name, status, who decided and when, the count of updated fields), Roles
+  (their wishes read-only next to the assigned roles), Days they can help, Referee (referees.manage in Soccer, a referee
+  only), About them, Organizer notes, Sign-in account, then Save and the delete actions. An updated field has its update
+  row under it (people/_update_row.html); nothing is saved until Save.
 {% endcomment %}
 
-{% block tournament_actions %}
-  {% if object.pk and is_organizer %}<a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete</a>{% endif %}
-{% endblock %}
+{% block tournament_actions %}{% endblock %}
 
-{% block form_fields %}
-  {% for field in form.profile_fields %}
-    {% include "tournament/_form_field.html" with field=field %}
-  {% endfor %}
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<div class="person-page">
+{% if object.pk %}
+  <header class="person-header">
+    <h2 class="h4 mb-1">{{ object.full_name }}
+      <span class="person-pills">
+        {% if object.status == "approved" %}<span class="pill ok">Approved</span>
+        {% elif object.status == "applied" %}<span class="pill accent">Waiting for approval</span>
+        {% else %}<span class="pill mute">Declined</span>{% endif %}
+        {% if is_referee %}<span class="pill mute">{% if is_referee.active %}Referee{% else %}Referee, not active{% endif %}</span>{% endif %}
+        {% if updated %}<span class="pill warn">Updated</span>{% endif %}
+      </span>
+    </h2>
+    <p class="form-text mt-0 mb-2">
+      {% if object.email %}{{ object.email }}{% endif %}
+      {% if object.join_link %}&middot; via {{ object.join_link.label }}{% endif %}
+      {% if object.applied_at %}&middot; applied {{ object.applied_at|date:"j M" }}{% endif %}
+      {% if object.decided_at and object.status != "applied" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
+    </p>
+    {% if object.status == "applied" %}
+      <div class="alert alert-info py-2" role="status">Waiting for approval: decide on <a href="{% url 'tournament:applications' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a>.</div>
+    {% endif %}
+    {% if updated %}
+      <div class="alert alert-warning py-2" role="status" id="updates">
+        Updated their application{% if object.wishes_changed_at %} on {{ object.wishes_changed_at|date:"j M, H:i" }}{% endif %}.
+        {% if update_count %}{{ update_count }} field{{ update_count|pluralize }} below show{{ update_count|pluralize:"s," }} what changed.
+          <a href="#{{ first_update.dom_id }}" class="alert-link">Go to the first</a>{% endif %}
+      </div>
+    {% endif %}
+  </header>
+{% else %}
+  <h2 class="h4 mb-3">{{ form_title }}</h2>
+{% endif %}
 
-  <h3 class="h6 mt-4">RoboCup experience</h3>
-  {% include "tournament/_form_field.html" with field=form.experience %}
+{% include "_error_summary.html" %}
+{% if referee_form.errors %}{% include "_error_summary.html" with form=referee_form title="Referee card not saved" %}{% endif %}
 
-  <h3 class="h6 mt-4">Availability</h3>
-  {% include "people/_availability_times.html" %}
-  {% if form.confirm_availability.errors or form.confirm_availability.value %}{% include "tournament/_form_field.html" with field=form.confirm_availability %}{% endif %}
+<form method="post" id="person-form" novalidate>
+  {% csrf_token %}
+  {% include "_next_field.html" %}
 
-  <h3 class="h6 mt-4">Preferences</h3>
-  {% include "tournament/_form_field.html" with field=form.preferences %}
-  {% if "disciplines" in form.fields %}{% include "tournament/_form_field.html" with field=form.disciplines %}{% endif %}
+  {% card title="Roles" id="roles" %}
+    <div class="person-grid">
+      {% if object.pk %}
+      <div>
+        <h3 class="h6">Their wishes <span class="text-muted fw-normal">(best first)</span></h3>
+        {% if wishes %}
+          <ol class="ps-3 mb-1">
+            {% for wish in wishes %}<li>{{ wish.role_name }}{% if wish.league %} <span class="text-muted">&middot; {{ wish.league }}</span>{% endif %}{% if wish.new %} <span class="pill warn">New</span>{% endif %}</li>{% endfor %}
+          </ol>
+        {% else %}<p class="form-text mt-0">None.</p>{% endif %}
+        {% with u=update_rows|get_item:"wishes" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
+        {% if requested_roles %}<p class="form-text">Asked for through {{ object.join_link.label }}: {{ requested_roles|join:", " }}.</p>{% endif %}
+      </div>
+      {% endif %}
+      <div>
+        {% include "tournament/_form_field.html" with field=form.assigned_roles %}
+        {% if "disciplines" in form.fields %}{% include "tournament/_form_field.html" with field=form.disciplines %}{% endif %}
+      </div>
+    </div>
+    {% if form.review_documents %}
+      <h3 class="h6 mt-3">Documents they can review</h3>
+      <p class="form-text mt-0">How many teams' hand-ins of each document they can review. Auto-assign gives them no more than that, and none of a document left blank.</p>
+      <ul class="review-counts-list mb-2">
+        {% for doc, field in form.review_rows %}{% include "people/_review_count_row.html" %}{% endfor %}
+      </ul>
+      {% with u=update_rows|get_item:"offers" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
+    {% endif %}
+  {% endcard %}
 
-  <h3 class="h6 mt-4">Assigned roles</h3>
-  {% include "tournament/_form_field.html" with field=form.assigned_roles %}
+  {% card title="Days they can help" id="availability" %}
+    {% include "people/_availability_times.html" %}
+    {% if form.confirm_availability.errors or form.confirm_availability.value %}{% include "tournament/_form_field.html" with field=form.confirm_availability %}{% endif %}
+  {% endcard %}
 
-  {% if form.review_documents %}
-    <h3 class="h6 mt-4">Documents they can review</h3>
-    <p class="form-text mt-0">How many teams' hand-ins of each document they can review. Auto-assign gives them no more than that, and none of a document left blank.</p>
-    <ul class="review-counts-list mb-3">
-      {% for doc, field in form.review_rows %}{% include "people/_review_count_row.html" %}{% endfor %}
-    </ul>
+  {% if referee_form %}
+    {% card title="Referee" id="referee" %}
+      {% card_actions %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:calendar' slug=tournament.slug %}?by=people&amp;referee={{ referee.pk }}">Show in the People view</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
+      {% endcard_actions %}
+      <div data-referee-card>{% include "people/_referee_card_form.html" %}</div>
+    {% endcard %}
   {% endif %}
 
-  <h3 class="h6 mt-4">Permissions</h3>
-  {% if "link_account" in form.fields %}{% include "tournament/_form_field.html" with field=form.link_account %}{% endif %}
-  {% if form.confirm_reviews.errors or form.confirm_reviews.value %}{% include "tournament/_form_field.html" with field=form.confirm_reviews %}{% endif %}
-  {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
-  {% if referee_form %}{% include "people/_referee_card_form.html" %}{% endif %}
+  {% card title="About them" id="about" %}
+    <div class="person-grid">
+      {% include "people/_field_update.html" with field=form.first_name key="" %}
+      {% include "people/_field_update.html" with field=form.last_name key="" %}
+      {% include "people/_field_update.html" with field=form.email key="" %}
+      {% include "people/_field_update.html" with field=form.external_id key="" %}
+      {% include "people/_field_update.html" with field=form.gender key="detail:gender" %}
+      {% include "people/_field_update.html" with field=form.age key="detail:age" %}
+      {% include "people/_field_update.html" with field=form.country key="" %}
+      {% include "people/_field_update.html" with field=form.english_proficiency key="" %}
+      {% include "people/_field_update.html" with field=form.tshirt_size key="detail:tshirt_size" %}
+      {% include "people/_field_update.html" with field=form.languages key="detail:languages" %}
+    </div>
+    {% if object.pk %}
+      <h3 class="h6 person-note mb-1">Their note</h3>
+      {% if object.application_note %}<p class="mb-2">{{ object.application_note|linebreaksbr }}</p>{% else %}<p class="form-text mt-0">None.</p>{% endif %}
+      {% with u=update_rows|get_item:"detail:application_note" %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}
+    {% endif %}
+  {% endcard %}
+
+  {% if "notes" in form.fields %}{% card title="Organizer notes" id="notes" %}
+    {% include "tournament/_form_field.html" with field=form.notes %}
+    {% include "tournament/_form_field.html" with field=form.preferences %}
+    {% include "tournament/_form_field.html" with field=form.experience %}
+  {% endcard %}{% else %}{% card title="Preferences and experience" id="notes" %}
+    {% include "tournament/_form_field.html" with field=form.preferences %}
+    {% include "tournament/_form_field.html" with field=form.experience %}
+  {% endcard %}{% endif %}
+
+  {% if "link_account" in form.fields or known_accounts %}
+    {% card title="Sign-in account" id="account" %}
+      {% if "link_account" in form.fields %}{% include "people/_check.html" with field=form.link_account %}<p class="form-text mt-0">{{ form.link_account.help_text }}</p>{% endif %}
+      {% if form.confirm_reviews.errors or form.confirm_reviews.value %}{% include "tournament/_form_field.html" with field=form.confirm_reviews %}{% endif %}
+      {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
+    {% endcard %}
+  {% endif %}
+</form>
+
+{% if referee_form and past_events_choices %}
+  <form method="post" id="past-events-form" action="{% url 'tournament:referee_past_events' slug=tournament.slug pk=referee.pk %}">{% csrf_token %}</form>
+{% endif %}
+
+{% if object.pk %}
+  <div class="person-danger">
+    {% if referee_form %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete referee record</a>{% endif %}
+    {% if is_organizer %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete person</a>{% endif %}
+  </div>
+{% endif %}
+</div>
+<script src="{% static 'js/update_rows.js' %}" defer></script>
 {% endblock %}
 
-{% block form_after %}
-  {% if referee_form %}{% include "people/_referee_after.html" %}{% endif %}
+{% block page_actions %}
+  {% include "_page_actions.html" with back_url=cancel_url form_id="person-form" primary_label=submit_label %}
 {% endblock %}

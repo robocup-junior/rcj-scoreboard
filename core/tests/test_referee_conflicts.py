@@ -84,16 +84,6 @@ def _entries(**filters):
 # --- add and remove ------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee"])
-def test_detail_page_adds_several_conflicts_at_once(client_for, tour, referee, alpha, beta, role):
-    response = client_for(role).post(
-        _url("referee_conflict_create", tour, pk=referee.pk), {"teams": [alpha.pk, beta.pk]}
-    )
-    assert response.status_code == 302
-    assert response.url == f"{_page_url(tour, referee)}#referee"
-    assert _teams(referee) == {"Alpha", "Beta"}
-
-
 def test_the_referee_card_adds_and_removes_conflicts(
     host_client, tour, referee, alpha, beta, conflict
 ):
@@ -123,43 +113,11 @@ def test_form_offers_only_this_tournaments_soccer_teams(host_client, tour, refer
     assert "Rescuers" not in page and "Elsewhere" not in page
 
     for team in (rescue_team, foreign_team):
-        response = host_client.post(
-            _url("referee_conflict_create", tour, pk=referee.pk), {"teams": [team.pk]}
+        response = post_person_page(
+            host_client, tour, referee.person, {"conflict_teams": [team.pk]}
         )
         assert response.status_code == 400
     assert not RefereeTeamConflict.objects.exists()
-
-
-def test_remove_conflict_asks_then_deletes(client_for, tour, referee, conflict):
-    url = _url("referee_conflict_delete", tour, pk=referee.pk, cid=conflict.pk)
-    committee = client_for("soccer.committee")
-    page = committee.get(url)
-    assert page.status_code == 200
-    assert b"Remove conflict: Ada Lovelace and Alpha" in page.content
-    assert SECRET.encode() not in page.content
-
-    response = committee.post(url)
-    assert response.status_code == 302
-    assert not RefereeTeamConflict.objects.filter(pk=conflict.pk).exists()
-
-
-@pytest.mark.parametrize("role", ["host", "soccer.committee"])
-def test_remove_page_warns_that_a_reason_is_deleted_without_showing_it(
-    client_for, tour, referee, conflict, beta, role
-):
-    page = client_for(role).get(
-        _url("referee_conflict_delete", tour, pk=referee.pk, cid=conflict.pk)
-    )
-    assert b"A reason was recorded for this conflict (only organizers and admins see it)." in (
-        page.content
-    )
-    assert SECRET.encode() not in page.content
-
-    no_reason = RefereeTeamConflictFactory(referee=referee, team=beta, reason="")
-    page = client_for(role).get(
-        _url("referee_conflict_delete", tour, pk=referee.pk, cid=no_reason.pk)
-    )
-    assert b"A reason was recorded" not in page.content
 
 
 def test_the_referee_card_marks_conflicts_with_a_reason_and_says_unticking_deletes_it(
@@ -172,41 +130,20 @@ def test_the_referee_card_marks_conflicts_with_a_reason_and_says_unticking_delet
     assert "Beta (reason recorded)" not in body
     assert SECRET not in body
     assert "Unticking a team removes its conflict and deletes its reason too." in body
-    assert "Organizers and admins can record why below." in body
 
 
 def test_conflict_of_another_referee_is_404(host_client, tour, referee, conflict):
     other = RefereeFactory(tournament=tour)
-    for name in ("referee_conflict_delete", "referee_conflict_reason"):
-        url = _url(name, tour, pk=other.pk, cid=conflict.pk)
-        assert host_client.get(url).status_code == 404
-
-
-def test_adding_the_same_conflicts_twice_is_a_no_op(host_client, tour, referee, alpha, beta):
-    url = _url("referee_conflict_create", tour, pk=referee.pk)
-    data = {"teams": [alpha.pk], "reason": SECRET}
-    assert host_client.post(url, data).status_code == 302
-    # A second submit of the same page (back button, double click), plus a new team.
-    response = host_client.post(url, {"teams": [alpha.pk, beta.pk], "reason": "Other"})
-    assert response.status_code == 302
-    assert response.url == f"{_page_url(tour, referee)}#referee"
-    assert dict(referee.conflicts.values_list("team__name", "reason")) == {
-        "Alpha": SECRET,
-        "Beta": "Other",
-    }
-    assert _entries(action=LogEntry.Action.CREATE).count() == 2
-    # Teams with a conflict stay out of the checklist.
-    form = host_client.get(_page_url(tour, referee)).context["conflict_form"]
-    assert form.fields["teams"].choices == []
+    url = _url("referee_conflict_reason", tour, pk=other.pk, cid=conflict.pk)
+    assert host_client.get(url).status_code == 404
 
 
 def _assigned(referee, match):
     return match.match_referees.filter(referee=referee).exists()
 
 
-@pytest.mark.parametrize("via", ["form", "detail"])
 def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
-    host_client, tour, league, referee, alpha, beta, via
+    host_client, tour, league, referee, alpha, beta
 ):
     stage = StageFactory(league=league)
     match = scheduled_match(stage, home_team=alpha, away_team=beta)
@@ -215,13 +152,8 @@ def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
     MatchRefereeFactory(match=played, referee=referee)
     with unlogged_writes("test data: a played match"):
         type(played).objects.filter(pk=played.pk).update(status="completed")
-    if via == "form":
-        url = _page_url(tour, referee)
-        data = person_page_data(
-            referee.person, {"conflict_teams": [alpha.pk], "leagues": [league.pk]}
-        )
-    else:
-        url, data = _url("referee_conflict_create", tour, pk=referee.pk), {"teams": [alpha.pk]}
+    url = _page_url(tour, referee)
+    data = person_page_data(referee.person, {"conflict_teams": [alpha.pk], "leagues": [league.pk]})
 
     response = host_client.post(url, data)
 
@@ -293,10 +225,11 @@ def test_a_match_assigned_after_the_confirm_page_asks_again(
     second = scheduled_match(stage, start=at(tour, 11), away_team=alpha)
     MatchRefereeFactory(match=first, referee=referee)
     MatchRefereeFactory(match=second, referee=referee)  # landed after the page was drawn
-    url = _url("referee_conflict_create", tour, pk=referee.pk)
+    url = _page_url(tour, referee)
+    data = person_page_data(referee.person, {"conflict_teams": [alpha.pk]})
 
     response = host_client.post(
-        url, {"teams": [alpha.pk], "unassign_step": "1", "unassign_matches": str(first.pk)}
+        url, {**data, "unassign_step": "1", "unassign_matches": str(first.pk)}
     )
 
     assert response.status_code == 200
@@ -344,8 +277,6 @@ def test_the_page_shows_the_reason_to_hosts_only(client_for, tour, referee, conf
     assert "Conflicts of interest" in host_page
     assert SECRET in host_page
     assert "(organizers and admins)" in host_page
-    assert "Only organizers and admins see this." in host_page
-    assert 'name="reason"' in host_page
     assert _url("referee_conflict_reason", tour, pk=referee.pk, cid=conflict.pk) in host_page
 
     committee_page = client_for("soccer.committee").get(page_url).content.decode()
@@ -358,23 +289,6 @@ def test_the_page_shows_the_reason_to_hosts_only(client_for, tour, referee, conf
         page = client_for(role).get(url).content.decode()
         assert "Conflicts of interest" not in page
         assert SECRET not in page
-
-
-def test_reason_posted_by_a_non_host_is_ignored(client_for, tour, referee, alpha):
-    response = client_for("soccer.committee").post(
-        _url("referee_conflict_create", tour, pk=referee.pk),
-        {"teams": [alpha.pk], "reason": "Should not be stored"},
-    )
-    assert response.status_code == 302
-    assert RefereeTeamConflict.objects.get().reason == ""
-
-
-def test_host_adds_a_conflict_with_a_reason(host_client, tour, referee, alpha):
-    host_client.post(
-        _url("referee_conflict_create", tour, pk=referee.pk),
-        {"teams": [alpha.pk], "reason": SECRET},
-    )
-    assert RefereeTeamConflict.objects.get().reason == SECRET
 
 
 def test_referee_list_shows_a_conflict_count_to_managers(client_for, tour, referee, conflict, beta):
@@ -399,8 +313,8 @@ def test_a_conflict_added_in_the_app_steers_auto_place(host_client, tour, league
     preferred = eligible_referee(league, experience_level=5)
     fallback = eligible_referee(league, experience_level=4)
     match = pending_match(stage)
-    response = host_client.post(
-        _url("referee_conflict_create", tour, pk=preferred.pk), {"teams": [match.away_team_id]}
+    response = post_person_page(
+        host_client, tour, preferred.person, {"conflict_teams": [match.away_team_id]}
     )
     assert response.status_code == 302
 
@@ -416,15 +330,12 @@ def test_each_conflict_change_is_logged_with_its_actor_and_no_reason(
 ):
     host = make_caller("host", tour)
     client.force_login(host)
-    client.post(
-        _url("referee_conflict_create", tour, pk=referee.pk),
-        {"teams": [alpha.pk, beta.pk], "reason": SECRET},
-    )
+    post_person_page(client, tour, referee.person, {"conflict_teams": [alpha.pk, beta.pk]})
     row = referee.conflicts.get(team=alpha)
     client.post(
         _url("referee_conflict_reason", tour, pk=referee.pk, cid=row.pk), {"reason": "Other"}
     )
-    client.post(_url("referee_conflict_delete", tour, pk=referee.pk, cid=row.pk))
+    post_person_page(client, tour, referee.person, {"conflict_teams": [beta.pk]})  # drops Alpha
     post_person_page(client, tour, referee.person, {"conflict_teams": []})  # drops Beta
 
     entries = list(_entries())
@@ -439,15 +350,13 @@ def test_each_conflict_change_is_logged_with_its_actor_and_no_reason(
     assert {entry.additional_data["tournament_id"] for entry in entries} == {tour.pk}
     for entry in entries:
         assert SECRET not in str(entry.changes) and "Other" not in str(entry.changes)
-    assert entries[2].changes_dict["reason"] == [REDACTED, REDACTED]
+    assert REDACTED in str(entries[2].changes_dict["reason"])
 
 
 @pytest.mark.parametrize(
     "name, data",
     [
-        ("referee_conflict_create", "teams"),
         ("referee_conflict_reason", {"reason": "x"}),
-        ("referee_conflict_delete", {}),
         ("person_edit", "form"),
     ],
 )
@@ -455,11 +364,9 @@ def test_archived_tournament_locks_conflict_writes(
     host_client, tour, referee, conflict, beta, name, data
 ):
     kwargs = {"pk": referee.person_id if name == "person_edit" else referee.pk}
-    if name in ("referee_conflict_reason", "referee_conflict_delete"):
+    if name == "referee_conflict_reason":
         kwargs["cid"] = conflict.pk
-    if data == "teams":
-        data = {"teams": [beta.pk]}
-    elif data == "form":
+    if data == "form":
         data = person_page_data(referee.person, {"conflict_teams": [beta.pk]})
     tour.is_archived = True
     tour.save()

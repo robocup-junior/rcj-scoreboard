@@ -142,10 +142,6 @@ UNLINKED: dict[str, str] = {
         "data feed: JSON of what Continue lists, fetched by the fixtures page script "
         "(templates/stage_entry/_fixtures_page.html:6-7)"
     ),
-    "tournament:referee_conflict_create": (
-        "form action: the referee page's 'Add conflicts' form posts here "
-        "(templates/referee/_page_extras.html:77); a GET is only where errors render"
-    ),
     "soccer:advance_report": (
         "landing page after the Advance action's POST (soccer/views/advance.py:397, 506)"
     ),

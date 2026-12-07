@@ -159,7 +159,7 @@ def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_
     page.get_by_label("First name", exact=True).fill("Ada")
     page.get_by_label("Last name", exact=True).fill("Lovelace")
     page.get_by_label(re.compile(r"^E-?mail", re.I)).first.fill("ada@example.org")
-    page.locator("main form button[type=submit].btn-primary").last.click()
+    page.locator("button[type=submit][form=person-form]").click()
     expect(page.get_by_role("row").filter(has_text="Ada Lovelace")).to_have_count(1)
 
     search = page.get_by_label("Name or e-mail", exact=True)

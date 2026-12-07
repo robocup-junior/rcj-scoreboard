@@ -175,9 +175,9 @@ def test_experience_is_staff_only_on_list_and_detail(client_for, tour, rated, wh
     assert b"Rated" in listing.content and b"Rated" in detail.content
     assert (b"Experience" in listing.content) is sees
     assert (b"2.5" in listing.content) is sees
-    assert (b"Referee experience:" in detail.content) is sees
+    assert (b"data-referee-card" in detail.content) is sees
     assert (b"2.5" in detail.content) is sees
-    assert (b"7 past tournaments" in detail.content) is sees
+    assert (b'value="7"' in detail.content) is sees
 
 
 def test_list_order_does_not_reveal_experience_to_non_managers(client_for, tour):

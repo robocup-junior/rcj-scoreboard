@@ -47,7 +47,7 @@ from core.models import (
     TournamentMembership,
     VolunteerEvent,
 )
-from core.people.applications import rename_role_wishes
+from core.people.applications import rename_role_wishes, wishes_changed
 from core.people.csv_import import (
     CSV_TEMPLATE_HEADER,
     csv_template,
@@ -80,6 +80,7 @@ from core.people.service import (
     sport_options,
     without_roles,
 )
+from core.people.updates import referee_updated_ids
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
@@ -388,7 +389,11 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
         tokens = assigned_tokens(people)
+        # The "Updated" mark: an application changed since the last decision, or (for those who
+        # read the referee answers) answers with an open row.
+        referee_updated = referee_updated_ids(self.staff, people)
         for person in people:
+            person.updated = wishes_changed(person) or person.pk in referee_updated
             # Read off one query per source so the inline checkboxes can tick themselves.
             person.assigned_tokens = tokens[person.pk]
             # The permission roles this row is rendered with: posted back so a save only
