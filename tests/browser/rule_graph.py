@@ -104,3 +104,6 @@ def connect(page, node_id: str, port_id: str, target: str):
     expect(dialog.locator("[data-wire]")).to_have_count(wired + 1)
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
+    # The pop-up hands focus back to the node in its close event, a moment after it hides: wait for
+    # that, or the next focus() is undone and Enter opens this node again.
+    expect(page.locator(node(node_id))).to_be_focused()

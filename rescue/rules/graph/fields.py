@@ -270,6 +270,8 @@ def _read_rows(raw, field: Field):
         if field.key in ("fields", "options"):
             if not out["key"]:
                 raise ValueError(f"Row {number} needs a key.")
+            if "/" in out["key"] or "." in out["key"]:
+                raise ValueError(f"Row {number}: a key cannot contain “/” or “.”.")
             if out["key"] in seen:
                 raise ValueError(f"“{out['key']}” appears twice; each row needs its own key.")
             seen.add(out["key"])

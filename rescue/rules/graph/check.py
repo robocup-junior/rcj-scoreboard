@@ -293,8 +293,8 @@ def _check_setting_types(known, problem):
                 )
 
 
-def _setting_problem(problem, n, key, message):
-    problem("error", "setting-type", f"{_name(n)}: {message}", [n["id"]], [], key)
+def _setting_problem(problem, n, key, message, code="setting-type"):
+    problem("error", code, f"{_name(n)}: {message}", [n["id"]], [], key)
 
 
 def _check_settings(known, problem):
@@ -342,8 +342,8 @@ def _check_settings(known, problem):
                             f"“{item}” in the list of numbers is not a number.",
                         )
         elif kind == "list":
-            for message in _field_problems(s.get("fields")):
-                _setting_problem(problem, n, "fields", message)
+            for code, message in _field_problems(s.get("fields")):
+                _setting_problem(problem, n, "fields", message, code)
         elif kind == "capped" and not (_is_number(s.get("max")) and s["max"] >= 1):
             problem(
                 "error",
@@ -355,22 +355,35 @@ def _check_settings(known, problem):
             )
 
 
-def _field_problems(fields) -> list[str]:
+_KEY_CHARS = "{} cannot contain “/” or “.”."
+
+
+def _bad_key(key) -> bool:
+    """A key that cannot be part of a port id (``<field>.<option>``) or of the Connect to... choice."""
+    return "/" in key or "." in key
+
+
+def _field_problems(fields) -> list[tuple[str, str]]:
+    """``(code, sentence)`` for each fault in a List node's fields."""
     if not isinstance(fields, list):
         return []  # reported by the setting type
     found, keys = [], set()
     for i, f in enumerate(fields, 1):
         if not isinstance(f, dict):
-            found.append(f"field {i} is not a field.")
+            found.append(("setting-type", f"field {i} is not a field."))
             continue
         key = f.get("key")
         if not isinstance(key, str) or not key:
-            found.append(f"field {i} has no key.")
+            found.append(("setting-type", f"field {i} has no key."))
+        elif _bad_key(key):
+            found.append(("key-chars", _KEY_CHARS.format(f"the key “{key}”")))
         elif key in keys:
-            found.append(f"two fields share the key “{key}”.")
-        keys.add(key)
+            found.append(("setting-type", f"two fields share the key “{key}”."))
+        else:
+            keys.add(key)
         if f.get("kind") not in FIELD_KINDS:
-            found.append(f"field “{key}” has no valid kind (one of {', '.join(FIELD_KINDS)}).")
+            kinds = ", ".join(FIELD_KINDS)
+            found.append(("setting-type", f"field “{key}” has no valid kind (one of {kinds})."))
         elif f["kind"] == "choice":
             options = f.get("options")
             option_keys = (
@@ -379,9 +392,15 @@ def _field_problems(fields) -> list[str]:
                 else None
             )
             if not option_keys or not all(isinstance(k, str) and k for k in option_keys):
-                found.append(f"choice field “{key}” needs options that each have a key.")
+                found.append(
+                    ("setting-type", f"choice field “{key}” needs options that each have a key.")
+                )
+            elif any(_bad_key(k) for k in option_keys):
+                found.append(("key-chars", _KEY_CHARS.format(f"an option key of “{key}”")))
             elif len(set(option_keys)) != len(option_keys):
-                found.append(f"choice field “{key}” has two options with the same key.")
+                found.append(
+                    ("setting-type", f"choice field “{key}” has two options with the same key.")
+                )
     return found
 
 

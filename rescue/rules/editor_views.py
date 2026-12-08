@@ -212,7 +212,6 @@ class EditorMixin:
                 "problems": [p.as_json() for p in found],
                 "ports": ports_json(graph),
                 "summaries": summaries_json(graph),
-                "league": rule_set.league_type,
             },
             changes=changes[:CHANGE_LINES],
             more_changes=max(0, len(changes) - CHANGE_LINES),
@@ -315,7 +314,9 @@ class EditorMixin:
     def do_try(self, request, rule_set, graph):
         graph_model.normalize_binds(graph)
         found = graph_problems(graph)
-        opened_with = request.POST.get("base_hash", "")  # a later Save still sees another editor's save
+        opened_with = request.POST.get(
+            "base_hash", ""
+        )  # a later Save still sees another editor's save
         if errors(found):
             return self.page(
                 rule_set,

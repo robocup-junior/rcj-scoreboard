@@ -141,12 +141,15 @@ class _Rows:
         self.ports = catalogue.ports_of(node)
 
     def col(self, key, option=None):
-        if not key:
+        if not _name(key) or (option is not None and not _name(option)):
             return None
         return (self.node["id"], f"{key}.{option}" if option is not None else key)
 
+    def field(self, key) -> dict:
+        return self.fields.get(key) or {} if _name(key) else {}
+
     def options(self, key) -> list[str]:
-        field = self.fields.get(key) or {}
+        field = self.field(key)
         options = field.get("options") if field.get("kind") == "choice" else None
         return [
             o["key"]
@@ -366,7 +369,8 @@ def _thousandths(value, default=0) -> str:
 
 
 def _milli(sub: _Sub) -> str:
-    return _thousandths(sub.settings.get("factorMilli") or 1000, 1000)
+    milli = sub.settings.get("factorMilli")  # a stored 0 is a factor of 0
+    return _thousandths(1000 if milli is None else milli, 1000)
 
 
 def _factor_const(sub: _Sub, ctx) -> _Sub:
@@ -385,7 +389,7 @@ def _factor_count(sub: _Sub, ctx) -> _Sub:
 def _factor_list(sub: _Sub, ctx) -> _Sub:
     s, rows = sub.settings, sub.rows
     right_zone = s.get("rightZone") if isinstance(s.get("rightZone"), dict) else {}
-    live, dead = s.get("liveKind"), s.get("deadKind")
+    live, dead = _name(s.get("liveKind")), _name(s.get("deadKind"))
     after_live = bool(s.get("deadAfterLive"))
     port_ids = {p.id for p in rows.ports} if rows else set()
     right = {}
@@ -397,7 +401,11 @@ def _factor_list(sub: _Sub, ctx) -> _Sub:
         zone = right_zone[kind]
         kind_col = rows.col(s.get("kindField"), kind) if rows else None
         zone_col = rows.col(s.get("zoneField"), zone) if rows else None
-        if not kind_col or kind_col[1] not in port_ids or zone_col[1] not in port_ids:
+        if (
+            not (kind_col and zone_col)
+            or kind_col[1] not in port_ids
+            or zone_col[1] not in port_ids
+        ):
             continue
         node = sub.add(f"right_{kind}", "and", f"{kind}, put in the {zone} zone")
         sub.wire(kind_col, (node, "inputs"))
@@ -475,7 +483,7 @@ def _row_count(sub: _Sub, ctx) -> _Sub:
     if mode == "first":
         test = sub.add("test", "compare", "First visit", op="eq")
         sub.wire((sub.number(1), "value"), (test, "b"))
-    elif rows and (rows.fields.get(s.get("field")) or {}).get("kind") != "tick":
+    elif rows and rows.field(s.get("field")).get("kind") != "tick":
         test = sub.add("test", "compare", "Not 0", op="gt")
         sub.wire((sub.number(0), "value"), (test, "b"))
     if test:
@@ -717,7 +725,7 @@ def _links(old_links: list[dict], subs: dict, ctx: _Context, extra: list[dict]) 
         for n, dst in enumerate(targets):
             new = {
                 "id": link.get("id") if n == 0 else f"{link.get('id')}.{n + 1}",
-                "type": _LINK_TYPE_OF_OLD.get(link.get("type"), link.get("type")),
+                "type": _LINK_TYPE_OF_OLD.get(_name(link.get("type")), link.get("type")),
                 "from": {"node": src[0], "port": src[1]},
                 "to": {"node": dst[0], "port": dst[1]},
             }

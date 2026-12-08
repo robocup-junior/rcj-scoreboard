@@ -62,13 +62,16 @@ Errors: not exactly one `final`; a link whose port is missing or runs the wrong 
 | `column-mismatch` | one node combines columns of two different Lists |
 | `divide-by-zero` | a Divide whose divisor is a Number 0 |
 | `exponent-fraction` | a Power whose exponent may be a fraction |
-| `number-value`, `lookup-empty`, `capped-max` | a missing or bad setting |
+| `number-value`, `lookup-empty`, `capped-max` | a missing or bad setting (a Number has at most 40 digits; a Look up at most 1000 numbers) |
+| `key-chars` | a List field key or a choice option key contains `/` or `.` (ports are `<field>.<option>`) |
 
 Warnings (notes): an input nothing scores, an input with no `binds` ("always scores its default"). Each problem carries node ids, link ids and the key of the pop-up field it belongs to.
 
 ### Evaluation
 
 Topological order; a node runs when everything wired into it has run. Unbound inputs score their default (Tick no, Count 0, Ticks 0, List no rows, Time none). `and` of nothing is yes, `or` of nothing is no. The result is `final.score`, `final.raw` (the optional raw input, else the score) and `final.time`. Nothing uses floating point. A breakdown lists the non-neutral values in evaluation order.
+
+**Size limits.** A number a node produces has at most 40 digits in its numerator and in its denominator (`MAX_DIGITS`); a node that would go over (Power is refused before it computes) is a `NodeError` naming it, "The value of “X” is too large.", in the dry run and when judging alike. Final's `score` and `raw` must lie within ±2147483647 and `time` within 0..2147483647 (what the run columns hold): a Final outside that is a `NodeError` too, so judging, Re-score and Try show a sentence ("The rules cannot score this run") and never store the value.
 
 ### Binds
 
