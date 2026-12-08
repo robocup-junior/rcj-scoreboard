@@ -683,6 +683,35 @@ def test_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_sav
     assert person.referee_answers_decided == person.referee_answers
 
 
+def test_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles(host_client, tour):
+    """The page shows the token to readers who may not see the answers: two people with the same
+    answers get different tokens, so it cannot be matched against guessed answers."""
+    answers = {"organizations": ["Robo Club", "Other Club"]}
+    first, second = (
+        RefereeFactory(
+            tournament=tour,
+            person__status="approved",
+            person__applied_at=timezone.now(),
+            person__referee_answers=answers,
+            person__referee_answers_decided={"organizations": ["Robo Club"]},
+        ).person
+        for _ in range(2)
+    )
+    assert shown_state(first)["answers"] != shown_state(second)["answers"]
+    assert len(shown_state(first)["answers"]) == 16
+
+    keep_application(second)
+    data = person_page_data(second)
+    data["shown_answers"] = shown_state(first)["answers"]  # the other person's token
+    assert host_client.post(person_url(tour, second), data).status_code == 302
+    second.refresh_from_db()
+    assert second.referee_answers_decided == {"organizations": ["Robo Club"]}
+
+    assert post_person_page(host_client, tour, second).status_code == 302  # its own token
+    second.refresh_from_db()
+    assert second.referee_answers_decided == answers
+
+
 def test_volunteer_applications_link_the_name_sort_updated_first_and_count_them(
     client_for, tour, volunteer
 ):

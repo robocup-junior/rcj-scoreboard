@@ -16,11 +16,11 @@ Three parts can be *updated*, and the person is marked while any is:
   *Keep current*. Saving the page as an organizer or the Soccer committee advances the copy.
 """
 
-import hashlib
 import json
 from dataclasses import dataclass, field
 
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from core.affiliation import regions_text
 from core.people.models import REFEREE_WISH, Person
@@ -95,8 +95,12 @@ def application_rows(person) -> list[UpdateRow]:
     return [UpdateRow("wishes", "Their wishes", "", "", ())]
 
 
-def _digest(value) -> str:
-    return hashlib.sha1(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
+def _digest(person, part: str, value) -> str:
+    """Keyed with the secret key and the person, so the token on the page tells a viewer who may
+    not read the part nothing about it (no offline guess of the referee answers from it)."""
+    message = json.dumps([person.pk, part, value], sort_keys=True)
+    token = salted_hmac("core.people.updates.shown_state", message, algorithm="sha256")
+    return token.hexdigest()[:16]
 
 
 def shown_state(person) -> dict[str, str]:
@@ -105,9 +109,9 @@ def shown_state(person) -> dict[str, str]:
     Mark as read moves a stored copy only for a part whose token still matches, so a re-send
     that arrived while the page was open stays pending."""
     return {
-        "wishes": _digest(person.preferred_roles or []),
-        "answers": _digest(person.referee_answers or {}),
-        "note": _digest(person.application_note or ""),
+        "wishes": _digest(person, "wishes", person.preferred_roles or []),
+        "answers": _digest(person, "answers", person.referee_answers or {}),
+        "note": _digest(person, "note", person.application_note or ""),
     }
 
 
