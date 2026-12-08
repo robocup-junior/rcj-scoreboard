@@ -560,6 +560,82 @@ def test_escape_closes_the_pop_up_and_returns_focus_to_the_node(host_page, smoke
     expect(page.locator("#rg-node-c1")).to_be_focused()
 
 
+def test_a_pop_up_opened_right_after_escape_is_not_emptied_by_the_late_close_event(
+    host_page, smoke
+):
+    page = host_page
+    rg.open_editor(page, smoke)
+    _two_nodes(page)
+    dialog = rg.open_pop_up(page, "a")
+    # One task, as a script or a very fast hand: close (the `close` event is queued for a frame
+    # later), focus the other node, Enter.
+    page.evaluate(
+        """() => {
+            document.getElementById("rg-dialog").requestClose();
+            const b = document.getElementById("rg-node-b");
+            b.focus();
+            b.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+        }"""
+    )
+    expect(dialog.locator('form[data-node="b"]')).to_be_visible()
+    page.wait_for_timeout(300)  # past the late close event
+    expect(dialog.locator('form[data-node="b"]')).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#rg-node-b")).to_be_focused()
+
+
+def test_open_link_in_a_node_pop_up_opens_the_link_and_selects_it(host_page, smoke):
+    page = host_page
+    rg.open_editor(page, smoke)
+    _two_nodes(page)
+    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    link_id = rg.graph(page)["links"][0]["id"]
+    dialog = rg.open_pop_up(page, "a")
+    dialog.get_by_role("button", name="Open link").click()
+    expect(dialog.locator(f'form[data-link="{link_id}"]')).to_be_visible()
+    page.wait_for_timeout(300)  # past the late close event
+    expect(dialog.locator(f'form[data-link="{link_id}"]')).to_be_visible()
+    assert page.evaluate("RuleGraph.state.selected") == [{"kind": "link", "id": link_id}]
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page.locator(f"#rg-link-{link_id}")).to_be_focused()
+    assert page.evaluate("RuleGraph.state.selected") == [{"kind": "link", "id": link_id}]
+
+
+def test_a_late_apply_answer_updates_the_draft_but_leaves_a_newer_pop_up_open(host_page, smoke):
+    page = host_page
+    rg.open_editor(page, smoke)
+    _two_nodes(page)
+    held = []
+    page.route(
+        "**/rules/**",
+        lambda route: (
+            held.append(route)
+            if "action=apply" in (route.request.post_data or "")
+            else route.continue_()
+        ),
+    )
+    dialog = rg.open_pop_up(page, "a")
+    dialog.get_by_label("Number", exact=True).fill("7")
+    dialog.get_by_role("button", name="Apply").click()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held, "the apply request was never sent"
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    rg.open_pop_up(page, "b")
+    held[0].continue_()
+    page.wait_for_function(
+        "RuleGraph.state.graph.nodes.find((n) => n.id === 'a').settings.value === '7'"
+    )
+    page.wait_for_timeout(300)
+    expect(dialog.locator('form[data-node="b"]')).to_be_visible()
+
+
 def _simulation_stage(smoke):
     library.load_bundled()
     league = LeagueFactory(tournament=smoke.tournament, league_type="rescue", abbrev="RSC")

@@ -19,6 +19,7 @@
 
   var ticket = 0;
   var current = null; // {kind, id}: what the open pop-up edits; focus goes back to its element
+  var shown = 0; // the ticket of the pop-up on screen; a newer ticket is a pop-up on its way
   var canvas = document.querySelector("[data-rg-canvas]");
 
   function form() { return body.querySelector("form[data-graph-form]"); }
@@ -40,6 +41,7 @@
     RG.post(target.kind + "_form", values).then(function (html) {
       if (mine !== ticket) return;
       current = { kind: target.kind, id: target.id };
+      shown = mine;
       body.innerHTML = html;
       if (!dialog.open) dialog.showModal();
       initPicklists(body);
@@ -52,14 +54,28 @@
     });
   });
 
-  dialog.addEventListener("close", function () {
+  // Forget the pop-up; focus goes back to its element (``restore``), unless it is wanted elsewhere.
+  function release(restore) {
     var back = current && document.getElementById("rg-" + current.kind + "-" + current.id);
     current = null;
     body.textContent = "";
-    (back || canvas).focus();
+    if (restore) (back || canvas).focus();
+  }
+
+  // The ``close`` event comes a frame after the dialog hides (Escape, or close()): by then a newer pop-up
+  // may be open or on its way, or focus may have moved. Only then is nothing of the user's to override.
+  dialog.addEventListener("close", function () {
+    if (dialog.open || current === null) return; // reopened, or closeDialog() already did it
+    var active = document.activeElement;
+    var free = !active || active === document.body || dialog.contains(active);
+    release(shown === ticket && free);
   });
 
-  function closeDialog() { if (dialog.open) dialog.close(); }
+  function closeDialog(restore) {
+    if (!dialog.open) return;
+    dialog.close();
+    release(restore !== false && shown === ticket);
+  }
 
   function focusFirst(fieldKey) {
     var root = form();
@@ -179,6 +195,7 @@
     var values = { values: readValues(root) };
     values[isNode ? "node" : "link"] = id;
     RG.post("apply", values).then(function (result) {
+      var onScreen = root.isConnected; // else the user closed this pop-up (and may have opened another)
       clearErrors(root);
       Array.prototype.forEach.call(root.querySelectorAll(".rg-invalid"), function (e) { e.classList.remove("rg-invalid"); });
       if (!result.ok) {
@@ -191,7 +208,7 @@
           if (list[i].id === id) list[i] = result.item;
         }
       });
-      closeDialog();
+      if (onScreen) closeDialog();
     }).catch(function (error) {
       showErrors(root, { "": error.message });
     });
@@ -327,7 +344,7 @@
       refreshConnections(true);
     } else if ("rgOpenLink" in d) {
       var id = d.rgOpenLink;
-      closeDialog();
+      closeDialog(false); // focus and selection go to the link, not back to the node
       RG.open("link", id);
     } else if ("rowsAdd" in d) addRow(button);
     else if ("rowsRemove" in d) {
