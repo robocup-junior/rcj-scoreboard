@@ -9,17 +9,12 @@ from __future__ import annotations
 import json
 
 from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import LINK_TYPES, NODE_TYPES, port_of, ports_of
+from rescue.rules.graph.catalogue import NODE_TYPES, port_of, ports_of
 from rescue.rules.graph.check import Problem
 from rescue.rules.graph.fields import Field, current_values, fields_for, link_fields
 
-# Where a "table" problem belongs, by the table's lookup.
-TABLE_FIELD = {
-    "category": "tableMap",
-    "quantity": "tableQty",
-    "attempt": "tableList",
-    "perTile": "tableList",
-}
+TYPE_WORDS = {"number": "number", "yesno": "yes / no"}
+SHAPE_WORDS = {"row": "per row"}
 
 
 def label_of(node: dict | None) -> str:
@@ -36,23 +31,52 @@ def _text(field: Field, raw) -> str | bool:
     return "" if raw is None else str(raw)
 
 
-def _cell(col: Field, raw, key: str, index) -> dict:
+def _show(col: Field, values: dict) -> dict:
+    """The data a pop-up needs to show a column only for some value of an earlier column of its row."""
+    if not col.shows:
+        return {"show_field": "", "show_values": "", "hidden": False}
+    other, wanted = next(iter(col.shows.items()))
+    return {
+        "show_field": other,
+        "show_values": _json(wanted),
+        "hidden": not all(values.get(k) in v for k, v in col.shows.items()),
+    }
+
+
+def _cell(col: Field, raw, name: str, row: dict, token: str) -> dict:
     cell = {
         "key": col.key,
         "label": col.label,
         "kind": col.kind,
-        "name": f"{key}-{index}-{col.key}",
-        "id": f"pf-{key}-{index}-{col.key}",
+        "name": f"{name}-{col.key}",
+        "id": f"pf-{name}-{col.key}",
         "value": _text(col, raw),
+        **_show(col, row),
     }
     if col.kind == "select":
         cell["choices"] = list(col.choices)
+    if col.kind == "rows":
+        cell.update(_rows_view(col, raw, cell["name"], "__j__" if token == "__i__" else token))
     return cell
 
 
-def _row(columns, raw, key: str, index) -> dict:
+def _row(columns, raw, name: str, token: str) -> dict:
+    """One row of a rows field; ``name`` is the row's own name, ``token`` the index that
+    stands in a template row of this depth."""
     raw = raw if isinstance(raw, dict) else {}
-    return {"index": index, "cells": [_cell(c, raw.get(c.key), key, index) for c in columns]}
+    return {"cells": [_cell(c, raw.get(c.key), name, raw, token) for c in columns]}
+
+
+def _rows_view(field: Field, raw, name: str, token: str = "__i__") -> dict:
+    rows = raw if isinstance(raw, list) else []
+    return {
+        "columns": [{"key": c.key, "label": c.label, "kind": c.kind} for c in field.columns],
+        "rows": [
+            {"index": i, **_row(field.columns, r, f"{name}-{i}", token)} for i, r in enumerate(rows)
+        ],
+        "template_row": {"index": token, **_row(field.columns, None, f"{name}-{token}", token)},
+        "token": token,
+    }
 
 
 def _field_view(field: Field, values: dict, errors: list[str]) -> dict:
@@ -66,20 +90,9 @@ def _field_view(field: Field, values: dict, errors: list[str]) -> dict:
         "value": _text(field, raw),
         "error": " ".join(errors),
         "choices": list(field.choices),
-        "show_field": "",
-        "show_values": "",
-        "hidden": False,
     }
-    if field.shows:
-        other, wanted = next(iter(field.shows.items()))
-        view["show_field"] = other
-        view["show_values"] = _json(wanted)
-        view["hidden"] = not all(values.get(k) in v for k, v in field.shows.items())
     if field.kind == "rows":
-        rows = raw if isinstance(raw, list) else []
-        view["columns"] = [{"key": c.key, "label": c.label, "kind": c.kind} for c in field.columns]
-        view["rows"] = [_row(field.columns, r, field.key, i) for i, r in enumerate(rows)]
-        view["template_row"] = _row(field.columns, None, field.key, "__i__")
+        view.update(_rows_view(field, raw, field.key))
     return view
 
 
@@ -87,15 +100,9 @@ def _json(value) -> str:
     return json.dumps(value, separators=(",", ":"))
 
 
-def _slot(problem: Problem, node: dict, field_keys: set[str]) -> str:
+def _slot(problem: Problem, field_keys: set[str]) -> str:
     """The pop-up field a problem belongs under, or "" when it belongs to no field."""
-    key = problem.field
-    if key.startswith("by") and key[2:].isdigit():
-        key = "by"
-    elif key == "table":
-        lookup = (node.get("settings") or {}).get("lookup")
-        key = TABLE_FIELD.get(lookup, "") if isinstance(lookup, str) else ""
-    return key if key in field_keys else ""
+    return problem.field if problem.field in field_keys else ""
 
 
 def _mine(problem: Problem, node_id: str) -> bool:
@@ -105,14 +112,14 @@ def _mine(problem: Problem, node_id: str) -> bool:
     return node_id == problem.nodes[0] if problem.field else node_id in problem.nodes
 
 
-def _field_views(fields, values, found, node, node_id) -> tuple[list[dict], list[Problem]]:
+def _field_views(fields, values, found, node_id) -> tuple[list[dict], list[Problem]]:
     keys = {f.key for f in fields}
     by_field: dict[str, list[str]] = {}
     general: list[Problem] = []
     for p in found:
         if not _mine(p, node_id):
             continue
-        slot = _slot(p, node, keys)
+        slot = _slot(p, keys)
         if slot:
             by_field.setdefault(slot, []).append(p.message)
         elif not p.field.startswith("port:"):
@@ -153,7 +160,8 @@ def _connections(node: dict, graph: dict, found: list[Problem]) -> list[dict]:
             {
                 "port": port,
                 "range": _range(port) if port.dir == "in" else "",
-                "type": LINK_TYPES[port.type].label if port.type in LINK_TYPES else port.type,
+                "type": TYPE_WORDS.get(port.type, port.type),
+                "shape": SHAPE_WORDS.get(port.shape, ""),
                 "wires": wires,
                 "problems": problems,
             }
@@ -206,7 +214,13 @@ def _targets(node: dict, graph: dict) -> list[dict]:
                 limit = far.max if out else port.max
                 if pair in wired or (limit is not None and taken.get(target, 0) >= limit):
                     continue
-                choices.append((f"{other['id']}/{far.id}", f"“{label_of(other)}” · {far.label}"))
+                shape = SHAPE_WORDS.get(far.shape)
+                choices.append(
+                    (
+                        f"{other['id']}/{far.id}",
+                        f"“{label_of(other)}” · {far.label}" + (f" ({shape})" if shape else ""),
+                    )
+                )
         if not choices:
             continue
         choices.sort(key=lambda c: c[1].lower())
@@ -225,9 +239,7 @@ def _targets(node: dict, graph: dict) -> list[dict]:
 def node_popup(node: dict, graph: dict, found: list[Problem]) -> dict:
     spec = NODE_TYPES.get(node["type"])
     fields = fields_for(node, graph)
-    fields_view, general = _field_views(
-        fields, current_values(node, graph), found, node, node["id"]
-    )
+    fields_view, general = _field_views(fields, current_values(node, graph), found, node["id"])
     return {
         "node": node,
         "type_label": spec.label if spec else node["type"],
@@ -250,7 +262,7 @@ def link_popup(link: dict, graph: dict, found: list[Problem]) -> dict:
     )
     settings = link.get("settings") if isinstance(link.get("settings"), dict) else {}
     fields = link_fields(link, graph)
-    values = {"label": settings.get("label", ""), "cap": settings.get("cap")}
+    values = {"label": settings.get("label", "")}
     mine = [p for p in found if link["id"] in p.links]
     return {
         "link": link,
@@ -259,7 +271,7 @@ def link_popup(link: dict, graph: dict, found: list[Problem]) -> dict:
         "from_port": a_port.label if a_port else a["port"],
         "to_node": label_of(b_node),
         "to_port": b_port.label if b_port else b["port"],
-        "type_label": LINK_TYPES[link["type"]].label if link.get("type") in LINK_TYPES else "",
+        "type_label": TYPE_WORDS.get(link.get("type"), ""),
         "errors": [p for p in mine if p.level == "error"],
         "notes": [p for p in mine if p.level == "note"],
     }

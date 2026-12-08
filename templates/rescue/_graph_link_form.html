@@ -1,4 +1,4 @@
-{# The pop-up of one link (editor_forms.link_popup): its name and cap. The script reads [data-field] values and posts them as typed "values" with action=apply and link=<id>. #}
+{# The pop-up of one link (editor_forms.link_popup): its name. The script reads [data-field] values and posts them as typed "values" with action=apply and link=<id>. #}
 <form data-graph-form data-kind="link" data-link="{{ link.id }}" novalidate>
   <h2 class="h5 mb-1" id="rg-popup-title" tabindex="-1">Link</h2>
   <p>From “{{ from_node }}” · {{ from_port }} to “{{ to_node }}” · {{ to_port }}{% if type_label %} <span class="pill mute">{{ type_label }}</span>{% endif %}</p>

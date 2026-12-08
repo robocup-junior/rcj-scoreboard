@@ -5,7 +5,7 @@ is worked out by the check and the evaluator, not by the wire type (see the 2026
 """
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from rescue.rules.graph import model
 
@@ -317,6 +317,7 @@ def describe() -> dict:
                 "blurb": t.blurb,
                 "color": t.color,
                 "defaults": t.defaults,
+                "ports": [asdict(p) for p in t.ports({"settings": t.defaults})],
             }
             for t in NODE_TYPES.values()
         },

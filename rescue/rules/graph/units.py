@@ -41,3 +41,12 @@ def parse_decimal(text) -> Fraction:
     if len(match.group(3) or match.group(4) or "") > MAX_DECIMALS:
         raise ValueError(f"'{text}' has more than {MAX_DECIMALS} decimals.")
     return Fraction(Decimal(shown))
+
+
+def decimal_text(value: Fraction) -> str:
+    """A number of at most 6 decimals as plain text without trailing zeros: ``1.4``, ``5``, ``-0.05``."""
+    whole, part = divmod(
+        abs(value.numerator) * 10**MAX_DECIMALS // value.denominator, 10**MAX_DECIMALS
+    )
+    text = str(whole) + (f".{part:0{MAX_DECIMALS}d}".rstrip("0") if part else "")
+    return f"-{text}" if value < 0 and (whole or part) else text

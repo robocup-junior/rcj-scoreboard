@@ -1,6 +1,6 @@
 {% load picklist_tags %}
 {# The pop-up of one node (editor_forms.node_popup): its settings, its problems under their fields, its connections and the wires it may still be given. The script reads [data-field] values and posts them as typed "values" with action=apply. #}
-<form data-graph-form data-kind="node" data-node="{{ node.id }}"novalidate>
+<form data-graph-form data-kind="node" data-node="{{ node.id }}" novalidate>
   <h2 class="h5 mb-1" id="rg-popup-title" tabindex="-1">{{ type_label }}</h2>
   <p class="muted">{{ blurb }}</p>
   {% if errors %}<div class="alert alert-danger" role="alert"><ul class="mb-0">{% for p in errors %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
@@ -11,7 +11,7 @@
     <ul class="list-unstyled mb-2">
       {% for row in connections %}
       <li class="mb-2" data-port="{{ row.port.id }}" data-dir="{{ row.port.dir }}">
-        <strong>{{ row.port.label }}</strong> <span class="pill mute">{{ row.type }}</span>{% if row.range %} <span class="mono" title="How many links it takes">{{ row.range }}</span>{% endif %}
+        <strong>{{ row.port.label }}</strong> <span class="pill mute">{{ row.type }}</span>{% if row.shape %} <span class="pill mute">{{ row.shape }}</span>{% endif %}{% if row.range %} <span class="mono" title="How many links it takes">{{ row.range }}</span>{% endif %}
         {% for w in row.wires %}
         <div class="d-flex flex-wrap gap-2 align-items-center" data-wire="{{ w.id }}">
           <span>{% if row.port.dir == "in" %}from{% else %}to{% endif %} “{{ w.node }}” · {{ w.port }}</span>

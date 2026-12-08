@@ -34,7 +34,6 @@ MAX_LINKS = 1200
 MAX_DEPTH = 16  # a graph is about eight levels deep; deeper is junk
 SUMMARY_LINES = 25
 CHANGE_LINES = 12
-CARRIES = ("points", "count", "factor")
 STALE = (
     "Someone else changed this rule set since you opened it. Copy your changes elsewhere, "
     "reload the page and make them again."
@@ -67,7 +66,7 @@ def _shape_problem(graph: dict) -> str:
             return f"Node {number} has no id."
         if not isinstance(n.get("type"), str):
             return f"Node {number} has no type."
-        if not isinstance(settings, dict) or settings.get("carries", "points") not in CARRIES:
+        if not isinstance(settings, dict):
             return f"Node {number} has settings this editor cannot read."
         if not all(isinstance(n.get(k, ""), str) for k in ("label", "binds")):
             return f"Node {number} has a name or link to the judge screen that is not text."

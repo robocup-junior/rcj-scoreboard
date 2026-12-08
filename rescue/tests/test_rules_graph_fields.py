@@ -1,123 +1,207 @@
+import pytest
+
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES, new_node
-from rescue.rules.graph.fields import fields_for, link_fields, read_settings
-
-LIST_FIELDS = [
-    {"key": "type", "label": "Type", "kind": "choice"},
-    {"key": "tile", "label": "Tile", "kind": "choice"},
-    {"key": "scored", "label": "Scored", "kind": "tick"},
-    {"key": "kits", "label": "Kits", "kind": "capped"},
-]
+from rescue.rules.graph.fields import current_values, fields_for, link_fields, read_settings
 
 
 def _graph(*nodes, links=()):
     return {
         "format": model.FORMAT,
-        "version": 1,
-        "league": "maze",
+        "version": model.VERSION,
+        "league": "line",
         "nodes": list(nodes),
         "links": list(links),
     }
 
 
-def _table_graph(**settings):
-    source = new_node("list", "in")
-    source["settings"]["fields"] = LIST_FIELDS
-    table = new_node("table", "t")
-    table["settings"].update(settings)
-    link = {
-        "id": "l",
-        "type": "list",
-        "from": {"node": "in", "port": "rows"},
-        "to": {"node": "t", "port": "rows"},
-    }
-    return table, _graph(source, table, links=[link])
+def _read(node, values):
+    return read_settings(node, _graph(node), values)
 
 
-def test_a_factor_typed_as_1_35_is_stored_as_1350_milli_and_four_decimals_are_refused_at_its_field():
-    node = new_node("factorConst", "f")
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [("1.40", "1.4"), ("5", "5"), ("0.05", "0.05"), ("-2,50", "-2.5"), (7, "7")],
+)
+def test_a_number_is_stored_as_normalised_decimal_text(typed, stored):
+    node = new_node("number", "n")
+    item, errors = _read(node, {"label": "x", "value": typed})
+    assert errors == {} and item["settings"]["value"] == stored
+
+
+@pytest.mark.parametrize(
+    ("typed", "sentence"),
+    [
+        ("x", "not a number"),
+        ("1.1234567", "more than 6 decimals"),
+        ("", "Enter a number"),
+        (True, "not a number"),
+    ],
+)
+def test_a_bad_number_is_refused_at_its_own_field(typed, sentence):
+    node = new_node("number", "n")
+    node["settings"]["value"] = "3"
+    item, errors = _read(node, {"value": typed})
+    assert list(errors) == ["value"] and sentence in errors["value"]
+    assert item["settings"]["value"] == "3"
+
+
+def test_the_compare_op_is_one_of_the_five_choices():
+    node = new_node("compare", "c")
+    op = next(f for f in fields_for(node, _graph(node)) if f.key == "op")
+    assert [c[0] for c in op.choices] == ["gt", "gte", "lt", "lte", "eq"]
+    assert _read(node, {"op": "lte"})[0]["settings"]["op"] == "lte"
+    assert "op" in _read(node, {"op": "above"})[1]
+    assert "op" in _read(node, {"op": ["gt"]})[1]
+
+
+def test_lookup_rows_are_numbers_added_and_removed_with_at_least_one():
+    node = new_node("lookup", "lk")
+    node["settings"]["values"] = [5, "3", "1.5"]
     graph = _graph(node)
-    item, errors = read_settings(node, graph, {"label": "x", "factorMilli": "1.35"})
-    assert errors == {} and item["settings"]["factorMilli"] == 1350
-    _, errors = read_settings(node, graph, {"factorMilli": "1.3501"})
-    assert "3 decimals" in errors["factorMilli"]
-
-
-def test_unknown_settings_keys_survive_an_edit():
-    node = new_node("fixed", "f")
-    node["settings"]["future"] = {"a": 1}
-    item, errors = read_settings(node, _graph(node), {"label": "Fixed", "points": "7"})
-    assert errors == {}
-    assert item["settings"] == {"points": 7, "future": {"a": 1}} and item["label"] == "Fixed"
-
-
-def test_a_table_lookup_only_shows_the_fields_of_its_kind():
-    table, graph = _table_graph()
-    shows = {f.key: f.shows for f in fields_for(table, graph) if f.shows}
-    assert shows["tableMap"] == {"lookup": ["category"]}
-    assert shows["tableQty"] == {"lookup": ["quantity"]}
-    assert shows["tilesField"] == {"lookup": ["perTile"]}
-    # a hidden field's value is ignored, not validated
-    _, errors = read_settings(
-        table, graph, {"lookup": "attempt", "tilesField": "nope", "tableList": [{"points": "5"}]}
-    )
-    assert errors == {}
-
-
-def test_a_floor_needs_a_whole_number():
-    node = new_node("floor", "f")
-    graph = _graph(node)
-    assert "whole number" in read_settings(node, graph, {"value": "2.5"})[1]["value"]
-    assert "number" in read_settings(node, graph, {"value": ""})[1]["value"]
-    assert read_settings(node, graph, {"value": "-3"})[0]["settings"]["value"] == -3
-
-
-def test_a_duplicate_table_key_is_refused_at_the_table():
-    table, graph = _table_graph()
-    rows = [{"key": "letter|linear", "points": "5"}, {"key": "letter|linear", "points": "6"}]
-    _, errors = read_settings(table, graph, {"lookup": "category", "tableMap": rows})
-    assert "twice" in errors["tableMap"]
+    assert current_values(node, graph)["values"] == [
+        {"value": "5"},
+        {"value": "3"},
+        {"value": "1.5"},
+    ]
     item, errors = read_settings(
-        table, graph, {"lookup": "category", "tableMap": rows[:1], "by": [{"field": "type"}]}
+        node, graph, {"values": [{"value": "5"}, {"value": "2.50"}, {"value": "0"}]}
     )
-    assert errors == {} and item["settings"]["table"] == {"letter|linear": 5}
-    _, errors = read_settings(table, graph, {"lookup": "category", "by": [{"field": "gone"}]})
-    assert "by" in errors
+    assert errors == {} and item["settings"]["values"] == [5, "2.5", 0]
+    item, errors = read_settings(node, graph, {"values": [{"value": "9"}]})
+    assert errors == {} and item["settings"]["values"] == [9]
+    for rows in ([], [{"value": "x"}], [{"value": ""}]):
+        assert "values" in read_settings(node, graph, {"values": rows})[1]
+    assert "at least one" in read_settings(node, graph, {"values": []})[1]["values"]
+    assert (
+        "Row 2"
+        in read_settings(node, graph, {"values": [{"value": "1"}, {"value": "y"}]})[1]["values"]
+    )
 
 
-def test_no_field_edits_binds_and_no_node_has_a_screen_field():
+def test_a_list_field_rows_with_choice_options_become_stored_fields():
+    node = new_node("list", "l")
+    graph = _graph(node)
+    rows = [
+        {"key": "tiles", "label": "Tiles", "kind": "number", "min": "", "max": ""},
+        {"key": "lop", "label": "", "kind": "count", "min": "0", "max": "3"},
+        {
+            "key": "zone",
+            "label": "Put in",
+            "kind": "choice",
+            "options": [{"key": "green", "label": "Green zone"}, {"key": "red", "label": ""}],
+        },
+    ]
+    item, errors = read_settings(node, graph, {"fields": rows})
+    assert errors == {}
+    assert item["settings"]["fields"] == [
+        {"key": "tiles", "label": "Tiles", "kind": "number"},
+        {"key": "lop", "kind": "count", "min": 0, "max": 3},
+        {
+            "key": "zone",
+            "label": "Put in",
+            "kind": "choice",
+            "options": [{"key": "green", "label": "Green zone"}, {"key": "red"}],
+        },
+    ]
+    node["settings"] = item["settings"]
+    assert [r["key"] for r in current_values(node, graph)["fields"]] == ["tiles", "lop", "zone"]
+    assert current_values(node, graph)["fields"][2]["options"][1] == {"key": "red", "label": ""}
+    # options of a field that is not a choice are neither asked for nor kept
+    stray = [{"key": "a", "kind": "tick", "options": [{"key": "", "label": ""}]}]
+    assert read_settings(node, graph, {"fields": stray})[0]["settings"]["fields"] == [
+        {"key": "a", "kind": "tick"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rows", "sentence"),
+    [
+        ([{"key": "a", "kind": "tick"}, {"key": "a", "kind": "count"}], "twice"),
+        ([{"key": "", "kind": "tick"}], "needs a key"),
+        ([{"key": "a", "kind": "wat"}], "Choose one"),
+        ([{"key": "a", "kind": "choice", "options": []}], "at least one option"),
+        ([{"key": "a", "kind": "choice", "options": [{"key": "x"}, {"key": "x"}]}], "twice"),
+        ([{"key": "a", "kind": "count", "min": "1.5"}], "whole number"),
+    ],
+)
+def test_list_field_rows_are_validated_at_the_fields_field(rows, sentence):
+    node = new_node("list", "l")
+    errors = _read(node, {"fields": rows})[1]
+    assert list(errors) == ["fields"] and sentence in errors["fields"]
+
+
+def test_unknown_settings_keys_and_unknown_keys_of_a_list_field_survive_an_edit():
+    node = new_node("capped", "c")
+    node["settings"]["future"] = {"a": 1}
+    item, errors = _read(node, {"label": "Tries", "max": "4"})
+    assert errors == {}
+    assert item["settings"] == {"max": 4, "future": {"a": 1}} and item["label"] == "Tries"
+    node = new_node("list", "l")
+    node["settings"]["fields"] = [{"key": "a", "kind": "tick", "future": 1}]
+    rows = [{"key": "a", "label": "A", "kind": "tick"}]
+    assert _read(node, {"fields": rows})[0]["settings"]["fields"] == [
+        {"key": "a", "kind": "tick", "label": "A", "future": 1}
+    ]
+
+
+def test_a_capped_count_needs_a_highest_of_at_least_one_and_a_count_may_leave_both_empty():
+    node = new_node("capped", "c")
+    assert "at least 1" in _read(node, {"max": "0"})[1]["max"]
+    assert "whole number" in _read(node, {"max": "2.5"})[1]["max"]
+    count = new_node("count", "n")
+    item, errors = _read(count, {"min": "", "max": ""})
+    assert errors == {} and item["settings"] == {"min": None, "max": None}
+    assert _read(new_node("time", "t"), {"limit": ""})[0]["settings"]["limit"] is None
+
+
+def test_the_rest_have_only_a_name_and_no_field_edits_binds():
+    named_only = set(NODE_TYPES) - {
+        "ticks", "count", "capped", "time", "list", "number", "compare", "lookup",
+    }  # fmt: skip
     for type_ in NODE_TYPES:
         node = new_node(type_, "n")
-        keys = {f.key for f in fields_for(node, _graph(node))}
-        assert keys.isdisjoint({"binds", "screen", "group", "help", "state", "order"})
-        assert next(iter(fields_for(node, _graph(node)))).key == "label"
+        keys = [f.key for f in fields_for(node, _graph(node))]
+        assert keys[0] == "label" and "binds" not in keys
+        assert (keys == ["label"]) == (type_ in named_only)
     node = new_node("tick", "t")
     node["binds"] = "line.exit"
-    item, _ = read_settings(node, _graph(node), {"label": "Exit", "binds": ""})
-    assert "binds" not in item
+    item, _ = _read(node, {"label": "Exit", "binds": ""})
+    assert "binds" not in item and node["binds"] == "line.exit"
+    assert _read(node, {"label": ""})[1] == {"label": "Give it a name."}
 
 
-def test_link_cap_must_be_a_positive_whole_number_and_only_on_points_and_count_links():
+def test_a_link_has_only_a_name_and_an_old_cap_survives_an_edit():
+    link = {"id": "l", "type": "number", "from": {}, "to": {}, "settings": {"cap": 8}}
     graph = _graph()
-    pts = {"id": "l", "type": "points", "from": {}, "to": {}}
-    assert [f.key for f in link_fields(pts, graph)] == ["label", "cap"]
-    assert [f.key for f in link_fields({**pts, "type": "yesno"}, graph)] == ["label"]
-    for bad in ("0", "-1", "2.5", "x"):
-        assert "cap" in read_settings(pts, graph, {"cap": bad})[1]
-    item, errors = read_settings(pts, graph, {"label": "m", "cap": "8"})
+    assert [f.key for f in link_fields(link, graph)] == ["label"]
+    item, errors = read_settings(link, graph, {"label": "m"})
     assert errors == {} and item["settings"] == {"label": "m", "cap": 8}
     assert (
-        "cap"
-        not in read_settings({**pts, "settings": {"cap": 8}}, graph, {"cap": ""})[0]["settings"]
+        "label"
+        not in read_settings({**link, "settings": {"label": "m"}}, graph, {"label": ""})[0][
+            "settings"
+        ]
     )
 
 
-def test_the_editor_offers_no_map_item_settings():
-    graph = _graph()
-    for kind in ("ticks", "list"):
-        keys = {f.key for f in fields_for(new_node(kind, "n"), graph)}
-        assert not keys & {"mapItem", "rowsFrom", "rowsWhat"}
-    ticks = {f.key for f in fields_for(new_node("ticks", "n"), graph)}
-    assert ticks == {"label", "countAs", "perRun"}
-    columns = next(f for f in fields_for(new_node("list", "n"), graph) if f.key == "fields").columns
-    assert "by" not in {c.key for c in columns}
+@pytest.mark.parametrize(
+    "settings",
+    [
+        None,
+        [],
+        "x",
+        {"values": "x"},
+        {"values": [None, [], {}]},
+        {"fields": [1, None, {"options": 3}]},
+    ],
+)
+def test_garbled_stored_settings_never_raise(settings):
+    for type_ in ("number", "lookup", "list", "compare", "count"):
+        node = {"id": "n", "type": type_, "label": "x", "settings": settings}
+        graph = _graph(node)
+        current_values(node, graph)
+        read_settings(node, graph, {"label": "y"})
+        read_settings(
+            node, graph, {"values": [{"value": "1"}], "fields": [], "value": "2", "op": "gt"}
+        )

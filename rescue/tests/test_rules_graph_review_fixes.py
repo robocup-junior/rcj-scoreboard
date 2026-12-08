@@ -1,15 +1,16 @@
 """Review fixes of the rule graph editor: a stored 0, wrongly typed settings, the Connect to... list,
-the lock, another editor's save and version 1 inputs on the Rules page."""
+the lock, another editor's save and stored version 1 and 2 graphs in the editor and on the Rules page."""
 
 import copy
 import json
 import time
-from fractions import Fraction
 from unittest import mock
 
 import pytest
 from django.urls import reverse
 
+from rescue.rules import library
+from rescue.rules.editor_forms import _targets
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, new_node, ports_of
 from rescue.rules.graph.check import check
@@ -20,29 +21,25 @@ from rescue.rules.graph.summary import summaries_json
 from rescue.rules.models import content_hash
 from rescue.tests.graph_builder import GraphBuilder, set_node
 from rescue.tests.test_rules_graph_editor import _editor, _post
-from rescue.tests.test_rules_graph_version1 import as_version_1
+from rescue.tests.test_rules_graph_upgrade import V2, as_version_1
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("type_", ["factorConst", "factorCount"])
-def test_a_stored_factor_of_zero_is_zero_and_a_missing_one_is_times_one(type_):
-    run = lambda settings: NODE_FUNCS[type_](settings, {"count": [3]}, None)["factor"]  # noqa: E731
-    assert run({"factorMilli": 0}) == Fraction(0)
-    assert run({}) == Fraction(1) and run({"factorMilli": None}) == Fraction(1)
-
-
-def test_a_factor_of_zero_makes_the_score_zero():
+def test_a_number_of_zero_is_zero_not_missing_and_makes_the_score_zero():
+    assert NODE_FUNCS["number"]({"value": "0"}, {}, None)["value"] == 0
     b = GraphBuilder("line", "Zero")
-    b.add("five", "fixed", points=5)
-    b.add("zero", "factorConst", factorMilli=0)
+    b.add("five", "number", value="5")
+    b.add("zero", "number", value="0")
     b.add("times", "multiply")
-    b.add("round", "rounding")
-    b.link("five.points", "times.points")
-    b.link("zero.factor", "times.factors")
+    b.add("round", "round")
+    b.link("five.value", "times.factors")
+    b.link("zero.value", "times.factors")
     b.link("times.out", "round.in")
     b.link("round.out", "final.score")
     assert check(b.graph) == [] and evaluate(b.graph, {}).score == 0
+    changed, found = read_settings(model.node(b.graph, "zero"), b.graph, {"value": "0.0"})
+    assert found == {} and changed["settings"]["value"] == "0"
 
 
 def test_a_time_limit_of_zero_is_a_limit():
@@ -50,61 +47,17 @@ def test_a_time_limit_of_zero_is_a_limit():
     assert NODE_FUNCS["time"]({"limit": None}, {}, 50)["time"] == 50
 
 
-def _condition_score(carries, tick, **settings):
-    """The final score of 100 points through a condition that carries points or a factor."""
-    b = GraphBuilder("line", "Condition")
-    b.add("tk", "tick", binds="line.exit")
-    b.add("cond", "condition", carries=carries, **settings)
-    b.link("tk.value", "cond.if")
-    if carries == "factor":
-        b.add("val", "factorConst", factorMilli=1500)
-        b.add("hundred", "fixed", points=100)
-        b.add("times", "multiply")
-        b.add("round", "rounding")
-        b.link("val.factor", "cond.value")
-        b.link("hundred.points", "times.points")
-        b.link("cond.out", "times.factors")
-        b.link("times.out", "round.in")
-        b.link("round.out", "final.score")
-    else:
-        b.add("hundred", "fixed", points=100)
-        b.link("hundred.points", "cond.value")
-        b.link("cond.out", "final.score")
-    assert check(b.graph) == []
-    return evaluate(b.graph, {"tk": tick}).score
-
-
-def test_an_empty_otherwise_is_neutral_for_points_and_for_a_factor():
-    assert NODE_TYPES["condition"].defaults["otherwise"] is None
-    assert (_condition_score("points", False), _condition_score("points", True)) == (0, 100)
-    assert (_condition_score("factor", False), _condition_score("factor", True)) == (100, 150)
-    assert _condition_score("points", False, otherwise=3) == 3
-
-
-def test_the_otherwise_field_may_be_left_empty():
-    node = new_node("condition", "c")
-    changed, found = read_settings(node, {"nodes": [node], "links": []}, {"otherwise": ""})
-    assert found == {} and changed["settings"]["otherwise"] is None
-    assert current_values(node, {"nodes": [node], "links": []})["otherwise"] is None
-
-
 FORGED = [
     ("compare", {"op": []}),
     ("compare", {"op": "sideways"}),
-    ("compare", {"limit": "5"}),
-    ("table", {"by": "category"}),
-    ("table", {"by": [1]}),
-    ("table", {"lookup": {"a": 1}}),
-    ("rowCount", {"mode": []}),
-    ("rowCount", {"field": ["x"]}),
-    ("condition", {"carries": "wat"}),
-    ("condition", {"otherwise": "x"}),
-    ("fixed", {"points": [1]}),
-    ("factorConst", {"factorMilli": None}),
-    ("factorList", {"rightZone": []}),
+    ("number", {"value": [1]}),
+    ("number", {"value": True}),
+    ("lookup", {"values": "nope"}),
     ("list", {"fields": "nope"}),
     ("ticks", {"countAs": []}),
-    ("floor", {"value": True}),
+    ("count", {"max": "5"}),
+    ("capped", {"max": "x"}),
+    ("time", {"limit": True}),
 ]
 
 
@@ -127,11 +80,10 @@ def test_a_wrong_typed_setting_is_refused_by_the_check_and_never_raises(type_, s
     node = graph["nodes"][-1]
     current_values(node, graph)
     read_settings(node, graph, {"label": "x"})
+    read_settings(node, graph, {"label": "x", **{k: [{"value": "1"}] for k in setting}})
 
 
 def test_the_bundled_rule_sets_have_no_setting_type_problem():
-    from rescue.rules import library
-
     entries = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
     for entry in entries:
         assert not [p for p in check(entry["definition"]) if p.code == "setting-type"], entry[
@@ -148,9 +100,8 @@ def test_a_forged_graph_is_refused_on_save_and_opens_in_the_pop_up(client, type_
     graph["nodes"].append(node)
     resp = _post(client, url, graph, "save")
     assert resp.status_code == 400 and "Not saved" in resp.content.decode()
-    expected = 400 if "carries" in setting else 200  # the posted-shape check already refuses it
-    assert _post(client, url, graph, "node_form", node="forged").status_code == expected
-    assert _post(client, url, graph, "check").status_code == expected
+    assert _post(client, url, graph, "node_form", node="forged").status_code == 200
+    assert _post(client, url, graph, "check").status_code == 200
     rule_set.refresh_from_db()
     assert rule_set.definition == stored
 
@@ -159,22 +110,18 @@ def _big_graph(n):
     """A chain of ``n - 3`` nodes ending in the final, plus a loose input and a loose sum."""
     b = GraphBuilder("line", "Big")
     b.add("c0", "count", min=0)
-    b.add("p1", "pointsPer", points=1)
-    b.link("c0.count", "p1.count")
-    previous = "p1.points"
+    previous = "c0.count"
     for i in range(2, n - 3):
-        b.add(f"s{i}", "sum")
+        b.add(f"s{i}", "add")
         b.link(previous, f"s{i}.terms")
         previous = f"s{i}.out"
     b.link(previous, "final.score")
     b.add("loose_in", "count", min=0)
-    b.add("loose_out", "sum")
+    b.add("loose_out", "add")
     return b.graph
 
 
 def _offered(graph, node_id):
-    from rescue.rules.editor_forms import _targets
-
     node = model.node(graph, node_id)
     return {
         (block["port"].id, value)
@@ -203,10 +150,14 @@ def _by_can_connect(graph, node_id):
 
 def test_the_fast_connect_list_equals_what_can_connect_says_for_every_pair():
     graph = _big_graph(40)
-    for extra in ("fixed", "rounding", "multiply", "bonus", "compare", "condition", "factorConst"):
-        node = new_node(extra, f"x_{extra}")
-        graph["nodes"].append(node)
-    graph["nodes"].append(new_node("tick", "tk"))
+    for extra in NODE_TYPES:
+        if extra != "final":
+            graph["nodes"].append(new_node(extra, f"x_{extra}"))
+    graph["nodes"][-1]["settings"]["fields"] = [
+        {"key": "ok", "kind": "tick"},
+        {"key": "n", "kind": "number"},
+        {"key": "z", "kind": "choice", "options": [{"key": "a"}, {"key": "b"}]},
+    ]
     for node_id in [n["id"] for n in graph["nodes"]]:
         assert _offered(graph, node_id) == _by_can_connect(graph, node_id), node_id
 
@@ -242,9 +193,9 @@ def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refu
     shown = rule_set.definition
     assert f'name="base_hash" value="{content_hash(shown)}"' in page
     mine = copy.deepcopy(graph)
-    set_node(mine, "fx_5", points=9)
+    set_node(mine, "fx_5.out", value="9")
     theirs = copy.deepcopy(graph)
-    set_node(theirs, "fx_5", points=7)
+    set_node(theirs, "fx_5.out", value="7")
     assert _post(client, url, theirs, "save").status_code == 302  # the other editor saved first
     opened_with = content_hash(shown)
     for extra in ({"base_hash": opened_with}, {"base_hash": ""}):
@@ -254,18 +205,40 @@ def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refu
     resp = client.post(url, {"action": "save", "graph": json.dumps(mine)})  # no field: refused too
     assert resp.status_code == 400
     rule_set.refresh_from_db()
-    assert model.node(rule_set.definition, "fx_5")["settings"]["points"] == 7
+    assert model.node(rule_set.definition, "fx_5.out")["settings"]["value"] == "7"
     assert _post(client, url, mine, "save").status_code == 302  # reloaded: the new hash works
 
 
-def test_a_version_1_rule_set_shows_its_inputs_on_the_rules_page(client):
-    stage, rule_set, _url, graph = _editor(client)
-    rule_set.definition = as_version_1(graph)
+def _stored(rule_set, definition):
+    rule_set.definition = definition
     rule_set.save()
-    assert any(n["type"] == "tickMap" for n in rule_set.definition["nodes"])
-    expected = [n["label"] for n in model.read(rule_set.definition)["nodes"]
-                if NODE_TYPES[n["type"]].kind == "input"]  # fmt: skip
-    resp = client.get(
+
+
+@pytest.mark.parametrize("old", [lambda g: g, as_version_1], ids=["version-2", "version-1"])
+def test_a_stored_old_graph_opens_converted_in_the_editor_and_shows_its_inputs_on_the_rules_page(
+    client, old
+):
+    stage, rule_set, url, _graph = _editor(client)
+    stored = old(V2["Rescue Line 2026"])
+    _stored(rule_set, stored)
+    converted = model.read(stored)
+    assert converted["version"] == 3 and stored["version"] < 3
+    resp = client.get(url)
+    assert resp.status_code == 200 and "old format" not in resp.content.decode()
+    shown = json.loads(resp.context["graph_text"])
+    assert shown["version"] == 3 and {n["id"] for n in shown["nodes"]} == {
+        n["id"] for n in converted["nodes"]
+    }
+    assert resp.context["base_hash"] == content_hash(stored)
+    assert set(resp.context["rg_data"]["ports"]) == {n["id"] for n in converted["nodes"]}
+    first = {}
+    for n in converted["nodes"]:
+        first.setdefault(n["type"], n["id"])
+    for node_id in first.values():  # every kind of converted node opens in its pop-up
+        assert _post(client, url, converted, "node_form", node=node_id).status_code == 200, node_id
+    assert _post(client, url, converted, "check").status_code == 200
+    expected = [n["label"] for n in converted["nodes"] if NODE_TYPES[n["type"]].kind == "input"]
+    rules = client.get(
         reverse(
             "rescue:stage_rules",
             kwargs={
@@ -275,5 +248,27 @@ def test_a_version_1_rule_set_shows_its_inputs_on_the_rules_page(client):
             },
         )
     )
-    assert resp.status_code == 200
-    assert [n["label"] for n in resp.context["inputs"]] == expected and expected
+    assert rules.status_code == 200
+    assert [n["label"] for n in rules.context["inputs"]] == expected and expected
+    # Saving the converted graph with a change stores version 3.
+    set_node(converted, "fx_5.out", value="6")
+    assert _post(client, url, converted, "save").status_code == 302
+    rule_set.refresh_from_db()
+    assert rule_set.definition["version"] == 3
+    assert model.node(rule_set.definition, "fx_5.out")["settings"]["value"] == "6"
+
+
+def test_the_page_data_carries_the_palette_with_ports_link_types_and_colours(client):
+    _stage, _rule_set, url, _graph = _editor(client)
+    data = client.get(url).context["rg_data"]
+    palette = data["palette"]
+    assert palette["groups"] == ["Input", "Numbers", "Compare and choose", "Rows", "Final"]
+    assert set(palette["types"]) == set(NODE_TYPES)
+    assert palette["types"]["number"]["defaults"] == {"value": "0"}
+    assert [p["id"] for p in palette["types"]["final"]["ports"]] == ["score", "raw", "time"]
+    assert all({"id", "dir", "type", "label", "min", "max", "shape"} <= set(p)
+               for t in palette["types"].values() for p in t["ports"])  # fmt: skip
+    assert set(palette["linkTypes"]) == {"number", "yesno"}
+    assert all(v["color"].startswith("#") for v in palette["linkTypes"].values())
+    assert all(t["color"].startswith("#") for t in palette["types"].values())
+    assert {"problems", "ports", "summaries", "league"} <= set(data)

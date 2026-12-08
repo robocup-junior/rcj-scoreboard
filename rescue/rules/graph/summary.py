@@ -1,26 +1,29 @@
-"""The one-line setting summary shown on a node's face ("+10 each", "≥ 0", "half up").
+"""The one-line setting summary shown on a node's face ("1.4", "a > b", "[5, 3, 1, 0, …]", "half up").
 
 Built on the server beside the rules; the canvas only displays it, in the check answer and the page data.
+Total: a garbled setting gives no line instead of an error.
 """
 
 from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.units import from_milli
+from rescue.rules.graph.units import decimal_text, parse_decimal
 
-MINUS, DASH, TIMES = "\u2212", "\u2013", "\u00d7"  # typographic: minus, en dash, times
+MINUS, DASH, TIMES, DIVIDE = "\u2212", "\u2013", "\u00d7", "\u00f7"  # typographic
+SHOWN_VALUES = 4
+OPS = {"gt": ">", "gte": "≥", "lt": "<", "lte": "≤", "eq": "="}
 
 
 def _int(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _signed(value) -> str:
-    v = _int(value)
-    return "" if v is None else f"+{v}" if v >= 0 else f"{MINUS}{-v}"
-
-
-def _milli(value) -> str:
-    v = _int(value)
-    return "" if v is None else from_milli(v)
+def _decimal(value) -> str:
+    """A stored number as short text, or "" when it is not one."""
+    if isinstance(value, bool) or not isinstance(value, int | str):
+        return ""
+    try:
+        return decimal_text(parse_decimal(value))
+    except ValueError:
+        return ""
 
 
 def _range(s) -> str:
@@ -32,43 +35,21 @@ def _range(s) -> str:
     return f"≤ {high}" if high is not None else ""
 
 
-def _factor_list(s) -> str:
-    factor = _milli(s.get("factorMilli"))
-    if not factor:
-        return ""
-    less, floor = _int(s.get("lessMilli")), _int(s.get("floorMilli"))
-    extra = [f"{MINUS}{from_milli(less)}"] if less and less > 0 else []
-    if floor and floor > 0:
-        extra.append(f"≥{from_milli(floor)}")
-    return f"{TIMES}{factor}" + (f" ({', '.join(extra)})" if extra else "")
-
-
-def _table(s) -> str:
-    table = s.get("table")
-    rows = len(table) if isinstance(table, (dict, list)) else 0
-    return f"{rows} row{'' if rows == 1 else 's'}"
-
-
-def _named(names: dict, value) -> str | None:
-    """``names[value]`` for a text value; a forged non-text setting is no name instead of a crash."""
-    return names.get(value) if isinstance(value, str) else None
-
-
 def _compare(s) -> str:
-    op = _named({"gt": ">", "gte": "≥", "lt": "<"}, s.get("op"))
-    limit = _int(s.get("limit"))
-    return f"{op} {limit}" if op and limit is not None else ""
+    op = OPS.get(s.get("op")) if isinstance(s.get("op"), str) else None
+    return f"a {op} b" if op else ""
 
 
-def _time(s) -> str:
-    limit = _int(s.get("limit"))
-    return "" if limit is None else f"≤ {limit} s"
+def _lookup(s) -> str:
+    values = s.get("values")
+    if not isinstance(values, list):
+        return ""
+    shown = ", ".join(_decimal(v) or "?" for v in values[:SHOWN_VALUES])
+    return f"[{shown}{', …' if len(values) > SHOWN_VALUES else ''}]"
 
 
-def _condition(s) -> str:
-    text = "any holds" if s.get("mode") == "any" else "all hold"
-    otherwise = _int(s.get("otherwise"))
-    return text if otherwise is None else f"{text}, else {otherwise}"
+def _text(line):
+    return lambda s: line
 
 
 _SUMMARIES = {
@@ -76,32 +57,27 @@ _SUMMARIES = {
     "count": _range,
     "capped": lambda s: f"0{DASH}{m}" if (m := _int(s.get("max"))) is not None else "",
     "list": lambda s: f"{len(f)} fields" if isinstance(f := s.get("fields"), list) else "",
-    "time": _time,
-    "fixed": lambda s: _signed(s.get("points")),
-    "pointsPer": lambda s: (
-        f"{_signed(s.get('points'))} each" if _int(s.get("points")) is not None else ""
-    ),
-    "table": _table,
-    "rowCount": lambda s: (
-        _named({"first": "first visits", "sum": "sum of a field"}, s.get("mode")) or "ticked"
-    ),
-    "sum": lambda s: "counts" if s.get("carries") == "count" else "points",
-    "bonus": lambda s: _signed(s.get("constant")),
-    "deduction": lambda s: (
-        f"{MINUS}{v} each" if (v := _int(s.get("pointsOff"))) is not None else ""
-    ),
+    "time": lambda s: f"≤ {t} s" if (t := _int(s.get("limit"))) is not None else "",
+    "number": lambda s: _decimal(s.get("value")),
+    "add": _text("adds"),
+    "subtract": _text(f"a {MINUS} b"),
+    "multiply": _text(f"{TIMES} all"),
+    "divide": _text(f"a {DIVIDE} b"),
+    "power": _text("base ^ exponent"),
+    "min": _text("lowest"),
+    "max": _text("highest"),
+    "round": _text("half up"),
     "compare": _compare,
-    "condition": _condition,
-    "floor": lambda s: f"≥ {v}" if (v := _int(s.get("value"))) is not None else "",
-    "ceiling": lambda s: f"≤ {v}" if (v := _int(s.get("value"))) is not None else "",
-    "rounding": lambda s: "half up",
-    "factorConst": lambda s: (
-        f"{TIMES}{_milli(s.get('factorMilli'))}" if _milli(s.get("factorMilli")) else ""
-    ),
-    "factorCount": lambda s: (
-        f"{TIMES}{_milli(s.get('factorMilli'))} each" if _milli(s.get("factorMilli")) else ""
-    ),
-    "factorList": _factor_list,
+    "if": _text("if / then / else"),
+    "and": _text("all yes"),
+    "or": _text("any yes"),
+    "not": _text("not"),
+    "sum": _text("sum of rows"),
+    "product": _text("product of rows"),
+    "count_yes": _text("yes count"),
+    "running_count": _text("yes before"),
+    "running_sum": _text("sum before"),
+    "lookup": _lookup,
 }
 
 

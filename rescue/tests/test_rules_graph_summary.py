@@ -15,23 +15,35 @@ def _line(type_, **settings):
 @pytest.mark.parametrize(
     ("type_", "settings", "line"),
     [
-        ("pointsPer", {"points": 10}, "+10 each"),
-        ("fixed", {"points": 5}, "+5"),
-        ("bonus", {"constant": 60}, "+60"),
-        ("deduction", {"pointsOff": 5}, "\u22125 each"),
-        ("factorConst", {"factorMilli": 1400}, "\u00d71.4"),
-        ("factorCount", {"factorMilli": 1100}, "\u00d71.1 each"),
-        ("factorList", {"factorMilli": 1400, "lessMilli": 0, "floorMilli": 0}, "\u00d71.4"),
-        (
-            "factorList",
-            {"factorMilli": 1400, "lessMilli": 50, "floorMilli": 1250},
-            "\u00d71.4 (\u22120.05, \u22651.25)",
-        ),
-        ("floor", {"value": 0}, "\u2265 0"),
-        ("ceiling", {"value": 100}, "\u2264 100"),
-        ("rounding", {}, "half up"),
-        ("table", {"table": [5, 3, 1, 0]}, "4 rows"),
-        ("table", {"table": {"a": 1}}, "1 row"),
+        ("number", {"value": "1.4"}, "1.4"),
+        ("number", {"value": "1.40"}, "1.4"),
+        ("number", {"value": 5}, "5"),
+        ("number", {"value": "-0.05"}, "-0.05"),
+        ("add", {}, "adds"),
+        ("subtract", {}, "a \u2212 b"),
+        ("multiply", {}, "\u00d7 all"),
+        ("divide", {}, "a \u00f7 b"),
+        ("power", {}, "base ^ exponent"),
+        ("min", {}, "lowest"),
+        ("max", {}, "highest"),
+        ("round", {}, "half up"),
+        ("and", {}, "all yes"),
+        ("or", {}, "any yes"),
+        ("not", {}, "not"),
+        ("if", {}, "if / then / else"),
+        ("compare", {"op": "gt"}, "a > b"),
+        ("compare", {"op": "gte"}, "a \u2265 b"),
+        ("compare", {"op": "lt"}, "a < b"),
+        ("compare", {"op": "lte"}, "a \u2264 b"),
+        ("compare", {"op": "eq"}, "a = b"),
+        ("lookup", {"values": [5, 3, 1, 0]}, "[5, 3, 1, 0]"),
+        ("lookup", {"values": [5, "3", "1.50", 0, 7]}, "[5, 3, 1.5, 0, \u2026]"),
+        ("lookup", {"values": []}, "[]"),
+        ("sum", {}, "sum of rows"),
+        ("product", {}, "product of rows"),
+        ("count_yes", {}, "yes count"),
+        ("running_count", {}, "yes before"),
+        ("running_sum", {}, "sum before"),
         ("ticks", {"countAs": "number"}, "weighted"),
         ("ticks", {"countAs": "one"}, "one each"),
         ("count", {"min": 0, "max": 3}, "0\u20133"),
@@ -40,24 +52,43 @@ def _line(type_, **settings):
         ("capped", {"max": 3}, "0\u20133"),
         ("time", {"limit": 540}, "\u2264 540 s"),
         ("time", {"limit": None}, ""),
-        ("compare", {"op": "gt", "limit": 2}, "> 2"),
+        ("list", {"fields": [{}, {}, {}]}, "3 fields"),
         ("tick", {}, ""),
         ("final", {}, ""),
-        ("multiply", {}, ""),
     ],
 )
 def test_the_summary_names_the_main_setting(type_, settings, line):
     assert _line(type_, **settings) == line
 
 
-def test_a_garbled_setting_gives_no_line_instead_of_an_error():
-    node = {"id": "n", "type": "pointsPer", "settings": {"points": "ten"}}
-    assert summary_of(node) == ""
-    assert summary_of({"id": "n", "type": "fixed", "settings": None}) == ""
+@pytest.mark.parametrize(
+    "settings",
+    [
+        None,
+        [],
+        "x",
+        {"value": [1]},
+        {"op": []},
+        {"values": "x"},
+        {"values": [None, [], "x"]},
+        {"fields": 3},
+        {"max": "3"},
+        {"limit": True},
+    ],
+)
+def test_a_garbled_setting_gives_a_line_or_nothing_instead_of_an_error(settings):
+    for type_ in NODE_TYPES:
+        summary_of({"id": "n", "type": type_, "settings": settings})
+    assert summary_of({"id": "n", "type": "number", "settings": {"value": "ten"}}) == ""
+    assert summary_of({"id": "n", "type": "compare", "settings": {"op": "sideways"}}) == ""
+    assert (
+        summary_of({"id": "n", "type": "lookup", "settings": {"values": [None, "x"]}}) == "[?, ?]"
+    )
     assert summary_of({"id": "n", "type": "nothing"}) == ""
 
 
-def test_every_node_type_has_a_summary_or_none_without_failing():
-    graph = {"nodes": [new_node(t, t) for t in NODE_TYPES]}
-    assert "final" not in summaries_json(graph)
-    assert summaries_json(graph)["rounding"] == "half up"
+def test_summaries_json_names_the_nodes_that_have_a_line_and_skips_final_tick_and_unknown_types():
+    graph = {"nodes": [new_node(t, t) for t in NODE_TYPES] + [{"id": "x", "type": "gone"}]}
+    found = summaries_json(graph)
+    assert "final" not in found and "tick" not in found and "x" not in found
+    assert found["round"] == "half up" and found["number"] == "0" and found["lookup"] == "[0]"
