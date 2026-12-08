@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 from core.tests.factories import LeagueFactory
 from rescue.models import RescueRun
 from rescue.rules import library
+from rescue.rules.models import RescueRuleSet
 from rescue.rules.service import rule_set_for, score_run
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.test_judging_line import _map_with_two_checkpoints
@@ -77,7 +78,16 @@ def test_edit_a_node_save_once_and_re_score_the_run(host_page, smoke):
 def test_copy_a_library_rule_set_from_the_stage_templates_tab(host_page, smoke):
     page = host_page
     library.load_bundled()
-    stage = _rescue_stage(smoke)
+    stage = _rescue_stage(smoke)  # starts with its own copy of Line 2026
+    base = library.library_rows().get(name="Rescue Line 2026")
+    RescueRuleSet.objects.create(
+        name="Rescue Line club rules",
+        league_type=base.league_type,
+        kind=base.kind,
+        year=base.year,
+        variant=base.variant,
+        definition=base.definition,
+    )
     rules = reverse(
         "rescue:stage_rules",
         kwargs={"slug": smoke.tournament.slug, "abbrev": "RSC", "pk": stage.pk},
@@ -85,4 +95,4 @@ def test_copy_a_library_rule_set_from_the_stage_templates_tab(host_page, smoke):
     page.goto(rules + "?tab=templates")
     expect(page.get_by_text("Rescue Maze 2026")).to_have_count(0)  # not this stage's league
     page.get_by_role("button", name="Copy to tournament").click()
-    expect(page.get_by_text("Copied Rescue Line 2026")).to_be_visible()
+    expect(page.get_by_text("Copied Rescue Line club rules")).to_be_visible()
