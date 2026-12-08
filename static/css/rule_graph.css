@@ -20,7 +20,9 @@ tr.rg-changed { outline: 0; }
 .rg-rows, .rg-rows tbody { display: block; }
 .rg-rows tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 8px; grid-auto-flow: row dense; align-items: end; padding: 8px 0; border-top: 1px solid var(--line); }
 .rg-rows td { display: block; min-width: 0; padding: 0; border: 0; }
-.rg-rows td[data-kind=text] { grid-column: span 2; } /* names and keys get two tracks: a whole sentence fits */
+.rg-rows td[hidden] { display: none; }
+.rg-rows td[data-kind=rows] { grid-column: 1 / -1; } /* options of a choice: a block of its own under the row */
+.rg-rows td[data-kind=text], .rg-rows td[data-kind=select] { grid-column: span 2; } /* names, keys and kinds get two tracks: a whole sentence fits */
 .rg-dialog::backdrop { background: rgb(44 26 16 / 40%); }
 /* Palette */
 .rg-palette-title { margin: 10px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
@@ -34,6 +36,7 @@ tr.rg-changed { outline: 0; }
 .rg-links { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; pointer-events: none; }
 .rg-link { outline: none; }
 .rg-link-line { fill: none; stroke-width: 2.4; }
+.rg-link.is-column .rg-link-line { stroke-dasharray: 2 5; stroke-linecap: round; } /* one value per row of a list */
 .rg-link-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
 .rg-link.is-selected .rg-link-line { stroke-width: 5; filter: drop-shadow(0 0 3px var(--emphasis)); }
 .rg-link.is-invalid .rg-link-line { stroke: var(--danger); stroke-dasharray: 6 4; }
@@ -59,6 +62,7 @@ tr.rg-changed { outline: 0; }
 .rg-dot::after { content: ""; position: absolute; inset: -6px; }
 .rg-port-in .rg-dot { left: -6px; }
 .rg-port-out .rg-dot { right: -6px; }
+.rg-rowmark { flex: none; padding: 0 4px; border-radius: 3px; background: var(--surface-2, var(--line)); font: 9.5px "Geist Mono", monospace; color: var(--ink-2); }
 .rg-card { font: 10px "Geist Mono", monospace; color: var(--mute); }
 .rg-card.is-unmet { color: var(--danger); font-weight: 700; }
 .rg-port.is-dim { opacity: .3; }

@@ -42,7 +42,7 @@
       ports: data.ports || {},
       summaries: data.summaries || {},
     },
-    palette: data.palette || [],
+    palette: data.palette || { groups: [], types: {}, linkTypes: {} },
     league: data.league || "",
   };
   window.RuleGraph = RG;

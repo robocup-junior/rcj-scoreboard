@@ -79,8 +79,23 @@
     return radio ? radio.value : "";
   }
 
+  // A rows field or cell: [data-rows] holds its own [data-row]s, each a cell ([data-col]) per column; a cell may
+  // hold rows of its own. A hidden cell (data-show-field not met) is not read.
+  function readRows(container) {
+    var rows = container.querySelector("[data-rows]");
+    return Array.prototype.filter.call(rows.children, function (row) { return row.hasAttribute("data-row"); })
+      .map(function (row) {
+        var out = {};
+        Array.prototype.forEach.call(row.children, function (cell) {
+          if (cell.hasAttribute("data-col") && !cell.hidden) out[cell.dataset.col] = readCell(cell);
+        });
+        return out;
+      });
+  }
+
   function readCell(cell) {
     if (cell.dataset.kind === "select") return ticked(cell);
+    if (cell.dataset.kind === "rows") return readRows(cell);
     return cell.querySelector("input").value;
   }
 
@@ -88,15 +103,7 @@
     var kind = wrap.dataset.kind;
     if (kind === "tick") return wrap.querySelector('input[type="checkbox"]').checked;
     if (kind === "select") return ticked(wrap);
-    if (kind === "rows") {
-      return Array.prototype.map.call(wrap.querySelectorAll("[data-row]"), function (row) {
-        var out = {};
-        Array.prototype.forEach.call(row.querySelectorAll("[data-col]"), function (cell) {
-          out[cell.dataset.col] = readCell(cell);
-        });
-        return out;
-      });
-    }
+    if (kind === "rows") return readRows(wrap);
     return wrap.querySelector("input").value;
   }
 
@@ -108,15 +115,19 @@
     return out;
   }
 
-  // Fields with data-show-field hide and show with no round trip (the server skips hidden ones).
+  // Fields and row cells with data-show-field hide and show with no round trip (the server skips hidden
+  // ones). A cell looks at the cell of its own row, a field at another field.
   function applyVisibility() {
     var root = form();
     if (!root) return;
     Array.prototype.forEach.call(root.querySelectorAll("[data-show-field]"), function (wrap) {
-      var source = root.querySelector('[data-field="' + wrap.dataset.showField + '"]');
+      var row = wrap.closest("[data-row]");
+      var source = row
+        ? Array.prototype.filter.call(row.children, function (c) { return c.dataset.col === wrap.dataset.showField; })[0]
+        : root.querySelector('[data-field="' + wrap.dataset.showField + '"]');
       if (!source) return;
       var shown = JSON.parse(wrap.dataset.showValues || "[]");
-      var value = readField(source);
+      var value = row ? readCell(source) : readField(source);
       wrap.hidden = !shown.some(function (x) { return String(x) === String(value); });
     });
   }
@@ -218,14 +229,16 @@
     });
   }
 
-  function addRow(wrap) {
-    var rows = wrap.querySelector("[data-rows]");
-    var next = Number(rows.dataset.next || rows.querySelectorAll("[data-row]").length);
+  function addRow(button) {
+    var holder = button.parentElement; // the field or cell the Add row button belongs to
+    var rows = holder.querySelector(":scope > .table-wrap [data-rows]");
+    var next = Number(rows.dataset.next || rows.children.length);
     rows.dataset.next = next + 1;
-    var html = wrap.querySelector("template[data-row-template]").innerHTML.replace(/__i__/g, next);
+    var html = holder.querySelector(":scope > template[data-row-template]").innerHTML.split(rows.dataset.token).join(next);
     rows.insertAdjacentHTML("beforeend", html);
     var row = rows.lastElementChild;
     initPicklists(row);
+    applyVisibility();
     var input = row.querySelector("input, button");
     if (input) input.focus();
   }
@@ -316,12 +329,14 @@
       var id = d.rgOpenLink;
       closeDialog();
       RG.open("link", id);
-    } else if ("rowsAdd" in d) addRow(button.closest("[data-field]"));
+    } else if ("rowsAdd" in d) addRow(button);
     else if ("rowsRemove" in d) {
       var row = button.closest("[data-row]");
-      var wrap = row.closest("[data-field]");
+      var rows = row.parentElement;
+      var add = rows.closest(".table-wrap").parentElement.querySelector(":scope > [data-rows-add]");
+      if (!rows.dataset.next) rows.dataset.next = rows.children.length; // new rows never reuse an index
       row.remove();
-      wrap.querySelector("[data-rows-add]").focus();
+      add.focus();
     }
   });
 })();

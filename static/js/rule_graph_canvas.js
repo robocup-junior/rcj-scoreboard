@@ -141,6 +141,12 @@
     card.setAttribute("aria-hidden", "true");
     button.appendChild(dot);
     button.appendChild(label);
+    if (port.shape === "row") {
+      var rows = span("rg-rowmark", "per row");
+      rows.title = "One value for each row of the list";
+      button.appendChild(rows);
+      button.setAttribute("aria-label", button.getAttribute("aria-label") + ", per row");
+    }
     button.appendChild(card);
     el._dots[port.id] = dot;
     return button;
@@ -247,7 +253,7 @@
       g.firstChild.setAttribute("d", d);
       g.lastChild.setAttribute("d", d);
       g.lastChild.setAttribute("stroke", linkInfo(link.type).color);
-      g.setAttribute("class", "rg-link" + (bad[link.id] ? " is-invalid" : ""));
+      g.setAttribute("class", "rg-link" + (bad[link.id] ? " is-invalid" : "") + (columnPort(link.from) ? " is-column" : ""));
       g.setAttribute("aria-label", "Link from " + nodeName(link.from.node) + " to " + nodeName(link.to.node));
     });
     Object.keys(linkEls).forEach(function (id) {
@@ -256,6 +262,11 @@
       delete linkEls[id];
     });
     applySelection();
+  }
+
+  // A wire out of a List's column carries one value per row: drawn dotted.
+  function columnPort(end) {
+    return (RG.state.ports[end.node] || []).some(function (p) { return p.id === end.port && p.shape === "row"; });
   }
 
   function nodeName(id) {
@@ -333,8 +344,9 @@
   function freeSpot(graph, height) {
     var x0 = canvas.scrollLeft + 24;
     var y0 = canvas.scrollTop + 24;
+    var cols = Math.max(1, Math.floor((canvas.clientWidth - 24) / (NODE_W + 30))); // only spots in view
     for (var r = 0; r < 40; r += 1) {
-      for (var c = 0; c < 8; c += 1) {
+      for (var c = 0; c < cols; c += 1) {
         var x = x0 + c * (NODE_W + 30);
         var y = y0 + r * 110;
         var taken = graph.nodes.some(function (m) {
@@ -368,9 +380,16 @@
       depth[id] = feeders.length ? 1 + Math.max.apply(null, feeders.map(function (l) { return depthOf(l.from.node); })) : 0;
       return depth[id];
     };
+    // Inputs and constants as late as their first user allows, so a wire stays short.
+    graph.nodes.forEach(function (n) { depthOf(n.id); });
+    graph.nodes.slice().sort(function (a, b) { return depth[b.id] - depth[a.id]; }).forEach(function (n) {
+      var users = graph.links.filter(function (l) { return l.from.node === n.id; });
+      var fed = graph.links.some(function (l) { return l.to.node === n.id; });
+      if (!fed && users.length) depth[n.id] = Math.min.apply(null, users.map(function (l) { return depth[l.to.node]; })) - 1;
+    });
     var top = {};
     graph.nodes.forEach(function (n) {
-      var d = depthOf(n.id);
+      var d = depth[n.id];
       var y = top[d] || 0;
       n.pos = { x: d * LAYER_DX, y: y };
       top[d] = y + estimate(n) + GAP;
@@ -389,6 +408,7 @@
       settings: JSON.parse(JSON.stringify(spec.defaults || {})),
     };
     if (spec.kind === "input") node.binds = "";
+    RG.state.ports[id] = JSON.parse(JSON.stringify(spec.ports || [])); // shown at once; the next check replaces them
     RG.update(function (graph) {
       node.pos = at || freeSpot(graph, HEAD_H + 3 * ROW_H + 8);
       graph.nodes.push(node);
@@ -402,14 +422,11 @@
   function buildPalette() {
     var host = document.querySelector("[data-rg-palette]");
     if (!host) return;
-    var groups = [];
+    var groups = (RG.palette && RG.palette.groups) || [];
     var byGroup = {};
     Object.keys(types).forEach(function (type) {
       var group = types[type].group;
-      if (!byGroup[group]) {
-        byGroup[group] = [];
-        groups.push(group);
-      }
+      if (!byGroup[group]) byGroup[group] = [];
       byGroup[group].push(type);
     });
     groups.forEach(function (group, index) {
