@@ -32,6 +32,11 @@ def _stage_url(smoke, stage):
     return f"/t/{smoke.tournament.slug}/leagues/RSC/stages/{stage.pk}/rescue/"
 
 
+def _showed_up(rule_set) -> str:
+    node = next(n for n in rule_set.definition["nodes"] if n["id"] == "fx_5.out")
+    return node["settings"]["value"]
+
+
 def test_edit_a_node_save_once_and_re_score_the_run(host_page, smoke):
     page = host_page
     stage = _rescue_stage(smoke)
@@ -44,24 +49,18 @@ def test_edit_a_node_save_once_and_re_score_the_run(host_page, smoke):
     page.get_by_role("link", name="Edit the rules").click()
     page.wait_for_function("window.RuleGraph")
     # The 5 points for showing up become 7: one pop-up, one Save.
-    page.locator("#rg-node-fx_5").focus()
+    page.locator('[id="rg-node-fx_5.out"]').focus()
     page.keyboard.press("Enter")
     dialog = page.locator("#rg-dialog")
-    dialog.get_by_label("Points", exact=True).fill("7")
+    dialog.get_by_label("Number", exact=True).fill("7")
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_hidden()
     rule_set.refresh_from_db()
-    assert (
-        next(n for n in rule_set.definition["nodes"] if n["id"] == "fx_5")["settings"]["points"]
-        == 5
-    )  # nothing stored yet
+    assert _showed_up(rule_set) == "5"  # nothing stored yet
     page.get_by_role("button", name="Save", exact=True).last.click()
     expect(page.get_by_text("Saved. Runs already scored keep").first).to_be_visible()
     rule_set.refresh_from_db()
-    assert (
-        next(n for n in rule_set.definition["nodes"] if n["id"] == "fx_5")["settings"]["points"]
-        == 7
-    )
+    assert _showed_up(rule_set) == "7"
     page.goto(_stage_url(smoke, stage))
     expect(page.get_by_text("1 run to re-score")).to_be_visible()
     page.locator("a.card-link", has_text="Rules").click()
