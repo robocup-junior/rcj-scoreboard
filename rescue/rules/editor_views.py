@@ -58,36 +58,6 @@ def _too_deep(data) -> bool:
     return False
 
 
-def _shape_problem(graph: dict) -> str:
-    """A sentence when a node or link lacks what the editor itself always writes, else ""."""
-    for number, n in enumerate(graph["nodes"], 1):
-        settings = n.get("settings", {})
-        if not isinstance(n.get("id"), str) or not n["id"]:
-            return f"Node {number} has no id."
-        if not isinstance(n.get("type"), str):
-            return f"Node {number} has no type."
-        if not isinstance(settings, dict):
-            return f"Node {number} has settings this editor cannot read."
-        if not all(isinstance(n.get(k, ""), str) for k in ("label", "binds")):
-            return f"Node {number} has a name or link to the judge screen that is not text."
-        if not isinstance(n.get("pos", {}), dict):
-            return f"Node {number} has no valid position."
-    for number, link in enumerate(graph["links"], 1):
-        ends = (link.get("from"), link.get("to"))
-        if not isinstance(link.get("id"), str) or not isinstance(link.get("type"), str):
-            return f"Link {number} has no id or type."
-        if not all(
-            isinstance(e, dict)
-            and isinstance(e.get("node"), str)
-            and isinstance(e.get("port"), str)
-            for e in ends
-        ):
-            return f"Link {number} does not say which ports it joins."
-        if not isinstance(link.get("settings", {}), dict):
-            return f"Link {number} has settings this editor cannot read."
-    return ""
-
-
 def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     """The graph the browser posted, as a dict this editor can work on, or ``Garbled``."""
     if not isinstance(raw, str) or not raw.strip():
@@ -106,8 +76,6 @@ def read_posted(raw, rule_set: RescueRuleSet) -> dict:
         raise Garbled(str(error)) from None
     if len(graph["nodes"]) > MAX_NODES or len(graph["links"]) > MAX_LINKS:
         raise Garbled(f"A rule graph can have at most {MAX_NODES} nodes and {MAX_LINKS} links.")
-    if sentence := _shape_problem(graph):
-        raise Garbled(sentence)
     graph["league"] = rule_set.league_type  # a draft cannot move a rule set to another league
     if not isinstance(graph.get("name"), str):
         graph["name"] = rule_set.name

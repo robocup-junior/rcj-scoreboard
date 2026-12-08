@@ -153,7 +153,7 @@ class _Rows:
         options = field.get("options") if field.get("kind") == "choice" else None
         return [
             o["key"]
-            for o in options or []
+            for o in (options if isinstance(options, list) else [])
             if isinstance(o, dict) and isinstance(o.get("key"), str) and o["key"]
         ]
 

@@ -33,6 +33,39 @@ def is_graph(definition) -> bool:
     return isinstance(definition, dict) and definition.get("format") == FORMAT
 
 
+def _shape_problem(graph: dict) -> str:
+    """A sentence when the graph, a node or a link lacks what the editor itself always writes (or has
+    it of the wrong type), else "". ``upgrade`` and the check rely on this."""
+    if not all(isinstance(graph.get(k, ""), str) for k in ("league", "name")):
+        return "The rule graph's league or name is not text."
+    for number, n in enumerate(graph["nodes"], 1):
+        settings = n.get("settings", {})
+        if not isinstance(n.get("id"), str) or not n["id"]:
+            return f"Node {number} has no id."
+        if not isinstance(n.get("type"), str):
+            return f"Node {number} has no type."
+        if not isinstance(settings, dict):
+            return f"Node {number} has settings this editor cannot read."
+        if not all(isinstance(n.get(k, ""), str) for k in ("label", "binds")):
+            return f"Node {number} has a name or link to the judge screen that is not text."
+        if not isinstance(n.get("pos", {}), dict):
+            return f"Node {number} has no valid position."
+    for number, link in enumerate(graph["links"], 1):
+        ends = (link.get("from"), link.get("to"))
+        if not isinstance(link.get("id"), str) or not isinstance(link.get("type", ""), str):
+            return f"Link {number} has no id or its type is not text."
+        if not all(
+            isinstance(e, dict)
+            and isinstance(e.get("node"), str)
+            and isinstance(e.get("port"), str)
+            for e in ends
+        ):
+            return f"Link {number} does not say which ports it joins."
+        if not isinstance(link.get("settings", {}), dict):
+            return f"Link {number} has settings this editor cannot read."
+    return ""
+
+
 def read(definition) -> dict:
     if not isinstance(definition, dict):
         raise GraphFormatError("The rules are not a rule graph.")
@@ -49,6 +82,8 @@ def read(definition) -> dict:
         items = definition.get(key)
         if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
             raise GraphFormatError(f"The rule graph's {key} must be a list of objects.")
+    if sentence := _shape_problem(definition):
+        raise GraphFormatError(sentence)
     if version < VERSION:
         from rescue.rules.graph.upgrade import (
             upgrade,

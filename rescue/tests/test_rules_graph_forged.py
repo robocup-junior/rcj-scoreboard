@@ -6,15 +6,58 @@ import copy
 import pytest
 
 from rescue.rules.graph import dryrun, model
-from rescue.rules.graph.check import check
+from rescue.rules.graph.check import check, errors
 from rescue.rules.graph.fields import read_settings
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.test_rules_graph_editor import _editor, _post
-from rescue.tests.test_rules_graph_upgrade import V2, Old, as_version_1
+from rescue.tests.test_rules_graph_upgrade import V2, Old, as_version_1, bundled
 
 pytestmark = pytest.mark.django_db
 
 WRONG = [[], {}, None, "x", 5, {"a": []}]
+
+
+SWEEP = [[], {}, None, 5, "x", [1]]
+
+
+def _put(graph: dict, path: tuple, value) -> dict:
+    forged = copy.deepcopy(graph)
+    holder = forged
+    for step in path[:-1]:
+        holder = holder[step]
+    holder[path[-1]] = value
+    return forged
+
+
+def _field_paths(graph: dict, one_per_type: bool):
+    """Every field of every node and link (and of a link's two ends, a List node's fields); with
+    ``one_per_type`` only the first node of each type and the first link."""
+    seen = set()
+    for i, n in enumerate(graph["nodes"]):
+        if one_per_type and n["type"] in seen:
+            continue
+        seen.add(n["type"])
+        for key in n:
+            yield ("nodes", i, key)
+        for j, f in enumerate(n.get("settings", {}).get("fields", [])):
+            for key in f:
+                yield ("nodes", i, "settings", "fields", j, key)
+    for i, link in enumerate(graph["links"][: 1 if one_per_type else None]):
+        for key in link:
+            yield ("links", i, key)
+            for end in ("from", "to"):
+                if key == end:
+                    for part in link[end]:
+                        yield ("links", i, end, part)
+    for key in graph:
+        yield (key,)
+
+
+def _sweep(graph: dict, one_per_type: bool = False):
+    """The graph with one field replaced by each of ``SWEEP``."""
+    for path in _field_paths(graph, one_per_type):
+        for wrong in SWEEP:
+            yield f"{'.'.join(map(str, path))}={wrong!r}", _put(graph, path, wrong)
 
 
 def _forgeries(graph: dict):
@@ -64,16 +107,84 @@ def test_forged_version_2_settings_never_500_in_the_editor(client):
     forged = [
         (label, graph)
         for label, graph in _forgeries(old)
-        if label.startswith(("fl.", "pt.", "table", "l1 ", "link 0"))
+        if label.startswith(("t_", "fl_", "in_stretches", "in_last", "link 0"))
         or "liveKind" in label
         or "kindField" in label
     ]
+    assert len(forged) > 100
     forged += [(label, g) for label, g in _forgeries(V2["Rescue Maze 2026"]) if "field" in label]
     assert len(forged) > 30
     for label, graph in forged:
         for action in ("check", "save"):
             resp = _post(client, url, graph, action)
             assert resp.status_code in (200, 302, 400), (label, action, resp.status_code)
+
+
+GRAPHS = {
+    "line-v2": lambda: V2["Rescue Line 2026"],
+    "maze-v2": lambda: V2["Rescue Maze 2026"],
+    "line-v3": lambda: bundled("Rescue Line 2026"),
+}
+
+
+@pytest.mark.parametrize("which", GRAPHS)
+def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_raising(which):
+    seen = refused = 0
+    for label, forged in _sweep(GRAPHS[which]()):
+        try:
+            graph = model.read(forged)
+        except model.GraphFormatError as error:
+            assert str(error).endswith("."), label
+            refused += 1
+            continue
+        try:
+            if not errors(check(graph)):  # the editor dry-runs only a graph the check accepts
+                dryrun.problems(graph)
+        except Exception as error:
+            pytest.fail(f"{label}: {type(error).__name__}: {error}")
+        seen += 1
+    assert seen > 100 and refused > 100
+
+
+@pytest.mark.parametrize("which", GRAPHS)
+def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, which):
+    _stage, _rule_set, url, _graph = _editor(client)
+    sent = 0
+    for label, forged in _sweep(GRAPHS[which](), one_per_type=True):
+        for action in ("check", "save"):
+            resp = _post(client, url, forged, action)
+            assert resp.status_code in (200, 302, 400), (label, action, resp.status_code)
+            sent += 1
+    assert sent > 200
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda g: g["nodes"][0].update(type=[]),
+        lambda g: g["nodes"][0].update(type={}),
+        lambda g: g["links"][0]["from"].update(port=[]),
+        lambda g: g["links"][0]["to"].update(port={}),
+        lambda g: g["nodes"][0].update(label=5),
+        lambda g: g.update(nodes={}),
+    ],
+    ids=["type-list", "type-dict", "from-port-list", "to-port-dict", "label-number", "nodes-dict"],
+)
+def test_a_malformed_old_graph_is_refused_with_a_sentence(mutate):
+    graph = copy.deepcopy(V2["Rescue Line 2026"])
+    mutate(graph)
+    with pytest.raises(model.GraphFormatError, match=r"^[A-Z].*\.$"):
+        model.read(graph)
+
+
+def test_a_choice_field_whose_options_are_not_a_list_converts_without_raising():
+    graph = copy.deepcopy(V2["Rescue Line 2026"])
+    lists = [n for n in graph["nodes"] if n["type"] == "list" and n["settings"].get("fields")]
+    for n in lists:
+        for f in n["settings"]["fields"]:
+            f["kind"], f["options"] = "choice", 5
+    assert lists
+    check(model.read(graph))
 
 
 def test_converting_a_stored_factor_of_zero_scores_zero():
