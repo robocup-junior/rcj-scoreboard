@@ -44,7 +44,7 @@ def _both(adapter, legacy_fn, run_map, payload, graph, **legacy_kwargs):
         old = legacy_fn(run_map, payload, **legacy_kwargs)
     except InvalidJudgeLog:
         old = InvalidJudgeLog
-    new = score_with_graph(adapter, run_map, payload, graph)
+    new = score_with_graph(adapter, run_map, payload, graph, **legacy_kwargs)
     return (new if new is InvalidJudgeLog else new[:2]), old
 
 
@@ -298,6 +298,85 @@ def test_simulation_matches_legacy():
             old["raw_score"],
             old["time_seconds"],
         )
+
+
+# --- Tiles with several of an item, and Line Entry ramps, under every choice of the judge -----------
+
+
+def _counted_tile(i, *, checkpoint=False, **counts):
+    tile = _line_tile(i, random.Random(0), 0)
+    tile["index"] = [i]
+    tile["checkPoint"] = checkpoint
+    tile["tileType"] |= {
+        "gaps": counts.get("gaps", 0),
+        "intersections": counts.get("intersections", 0),
+        "seesaw": counts.get("seesaw", 0),
+    }
+    tile["items"] = {
+        "obstacles": counts.get("obstacles", 0),
+        "speedbumps": counts.get("speedbumps", 0),
+        "rampPoints": counts.get("ramp", False),
+    }
+    return tile
+
+
+def _counted_map(*tiles):
+    return _cms_map_definition(
+        tiles={f"{i},0,0": t for i, t in enumerate(tiles)},
+        victims={"live": 0, "dead": 0},
+        EvacuationAreaLoPIndex=0,
+    )
+
+
+def _every_tick(definition, entry):
+    """A payload for each subset of the items the judge sees on the map."""
+    path = line.build_line_path_tiles(definition, entry_rules=entry)
+    slots = [
+        (e["index"], it["item"]) for e in path for it in e["items"] if it["item"] != "checkpoint"
+    ]
+    assert len(slots) <= 10
+    for mask in range(2 ** len(slots)):
+        tiles = {}
+        for bit, (index, name) in enumerate(slots):
+            if mask >> bit & 1:
+                tiles.setdefault(str(index), []).append(name)
+        yield {"tiles": tiles, "LoPs": [0, 0], "exitBonus": True}
+
+
+COUNTED_MAPS = {
+    "two gaps": [{"gaps": 2}, {"gaps": 1}],
+    "two speed bumps": [{"speedbumps": 2}, {"speedbumps": 1, "obstacles": 1}],
+    "two intersections": [{"intersections": 2}, {"intersections": 1}],
+    "two obstacles and two seesaws": [{"obstacles": 2, "seesaw": 2}, {"obstacles": 1}],
+    "everything twice": [
+        {"gaps": 2, "speedbumps": 2, "intersections": 2},
+        {"obstacles": 2, "seesaw": 2},
+    ],
+    "a three-tile ramp": [{"ramp": True}] * 3 + [{"obstacles": 1}],
+    "two separate ramps": [
+        {"ramp": True},
+        {"ramp": True},
+        {"gaps": 1},
+        {"ramp": True},
+        {"ramp": True},
+    ],
+}
+
+
+@pytest.mark.parametrize("name", COUNTED_MAPS)
+@pytest.mark.parametrize("rules, entry", [(LINE, False), (LINE_ENTRY, True)], ids=["line", "entry"])
+def test_counted_items_and_ramps_match_legacy_for_every_choice_of_the_judge(name, rules, entry):
+    counts = COUNTED_MAPS[name]
+    tiles = [_counted_tile(i, checkpoint=i == len(counts) - 1, **c) for i, c in enumerate(counts)]
+    definition = _counted_map(*tiles)
+    scores = set()
+    for payload in _every_tick(definition, entry):
+        new, old = _both(
+            line, legacy.legacy_line, _fake_map(definition), payload, rules, entry=entry
+        )
+        assert new == old != InvalidJudgeLog, payload
+        scores.add(old)
+    assert len(scores) > 2
 
 
 # --- Hand-built maps of the existing tests ---------------------------------------------------

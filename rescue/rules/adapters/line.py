@@ -71,12 +71,8 @@ def build_line_path_tiles(definition, *, entry_rules=False):
     return path
 
 
-def entry_rules(graph: dict) -> bool:
-    """Whether the rules count one ramp per run of ramp tiles (Line Entry)."""
-    return any(
-        n.get("binds") == "line.items.ramp" and (n.get("settings") or {}).get("perRun")
-        for n in graph["nodes"]
-    )
+#: Items worth one tick each when a tile holds several; a gap or speed bump counts once per tile.
+WEIGHTED_ITEMS = ("intersection", "ramp", "obstacle", "seesaw")
 
 
 def checkpoint_count(path):
@@ -142,10 +138,11 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
     return cleaned
 
 
-def observe(run_map, payload, graph):
-    """``(values by bind, cleaned judge log)`` of one Line run. Raises :class:`InvalidJudgeLog`."""
+def observe(run_map, payload, graph, *, entry=False):
+    """``(values by bind, cleaned judge log)`` of one Line run; ``entry``: Line Entry, one ramp per
+    run of ramp tiles. Raises :class:`InvalidJudgeLog`."""
     definition = normalize_line_map_definition(run_map.definition or {}, instance=run_map)
-    path = build_line_path_tiles(definition, entry_rules=entry_rules(graph))
+    path = build_line_path_tiles(definition, entry_rules=entry)
     scored = _clean_scored_tiles(payload.get("tiles"), path)
     evac_index = int(definition.get("EvacuationAreaLoPIndex") or 0)
     lops = _clean_lops(payload.get("LoPs"), max(checkpoint_count(path) + 1, evac_index + 1))
@@ -171,7 +168,9 @@ def observe(run_map, payload, graph):
                 )
                 last_checkpoint = pos
             else:
-                items[name].append({"done": name in done, "n": item["count"]})
+                # A tile with several of a weighted item counts each one on the judge's one mark.
+                rows = item["count"] if name in WEIGHTED_ITEMS else 1
+                items[name].extend({"done": name in done} for _ in range(rows))
     # The stretch after the last checkpoint; it only earns with the exit bonus.
     last_stretch = [{"tiles": len(path) - last_checkpoint - 1, "lop": lops[len(stretches)]}]
     values = {

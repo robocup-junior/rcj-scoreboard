@@ -93,29 +93,32 @@ def test_a_bind_on_the_wrong_node_type_is_cleared_with_a_sentence():
     assert binds["c"] == "" and binds["other"] == "" and binds["ok"] == "line.exit"
 
 
-def test_entry_rules_read_the_ramp_node_setting():
-    g = GraphBuilder("line", "t")
-    g.add("ramp", "ticks", binds="line.items.ramp", perRun=True)
-    assert line.entry_rules(g.graph)
-    g = GraphBuilder("line", "t")
-    g.add("ramp", "ticks", binds="line.items.ramp")
-    g.add("gap", "ticks", binds="line.items.gap", perRun=True)
-    assert not line.entry_rules(g.graph)
-
-
-def test_entry_rules_collapse_ramp_tiles_into_one_ramp():
+def test_a_line_entry_run_collapses_ramp_tiles_into_one_ramp():
     definition = {
         "tiles": {f"{i},0,0": _line_tile(i, [i], ramp=True) for i in range(3)},
         "victims": {"live": 0, "dead": 0},
         "EvacuationAreaLoPIndex": 0,
     }
     run_map = RescueMapFactory(definition=definition)
-    per_run = GraphBuilder("line", "t")
-    per_run.add("ramp", "ticks", binds="line.items.ramp", perRun=True)
-    each = GraphBuilder("line", "t")
-    each.add("ramp", "ticks", binds="line.items.ramp")
-    assert len(line.observe(run_map, {}, per_run.graph)[0]["line.items.ramp"]) == 1
-    assert len(line.observe(run_map, {}, each.graph)[0]["line.items.ramp"]) == 3
+    graph = _line_graph()
+    assert len(line.observe(run_map, {}, graph, entry=True)[0]["line.items.ramp"]) == 1
+    assert len(line.observe(run_map, {}, graph)[0]["line.items.ramp"]) == 3
+
+
+def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a_gap_one():
+    tile = _line_tile(0, [0], intersections=2)
+    tile["tileType"]["gaps"] = 2
+    tile["items"]["speedbumps"] = 2
+    tile["items"]["obstacles"] = 2
+    tile["tileType"]["seesaw"] = 2
+    definition = {"tiles": {"0,0,0": tile}, "victims": {"live": 0, "dead": 0}}
+    run_map = RescueMapFactory(definition=definition)
+    done = {"tiles": {"0": ["intersection", "gap", "obstacle", "seesaw", "speedbump"]}}
+    for payload, ticked in ((done, True), ({}, False)):
+        values, _ = line.observe(run_map, payload, _line_graph())
+        for kind, rows in (("intersection", 2), ("obstacle", 2), ("seesaw", 2), ("gap", 1)):
+            assert values[f"line.items.{kind}"] == [{"done": ticked}] * rows, kind
+        assert values["line.items.speedbump"] == [{"done": ticked}]
 
 
 @pytest.mark.parametrize("junk", [-3, "x", None, 10**18, 2.7])
@@ -144,7 +147,7 @@ def test_maze_victim_rows_carry_allowed_kits_and_tile_type():
     assert values["maze.victims"] == [
         {"type": "letter", "allowed": 2, "scored": True, "tile": "linear", "kits": 2}
     ]
-    assert values["maze.items.checkpoint"] == [{"done": True, "n": 1}]
+    assert values["maze.items.checkpoint"] == [{"done": True}]
     assert values["maze.lops"] == 2 and log["LoPs"] == 2
 
 

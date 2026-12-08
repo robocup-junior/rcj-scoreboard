@@ -24,10 +24,11 @@ MAZE, SIM = BUNDLED["Rescue Maze 2026"], BUNDLED["Rescue Simulation 2026"]
 ADAPTERS = {"line": line, "maze": maze, "simulation": simulation}  # by word of the set name
 
 
-def score_with_graph(adapter, run_map, payload, graph):
-    """``(score, raw score, time)`` of one run, or ``InvalidJudgeLog`` when the payload is refused."""
+def score_with_graph(adapter, run_map, payload, graph, **options):
+    """``(score, raw score, time)`` of one run, or ``InvalidJudgeLog`` when the payload is refused.
+    ``options`` are the adapter's own (Line: ``entry``, from the league)."""
     try:
-        values, _log = adapter.observe(run_map, payload, graph)
+        values, _log = adapter.observe(run_map, payload, graph, **options)
     except InvalidJudgeLog:
         return InvalidJudgeLog
     result = evaluate(graph, inputs_by_binds(graph, values))
@@ -65,7 +66,8 @@ def _fixture_mismatches():
             run_map = (
                 SimpleNamespace(definition=entry["maps"][run["map"]]) if entry["maps"] else None
             )
-            got = score_with_graph(adapter, run_map, run["payload"], graph)
+            options = {"entry": entry["entry"]} if adapter is line else {}
+            got = score_with_graph(adapter, run_map, run["payload"], graph, **options)
             want = run["expected"]
             if want == "refused":
                 assert got is InvalidJudgeLog, (name, index)
@@ -88,7 +90,7 @@ def test_the_only_differences_are_float_boundary_cases():
 
 # --- Hand-computed examples (2026 rules) -------------------------------------------------------
 
-ROW = {"done": True, "n": 5}
+FIVE = [{"done": True}] * 5  # five obstacles ticked
 LIVE_GREEN = {"kind": "live", "zone": "green"}
 
 
@@ -118,7 +120,7 @@ def test_line_evacuation_multiplier_drops_by_5_hundredths_to_the_1_25_floor(evac
     # 5 obstacles = 100, +5 for scoring = 105. 105 x 1.4 = 147, x 1.35 = 141.75, x 1.3 = 136.5
     # (a half rounds up, not to the even 136), x 1.25 = 131.25; never below 1.25.
     result = _line(
-        line__items__obstacle=[ROW],
+        line__items__obstacle=FIVE,
         line__live_victims=1,
         line__victims=[LIVE_GREEN],
         line__lops_evac=evac_lops,
@@ -128,7 +130,7 @@ def test_line_evacuation_multiplier_drops_by_5_hundredths_to_the_1_25_floor(evac
 
 def test_line_a_victim_in_the_wrong_zone_gets_no_multiplier():
     result = _line(
-        line__items__obstacle=[ROW],
+        line__items__obstacle=FIVE,
         line__live_victims=1,
         line__victims=[{**LIVE_GREEN, "zone": "red"}],
     )
@@ -137,7 +139,7 @@ def test_line_a_victim_in_the_wrong_zone_gets_no_multiplier():
 
 def test_line_dead_victims_count_only_after_all_live_ones():
     dead = {"kind": "dead", "zone": "red"}
-    base = {"line__items__obstacle": [ROW], "line__live_victims": 2}
+    base = {"line__items__obstacle": FIVE, "line__live_victims": 2}
     # One of two live victims, then the dead one: the dead one does not count yet (105 x 1.4).
     assert _line(**base, line__victims=[LIVE_GREEN, dead]) == (147, 105)
     # Both live, then the dead one: 105 x 1.4 x 1.4 x 1.4 = 288.12.
@@ -173,7 +175,7 @@ def test_line_stretches_pay_per_tile_only_up_to_the_checkpoint_reached():
 def test_line_showed_up_gives_5_only_when_showed_up_or_scoring():
     assert _line(line__showed_up=True) == (5, 5)
     assert _line() == (0, 0)
-    assert _line(line__items__gap=[{"done": True, "n": 1}]) == (15, 15)
+    assert _line(line__items__gap=[{"done": True}]) == (15, 15)
 
 
 # Maze: every victim also earns the 10 for a reliable find, every kit another 10.
@@ -226,7 +228,7 @@ def test_maze_blue_tile_pays_30_20_10_by_visit_and_10_for_the_first_visit(visits
 
 
 def test_maze_exit_bonus_only_with_the_exit():
-    done = [{"done": True, "n": 1}]
+    done = [{"done": True}]
     run = {
         "maze__victims": [_victim("letter", "linear")],  # 5 + 10
         "maze__blue": [{"visits": 1}],  # 30 + 10
@@ -241,5 +243,5 @@ def test_maze_exit_bonus_only_with_the_exit():
 def test_maze_lack_of_progress_never_takes_the_reliability_points_below_0_and_nor_does_the_total():
     victim = [_victim("letter", "linear")]
     assert _maze(maze__victims=victim, maze__lops=2) == 5  # 10 - 30 floors at 0, the 5 stays
-    assert _maze(maze__misidentifications=2, maze__items__checkpoint=[{"done": True, "n": 1}]) == 0
+    assert _maze(maze__misidentifications=2, maze__items__checkpoint=[{"done": True}]) == 0
     assert _maze(maze__misidentifications=9) == 0

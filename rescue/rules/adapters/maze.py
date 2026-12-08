@@ -54,7 +54,7 @@ def observe(run_map, payload, graph):
             raise InvalidJudgeLog
         for flag in MAZE_ITEMS:
             if tile.get(flag):
-                items[flag].append({"done": bool(events.get(f"scored_{flag}")), "n": 1})
+                items[flag].append({"done": bool(events.get(f"scored_{flag}"))})
         if tile.get("blue"):
             blue.append({"visits": map_count(events.get("blue_visits"))})
         victims = tile.get("victims") or {}

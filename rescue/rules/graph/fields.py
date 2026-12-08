@@ -62,13 +62,6 @@ _OPTIONS = Field(
 
 def _fields(node: dict, graph: dict) -> list[Field]:
     t = node.get("type")
-    if t == "ticks":
-        return [
-            _select(
-                "countAs", "Count each as", [("one", "One"), ("number", "The weight of the tick")]
-            ),
-            Field("perRun", "Count a row of ramp tiles once", "tick"),
-        ]
     if t == "count":
         return [
             _int("min", "Lowest", nullable=True, help="Leave empty for no lowest."),

@@ -126,9 +126,7 @@ def _tick(settings, ins, run_value):
 
 @register("ticks")
 def _ticks(settings, ins, run_value):
-    as_number = settings.get("countAs") == "number"
-    total = sum((to_int(r.get("n")) if as_number else 1) for r in _rows(run_value) if r.get("done"))
-    return {"ticked": Fraction(total)}
+    return {"ticked": Fraction(sum(1 for r in _rows(run_value) if r.get("done")))}
 
 
 @register("count")

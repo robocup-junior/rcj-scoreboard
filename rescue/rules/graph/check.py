@@ -259,7 +259,6 @@ _TEXT, _NUM, _NUM_OR_NONE = "text", "number", "number or none"
 # Per node type: the settings a pop-up writes and the kind each must have when it is stored (a
 # missing one is fine: the engine has a default). A tuple lists the only values an option takes.
 _SETTING_TYPES: dict[str, dict] = {
-    "ticks": {"countAs": ("one", "number")},
     "count": {"min": _NUM_OR_NONE, "max": _NUM_OR_NONE},
     "capped": {"max": _NUM},
     "time": {"limit": _NUM_OR_NONE},

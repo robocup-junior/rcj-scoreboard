@@ -115,8 +115,8 @@ def _calc(type, label, group, blurb, color, ports, defaults=None):
 _def("tick", "input", "Tick", "Input", "A yes/no the judge ticks once per run.", INPUT_COLOR, {},
      lambda n: [_out("value", "yesno", "yes / no")])  # fmt: skip
 _def("ticks", "input", "Ticks", "Input",
-     "A list of done / not done ticks, each with an optional weight; gives how many were ticked, or their weights added.",
-     INPUT_COLOR, {"countAs": "one", "perRun": False},
+     "A list of done / not done ticks; gives how many were ticked.",
+     INPUT_COLOR, {},
      lambda n: [_out("ticked", "number", "ticked")])  # fmt: skip
 _def("count", "input", "Count", "Input", "A whole number, open-ended or with limits.", INPUT_COLOR,
      {"min": 0, "max": None}, lambda n: [_out("count", "number", "count")])  # fmt: skip

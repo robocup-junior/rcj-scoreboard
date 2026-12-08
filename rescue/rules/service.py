@@ -90,7 +90,12 @@ def compute(run, payload: dict, graph: dict) -> dict:
     """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
     earns ``run`` under the rule ``graph``. Raises ``InvalidJudgeLog`` for a payload that does not
     fit the map. Writes nothing."""
-    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, graph)
+    options = (
+        {"entry": wanted_variant(run.stage) == "entry"}
+        if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
+        else {}
+    )
+    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, graph, **options)
     try:
         result = evaluate(graph, inputs_by_binds(graph, values))
     except NodeError as error:

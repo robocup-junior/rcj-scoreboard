@@ -80,7 +80,7 @@ def test_sample_runs_cover_every_choice_of_a_list_field():
     assert combos == {(k, z) for k in ("live", "dead") for z in ("green", "red")}
     assert {row["n"] for r in runs for row in r.get("v", [])} == {0, 2}
     assert full["t"] == 1
-    assert full["m"] == [{"done": True, "n": 1}, {"done": True, "n": 2}]
+    assert full["m"] == [{"done": True}, {"done": True}]
 
 
 def test_sample_runs_stop_at_twelve_rows_per_list():

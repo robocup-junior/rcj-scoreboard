@@ -157,7 +157,7 @@ def test_a_capped_count_needs_a_highest_of_at_least_one_and_a_count_may_leave_bo
 
 def test_the_rest_have_only_a_name_and_no_field_edits_binds():
     named_only = set(NODE_TYPES) - {
-        "ticks", "count", "capped", "time", "list", "number", "compare", "lookup",
+        "count", "capped", "time", "list", "number", "compare", "lookup",
     }  # fmt: skip
     for type_ in NODE_TYPES:
         node = new_node(type_, "n")

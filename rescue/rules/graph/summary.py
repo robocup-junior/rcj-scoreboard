@@ -53,7 +53,6 @@ def _text(line):
 
 
 _SUMMARIES = {
-    "ticks": lambda s: "weighted" if s.get("countAs") == "number" else "one each",
     "count": _range,
     "capped": lambda s: f"0{DASH}{m}" if (m := _int(s.get("max"))) is not None else "",
     "list": lambda s: f"{len(f)} fields" if isinstance(f := s.get("fields"), list) else "",

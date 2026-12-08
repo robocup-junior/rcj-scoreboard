@@ -341,15 +341,15 @@ def test_time_limit_and_input_settings():
     b = GraphBuilder("line", "t")
     b.add("tm", "time", limit=60)
     b.add("c", "count", min=2, max=5)
-    b.add("ts", "ticks", countAs="number")
+    b.add("ts", "ticks")
     b.add("cp", "capped", max=2)
     b.link("tm.time", "final.time")
     b.add("all", "add")
     b.many(["c.count", "ts.ticked", "cp.count"], "all.terms")
     scored(b, "all")
-    run = {"tm": 100, "c": 9, "ts": [{"done": True, "n": 3}, {"done": False, "n": 9}], "cp": 7}
+    run = {"tm": 100, "c": 9, "ts": [{"done": True}, {"done": True}, {"done": False}], "cp": 7}
     result = evaluate(b.graph, run)
-    assert (result.time_seconds, result.score) == (60, 5 + 3 + 2)
+    assert (result.time_seconds, result.score) == (60, 5 + 2 + 2)
     assert evaluate(b.graph, {"c": 0}).score == 2
 
 
@@ -427,8 +427,8 @@ def test_a_node_of_an_unknown_type_is_skipped_and_a_loop_is_an_error():
         evaluate(b.graph, {})
 
 
-def test_a_graph_with_a_version_above_3_is_refused():
+def test_a_graph_of_another_version_is_refused():
     g = GraphBuilder("line", "t").graph
-    g["version"] = 4
+    g["version"] = model.VERSION - 1
     with pytest.raises(model.GraphFormatError):
         evaluate(g, {})
