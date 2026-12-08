@@ -4,7 +4,7 @@
 graph and posts it with every action; the server owns every rule (check, wiring, reading a
 pop-up's values), and nothing reaches the stored rules until ``save``. Actions, decided by the
 posted ``action``: ``check``, ``node_form``, ``link_form``, ``apply``, ``connect``, ``save``,
-``try``. A garbled ``graph`` is a 400 with one sentence and stores nothing. ``save`` also needs the
+``try``. A posted ``graph`` that is not today's version (3), or is oversized, or garbled is a 400 with one sentence and stores nothing. ``save`` also needs the
 ``base_hash`` the page was opened with: another editor's save in between refuses it.
 """
 
@@ -26,6 +26,7 @@ from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, describe, port
 from rescue.rules.graph.check import Problem, check, errors
 from rescue.rules.graph.fields import read_settings
 from rescue.rules.graph.summary import summaries_json
+from rescue.rules.graph.units import MAX_ROWS
 from rescue.rules.models import RescueRuleSet, content_hash
 
 MAX_CHARS = 1_000_000
@@ -58,6 +59,10 @@ def _too_deep(data) -> bool:
     return False
 
 
+def _no_constant(name):
+    raise ValueError(name)  # NaN and Infinity are not JSON
+
+
 def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     """The graph the browser posted, as a dict this editor can work on, or ``Garbled``."""
     if not isinstance(raw, str) or not raw.strip():
@@ -65,17 +70,31 @@ def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     if len(raw) > MAX_CHARS:
         raise Garbled("This rule graph is too large to save.")
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, parse_constant=_no_constant)
     except ValueError, RecursionError:
         raise Garbled("The graph could not be read. Reload the editor and try again.") from None
     if _too_deep(data):
         raise Garbled("The graph is nested too deeply to be a rule graph.")
+    # The page always posts today's version, built from the stored one; an older version is never
+    # upgraded here (the upgrade is for stored rows), and the caps come before any real work.
+    if not isinstance(data, dict) or data.get("version") != graph_model.VERSION:
+        raise Garbled(
+            f"This editor works on version {graph_model.VERSION} rule graphs. Reload the page."
+        )
+    nodes, links = data.get("nodes"), data.get("links")
+    if not isinstance(nodes, list) or not isinstance(links, list):
+        raise Garbled("The rule graph's nodes and links must be lists.")
+    if len(nodes) > MAX_NODES or len(links) > MAX_LINKS:
+        raise Garbled(f"A rule graph can have at most {MAX_NODES} nodes and {MAX_LINKS} links.")
+    for n in nodes:
+        settings = n.get("settings") if isinstance(n, dict) else None
+        fields = settings.get("fields") if isinstance(settings, dict) else None
+        if isinstance(fields, list) and len(fields) > MAX_ROWS:
+            raise Garbled(f"A List can have at most {MAX_ROWS} fields.")
     try:
         graph = graph_model.read(data)
     except graph_model.GraphFormatError as error:
         raise Garbled(str(error)) from None
-    if len(graph["nodes"]) > MAX_NODES or len(graph["links"]) > MAX_LINKS:
-        raise Garbled(f"A rule graph can have at most {MAX_NODES} nodes and {MAX_LINKS} links.")
     graph["league"] = rule_set.league_type  # a draft cannot move a rule set to another league
     if not isinstance(graph.get("name"), str):
         graph["name"] = rule_set.name
