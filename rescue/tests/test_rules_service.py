@@ -250,7 +250,7 @@ def test_the_templates_tab_offers_only_rule_sets_that_fit_the_stage(client):
     stage = _run_stage()
     _host_client(client, stage.league.tournament)
     page = client.get(_templates_url(stage)).content.decode()
-    assert "Rescue Line 2024" in page  # same league, standard
+    assert "Rescue Line 2026" in page  # same league, standard
     for other in ("Rescue Maze 2026", "Rescue Line Entry 2026", "Technical Challenge 2026"):
         assert other not in page
     assert 'name="league"' not in page and 'name="league_type"' not in page
@@ -263,7 +263,7 @@ def test_a_line_entry_stage_sees_only_the_entry_rules(client):
     stage = league.stages.get()
     _host_client(client, tournament)
     page = client.get(_templates_url(stage)).content.decode()
-    assert "Rescue Line Entry 2026" in page and "Rescue Line 2024" not in page
+    assert "Rescue Line Entry 2026" in page and "Rescue Line 2026" not in page
 
 
 def test_a_new_rule_set_from_a_stage_is_for_its_league_and_returns_to_the_stage(client):
@@ -277,7 +277,7 @@ def test_a_new_rule_set_from_a_stage_is_for_its_league_and_returns_to_the_stage(
     row = RescueRuleSet.objects.get(tournament=tournament, name="Club cup")
     assert (row.league_type, row.kind, row.variant) == ("maze", "standard", "")
     assert graph_model.read(row.definition)["league"] == "maze"  # an empty graph to build on
-    site = library.library_rows().get(name="Rescue Maze 2024")
+    site = library.library_rows().get(name="Rescue Maze 2026")
     resp = client.post(url, {"action": "copy_library", "rule_set": site.pk})
     assert (
         resp.url == url
@@ -326,16 +326,16 @@ def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
     )
     assert b"Judge inputs" in client.get(url).content
     other = library.copy_to_tournament(
-        [library.library_rows().get(name="Rescue Line 2024")], tournament
+        [library.library_rows().get(name="Rescue Line 2026")], tournament
     )[0]
     page = client.get(url, {"tab": "templates"}).content.decode()
-    assert "Use for this stage" in page and "Rescue Line 2024" in page
+    assert "Use for this stage" in page and "Rescue Line 2026 (copy)" in page
     client.post(url + "?tab=templates", {"action": "use", "rule_set": other.pk})
     assert rule_set_for(stage) == other
     client.post(url + "?tab=templates", {"action": "copy", "rule_set": other.pk})
     assert (
         RescueRuleSet.objects.filter(
-            tournament=tournament, name__startswith="Rescue Line 2024"
+            tournament=tournament, name__startswith="Rescue Line 2026"
         ).count()
-        == 2
+        == 3
     )

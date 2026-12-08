@@ -84,6 +84,5 @@ def test_copy_a_library_rule_set_from_the_stage_templates_tab(host_page, smoke):
     )
     page.goto(rules + "?tab=templates")
     expect(page.get_by_text("Rescue Maze 2026")).to_have_count(0)  # not this stage's league
-    row = page.locator("tr", has_text="Rescue Line 2024")
-    row.get_by_role("button", name="Copy to tournament").click()
-    expect(page.get_by_text("Copied Rescue Line 2024")).to_be_visible()
+    page.get_by_role("button", name="Copy to tournament").click()
+    expect(page.get_by_text("Copied Rescue Line 2026")).to_be_visible()

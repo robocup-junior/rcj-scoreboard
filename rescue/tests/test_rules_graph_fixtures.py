@@ -6,9 +6,8 @@ from pathlib import Path
 import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures" / "rule_parity.json"
-GRID = ["Rescue Line 2026", "Rescue Line Entry 2026", "Rescue Line 2024"]
-GRID += ["Rescue Maze 2026", "Rescue Maze 2024"]
-SIMS = ["Rescue Simulation 2026", "Rescue Simulation 2024"]
+GRID = ["Rescue Line 2026", "Rescue Line Entry 2026", "Rescue Maze 2026"]
+SIMS = ["Rescue Simulation 2026"]
 
 
 @pytest.fixture(scope="module")

@@ -20,9 +20,6 @@ TECHNICAL = [
 NAMES = [
     *TRIO,
     "Rescue Line Entry 2026",
-    "Rescue Line 2024",
-    "Rescue Maze 2024",
-    "Rescue Simulation 2024",
     *TECHNICAL,
 ]
 
@@ -63,21 +60,12 @@ def test_every_input_is_bound_and_every_bind_fits_its_node_type(graph):
     assert len({n["binds"] for n in inputs}) == len(inputs)
 
 
-def test_only_the_ramp_of_line_entry_and_line_2024_counts_per_run_of_tiles():
-    for name, per_run in [
-        ("Rescue Line 2026", False),
-        ("Rescue Line Entry 2026", True),
-        ("Rescue Line 2024", True),
-    ]:
-        ticks = {
-            n["binds"]: n["settings"]["perRun"]
-            for n in _graph(name)["nodes"]
-            if n["type"] == "ticks"
-        }
-        assert ticks == {k: (per_run and k == "line.items.ramp") for k in ticks}
+def test_a_ticks_node_has_no_settings_and_the_graphs_are_the_current_version(graph):
+    assert graph["version"] == model.VERSION
+    assert all(n["settings"] == {} for n in graph["nodes"] if n["type"] == "ticks")
 
 
-@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026", "Rescue Line 2024"])
+@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
 def test_the_line_graph_has_one_rounding_node_before_final_and_the_evacuation_input_feeds_only_the_factor_list(
     name,
 ):
@@ -101,7 +89,7 @@ def test_the_trio_keeps_the_library_metadata():
         assert entry["definition"]["name"] == name
         assert entry["definition"]["format"] == "rcj-rule-graph"
         assert entry["kind"] == ("technical_challenge" if name in TECHNICAL else "standard")
-        assert entry["year"] == (2024 if "2024" in name else 2026)
+        assert entry["year"] == 2026
 
 
 def test_the_line_graph_scores_the_hand_computed_example():
@@ -116,7 +104,7 @@ def test_the_line_graph_scores_the_hand_computed_example():
         ids["line.live_victims"]: 1,
         ids["line.victims"]: [{"kind": "live", "zone": "green"}],
         ids["line.exit"]: True,
-        ids["line.items.gap"]: [{"done": True, "n": 1}],
+        ids["line.items.gap"]: [{"done": True}],
     }
     tiles = (4 + 3 + 2) * 5
     base = tiles + 10 + 60 + 5

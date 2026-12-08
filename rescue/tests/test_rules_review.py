@@ -122,7 +122,7 @@ def test_a_rule_set_that_scored_runs_is_refused_with_a_message_not_a_server_erro
     tournament = stage.league.tournament
     run = _scored_run(stage)
     other = library.copy_to_tournament(
-        [library.library_rows().get(name="Rescue Line 2024")], tournament
+        [library.library_rows().get(name="Rescue Line 2026")], tournament
     )[0]
     old = rule_set_for(stage)
     from rescue.rules.models import RescueStageRules
