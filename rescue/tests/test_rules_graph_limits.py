@@ -85,9 +85,11 @@ def _without(graph, node_id):
 
 
 def test_a_fraction_that_grows_is_refused_by_its_denominator_too():
+    """1/10 to the 41st power has the numerator 1 and 42 digits in the denominator: only the check of
+    the denominator (``check_size``) refuses it, the Power node's pre-check on the bits does not."""
     b = GraphBuilder("line", "Fractions")
-    b.add("n", "number", "Seventh", value="0.142857")
-    b.add("e", "number", "Many", value="30")
+    b.add("n", "number", "Tenth", value="0.1")
+    b.add("e", "number", "Many", value="41")
     b.add("p", "power", "Powered")
     b.link("n.value", "p.base")
     b.link("e.value", "p.exponent")

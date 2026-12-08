@@ -118,6 +118,7 @@ def test_a_column_wired_into_the_final_score_names_the_fix(host_page, smoke):
     page.keyboard.press("Enter")  # the problem opens the Final score
     expect(page.locator("#rg-dialog #rg-popup-title")).to_have_text("Final score")
     page.keyboard.press("Escape")
+    expect(page.locator("#rg-dialog")).to_be_hidden()
     # Fix it: a Sum between the column and the Final score.
     _delete_link(page, rg.graph(page)["links"][0]["id"])
     total = _add_from_palette(page, "Sum")
@@ -136,6 +137,8 @@ def test_a_fraction_at_the_final_score_asks_for_a_round_node(host_page, smoke):
     dialog.get_by_label("Number", exact=True).fill("1.5")
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_hidden()
+    # The check answer redraws the node's ports: drag only after it.
+    expect(page.locator("#rg-node-n .rg-node-sum")).to_have_text("1.5")
     rg.drag(page, rg.port(page, "n", "value"), rg.port(page, "final", "score"))
     page.wait_for_function("RuleGraph.state.graph.links.length === 1")
     expect(_problems(page).get_by_text("add a Round node")).to_be_visible()
