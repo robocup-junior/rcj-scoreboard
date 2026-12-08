@@ -1,4 +1,3 @@
-
 from rescue.rules.graph import dryrun
 from rescue.tests.graph_builder import GraphBuilder
 

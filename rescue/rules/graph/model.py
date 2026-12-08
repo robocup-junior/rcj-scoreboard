@@ -49,28 +49,13 @@ def read(definition) -> dict:
         items = definition.get(key)
         if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
             raise GraphFormatError(f"The rule graph's {key} must be a list of objects.")
-    return _upgrade(definition) if version < VERSION else definition
+    if version < VERSION:
+        from rescue.rules.graph.upgrade import (
+            upgrade,
+        )  # upgrade needs the catalogue, which needs this module
 
-
-def _upgrade(graph: dict) -> dict:
-    """An in-memory copy of a version 1 graph in today's shape: ``tickMap`` is ``ticks``, and the
-    map-item settings (``mapItem``, a list's ``rows`` source, a list field's ``by``) are gone."""
-    out = copy.deepcopy(graph)
-    out["version"] = VERSION
-    for n in out["nodes"]:
-        settings = n.get("settings")
-        if n.get("type") == "tickMap":
-            n["type"] = "ticks"
-        if not isinstance(settings, dict):
-            continue
-        settings.pop("mapItem", None)
-        if n.get("type") == "list":
-            settings.pop("rows", None)
-            fields = settings.get("fields")
-            for f in fields if isinstance(fields, list) else []:
-                if isinstance(f, dict):
-                    f.pop("by", None)
-    return out
+        return upgrade(definition)
+    return definition
 
 
 def node(graph: dict, node_id) -> dict | None:

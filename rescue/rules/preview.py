@@ -32,18 +32,14 @@ def run_choices(rule_set):
     return rows
 
 
-def _number(value) -> str:
-    if isinstance(value, dict):  # an exact fraction, stored as {"n", "d"}
-        return f"{from_json(value):.3f}".rstrip("0").rstrip(".")
-    return str(value)
-
-
 def _shown(entry) -> str:
+    """A breakdown value as text: a whole number as it is, a fraction ({"n", "d"}) to 3 decimals."""
     if entry is None:
         return ""
-    if entry["kind"] == "factor":
-        return f"\u00d7 {_number(entry['value'])}"
-    return _number(entry["value"])
+    value = entry["value"]
+    if isinstance(value, dict):
+        return f"{from_json(value):.3f}".rstrip("0").rstrip(".")
+    return str(value)
 
 
 def try_it(rule_set, graph, run_pk) -> dict | None:
