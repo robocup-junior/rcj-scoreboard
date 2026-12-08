@@ -38,16 +38,10 @@ urlpatterns = [
         ranking_page.InterviewsView.as_view(),
         name="ranking_interviews",
     ),
-    path("rescue/rounds/", setup_views.RescueRoundListView.as_view(), name="rounds"),
     path(
         "rescue/people/",
         RescuePeopleListView.as_view(),
         name="people",
-    ),
-    path(
-        "rescue/rounds/<int:pk>/delete/",
-        setup_views.RescueRoundDeleteView.as_view(),
-        name="round_delete",
     ),
     # The old rescue Fields page: the Fields & rooms page showing the rescue fields.
     path("rescue/fields/", OldFieldsPageView.as_view(sport="rescue"), name="fields_old"),
@@ -92,13 +86,8 @@ urlpatterns = [
         name="stage_map_import",
     ),
     path(
-        "leagues/<str:abbrev>/stages/<int:pk>/rescue/schedule/",
-        schedule_views.RescueScheduleView.as_view(),
-        name="stage_schedule",
-    ),
-    path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/",
-        run_views.RescueRunOverviewView.as_view(),
+        schedule_views.RescueRunsView.as_view(),
         name="stage_runs",
     ),
     path(

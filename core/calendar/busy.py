@@ -110,7 +110,6 @@ def holds(
         )
         .filter(Q(field_id__in=locations) | Q(people__user_id__in=users))
         .distinct()
-        .exclude(status=RescueRun.Status.CANCELLED)
         .exclude(pk__in=list(exclude_runs))
         .select_related("team", "map", "round")
         .prefetch_related("people")

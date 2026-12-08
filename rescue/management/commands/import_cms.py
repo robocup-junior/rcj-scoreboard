@@ -224,7 +224,7 @@ def _map_run_status(doc):
     "2" means "scored, timer done". ``sign.captain``/``sign.referee`` are
     only populated once both signatures are collected on the digital
     scoresheet, which is scoreboard's SIGNED state. There is no CMS
-    analog for CANCELLED; an import never produces it.
+    analog for a cancelled run (a run that is not played is deleted, not cancelled).
     """
     sign = doc.get("sign") or {}
     if sign.get("captain") and sign.get("referee"):
@@ -234,12 +234,10 @@ def _map_run_status(doc):
         raw_status = int(doc.get("status") or 0)
     except TypeError, ValueError:
         raw_status = 0
-    if not started and raw_status <= 0:
-        return RescueRun.Status.PENDING
     if raw_status >= 2:
         return RescueRun.Status.SCORED
-    if raw_status == 1:
-        return RescueRun.Status.READY
+    if raw_status == 1 or (not started and raw_status <= 0):
+        return RescueRun.Status.PENDING
     return RescueRun.Status.RUNNING
 
 
@@ -419,34 +417,50 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
         _record_upsert(stats, "ranking_config", created)
 
 
-def _import_named(
-    collection, model, entity, competition_id, tournament, stats, *, strict, group=None
-):
-    """CMS ``Round``/``Field`` (competition.js roundSchema/fieldSchema) ->
-    RescueRound/rescue-group core.Field. Tournament-scoped, no league -- matches the
-    source exactly. With ``group`` (fields) the row is looked up in that group only; a name
-    already used by a location of another group stops the import."""
-    objs_by_id = {}
+def _named_docs(collection, competition_id, entity, stats, *, strict):
+    """``(doc, name)`` of the competition's rows of ``collection`` that have a name; a blank or
+    missing one is a row error."""
     for doc in collection.find({"competition": competition_id}):
         name = (doc.get("name") or "").strip()
         if not name:
             _handle_row_error(stats, strict, entity, f"{entity} {doc['_id']}: blank/missing name.")
             continue
-        lookup, defaults = {"tournament": tournament, "name": name}, {}
-        if group is not None:
-            clash = model.objects.filter(**lookup).exclude(group=group).first()
-            if clash is not None:
-                raise CommandError(
-                    f"[{entity}] CMS field {name!r} has the name of a location in "
-                    f"{clash.get_group_display()}; rename that location on "
-                    f"{clash.rename_page} and import again."
-                )
-            lookup["group"] = group
-            defaults["short_name"] = model.free_short_name(tournament.pk, name)
-        obj, created = model.objects.get_or_create(**lookup, defaults=defaults)
-        _record_upsert(stats, entity, created)
-        objs_by_id[doc["_id"]] = obj
-    return objs_by_id
+        yield doc, name
+
+
+def _import_fields(collection, competition_id, tournament, stats, *, strict):
+    """CMS ``Field`` (competition.js fieldSchema) -> rescue-group core.Field. Tournament-scoped,
+    no league -- matches the source exactly. The row is looked up in the rescue group only; a
+    name already used by a location of another group stops the import."""
+    fields_by_id = {}
+    for doc, name in _named_docs(collection, competition_id, "field", stats, strict=strict):
+        clash = Field.objects.filter(tournament=tournament, name=name).exclude(
+            group=Field.Group.RESCUE
+        )
+        if (clash := clash.first()) is not None:
+            raise CommandError(
+                f"[field] CMS field {name!r} has the name of a location in "
+                f"{clash.get_group_display()}; rename that location on "
+                f"{clash.rename_page} and import again."
+            )
+        field_, created = Field.objects.get_or_create(
+            tournament=tournament,
+            name=name,
+            group=Field.Group.RESCUE,
+            defaults={"short_name": Field.free_short_name(tournament.pk, name)},
+        )
+        _record_upsert(stats, "field", created)
+        fields_by_id[doc["_id"]] = field_
+    return fields_by_id
+
+
+def _round_names(collection, competition_id, stats, *, strict):
+    """CMS ``Round`` (roundSchema) is per competition; here a round belongs to a stage, so only
+    the names are read now and ``_import_runs`` creates the round in each run's stage."""
+    return {
+        doc["_id"]: name
+        for doc, name in _named_docs(collection, competition_id, "round", stats, strict=strict)
+    }
 
 
 def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, strict):
@@ -650,7 +664,7 @@ def _import_maze_maps(db, competition_id, stages_by_code, stats, *, strict):
 def _import_runs(
     collection,
     competition_id,
-    rounds_by_id,
+    round_names,
     fields_by_id,
     maps_by_id,
     teams_by_id,
@@ -670,14 +684,14 @@ def _import_runs(
     """
     for doc in collection.find({"competition": competition_id}):
         run_ref = str(doc["_id"])
-        round_obj = rounds_by_id.get(doc.get("round"))
+        round_name = round_names.get(doc.get("round"))
         field_obj = fields_by_id.get(doc.get("field"))
         map_obj = maps_by_id.get(doc.get("map"))
         team_ref = doc.get("team")
         team_obj = teams_by_id.get(team_ref) if team_ref else None
 
         missing = []
-        if round_obj is None:
+        if round_name is None:
             missing.append(f"round={doc.get('round')}")
         if field_obj is None:
             missing.append(f"field={doc.get('field')}")
@@ -693,6 +707,12 @@ def _import_runs(
                 f"run {run_ref}: unresolved reference(s) -- {', '.join(missing)}.",
             )
             continue
+
+        round_obj, round_created = RescueRound.objects.get_or_create(
+            stage=map_obj.stage, name=round_name
+        )
+        if round_created:
+            _record_upsert(stats, "round", True)
 
         time_doc = doc.get("time") or {}
         time_seconds = max(int(time_doc.get("minutes", 0) or 0), 0) * 60 + max(
@@ -844,18 +864,9 @@ class Command(BaseCommand):
             stages_by_code = _import_stages(leagues_by_code, created_codes, stats, strict=strict)
             _import_ranking_configs(competition_doc, stages_by_code, stats)
 
-            rounds_by_id = _import_named(
-                db.rounds, RescueRound, "round", competition_id, tournament, stats, strict=strict
-            )
-            fields_by_id = _import_named(
-                db.fields,
-                Field,
-                "field",
-                competition_id,
-                tournament,
-                stats,
-                strict=strict,
-                group=Field.Group.RESCUE,
+            round_names = _round_names(db.rounds, competition_id, stats, strict=strict)
+            fields_by_id = _import_fields(
+                db.fields, competition_id, tournament, stats, strict=strict
             )
             teams_by_id = _import_teams(
                 db, competition_id, tournament, leagues_by_code, stats, strict=strict
@@ -869,7 +880,7 @@ class Command(BaseCommand):
             _import_runs(
                 db.lineruns,
                 competition_id,
-                rounds_by_id,
+                round_names,
                 fields_by_id,
                 maps_by_id,
                 teams_by_id,
@@ -880,7 +891,7 @@ class Command(BaseCommand):
             _import_runs(
                 db.mazeruns,
                 competition_id,
-                rounds_by_id,
+                round_names,
                 fields_by_id,
                 maps_by_id,
                 teams_by_id,

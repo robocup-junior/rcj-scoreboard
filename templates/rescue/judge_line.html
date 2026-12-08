@@ -58,7 +58,7 @@
       <input type="hidden" name="judge_log_json" data-judge-log-input>
       <div class="d-flex gap-2">
         <button type="submit" class="btn btn-primary">Finish &amp; Save</button>
-        <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+        {% if can_list %}<a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>{% endif %}
       </div>
     </form>
   </div>

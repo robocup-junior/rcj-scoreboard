@@ -13,8 +13,8 @@
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">
-        <div><label class="form-label" for="{{ card.publishing_form.score_display.id_for_label }}">Scores shown as</label>{{ card.publishing_form.score_display }}</div>
-        <div><label class="form-label" for="{{ card.publishing_form.rerun_rule.id_for_label }}">Several runs in one round</label>{{ card.publishing_form.rerun_rule }}</div>
+        <div><span class="form-label d-block">Scores shown as</span>{{ card.publishing_form.score_display }}</div>
+        <div><span class="form-label d-block">Several runs in one round</span>{{ card.publishing_form.rerun_rule }}</div>
         {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>{% endif %}
       </div>
     </fieldset>
@@ -27,7 +27,7 @@
     <input type="hidden" name="stage" value="{{ item.stage.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">
-        <div><label class="form-label" for="{{ item.form.count_mode.id_for_label }}">Runs count as</label>{{ item.form.count_mode }}</div>
+        <div><span class="form-label d-block">Runs count as</span>{{ item.form.count_mode }}</div>
         <div><label class="form-label" for="{{ item.form.best_n.id_for_label }}">Best N runs</label>{{ item.form.best_n }}</div>
         <div>
           <span class="form-label d-block" id="rank-published-{{ item.stage.pk }}">Published rounds</span>

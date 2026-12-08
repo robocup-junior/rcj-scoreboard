@@ -13,9 +13,11 @@ from types import SimpleNamespace
 
 from django.template.loader import render_to_string
 
+from core.calendar.feed import minutes
 from core.calendar.filters import HIDE, SHOW, event_state, match_state, parse
 from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
+from core.models import tournament_tz
 from core.web.widgets import PickGroup, league_group
 
 
@@ -227,13 +229,14 @@ def mini_window(tables, day: str, start: int, end: int, held) -> dict:
 
 
 def mini_context(
-    tournament, staff, *, day=None, start=None, end=None, held=(), hide="", days=()
+    tournament, staff, *, day=None, start=None, end=None, held=(), hide="", days=(), only=None
 ) -> dict:
     """The context of ``calendar/_mini.html``: the day's cut of the calendar data and the window
     around the item (``mini_window``). Without a ``day`` (nothing placed yet) it opens on the
     tournament's first day at its first hours. ``hide``: the key of the item the page draws
     itself as the movable one (``event:12``, ``match:7``). ``days``: several days side by side
-    (``day`` is the first), cut in one go so the window needs no refresh."""
+    (``day`` is the first), cut in one go so the window needs no refresh. ``only``: location ids;
+    the other location columns are left out (the Calendar items lane stays)."""
     from core.calendar.page import window_only
 
     full = build_calendar_data(tournament, staff)
@@ -242,6 +245,8 @@ def mini_context(
     if start is None or end is None:
         start, end = full["from"] + MINI_MARGIN, full["from"] + MINI_MARGIN + 60
     data = window_only(full, ",".join(days) if days else day)
+    if only is not None:
+        data["tables"] = [t for t in data["tables"] if t["id"] in only]
     window = mini_window(data["tables"], day, start, end, held)
     if days:
         window["days"] = list(days)
@@ -260,3 +265,44 @@ def mini_context(
             "hide": hide,
         }
     }
+
+
+def plan_item(tournament, start, end, location, label, level, reasons) -> dict:
+    """The keys of one proposed item that ``static/js/plan_preview.js`` reads, in local time: the
+    location (``table``), ``start`` and ``end`` (``YYYY-MM-DDTHH:MM``), the card's ``label``, the
+    check's ``level`` and ``reasons`` and the time and place in words (``when``, ``where``). A
+    planner (interview slots, rescue runs) spreads its own keys beside them."""
+    tz = tournament_tz(tournament)
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    return {
+        "table": location.pk,
+        "start": f"{start:%Y-%m-%dT%H:%M}",
+        "end": f"{end:%Y-%m-%dT%H:%M}",
+        "label": label,
+        "level": level,
+        "reasons": reasons,
+        "when": f"{start:%a %d %b %H:%M}-{end:%H:%M}",
+        "where": location.name,
+    }
+
+
+def plan_calendar(tournament, staff, spans, *, only=None) -> dict:
+    """The small calendar over every day of a plan, as ``plan_preview.js`` draws it: ``spans`` are
+    ``(start, end, location)`` of the proposed items (aware). It opens on the first one's day and
+    hours, with its location held; ``only``: location ids to keep as columns (``mini_context``).
+    Empty when nothing is proposed."""
+    if not spans:
+        return {}
+    tz = tournament_tz(tournament)
+    start, end, location = min(spans, key=lambda span: span[0])
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    return mini_context(
+        tournament,
+        staff,
+        day=start.date().isoformat(),
+        days=sorted({span[0].astimezone(tz).date().isoformat() for span in spans}),
+        start=minutes(start),
+        end=minutes(end),
+        held=[location.pk],
+        only=only,
+    )

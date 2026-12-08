@@ -307,6 +307,27 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 .fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
 .fbar-cats label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0; }
 
+/* The bulk bar (docs/DESIGN.md "Filters and tables"): under the table, stuck to the window's
+   bottom while the table runs on. overflow: hidden on the card would turn the sticky off. */
+.panel:has(> .card-body > .bulk-bar) { overflow: clip; }
+.bulk-hint { border-top: 1px solid var(--line); }
+.bulk-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 20px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -3px 10px rgb(44 26 16 / 5%); }
+.bulk-bar[hidden] { display: none; }
+.bulk-sel, .bulk-pair { display: flex; align-items: flex-start; gap: 8px; }
+.bulk-sel { align-items: center; min-height: 36px; }
+.bulk-count { min-width: 6.5em; white-space: nowrap; font-weight: 600; color: var(--ink); }
+.bulk-field { width: 12rem; }
+.bulk-pair > .btn { min-width: 8.5rem; }
+.bulk-delete { margin-left: auto; }
+@media (max-width: 760px) {
+  .bulk-bar { gap: 8px; }
+  .bulk-sel { flex: 1 1 auto; }
+  .bulk-pair { order: 1; flex: 1 1 100%; }
+  .bulk-field { flex: 1; width: auto; min-width: 0; }
+  .bulk-bar .btn, .bulk-bar .pl-field-btn { min-height: 44px; }
+  .bulk-sel { min-height: 44px; }
+}
+
 /* {% card %}: the .panel look with a title, a count, pills and actions in the head. */
 .card-block { padding-left: 0; padding-right: 0; }  /* the phone rule gives every .panel a gutter */
 .card-block > .panel-head { flex-wrap: wrap; }

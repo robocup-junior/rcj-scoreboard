@@ -47,9 +47,7 @@ def public_data(tournament, *, league=None) -> dict:
         for m in _published_matches(Match.objects.filter(stage__league__in=leagues))
         if m.status != Match.Status.CANCELLED
     ]
-    runs = _runs(RescueRun.objects.filter(stage__league__in=leagues)).exclude(
-        status=RescueRun.Status.CANCELLED
-    )
+    runs = _runs(RescueRun.objects.filter(stage__league__in=leagues))
     events = public_events(tournament)
     if league is not None:
         all_leagues = list(tournament.leagues.all())
@@ -161,7 +159,6 @@ def _run_item(run, ctx) -> dict:
         "start": minutes(start),
         "dur": int(run.length.total_seconds() // 60),
         "table": run.field_id,
-        "cancelled": run.status == RescueRun.Status.CANCELLED,
         # Never the score: Rescue shows it only for rounds the committee published.
         "result": "",
         **_READ_ONLY,

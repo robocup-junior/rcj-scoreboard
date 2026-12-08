@@ -9,7 +9,11 @@ class RescueRoundFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "rescue.RescueRound"
 
-    tournament = factory.SubFactory("core.tests.factories.TournamentFactory")
+    stage = factory.SubFactory(
+        "core.tests.factories.StageFactory",
+        league_app=RESCUE_APP_LABEL,
+        stage_type=RESCUE_STAGE_TYPE_LINE,
+    )
     name = factory.Sequence(lambda n: f"R{n}")
 
 

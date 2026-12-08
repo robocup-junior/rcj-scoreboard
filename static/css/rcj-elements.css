@@ -110,7 +110,7 @@ main .table:not(.table-borderless) {
 .standings-preview .team { color: var(--ink); font-weight: 500; flex: 1; }
 .standings-preview .muted { color: var(--ink-2); }
 /* pointer-events stays on so the not-allowed cursor shows. */
-.btn:disabled, .btn[disabled], button.btn:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.4); }
+.btn:disabled, .btn[disabled], button.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.4); }
 .btn:disabled:hover, .btn[disabled]:hover, button.btn:disabled:hover { background: inherit; border-color: inherit; color: inherit; }
 
 /* Action bar (#386): sticky at the bottom of the page, Back/Cancel left, the one primary right.

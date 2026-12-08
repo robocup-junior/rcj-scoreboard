@@ -330,7 +330,7 @@ def test_build_line_path_tiles_entry_rules_collapse_consecutive_ramps():
     assert ramp_positions(build_line_path_tiles(definition, entry_rules=True)) == [2]
 
 
-@pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED])
+@pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
 def test_judge_line_post_rejected_when_locked(client, locked_status):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)

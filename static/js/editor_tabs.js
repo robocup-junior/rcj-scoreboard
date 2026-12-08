@@ -1,6 +1,8 @@
-// The General / Blocks / Rubric tabs of the document and template editors. All panels are
-// parts of one form, so unsaved edits survive a switch and one Save sends every tab. Switching
-// never navigates; the URL follows with ?tab= so a reload or a failed save reopens the same tab.
+// The tab panels of the document, template and interview editors (General / Blocks / Rubric) and
+// of the Rescue Runs page (Generate / Import CSV). A panel is any element with a data-tab-<key>
+// attribute. The panels are parts of one form, so unsaved edits survive a switch and one Save
+// sends every tab. Switching never navigates; the URL follows with ?tab= so a reload or a failed
+// save reopens the same tab.
 (function () {
   "use strict";
 
@@ -47,10 +49,12 @@
     const link = event.target.closest("a.jump-link");
     if (!link) return;
     const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
-    const panel = target && target.closest("[data-tab-general],[data-tab-blocks],[data-tab-rubric]");
+    const keyOf = function (el) { return el.getAttributeNames().find(function (n) { return n.indexOf("data-tab-") === 0; }); };
+    let panel = target && target.parentElement;
+    while (panel && !keyOf(panel)) panel = panel.parentElement;
     const nav = document.querySelector('nav.page-tabs[data-tabs="panels"]');
     if (panel && nav && panel.hidden) {
-      const key = panel.getAttributeNames().find(function (n) { return n.indexOf("data-tab-") === 0; }).slice(9);
+      const key = keyOf(panel).slice(9);
       show(nav, key);
     }
   });

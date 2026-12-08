@@ -240,7 +240,7 @@ def test_a_run_and_an_interview_side_by_side_warn_the_same_both_ways(host_client
     """One run length everywhere (``RescueRun.length``): the round's slot, or with no round the
     map's duration; either way 15 minutes here, so an interview at 10:12 clashes."""
     if length_from == "round slot":
-        w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=15)
+        w.run.round = RescueRoundFactory(stage=w.run.stage, slot_minutes=15)
     else:
         w.run.map.duration_seconds = 15 * 60
         w.run.map.save()
@@ -317,7 +317,7 @@ def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(
 
 
 def test_the_card_is_as_long_as_the_round_slot(host, w):
-    w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=20)
+    w.run.round = RescueRoundFactory(stage=w.run.stage, slot_minutes=20)
     w.run.save()
     assert shown(host, w.t, w.run)["dur"] == 20
 
@@ -347,18 +347,6 @@ def test_a_stale_run_shift_is_a_409_with_the_state(host_client, w):
     assert r.status_code == 409 and r.json()["stale"] and "state" in r.json()
     run.refresh_from_db()
     assert run.start_time == at(w.t, 9)
-
-
-def test_a_cancelled_run_is_refused_and_not_draggable(host_client, host, w):
-    w.run.status = RescueRun.Status.CANCELLED
-    w.run.save()
-    data = build_calendar_data(w.t, staff_snapshot(host, w.t))
-    runs = {m["id"] for m in data["matches"] + data["unplaced"] if m["kind"] == "run"}
-    assert w.run.pk not in runs
-    r = move(host_client, w.run, w.f1, "11:00")
-    assert r.status_code == 400
-    w.run.refresh_from_db()
-    assert w.run.start_time == at(w.t, 9)
 
 
 def test_two_judges_on_one_calendar_item_are_both_named(host_client, w):
@@ -498,3 +486,9 @@ def test_a_run_already_on_a_test_field_moves_along_it_without_asking(host_client
     w.f1.save()
     r = move(host_client, w.run, w.f1, "12:00")
     assert r.status_code == 200, r.content
+
+
+def test_the_played_warning_names_a_no_show():
+    from rescue.calendar_moves import PLAYED_SENTENCE
+
+    assert "no show" in PLAYED_SENTENCE

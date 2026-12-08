@@ -389,7 +389,7 @@ def test_posted_slots_outside_the_plan_are_refused(world):
     stranger = TeamFactory(league=LeagueFactory(tournament=w["tournament"], abbrev="XX"))
     bad_rows = (
         {**item, "teams": [stranger.pk]},
-        {**item, "room": 0},
+        {**item, "table": 0},
         {**item, "end": item["start"]},
     )
 
@@ -495,7 +495,7 @@ def test_unreadable_slots_send_the_host_back_to_the_preview(organizer_client, wo
     }
 
     sport = w["league"].league_type
-    for items in ("[1]", '[{"interviews": "1", "teams": [1], "room": 1}]', "not json"):
+    for items in ("[1]", '[{"interviews": "1", "teams": [1], "table": 1}]', "not json"):
         response = organizer_client.post(f"{url}?sport={sport}", {**query, "items": items})
         assert response.status_code == 302
         assert "preview=1" in response.url and f"sport={sport}" in response.url

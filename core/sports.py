@@ -250,14 +250,6 @@ SPORTS: tuple[Sport, ...] = (
         frozenset({"rescue"}),
         (
             _teams(),
-            Tool(
-                "Rounds",
-                "📌",
-                "Rounds shared by every Rescue league.",
-                "rescue:rounds",
-                ("rescue:round",),
-                Cap.LEAGUE_CONFIGURE,
-            ),
             _locations(League.Type.RESCUE),
             _inspection(League.Type.RESCUE),
             _interviews(League.Type.RESCUE),

@@ -36,13 +36,14 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
-from rescue.models import RescueRound, RescueRun
+from rescue.models import RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import (
+    RescueFieldFactory,
     RescueMapFactory,
+    RescueRoundFactory,
     RescueRunFactory,
 )
-from rescue.views import schedule as rescue_schedule_views
 from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -252,18 +253,6 @@ def test_referee_import_confirm_refuses_an_archive_after_dispatch(
 
 
 # Rescue fields are added on the Fields & rooms panel: test_field_create_refuses_... above.
-@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound)])
-def test_rescue_single_add_refuses_an_archive_after_dispatch(
-    host_client, tournament, plural, model, archive_after_dispatch
-):
-    before = model.objects.filter(tournament=tournament).count()
-    response = host_client.post(
-        reverse(f"rescue:{plural}", kwargs={"slug": tournament.slug}), {"name": "Late 1"}
-    )
-    _assert_locked_page(response)
-    assert model.objects.filter(tournament=tournament).count() == before
-
-
 # -- Schedule changes: ScheduleChangeError, shown on the schedule form ------------------
 
 
@@ -875,14 +864,54 @@ def test_rescue_judge_refuses_an_archive_after_dispatch(
     host_client, tournament, dispatch_sees_live
 ):
     stage = _rescue_stage(tournament, RESCUE_STAGE_TYPE_SIMULATION)
-    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.READY)
+    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
     _archive(tournament)
     response = host_client.post(
         _rescue_url("stage_run_judge_simulation", stage, run_pk=run.pk), {"score": 10}
     )
     _assert_locked_page(response)
     run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.READY, 0)
+    assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
+
+
+def test_rescue_runs_page_save_refuses_an_archive_after_dispatch(
+    host_client, tournament, dispatch_sees_live
+):
+    stage = _rescue_stage(tournament)
+    url = _rescue_url("stage_runs", stage)
+    team = TeamFactory(league=stage.league)
+    rescue_round = RescueRoundFactory(stage=stage)
+    field = RescueFieldFactory(tournament=tournament)
+    map_ = RescueMapFactory(stage=stage)
+    start = tournament.start_date.isoformat()
+    preview = host_client.post(
+        url,
+        {
+            "action": "generate",
+            "teams": [team.pk],
+            "rounds": [rescue_round.pk],
+            "fields_": [field.pk],
+            "maps": [map_.pk],
+            "break_minutes": 0,
+            "start_time": f"{start}T09:00",
+            "schedule_mode": "scrambled",
+        },
+    )
+    assert json.loads(preview.context["items_json"])  # a real plan, which a Save would write
+    _archive(tournament)
+
+    response = host_client.post(
+        url,
+        {
+            "action": "save",
+            "source": "generated",
+            "items": preview.context["items_json"],
+            "plan_state": preview.context["plan_state"],
+        },
+    )
+
+    _assert_locked_page(response)
+    assert not RescueRun.objects.filter(stage=stage).exists()
 
 
 @pytest.mark.parametrize("name", ["stage_map_editor", "stage_map_import"])
@@ -896,16 +925,3 @@ def test_rescue_map_writes_refuse_an_archive_after_dispatch(
     _assert_locked_page(response)
     map_.refresh_from_db()
     assert map_.name == "Original"
-
-
-def test_rescue_schedule_save_refuses_an_archive_after_dispatch(
-    host_client, tournament, dispatch_sees_live
-):
-    stage = _rescue_stage(tournament)
-    session = host_client.session
-    session[f"{rescue_schedule_views._SESSION_PREVIEW_KEY}:{stage.pk}"] = [{"team": "Late"}]
-    session.save()
-    _archive(tournament)
-    response = host_client.post(_rescue_url("stage_schedule", stage), {"action": "execute"})
-    _assert_locked_page(response)
-    assert not RescueRun.objects.filter(stage=stage).exists()

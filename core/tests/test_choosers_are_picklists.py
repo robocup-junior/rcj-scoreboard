@@ -27,8 +27,6 @@ The lists, each entry with one reason. Keys name the layer: ``route:<route name>
 ``tpl:<template>:<field>``, ``form:<Form>.<field>``, ``js:<file>``.
 
 * ``ALLOWED_HIDDEN_SELECT``: native selects hidden behind a script-driven control.
-* ``RESCUE_582``: Rescue scheduling, being rewritten in #582; its own PR converts it and deletes
-  the group.
 * ``ALLOWED_TEXT`` / ``ALLOWED_ROW_TICKS`` / ``ALLOWED_JS``: choosers that stay as they are, and why.
 * ``KNOWN_GAPS``: choosers that must become the pick list and are not yet. Each names the sweep
   ID, its ledger rows and checklist row, and the task that builds it. They are expected failures
@@ -93,44 +91,7 @@ ALLOWED_HIDDEN_SELECT: dict[str, str] = {
     "form:VolunteerForm.wish_roles": "the Roles pick-and-rank widget (RankedPicker, ranked_picker.js): two lists, not a drop-down",
 }
 
-# Rescue scheduling is being rewritten in #582; convert after it merges. Delete this group then.
-RESCUE_582: dict[str, str] = {
-    key: "Rescue scheduling is being rewritten in #582; convert after it merges"
-    for key in (
-        "tpl:templates/rescue/run_overview.html:round",
-        "tpl:templates/rescue/run_overview.html:field",
-        "tpl:templates/rescue/run_overview.html:status",
-        "route:rescue:stage_runs.round",
-        "route:rescue:stage_runs.field",
-        "route:rescue:stage_runs.status",
-        "route:rescue:stage_schedule.rounds",
-        "route:rescue:stage_schedule.maps",
-        "route:rescue:stage_schedule.schedule_mode",
-        "route:rescue:stage_schedule.fields_",
-        "route:rescue:stage_run_edit.round",
-        "route:rescue:stage_run_edit.status",
-        "route:rescue:stage_run_edit.team",
-        "form:RescueRunForm.round",
-        "form:RescueRunForm.status",
-        "form:RescueRunForm.team",
-        "form:RescueScheduleGeneratorForm.maps",
-        "form:RescueScheduleGeneratorForm.rounds",
-        "form:RescueScheduleGeneratorForm.schedule_mode",
-        "form:RescueScheduleGeneratorForm.fields_",
-        "form:RescueMazeMapEditorForm.league_type",
-        "form:RescuePublishingForm.rerun_rule",
-        "form:RescuePublishingForm.score_display",
-        "form:RescueRankingConfigForm.count_mode",
-        "form:RescueStageForm.stage_type",
-        "route:rescue:ranking_runs.stage-N-count_mode",
-        "route:rescue:ranking_runs.publish-N-rerun_rule",
-        "route:rescue:ranking_runs.publish-N-score_display",
-        "route:rescue:stage_create.stage_type",
-    )
-}
-
 ALLOWED_TEXT: dict[str, str] = {
-    "route:rescue:stage_runs.team": "W3-FU-6 FU6-NEW-RESCUE-NEW: convert after Rescue approval",
     "tpl:templates/activity/_filter_controls.html:match": f"{_D} D-7: a match code typed in, not a search over a list",
     "route:tournament:activity.match": f"{_D} D-7: a match code typed in",
     "tpl:templates/mail/outgoing.html:q": f"{_D} D-9: searches mail text (subject, any address)",
@@ -733,7 +694,6 @@ def judge(found: dict[str, str], layers: set[str]):
     covered: dict[str, str] = {}
     for table, label in (
         (ALLOWED_HIDDEN_SELECT, "ALLOWED_HIDDEN_SELECT"),
-        (RESCUE_582, "RESCUE_582"),
         (ALLOWED_TEXT, "ALLOWED_TEXT"),
         (ALLOWED_ROW_TICKS, "ALLOWED_ROW_TICKS"),
         (ALLOWED_JS, "ALLOWED_JS"),

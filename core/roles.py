@@ -171,8 +171,8 @@ ROLES: dict[str, Role] = {
             "rescue.judge",
             Sport.RESCUE,
             "Rescue judge",
-            'Sees the tournament on the dashboard; no rescue pages yet (a "My runs" page is '
-            "planned).",
+            'Judges the runs they are seated on, on the run\'s judge screen (a "My runs" page '
+            "is planned).",
             frozenset(),
         ),
         Role(

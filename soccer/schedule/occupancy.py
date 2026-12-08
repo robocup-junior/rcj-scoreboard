@@ -296,7 +296,7 @@ def _run_seat_spans(tournament) -> dict[int, list]:
     """``{referee id: [(start, end, "run 12 (Team)"), ...]}``: the Rescue runs a referee judges
     with the account they sign in with (#553). Hard like a match: a person judging a run is busy
     then, as the run move check says from the other side (``rescue.calendar_moves``)."""
-    from rescue.models import RescueRun, RunPerson
+    from rescue.models import RunPerson
 
     referees = _grouped(
         Referee.objects.filter(tournament=tournament, person__user__isnull=False).values_list(
@@ -305,15 +305,11 @@ def _run_seat_spans(tournament) -> dict[int, list]:
     )
     if not referees:
         return {}
-    seats = (
-        RunPerson.objects.filter(
-            run__stage__league__tournament=tournament,
-            run__start_time__isnull=False,
-            user_id__in=referees,
-        )
-        .exclude(run__status=RescueRun.Status.CANCELLED)
-        .select_related("run__team", "run__map", "run__round")
-    )
+    seats = RunPerson.objects.filter(
+        run__stage__league__tournament=tournament,
+        run__start_time__isnull=False,
+        user_id__in=referees,
+    ).select_related("run__team", "run__map", "run__round")
     return _grouped(
         (
             ref_id,

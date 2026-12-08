@@ -5,14 +5,13 @@ and the ``"run"`` mover the calendar's move, unplace and shift endpoints dispatc
 Runs are movable (user decision 2026-11-18, replacing D-RES-03-1). ``evaluate_run_move`` says
 what a move would mean, like ``soccer.calendar.moves.evaluate`` does for a match:
 
-* refused (red, never written): the field is not a rescue field the run's league may use, or
-  the run is cancelled;
+* refused (red, never written): the field is not a rescue field the run's league may use;
 * amber (confirmable, by kind): the run falls outside the tournament's dates or the field's
   hours for its league, the field is a test field the run is not already on, the field is busy
   then (another run, a match, a calendar item holding it), the team is busy (its match, run or
   calendar item), or a judge seated on the run is busy (another run's seat, a match they
   referee, a calendar item seat);
-* played: a running, scored or signed run moves only with the red confirmation, as a played
+* played: a running, scored, signed or no-show run moves only with the red confirmation, as a played
   match.
 
 Lengths are ``RescueRun.length`` (the round's slot), the same the calendar card shows.
@@ -55,10 +54,9 @@ OUTSIDE_HOURS = "run_outside_hours"
 TEST_FIELD = "run_test_field"
 PLAYED = "played_run"
 PLAYED_SENTENCE = (
-    "This run is being played or has been played (running, scored or signed). Moving it "
-    "changes when it was played."
+    "This run is being played or has been played (running, scored, signed or a no show). "
+    "Moving it changes when it was played."
 )
-PLAYED_STATUSES = (RescueRun.Status.RUNNING, RescueRun.Status.SCORED, RescueRun.Status.SIGNED)
 
 
 @dataclass
@@ -92,7 +90,6 @@ def _other_runs(tournament, start, end, exclude):
             # No run is longer than a day: a cheap lower bound before the exact length check.
             start_time__gt=start - datetime.timedelta(days=1),
         )
-        .exclude(status=RescueRun.Status.CANCELLED)
         .exclude(pk__in=list(exclude))
         .select_related("team", "field", "map", "round")
     )
@@ -121,6 +118,44 @@ def _matches(tournament, start, end):
     return [m for m in rows if m.scheduled_start + effective_match_duration(m) > start]
 
 
+def tournament_span(days, tz):
+    """``(first moment, moment after the last)`` of the tournament's ``days``, aware in ``tz``: the
+    bound the generator and the move check share."""
+    return (
+        datetime.datetime.combine(days[0], datetime.time(), tzinfo=tz),
+        datetime.datetime.combine(
+            days[-1] + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+        ),
+    )
+
+
+#: A run of a field without hours is "in the night" before or after these local hours.
+NIGHT_FROM, NIGHT_TO = datetime.time(22), datetime.time(6)
+
+
+def is_night(start, end, tz) -> bool:
+    """Whether a run from ``start`` to ``end`` is not inside one day's 06:00-22:00."""
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    return start.date() != end.date() or start.time() < NIGHT_TO or end.time() > NIGHT_FROM
+
+
+def open_windows(hours, field, league, days, tz):
+    """The sorted aware ``(start, end)`` windows ``field`` is open for ``league`` on ``days``, or
+    ``None`` when it is not limited: a field nobody gave hours to (no painted day, no league or
+    tournament hours) is left alone, as auto-place does. The one rule of the schedule generator
+    (``rescue.schedule_fit``) and the run move check, which must agree."""
+    if not any(hours.decided(field, day) or hours.windows(field, day) for day in days):
+        return None
+    return sorted(
+        (
+            datetime.datetime.combine(day, a, tzinfo=tz),
+            datetime.datetime.combine(day, b, tzinfo=tz),
+        )
+        for day in days
+        for a, b in hours.placement(field, league, day)
+    )
+
+
 def _place_checks(run, start, end, location, tz, when, amber):
     """The checks a match move makes on its table (``soccer.schedule.changes``
     ``placement_problems``): the tournament's days, the location's hours for the run's league,
@@ -128,10 +163,7 @@ def _place_checks(run, start, end, location, tz, when, amber):
     tournament = run.stage.league.tournament
     league = run.stage.league
     days = tournament_days(tournament)
-    first = datetime.datetime.combine(days[0], datetime.time(), tzinfo=tz)
-    last = datetime.datetime.combine(
-        days[-1] + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
-    )
+    first, last = tournament_span(days, tz)
     if start < first or end > last:
         amber(
             OUTSIDE_DATES,
@@ -139,19 +171,18 @@ def _place_checks(run, start, end, location, tz, when, amber):
             f"tournament's dates ({days[0]:%a %d %b}-{days[-1]:%a %d %b}).",
         )
     hours = TournamentHours(tournament, [location])
-    # A location nobody gave hours to (no painted day, no league or tournament hours) is not
-    # checked, as auto-place leaves an unconfigured table alone.
-    if any(hours.decided(location, day) or hours.windows(location, day) for day in days):
-        windows = [
-            (
-                datetime.datetime.combine(day, a, tzinfo=tz),
-                datetime.datetime.combine(day, b, tzinfo=tz),
+    windows = open_windows(hours, location, league, days, tz)
+    if windows is None:
+        # No hours set: nothing limits the run, but one in the night is most likely a plan that
+        # ran past the end of the day, so it asks (the generator does not clip it).
+        if is_night(start, end, tz):
+            amber(
+                OUTSIDE_HOURS,
+                f"{location.name} has no opening hours set and {when} is in the night: set "
+                f"its hours on Fields & rooms, or move the run.",
             )
-            for day in days
-            for a, b in hours.placement(location, league, day)
-        ]
-        if not any(ws <= start and end <= we for ws, we in windows):
-            amber(OUTSIDE_HOURS, f"{location.name} is not open for {league.abbrev} at {when}.")
+    elif not any(ws <= start and end <= we for ws, we in windows):
+        amber(OUTSIDE_HOURS, f"{location.name} is not open for {league.abbrev} at {when}.")
     if location.is_test and location.pk != run.field_id:
         amber(
             TEST_FIELD,
@@ -167,11 +198,8 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
     new map), so it may end somewhere new even where it starts as before."""
     tournament = run.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
-    verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
+    verdict = RunVerdict(played=run.status in RescueRun.PLAYED_STATUSES)
     league = run.stage.league
-    if run.status == RescueRun.Status.CANCELLED:
-        verdict.refused.append("A cancelled run is not on the calendar.")
-        return verdict
     if location is None or not Field.usable_by(league).filter(pk=location.pk).exists():
         name = location.name if location is not None else "That location"
         verdict.refused.append(f"{name} is not a rescue field {league.abbrev} may use.")
@@ -229,18 +257,27 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
         for event in events_overlapping(tournament, [team.pk], start, end):
             amber(TEAM, f"{team.name} is in the calendar item {event.name} then.")
 
-    if users:
-        for hold in held:
-            for user_id in sorted(hold.user_ids & set(users)):
-                name = _name(users[user_id])
-                if hold.kind == "run":
-                    amber(JUDGE, f"{name} is already on run {hold.pk} then.")
-                else:
-                    amber(JUDGE, f"{name} referees {hold.label} then.")
-        for name, user_id in seats_overlapping(tournament, users, start, end):
-            amber(JUDGE, f"{_name(users[user_id])} is in the calendar item {name} then.")
+    for line in judge_lines(tournament, users, start, end, held):
+        amber(JUDGE, line)
     verdict.soft = list(dict.fromkeys(verdict.soft))
     return verdict
+
+
+def judge_lines(tournament, users, start, end, held) -> list[str]:
+    """What keeps the judges ``users`` (``{user id: user}``) busy during ``[start, end)``: the
+    runs and matches among ``held`` (``core.calendar.busy.holds`` of that span) they are on, and
+    the calendar items seating them. The run move check and bulk judge assignment share it."""
+    lines = []
+    for hold in held:
+        for user_id in sorted(hold.user_ids & set(users)):
+            name = _name(users[user_id])
+            if hold.kind == "run":
+                lines.append(f"{name} is already on run {hold.pk} then.")
+            else:
+                lines.append(f"{name} referees {hold.label} then.")
+    for name, user_id in seats_overlapping(tournament, users, start, end):
+        lines.append(f"{_name(users[user_id])} is in the calendar item {name} then.")
+    return lines
 
 
 def _name(user) -> str:
@@ -285,10 +322,8 @@ def check_run_change(run, start, location, confirmed_kinds, *, judges=None, resi
     field and judges: ``(verdict, ask)``, ``ask`` the confirmation still missing
     (``{"lines", "strong", "kinds"}``) or ``None``. Refused when ``verdict.refused``."""
     if start is None:
-        verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
-        if run.status == RescueRun.Status.CANCELLED:
-            verdict.refused.append("A cancelled run is not on the calendar.")
-        elif location.pk != run.field_id and not (
+        verdict = RunVerdict(played=run.status in RescueRun.PLAYED_STATUSES)
+        if location.pk != run.field_id and not (
             Field.usable_by(run.stage.league).filter(pk=location.pk).exists()
         ):
             league = run.stage.league.abbrev

@@ -129,28 +129,16 @@ def test_an_unpublished_move_does_not_reorder_the_public_items(world):
     assert not {"scheduling", "info"} & {key for e in events for key in e}
 
 
-def test_a_cancelled_match_and_run_leave_the_public_calendar_but_stay_on_the_team_s(world):
-    from rescue.models import RescueRun
-    from rescue.tests.factories import RescueRunFactory
-
+def test_a_cancelled_match_leaves_the_public_calendar_but_stays_on_the_team_s(world):
     report_match(world.final, status=Match.Status.CANCELLED)
-    stage = StageFactory(league=world.ir, league_app="rescue", stage_type="line", status="open")
-    start = datetime.datetime.combine(
-        world.t.start_date, datetime.time(15), tzinfo=zoneinfo.ZoneInfo(world.t.timezone)
-    )
-    RescueRunFactory(
-        stage=stage, team=world.bears, start_time=start, status=RescueRun.Status.CANCELLED
-    )
     assert {m["kind"] for m in public(world)["matches"]} == {"match"}
     assert world.final.code not in names(public(world))
-    lions, bears = Client(), Client()
+    lions = Client()
     lions.force_login(team_contact(world.lions))
-    bears.force_login(team_contact(world.bears))
     (final,) = [
         m for m in portal(world, world.lions, lions).json()["matches"] if m["kind"] == "match"
     ]
-    (run,) = [m for m in portal(world, world.bears, bears).json()["matches"] if m["kind"] == "run"]
-    assert (final["id"], final["cancelled"], run["cancelled"]) == (world.final.pk, True, True)
+    assert (final["id"], final["cancelled"]) == (world.final.pk, True)
 
 
 def test_a_reported_match_shows_its_result(world):
