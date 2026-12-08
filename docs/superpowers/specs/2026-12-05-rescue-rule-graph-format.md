@@ -83,7 +83,7 @@ Unchanged: the table under "Binds" below still names the adapter value for each 
 
 ## Versions 1 and 2 (history)
 
-Version 2 removed the map-item concept: type `ticks` became `ticks`; `mapItem`, a list's `rows` source and a list field's `by` are gone. A reader still accepts version 1 and upgrades it in memory (the content hash is of the upgraded form); it refuses a higher version.
+Version 2 removed the map-item concept: type `tickMap` became `ticks`; `mapItem`, a list's `rows` source and a list field's `by` are gone. A reader still accepts version 1 and upgrades it in memory (the content hash is of the upgraded form); it refuses a higher version.
 
 A rule set as a graph: **input nodes** (what the judge records), **calculation nodes**, and exactly one **Final score** node, joined by **typed links**. Everything is plain JSON with integers only (factors are thousandths, like schema 1). The code is in `rescue/rules/graph/`: `model.py` (reading), `catalogue.py` (node types, ports, wiring rules), `check.py`, `evaluate.py` and `nodes.py` (evaluation), `dryrun.py`.
 

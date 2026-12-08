@@ -4,7 +4,7 @@ What is copied is the *setup*, never the people or the results: leagues (with th
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
-reminder), and the Rescue rounds, fields and run-counting settings, and each league's Ranking
+reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), and each league's Ranking
 settings (the Overall parts, how documents count, the soccer Table 1 conversion), the
 interview templates and each league's interview (settings and rubric), and the role
 list (names, sports, leagues, permission sets, the referee mark, which roles are defaults).

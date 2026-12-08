@@ -68,6 +68,7 @@ def test_edit_a_node_save_once_and_re_score_the_run(host_page, smoke):
     page.get_by_role("link", name="Re-score with the current rules").click()
     expect(page.get_by_text("changed")).to_be_visible()
     page.get_by_role("button", name="Re-score 1 run").click()
+    expect(page.get_by_text("Re-scored 1 run.")).to_be_visible()
     run.refresh_from_db()
     assert run.score == old_score + 2
     assert run.rule_version.number == 2

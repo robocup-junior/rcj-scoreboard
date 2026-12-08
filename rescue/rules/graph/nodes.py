@@ -133,7 +133,9 @@ def _ticks(settings, ins, run_value):
 
 @register("count")
 def _count(settings, ins, run_value):
-    v = max(to_int(run_value), settings.get("min") or 0)
+    v = to_int(run_value)
+    if (low := settings.get("min", 0)) is not None:  # an empty Lowest is no lowest
+        v = max(v, low)
     if settings.get("max") is not None:
         v = min(v, settings["max"])
     return {"count": Fraction(v)}

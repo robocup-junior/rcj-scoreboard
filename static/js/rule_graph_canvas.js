@@ -662,8 +662,11 @@
   }
 
   canvas.addEventListener("pointerdown", function () { pointerDown = true; }, true);
-  document.addEventListener("pointerup", function () {
-    setTimeout(function () { pointerDown = false; }, 0);
+  // A press that ends without a pointerup (a touch taken over by scrolling) must not stay "down".
+  ["pointerup", "pointercancel"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      setTimeout(function () { pointerDown = false; }, 0);
+    });
   });
 
   canvas.addEventListener("click", function (ev) {

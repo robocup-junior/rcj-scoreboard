@@ -20,6 +20,7 @@
   var ticket = 0;
   var current = null; // {kind, id}: what the open pop-up edits; focus goes back to its element
   var shown = 0; // the ticket of the pop-up on screen; a newer ticket is a pop-up on its way
+  var opened = {}; // "node:id" / "link:id" -> the ticket of the latest pop-up opened for it
   var canvas = document.querySelector("[data-rg-canvas]");
 
   function form() { return body.querySelector("form[data-graph-form]"); }
@@ -37,6 +38,7 @@
   RG.on("open", function (target) {
     if (target.kind !== "node" && target.kind !== "link") return;
     var mine = ++ticket;
+    opened[target.kind + ":" + target.id] = mine;
     var values = target.kind === "node" ? { node: target.id } : { link: target.id };
     RG.post(target.kind + "_form", values).then(function (html) {
       if (mine !== ticket) return;
@@ -153,8 +155,14 @@
 
   // ---- errors under their fields -----------------------------------------------------------
   function clearErrors(root) {
-    Array.prototype.forEach.call(root.querySelectorAll("[data-field-error].rg-js-error"), function (e) { e.remove(); });
-    Array.prototype.forEach.call(root.querySelectorAll(".rg-js-alert"), function (e) { e.remove(); });
+    // Every note and mark, the server-drawn ones too, so a fixed field shows nothing stale.
+    var each = function (selector, fn) { Array.prototype.forEach.call(root.querySelectorAll(selector), fn); };
+    each("[data-field-error], .rg-js-alert", function (e) { e.remove(); });
+    each("[aria-invalid]", function (e) {
+      e.removeAttribute("aria-invalid");
+      e.removeAttribute("aria-describedby");
+    });
+    each(".is-invalid, .rg-invalid", function (e) { e.classList.remove("is-invalid", "rg-invalid"); });
   }
 
   function showErrors(root, errors) {
@@ -194,10 +202,13 @@
     var id = isNode ? root.dataset.node : root.dataset.link;
     var values = { values: readValues(root) };
     values[isNode ? "node" : "link"] = id;
+    var key = (isNode ? "node:" : "link:") + id;
+    var token = shown; // the pop-up this Apply came from
     RG.post("apply", values).then(function (result) {
-      var onScreen = root.isConnected; // else the user closed this pop-up (and may have opened another)
+      // A pop-up of the same item opened since is editing from the draft: this late answer is stale.
+      if ((opened[key] || 0) > token) return;
+      var onScreen = root.isConnected; // else the user closed this pop-up
       clearErrors(root);
-      Array.prototype.forEach.call(root.querySelectorAll(".rg-invalid"), function (e) { e.classList.remove("rg-invalid"); });
       if (!result.ok) {
         showErrors(root, result.errors || {});
         return;
