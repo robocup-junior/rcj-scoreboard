@@ -325,6 +325,25 @@ def test_a_person_without_an_application_gets_nothing_to_withdraw(tour):
     assert not Person.objects.filter(tournament=tour).exists()
 
 
+def test_a_declined_person_cannot_withdraw_their_record(tour):
+    person = PersonFactory(
+        tournament=tour,
+        user=UserFactory(),
+        status=Person.Status.DECLINED,
+        notes="Asked twice already.",
+    )
+    client = Client()
+    client.force_login(person.user)
+
+    assert "Withdraw</button>" not in _page(client, tour).content.decode()
+    response = _post(client, tour)
+
+    assert response.status_code == 302
+    person.refresh_from_db()
+    assert person.status == Person.Status.DECLINED
+    assert person.notes == "Asked twice already."
+
+
 def test_an_archived_tournament_refuses(tour, volunteer, me):
     tour.is_archived = True
     tour.save(update_fields=["is_archived"])

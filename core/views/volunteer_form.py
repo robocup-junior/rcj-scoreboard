@@ -38,6 +38,10 @@ from documents.review_offers import offer_counts
 SUBMIT_RATE = "10/h"
 _RATELIMIT_GROUP = "core.volunteer.submit"
 
+#: The statuses the Withdraw button is shown for, and the only ones its POST accepts: a declined
+#: person keeps their record (the decline and the organizers' notes).
+_WITHDRAWABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
+
 
 def volunteer_link(request, tournament) -> dict | None:
     """Template context for the volunteer form URL and its QR code; None while it is closed."""
@@ -180,7 +184,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if shown is not None and shown.status != Person.Status.APPLIED:
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
-        if person is not None and person.status in (Person.Status.APPLIED, Person.Status.APPROVED):
+        if person is not None and person.status in _WITHDRAWABLE:
             kwargs.setdefault("can_withdraw", can_withdraw(person))
         return super().get_context_data(**kwargs)
 
@@ -254,6 +258,11 @@ class VolunteerWithdrawView(LoginRequiredVisibleMixin, View):
                 person = tournament.people.filter(user=request.user).first()
                 if person is None:
                     messages.info(request, "You have no application here.")
+                    return redirect("tournament:volunteer_form", slug=tournament.slug)
+                if person.status not in _WITHDRAWABLE:
+                    messages.info(
+                        request, "Your request was declined, so there is nothing to withdraw."
+                    )
                     return redirect("tournament:volunteer_form", slug=tournament.slug)
                 recipients = list(withdrawal_recipients(person))
                 name = person.full_name
