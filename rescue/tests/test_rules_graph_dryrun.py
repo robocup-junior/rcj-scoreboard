@@ -1,3 +1,4 @@
+
 from rescue.rules.graph import dryrun
 from rescue.tests.graph_builder import GraphBuilder
 
@@ -6,25 +7,21 @@ def _scoring_graph():
     b = GraphBuilder("line", "t")
     b.add("tick", "tick")
     b.add("n", "count", max=5)
-    b.add("p", "pointsPer", points=2)
-    b.add("s", "sum")
-    b.link("n.count", "p.count")
-    b.link("p.points", "s.terms")
-    b.link("s.out", "final.score")
+    b.add("two", "number", value="2")
+    b.add("m", "multiply")
+    b.many(["n.count", "two.value"], "m.factors")
+    b.link("m.out", "final.score")
     return b.graph
 
 
-def _table_graph(table):
+def _divide_graph(divisor):
     b = GraphBuilder("line", "t")
-    b.add(
-        "l",
-        "list",
-        fields=[{"key": "q", "label": "Q", "kind": "count"}],
-    )
-    b.add("t", "table", lookup="quantity", field="q", table=table)
-    b.add("r", "rounding")
-    b.link("l.rows", "t.rows")
-    b.link("t.points", "r.in")
+    b.add("n", "count", max=5)
+    b.add("d", "divide", "Share")
+    b.add("r", "round")
+    b.link("n.count", "d.a")
+    b.link(divisor, "d.b")
+    b.link("d.out", "r.in")
     b.link("r.out", "final.score")
     return b.graph
 
@@ -33,11 +30,32 @@ def test_a_graph_that_scores_has_no_dry_run_problem():
     assert dryrun.problems(_scoring_graph()) == []
 
 
-def test_the_dry_run_names_the_node_the_engine_fails_on():
-    # A quantity table must be keyed by numbers; a list of points cannot be read as one.
-    (problem,) = dryrun.problems(_table_graph([1, 2, 3]))
-    assert (problem.level, problem.code, problem.nodes) == ("error", "dry-run", ["t"])
-    assert problem.message
+def test_the_dry_run_names_the_node_that_divides_by_zero():
+    # The unfilled sample run has count 0, so dividing by it fails in the strict dry run.
+    (problem,) = dryrun.problems(_divide_graph("n.count"))
+    assert (problem.level, problem.code, problem.nodes) == ("error", "dry-run", ["d"])
+    assert "Share" in problem.message
+
+
+def test_a_divisor_that_is_never_zero_passes():
+    b = GraphBuilder("line", "t")
+    b.add("three", "number", value="3")
+    b.add("n", "count")
+    b.add("d", "divide")
+    b.add("r", "round")
+    b.link("n.count", "d.a")
+    b.link("three.value", "d.b")
+    b.link("d.out", "r.in")
+    b.link("r.out", "final.score")
+    assert dryrun.problems(b.graph) == []
+
+
+def test_a_column_reaching_final_is_a_dry_run_problem_naming_final():
+    b = GraphBuilder("line", "t")
+    b.add("l", "list", fields=[{"key": "q", "label": "Q", "kind": "number"}])
+    b.link("l.q", "final.score")
+    (problem,) = dryrun.problems(b.graph)
+    assert problem.nodes == ["final"]
 
 
 def test_sample_runs_cover_every_choice_of_a_list_field():

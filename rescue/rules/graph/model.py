@@ -3,7 +3,7 @@
 import copy
 
 FORMAT = "rcj-rule-graph"
-VERSION = 2
+VERSION = 3
 
 
 class GraphFormatError(ValueError):

@@ -1,6 +1,11 @@
 """Decimal text to thousandths and back (factors and fractions are stored as integers)."""
 
+import re
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
+
+MAX_DECIMALS = 6
+_DECIMAL = re.compile(r"[+-]?(\d+(\.(\d*))?|\.(\d+))")
 
 
 def to_milli(text) -> int:
@@ -19,3 +24,20 @@ def to_milli(text) -> int:
 def from_milli(milli: int) -> str:
     text = format(Decimal(milli) / 1000, "f")
     return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def parse_decimal(text) -> Fraction:
+    """An exact number from an int or text such as ``"1.4"`` (a comma works too).
+
+    At most 6 decimals; anything else raises ``ValueError`` with a plain sentence. No float."""
+    if isinstance(text, bool) or not isinstance(text, int | str):
+        raise ValueError("That is not a number.")
+    if isinstance(text, int):
+        return Fraction(text)
+    shown = text.strip().replace(",", ".")
+    match = _DECIMAL.fullmatch(shown)
+    if not match:
+        raise ValueError(f"'{text}' is not a number.")
+    if len(match.group(3) or match.group(4) or "") > MAX_DECIMALS:
+        raise ValueError(f"'{text}' has more than {MAX_DECIMALS} decimals.")
+    return Fraction(Decimal(shown))

@@ -98,7 +98,7 @@ def problems(graph) -> list[Problem]:
     found: dict = {}
     for run in sample_runs(graph):
         try:
-            evaluate(graph, run)
+            evaluate(graph, run, strict=True)
         except NodeError as error:
             found.setdefault(error.node_id, f"The rules cannot be scored: {error}")
         except Exception as error:  # a garbled graph must come back as a problem, whatever broke

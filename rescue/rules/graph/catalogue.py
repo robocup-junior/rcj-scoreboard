@@ -1,9 +1,17 @@
-"""Node types, link types, ports and the wiring rules. Ported from the spike's graph-engine.js."""
+"""Node types, link types, ports and the wiring rules.
+
+A wire carries a ``number`` or a ``yesno``. Whether a value is one number or one per row of a List
+is worked out by the check and the evaluator, not by the wire type (see the 2026-12-08 design).
+"""
 
 import copy
 from dataclasses import dataclass, field
 
 from rescue.rules.graph import model
+
+GROUPS = ["Input", "Numbers", "Compare and choose", "Rows", "Final"]
+COMPARE_OPS = ("gt", "gte", "lt", "lte", "eq")
+FIELD_KINDS = ("tick", "count", "capped", "number", "choice")
 
 
 @dataclass(frozen=True)
@@ -20,6 +28,7 @@ class Port:
     label: str
     min: int = 0
     max: int | None = None  # None: unbounded
+    shape: str = ""  # "row": one value per row of a List (column outputs of a List)
 
 
 @dataclass(frozen=True)
@@ -35,12 +44,8 @@ class NodeType:
 
 
 LINK_TYPES = {
-    "points": LinkType("Points", "#f26223"),
-    "count": LinkType("Count", "#2f6fb3"),
+    "number": LinkType("Number", "#f26223"),
     "yesno": LinkType("Yes / no", "#15803d"),
-    "factor": LinkType("Multiplier factor", "#7a3fb0"),
-    "list": LinkType("List of rows", "#a8740a"),
-    "time": LinkType("Time", "#6b6361"),
 }
 
 
@@ -52,34 +57,48 @@ def _out(id, type, label):
     return Port(id, "out", type, label, 0, None)
 
 
-def _carries(node):
-    return (node.get("settings") or {}).get("carries") or "points"
-
-
 def _setting(node, key):
     settings = node.get("settings")
     return settings.get(key) if isinstance(settings, dict) else None
 
 
-def _factor_list_ports(n):
-    less = _setting(n, "lessMilli")
-    needed = _setting(n, "deadAfterLive")
+def list_fields(node) -> list[dict]:
+    """The fields of a List node that can make ports: dicts with a text key and a known kind."""
+    fields = _setting(node, "fields")
     return [
-        _in("entries", "list", "entries"),
-        _in("less", "count", "less per count", 1 if isinstance(less, int) and less > 0 else 0, 1),
-        _in("needed", "count", "live victims needed", 1 if needed else 0, 1),
-        _out("factor", "factor", "factor"),
+        f
+        for f in (fields if isinstance(fields, list) else [])
+        if isinstance(f, dict)
+        and isinstance(f.get("key"), str)
+        and f["key"]
+        and f.get("kind") in FIELD_KINDS
     ]
 
 
-INPUT_COLOR, POINTS, COUNT, YESNO, FACTOR, ROUND = (
-    "#2f6fb3",
-    "#f26223",
-    "#2f6fb3",
-    "#15803d",
-    "#7a3fb0",
-    "#8a5a00",
-)
+def _list_ports(node):
+    ports, seen = [], set()
+
+    def add(id, type, label):
+        if id not in seen:
+            seen.add(id)
+            ports.append(Port(id, "out", type, label, 0, None, "row"))
+
+    for f in list_fields(node):
+        label = f.get("label") if isinstance(f.get("label"), str) and f["label"] else f["key"]
+        if f["kind"] == "choice":
+            options = f.get("options")
+            for o in options if isinstance(options, list) else []:
+                if isinstance(o, dict) and isinstance(o.get("key"), str) and o["key"]:
+                    shown = (
+                        o["label"] if isinstance(o.get("label"), str) and o["label"] else o["key"]
+                    )
+                    add(f"{f['key']}.{o['key']}", "yesno", f"{label}: {shown}")
+        else:
+            add(f["key"], "yesno" if f["kind"] == "tick" else "number", label)
+    return ports
+
+
+INPUT_COLOR, NUMBER_COLOR, YESNO_COLOR, ROWS_COLOR = "#2f6fb3", "#f26223", "#15803d", "#a8740a"
 
 NODE_TYPES: dict[str, NodeType] = {}
 
@@ -88,277 +107,131 @@ def _def(type, kind, label, group, blurb, color, defaults, ports):
     NODE_TYPES[type] = NodeType(type, kind, label, group, blurb, color, defaults, ports)
 
 
+def _calc(type, label, group, blurb, color, ports, defaults=None):
+    _def(type, "calc", label, group, blurb, color, defaults or {}, ports)
+
+
 # Inputs: output only. A run maps the node id to the judge's value.
-_def(
-    "tick",
-    "input",
-    "Tick",
-    "Input",
-    "A yes/no the judge ticks once per run.",
-    INPUT_COLOR,
-    {},
-    lambda n: [_out("value", "yesno", "yes / no")],
+_def("tick", "input", "Tick", "Input", "A yes/no the judge ticks once per run.", INPUT_COLOR, {},
+     lambda n: [_out("value", "yesno", "yes / no")])  # fmt: skip
+_def("ticks", "input", "Ticks", "Input",
+     "A list of done / not done ticks, each with an optional weight; gives how many were ticked, or their weights added.",
+     INPUT_COLOR, {"countAs": "one", "perRun": False},
+     lambda n: [_out("ticked", "number", "ticked")])  # fmt: skip
+_def("count", "input", "Count", "Input", "A whole number, open-ended or with limits.", INPUT_COLOR,
+     {"min": 0, "max": None}, lambda n: [_out("count", "number", "count")])  # fmt: skip
+_def("capped", "input", "Capped count", "Input", 'A 0..N picker, e.g. "attempts, up to 3".',
+     INPUT_COLOR, {"max": 3}, lambda n: [_out("count", "number", "count")])  # fmt: skip
+_def("list", "input", "List", "Input",
+     "Rows with fields (stretches, victims, rescue order…); gives one column per field.",
+     INPUT_COLOR, {"fields": []}, _list_ports)  # fmt: skip
+_def("time", "input", "Time", "Input",
+     "The run time in seconds (tie-break), with an optional limit.", INPUT_COLOR, {"limit": None},
+     lambda n: [_out("time", "number", "seconds")])  # fmt: skip
+
+
+def _one(
+    type, label, group, blurb, ins, out_id="out", out_type="number", color=NUMBER_COLOR, **defaults
+):
+    ports = [*ins, _out(out_id, out_type, label)]
+    _calc(type, label, group, blurb, color, lambda n: list(ports), defaults)
+
+
+def _num(id, label="number", min=1, max=1):
+    return _in(id, "number", label, min, max)
+
+
+def _yes(id, label="yes / no", min=1, max=1):
+    return _in(id, "yesno", label, min, max)
+
+
+# Numbers
+_one(
+    "number",
+    "Number",
+    "Numbers",
+    "A fixed number, e.g. 1.4 (up to 6 decimals).",
+    [],
+    "value",
+    value="0",
 )
-_def(
-    "ticks",
-    "input",
-    "Ticks",
-    "Input",
-    "A list of done / not done ticks, each with an optional weight; gives how many were ticked, or their weights added.",
-    INPUT_COLOR,
-    {"countAs": "one", "perRun": False},
-    lambda n: [_out("ticked", "count", "ticked")],
+_one("add", "Add", "Numbers", "Adds everything wired in.", [_num("terms", "terms", 1, None)])
+_one("subtract", "Subtract", "Numbers", "a minus b.", [_num("a", "a"), _num("b", "b")])
+_one(
+    "multiply",
+    "Multiply",
+    "Numbers",
+    "Multiplies everything wired in.",
+    [_num("factors", "factors", 1, None)],
 )
-_def(
-    "count",
-    "input",
-    "Count",
-    "Input",
-    "A whole number, open-ended or with limits.",
-    INPUT_COLOR,
-    {"min": 0, "max": None},
-    lambda n: [_out("count", "count", "count")],
+_one(
+    "divide",
+    "Divide",
+    "Numbers",
+    "a divided by b; dividing by 0 gives 0.",
+    [_num("a", "a"), _num("b", "b")],
 )
-_def(
-    "capped",
-    "input",
-    "Capped count",
-    "Input",
-    'A 0..N picker, e.g. "attempts, up to 3".',
-    INPUT_COLOR,
-    {"max": 3},
-    lambda n: [_out("count", "count", "count")],
-)
-_def(
-    "list",
-    "input",
-    "List",
-    "Input",
-    "Rows with fields (stretches, victims, rescue order…).",
-    INPUT_COLOR,
-    {"fields": []},
-    lambda n: [_out("rows", "list", "rows")],
-)
-_def(
-    "time",
-    "input",
-    "Time",
-    "Input",
-    "The run time in seconds (tie-break), with an optional limit.",
-    INPUT_COLOR,
-    {"limit": None},
-    lambda n: [_out("time", "time", "seconds")],
+_one("power", "Power", "Numbers",
+     "base to the power of a whole exponent (rounded down, 0 to 1000).",
+     [_num("base", "base"), _num("exponent", "exponent")])  # fmt: skip
+_one("min", "Lowest", "Numbers", "The lowest of the values.", [_num("values", "values", 2, None)])
+_one("max", "Highest", "Numbers", "The highest of the values.", [_num("values", "values", 2, None)])
+_one(
+    "round",
+    "Round",
+    "Numbers",
+    "Rounds half up, toward the higher whole number.",
+    [_num("in", "number")],
 )
 
-# Calculation nodes
-_def(
-    "fixed",
-    "calc",
-    "Fixed points",
-    "Calculation",
-    "A constant number of points.",
-    POINTS,
-    {"points": 5},
-    lambda n: [_out("points", "points", "points")],
+# Compare and choose
+_one("compare", "Compare", "Compare and choose", "Is a greater than, at least, less than, at most or equal to b?",
+     [_num("a", "a"), _num("b", "b")], "result", "yesno", YESNO_COLOR, op="gt")  # fmt: skip
+_one("if", "If", "Compare and choose", "The first number when the condition is yes, else the second.",
+     [_yes("condition", "condition"), _num("then", "then"), _num("else", "else")])  # fmt: skip
+_one("and", "And", "Compare and choose", "Yes when all are yes.",
+     [_yes("inputs", "yes / no", 1, None)], "result", "yesno", YESNO_COLOR)  # fmt: skip
+_one("or", "Or", "Compare and choose", "Yes when any is yes.",
+     [_yes("inputs", "yes / no", 1, None)], "result", "yesno", YESNO_COLOR)  # fmt: skip
+_one("not", "Not", "Compare and choose", "Turns yes into no and no into yes.",
+     [_yes("in")], "result", "yesno", YESNO_COLOR)  # fmt: skip
+
+# Rows
+_one(
+    "sum", "Sum", "Rows", "Adds the numbers of all rows.", [_num("in", "column")], color=ROWS_COLOR
 )
-_def(
-    "pointsPer",
-    "calc",
-    "Points per",
-    "Calculation",
-    "Points each times a count.",
-    POINTS,
-    {"points": 10},
-    lambda n: [_in("count", "count", "count"), _out("points", "points", "points")],
+_one(
+    "product",
+    "Product",
+    "Rows",
+    "Multiplies the numbers of all rows.",
+    [_num("in", "column")],
+    color=ROWS_COLOR,
 )
-_def(
-    "table",
-    "calc",
-    "Table per row",
-    "Calculation",
-    "Points looked up for each row of a list: by category, attempt, quantity, or per tile by attempt.",
-    POINTS,
-    {
-        "lookup": "category",
-        "rowsWhere": "",
-        "by": [],
-        "field": "",
-        "table": {},
-        "capField": "",
-        "totalCap": None,
-        "tilesField": "",
-        "attemptsField": "",
-    },
-    lambda n: [
-        _in("rows", "list", "rows"),
-        _out("points", "points", "points"),
-        _out("units", "count", "rows counted"),
-    ],
+_one(
+    "count_yes",
+    "Count yes",
+    "Rows",
+    "How many rows say yes.",
+    [_yes("in", "column")],
+    color=ROWS_COLOR,
 )
-_def(
-    "rowCount",
-    "calc",
-    "Count rows",
-    "Calculation",
-    "How many rows are ticked, are a first visit, or the sum of a field.",
-    COUNT,
-    {"mode": "ticked", "field": ""},
-    lambda n: [_in("rows", "list", "rows"), _out("count", "count", "count")],
-)
-_def(
-    "sum",
-    "calc",
-    "Sum",
-    "Calculation",
-    "Adds points (or counts) together.",
-    POINTS,
-    {"carries": "points"},
-    lambda n: [_in("terms", _carries(n), "terms", 1, None), _out("out", _carries(n), "sum")],
-)
-_def(
-    "bonus",
-    "calc",
-    "Bonus",
-    "Calculation",
-    "A fixed part plus what is wired in.",
-    YESNO,
-    {"constant": 0},
-    lambda n: [_in("terms", "points", "plus", 0, None), _out("points", "points", "bonus")],
-)
-_def(
-    "deduction",
-    "calc",
-    "Deduction",
-    "Calculation",
-    "Takes points off for each count.",
-    "#b3261e",
-    {"pointsOff": 5},
-    lambda n: [_in("count", "count", "count"), _out("points", "points", "minus points")],
-)
-_def(
-    "compare",
-    "calc",
-    "Compare",
-    "Calculation",
-    "Yes when a number is above / at least a limit.",
-    YESNO,
-    {"carries": "points", "op": "gt", "limit": 0},
-    lambda n: [_in("value", _carries(n), "value"), _out("result", "yesno", "yes / no")],
-)
-_def(
-    "condition",
-    "calc",
-    "Only counts if",
-    "Calculation",
-    "Passes the value only if the yes/no inputs hold; otherwise a fallback.",
-    YESNO,
-    {"carries": "points", "mode": "all", "otherwise": None},
-    lambda n: [
-        _in("value", _carries(n), "value"),
-        _in("if", "yesno", "only if", 1, None),
-        _out("out", _carries(n), "value if it holds"),
-    ],
-)
-_def(
-    "floor",
-    "calc",
-    "Floor (lowest)",
-    "Calculation",
-    "Never lower than a value.",
-    ROUND,
-    {"value": 0},
-    lambda n: [_in("in", "points", "points"), _out("out", "points", "points")],
-)
-_def(
-    "ceiling",
-    "calc",
-    "Ceiling (highest)",
-    "Calculation",
-    "Never higher than a value.",
-    ROUND,
-    {"value": 1000},
-    lambda n: [_in("in", "points", "points"), _out("out", "points", "points")],
-)
-_def(
-    "rounding",
-    "calc",
-    "Rounding",
-    "Calculation",
-    "Rounds to whole points, halves go up.",
-    ROUND,
-    {},
-    lambda n: [_in("in", "points", "points"), _out("out", "points", "whole points")],
-)
-_def(
-    "factorConst",
-    "calc",
-    "Factor: fixed",
-    "Calculation",
-    "A fixed multiplier, e.g. 1.1.",
-    FACTOR,
-    {"factorMilli": 1100},
-    lambda n: [_out("factor", "factor", "factor")],
-)
-_def(
-    "factorCount",
-    "calc",
-    "Factor: from a count",
-    "Calculation",
-    "The factor to the power of a count.",
-    FACTOR,
-    {"factorMilli": 1100},
-    lambda n: [_in("count", "count", "count"), _out("factor", "factor", "factor")],
-)
-_def(
-    "factorList",
-    "calc",
-    "Factor: from a list",
-    "Calculation",
-    "One factor for each list entry that counts (the rescue order).",
-    FACTOR,
-    {
-        "factorMilli": 1400,
-        "lessMilli": 0,
-        "floorMilli": 0,
-        "kindField": "kind",
-        "zoneField": "zone",
-        "rightZone": {"live": "green", "dead": "red"},
-        "liveKind": "live",
-        "deadKind": "dead",
-        "deadAfterLive": False,
-    },
-    _factor_list_ports,
-)
-_def(
-    "multiply",
-    "calc",
-    "Multiply score by",
-    "Calculation",
-    "Points times each factor wired in, in link order.",
-    FACTOR,
-    {},
-    lambda n: [
-        _in("points", "points", "points"),
-        _in("factors", "factor", "factors", 1, None),
-        _out("out", "points", "points"),
-    ],
-)
+_one("running_count", "Running count", "Rows",
+     "For each row: how many earlier rows say yes.", [_yes("in", "column")], color=ROWS_COLOR)  # fmt: skip
+_one("running_sum", "Running sum", "Rows",
+     "For each row: the sum of the earlier rows.", [_num("in", "column")], color=ROWS_COLOR)  # fmt: skip
+_one("lookup", "Look up", "Rows",
+     "Picks the n-th number of a list (the first is 0); too low or too high takes the first or last.",
+     [_num("index", "index")], color=ROWS_COLOR, values=["0"])  # fmt: skip
 
 # The final score
-_def(
-    "final",
-    "final",
-    "Final score",
-    "Final",
-    "The number the run gets. Exactly one per graph.",
-    "#2c1a10",
-    {},
-    lambda n: [
-        _in("score", "points", "score"),
-        _in("raw", "points", "raw score shown", 0, 1),
-        _in("time", "time", "time (tie-break)", 0, 1),
-    ],
-)
+_def("final", "final", "Final score", "Final", "The number the run gets. Exactly one per graph.",
+     "#2c1a10", {},
+     lambda n: [
+         _num("score", "score"),
+         _num("raw", "raw score shown", 0, 1),
+         _num("time", "time (tie-break)", 0, 1),
+     ])  # fmt: skip
 
 
 def ports_of(node: dict) -> list[Port]:
@@ -447,5 +320,6 @@ def describe() -> dict:
             }
             for t in NODE_TYPES.values()
         },
+        "groups": GROUPS,
         "linkTypes": {k: {"label": v.label, "color": v.color} for k, v in LINK_TYPES.items()},
     }

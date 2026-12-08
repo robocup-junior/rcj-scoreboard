@@ -23,8 +23,8 @@ class GraphBuilder:
         return id
 
     def link(self, src: str, dst: str, **link_settings) -> str:
-        a_node, a_port = src.split(".")
-        b_node, b_port = dst.split(".")
+        a_node, a_port = src.split(".", 1)
+        b_node, b_port = dst.split(".", 1)
         port = port_of(model.node(self.graph, a_node), a_port)
         link = {
             "id": f"l{len(self.graph['links']) + 1}",

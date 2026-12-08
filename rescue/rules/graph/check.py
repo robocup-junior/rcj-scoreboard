@@ -8,7 +8,14 @@ import copy
 from dataclasses import dataclass, field
 
 from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import LINK_TYPES, NODE_TYPES, ports_of
+from rescue.rules.graph.catalogue import (
+    COMPARE_OPS,
+    FIELD_KINDS,
+    LINK_TYPES,
+    NODE_TYPES,
+    ports_of,
+)
+from rescue.rules.graph.units import parse_decimal
 
 
 @dataclass
@@ -214,10 +221,10 @@ def check(graph: object) -> list[Problem]:
                     [node_id],
                 )
 
-    _check_list_fields(known, into, problem)
     _check_setting_types(known, problem)
     _check_settings(known, problem)
-    _check_rounding(known, finals, into, problem)
+    _check_shapes(known, finals, into, feeders, outgoing, problem)
+    _check_divisors(known, into, problem)
     _check_binds(graph, known, problem)
     return out
 
@@ -246,124 +253,17 @@ def _find_cycle(known: dict, outgoing: dict) -> list[str]:
     return []
 
 
-def _upstream_list(known, into, node_id, port):
-    links = into.get((node_id, port))
-    src = known.get(links[0]["from"]["node"]) if links else None
-    return src if src and src["type"] == "list" else None
-
-
-def _check_list_fields(known, into, problem):
-    for node_id, n in known.items():
-        if n["type"] not in ("table", "rowCount", "factorList"):
-            continue
-        source = _upstream_list(
-            known, into, node_id, "entries" if n["type"] == "factorList" else "rows"
-        )
-        if not source:
-            continue
-        raw_fields = source["settings"].get("fields")
-        fields = (
-            {f.get("key"): f for f in raw_fields if isinstance(f, dict)}
-            if isinstance(raw_fields, list)
-            else {}
-        )
-        s = n["settings"]
-        need = []
-        if n["type"] == "table":
-            lookup = s.get("lookup")
-            if s.get("rowsWhere"):
-                need.append((s["rowsWhere"], ["tick"], "only rows where", "rowsWhere"))
-            if lookup == "category":
-                by = s.get("by") if isinstance(s.get("by"), list) else []
-                need += [(k, ["choice"], "category", f"by{i}") for i, k in enumerate(by)]
-            elif lookup == "attempt":
-                need.append((s.get("field"), ["count", "capped"], "attempt", "field"))
-            elif lookup == "quantity":
-                need.append((s.get("field"), ["count", "capped"], "quantity", "field"))
-                if s.get("capField"):
-                    need.append((s["capField"], ["number", "count"], "cap", "capField"))
-            elif lookup == "perTile":
-                need.append((s.get("tilesField"), ["number", "count"], "tiles", "tilesField"))
-                need.append(
-                    (s.get("attemptsField"), ["count", "capped"], "attempts", "attemptsField")
-                )
-        elif n["type"] == "rowCount":
-            mode = s.get("mode")
-            kinds = (
-                ["count", "capped", "number"]
-                if mode == "sum"
-                else ["count", "capped"]
-                if mode == "first"
-                else ["tick"]
-            )
-            need.append((s.get("field"), kinds, "field", "field"))
-        else:
-            need.append((s.get("kindField"), ["choice"], "kind", "kindField"))
-            need.append((s.get("zoneField"), ["choice"], "zone", "zoneField"))
-        for key, kinds, what, setting in need:
-            f = fields.get(key) if isinstance(key, str) else None
-            if f is None:
-                message = (
-                    f"{_name(n)} uses “{key}” for “{what}”, but {_name(source)} has no field with that"
-                    " name (it was removed or renamed)."
-                    if key
-                    else f"{_name(n)}: choose the field for “{what}”."
-                )
-                problem("error", "field-missing", message, [node_id, source["id"]], [], setting)
-            elif f.get("kind") not in kinds:
-                problem(
-                    "error",
-                    "field-kind",
-                    f"{_name(n)}: “{what}” needs a {kinds[0]} field, but “{f.get('label') or key}”"
-                    f" is a {f.get('kind')} field.",
-                    [node_id, source["id"]],
-                    [],
-                    setting,
-                )
-
-
-_CARRY = ("points", "count", "factor")
 _TEXT, _NUM, _NUM_OR_NONE = "text", "number", "number or none"
 # Per node type: the settings a pop-up writes and the kind each must have when it is stored (a
 # missing one is fine: the engine has a default). A tuple lists the only values an option takes.
 _SETTING_TYPES: dict[str, dict] = {
     "ticks": {"countAs": ("one", "number")},
     "count": {"min": _NUM_OR_NONE, "max": _NUM_OR_NONE},
+    "capped": {"max": _NUM},
     "time": {"limit": _NUM_OR_NONE},
     "list": {"fields": "list"},
-    "fixed": {"points": _NUM},
-    "pointsPer": {"points": _NUM},
-    "deduction": {"pointsOff": _NUM},
-    "bonus": {"constant": _NUM},
-    "sum": {"carries": _CARRY[:2]},
-    "rowCount": {"mode": ("ticked", "first", "sum"), "field": _TEXT},
-    "table": {
-        "lookup": ("category", "attempt", "quantity", "perTile"),
-        "rowsWhere": _TEXT,
-        "by": "list of text",
-        "table": "table",
-        "field": _TEXT,
-        "capField": _TEXT,
-        "tilesField": _TEXT,
-        "attemptsField": _TEXT,
-        "totalCap": _NUM_OR_NONE,
-    },
-    "compare": {"carries": _CARRY[:2], "op": ("gt", "gte", "lt"), "limit": _NUM},
-    "condition": {"carries": _CARRY, "mode": ("all", "any"), "otherwise": _NUM_OR_NONE},
-    "floor": {"value": _NUM},
-    "ceiling": {"value": _NUM},
-    "factorConst": {"factorMilli": _NUM},
-    "factorCount": {"factorMilli": _NUM},
-    "factorList": {
-        "factorMilli": _NUM,
-        "lessMilli": _NUM,
-        "floorMilli": _NUM,
-        "kindField": _TEXT,
-        "zoneField": _TEXT,
-        "liveKind": _TEXT,
-        "deadKind": _TEXT,
-        "rightZone": "text by text",
-    },
+    "compare": {"op": COMPARE_OPS},
+    "lookup": {"values": "list"},
 }
 
 
@@ -374,15 +274,7 @@ def _fits(value, kind) -> bool:
         return _is_number(value)
     if kind == _NUM_OR_NONE:
         return value is None or _is_number(value)
-    if kind == _TEXT:
-        return value is None or isinstance(value, str)
-    if kind == "list":
-        return isinstance(value, list)
-    if kind == "list of text":
-        return isinstance(value, list) and all(isinstance(v, str) for v in value)
-    if kind == "table":
-        return value is None or isinstance(value, dict | list)
-    return value is None or isinstance(value, dict)  # "text by text"
+    return isinstance(value, list)  # "list"
 
 
 def _check_setting_types(known, problem):
@@ -401,28 +293,54 @@ def _check_setting_types(known, problem):
                 )
 
 
+def _setting_problem(problem, n, key, message):
+    problem("error", "setting-type", f"{_name(n)}: {message}", [n["id"]], [], key)
+
+
 def _check_settings(known, problem):
     for node_id, n in known.items():
-        s = n["settings"]
-        if n["type"] == "table":
-            table = s.get("table")
-            lookup = s.get("lookup")
-            as_list = lookup in ("attempt", "perTile")
-            if lookup in ("attempt", "perTile", "category", "quantity") and not (
-                isinstance(table, list if as_list else dict) and table
-            ):
+        s, kind = n["settings"], n["type"]
+        if kind == "number":
+            value = s.get("value")
+            if value is None or (isinstance(value, str) and not value.strip()):
                 problem(
-                    "error",
-                    "table-empty",
-                    f"{_name(n)} needs at least one row in its "
-                    f"{'list of points' if as_list else 'table'}.",
-                    [node_id],
-                    [],
-                    "table",
+                    "error", "number-value", f"{_name(n)} needs a number.", [node_id], [], "value"
                 )
-        elif n["type"] in ("floor", "ceiling") and not _is_number(s.get("value")):
-            problem("error", "no-value", f"{_name(n)} needs a number.", [node_id], [], "value")
-        elif n["type"] == "capped" and not (_is_number(s.get("max")) and s["max"] >= 1):
+            elif not isinstance(value, int | str) or isinstance(value, bool):
+                _setting_problem(
+                    problem, n, "value", "the setting “value” must be a number written as text."
+                )
+            else:
+                try:
+                    parse_decimal(value)
+                except ValueError as error:
+                    problem("error", "number-value", f"{_name(n)}: {error}", [node_id], [], "value")
+        elif kind == "lookup":
+            values = s.get("values")
+            if isinstance(values, list):
+                if not values:
+                    problem(
+                        "error",
+                        "lookup-empty",
+                        f"{_name(n)} needs at least one number to look up.",
+                        [node_id],
+                        [],
+                        "values",
+                    )
+                for item in values:
+                    try:
+                        parse_decimal(item)
+                    except ValueError:
+                        _setting_problem(
+                            problem,
+                            n,
+                            "values",
+                            f"“{item}” in the list of numbers is not a number.",
+                        )
+        elif kind == "list":
+            for message in _field_problems(s.get("fields")):
+                _setting_problem(problem, n, "fields", message)
+        elif kind == "capped" and not (_is_number(s.get("max")) and s["max"] >= 1):
             problem(
                 "error",
                 "capped-max",
@@ -433,38 +351,167 @@ def _check_settings(known, problem):
             )
 
 
-def _check_rounding(known, finals, into, problem):
-    """A multiply upstream of Final with no rounding node between leaves a fraction."""
-    for final_id in finals:
-        for port in ("score", "raw"):
-            start = [link["from"]["node"] for link in into.get((final_id, port), [])]
-            seen, stack, found = set(start), list(start), []
-            while stack:
-                node_id = stack.pop()
-                kind = known[node_id]["type"]
-                if kind == "rounding":
-                    continue
-                if kind == "multiply":
-                    found.append(node_id)
-                    continue
-                for link_port in ports_of(known[node_id]):
-                    for link in (
-                        into.get((node_id, link_port.id), []) if link_port.dir == "in" else []
-                    ):
-                        src = link["from"]["node"]
-                        if src not in seen:
-                            seen.add(src)
-                            stack.append(src)
-            if found:
+def _field_problems(fields) -> list[str]:
+    if not isinstance(fields, list):
+        return []  # reported by the setting type
+    found, keys = [], set()
+    for i, f in enumerate(fields, 1):
+        if not isinstance(f, dict):
+            found.append(f"field {i} is not a field.")
+            continue
+        key = f.get("key")
+        if not isinstance(key, str) or not key:
+            found.append(f"field {i} has no key.")
+        elif key in keys:
+            found.append(f"two fields share the key “{key}”.")
+        keys.add(key)
+        if f.get("kind") not in FIELD_KINDS:
+            found.append(f"field “{key}” has no valid kind (one of {', '.join(FIELD_KINDS)}).")
+        elif f["kind"] == "choice":
+            options = f.get("options")
+            option_keys = (
+                [o.get("key") for o in options if isinstance(o, dict)]
+                if isinstance(options, list)
+                else None
+            )
+            if not option_keys or not all(isinstance(k, str) and k for k in option_keys):
+                found.append(f"choice field “{key}” needs options that each have a key.")
+            elif len(set(option_keys)) != len(option_keys):
+                found.append(f"choice field “{key}” has two options with the same key.")
+    return found
+
+
+# How each number-making node passes on "may be a fraction": from which of its ports.
+_FRAC_FROM = {
+    "add": None, "subtract": None, "multiply": None, "min": None, "max": None, "sum": None,
+    "product": None, "running_sum": None, "if": ("then", "else"), "power": ("base",),
+}  # fmt: skip
+_COLUMN_IN = ("sum", "product", "count_yes", "running_count", "running_sum")
+
+
+def _decimals(value) -> bool:
+    try:
+        return parse_decimal(value).denominator != 1
+    except ValueError:
+        return False
+
+
+def _check_shapes(known, finals, into, feeders, outgoing, problem):
+    """Walk the wiring from the inputs: is each value one number or one per row (of which list), and may it
+    be a fraction? Reports mixed lists, reducers fed one value, a column or a fraction at Final, and a
+    fractional exponent. Nodes inside a loop are never reached (the cycle is reported on its own)."""
+    waiting = {i: len(feeders.get(i, ())) for i in known}
+    order = [i for i, d in waiting.items() if d == 0]
+    shape: dict[str, object] = {}  # None: one value; else the id of the list the column belongs to
+    frac: dict[str, bool] = {}
+    for node_id in order:  # grows while we go
+        n = known[node_id]
+        kind = n["type"]
+        sources = {
+            p.id: [link["from"]["node"] for link in into.get((node_id, p.id), [])]
+            for p in ports_of(n)
+            if p.dir == "in"
+        }
+        in_shapes = [shape[s] for port in sources.values() for s in port if s in shape]
+        columns = list(dict.fromkeys(x for x in in_shapes if x is not None))
+        out_shape = columns[0] if columns else None
+        if kind in _COLUMN_IN:
+            if sources.get("in") and not columns:
+                problem(
+                    "error",
+                    "needs-column",
+                    f"{_name(n)} needs a column of rows (from a List), but gets a single value.",
+                    [node_id],
+                    [],
+                    "port:in",
+                )
+            if kind in ("sum", "product", "count_yes"):
+                out_shape = None
+        if len(columns) > 1:
+            problem(
+                "error",
+                "column-mismatch",
+                f"{_name(n)} mixes rows of {len(columns)} different lists; "
+                "it can only combine values of one list.",
+                [node_id, *columns],
+            )
+        if kind == "list":
+            out_shape = node_id
+        port_ids = _FRAC_FROM.get(kind, ())
+        ports = list(sources) if port_ids is None else port_ids
+        if kind == "number":
+            out_frac = _decimals(n["settings"].get("value"))
+        elif kind == "divide":
+            out_frac = True
+        elif kind == "lookup":
+            values = n["settings"].get("values")
+            out_frac = isinstance(values, list) and any(_decimals(v) for v in values)
+        else:
+            out_frac = any(frac.get(s) for p in ports for s in sources.get(p, ()))
+        if kind == "power" and any(frac.get(s) for s in sources.get("exponent", ())):
+            problem(
+                "error",
+                "exponent-fraction",
+                f"{_name(n)}: the exponent can be a fraction; use a whole number (or add a Round node).",
+                [node_id],
+                [],
+                "port:exponent",
+            )
+        if kind == "final":
+            _check_final(n, sources, known, shape, frac, into, problem)
+        shape[node_id], frac[node_id] = out_shape, out_frac
+        for target in outgoing.get(node_id, ()):
+            waiting[target] -= 1
+            if waiting[target] == 0:
+                order.append(target)
+
+
+def _check_final(n, sources, known, shape, frac, into, problem):
+    for port, ids in sources.items():
+        links = [link.get("id") for link in into.get((n["id"], port), [])]
+        for src in ids:
+            if shape.get(src) is not None:
+                problem(
+                    "error",
+                    "column-at-final",
+                    f"{_name(known[src])} gives one value per row of a list; "
+                    "add a Sum or Count so the Final score gets a single number.",
+                    [n["id"], src],
+                    links,
+                    f"port:{port}",
+                )
+            elif port in ("score", "raw") and frac.get(src):
                 problem(
                     "error",
                     "fraction-at-final",
-                    f"{_name(known[found[0]])} can leave a fraction of a point at the "
-                    f"{'score' if port == 'score' else 'raw score'}; add a rounding node before the Final score.",
-                    [final_id, *found],
-                    [link.get("id") for link in into.get((final_id, port), [])],
+                    f"{_name(known[src])} can give a fraction of a point at the "
+                    f"{'score' if port == 'score' else 'raw score'}; add a Round node before the Final score.",
+                    [n["id"], src],
+                    links,
                     f"port:{port}",
                 )
+
+
+def _check_divisors(known, into, problem):
+    for node_id, n in known.items():
+        if n["type"] != "divide":
+            continue
+        for link in into.get((node_id, "b"), []):
+            src = known[link["from"]["node"]]
+            if src["type"] == "number":
+                try:
+                    zero = parse_decimal(src["settings"].get("value")) == 0
+                except ValueError:
+                    zero = False
+                if zero:
+                    problem(
+                        "error",
+                        "divide-by-zero",
+                        f"{_name(n)} divides by {_name(src)}, which is 0.",
+                        [node_id, src["id"]],
+                        [link.get("id")],
+                        "port:b",
+                    )
 
 
 def _check_binds(graph, known, problem):

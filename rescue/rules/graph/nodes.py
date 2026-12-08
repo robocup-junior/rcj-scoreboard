@@ -1,23 +1,66 @@
-"""Per-node evaluation functions, keyed by node type. Ported from the spike's ``evalFn``s, exact ``Fraction``.
+"""Per-node evaluation, keyed by node type, in exact arithmetic (``Fraction`` numbers, ``bool`` yes/no).
 
-Every function is ``fn(settings, ins, run_value) -> {output port id: value}``: ``ins`` maps each input port
-id to the list of values wired into it (in link order), ``run_value`` is what the run holds for this node id
-(inputs only; ``None`` when unbound). Register a function with ``@register("type")``; ``evaluate.py`` only
-reads ``NODE_FUNCS``, so more node modules can register as long as ``nodes.py`` imports them (bottom of file).
+Three kinds of function, registered with a decorator; ``evaluate.py`` reads the registries only:
+
+* ``@register(type)``: ``fn(settings, ins, run_value) -> {output port id: value}``. Inputs, ``final`` and the
+  nodes that work on a whole ``Column`` (``sum``, ``product``, ``count_yes``, ``running_*``).
+* ``@elementwise(type)``: ``fn(settings, ins) -> value`` on scalars; ``ins`` maps each input port id to the list
+  of scalars wired into it (in link order). The evaluator lifts it over columns: a scalar broadcasts against a
+  column, so the function never sees a column.
+* ``@strict(type)``: an extra ``fn(settings, ins)`` that raises ``RuleError`` for a run the dry run must refuse.
+
+A **column** is one value per row of one List input. ``None`` only exists as an unrecorded time and the
+evaluator turns it into 0 before any node but Final sees it.
 """
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from fractions import Fraction
 
-NODE_FUNCS: dict[str, Callable] = {}
+from rescue.rules.graph import catalogue
+from rescue.rules.graph.units import parse_decimal
 
+NODE_FUNCS: dict[str, Callable] = {}
+ELEMENTWISE: dict[str, Callable] = {}
+STRICT: dict[str, Callable] = {}
+
+MAX_EXPONENT = 1000
 _HALF = Fraction(1, 2)
+_ZERO = Fraction(0)
+
+
+class RuleError(Exception):
+    """A node cannot score this; the message is a plain sentence without the node's name."""
+
+
+@dataclass
+class Column:
+    """One value per row of the List input ``list_id``."""
+
+    list_id: object
+    values: list
 
 
 def register(type_name: str):
     def wrap(fn):
         NODE_FUNCS[type_name] = fn
+        return fn
+
+    return wrap
+
+
+def elementwise(type_name: str):
+    def wrap(fn):
+        ELEMENTWISE[type_name] = fn
+        return fn
+
+    return wrap
+
+
+def strict(type_name: str):
+    def wrap(fn):
+        STRICT[type_name] = fn
         return fn
 
     return wrap
@@ -46,7 +89,7 @@ def to_int(value) -> int:
     return 0
 
 
-def _first(ins, port, default=0):
+def _first(ins, port, default=_ZERO):
     values = ins.get(port) or []
     return values[0] if values else default
 
@@ -67,7 +110,7 @@ def _tick(settings, ins, run_value):
 def _ticks(settings, ins, run_value):
     as_number = settings.get("countAs") == "number"
     total = sum((to_int(r.get("n")) if as_number else 1) for r in _rows(run_value) if r.get("done"))
-    return {"ticked": total}
+    return {"ticked": Fraction(total)}
 
 
 @register("count")
@@ -75,17 +118,42 @@ def _count(settings, ins, run_value):
     v = max(to_int(run_value), settings.get("min") or 0)
     if settings.get("max") is not None:
         v = min(v, settings["max"])
-    return {"count": v}
+    return {"count": Fraction(v)}
 
 
 @register("capped")
 def _capped(settings, ins, run_value):
-    return {"count": min(max(to_int(run_value), 0), settings.get("max") or 0)}
+    return {"count": Fraction(min(max(to_int(run_value), 0), settings.get("max") or 0))}
 
 
-@register("list")
-def _list(settings, ins, run_value):
-    return {"rows": _rows(run_value)}
+def _field_value(f, row):
+    raw = row.get(f["key"])
+    if f["kind"] == "tick":
+        return bool(raw)
+    v = to_int(raw)
+    if f["kind"] == "capped":
+        v = max(v, 0)
+        if isinstance(f.get("max"), int) and not isinstance(f["max"], bool):
+            v = min(v, f["max"])
+    return Fraction(v)
+
+
+def list_columns(node: dict, run_value) -> dict:
+    """One ``Column`` per output port of a List node (the ports follow its fields)."""
+    rows = _rows(run_value)
+    by_key = {f["key"]: f for f in catalogue.list_fields(node)}
+    out = {}
+    for port in catalogue.ports_of(node):
+        field_key, _, option = port.id.partition(".")
+        f = by_key.get(port.id) or by_key.get(field_key)
+        if f is None:
+            continue
+        if f["kind"] == "choice":
+            values = [r.get(field_key) == option for r in rows]
+        else:
+            values = [_field_value(f, r) for r in rows]
+        out[port.id] = Column(node["id"], values)
+    return out
 
 
 @register("time")
@@ -95,197 +163,183 @@ def _time(settings, ins, run_value):
     t = max(to_int(run_value), 0)
     if settings.get("limit") is not None:
         t = min(t, settings["limit"])
-    return {"time": t}
+    return {"time": Fraction(t)}
 
 
-# Calculation ------------------------------------------------------------------------------------
+# Constants and arithmetic -----------------------------------------------------------------------
 
 
-@register("fixed")
-def _fixed(settings, ins, run_value):
-    return {"points": settings.get("points") or 0}
+def decimal_or_zero(value) -> Fraction:
+    try:
+        return parse_decimal(value)
+    except ValueError:
+        return _ZERO
 
 
-@register("pointsPer")
-def _points_per(settings, ins, run_value):
-    return {"points": (settings.get("points") or 0) * _first(ins, "count")}
+@register("number")
+def _number(settings, ins, run_value):
+    return {"value": decimal_or_zero(settings.get("value"))}
+
+
+@elementwise("add")
+def _add(settings, ins):
+    return sum(ins.get("terms") or [], _ZERO)
+
+
+@elementwise("subtract")
+def _subtract(settings, ins):
+    return _first(ins, "a") - _first(ins, "b")
+
+
+@elementwise("multiply")
+def _multiply(settings, ins):
+    total = Fraction(1)
+    for factor in ins.get("factors") or []:
+        total *= factor
+    return total
+
+
+@elementwise("divide")
+def _divide(settings, ins):
+    divisor = _first(ins, "b")
+    return _first(ins, "a") / divisor if divisor else _ZERO
+
+
+@strict("divide")
+def _divide_strict(settings, ins):
+    if not _first(ins, "b"):
+        raise RuleError("divides by 0.")
+
+
+@elementwise("power")
+def _power(settings, ins):
+    exponent = min(max(math.floor(_first(ins, "exponent")), 0), MAX_EXPONENT)
+    return _first(ins, "base") ** exponent
+
+
+@elementwise("min")
+def _min(settings, ins):
+    return min(ins.get("values") or [_ZERO])
+
+
+@elementwise("max")
+def _max(settings, ins):
+    return max(ins.get("values") or [_ZERO])
+
+
+@elementwise("round")
+def _round(settings, ins):
+    return Fraction(round_half_up(_first(ins, "in")))
+
+
+# Compare and choose -----------------------------------------------------------------------------
+
+_OPS = {
+    "gt": lambda a, b: a > b,
+    "gte": lambda a, b: a >= b,
+    "lt": lambda a, b: a < b,
+    "lte": lambda a, b: a <= b,
+    "eq": lambda a, b: a == b,
+}
+
+
+@elementwise("compare")
+def _compare(settings, ins):
+    return _OPS.get(settings.get("op"), _OPS["gt"])(_first(ins, "a"), _first(ins, "b"))
+
+
+@elementwise("if")
+def _if(settings, ins):
+    return _first(ins, "then") if _first(ins, "condition", False) else _first(ins, "else")
+
+
+@elementwise("and")
+def _and(settings, ins):
+    return all(ins.get("inputs") or [])  # and of nothing is yes
+
+
+@elementwise("or")
+def _or(settings, ins):
+    return any(ins.get("inputs") or [])  # or of nothing is no
+
+
+@elementwise("not")
+def _not(settings, ins):
+    return not _first(ins, "in", False)
+
+
+@elementwise("lookup")
+def _lookup(settings, ins):
+    values = settings.get("values")
+    values = values if isinstance(values, list) else []
+    if not values:
+        return _ZERO
+    index = min(max(math.floor(_first(ins, "index")), 0), len(values) - 1)
+    return decimal_or_zero(values[index])
+
+
+# Over columns -----------------------------------------------------------------------------------
+
+
+def _column(ins) -> Column:
+    value = _first(ins, "in", None)
+    if not isinstance(value, Column):
+        raise RuleError("needs a column of rows, but got a single value.")
+    return value
 
 
 @register("sum")
 def _sum(settings, ins, run_value):
-    return {"out": sum(ins.get("terms") or [], 0)}
+    return {"out": sum(_column(ins).values, _ZERO)}
 
 
-@register("bonus")
-def _bonus(settings, ins, run_value):
-    return {"points": sum(ins.get("terms") or [], settings.get("constant") or 0)}
-
-
-@register("deduction")
-def _deduction(settings, ins, run_value):
-    return {"points": -(settings.get("pointsOff") or 0) * _first(ins, "count")}
-
-
-@register("compare")
-def _compare(settings, ins, run_value):
-    v, limit, op = _first(ins, "value"), settings.get("limit"), settings.get("op")
-    return {"result": v >= limit if op == "gte" else v < limit if op == "lt" else v > limit}
-
-
-@register("condition")
-def _condition(settings, ins, run_value):
-    checks = [bool(v) for v in ins.get("if") or []]
-    holds = any(checks) if settings.get("mode") == "any" else all(checks)
-    neutral = 1 if settings.get("carries") == "factor" else 0
-    if holds:
-        return {"out": _first(ins, "value", neutral)}
-    otherwise = settings.get("otherwise")
-    return {"out": neutral if otherwise is None else otherwise}
-
-
-@register("floor")
-def _floor(settings, ins, run_value):
-    v, limit = _first(ins, "in"), settings.get("value")
-    return {"out": limit if v < limit else v}
-
-
-@register("ceiling")
-def _ceiling(settings, ins, run_value):
-    v, limit = _first(ins, "in"), settings.get("value")
-    return {"out": limit if v > limit else v}
-
-
-@register("rounding")
-def _rounding(settings, ins, run_value):
-    return {"out": round_half_up(_first(ins, "in"))}
-
-
-def _milli(settings) -> int:
-    """The stored factor in thousandths: 1000 (x1) only when none is stored, so a stored 0 is x0."""
-    milli = settings.get("factorMilli")
-    return 1000 if milli is None else milli
-
-
-@register("factorConst")
-def _factor_const(settings, ins, run_value):
-    return {"factor": Fraction(_milli(settings), 1000)}
-
-
-@register("multiply")
-def _multiply(settings, ins, run_value):
-    total = _first(ins, "points")
-    for factor in ins.get("factors") or []:
-        total = total * factor
+@register("product")
+def _product(settings, ins, run_value):
+    total = Fraction(1)
+    for v in _column(ins).values:
+        total *= v
     return {"out": total}
+
+
+@register("count_yes")
+def _count_yes(settings, ins, run_value):
+    return {"out": Fraction(sum(1 for v in _column(ins).values if v))}
+
+
+@register("running_count")
+def _running_count(settings, ins, run_value):
+    column, seen, out = _column(ins), 0, []
+    for v in column.values:
+        out.append(Fraction(seen))
+        seen += bool(v)
+    return {"out": Column(column.list_id, out)}
+
+
+@register("running_sum")
+def _running_sum(settings, ins, run_value):
+    column, total, out = _column(ins), _ZERO, []
+    for v in column.values:
+        out.append(total)
+        total += v
+    return {"out": Column(column.list_id, out)}
+
+
+# Final ------------------------------------------------------------------------------------------
+
+
+def _scalar(values, port):
+    if values and isinstance(values[0], Column):
+        raise RuleError(f"gets a column of rows at “{port}”; add a Sum or Count first.")
+    return values[0] if values else None
 
 
 @register("final")
 def _final(settings, ins, run_value):
-    score = round_half_up(_first(ins, "score"))
-    raw = ins.get("raw")
-    time = ins.get("time")
+    score = round_half_up(_scalar(ins.get("score"), "score") or 0)
+    raw = _scalar(ins.get("raw"), "raw")
+    time = _scalar(ins.get("time"), "time")
     return {
         "score": score,
-        "raw": round_half_up(raw[0]) if raw else score,
-        "time": time[0] if time else None,
+        "raw": round_half_up(raw) if raw is not None else score,
+        "time": round_half_up(time) if time is not None else None,
     }
-
-
-# Lists and factors ------------------------------------------------------------------------------
-
-MAX_EXPONENT = 1000
-
-
-def _int_keys(table) -> list[tuple[int, object]]:
-    pairs = []
-    for key, pts in (table or {}).items():
-        try:
-            pairs.append((int(key), pts))
-        except TypeError, ValueError:
-            continue
-    return sorted(pairs)
-
-
-def _pts(value):
-    return value if isinstance(value, int | Fraction) else 0
-
-
-def _indexed(table, index: int):
-    return _pts(table[index]) if isinstance(table, list) and 0 <= index < len(table) else 0
-
-
-@register("table")
-def _table(settings, ins, run_value):
-    lookup, where = settings.get("lookup"), settings.get("rowsWhere")
-    table, points, units, used = settings.get("table"), 0, 0, 0
-    keys = _int_keys(table) if lookup == "quantity" else []
-    for row in _rows(_first(ins, "rows", [])):
-        if where and not row.get(where):
-            continue
-        if lookup == "category":
-            key = "|".join(str(row.get(f, "")) for f in settings.get("by") or [])
-            points += _pts((table or {}).get(key, 0))
-            units += 1
-        elif lookup == "attempt":
-            attempt = to_int(row.get(settings.get("field")))
-            if attempt > 0 and isinstance(table, list) and table:
-                points += _indexed(table, min(attempt, len(table)) - 1)
-                units += 1
-        elif lookup == "quantity":
-            qty = to_int(row.get(settings.get("field")))
-            if settings.get("capField"):
-                qty = min(qty, max(to_int(row.get(settings["capField"])), 0))
-            if settings.get("totalCap") is not None:
-                qty = min(qty, max(settings["totalCap"] - used, 0))
-            if qty > 0:
-                used += qty
-                units += qty
-                points += next((_pts(p) for k, p in reversed(keys) if k <= qty), 0)
-        elif lookup == "perTile":
-            tiles = max(to_int(row.get(settings.get("tilesField"))), 0)
-            n = len(table) if isinstance(table, list) else 0
-            points += tiles * _indexed(
-                table, max(min(to_int(row.get(settings.get("attemptsField"))), n - 1), 0)
-            )
-            units += 1
-    return {"points": points, "units": units}
-
-
-@register("rowCount")
-def _row_count(settings, ins, run_value):
-    rows, field, mode = _rows(_first(ins, "rows", [])), settings.get("field"), settings.get("mode")
-    if mode == "sum":
-        return {"count": sum(max(to_int(r.get(field)), 0) for r in rows)}
-    if mode == "first":
-        return {"count": sum(1 for r in rows if to_int(r.get(field)) == 1)}
-    return {"count": sum(1 for r in rows if r.get(field))}
-
-
-def _power(milli: int, count) -> Fraction:
-    return Fraction(milli, 1000) ** min(max(to_int(count), 0), MAX_EXPONENT)
-
-
-@register("factorCount")
-def _factor_count(settings, ins, run_value):
-    return {"factor": _power(_milli(settings), _first(ins, "count"))}
-
-
-@register("factorList")
-def _factor_list(settings, ins, run_value):
-    milli = max(
-        (settings.get("factorMilli") or 0)
-        - (settings.get("lessMilli") or 0) * to_int(_first(ins, "less")),
-        settings.get("floorMilli") or 0,
-    )
-    needed, right_zone = to_int(_first(ins, "needed")), settings.get("rightZone") or {}
-    counted = live = 0
-    for e in _rows(_first(ins, "entries", [])):
-        kind, zone = e.get(settings.get("kindField")), e.get(settings.get("zoneField"))
-        right = right_zone.get(kind) if isinstance(kind, str) else None
-        if right is None or zone != right:
-            continue
-        if settings.get("deadAfterLive") and kind == settings.get("deadKind") and live < needed:
-            continue
-        counted += 1
-        live += kind == settings.get("liveKind")
-    return {"factor": _power(milli, counted)}

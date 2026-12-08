@@ -1,13 +1,18 @@
-"""The exact graph evaluator: Kahn order over the links, caps on the way, one breakdown entry per node."""
+"""The exact graph evaluator: Kahn order over the links, elementwise nodes lifted over columns."""
 
 from collections import deque
 from dataclasses import dataclass, field
 from fractions import Fraction
 
 from rescue.rules.graph import catalogue, model
-from rescue.rules.graph.nodes import NODE_FUNCS
-
-_NEUTRAL = {"points": 0, "count": 0, "factor": 1}
+from rescue.rules.graph.nodes import (
+    ELEMENTWISE,
+    NODE_FUNCS,
+    STRICT,
+    Column,
+    RuleError,
+    list_columns,
+)
 
 
 @dataclass
@@ -72,45 +77,77 @@ def _order(nodes: list[dict], links: list[dict]) -> list[dict]:
     return ordered
 
 
-def _capped(value, cap):
-    numeric = isinstance(value, int | Fraction) and not isinstance(value, bool)
-    if numeric and isinstance(cap, int) and not isinstance(cap, bool) and value > cap:
-        return cap
-    return value
+def _lift(fn, check, settings, ins):
+    """Run an elementwise ``fn`` on scalars; over columns (a scalar broadcasts) once per row."""
+    columns = [v for values in ins.values() for v in values if isinstance(v, Column)]
+    if not columns:
+        if check:
+            check(settings, ins)
+        return fn(settings, ins)
+    if len({c.list_id for c in columns}) > 1:
+        raise RuleError("combines rows of two different lists.")
+    out = []
+    for i in range(len(columns[0].values)):
+        row = {
+            port: [v.values[i] if isinstance(v, Column) else v for v in values]
+            for port, values in ins.items()
+        }
+        if check:
+            check(settings, row)
+        out.append(fn(settings, row))
+    return Column(columns[0].list_id, out)
 
 
-def evaluate(graph: dict, run: dict) -> Result:
+def evaluate(graph: dict, run: dict, *, strict: bool = False) -> Result:
+    """Score ``run``. ``strict`` (the dry run) also refuses what judging forgives: a zero divisor."""
     graph = model.read(graph)
     nodes, links = graph["nodes"], graph["links"]
+    wired: dict = {}
+    for link in links:
+        to = _end(link, "to")
+        wired.setdefault((to.get("node"), to.get("port")), []).append(_end(link, "from"))
     outputs: dict = {}
     breakdown: list[dict] = []
     final_out = None
     for node in _order(nodes, links):
         node_id = node["id"]
-        fn = NODE_FUNCS.get(node.get("type"))
-        if fn is None:
+        node_type = node.get("type")
+        spec = catalogue.NODE_TYPES.get(node_type)
+        if spec is None:
             outputs[node_id] = {}
             continue
-        ins = {p.id: [] for p in catalogue.ports_of(node) if p.dir == "in"}
-        for link in links:
-            to = _end(link, "to")
-            if to.get("node") != node_id or to.get("port") not in ins:
+        ins = {}
+        for port in catalogue.ports_of(node):
+            if port.dir != "in":
                 continue
-            source = _end(link, "from")
-            produced = outputs.get(source.get("node"), {})
-            if source.get("port") not in produced:
-                continue
-            settings = link.get("settings")
-            cap = settings.get("cap") if isinstance(settings, dict) else None
-            value = produced[source["port"]]
-            ins[to["port"]].append(_capped(value, cap) if cap is not None else value)
+            values = []
+            for source in wired.get((node_id, port.id), ()):
+                produced = outputs.get(source.get("node"), {})
+                if source.get("port") in produced:
+                    value = produced[source["port"]]
+                    # An unrecorded time (None) is 0 everywhere but at Final.
+                    values.append(Fraction(0) if value is None and spec.kind != "final" else value)
+            ins[port.id] = values
         settings = node.get("settings")
+        settings = settings if isinstance(settings, dict) else {}
         try:
-            out = fn(settings if isinstance(settings, dict) else {}, ins, run.get(node_id))
+            if node_type == "list":
+                out = list_columns(node, run.get(node_id))
+            elif node_type in ELEMENTWISE:
+                result = _lift(
+                    ELEMENTWISE[node_type],
+                    STRICT.get(node_type) if strict else None,
+                    settings,
+                    ins,
+                )
+                out = {next(p.id for p in catalogue.ports_of(node) if p.dir == "out"): result}
+            else:
+                out = NODE_FUNCS[node_type](settings, ins, run.get(node_id))
+        except RuleError as error:
+            raise NodeError(node_id, f"“{node.get('label') or spec.label}” {error}") from error
         except Exception as error:  # a node must name itself, whatever went wrong inside it
             raise NodeError(node_id, f"{type(error).__name__}: {error}") from error
         outputs[node_id] = out
-        spec = catalogue.NODE_TYPES.get(node.get("type"))
         if spec.kind == "final":
             final_out = out
         elif spec.kind == "calc":
@@ -120,18 +157,22 @@ def evaluate(graph: dict, run: dict) -> Result:
     return Result(final_out["score"], final_out["raw"], final_out["time"], breakdown)
 
 
+# Calculation nodes whose single number is not a result worth listing.
+_NOT_NOTED = {"number", "round"}
+
+
 def _note(breakdown: list[dict], node: dict, out: dict) -> None:
-    ports = [p for p in catalogue.ports_of(node) if p.dir == "out"]
-    if not ports or ports[0].type not in _NEUTRAL or ports[0].id not in out:
+    """One entry per calculation node with a single, non-zero number."""
+    if node.get("type") in _NOT_NOTED or len(out) != 1:
         return
-    value = out[ports[0].id]
-    if value == _NEUTRAL[ports[0].type]:
+    value = next(iter(out.values()))
+    if isinstance(value, bool) or not isinstance(value, Fraction) or value == 0:
         return
     breakdown.append(
         {
             "node": node["id"],
             "label": node.get("label") or node["type"],
-            "kind": ports[0].type,
+            "kind": "number",
             "value": to_json(value),
         }
     )

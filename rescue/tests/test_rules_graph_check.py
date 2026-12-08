@@ -11,10 +11,12 @@ from rescue.tests.graph_builder import GraphBuilder
 def valid():
     b = GraphBuilder("line", "T")
     b.add("exit", "tick", "Exit", binds="line.exit")
-    b.add("five", "fixed", "Five", points=5)
-    b.add("if_exit", "condition", "Only if exit")
-    b.link("five.points", "if_exit.value")
-    b.link("exit.value", "if_exit.if")
+    b.add("five", "number", "Five", value="5")
+    b.add("zero", "number", "Zero", value="0")
+    b.add("if_exit", "if", "Only if exit")
+    b.link("exit.value", "if_exit.condition")
+    b.link("five.value", "if_exit.then")
+    b.link("zero.value", "if_exit.else")
     b.link("if_exit.out", "final.score")
     return b
 
@@ -40,17 +42,17 @@ def test_a_valid_graph_has_no_problems():
         5,
         [],
         {},
-        {"format": model.FORMAT, "version": 2, "nodes": [], "links": []},
+        {"format": model.FORMAT, "version": 9, "nodes": [], "links": []},
         {"format": model.FORMAT, "version": 1, "nodes": {}, "links": []},
         {"format": model.FORMAT, "version": 1, "nodes": [{}, {"id": "a"}, {"id": ["x"], "type": []}], "links": [{}]},
         {
             "format": model.FORMAT, "version": 1,
-            "nodes": [{"id": "final", "type": "final", "settings": None}, {"id": "t", "type": "table", "settings": 5, "label": 3}],
+            "nodes": [{"id": "final", "type": "final", "settings": None}, {"id": "t", "type": "list", "settings": 5, "label": 3}],
             "links": [
                 {"id": "x", "from": {"node": "nope", "port": "p"}, "to": {"node": "final", "port": "score"}},
                 {"id": "y", "from": None, "to": 7},
                 {"id": "z", "from": {"node": "t", "port": 1}, "to": {"node": "final", "port": "score"}},
-                {"id": "w", "from": {"node": "t", "port": "points"}, "to": {"node": "final", "port": "score"}},
+                {"id": "w", "from": {"node": "t", "port": "rows"}, "to": {"node": "final", "port": "score"}},
             ],
         },
     ],
@@ -61,9 +63,9 @@ def test_the_check_never_raises_on_garbage(garbage):
 
 def test_the_check_never_raises_on_a_5000_node_random_graph():
     rng = random.Random(1)
-    types = ["fixed", "sum", "multiply", "floor", "tick", "table", "pointsPer", "final"]
+    types = ["number", "add", "round", "tick", "list", "sum", "if", "lookup", "divide", "final"]
     nodes = [{"id": f"n{i}", "type": rng.choice(types), "settings": {}} for i in range(5000)]
-    ports = ["points", "out", "in", "terms", "score", "value", "count", "factors"]
+    ports = ["value", "out", "in", "terms", "score", "result", "a", "b", "condition", "rows"]
     links = [
         {
             "id": f"l{i}",
@@ -72,7 +74,7 @@ def test_the_check_never_raises_on_a_5000_node_random_graph():
         }
         for i in range(5000)
     ]
-    graph = {"format": model.FORMAT, "version": 1, "nodes": nodes, "links": links}
+    graph = {"format": model.FORMAT, "version": model.VERSION, "nodes": nodes, "links": links}
     started = time.perf_counter()
     assert errors(check(graph))
     assert time.perf_counter() - started < 1
@@ -80,12 +82,14 @@ def test_the_check_never_raises_on_a_5000_node_random_graph():
 
 def test_a_deep_chain_does_not_overflow_the_stack():
     b = GraphBuilder("line", "T")
-    b.add("n0", "fixed")
+    b.add("n0", "number", value="1")
     for i in range(1, 3000):
-        b.add(f"n{i}", "floor")
-        b.link(f"n{i - 1}.points" if i == 1 else f"n{i - 1}.out", f"n{i}.in")
+        b.add(f"n{i}", "round")
+        b.link(f"n{i - 1}.value" if i == 1 else f"n{i - 1}.out", f"n{i}.in")
     b.link("n2999.out", "final.score")
+    started = time.perf_counter()
     assert errors(check(b.graph)) == []
+    assert time.perf_counter() - started < 1
 
 
 def test_format_error_is_one_problem():
@@ -96,7 +100,7 @@ def test_format_error_is_one_problem():
 def test_unknown_type_and_duplicate_id():
     g = valid().graph
     g["nodes"].append({"id": "mystery", "type": "magic", "settings": {}})
-    g["nodes"].append({"id": "five", "type": "fixed", "settings": {}})
+    g["nodes"].append({"id": "five", "type": "number", "settings": {}})
     assert one(g, "unknown-type").nodes == ["mystery"]
     assert one(g, "duplicate-id").nodes == ["five"]
 
@@ -134,7 +138,7 @@ def test_port_missing_and_direction():
         {
             "id": "back",
             "from": {"node": "final", "port": "score"},
-            "to": {"node": "five", "port": "points"},
+            "to": {"node": "five", "port": "value"},
         }
     )
     assert one(g, "port-missing").links == ["gone"]
@@ -142,37 +146,58 @@ def test_port_missing_and_direction():
     assert p.links == ["back"] and set(p.nodes) == {"final", "five"}
 
 
+def test_a_list_column_port_that_a_field_change_removed_is_port_missing():
+    b = GraphBuilder("line", "T")
+    b.add("l", "list", fields=[{"key": "q", "label": "Q", "kind": "number"}])
+    b.add("s", "sum")
+    b.link("l.q", "s.in")
+    b.link("s.out", "final.score")
+    assert errors(check(b.graph)) == []
+    b.graph["nodes"][1]["settings"]["fields"] = []
+    assert one(b.graph, "port-missing").nodes == ["l", "s"]
+
+
 def test_type_mismatch_names_both_nodes_the_link_and_the_in_port():
     b = valid()
-    b.add("f", "factorConst", "Factor")
-    b.link("f.factor", "final.raw")
+    b.add("t", "tick", "Switch")
+    b.link("t.value", "final.raw")
     p = one(b.graph, "type-mismatch")
-    assert set(p.nodes) == {"f", "final"}
+    assert set(p.nodes) == {"t", "final"}
     assert p.links == [b.graph["links"][-1]["id"]]
     assert p.field == "port:raw"
-    assert "Factor" in p.message and "Final score" in p.message
+    assert "Switch" in p.message and "Final score" in p.message
 
 
 def test_every_problem_with_a_field_names_node_and_field():
     b = GraphBuilder("line", "T")
-    b.add("c", "pointsPer", "Per")
-    b.link("c.points", "final.score")
+    b.add("c", "round", "Round it")
+    b.link("c.out", "final.score")
     p = one(b.graph, "needs-input")
-    assert p.nodes == ["c"] and p.field == "port:count"
+    assert p.nodes == ["c"] and p.field == "port:in"
+
+
+def test_min_and_max_need_two_values():
+    b = GraphBuilder("line", "T")
+    b.add("one", "number", value="1")
+    b.add("lowest", "min", "Lowest")
+    b.link("one.value", "lowest.values")
+    b.link("lowest.out", "final.score")
+    p = one(b.graph, "needs-input")
+    assert (p.nodes, p.field) == (["lowest"], "port:values")
 
 
 def test_too_many_links_into_one_port():
     b = valid()
-    b.add("six", "fixed", points=6)
-    b.link("six.points", "if_exit.value")
+    b.add("six", "number", value="6")
+    b.link("six.value", "if_exit.then")
     p = one(b.graph, "too-many")
-    assert p.nodes == ["if_exit"] and p.field == "port:value" and len(p.links) == 2
+    assert p.nodes == ["if_exit"] and p.field == "port:then" and len(p.links) == 2
 
 
 def test_cycle():
     b = GraphBuilder("line", "T")
-    b.add("a", "floor", "A")
-    b.add("b", "floor", "B")
+    b.add("a", "round", "A")
+    b.add("b", "round", "B")
     b.link("a.out", "b.in")
     b.link("b.out", "a.in")
     b.link("b.out", "final.score")
@@ -181,7 +206,7 @@ def test_cycle():
 
 def test_dangling_calculation_is_an_error():
     b = valid()
-    b.add("lonely", "fixed", "Lonely")
+    b.add("lonely", "number", "Lonely")
     p = one(b.graph, "dangling")
     assert p.nodes == ["lonely"]
 
@@ -210,60 +235,171 @@ def test_a_bind_on_a_calculation_node_is_cleared_with_a_note_and_the_graph_is_un
     assert five["binds"] == "line.exit"
 
 
-def _list_graph(**settings):
-    b = GraphBuilder("line", "T")
-    b.add(
-        "rows", "list", "Rows", binds="line.victims",
-        fields=[{"key": "kind", "label": "Kind", "kind": "choice"}, {"key": "n", "label": "N", "kind": "count"}],
-    )  # fmt: skip
-    settings = {"lookup": "category", "by": ["kind"], "table": {"live": 1}} | settings
-    b.add("t", "table", "Table", **settings)
-    b.link("rows.rows", "t.rows")
-    b.link("t.points", "final.score")
-    return b
-
-
-def test_a_table_field_that_is_missing_or_of_the_wrong_kind():
-    assert errors(check(_list_graph().graph)) == []
-    missing = one(_list_graph(by=["gone"]).graph, "field-missing")
-    assert (set(missing.nodes), missing.field) == ({"t", "rows"}, "by0")
-    wrong = one(_list_graph(by=["n"]).graph, "field-kind")
-    assert (set(wrong.nodes), wrong.field) == ({"t", "rows"}, "by0")
-
-
-def test_an_empty_table():
-    p = one(_list_graph(table={}).graph, "table-empty")
-    assert (p.nodes, p.field) == (["t"], "table")
-
-
-def test_floor_without_a_number():
-    b = valid()
-    b.add("fl", "floor", "Floor", value=None)
-    b.link("five.points", "fl.in")
-    b.link("fl.out", "final.raw")
-    p = one(b.graph, "no-value")
-    assert (p.nodes, p.field) == (["fl"], "value")
-
-
 def test_capped_needs_a_highest_value():
-    b = valid()
+    b = GraphBuilder("line", "T")
     b.add("cap", "capped", "Attempts", max=0, binds="line.lops_total")
-    b.add("pp", "pointsPer", "Per")
-    b.link("cap.count", "pp.count")
-    b.link("pp.points", "final.raw")
+    b.link("cap.count", "final.score")
     p = one(b.graph, "capped-max")
     assert (p.nodes, p.field) == (["cap"], "max")
 
 
-def _scaled(*, rounding):
+# Numbers, settings -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [None, "", "  ", "abc", "1.2345678", "1e3"])
+def test_a_number_needs_a_valid_decimal(value):
     b = GraphBuilder("line", "T")
-    b.add("five", "fixed", points=5)
-    b.add("f", "factorConst")
+    b.add("n", "number", "Bonus", value=value)
+    b.link("n.value", "final.score")
+    p = one(b.graph, "number-value")
+    assert (p.nodes, p.field) == (["n"], "value") and "Bonus" in p.message
+
+
+@pytest.mark.parametrize("value", [["1"], 1.5, True, {"a": 1}])
+def test_a_number_of_the_wrong_kind_is_a_setting_type_error(value):
+    b = GraphBuilder("line", "T")
+    b.add("n", "number", value=value)
+    b.link("n.value", "final.score")
+    assert one(b.graph, "setting-type").field == "value"
+
+
+def _lookup(values):
+    b = GraphBuilder("line", "T")
+    b.add("i", "count")
+    b.add("x", "lookup", "Points by try", values=values)
+    b.link("i.count", "x.index")
+    b.link("x.out", "final.score")
+    return b.graph
+
+
+def test_a_lookup_needs_numbers():
+    assert errors(check(_lookup(["5", 3, "0"]))) == []
+    p = one(_lookup([]), "lookup-empty")
+    assert (p.nodes, p.field) == (["x"], "values")
+    p = one(_lookup(["5", "many"]), "setting-type")
+    assert p.field == "values" and "many" in p.message
+    assert one(_lookup("5"), "setting-type").field == "values"
+    assert one(_lookup([1.5]), "setting-type").field == "values"
+
+
+def test_a_compare_op_must_be_one_of_the_five():
+    b = GraphBuilder("line", "T")
+    b.add("a", "count")
+    b.add("c", "compare", op="gte")
+    b.link("a.count", "c.a")
+    b.link("a.count", "c.b")
+    b.add("one", "number", value="1")
+    b.add("w", "if")
+    b.link("c.result", "w.condition")
+    b.link("one.value", "w.then")
+    b.link("one.value", "w.else")
+    b.link("w.out", "final.score")
+    assert errors(check(b.graph)) == []
+    b.graph["nodes"][2]["settings"]["op"] = "between"
+    assert one(b.graph, "setting-type").field == "op"
+
+
+def test_list_fields_must_be_well_formed():
+    def graph(fields):
+        b = GraphBuilder("line", "T")
+        b.add("l", "list", "Rows", fields=fields)
+        b.add("c", "count_yes")
+        b.link("l.ok", "c.in")
+        b.link("c.out", "final.score")
+        return b.graph
+
+    good = [{"key": "ok", "label": "Ok", "kind": "tick"}]
+    assert errors(check(graph(good))) == []
+    for bad in (
+        [*good, {"key": "ok", "kind": "tick"}],
+        [*good, {"key": "", "kind": "tick"}],
+        [*good, {"key": "x", "kind": "table"}],
+        [*good, {"key": "k", "kind": "choice"}],
+        [*good, {"key": "k", "kind": "choice", "options": [{"key": "a"}, {"key": "a"}]}],
+        [*good, "text"],
+    ):
+        assert any(p.code == "setting-type" and p.field == "fields" for p in check(graph(bad))), bad
+    broken = graph(good)
+    broken["nodes"][1]["settings"]["fields"] = "x"
+    assert one(broken, "setting-type").field == "fields"
+
+
+# Shapes and fractions ----------------------------------------------------------------------------
+
+
+def _rows(*extra_fields):
+    b = GraphBuilder("line", "T")
+    fields = [
+        {"key": "ok", "label": "Ok", "kind": "tick"},
+        {"key": "q", "label": "Q", "kind": "number"},
+        *extra_fields,
+    ]
+    b.add("l", "list", "Rows", fields=fields)
+    return b
+
+
+def test_a_reducer_needs_a_column():
+    b = GraphBuilder("line", "T")
+    b.add("c", "count")
+    b.add("s", "sum", "Total")
+    b.link("c.count", "s.in")
+    b.link("s.out", "final.score")
+    p = one(b.graph, "needs-column")
+    assert (p.nodes, p.field) == (["s"], "port:in")
+    for kind in ("running_sum", "product"):
+        b2 = GraphBuilder("line", "T")
+        b2.add("c", "count")
+        b2.add("s", kind)
+        b2.link("c.count", "s.in")
+        b2.link("s.out", "final.score")
+        assert any(p.code == "needs-column" for p in check(b2.graph))
+
+
+def test_a_column_survives_arithmetic_and_a_reducer_makes_it_one_value_again():
+    b = _rows()
+    b.add("ten", "number", value="10")
+    b.add("plus", "add")
+    b.many(["l.q", "ten.value"], "plus.terms")
+    b.add("run", "running_sum")
+    b.link("plus.out", "run.in")
+    b.add("s", "sum")
+    b.link("run.out", "s.in")
+    b.link("s.out", "final.score")
+    assert errors(check(b.graph)) == []
+
+
+def test_columns_of_two_lists_cannot_be_combined():
+    b = _rows()
+    b.add("m", "list", "Other", fields=[{"key": "q", "label": "Q", "kind": "number"}])
+    b.add("plus", "add", "Mixed")
+    b.many(["l.q", "m.q"], "plus.terms")
+    b.add("s", "sum")
+    b.link("plus.out", "s.in")
+    b.link("s.out", "final.score")
+    p = one(b.graph, "column-mismatch")
+    assert p.nodes[0] == "plus" and {"l", "m"} <= set(p.nodes)
+
+
+def test_a_column_at_final_is_refused_and_a_sum_fixes_it():
+    b = _rows()
+    b.link("l.q", "final.score")
+    p = one(b.graph, "column-at-final")
+    assert (set(p.nodes), p.field) == ({"final", "l"}, "port:score") and "Sum" in p.message
+    b2 = _rows()
+    b2.add("s", "sum")
+    b2.link("l.q", "s.in")
+    b2.link("s.out", "final.score")
+    assert errors(check(b2.graph)) == []
+
+
+def _scaled(*, rounding, value="1.5"):
+    b = GraphBuilder("line", "T")
+    b.add("five", "number", value="5")
+    b.add("f", "number", value=value)
     b.add("m", "multiply", "Multiply")
-    b.link("five.points", "m.points")
-    b.link("f.factor", "m.factors")
+    b.many(["five.value", "f.value"], "m.factors")
     if rounding:
-        b.add("r", "rounding")
+        b.add("r", "round")
         b.link("m.out", "r.in")
         b.link("r.out", "final.score")
     else:
@@ -271,14 +407,109 @@ def _scaled(*, rounding):
     return b
 
 
-def test_a_fraction_reaching_final_without_rounding_is_refused_and_a_rounding_node_fixes_it():
+def test_a_fraction_reaching_final_without_round_is_refused_and_a_round_node_fixes_it():
     p = one(_scaled(rounding=False).graph, "fraction-at-final")
     assert (set(p.nodes), p.field) == ({"final", "m"}, "port:score")
-    assert "rounding" in p.message
+    assert "Round" in p.message
     assert errors(check(_scaled(rounding=True).graph)) == []
+
+
+def test_a_whole_decimal_is_not_a_fraction_but_divide_is():
+    assert errors(check(_scaled(rounding=False, value="2.0").graph)) == []
+    b = GraphBuilder("line", "T")
+    b.add("a", "count")
+    b.add("two", "number", value="2")
+    b.add("d", "divide")
+    b.link("a.count", "d.a")
+    b.link("two.value", "d.b")
+    b.link("d.out", "final.score")
+    assert one(b.graph, "fraction-at-final").nodes == ["final", "d"]
 
 
 def test_the_raw_port_needs_rounding_too():
     b = _scaled(rounding=True)
     b.link("m.out", "final.raw")
     assert one(b.graph, "fraction-at-final").field == "port:raw"
+
+
+def test_a_fraction_travels_through_if_min_sum_and_lookup_but_not_through_compare_or_count_yes():
+    # lookup with a decimal value, summed over rows
+    b = _rows()
+    b.add("x", "lookup", values=["0.5", "1"])
+    b.link("l.q", "x.index")
+    b.add("s", "sum")
+    b.link("x.out", "s.in")
+    b.link("s.out", "final.score")
+    assert one(b.graph, "fraction-at-final").nodes == ["final", "s"]
+    # compare of a fraction and count_yes are whole
+    b = _rows()
+    b.add("half", "number", value="0.5")
+    b.add("c", "compare", op="gt")
+    b.link("l.q", "c.a")
+    b.link("half.value", "c.b")
+    b.add("cy", "count_yes")
+    b.link("c.result", "cy.in")
+    b.link("cy.out", "final.score")
+    assert errors(check(b.graph)) == []
+    # if(cond, 0.5, 1)
+    b = GraphBuilder("line", "T")
+    b.add("t", "tick")
+    b.add("half", "number", value="0.5")
+    b.add("one", "number", value="1")
+    b.add("w", "if")
+    b.link("t.value", "w.condition")
+    b.link("half.value", "w.then")
+    b.link("one.value", "w.else")
+    b.link("w.out", "final.score")
+    assert one(b.graph, "fraction-at-final").nodes == ["final", "w"]
+
+
+def test_a_time_may_not_be_a_column_but_a_fraction_is_fine_there():
+    b = GraphBuilder("line", "T")
+    b.add("half", "number", value="0.5")
+    b.add("one", "number", value="1")
+    b.link("one.value", "final.score")
+    b.link("half.value", "final.time")
+    assert errors(check(b.graph)) == []
+
+
+def _divide(divisor_value):
+    b = GraphBuilder("line", "T")
+    b.add("a", "count")
+    b.add("z", "number", "Nothing", value=divisor_value)
+    b.add("d", "divide", "Share")
+    b.add("r", "round")
+    b.link("a.count", "d.a")
+    b.link("z.value", "d.b")
+    b.link("d.out", "r.in")
+    b.link("r.out", "final.score")
+    return b.graph
+
+
+def test_dividing_by_a_constant_zero_is_refused():
+    p = one(_divide("0.0"), "divide-by-zero")
+    assert (set(p.nodes), p.field) == ({"d", "z"}, "port:b") and "Share" in p.message
+    assert errors(check(_divide("2"))) == []
+
+
+def test_a_divisor_that_is_not_a_constant_is_not_refused_by_the_check():
+    g = _divide("2")
+    g["nodes"][1] = {"id": "z", "type": "count", "label": "Count", "settings": {}, "binds": ""}
+    assert not problems(g, "divide-by-zero")
+
+
+def test_the_exponent_may_not_be_a_fraction():
+    def power(exponent):
+        b = GraphBuilder("line", "T")
+        b.add("base", "number", value="2")
+        b.add("e", "number", value=exponent)
+        b.add("p", "power", "Growth")
+        b.link("base.value", "p.base")
+        b.link("e.value", "p.exponent")
+        b.link("p.out", "final.score")
+        return b.graph
+
+    assert errors(check(power("3"))) == []
+    p = one(power("2.5"), "exponent-fraction")
+    assert (p.nodes, p.field) == (["p"], "port:exponent")
+    assert "Growth" in p.message
