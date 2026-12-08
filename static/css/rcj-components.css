@@ -459,7 +459,7 @@ fieldset:disabled .score-reset { display: none; }
 .avail-span[hidden], .avail-times[hidden] { display: none; }
 .avail-radio { display: inline-flex; align-items: center; gap: .35rem; margin: 0; }
 .avail-times { display: inline-flex; align-items: center; gap: .5rem; }
-.avail-times input { width: 7.5rem; flex: none; }
+.avail-times input { width: 9.5rem; flex: none; }
 .avail-day .invalid-feedback { flex-basis: 100%; }
 [data-field-short] { max-width: 6rem; }
 .card-notices:empty { display: none; }
