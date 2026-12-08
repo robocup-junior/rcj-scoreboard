@@ -1,5 +1,7 @@
 # Rescue rule sets as graphs (design)
 
+> **Superseded in part (format version 3):** the node catalogue below was replaced by generic math nodes, decided in [2026-12-08-rescue-rule-graph-math-nodes.md](2026-12-08-rescue-rule-graph-math-nodes.md). The Rescue-specific nodes (Points per, Deduction, Bonus, Fixed points, Factor fixed/count/list, Floor, Ceiling, Rounding, Condition, Table, Row count) are gone; a wire carries a number or a yes/no, and a List gives columns. The intent, goals and the editor design below still hold. The current format is the "Version 3" section of the format doc.
+
 Supersedes the form editor of PR #592. Branch `feat/rescue-rules-graph`, started from `feat/rescue-rules` (#592); the new PR says "Supersedes #592", and #592 is closed when it opens.
 
 Format: [2026-12-05-rescue-rule-graph-format.md](2026-12-05-rescue-rule-graph-format.md). Plan: [../plans/2026-12-05-rescue-rule-graph.md](../plans/2026-12-05-rescue-rule-graph.md), whose "Findings against the design and the code" section is **Resolved in the plan** (evacuation wiring, the 9 bundled rule sets, dropped `filledBy`, unwired line/maze time, oracle parity, old-format rows, breakdown readers).

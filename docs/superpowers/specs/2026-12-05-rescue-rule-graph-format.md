@@ -1,4 +1,84 @@
-# Rule graph format, version 2
+# Rule graph format
+
+**Current: version 3** (this section). Everything after "Versions 1 and 2 (history)" describes the node catalogue of versions 1 and 2, which is gone: the Rescue-specific nodes (`pointsPer`, `table`, `factor*`, `condition`...) no longer exist. A reader converts a stored version 1 or 2 graph to the same rule in version 3 when it reads it (`rescue/rules/graph/upgrade.py`; each old node becomes the generic nodes below, ids `<old id>.<part>`, wires re-pointed, `pos` spread; the content hash is of the converted form) and refuses a version above 3. Why and how it was decided: `2026-12-08-rescue-rule-graph-math-nodes.md`.
+
+## Version 3
+
+A rule set is a graph of **input nodes** (what the judge records), **generic math nodes** and exactly one **Final score** node, joined by **links** that carry a **number** or a **yes/no**. There are no points, counts, factors, time or list wire types: a value is a number (an exact `Fraction`, shown with at most 6 decimals) or a yes/no, and its *shape* is a **scalar** or a **column** (one value per row of one List input, worked out from the wiring and shown as `per row`). A scalar combines with a column row by row; two columns of different Lists do not combine. Code: `rescue/rules/graph/` (`model` and `fields` read, `upgrade`, `catalogue` and `nodes` the types, `check`, `evaluate`, `units`, `summary`, `dryrun`).
+
+The JSON envelope is as in version 2 below, with `"version": 3`, nodes `{id, type, label, settings, binds?, pos?}` and links `{id, type, from: {node, port}, to: {node, port}, settings?}`. Link `type` is `number` or `yesno` (the type of its two ports). Links have no `cap` any more: use a Lowest node. Every `settings` value is a string, an integer, a bool, a list or an object; a decimal is a **string** such as `"1.4"` (at most 6 decimals) so a stored graph never depends on float parsing.
+
+### Node types (27)
+
+Inputs (outputs only; each also has `label` and `binds`):
+
+| type | ports | settings | meaning |
+|---|---|---|---|
+| `tick` | `value` yesno | - | a yes/no |
+| `ticks` | `ticked` number | `countAs`: `one` \| `number`, `perRun` (bool) | how many ticks were done, or their weights added |
+| `count` | `count` number | `min`, `max` (null = open) | a whole number |
+| `capped` | `count` number | `max` (>= 1) | 0..max |
+| `time` | `time` number | `limit` (seconds, null = none) | seconds; an unrecorded time is `none` and only survives to Final's `time` |
+| `list` | one column per field (`shape: row`) | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, min?, max?, options?: [{key, label}]}]` | rows with fields. A `tick` field gives a yes/no column, `count`/`capped`/`number` a number column, a `choice` one yes/no column per option, port label `<field>: <option>` |
+
+Numbers and arithmetic (elementwise: scalar or column):
+
+| type | ports in | out | settings |
+|---|---|---|---|
+| `number` | - | `value` | `value`: decimal string |
+| `add` | `terms` 1..* | `out` | - |
+| `subtract` | `a`, `b` | `out` | - |
+| `multiply` | `factors` 1..* | `out` | - |
+| `divide` | `a`, `b` | `out` | - (a zero divisor gives 0 when judging; the dry run refuses it) |
+| `power` | `base`, `exponent` | `out` | - (exponent floored and clamped to 0..1000) |
+| `min` (Lowest), `max` (Highest) | `values` 2..* | `out` | - |
+| `round` | `in` | `out` | - (half up, toward +infinity) |
+| `compare` | `a`, `b` | `result` yesno | `op`: `gt` \| `gte` \| `lt` \| `lte` \| `eq` |
+| `if` | `condition` yesno, `then`, `else` | `out` | - |
+| `and`, `or` | `inputs` yesno 1..* | `result` yesno | - |
+| `not` | `in` yesno | `result` yesno | - |
+
+Over columns:
+
+| type | in | out | meaning |
+|---|---|---|---|
+| `sum`, `product` | number column | number | the rows added / multiplied |
+| `count_yes` | yes/no column | number | how many rows say yes |
+| `running_count` | yes/no column | number column | yes rows **before** this row |
+| `running_sum` | number column | number column | sum over **earlier** rows |
+| `lookup` | `index` number | number | `values`: list of decimal strings; the index is floored and clamped to `0..len-1` |
+
+Final: `final` with `score` 1..1, `raw` 0..1 and `time` 0..1 (all number), no outputs; exactly one per graph.
+
+### Check
+
+Errors: not exactly one `final`; a link whose port is missing or runs the wrong way; a type mismatch (a yes/no into a number input or the reverse; wiring is refused up front by the same rule, with the reason); an input port below `min` or above `max`; a cycle; a node that does not lead to the Final score. And, specific to this version:
+
+| code | when |
+|---|---|
+| `fraction-at-final` | a value that may be a fraction (a Number with decimals, Divide, Power of such a base, anything that adds, multiplies, chooses, sums, runs or looks one up) reaches `final.score` or `final.raw` without a `round`. Fix: add a Round node. `round`, `count_yes`, `running_count` and `compare` make whole numbers |
+| `column-at-final` | a column reaches Final. Fix: add a Sum or a Count yes |
+| `needs-column` | a Sum, Product, Count yes or running node gets a single value |
+| `column-mismatch` | one node combines columns of two different Lists |
+| `divide-by-zero` | a Divide whose divisor is a Number 0 |
+| `exponent-fraction` | a Power whose exponent may be a fraction |
+| `number-value`, `lookup-empty`, `capped-max` | a missing or bad setting |
+
+Warnings (notes): an input nothing scores, an input with no `binds` ("always scores its default"). Each problem carries node ids, link ids and the key of the pop-up field it belongs to.
+
+### Evaluation
+
+Topological order; a node runs when everything wired into it has run. Unbound inputs score their default (Tick no, Count 0, Ticks 0, List no rows, Time none). `and` of nothing is yes, `or` of nothing is no. The result is `final.score`, `final.raw` (the optional raw input, else the score) and `final.time`. Nothing uses floating point. A breakdown lists the non-neutral values in evaluation order.
+
+### Binds
+
+Unchanged: the table under "Binds" below still names the adapter value for each bundled input.
+
+### Versioning
+
+`format` + `version`. A reader of version N refuses a higher version (`GraphFormatError`). Node types are never repurposed; a new meaning is a new type.
+
+## Versions 1 and 2 (history)
 
 Version 2 removed the map-item concept: type `ticks` became `ticks`; `mapItem`, a list's `rows` source and a list field's `by` are gone. A reader still accepts version 1 and upgrades it in memory (the content hash is of the upgraded form); it refuses a higher version.
 

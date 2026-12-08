@@ -1,5 +1,7 @@
 # Rescue rule graph Implementation Plan
 
+> **Superseded in part (format version 3):** the node catalogue the tasks below build (`pointsPer`, `table`, `factorList`, `condition`... with their points/count/factor/list/time wire types) was replaced by generic math nodes (Number, Add, Round, Compare, If, Sum, Look up...) and two wire types, number and yes/no. The package layout, the server-owned editor and the browser tests still follow this plan, with the new nodes. See `docs/superpowers/specs/2026-12-08-rescue-rule-graph-math-nodes.md` and the format doc's "Version 3".
+
 > **Superseded in part:** map items were removed from the rule set afterwards (graph format version 2). `rescue/rules/map_items.py` no longer exists, the input type `tickMap` is `ticks`, and `mapItem`, a list's `rows` source and a list field's `by` are gone; the tasks below describe the first build. See the design and format docs.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
