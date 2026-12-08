@@ -180,11 +180,7 @@ def _release_future_seats(person) -> None:
     RunPerson.objects.filter(
         user=user,
         run__stage__league__tournament=tournament,
-        run__status__in=[
-            RescueRun.Status.PENDING,
-            RescueRun.Status.READY,
-            RescueRun.Status.CANCELLED,
-        ],
+        run__status__in=RescueRun.UNPLAYED_STATUSES,
     ).delete()
     Review.objects.filter(
         reviewer=user,
