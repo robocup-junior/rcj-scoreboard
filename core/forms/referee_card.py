@@ -101,6 +101,7 @@ class RefereeCardMixin:
                 "you join as a volunteer now either way."
             )
         self.fields["conflict_teams"] = conflict_teams_field(
+            schools=False,
             required=False,
             label="Teams you must not referee",
             help_text=(

@@ -647,9 +647,9 @@ def _warn_replaced_windows(row: ParsedRow, tournament, tz) -> None:
     wanted = sorted(windows_from_iso(row.data.get("windows", [])))
     if have and have != wanted:
         before = "; ".join(format_window(start, end, tz) for start, end in have)
+        after = "the file's windows replace it" if wanted else "all their windows are removed"
         row.warnings["replaced_windows"] = (
-            f"Joins {person.full_name}, who already gave availability ({before}): the file's "
-            "windows replace it."
+            f"Joins {person.full_name}, who already gave availability ({before}): {after}."
         )
 
 

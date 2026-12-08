@@ -587,6 +587,21 @@ def test_a_create_row_with_the_availability_column_says_it_replaces_the_persons_
     )
 
 
+def test_a_create_row_with_a_blank_availability_cell_says_the_persons_windows_are_removed(
+    host_client, tournament, league
+):
+    person = PersonFactory(tournament=tournament, first_name="Mia", last_name="Schulz", email="")
+    save_days(person, {tournament.start_date: None})
+    header = "first_name,last_name,eligible_leagues,available_windows"
+    response = _upload(host_client, tournament, "Mia,Schulz,IR,", header=header)
+    assert response.status_code == 200
+    assert b"already gave availability" in response.content
+    assert b"all their windows are removed" in response.content
+    assert b"windows replace it" not in response.content
+    _confirm(host_client, tournament)
+    assert not person.availability.exists()
+
+
 def test_the_preview_finds_a_person_joined_through_their_sign_in_account(
     host_client, tournament, league
 ):

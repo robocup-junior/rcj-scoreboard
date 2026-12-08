@@ -796,6 +796,7 @@ def test_the_card_names_teams_without_their_schools(client, volunteer, public_to
     html = client.get(volunteer_url(public_tournament)).content.decode()
     assert "Alpha" in html and "Beta" in html
     assert "Gymnasium Nord" not in html
+    assert 'data-search-label="Find a team"' in html
     assert "Only the organizers and the Soccer committee see these answers." in html
 
 

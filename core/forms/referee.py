@@ -67,12 +67,14 @@ def _choice_ids(choices) -> set[int]:
 
 
 class ConflictTeamsField(forms.TypedMultipleChoiceField):
-    """Team checkboxes; ``also_valid`` ids (existing conflicts) pass without being offered."""
+    """Team checkboxes; ``also_valid`` ids (existing conflicts) pass without being offered.
 
-    def __init__(self, **kwargs):
-        super().__init__(
-            coerce=int, widget=PickList(search_label="Find a team or school"), **kwargs
-        )
+    ``schools`` says whether the choices name the teams' schools (see
+    :func:`conflict_team_choices`); the search label offers schools only then."""
+
+    def __init__(self, *, schools=True, **kwargs):
+        search_label = "Find a team or school" if schools else "Find a team"
+        super().__init__(coerce=int, widget=PickList(search_label=search_label), **kwargs)
         self.also_valid: frozenset[str] = frozenset()
 
     def valid_value(self, value):
