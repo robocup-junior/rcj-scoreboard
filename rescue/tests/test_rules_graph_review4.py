@@ -1,7 +1,6 @@
 """Review 4: the editor takes only today's version and bounded input; a forged stored row stays bounded;
 the stage Rules card, the judge and re-score messages, and small guards."""
 
-import copy
 import json
 import re
 import time
@@ -11,16 +10,15 @@ import pytest
 from django.contrib.messages import get_messages
 
 from rescue.rules import rescore
-from rescue.rules.graph import model, upgrade
-from rescue.rules.graph.check import check, errors
+from rescue.rules.graph import model
+from rescue.rules.graph.check import check
 from rescue.rules.graph.fields import read_settings
 from rescue.rules.graph.units import MAX_ROWS
 from rescue.rules.models import RescueStageRules, content_hash
-from rescue.rules.service import rule_set_for
-from rescue.tests.graph_builder import GraphBuilder, set_node
+from rescue.rules.service import NoRuleSet, rule_set_for
+from rescue.tests.graph_builder import GraphBuilder, bundled, set_node
 from rescue.tests.test_rules_graph_editor import _editor, _post
 from rescue.tests.test_rules_graph_storage import _stage_url
-from rescue.tests.test_rules_graph_upgrade import V2, Old, _kind, _rows
 from rescue.tests.test_rules_service import _scored_run
 
 pytestmark = pytest.mark.django_db
@@ -33,24 +31,22 @@ def _use(rule_set, definition):
     rule_set.save()
 
 
-# --- version 3 only, and the caps come first ----------------------------------------------------
+# --- today's version only, and the caps come first ----------------------------------------------------
 
 
-@pytest.mark.parametrize("version", [1, 2, None])
-def test_a_post_that_is_not_version_3_is_refused_before_any_upgrade(client, version):
+@pytest.mark.parametrize("version", [1, 2, model.VERSION - 1, model.VERSION + 1, None])
+def test_a_post_that_is_not_the_current_version_is_refused(client, version):
     _stage, rule_set, url, _graph = _editor(client)
-    old = copy.deepcopy(V2["Rescue Line 2026"])
+    old = bundled("Rescue Line 2026")
     if version is None:
         del old["version"]
     else:
         old["version"] = version
     before = rule_set.definition
-    with mock.patch.object(upgrade, "upgrade", side_effect=AssertionError("upgraded a post")):
-        for action in ACTIONS:
-            resp = _post(client, url, old, action)
-            assert resp.status_code == 400, action
-            text = resp.content.decode()
-            assert "works on version 3 rule graphs" in text, action
+    for action in ACTIONS:
+        resp = _post(client, url, old, action)
+        assert resp.status_code == 400, action
+        assert f"works on version {model.VERSION} rule graphs" in resp.content.decode(), action
     rule_set.refresh_from_db()
     assert rule_set.definition == before
 
@@ -72,7 +68,7 @@ def _oversized():
          "to": {"node": "c", "port": "d"}}
         for i in range(1500)
     ]  # fmt: skip
-    base = {"format": model.FORMAT, "version": 3, "name": "x", "league": "line"}
+    base = {"format": model.FORMAT, "version": model.VERSION, "name": "x", "league": "line"}
     return {
         "5000 nodes": {**base, "nodes": nodes, "links": []},
         "30000 fields": {**base, "nodes": [huge], "links": []},
@@ -102,55 +98,17 @@ def test_an_oversized_post_is_refused_before_any_parse_work(client, which):
             assert time.perf_counter() - started < 5
 
 
-def test_a_stored_version_2_row_still_converts_and_its_editor_page_posts_version_3(client):
+@pytest.mark.parametrize("version", [1, 3, model.VERSION + 1])
+def test_a_stored_graph_of_another_version_is_unreadable_and_its_editor_opens_empty(
+    client, version
+):
     stage, rule_set, url, _graph = _editor(client)
-    _use(rule_set, V2["Rescue Line 2026"])
-    assert model.read(rule_set_for(stage).definition)["version"] == 3
+    _use(rule_set, {**bundled("Rescue Line 2026"), "version": version})
+    with pytest.raises(NoRuleSet):
+        rule_set_for(stage)
     resp = client.get(url)
-    assert resp.status_code == 200
-    assert json.loads(resp.context["graph_text"])["version"] == 3
-    assert _post(client, url, json.loads(resp.context["graph_text"]), "check").status_code == 200
-
-
-# --- a forged stored row stays bounded ----------------------------------------------------------
-
-
-def _table(by, fields):
-    g = Old()
-    _rows(g, fields, lookup="category", by=by, rowsWhere="", table={})
-    g.wire("t.points", "final.score")
-    return g.graph
-
-
-@pytest.mark.parametrize(
-    "by, fields",
-    [
-        (["kind"] * 30, [_kind("kind", *"abcde")]),  # repeats: 5**30 combinations
-        ([f"k{i}" for i in range(11)], [_kind(f"k{i}", "a", "b") for i in range(11)]),  # > 10
-        ([f"k{i}" for i in range(4)], [_kind(f"k{i}", *"abcdef") for i in range(4)]),  # 6**4 > 1000
-    ],
-    ids=["repeats", "over-ten", "too-many-rows"],
-)
-def test_a_forged_stored_table_category_is_converted_bounded_and_reported_as_too_big(by, fields):
-    graph = _table(by, fields)
-    started = time.perf_counter()
-    converted = model.read(graph)
-    assert time.perf_counter() - started < 2
-    assert [p for p in errors(check(converted)) if "at most" in p.message]
-    # the post of the same graph is only 770 characters of version 2 and never reaches the converter
-    assert len(json.dumps(_table(["kind"] * 30, [_kind("kind", *"abcde")]))) < 2000
-
-
-def test_forged_positions_are_not_used_when_a_node_is_added_in_the_converter():
-    b = GraphBuilder("line", "Fraction")
-    b.add("half", "number", "Half", value="1.5")
-    b.link("half.value", "final.score")
-    for pos in ({"x": "a", "y": 5}, {"x": 5, "y": []}, {"x": float("inf"), "y": 1}, {}):
-        graph = copy.deepcopy(b.graph)
-        next(n for n in graph["nodes"] if n["id"] == "final")["pos"] = pos
-        upgrade._round_before_final(graph)
-        rounding = next(n for n in graph["nodes"] if n["id"].endswith(".round"))
-        assert "pos" not in rounding, pos
+    assert resp.status_code == 200 and resp.context["old_format"]
+    assert [n["id"] for n in json.loads(resp.context["graph_text"])["nodes"]] == ["final"]
 
 
 # --- the check is linear in a List node's fields -------------------------------------------------
@@ -169,7 +127,7 @@ def _wide(fields, links):
          "to": {"node": "final", "port": "score"}}
         for i in range(links)
     ]  # fmt: skip
-    return {"format": model.FORMAT, "version": 3, "name": "w", "league": "line",
+    return {"format": model.FORMAT, "version": model.VERSION, "name": "w", "league": "line",
             "nodes": [node, final], "links": wires}  # fmt: skip
 
 
@@ -245,6 +203,7 @@ def test_the_stage_page_keeps_its_rules_card_without_readable_rules(client):
     rules_url = _stage_url("rescue:stage_rules", stage)
     for prepare in (
         lambda: _use(rule_set, {"format": "old", "version": 1}),
+        lambda: _use(rule_set, {**bundled("Rescue Line 2026"), "version": 3}),
         lambda: RescueStageRules.objects.filter(stage=stage).delete(),
     ):
         prepare()

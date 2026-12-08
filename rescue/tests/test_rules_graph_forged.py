@@ -1,4 +1,4 @@
-"""Forged stored graphs and posts never 500: wrong-typed settings in version 1 and 2 graphs, List keys
+"""Forged stored graphs and posts never 500: wrong-typed settings in stored graphs, List keys
 that cannot be part of a port id."""
 
 import copy
@@ -8,10 +8,8 @@ import pytest
 from rescue.rules.graph import dryrun, model
 from rescue.rules.graph.check import check, errors
 from rescue.rules.graph.fields import read_settings
-from rescue.rules.models import content_hash
-from rescue.tests.graph_builder import GraphBuilder
+from rescue.tests.graph_builder import GraphBuilder, bundled
 from rescue.tests.test_rules_graph_editor import _editor, _post
-from rescue.tests.test_rules_graph_upgrade import V2, Old, as_version_1, bundled
 
 pytestmark = pytest.mark.django_db
 
@@ -63,16 +61,9 @@ def _sweep(graph: dict, one_per_type: bool = False):
             yield f"{'.'.join(map(str, path))}={wrong!r}", _put(graph, path, wrong)
 
 
-def _stored(rule_set, graph) -> bool:
-    """Store ``graph`` as the row's rules; False when the row cannot be saved (its shape is refused
-    by the reader, which the reader tests cover)."""
-    try:
-        content_hash(graph)  # the row's hash needs a graph the reader accepts
-    except model.GraphFormatError:
-        return False
+def _stored(rule_set, graph) -> None:
     rule_set.definition = graph
     rule_set.save()
-    return True
 
 
 def _forgeries(graph: dict):
@@ -99,10 +90,9 @@ def _forgeries(graph: dict):
 
 
 @pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Maze 2026"])
-@pytest.mark.parametrize("as_old", [lambda g: g, as_version_1], ids=["version-2", "version-1"])
-def test_a_forged_version_1_or_2_graph_is_read_checked_and_dry_run_without_raising(name, as_old):
+def test_a_forged_graph_is_read_checked_and_dry_run_without_raising(name):
     seen = 0
-    for label, forged in _forgeries(as_old(V2[name])):
+    for label, forged in _forgeries(bundled(name)):
         try:
             graph = model.read(forged)
         except model.GraphFormatError:
@@ -116,31 +106,23 @@ def test_a_forged_version_1_or_2_graph_is_read_checked_and_dry_run_without_raisi
     assert seen > 60
 
 
-def test_forged_stored_version_2_settings_never_500_in_the_editor(client):
-    """A version 2 graph reaches the converter only as a stored row; the editor page renders it."""
+def test_forged_stored_settings_never_500_in_the_editor(client):
+    """A forged graph reaches the editor only as a stored row; the page renders (empty if unreadable)."""
     _stage, rule_set, url, _graph = _editor(client)
-    old = V2["Rescue Line 2026"]
-    forged = [
-        (label, graph)
-        for label, graph in _forgeries(old)
-        if label.startswith(("t_", "fl_", "in_stretches", "in_last", "link 0"))
-        or "liveKind" in label
-        or "kindField" in label
+    forged = list(_forgeries(bundled("Rescue Line 2026")))
+    forged += [
+        (label, g) for label, g in _forgeries(bundled("Rescue Maze 2026")) if "field" in label
     ]
     assert len(forged) > 100
-    forged += [(label, g) for label, g in _forgeries(V2["Rescue Maze 2026"]) if "field" in label]
-    assert len(forged) > 30
     for label, graph in forged[:: max(1, len(forged) // 60)]:
-        if not _stored(rule_set, graph):
-            continue
+        _stored(rule_set, graph)
         resp = client.get(url)
         assert resp.status_code == 200, label
 
 
 GRAPHS = {
-    "line-v2": lambda: V2["Rescue Line 2026"],
-    "maze-v2": lambda: V2["Rescue Maze 2026"],
-    "line-v3": lambda: bundled("Rescue Line 2026"),
+    "line": lambda: bundled("Rescue Line 2026"),
+    "maze": lambda: bundled("Rescue Maze 2026"),
 }
 
 
@@ -165,14 +147,9 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
 
 @pytest.mark.parametrize("which", GRAPHS)
 def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, which):
-    _stage, rule_set, url, _graph = _editor(client)
+    _stage, _rule_set, url, _graph = _editor(client)
     sent = 0
     for label, forged in _sweep(GRAPHS[which](), one_per_type=True):
-        if which.endswith("-v2"):  # an old version is only ever a stored row: render the page
-            if _stored(rule_set, forged):
-                assert client.get(url).status_code == 200, label
-            sent += 2
-            continue
         for action in ("check", "save"):
             resp = _post(client, url, forged, action)
             assert resp.status_code in (200, 302, 400), (label, action, resp.status_code)
@@ -192,44 +169,21 @@ def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client
     ],
     ids=["type-list", "type-dict", "from-port-list", "to-port-dict", "label-number", "nodes-dict"],
 )
-def test_a_malformed_old_graph_is_refused_with_a_sentence(mutate):
-    graph = copy.deepcopy(V2["Rescue Line 2026"])
+def test_a_malformed_graph_is_refused_with_a_sentence(mutate):
+    graph = bundled("Rescue Line 2026")
     mutate(graph)
     with pytest.raises(model.GraphFormatError, match=r"^[A-Z].*\.$"):
         model.read(graph)
 
 
-def test_a_choice_field_whose_options_are_not_a_list_converts_without_raising():
-    graph = copy.deepcopy(V2["Rescue Line 2026"])
+def test_a_choice_field_whose_options_are_not_a_list_checks_without_raising():
+    graph = bundled("Rescue Line 2026")
     lists = [n for n in graph["nodes"] if n["type"] == "list" and n["settings"].get("fields")]
     for n in lists:
         for f in n["settings"]["fields"]:
             f["kind"], f["options"] = "choice", 5
     assert lists
     check(model.read(graph))
-
-
-def test_converting_a_stored_factor_of_zero_scores_zero():
-    for kind in ("factorConst", "factorCount"):
-        g = Old()
-        g.add("p", "fixed", points=100)
-        g.add("c", "count")
-        g.add("f", kind, factorMilli=0)
-        g.add("m", "multiply")
-        g.wire("p.points", "m.points")
-        g.wire("f.factor", "m.factors")
-        if kind == "factorCount":
-            g.wire("c.count", "f.count")
-        g.wire("m.out", "final.score")
-        assert g.score({"c": 3}) == 0, kind
-        assert as_version_1(g.graph)["version"] == 1
-        assert evaluate_old_graph_as_v1(g, {"c": 3}) == 0
-
-
-def evaluate_old_graph_as_v1(g, run):
-    from rescue.rules.graph.evaluate import evaluate
-
-    return evaluate(as_version_1(g.graph), run).score
 
 
 @pytest.mark.parametrize("key", [["x"], {"a": 1}, 5, None, True, ""])

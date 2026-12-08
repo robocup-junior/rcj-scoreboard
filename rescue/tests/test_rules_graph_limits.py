@@ -9,7 +9,7 @@ import pytest
 from rescue.models import RescueRun
 from rescue.rules import preview, rescore
 from rescue.rules.editor_views import graph_problems
-from rescue.rules.graph import dryrun, model
+from rescue.rules.graph import dryrun
 from rescue.rules.graph.check import check, errors
 from rescue.rules.graph.evaluate import NodeError, evaluate
 from rescue.rules.graph.units import MAX_DIGITS, parse_decimal
@@ -21,7 +21,6 @@ from rescue.tests.test_judging_simulation import (
 from rescue.tests.test_judging_simulation import _simulation_run, _simulation_stage
 from rescue.tests.test_rules_graph_editor import _editor, _post
 from rescue.tests.test_rules_graph_storage import _use_definition
-from rescue.tests.test_rules_graph_upgrade import Old
 from rescue.tests.test_rules_service import _host_client, _scored_run
 from rescue.tests.views_helpers import _run_stage
 
@@ -196,13 +195,3 @@ def test_re_scoring_and_try_say_the_rules_cannot_score_the_run_never_500(client)
     assert run.score == 25
     tried = preview.try_it(rule_set, b.graph, str(run.pk))
     assert "“Final score” gives a score of" in tried["error"]
-
-
-def test_a_quantity_table_key_over_the_cap_is_ignored_not_built():
-    g = Old()
-    g.add("l", "list", fields=[{"key": "kits", "label": "Kits", "kind": "count"}])
-    g.add("t", "table", lookup="quantity", field="kits", table={"1": 10, "2": 30, "1000000": 99})
-    g.wire("l.rows", "t.rows")
-    g.wire("t.points", "final.score")
-    pick = next(n for n in model.read(g.graph)["nodes"] if n["id"] == "t.pick")
-    assert len(pick["settings"]["values"]) == 3  # 0, 1, 2: the key 10**6 is ignored

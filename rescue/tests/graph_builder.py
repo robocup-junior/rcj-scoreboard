@@ -4,6 +4,10 @@ The graph starts with its ``final`` node. ``add`` fills catalogue defaults; ``li
 link type from the source port.
 """
 
+import copy
+import json
+
+from rescue.rules import library
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import new_node, port_of
 
@@ -62,3 +66,9 @@ class GraphBuilder:
 def set_node(graph: dict, node_id: str, **settings) -> None:
     """Change settings of one node of a stored graph, in place."""
     model.node(graph, node_id)["settings"].update(settings)
+
+
+def bundled(name: str) -> dict:
+    """A copy of one bundled rule graph, by rule set name."""
+    entries = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
+    return copy.deepcopy(next(e["definition"] for e in entries if e["name"] == name))

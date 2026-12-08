@@ -18,9 +18,8 @@ from rescue.rules.graph.fields import current_values, read_settings
 from rescue.rules.graph.nodes import NODE_FUNCS
 from rescue.rules.graph.summary import summaries_json
 from rescue.rules.models import content_hash
-from rescue.tests.graph_builder import GraphBuilder, set_node
+from rescue.tests.graph_builder import GraphBuilder, bundled, set_node
 from rescue.tests.test_rules_graph_editor import _editor, _post
-from rescue.tests.test_rules_graph_upgrade import V2, as_version_1
 
 pytestmark = pytest.mark.django_db
 
@@ -53,7 +52,6 @@ FORGED = [
     ("number", {"value": True}),
     ("lookup", {"values": "nope"}),
     ("list", {"fields": "nope"}),
-    ("ticks", {"countAs": []}),
     ("count", {"max": "5"}),
     ("capped", {"max": "x"}),
     ("time", {"limit": True}),
@@ -234,30 +232,25 @@ def _stored(rule_set, definition):
     rule_set.save()
 
 
-@pytest.mark.parametrize("old", [lambda g: g, as_version_1], ids=["version-2", "version-1"])
-def test_a_stored_old_graph_opens_converted_in_the_editor_and_shows_its_inputs_on_the_rules_page(
-    client, old
-):
+def test_a_stored_graph_opens_in_the_editor_and_shows_its_inputs_on_the_rules_page(client):
     stage, rule_set, url, _graph = _editor(client)
-    stored = old(V2["Rescue Line 2026"])
+    stored = bundled("Rescue Line 2026")
     _stored(rule_set, stored)
-    converted = model.read(stored)
-    assert converted["version"] == 3 and stored["version"] < 3
     resp = client.get(url)
     assert resp.status_code == 200 and "old format" not in resp.content.decode()
     shown = json.loads(resp.context["graph_text"])
-    assert shown["version"] == 3 and {n["id"] for n in shown["nodes"]} == {
-        n["id"] for n in converted["nodes"]
+    assert shown["version"] == model.VERSION and {n["id"] for n in shown["nodes"]} == {
+        n["id"] for n in stored["nodes"]
     }
     assert resp.context["base_hash"] == content_hash(stored)
-    assert set(resp.context["rg_data"]["ports"]) == {n["id"] for n in converted["nodes"]}
+    assert set(resp.context["rg_data"]["ports"]) == {n["id"] for n in stored["nodes"]}
     first = {}
-    for n in converted["nodes"]:
+    for n in stored["nodes"]:
         first.setdefault(n["type"], n["id"])
-    for node_id in first.values():  # every kind of converted node opens in its pop-up
-        assert _post(client, url, converted, "node_form", node=node_id).status_code == 200, node_id
-    assert _post(client, url, converted, "check").status_code == 200
-    expected = [n["label"] for n in converted["nodes"] if NODE_TYPES[n["type"]].kind == "input"]
+    for node_id in first.values():  # every kind of node opens in its pop-up
+        assert _post(client, url, stored, "node_form", node=node_id).status_code == 200, node_id
+    assert _post(client, url, stored, "check").status_code == 200
+    expected = [n["label"] for n in stored["nodes"] if NODE_TYPES[n["type"]].kind == "input"]
     rules = client.get(
         reverse(
             "rescue:stage_rules",
@@ -270,11 +263,9 @@ def test_a_stored_old_graph_opens_converted_in_the_editor_and_shows_its_inputs_o
     )
     assert rules.status_code == 200
     assert [n["label"] for n in rules.context["inputs"]] == expected and expected
-    # Saving the converted graph with a change stores version 3.
-    set_node(converted, "fx_5.out", value="6")
-    assert _post(client, url, converted, "save").status_code == 302
+    set_node(stored, "fx_5.out", value="6")
+    assert _post(client, url, stored, "save").status_code == 302
     rule_set.refresh_from_db()
-    assert rule_set.definition["version"] == 3
     assert model.node(rule_set.definition, "fx_5.out")["settings"]["value"] == "6"
 
 

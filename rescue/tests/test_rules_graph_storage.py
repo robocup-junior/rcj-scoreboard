@@ -6,10 +6,11 @@ import pytest
 from django.urls import reverse
 
 from rescue.models import RescueRun
-from rescue.rules import preview, rescore
+from rescue.rules import library, preview, rescore
+from rescue.rules.graph import model
 from rescue.rules.service import NoRuleSet, rule_set_for, score_run
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from rescue.tests.graph_builder import GraphBuilder, set_node
+from rescue.tests.graph_builder import GraphBuilder, bundled, set_node
 from rescue.tests.test_judging_line import _judge_url as line_judge_url
 from rescue.tests.test_judging_maze import _judge_url as maze_judge_url
 from rescue.tests.test_judging_simulation import (
@@ -57,7 +58,12 @@ def test_changing_a_setting_makes_a_new_version():
     assert rule_set.current_version().number == before.number + 1
 
 
-def test_a_rule_set_in_the_old_format_never_500s(client):
+@pytest.mark.parametrize(
+    "stored",
+    [OLD_FORMAT, {**bundled("Rescue Line 2026"), "version": 3}],
+    ids=["schema-1", "graph-version-3"],
+)
+def test_a_rule_set_in_an_old_format_never_500s(client, stored):
     line = _run_stage()
     maze = _run_stage(stage_type="maze")
     sim = _simulation_stage()
@@ -69,7 +75,7 @@ def test_a_rule_set_in_the_old_format_never_500s(client):
     for stage, judge_url, run_map, post in cases:
         tournament = stage.league.tournament
         _host_client(client, tournament)
-        _use_definition(stage, OLD_FORMAT)
+        _use_definition(stage, stored)
         run = (
             _simulation_run(stage, status=RescueRun.Status.PENDING)
             if run_map is None
@@ -158,3 +164,13 @@ def test_a_node_that_fails_on_a_run_is_no_rule_set_not_a_crash():
     run = RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage))
     with pytest.raises(NoRuleSet, match="cannot score"):
         score_run(run, {})
+
+
+def test_loading_the_library_rebuilds_a_row_stored_in_another_version():
+    library.load_bundled()
+    row = library.library_rows().get(name="Rescue Line 2026")
+    row.definition = {**row.definition, "version": 3}
+    row.save()
+    assert library.load_bundled() == 1
+    row.refresh_from_db()
+    assert row.definition["version"] == model.VERSION

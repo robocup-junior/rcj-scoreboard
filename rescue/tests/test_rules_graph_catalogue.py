@@ -131,12 +131,16 @@ def test_a_column_port_of_a_list_can_be_wired_by_its_dynamic_id():
     assert can_connect(g, "l", "k.gone", "c", "in")[0] is False
 
 
-def test_read_refuses_a_higher_version_and_keeps_unknown_settings():
+def test_read_refuses_any_other_version_and_keeps_unknown_settings():
     g = model.empty_graph("line", "x")
     g["nodes"][0]["settings"] = {"future": 1}
     assert model.read(g)["nodes"][0]["settings"] == {"future": 1}
-    g["version"] = model.VERSION + 1
-    with pytest.raises(model.GraphFormatError, match="version 4"):
+    for version in (model.VERSION + 1, model.VERSION - 1):
+        g["version"] = version
+        with pytest.raises(model.GraphFormatError, match=r"^[A-Z].*\.$"):
+            model.read(g)
+    g["version"] = model.VERSION - 1
+    with pytest.raises(model.GraphFormatError, match="Rebuild it in the rule builder"):
         model.read(g)
 
 
@@ -154,6 +158,12 @@ def test_canonical_drops_pos_only():
     c = model.canonical(g)
     assert "pos" in g["nodes"][0] and "pos" not in c["nodes"][0]
     assert {k: v for k, v in g["nodes"][0].items() if k != "pos"} == c["nodes"][0]
+
+
+@pytest.mark.parametrize("bad", [None, [], 5, {"nodes": "n"}, {"nodes": [1, None, {"pos": 1}]}])
+def test_canonical_never_raises_on_what_is_stored(bad):
+    out = model.canonical(bad)
+    assert out == bad or out == {"nodes": [1, None, {}]}
 
 
 def test_to_milli_takes_three_decimals_and_refuses_four():

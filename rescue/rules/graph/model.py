@@ -3,7 +3,7 @@
 import copy
 
 FORMAT = "rcj-rule-graph"
-VERSION = 3
+VERSION = 4
 
 
 class GraphFormatError(ValueError):
@@ -35,7 +35,7 @@ def is_graph(definition) -> bool:
 
 def _shape_problem(graph: dict) -> str:
     """A sentence when the graph, a node or a link lacks what the editor itself always writes (or has
-    it of the wrong type), else "". ``upgrade`` and the check rely on this."""
+    it of the wrong type), else "". the check relies on this."""
     if not all(isinstance(graph.get(k, ""), str) for k in ("league", "name")):
         return "The rule graph's league or name is not text."
     for number, n in enumerate(graph["nodes"], 1):
@@ -74,9 +74,11 @@ def read(definition) -> dict:
     version = definition.get("version")
     if not isinstance(version, int) or isinstance(version, bool):
         raise GraphFormatError("The rule graph has no version number.")
-    if version > VERSION:
+    if version != VERSION:
         raise GraphFormatError(
-            f"The rule graph is version {version}; this site reads up to version {VERSION}."
+            "This rule set is in an older format. Rebuild it in the rule builder."
+            if version < VERSION
+            else f"The rule graph is version {version}; this site reads version {VERSION}."
         )
     for key in ("nodes", "links"):
         items = definition.get(key)
@@ -84,12 +86,6 @@ def read(definition) -> dict:
             raise GraphFormatError(f"The rule graph's {key} must be a list of objects.")
     if sentence := _shape_problem(definition):
         raise GraphFormatError(sentence)
-    if version < VERSION:
-        from rescue.rules.graph.upgrade import (
-            upgrade,
-        )  # upgrade needs the catalogue, which needs this module
-
-        return upgrade(definition)
     return definition
 
 
@@ -120,11 +116,12 @@ def links_from(graph: dict, node_id, port=None) -> list[dict]:
     ]
 
 
-def canonical(graph: dict) -> dict:
-    """A deep copy (in today's version) without any node ``pos``: moving a node must not change
-    the content hash."""
-    out = copy.deepcopy(read(graph))
-    for n in out.get("nodes", []):
+def canonical(graph) -> object:
+    """A deep copy without any node ``pos``: moving a node must not change the content hash. It
+    reads nothing, so a stored graph of any shape has one."""
+    out = copy.deepcopy(graph)
+    nodes = out.get("nodes") if isinstance(out, dict) else None
+    for n in nodes if isinstance(nodes, list) else []:
         if isinstance(n, dict):
             n.pop("pos", None)
     return out

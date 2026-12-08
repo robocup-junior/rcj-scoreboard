@@ -75,8 +75,7 @@ def read_posted(raw, rule_set: RescueRuleSet) -> dict:
         raise Garbled("The graph could not be read. Reload the editor and try again.") from None
     if _too_deep(data):
         raise Garbled("The graph is nested too deeply to be a rule graph.")
-    # The page always posts today's version, built from the stored one; an older version is never
-    # upgraded here (the upgrade is for stored rows), and the caps come before any real work.
+    # The page always posts today's version; any other is refused before any real work.
     if not isinstance(data, dict) or data.get("version") != graph_model.VERSION:
         raise Garbled(
             f"This editor works on version {graph_model.VERSION} rule graphs. Reload the page."
