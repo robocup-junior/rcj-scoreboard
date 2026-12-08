@@ -110,6 +110,23 @@ def test_the_content_hash_is_of_the_converted_form_and_the_same_for_versions_1_a
     assert content_hash(moved) == content_hash(v2)
 
 
+def _keys_in_database_order(value):
+    """The key order PostgreSQL's jsonb hands back (shorter keys first, then by name)."""
+    if isinstance(value, dict):
+        ordered = sorted(value.items(), key=lambda kv: (len(kv[0]), kv[0]))
+        return {k: _keys_in_database_order(v) for k, v in ordered}
+    if isinstance(value, list):
+        return [_keys_in_database_order(v) for v in value]
+    return value
+
+
+@pytest.mark.parametrize("name", list(V2))
+def test_the_converted_graph_and_its_hash_do_not_depend_on_key_order(name):
+    reordered = json.loads(json.dumps(_keys_in_database_order(V2[name])))
+    assert model.read(reordered) == model.read(V2[name])
+    assert content_hash(reordered) == content_hash(V2[name])
+
+
 def test_unknown_keys_survive_and_a_newer_version_is_refused():
     old = as_version_1(V2["Rescue Line 2026"])
     old["future"] = 1

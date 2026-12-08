@@ -388,7 +388,12 @@ def _factor_list(sub: _Sub, ctx) -> _Sub:
     after_live = bool(s.get("deadAfterLive"))
     port_ids = {p.id for p in rows.ports} if rows else set()
     right = {}
-    for kind, zone in right_zone.items():
+    # A fixed order (live, dead, then the rest by name): a stored dict comes back from the
+    # database with its keys in any order, and the converted graph (and its hash) must not follow.
+    order = [k for k in (live, dead) if k in right_zone]
+    order += sorted(k for k in right_zone if k not in order)
+    for kind in order:
+        zone = right_zone[kind]
         kind_col = rows.col(s.get("kindField"), kind) if rows else None
         zone_col = rows.col(s.get("zoneField"), zone) if rows else None
         if not kind_col or kind_col[1] not in port_ids or zone_col[1] not in port_ids:
