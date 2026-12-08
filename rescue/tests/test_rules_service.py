@@ -71,12 +71,12 @@ def test_scoring_stores_the_version_and_the_breakdown_and_editing_keeps_old_runs
     stage = _run_stage()
     first = _scored_run(stage)
     assert first.score == 25
-    assert {"t_stretch", "fx_5"} <= {b["node"] for b in first.judge_log["breakdown"]}
+    assert {"t_stretch.out", "c_show.out"} <= {b["node"] for b in first.judge_log["breakdown"]}
     again = _scored_run(stage)
     assert again.rule_version == first.rule_version  # same rules, same version
 
     rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5", points=7)
+    set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
     later = _scored_run(stage)
     assert later.rule_version.number == 2
@@ -119,7 +119,7 @@ def test_update_from_library_resets_a_copy_and_leaves_scores_alone():
     stage = _run_stage()
     run = _scored_run(stage)
     copy = rule_set_for(stage)
-    set_node(copy.definition, "fx_5", points=9)
+    set_node(copy.definition, "fx_5.out", value="9")
     copy.save()
     library.update_from_library(copy)
     copy.refresh_from_db()
@@ -133,12 +133,12 @@ def test_load_bundled_is_idempotent_and_never_touches_copies():
     count = library.library_rows().count()
     stage = _run_stage()
     copy = rule_set_for(stage)
-    set_node(copy.definition, "fx_5", points=9)
+    set_node(copy.definition, "fx_5.out", value="9")
     copy.save()
     assert library.load_bundled() == 0
     assert library.library_rows().count() == count
     copy.refresh_from_db()
-    assert graph_model.node(copy.definition, "fx_5")["settings"]["points"] == 9
+    assert graph_model.node(copy.definition, "fx_5.out")["settings"]["value"] == "9"
 
 
 # --- re-score ----------------------------------------------------------------------------------------
@@ -152,7 +152,7 @@ def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
     )
     assert rescore.plan(stage)[0].run == by_hand  # not re-scorable, listed
     rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5", points=7)
+    set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
     assert rescore.stale_counts(stage) == {1: 1}
     rows = {row.run.pk: row for row in rescore.plan(stage)}
@@ -172,7 +172,7 @@ def test_a_signed_run_is_not_re_scored():
     run.status = RescueRun.Status.SIGNED
     run.save()
     rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5", points=7)
+    set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
     assert rescore.apply(stage) == 0
     run.refresh_from_db()
@@ -187,7 +187,7 @@ def test_copying_the_setup_carries_the_edited_rules_and_leaves_no_second_default
     league = _rescue_league(source)
     provision_rescue_league(league, "line")
     rule_set = rule_set_for(league.stages.get())
-    set_node(rule_set.definition, "fx_5", points=9)
+    set_node(rule_set.definition, "fx_5.out", value="9")
     rule_set.save()
 
     copy_setup(source, target)
@@ -211,7 +211,7 @@ def test_the_rules_card_offers_re_scoring_after_an_edit_and_the_tab_copies_from_
     tournament = stage.league.tournament
     _scored_run(stage)
     rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5", points=7)
+    set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
     _host_client(client, tournament)
     kwargs = {"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}

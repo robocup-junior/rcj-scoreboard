@@ -62,7 +62,7 @@ def test_a_score_corrected_by_hand_survives_a_re_score_and_is_listed_as_correcte
     run.score = 99  # corrected in the run form
     run.save()
     rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5", points=7)
+    set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
     rows = rescore.plan(stage)
     assert [r.why for r in rows] == ["Score corrected by hand: kept"]
@@ -76,7 +76,7 @@ def test_a_run_that_was_not_corrected_is_still_re_scored():
     stage = _run_stage()
     run = _scored_run(stage)
     rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5", points=7)
+    set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
     assert rescore.apply(stage) == 1
     run.refresh_from_db()
@@ -154,10 +154,10 @@ def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_correcte
     # What the old version would earn today differs from what it earned then (the map was edited or
     # the engine changed): the run still has the score it was given, so it is not "corrected".
     version = run.rule_version
-    set_node(version.definition, "fx_5", points=99)
+    set_node(version.definition, "fx_5.out", value="99")
     version.save()
     rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5", points=7)
+    set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
     assert rescore.stale_counts(stage) == {1: 1}
     assert rescore.apply(stage) == 1
@@ -171,7 +171,7 @@ def test_the_rules_page_does_not_say_every_run_is_current_while_a_signed_run_is_
     run.status = RescueRun.Status.SIGNED
     run.save()
     rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5", points=7)
+    set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
     _host_client(client, stage.league.tournament)
     url = reverse(

@@ -52,7 +52,7 @@ def test_changing_a_setting_makes_a_new_version():
     stage = _run_stage()
     rule_set = rule_set_for(stage)
     before = rule_set.current_version()
-    set_node(rule_set.definition, "fx_5", points=6)
+    set_node(rule_set.definition, "fx_5.out", value="6")
     rule_set.save()
     assert rule_set.current_version().number == before.number + 1
 
@@ -110,12 +110,11 @@ def test_scoring_stores_the_breakdown_by_node_and_json_safe():
 def test_the_judge_log_breakdown_holds_exact_fractions_as_n_and_d():
     stage = _run_stage()
     b = GraphBuilder("line", "Scaled")
-    b.add("p", "fixed", "Fifty", points=50)
-    b.add("f", "factorConst", "Bonus factor", factorMilli=1350)
+    b.add("p", "number", "Fifty", value="50")
+    b.add("f", "number", "Bonus factor", value="1.35")
     b.add("m", "multiply", "Scaled score")
-    b.add("r", "rounding")
-    b.link("p.points", "m.points")
-    b.link("f.factor", "m.factors")
+    b.add("r", "round")
+    b.many(["p.value", "f.value"], "m.factors")
     b.link("m.out", "r.in")
     b.link("r.out", "final.score")
     _use_definition(stage, b.graph)
@@ -130,7 +129,7 @@ def test_try_it_scores_a_draft_and_stores_nothing():
     run = _scored_run(stage)
     rule_set = rule_set_for(stage)
     draft = json.loads(json.dumps(rule_set.definition))
-    set_node(draft, "fx_5", points=9)
+    set_node(draft, "fx_5.out", value="9")
     tried = preview.try_it(rule_set, draft, str(run.pk))
     assert tried["score"] == run.score + 4 and tried["stored"] == run.score
     assert any(r["changed"] for r in tried["rows"])
@@ -151,10 +150,10 @@ def test_a_garbled_stored_graph_is_no_rule_set_not_a_crash():
 def test_a_node_that_fails_on_a_run_is_no_rule_set_not_a_crash():
     stage = _run_stage()
     b = GraphBuilder("line", "Broken")
-    b.add("p", "fixed", "Ten", points=10)
-    b.add("f", "floor", "Lowest", value=None)
-    b.link("p.points", "f.in")
-    b.link("f.out", "final.score")
+    b.add("p", "number", "Ten", value="10")
+    b.add("s", "sum", "Total")  # a Sum of one number, not of a column of rows
+    b.link("p.value", "s.in")
+    b.link("s.out", "final.score")
     _use_definition(stage, b.graph)
     run = RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage))
     with pytest.raises(NoRuleSet, match="cannot score"):

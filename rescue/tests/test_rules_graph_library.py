@@ -82,14 +82,15 @@ def test_the_line_graph_has_one_rounding_node_before_final_and_the_evacuation_in
     name,
 ):
     g = _graph(name)
-    rounding = [n["id"] for n in g["nodes"] if n["type"] == "rounding"]
+    rounding = [n["id"] for n in g["nodes"] if n["type"] == "round"]
     assert len(rounding) == 1
     feeding_score = model.links_to(g, "final", "score")
     assert [link["from"]["node"] for link in feeding_score] == rounding
     evac = next(n["id"] for n in g["nodes"] if n.get("binds") == "line.lops_evac")
     targets = [(link["to"]["node"], link["to"]["port"]) for link in model.links_from(g, evac)]
-    factor_list = next(n["id"] for n in g["nodes"] if n["type"] == "factorList")
-    assert targets == [(factor_list, "less")]
+    assert targets == [
+        ("fa_evac.lack", "factors")
+    ]  # the step taken off the factor, per lack of progress
 
 
 def test_the_trio_keeps_the_library_metadata():
