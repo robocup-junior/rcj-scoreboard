@@ -74,9 +74,7 @@ def build_line_path_tiles(definition, *, entry_rules=False):
 def entry_rules(graph: dict) -> bool:
     """Whether the rules count one ramp per run of ramp tiles (Line Entry)."""
     return any(
-        n.get("type") == "tickMap"
-        and n.get("binds") == "line.items.ramp"
-        and (n.get("settings") or {}).get("perRun")
+        n.get("binds") == "line.items.ramp" and (n.get("settings") or {}).get("perRun")
         for n in graph["nodes"]
     )
 

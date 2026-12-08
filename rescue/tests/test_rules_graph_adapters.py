@@ -24,7 +24,7 @@ def _line_graph(**binds):
     }
     for name, kind in kinds.items():
         g.add(name, kind, binds=f"line.{name}")
-    g.add("ramp", "tickMap", binds="line.items.ramp")
+    g.add("ramp", "ticks", binds="line.items.ramp")
     return g.graph
 
 
@@ -95,11 +95,11 @@ def test_a_bind_on_the_wrong_node_type_is_cleared_with_a_sentence():
 
 def test_entry_rules_read_the_ramp_node_setting():
     g = GraphBuilder("line", "t")
-    g.add("ramp", "tickMap", binds="line.items.ramp", perRun=True)
+    g.add("ramp", "ticks", binds="line.items.ramp", perRun=True)
     assert line.entry_rules(g.graph)
     g = GraphBuilder("line", "t")
-    g.add("ramp", "tickMap", binds="line.items.ramp")
-    g.add("gap", "tickMap", binds="line.items.gap", perRun=True)
+    g.add("ramp", "ticks", binds="line.items.ramp")
+    g.add("gap", "ticks", binds="line.items.gap", perRun=True)
     assert not line.entry_rules(g.graph)
 
 
@@ -111,9 +111,9 @@ def test_entry_rules_collapse_ramp_tiles_into_one_ramp():
     }
     run_map = RescueMapFactory(definition=definition)
     per_run = GraphBuilder("line", "t")
-    per_run.add("ramp", "tickMap", binds="line.items.ramp", perRun=True)
+    per_run.add("ramp", "ticks", binds="line.items.ramp", perRun=True)
     each = GraphBuilder("line", "t")
-    each.add("ramp", "tickMap", binds="line.items.ramp")
+    each.add("ramp", "ticks", binds="line.items.ramp")
     assert len(line.observe(run_map, {}, per_run.graph)[0]["line.items.ramp"]) == 1
     assert len(line.observe(run_map, {}, each.graph)[0]["line.items.ramp"]) == 3
 

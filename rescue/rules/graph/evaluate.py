@@ -4,7 +4,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from fractions import Fraction
 
-from rescue.rules.graph import catalogue
+from rescue.rules.graph import catalogue, model
 from rescue.rules.graph.nodes import NODE_FUNCS
 
 _NEUTRAL = {"points": 0, "count": 0, "factor": 1}
@@ -80,6 +80,7 @@ def _capped(value, cap):
 
 
 def evaluate(graph: dict, run: dict) -> Result:
+    graph = model.read(graph)
     nodes, links = graph["nodes"], graph["links"]
     outputs: dict = {}
     breakdown: list[dict] = []

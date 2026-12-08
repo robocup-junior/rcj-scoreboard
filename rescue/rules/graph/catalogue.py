@@ -100,13 +100,13 @@ _def(
     lambda n: [_out("value", "yesno", "yes / no")],
 )
 _def(
-    "tickMap",
+    "ticks",
     "input",
-    "Ticks on the map",
+    "Ticks",
     "Input",
-    "One tick for each map item of a kind; gives how many were ticked.",
+    "A list of done / not done ticks, each with an optional weight; gives how many were ticked, or their weights added.",
     INPUT_COLOR,
-    {"mapItem": "", "countAs": "one", "perRun": False},
+    {"countAs": "one", "perRun": False},
     lambda n: [_out("ticked", "count", "ticked")],
 )
 _def(
@@ -136,7 +136,7 @@ _def(
     "Input",
     "Rows with fields (stretches, victims, rescue order…).",
     INPUT_COLOR,
-    {"rows": {"from": "judge", "what": "rows"}, "fields": []},
+    {"fields": []},
     lambda n: [_out("rows", "list", "rows")],
 )
 _def(

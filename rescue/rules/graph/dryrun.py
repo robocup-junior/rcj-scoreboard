@@ -70,7 +70,7 @@ def _fill(node, *, full: bool, index: int):
     kind, settings = node["type"], _settings(node)
     if kind == "tick":
         return full or index % 2 == 0
-    if kind == "tickMap":
+    if kind == "ticks":
         return [{"done": True, "n": 1}, {"done": full, "n": 2}]
     if kind in ("count", "capped"):
         return _int(settings.get("max"), _FALLBACK_MAX) if full else 1

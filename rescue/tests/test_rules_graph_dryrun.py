@@ -19,7 +19,7 @@ def _table_graph(table):
     b.add(
         "l",
         "list",
-        fields=[{"key": "q", "label": "Q", "kind": "count", "by": "judge"}],
+        fields=[{"key": "q", "label": "Q", "kind": "count"}],
     )
     b.add("t", "table", lookup="quantity", field="q", table=table)
     b.add("r", "rounding")
@@ -48,14 +48,14 @@ def test_sample_runs_cover_every_choice_of_a_list_field():
         "v",
         "list",
         fields=[
-            {"key": "kind", "label": "Kind", "kind": "choice", "by": "judge", "options": options},
-            {"key": "zone", "label": "Zone", "kind": "choice", "by": "judge", "options": zones},
-            {"key": "n", "label": "N", "kind": "number", "by": "judge"},
+            {"key": "kind", "label": "Kind", "kind": "choice", "options": options},
+            {"key": "zone", "label": "Zone", "kind": "choice", "options": zones},
+            {"key": "n", "label": "N", "kind": "number"},
         ],
     )
     b.add("n", "count")
     b.add("t", "time")
-    b.add("m", "tickMap")
+    b.add("m", "ticks")
     runs = dryrun.sample_runs(b.graph)
     assert {} in runs
     full = next(r for r in runs if r.get("n"))
@@ -69,10 +69,7 @@ def test_sample_runs_cover_every_choice_of_a_list_field():
 def test_sample_runs_stop_at_twelve_rows_per_list():
     b = GraphBuilder("line", "t")
     letters = [{"key": str(i), "label": str(i)} for i in range(5)]
-    fields = [
-        {"key": k, "label": k, "kind": "choice", "by": "judge", "options": letters}
-        for k in ("a", "b")
-    ]
+    fields = [{"key": k, "label": k, "kind": "choice", "options": letters} for k in ("a", "b")]
     b.add("v", "list", fields=fields)
     assert all(len(r.get("v", [])) <= 12 for r in dryrun.sample_runs(b.graph))
 

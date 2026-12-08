@@ -58,7 +58,7 @@ def test_a_link_cap_limits_the_value_on_the_way():
 def test_unbound_inputs_score_with_the_defaults_and_never_raise():
     b = GraphBuilder("line", "t")
     b.add("t", "tick")
-    b.add("tm", "tickMap")
+    b.add("tm", "ticks")
     b.add("c", "count")
     b.add("cp", "capped")
     b.add("l", "list")
@@ -222,7 +222,7 @@ def test_a_node_that_fails_names_itself():
 
 def test_a_tick_map_counts_ticked_items_or_their_numbers():
     b = GraphBuilder("line", "t")
-    b.add("tm", "tickMap", countAs="number")
+    b.add("tm", "ticks", countAs="number")
     b.add("pp", "pointsPer", points=1)
     b.link("tm.ticked", "pp.count")
     b.link("pp.points", "final.score")

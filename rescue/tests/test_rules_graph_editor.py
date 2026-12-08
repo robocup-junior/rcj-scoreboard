@@ -9,6 +9,7 @@ from django.urls import reverse
 from rescue.models import RescueRun
 from rescue.rules import library, preview
 from rescue.rules.graph import model
+from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.models import RescueRuleSet
 from rescue.rules.service import rule_set_for
 from rescue.tests.graph_builder import GraphBuilder, set_node
@@ -380,3 +381,29 @@ def test_a_rule_set_in_the_old_format_opens_an_empty_graph_with_a_notice(client)
     assert _post(client, url, b.graph, "save").status_code == 302
     rule_set.refresh_from_db()
     assert model.is_graph(rule_set.definition)
+
+
+def test_a_graph_made_from_plain_inputs_saves_and_scores(client):
+    _stage, rule_set, url, _ = _editor(client)
+    b = GraphBuilder("line", "Plain")
+    b.add("tk", "ticks", "Ticks", countAs="number")
+    b.add("c", "count", "Count", min=0)
+    b.add("l", "list", "Rows", fields=[{"key": "ok", "label": "Ok", "kind": "tick"}])
+    b.add("rc", "rowCount", "Rows ok", mode="ticked", field="ok")
+    for key, pts in (("tk", 10), ("c", 5), ("rc", 3)):
+        b.add(f"pp_{key}", "pointsPer", points=pts)
+    b.link("tk.ticked", "pp_tk.count")
+    b.link("c.count", "pp_c.count")
+    b.link("l.rows", "rc.rows")
+    b.link("rc.count", "pp_rc.count")
+    b.add("s", "sum")
+    b.many(["pp_tk.points", "pp_c.points", "pp_rc.points"], "s.terms")
+    b.link("s.out", "final.score")
+    assert _post(client, url, b.graph, "save").status_code == 302
+    rule_set.refresh_from_db()
+    run = {
+        "tk": [{"done": True, "n": 2}, {"done": True, "n": 1}],
+        "c": 4,
+        "l": [{"ok": True}, {"ok": False}, {"ok": True}],
+    }
+    assert evaluate(rule_set.definition, run).score == 3 * 10 + 4 * 5 + 2 * 3

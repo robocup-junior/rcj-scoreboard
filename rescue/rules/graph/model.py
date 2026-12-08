@@ -3,7 +3,7 @@
 import copy
 
 FORMAT = "rcj-rule-graph"
-VERSION = 1
+VERSION = 2
 
 
 class GraphFormatError(ValueError):
@@ -49,7 +49,28 @@ def read(definition) -> dict:
         items = definition.get(key)
         if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
             raise GraphFormatError(f"The rule graph's {key} must be a list of objects.")
-    return definition
+    return _upgrade(definition) if version < VERSION else definition
+
+
+def _upgrade(graph: dict) -> dict:
+    """An in-memory copy of a version 1 graph in today's shape: ``tickMap`` is ``ticks``, and the
+    map-item settings (``mapItem``, a list's ``rows`` source, a list field's ``by``) are gone."""
+    out = copy.deepcopy(graph)
+    out["version"] = VERSION
+    for n in out["nodes"]:
+        settings = n.get("settings")
+        if n.get("type") == "tickMap":
+            n["type"] = "ticks"
+        if not isinstance(settings, dict):
+            continue
+        settings.pop("mapItem", None)
+        if n.get("type") == "list":
+            settings.pop("rows", None)
+            fields = settings.get("fields")
+            for f in fields if isinstance(fields, list) else []:
+                if isinstance(f, dict):
+                    f.pop("by", None)
+    return out
 
 
 def node(graph: dict, node_id) -> dict | None:
@@ -80,8 +101,9 @@ def links_from(graph: dict, node_id, port=None) -> list[dict]:
 
 
 def canonical(graph: dict) -> dict:
-    """A deep copy without any node ``pos``: moving a node must not change the content hash."""
-    out = copy.deepcopy(graph)
+    """A deep copy (in today's version) without any node ``pos``: moving a node must not change
+    the content hash."""
+    out = copy.deepcopy(read(graph))
     for n in out.get("nodes", []):
         if isinstance(n, dict):
             n.pop("pos", None)

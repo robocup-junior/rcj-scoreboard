@@ -7,7 +7,7 @@ MAZE_ITEMS = ("checkpoint", "speedbump", "ramp", "steps")
 
 BINDS: dict[str, dict[str, str]] = {
     "line": {
-        **{f"line.items.{kind}": "tickMap" for kind in LINE_ITEMS},
+        **{f"line.items.{kind}": "ticks" for kind in LINE_ITEMS},
         "line.stretches": "list",
         "line.last_stretch": "list",
         "line.lops_evac": "count",
@@ -18,7 +18,7 @@ BINDS: dict[str, dict[str, str]] = {
         "line.showed_up": "tick",
     },
     "maze": {
-        **{f"maze.items.{kind}": "tickMap" for kind in MAZE_ITEMS},
+        **{f"maze.items.{kind}": "ticks" for kind in MAZE_ITEMS},
         "maze.blue": "list",
         "maze.victims": "list",
         "maze.lops": "count",

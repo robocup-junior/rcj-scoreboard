@@ -10,7 +10,6 @@ dicts keyed by the columns).
 import re
 from dataclasses import dataclass
 
-from rescue.rules import map_items
 from rescue.rules.graph import model
 from rescue.rules.graph.units import from_milli, to_milli
 
@@ -73,16 +72,14 @@ def _row_cols(*cols):
 
 def _fields(node: dict, graph: dict) -> list[Field]:
     t = node.get("type")
-    if t == "tickMap":
-        items = [("", "Choose…")] + [
-            (i["key"], i["label"]) for i in map_items.BY_LEAGUE.get(graph.get("league"), [])
-        ]
+    if t == "ticks":
         return [
-            _select("mapItem", "Map item", items),
             _select(
-                "countAs", "Count each as", [("one", "One"), ("number", "The number on the tile")]
+                "countAs",
+                "Count each as",
+                [("one", "One"), ("number", "The weight of the tick")],
             ),
-            Field("perRun", "One per run of consecutive tiles", "tick"),
+            Field("perRun", "Count a row of ramp tiles once", "tick"),
         ]
     if t == "count":
         return [
@@ -96,10 +93,6 @@ def _fields(node: dict, graph: dict) -> list[Field]:
     if t == "list":
         kinds = _pairs("tick", "count", "capped", "number", "choice")
         return [
-            _select(
-                "rowsFrom", "Rows come from", [("map", "The map"), ("judge", "Added by the judge")]
-            ),
-            Field("rowsWhat", "Rows are", "text"),
             Field(
                 "fields",
                 "Fields",
@@ -108,7 +101,6 @@ def _fields(node: dict, graph: dict) -> list[Field]:
                     Field("key", "Key", "text"),
                     Field("label", "Name", "text"),
                     _select("kind", "Kind", kinds),
-                    _select("by", "Filled in by", _pairs("judge", "map")),
                     _int("min", "Lowest", nullable=True),
                     Field("max", "Highest (number or field)", "text"),
                 ),
@@ -258,8 +250,6 @@ def link_fields(link: dict, graph: dict) -> list[Field]:
 
 
 def _load(settings: dict, key: str):
-    if key in ("rowsFrom", "rowsWhat"):
-        return (settings.get("rows") or {}).get("from" if key == "rowsFrom" else "what")
     if key in ("rightLive", "rightDead"):
         return (settings.get("rightZone") or {}).get("live" if key == "rightLive" else "dead")
     table = settings.get("table")
@@ -291,12 +281,7 @@ def current_values(node: dict, graph: dict) -> dict:
 
 
 def _store(settings: dict, key: str, value, old_settings: dict):
-    if key in ("rowsFrom", "rowsWhat"):
-        settings["rows"] = {
-            **(settings.get("rows") or {}),
-            "from" if key == "rowsFrom" else "what": value,
-        }
-    elif key in ("rightLive", "rightDead"):
+    if key in ("rightLive", "rightDead"):
         settings["rightZone"] = {
             **(settings.get("rightZone") or {}),
             "live" if key == "rightLive" else "dead": value,
@@ -315,7 +300,7 @@ def _store(settings: dict, key: str, value, old_settings: dict):
 
 
 def _field_row(row: dict) -> dict:
-    out = {k: row[k] for k in ("key", "label", "kind", "by") if row.get(k) not in (None, "")}
+    out = {k: row[k] for k in ("key", "label", "kind") if row.get(k) not in (None, "")}
     for k in ("min", "max"):
         out.pop(k, None)
     if row.get("min") is not None:

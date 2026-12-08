@@ -70,11 +70,11 @@ def test_only_the_ramp_of_line_entry_and_line_2024_counts_per_run_of_tiles():
         ("Rescue Line 2024", True),
     ]:
         ticks = {
-            n["settings"]["mapItem"]: n["settings"]["perRun"]
+            n["binds"]: n["settings"]["perRun"]
             for n in _graph(name)["nodes"]
-            if n["type"] == "tickMap"
+            if n["type"] == "ticks"
         }
-        assert ticks == {k: (per_run and k == "ramp") for k in ticks}
+        assert ticks == {k: (per_run and k == "line.items.ramp") for k in ticks}
 
 
 @pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026", "Rescue Line 2024"])

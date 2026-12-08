@@ -4,7 +4,7 @@ from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, new_node, port_of, ports_of
 from rescue.rules.graph.units import from_milli, to_milli
 
-INPUTS = {"tick", "tickMap", "count", "capped", "list", "time"}
+INPUTS = {"tick", "ticks", "count", "capped", "list", "time"}
 CALCS = {
     "fixed", "pointsPer", "table", "rowCount", "sum", "bonus", "deduction", "compare", "condition",
     "floor", "ceiling", "rounding", "factorConst", "factorCount", "factorList", "multiply",
@@ -54,7 +54,7 @@ def test_ports_follow_the_settings_that_retype_them():
 
 def test_can_connect_refuses_each_wrong_wiring_with_a_sentence():
     g = _graph(
-        new_node("tickMap", "a"), new_node("pointsPer", "p"), new_node("pointsPer", "q"),
+        new_node("ticks", "a"), new_node("pointsPer", "p"), new_node("pointsPer", "q"),
         new_node("final", "f"), new_node("tick", "t"), new_node("rounding", "r1"), new_node("rounding", "r2"),
         links=[("a.ticked", "p.count"), ("p.points", "f.score"), ("r1.out", "r2.in")],
     )  # fmt: skip
@@ -73,8 +73,8 @@ def test_read_refuses_a_higher_version_and_keeps_unknown_settings():
     g = model.empty_graph("line", "x")
     g["nodes"][0]["settings"] = {"future": 1}
     assert model.read(g)["nodes"][0]["settings"] == {"future": 1}
-    g["version"] = 2
-    with pytest.raises(model.GraphFormatError, match="version 2"):
+    g["version"] = 3
+    with pytest.raises(model.GraphFormatError, match="version 3"):
         model.read(g)
 
 

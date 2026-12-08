@@ -110,3 +110,14 @@ def test_link_cap_must_be_a_positive_whole_number_and_only_on_points_and_count_l
         "cap"
         not in read_settings({**pts, "settings": {"cap": 8}}, graph, {"cap": ""})[0]["settings"]
     )
+
+
+def test_the_editor_offers_no_map_item_settings():
+    graph = _graph()
+    for kind in ("ticks", "list"):
+        keys = {f.key for f in fields_for(new_node(kind, "n"), graph)}
+        assert not keys & {"mapItem", "rowsFrom", "rowsWhat"}
+    ticks = {f.key for f in fields_for(new_node("ticks", "n"), graph)}
+    assert ticks == {"label", "countAs", "perRun"}
+    columns = next(f for f in fields_for(new_node("list", "n"), graph) if f.key == "fields").columns
+    assert "by" not in {c.key for c in columns}

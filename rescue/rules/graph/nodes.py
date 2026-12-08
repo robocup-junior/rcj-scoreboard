@@ -63,8 +63,8 @@ def _tick(settings, ins, run_value):
     return {"value": bool(run_value)}
 
 
-@register("tickMap")
-def _tick_map(settings, ins, run_value):
+@register("ticks")
+def _ticks(settings, ins, run_value):
     as_number = settings.get("countAs") == "number"
     total = sum((to_int(r.get("n")) if as_number else 1) for r in _rows(run_value) if r.get("done"))
     return {"ticked": total}
