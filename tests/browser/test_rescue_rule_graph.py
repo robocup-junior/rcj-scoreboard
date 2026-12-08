@@ -3,6 +3,7 @@
 import json
 import re
 
+import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
@@ -653,3 +654,114 @@ def test_a_new_input_with_no_binds_is_a_note_and_stays_empty_during_a_run(host_p
     run = _judge_a_run(page, smoke, stage, score=140, minutes=5, seconds=3)
     assert run.score == 140
     assert run.judge_log["breakdown"]
+
+
+# What a pop-up must not do: clip a value, scroll sideways, or run off the screen.
+_CLIPPED = """() => {
+    const dialog = document.querySelector("#rg-dialog");
+    const box = dialog.getBoundingClientRect();
+    const bad = [];
+    if (document.documentElement.scrollWidth > innerWidth) bad.push("the page scrolls sideways");
+    if (dialog.scrollWidth > dialog.clientWidth) bad.push("the pop-up scrolls sideways");
+    if (box.left < 0 || box.right > innerWidth + 1 || box.height > innerHeight + 1) bad.push("the pop-up leaves the window");
+    for (const el of dialog.querySelectorAll("*")) {
+        const style = getComputedStyle(el);
+        if (el.closest("[hidden]") || style.display === "none" || el.clientWidth === 0) continue;
+        if (el.matches(".visually-hidden") || el.closest(".visually-hidden")) continue;
+        const cuts = el.tagName === "INPUT" || style.textOverflow === "ellipsis" || style.overflowX !== "visible";
+        if (cuts && el.scrollWidth > el.clientWidth + 1)
+            bad.push(`${el.tagName} ${el.name || el.className} «${(el.value || el.textContent).trim().slice(0, 30)}»`);
+    }
+    return bad;
+}"""
+
+
+def _open_pop_up(page, node_id: str):
+    page.locator(f"#rg-node-{node_id}").focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator("#rg-dialog")
+    expect(dialog.locator("form")).to_be_visible()
+    return dialog
+
+
+def _long_values_canvas(page):
+    _bare_canvas(
+        page,
+        [
+            ("c1", "ceiling", 20, 40),
+            ("l1", "list", 20, 160),
+            ("t1", "table", 20, 280),
+            ("k1", "condition", 20, 400),
+        ],
+    )
+    page.evaluate(
+        """() => RuleGraph.update((g) => {
+            const by = (id) => g.nodes.find((n) => n.id === id);
+            by("c1").label = "Highest score a team can reach";
+            by("c1").settings.value = -123456;
+            by("l1").settings.fields = [
+              {key: "stretch_between_checkpoints", label: "Stretch between two checkpoints", kind: "number", min: -123456, max: "tiles_in_the_stretch"},
+              {key: "kind", label: "Live or dead", kind: "choice", options: ["live", "dead"]},
+            ];
+            by("t1").settings.lookup = "category";
+            by("t1").settings.table = {"Rescue kit at the far corner|linear": -123456, "other|floating": 20};
+            by("k1").settings.mode = "all";
+        })"""
+    )
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_every_pop_up_field_shows_its_whole_value(host_page, smoke, width):
+    page = host_page
+    page.set_viewport_size({"width": width, "height": 844})
+    _open_editor(page, smoke)
+    _long_values_canvas(page)
+    for node_id in ("c1", "l1", "t1", "k1"):
+        dialog = _open_pop_up(page, node_id)
+        assert page.evaluate(_CLIPPED) == [], node_id
+        if node_id == "c1":
+            assert dialog.get_by_label("Highest").input_value() == "-123456"
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+
+
+def test_the_node_face_shows_the_main_setting_without_changing_the_node_size(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    _bare_canvas(
+        page, [("t1", "time", 20, 40), ("p1", "pointsPer", 300, 40), ("r1", "rounding", 20, 200)]
+    )
+    time_node, points = page.locator("#rg-node-t1"), page.locator("#rg-node-p1")
+    # A Time with no limit has no line; with one it gets a line and keeps its size.
+    expect(time_node.locator(".rg-node-sum")).to_have_count(0)
+    before = time_node.bounding_box()
+    page.evaluate(
+        "() => RuleGraph.update((g) => { g.nodes.find((n) => n.id === 't1').settings.limit = 540; })"
+    )
+    expect(time_node.locator(".rg-node-sum")).to_have_text("\u2264 540 s")
+    after = time_node.bounding_box()
+    assert (before["width"], before["height"]) == (after["width"], after["height"])
+    # Points per says "+10 each", Rounding says "half up", and the name read aloud has the line.
+    expect(points.locator(".rg-node-sum")).to_have_text("+10 each")
+    expect(page.locator("#rg-node-r1 .rg-node-sum")).to_have_text("half up")
+    expect(points).to_have_attribute("aria-label", re.compile(r"Points per, \+10 each, "))
+    expect(points).to_have_attribute("title", re.compile(r"\+10 each"))
+    # The line follows an edit made in the pop-up.
+    dialog = _open_pop_up(page, "p1")
+    dialog.get_by_label("Points", exact=True).fill("25")
+    dialog.get_by_role("button", name="Apply").click()
+    expect(dialog).to_be_hidden()
+    expect(points.locator(".rg-node-sum")).to_have_text("+25 each")
+
+
+def test_a_bundled_graph_keeps_every_node_head_at_one_height(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    lines = page.eval_on_selector_all(
+        ".rg-node", "els => els.filter((e) => e.querySelector('.rg-node-sum')).length"
+    )
+    heads = page.eval_on_selector_all(
+        ".rg-node-head", "els => [...new Set(els.map((e) => e.offsetHeight))]"
+    )
+    assert lines > 0
+    assert len(heads) == 1

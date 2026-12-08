@@ -26,6 +26,7 @@ from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, describe, new_node, ports_of
 from rescue.rules.graph.check import Problem, check, errors
 from rescue.rules.graph.fields import read_settings
+from rescue.rules.graph.summary import summaries_json
 from rescue.rules.models import RescueRuleSet
 
 MAX_CHARS = 1_000_000
@@ -207,6 +208,7 @@ class EditorMixin:
                 "palette": describe(),
                 "problems": [p.as_json() for p in found],
                 "ports": ports_json(graph),
+                "summaries": summaries_json(graph),
                 "counts": preview.map_counts(rule_set, stored) if stored else {},
                 "league": rule_set.league_type,
             },
@@ -238,6 +240,7 @@ class EditorMixin:
             {
                 "problems": [p.as_json() for p in graph_problems(graph)],
                 "ports": ports_json(graph),
+                "summaries": summaries_json(graph),
                 "cleared": graph_model.normalize_binds(copy.deepcopy(graph)),
                 "changes": graph_changes.sentences(stored, graph),
             }

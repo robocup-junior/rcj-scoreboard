@@ -1,8 +1,9 @@
 {% load picklist_tags %}
-{# One row of a "rows" field; names and ids carry the row index ("__i__" in the template row: the script swaps it for the next number before inserting a copy, then runs RCJPickList.init on it). #}
+{# One row of a "rows" field (a block of cells, each with its column label above its input); names and ids carry the row index ("__i__" in the template row: the script swaps it for the next number before inserting a copy, then runs RCJPickList.init on it). #}
 <tr data-row>
   {% for c in row.cells %}
   <td data-col="{{ c.key }}" data-kind="{{ c.kind }}">
+    <span class="form-label mb-1 d-block" aria-hidden="true">{{ c.label }}</span>
     {% if c.kind == "select" %}{% picklist c.name c.choices selected=c.value single=True label=c.label submit=False empty="Choose" id=c.id %}
     {% else %}<input class="form-control form-control-sm" type="text" id="{{ c.id }}" name="{{ c.name }}" value="{{ c.value }}" aria-label="{{ c.label }}"{% if c.kind == "int" %} inputmode="numeric"{% endif %}>{% endif %}
   </td>

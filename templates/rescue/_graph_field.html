@@ -9,7 +9,7 @@
 {% elif f.kind == "rows" %}
   <span class="form-label d-block">{{ f.label }}</span>
   <div class="table-wrap">
-    <table class="table table-sm table-borderless mb-1" aria-label="{{ f.label }}">
+    <table class="table table-sm table-borderless mb-1 rg-rows" aria-label="{{ f.label }}">
       <thead><tr>{% for c in f.columns %}<th scope="col">{{ c.label }}</th>{% endfor %}<th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
       <tbody data-rows>{% for row in f.rows %}{% include "rescue/_graph_row.html" %}{% endfor %}</tbody>
     </table>

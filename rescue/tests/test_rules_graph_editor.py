@@ -155,6 +155,8 @@ def test_check_returns_problems_ports_and_cleared_binds_and_stores_nothing(clien
         "min": 1,
         "max": 1,
     }
+    assert data["summaries"]["pp_gap"] == "+10 each"
+    assert "final" not in data["summaries"]
     assert any("Lack of progress in the evacuation zone" in c for c in data["cleared"])
     rule_set.refresh_from_db()
     assert rule_set.definition == stored

@@ -141,7 +141,7 @@
     return button;
   }
 
-  function build(el, node, ports, found, used) {
+  function build(el, node, ports, found, used, line) {
     var info = typeInfo(node.type);
     el.textContent = "";
     el._dots = {};
@@ -151,7 +151,10 @@
     var sub = info.label;
     if (found.errors) sub += " · " + plural(found.errors, "problem");
     else if (found.notes) sub += " · " + plural(found.notes, "note");
-    head.appendChild(span("rg-node-type", sub));
+    var kind = div("rg-node-type");
+    kind.appendChild(span("rg-node-kind", sub));
+    if (line) kind.appendChild(span("rg-node-sum", line));
+    head.appendChild(kind);
     el.appendChild(head);
     var ins = ports.filter(function (p) { return p.dir === "in"; });
     var outs = ports.filter(function (p) { return p.dir === "out"; });
@@ -162,19 +165,21 @@
       el.appendChild(row);
     }
     var problems = found.errors + found.notes;
-    el._label = (node.label || info.label) + ", " + info.label + ", " +
+    el._label = (node.label || info.label) + ", " + info.label + ", " + (line ? line + ", " : "") +
       (problems ? plural(problems, "problem") : "no problems");
+    el.title = (node.label || info.label) + " · " + sub + (line ? " · " + line : "");
   }
 
   function fill(el, node, used) {
     var ports = RG.state.ports[node.id] || [];
     var found = flags(node.id);
-    var sign = JSON.stringify([node.label, node.type, ports, found, ports.map(function (p) {
+    var line = RG.state.summaries[node.id] || "";
+    var sign = JSON.stringify([node.label, node.type, line, ports, found, ports.map(function (p) {
       return used[node.id + "\n" + p.id] || 0;
     })]);
     if (el._sign !== sign) {
       el._sign = sign;
-      build(el, node, ports, found, used);
+      build(el, node, ports, found, used, line);
     }
     el.className = "rg-node" + (found.errors ? " rg-invalid" : found.notes ? " rg-note" : "");
     el.classList.toggle("is-selected", el._on === true);
