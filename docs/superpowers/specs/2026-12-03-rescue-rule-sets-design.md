@@ -7,7 +7,7 @@ Map item types (below) are gone from the rule set: the graph format version 2 ha
 
 Amendments after approval (main session) and decisions made while building are marked **(built)**.
 Research behind it (local, not in the repo): `project-map/rules-research/current-scoring.md`
-(today's code, input space for the differential test) and `scoring-elements.md` (2024/2026
+(today's code, input space for the differential test) and `scoring-elements.md` (2026
 rule PDFs, generalization primitives).
 
 ## Goal
@@ -186,7 +186,7 @@ scoring is unchanged: the bundled keys equal the names the adapters already emit
            | {"by_attribute": ["victim_class", "tile_class"],
               "table": {"letter|linear": 5, "letter|floating": 15, "other|linear": 10, "other|floating": 30}},
   "times_map_count": false,       # true: points x the instance's map count (Line intersections)
-  "count_unit": "instance" | "consecutive_run",   # Line Entry / 2024: one ramp per run of ramp tiles
+  "count_unit": "instance" | "consecutive_run",   # Line Entry: one ramp per run of ramp tiles
   "max_per_instance": null | int | {"by_attribute": "kits_allowed"},
   "max_total": null | int,        # Maze: 8 kits in the whole run, in canonical instance order
   "requires": [Condition, ...],   # all must hold for the instance to count
@@ -330,7 +330,6 @@ Line Entry is read from the rule set (`count_unit` on the ramp element), not fro
 | Rescue Line Entry 2026 | as Line, ramp `count_unit: consecutive_run` |
 | Rescue Maze 2026 | today's Maze scoring exactly (Maze Entry maps carry no terrain/victims, so the same rules) |
 | Rescue Simulation 2026 | today's manual entry: number input, min -1000, time limit 600 s |
-| Rescue Line / Maze / Simulation 2024 | the 2024 values from the research diff (shows year changes): Line counts a ramp once for all its inclined tiles; Maze letter 10/30 and coloured 5/15, kits 10 each (20 for two) with 12 carried, stairs 5, no blue tile points, reliability bonus without blue tiles and 10 per lack of progress, exit bonus 10 per victim; Simulation 9 minutes. The map's H/S/U/colored victims are not told apart (they score as "other" with no kits): written into `notes` |
 | Rescue Line / Maze / Simulation Technical Challenge 2026 | the TC sheets as flat elements; ambiguous items written into `notes` |
 
 **Intended difference (built).** An empty Line path (a map with no path tile) with the exit bonus and

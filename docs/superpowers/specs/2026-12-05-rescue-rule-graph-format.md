@@ -1,12 +1,12 @@
 # Rule graph format
 
-**Current: version 3** (this section). Everything after "Versions 1 and 2 (history)" describes the node catalogue of versions 1 and 2, which is gone: the Rescue-specific nodes (`pointsPer`, `table`, `factor*`, `condition`...) no longer exist. A reader converts a stored version 1 or 2 graph to the same rule in version 3 when it reads it (`rescue/rules/graph/upgrade.py`; each old node becomes the generic nodes below, ids `<old id>.<part>`, wires re-pointed, `pos` spread; the content hash is of the converted form) and refuses a version above 3. Why and how it was decided: `2026-12-08-rescue-rule-graph-math-nodes.md`.
+**Current: version 4** (the "Version 4" section). Everything after "Versions 1 and 2 (history)" describes the node catalogue of versions 1 and 2, which is gone: the Rescue-specific nodes (`pointsPer`, `table`, `factor*`, `condition`...) no longer exist. A reader accepts only the current version: when the format changes, a stored rule set is rebuilt in the rule builder, not converted. Why and how it was decided: `2026-12-08-rescue-rule-graph-math-nodes.md`.
 
-## Version 3
+## Version 4
 
-A rule set is a graph of **input nodes** (what the judge records), **generic math nodes** and exactly one **Final score** node, joined by **links** that carry a **number** or a **yes/no**. There are no points, counts, factors, time or list wire types: a value is a number (an exact `Fraction`, shown with at most 6 decimals) or a yes/no, and its *shape* is a **scalar** or a **column** (one value per row of one List input, worked out from the wiring and shown as `per row`). A scalar combines with a column row by row; two columns of different Lists do not combine. Code: `rescue/rules/graph/` (`model` and `fields` read, `upgrade`, `catalogue` and `nodes` the types, `check`, `evaluate`, `units`, `summary`, `dryrun`).
+A rule set is a graph of **input nodes** (what the judge records), **generic math nodes** and exactly one **Final score** node, joined by **links** that carry a **number** or a **yes/no**. There are no points, counts, factors, time or list wire types: a value is a number (an exact `Fraction`, shown with at most 6 decimals) or a yes/no, and its *shape* is a **scalar** or a **column** (one value per row of one List input, worked out from the wiring and shown as `per row`). A scalar combines with a column row by row; two columns of different Lists do not combine. Code: `rescue/rules/graph/` (`model` and `fields` read, `catalogue` and `nodes` the types, `check`, `evaluate`, `units`, `summary`, `dryrun`).
 
-The JSON envelope is as in version 2 below, with `"version": 3`, nodes `{id, type, label, settings, binds?, pos?}` and links `{id, type, from: {node, port}, to: {node, port}, settings?}`. Link `type` is `number` or `yesno` (the type of its two ports). Links have no `cap` any more: use a Lowest node. Every `settings` value is a string, an integer, a bool, a list or an object; a decimal is a **string** such as `"1.4"` (at most 6 decimals) so a stored graph never depends on float parsing.
+The JSON envelope is as in version 2 below, with `"version": 4`, nodes `{id, type, label, settings, binds?, pos?}` and links `{id, type, from: {node, port}, to: {node, port}, settings?}`. Link `type` is `number` or `yesno` (the type of its two ports). Links have no `cap` any more: use a Lowest node. Every `settings` value is a string, an integer, a bool, a list or an object; a decimal is a **string** such as `"1.4"` (at most 6 decimals) so a stored graph never depends on float parsing.
 
 ### Node types (27)
 
@@ -15,7 +15,7 @@ Inputs (outputs only; each also has `label` and `binds`):
 | type | ports | settings | meaning |
 |---|---|---|---|
 | `tick` | `value` yesno | - | a yes/no |
-| `ticks` | `ticked` number | `countAs`: `one` \| `number`, `perRun` (bool) | how many ticks were done, or their weights added |
+| `ticks` | `ticked` number | none | how many ticks were done |
 | `count` | `count` number | `min`, `max` (null = open) | a whole number |
 | `capped` | `count` number | `max` (>= 1) | 0..max |
 | `time` | `time` number | `limit` (seconds, null = none) | seconds; an unrecorded time is `none` and only survives to Final's `time` |
@@ -79,11 +79,11 @@ Unchanged: the table under "Binds" below still names the adapter value for each 
 
 ### Versioning
 
-`format` + `version`. A reader of version N refuses a higher version (`GraphFormatError`). Node types are never repurposed; a new meaning is a new type.
+`format` + `version`. A reader accepts only the current version (4); any other, older or newer, raises `GraphFormatError` and the stored rule set is unreadable ("This rule set is in an older format. Rebuild it in the rule builder."): judging says it has no scoring rules, and the rule builder opens an empty graph. There is no conversion. Node types are never repurposed; a new meaning is a new type.
 
 ## Versions 1 and 2 (history)
 
-Version 2 removed the map-item concept: type `tickMap` became `ticks`; `mapItem`, a list's `rows` source and a list field's `by` are gone. A reader still accepts version 1 and upgrades it in memory (the content hash is of the upgraded form); it refuses a higher version.
+Version 2 removed the map-item concept: type `tickMap` became `ticks`; `mapItem`, a list's `rows` source and a list field's `by` are gone. Version 1 is no longer read.
 
 A rule set as a graph: **input nodes** (what the judge records), **calculation nodes**, and exactly one **Final score** node, joined by **typed links**. Everything is plain JSON with integers only (factors are thousandths, like schema 1). The code is in `rescue/rules/graph/`: `model.py` (reading), `catalogue.py` (node types, ports, wiring rules), `check.py`, `evaluate.py` and `nodes.py` (evaluation), `dryrun.py`.
 
@@ -149,7 +149,7 @@ Wiring is refused up front by the same rules (`canConnect`): wrong direction, ty
 Topological order from the wiring (Kahn); a node runs when everything wired into it has run. A link value passes through the link's `cap`. The result is `final.score`, `final.raw` (the optional raw input, else the score) and `final.time`. Points and factors keep exact fractions where the engine does (`{n, d}` in a breakdown). Nothing uses floating point: points and factors are exact `Fraction`s. Rounding is half up, `floor(x + 1/2)`, toward +∞ (−2.5 → −2, 2.5 → 3).
 
 A **run** (not part of the graph) is `{ [inputNodeId]: value }`:
-tick → boolean · ticks → `[{done, n}]` (n = the weight of the tick) · count / capped / time → number · list → array of row objects keyed by field key.
+tick → boolean · ticks → `[{done}]` · count / capped / time → number · list → array of row objects keyed by field key.
 
 ## Node types
 
@@ -160,7 +160,7 @@ Settings are the whole `settings` object; every key has a default (`GraphEngine.
 | type | ports out | settings | judge screen shows |
 |---|---|---|---|
 | `tick` | `value` yesno | – | a yes/no |
-| `ticks` | `ticked` count | `countAs`: `one` \| `number` (the weight `n` of each tick), `perRun` (bool: count a row of consecutive ramp tiles once; Line Entry) | a list of done / not done ticks, each with an optional weight; gives how many were ticked, or their weights added |
+| `ticks` | `ticked` count | none | a list of done / not done ticks; gives how many were ticked |
 | `count` | `count` count | `min`, `max` (null = open) | a stepper |
 | `capped` | `count` count | `max` (≥ 1) | a 0..N picker |
 | `list` | `rows` list | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, options?: [{key,label}], max?: n \| {field}, min?}]` | a table of rows with those fields |
@@ -198,7 +198,7 @@ Every input also has a `label` and `binds`.
 
 | league | bind | node type |
 |---|---|---|
-| line | `line.items.gap`, `.speedbump`, `.intersection`, `.ramp`, `.obstacle`, `.seesaw` | `ticks` (rows `{done, n}`) |
+| line | `line.items.gap`, `.speedbump`, `.intersection`, `.ramp`, `.obstacle`, `.seesaw` | `ticks` (one row `{done}` per tick) |
 | line | `line.stretches` | `list` (rows `{tiles, reached, lop}`, one per checkpoint) |
 | line | `line.last_stretch` | `list` (one row `{tiles, lop}`) |
 | line | `line.lops_evac`, `line.lops_total`, `line.live_victims` | `count` |
@@ -211,6 +211,8 @@ Every input also has a `label` and `binds`.
 | maze | `maze.exit` | `tick` |
 | simulation | `sim.score` | `count` |
 | simulation | `sim.time` | `time` |
+
+Rows of the Line item inputs: a map tile with n of an intersection, ramp, obstacle or seesaw gives n rows that share the judge's one done mark; a gap or a speed bump gives one row per tile whatever n. Maze items are one row per element. A Ticks node only counts the done rows. In Line Entry (decided from the league, `wanted_variant(stage) == "entry"`, not from the graph) consecutive ramp tiles are one ramp: `observe(run_map, payload, graph, entry=True)`.
 
 ## Line: evacuation lack of progress
 
@@ -231,7 +233,7 @@ A run result holds the score, the raw score and the time as integers. Its breakd
 | schema 1 | graph |
 |---|---|
 | element (map item, `check`, fixed points) | `ticks` → `pointsPer` |
-| element, `times_map_count` | `ticks` with `countAs: number` |
+| element, `times_map_count` | `ticks`: the Line adapter gives a tile with n of a weighted item n rows on the judge's one mark |
 | element `by_attribute` / `by_attempt` / `by_quantity` / `per_tile_by_attempt` | `list` input → `table` (`category` / `attempt` / `quantity` / `perTile`) |
 | `max_per_instance` (attribute), `max_total` | `table.capField`, `table.totalCap` |
 | element `requires` (an input) | `condition` on the element's points |
@@ -247,7 +249,7 @@ A run result holds the score, the raw score and the time as integers. Its breakd
 | `final.raw_score: before_multipliers` | wire that sum into Final's `raw` |
 | `time_limit_seconds` | `time.limit`, wired to Final's `time` |
 
-Old schema-1 rows are not converted; a reader refuses them. Version 1 rule graphs are upgraded when read (see the top).
+Old schema-1 rows and graphs of another version are not converted; a reader refuses them.
 
 ## Versioning
 

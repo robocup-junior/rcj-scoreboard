@@ -1,4 +1,4 @@
-# Rescue rule graph: ordinary math nodes (format version 3)
+# Rescue rule graph: ordinary math nodes (format version 4)
 
 Amends `2026-12-05-rescue-rule-graph-design.md` and the format doc. Decided with the user after review 1 of #595: a rule set is built from generic parts. The Rescue-specific nodes (Points per, Deduction, Bonus, Sum, Fixed points, Factor fixed/count/list, Floor, Ceiling, Rounding, Condition, Table, Row count) are removed.
 
@@ -10,7 +10,7 @@ Unbound inputs score with defaults (Tick no, Count 0, Ticks 0, List no rows, Tim
 
 ## Node types (27)
 
-Inputs (unchanged semantics): `tick` (yes/no), `ticks` (number: how many ticked, or their weights added; settings `countAs`, `perRun`), `count` (number; min, max), `capped` (number 0..max), `time` (number; limit), `list` (rows with fields; **outputs one column per field**: a `tick` field gives a yes/no column, a `count`/`capped`/`number` field a number column, a `choice` field one yes/no column per option, labelled `<field>: <option>`).
+Inputs (unchanged semantics): `tick` (yes/no), `ticks` (number: how many rows were ticked; no settings), `count` (number; min, max), `capped` (number 0..max), `time` (number; limit), `list` (rows with fields; **outputs one column per field**: a `tick` field gives a yes/no column, a `count`/`capped`/`number` field a number column, a `choice` field one yes/no column per option, labelled `<field>: <option>`).
 
 Constants and arithmetic (elementwise, scalar or column): `number` (setting `value`, an exact decimal string such as `"1.4"`, at most 6 decimals), `add` (terms 1..*), `subtract` (a, b), `multiply` (factors 1..*), `divide` (a, b), `power` (base, exponent), `min` (values 2..*), `max` (values 2..*), `round` (half up, toward +infinity), `compare` (a, b, setting `op`: `gt|gte|lt|lte|eq`), `if` (condition yes/no, then, else), `and` (1..*), `or` (1..*), `not`.
 
@@ -39,4 +39,4 @@ One `final`: `score` 1..1, `raw` 0..1, `time` 0..1 (number).
 
 ## Versions
 
-`VERSION` is 3. `model.read` converts a stored version 1 or 2 graph to the same graph in version 3 (each removed node becomes the generic nodes above, ids `<old id>.<part>`, wires re-pointed, `pos` spread) and returns that copy; the content hash is of the converted form. A reader refuses a version above 3.
+`VERSION` is 4 (version 4: a Ticks node lost its `countAs` and `perRun` settings; the Line adapter gives a tile with n of a weighted item n rows and Line Entry's one-ramp-per-run comes from the league). `model.read` accepts only the current version and raises `GraphFormatError` for any other: a stored rule set of another version is not converted, it is rebuilt in the rule builder. The content hash is of the stored graph as it is (node `pos` dropped), readable or not.
