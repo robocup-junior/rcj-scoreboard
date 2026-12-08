@@ -30,6 +30,7 @@
   {% csrf_token %}
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <input type="hidden" name="graph" id="rg-graph" value="{{ graph_text }}">
+  <input type="hidden" name="base_hash" value="{{ base_hash }}">
   {{ rg_data|json_script:"rg-data" }}
   {# The first submit button is the one Enter presses: it is Save, not Try. #}
   <button type="submit" name="action" value="save" class="d-none" tabindex="-1" aria-hidden="true">Save</button>

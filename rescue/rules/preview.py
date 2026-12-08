@@ -1,40 +1,18 @@
-"""What the editor shows about the real stages: how many rows each input gets on the maps
-of the stages that use the rule set, and "Try it": a stored run (or a blank one) scored under
-rules that are not saved yet."""
+"""What the editor shows about the real stages: "Try it", a stored run (or a blank one) scored
+under rules that are not saved yet, and the runs it offers."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 from rescue.models import RescueMap, RescueRun
-from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph.evaluate import NodeError, from_json
-from rescue.rules.service import ADAPTERS, compute, stored_payload
+from rescue.rules.service import compute, stored_payload
 from rescue.run_writes import InvalidJudgeLog
 
 
 def stages_of(rule_set):
     return [link.stage for link in rule_set.stage_links.select_related("stage__league")]
-
-
-def map_counts(rule_set, graph) -> dict[str, str]:
-    """``{input node id: "6 on Main competition maps"}`` for the inputs that hold rows (tile
-    items, stretches, victims); empty when no stage with maps uses the rule set."""
-    stages = [s for s in stages_of(rule_set) if s.stage_type in ("line", "maze")]
-    maps = list(RescueMap.objects.filter(stage__in=stages).select_related("stage"))
-    if not maps:
-        return {}
-    totals: dict[str, int] = {}
-    for run_map in maps:
-        try:
-            values, _log = ADAPTERS[run_map.stage.stage_type](run_map, {}, graph)
-        except InvalidJudgeLog:
-            continue
-        for node_id, value in inputs_by_binds(graph, values).items():
-            if isinstance(value, list):
-                totals[node_id] = totals.get(node_id, 0) + len(value)
-    names = " and ".join(sorted({s.name for s in stages}))
-    return {k: f"{n} on {names} maps" if n else f"none on {names} maps" for k, n in totals.items()}
 
 
 def run_choices(rule_set):

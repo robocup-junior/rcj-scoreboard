@@ -252,7 +252,7 @@ _def(
     "Calculation",
     "Passes the value only if the yes/no inputs hold; otherwise a fallback.",
     YESNO,
-    {"carries": "points", "mode": "all", "otherwise": 0},
+    {"carries": "points", "mode": "all", "otherwise": None},
     lambda n: [
         _in("value", _carries(n), "value"),
         _in("if", "yesno", "only if", 1, None),
@@ -402,10 +402,8 @@ def _reaches(graph: dict, start, goal) -> bool:
     return False
 
 
-def can_connect(
-    graph, from_node, from_port, to_node, to_port, *, ignore_link=None
-) -> tuple[bool, str]:
-    """May this output be wired to this input? ``from_node``/``to_node``/``ignore_link`` are ids."""
+def can_connect(graph, from_node, from_port, to_node, to_port) -> tuple[bool, str]:
+    """May this output be wired to this input? ``from_node``/``to_node`` are ids."""
     a_node, b_node = model.node(graph, from_node), model.node(graph, to_node)
     a = port_of(a_node, from_port) if a_node else None
     b = port_of(b_node, to_port) if b_node else None
@@ -420,9 +418,7 @@ def can_connect(
             f"{LINK_TYPES[a.type].label} cannot go into a {LINK_TYPES[b.type].label.lower()} input. "
             "Links connect only matching types."
         )
-    others = [
-        link for link in graph["links"] if link.get("id") != ignore_link or ignore_link is None
-    ]
+    others = graph["links"]
     if any(
         (link.get("from") or {}) == {"node": from_node, "port": from_port}
         and (link.get("to") or {}) == {"node": to_node, "port": to_port}

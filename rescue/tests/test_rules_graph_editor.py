@@ -10,7 +10,7 @@ from rescue.models import RescueRun
 from rescue.rules import library, preview
 from rescue.rules.graph import model
 from rescue.rules.graph.evaluate import evaluate
-from rescue.rules.models import RescueRuleSet
+from rescue.rules.models import RescueRuleSet, content_hash
 from rescue.rules.service import rule_set_for
 from rescue.tests.graph_builder import GraphBuilder, set_node
 from rescue.tests.test_rules_service import _host_client, _scored_run
@@ -33,6 +33,9 @@ def _url(stage, rule_set):
 
 def _post(client, url, graph, action, **extra):
     raw = graph if isinstance(graph, str) else json.dumps(graph)
+    if action == "save" and "base_hash" not in extra:  # what the page's hidden field holds
+        pk = int(url.rstrip("/").rsplit("/", 1)[1])
+        extra["base_hash"] = content_hash(RescueRuleSet.objects.get(pk=pk).definition)
     return client.post(url, {"action": action, "graph": raw, **extra})
 
 
@@ -136,7 +139,7 @@ def test_a_garbled_graph_is_a_400_with_a_sentence_and_nothing_is_stored(client, 
     assert rule_set.definition == stored
 
 
-def test_check_returns_problems_ports_and_cleared_binds_and_stores_nothing(client):
+def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client):
     _stage, rule_set, url, graph = _editor(client)
     stored = copy.deepcopy(rule_set.definition)
     model.node(graph, "in_evac_lop")["binds"] = "line.exit"  # a tick field on a count node
@@ -157,7 +160,7 @@ def test_check_returns_problems_ports_and_cleared_binds_and_stores_nothing(clien
     }
     assert data["summaries"]["pp_gap"] == "+10 each"
     assert "final" not in data["summaries"]
-    assert any("Lack of progress in the evacuation zone" in c for c in data["cleared"])
+    assert "cleared" not in data
     rule_set.refresh_from_db()
     assert rule_set.definition == stored
 
@@ -177,13 +180,6 @@ def test_node_form_shows_a_problem_under_its_field_and_lists_connect_targets(cli
     assert "“Five”" not in page.split("Connect points to…")[1]
     # Connections lists the wire into it, with the input's allowed range.
     assert "1..1" in page and "“Five”" in page
-
-
-def test_node_form_for_a_new_node_has_its_fields_and_no_connections(client):
-    _stage, _rule_set, url, _ = _editor(client)
-    page = _post(client, url, _small().graph, "node_form", new_type="pointsPer").content.decode()
-    assert 'data-new-type="pointsPer"' in page and 'data-field="points"' in page
-    assert "Connect" not in page
 
 
 def test_link_form_names_the_ends_and_offers_a_cap_on_points_links(client):
@@ -216,19 +212,6 @@ def test_apply_refuses_four_decimals_at_the_field(client):
     assert accepted["ok"] is True
     assert accepted["item"]["settings"]["factorMilli"] == 1350
     assert accepted["item"]["label"] == "Boost" and accepted["item"]["id"] == "fc"
-
-
-def test_apply_makes_a_new_node_with_the_id_the_page_chose(client):
-    _stage, _rule_set, url, _ = _editor(client)
-    values = json.dumps({"label": "Ten each", "points": "10"})
-    made = _post(
-        client, url, _small().graph, "apply", new_type="pointsPer", id="n7", values=values
-    ).json()
-    assert made["ok"] and made["item"]["id"] == "n7" and made["item"]["type"] == "pointsPer"
-    taken = _post(
-        client, url, _small().graph, "apply", new_type="pointsPer", id="fx", values=values
-    )
-    assert taken.status_code == 400
 
 
 def test_connect_refuses_a_loop_with_the_reason(client):

@@ -293,6 +293,41 @@ def test_shift_click_adds_to_the_selection_and_delete_removes_both(host_page, sm
     page.wait_for_function("RuleGraph.state.graph.nodes.length === 3")
 
 
+def test_undo_after_delete_puts_back_only_what_was_removed(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    head_a, _ = _two_nodes(page)
+    _drag(page, _port(page, "a", "points"), _port(page, "b", "in"))
+    page.wait_for_function("RuleGraph.state.graph.links.length === 1")
+    head_a.click()
+    page.keyboard.press("Delete")
+    page.wait_for_function("RuleGraph.state.graph.nodes.length === 2")
+    page.evaluate(
+        "RuleGraph.update((g) => { g.nodes.find((n) => n.id === 'b').label = 'Renamed after'; })"
+    )
+    page.get_by_role("button", name="Undo").click()
+    page.wait_for_function("RuleGraph.state.graph.nodes.length === 3")
+    graph = _graph(page)
+    assert {n["id"]: n["label"] for n in graph["nodes"]}["b"] == "Renamed after"
+    assert [(link["from"]["node"], link["to"]["node"]) for link in graph["links"]] == [("a", "b")]
+
+
+def test_delete_never_removes_the_final_score_node(host_page, smoke):
+    page = host_page
+    _open_editor(page, smoke)
+    head_a, _ = _two_nodes(page)
+    page.locator("#rg-node-final .rg-node-head").click()
+    page.keyboard.press("Delete")
+    expect(page.locator("#rg-hint")).to_have_text("The final score node cannot be removed")
+    assert {n["id"] for n in _graph(page)["nodes"]} == {"final", "a", "b"}
+    head_a.click()
+    page.locator("#rg-node-final .rg-node-head").click(modifiers=["Shift"])
+    page.keyboard.press("Delete")
+    page.wait_for_function("RuleGraph.state.graph.nodes.length === 2")
+    assert {n["id"] for n in _graph(page)["nodes"]} == {"final", "b"}
+    expect(page.locator("#rg-hint")).to_contain_text("The final score node cannot be removed")
+
+
 def test_a_double_click_opens_the_pop_up_of_a_node_and_of_a_link(host_page, smoke):
     page = host_page
     _open_editor(page, smoke)

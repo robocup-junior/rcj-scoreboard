@@ -49,15 +49,20 @@ def _table(s) -> str:
     return f"{rows} row{'' if rows == 1 else 's'}"
 
 
+def _named(names: dict, value) -> str | None:
+    """``names[value]`` for a text value; a forged non-text setting is no name instead of a crash."""
+    return names.get(value) if isinstance(value, str) else None
+
+
 def _compare(s) -> str:
-    op = {"gt": ">", "gte": "≥", "lt": "<"}.get(s.get("op"))
+    op = _named({"gt": ">", "gte": "≥", "lt": "<"}, s.get("op"))
     limit = _int(s.get("limit"))
     return f"{op} {limit}" if op and limit is not None else ""
 
 
 def _time(s) -> str:
     limit = _int(s.get("limit"))
-    return f"≤ {limit} s" if limit else ""
+    return "" if limit is None else f"≤ {limit} s"
 
 
 def _condition(s) -> str:
@@ -77,8 +82,8 @@ _SUMMARIES = {
         f"{_signed(s.get('points'))} each" if _int(s.get("points")) is not None else ""
     ),
     "table": _table,
-    "rowCount": lambda s: {"first": "first visits", "sum": "sum of a field"}.get(
-        s.get("mode"), "ticked"
+    "rowCount": lambda s: (
+        _named({"first": "first visits", "sum": "sum of a field"}, s.get("mode")) or "ticked"
     ),
     "sum": lambda s: "counts" if s.get("carries") == "count" else "points",
     "bonus": lambda s: _signed(s.get("constant")),

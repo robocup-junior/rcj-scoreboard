@@ -117,7 +117,7 @@ def _fields(node: dict, graph: dict) -> list[Field]:
     if t == "rowCount":
         mode = (node.get("settings") or {}).get("mode")
         kinds = {"sum": ("count", "capped", "number"), "first": ("count", "capped")}.get(
-            mode, ("tick",)
+            mode if isinstance(mode, str) else "", ("tick",)
         )
         return [
             _select(
@@ -143,7 +143,12 @@ def _fields(node: dict, graph: dict) -> list[Field]:
         return [
             _select("carries", "Value is", _CARRIES),
             _select("mode", "Needs", [("all", "All of the conditions"), ("any", "Any of them")]),
-            _int("otherwise", "Otherwise"),
+            _int(
+                "otherwise",
+                "Otherwise",
+                nullable=True,
+                help="Leave empty for no change: 0 for points and counts, 1 for a multiplier.",
+            ),
         ]
     if t in ("floor", "ceiling"):
         return [_int("value", "Lowest" if t == "floor" else "Highest")]
@@ -251,10 +256,14 @@ def link_fields(link: dict, graph: dict) -> list[Field]:
 
 def _load(settings: dict, key: str):
     if key in ("rightLive", "rightDead"):
-        return (settings.get("rightZone") or {}).get("live" if key == "rightLive" else "dead")
+        zones = settings.get("rightZone")
+        return (
+            zones.get("live" if key == "rightLive" else "dead") if isinstance(zones, dict) else None
+        )
     table = settings.get("table")
     if key == "by":
-        return [{"field": f} for f in settings.get("by") or []]
+        by = settings.get("by")
+        return [{"field": f} for f in by] if isinstance(by, list) else []
     if key in ("tableMap", "tableQty"):
         return (
             [{"key": k, "points": v} for k, v in table.items()] if isinstance(table, dict) else []
@@ -264,7 +273,7 @@ def _load(settings: dict, key: str):
     if key == "fields":
         return [
             {**f, "max": f["max"]["field"] if isinstance(f.get("max"), dict) else f.get("max")}
-            for f in settings.get("fields") or []
+            for f in (settings.get("fields") if isinstance(settings.get("fields"), list) else [])
             if isinstance(f, dict)
         ]
     return settings.get(key)

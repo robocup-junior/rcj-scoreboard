@@ -64,7 +64,6 @@ def test_can_connect_refuses_each_wrong_wiring_with_a_sentence():
     assert "itself" in can_connect(g, "p", "points", "p", "count")[1]
     assert "matching types" in can_connect(g, "t", "value", "q", "count")[1]
     assert "takes at most" in can_connect(g, "q", "points", "f", "score")[1]
-    assert can_connect(g, "q", "points", "f", "score", ignore_link="l1") == (True, "")
     assert "Already wired" in can_connect(g, "a", "ticked", "p", "count")[1]
     assert "loop" in can_connect(g, "r2", "out", "r1", "in")[1]
 

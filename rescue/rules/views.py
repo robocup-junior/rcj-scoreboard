@@ -262,6 +262,12 @@ class RuleSetEditView(
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
+    def post(self, request, *args, **kwargs):
+        """Only save and try take the tournament lock; the pop-ups and the check read only."""
+        if request.POST.get("action") in ("save", "try"):
+            return super().post(request, *args, **kwargs)
+        return EditorMixin.post(self, request, *args, **kwargs)
+
     def _stage(self):
         return _require_run_stage(_require_rescue_stage(self.stage))
 
@@ -407,7 +413,7 @@ class StageRulesView(
             ctx.update(
                 stale=stale,
                 kept=rescore.older_counts(stage) - stale,
-                inputs=input_nodes(current.definition),
+                inputs=input_nodes(graph_model.read(current.definition)),
                 edit_url=append_next(self.edit_url(current), self.request.get_full_path()),
             )
         return ctx
@@ -473,7 +479,7 @@ def rules_card(stage, caps) -> dict | None:
     can_configure = "league.configure" in caps
     return {
         "rule_set": rule_set,
-        "inputs": input_nodes(rule_set.definition),
+        "inputs": input_nodes(graph_model.read(rule_set.definition)),
         # Scoring the runs on older rules is for staff who see the card, not every visitor.
         "stale_runs": sum(rescore.stale_counts(stage).values()) if can_configure else 0,
         "can_configure": can_configure,

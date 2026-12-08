@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import LINK_TYPES, NODE_TYPES, can_connect, port_of, ports_of
+from rescue.rules.graph.catalogue import LINK_TYPES, NODE_TYPES, port_of, ports_of
 from rescue.rules.graph.check import Problem
 from rescue.rules.graph.fields import Field, current_values, fields_for, link_fields
 
@@ -93,7 +93,8 @@ def _slot(problem: Problem, node: dict, field_keys: set[str]) -> str:
     if key.startswith("by") and key[2:].isdigit():
         key = "by"
     elif key == "table":
-        key = TABLE_FIELD.get((node.get("settings") or {}).get("lookup"), "")
+        lookup = (node.get("settings") or {}).get("lookup")
+        key = TABLE_FIELD.get(lookup, "") if isinstance(lookup, str) else ""
     return key if key in field_keys else ""
 
 
@@ -160,31 +161,55 @@ def _connections(node: dict, graph: dict, found: list[Problem]) -> list[dict]:
     return rows
 
 
+def _closure(graph: dict, start: str, forward: bool) -> set[str]:
+    """The nodes reached from ``start`` along the links (``forward``), or against them."""
+    near, far = ("from", "to") if forward else ("to", "from")
+    step: dict[str, list[str]] = {}
+    for link in graph["links"]:
+        step.setdefault(link[near]["node"], []).append(link[far]["node"])
+    seen, stack = set(), [start]
+    while stack:
+        for nxt in step.get(stack.pop(), ()):
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return seen
+
+
 def _targets(node: dict, graph: dict) -> list[dict]:
-    """The wires this node may still be given, one pick list per port that has any."""
+    """The wires this node may still be given, one pick list per port that has any.
+
+    The same answer ``can_connect`` gives for every pair of ports, worked out once: the nodes that
+    feed this one and the nodes it feeds are found a single time, so a big graph stays fast.
+    """
     node_id = node["id"]
+    upstream, downstream = _closure(graph, node_id, False), _closure(graph, node_id, True)
+    wired = {(link["from"]["node"], link["from"]["port"], link["to"]["node"], link["to"]["port"])
+             for link in graph["links"]}  # fmt: skip
+    taken: dict[tuple[str, str], int] = {}
+    for link in graph["links"]:
+        end = (link["to"]["node"], link["to"]["port"])
+        taken[end] = taken.get(end, 0) + 1
     blocks = []
     for port in ports_of(node):
+        out = port.dir == "out"
         choices = []
         for other in graph["nodes"]:
-            if other["id"] == node_id:
-                continue
+            if other["id"] == node_id or other["id"] in (upstream if out else downstream):
+                continue  # itself, or a node the wire would loop through
             for far in ports_of(other):
-                if far.dir == port.dir:
+                if far.dir == port.dir or far.type != port.type:
                     continue
-                args = (
-                    (node_id, port.id, other["id"], far.id)
-                    if port.dir == "out"
-                    else (other["id"], far.id, node_id, port.id)
-                )
-                if can_connect(graph, *args)[0]:
-                    choices.append(
-                        (f"{other['id']}/{far.id}", f"“{label_of(other)}” · {far.label}")
-                    )
+                pair = (node_id, port.id, other["id"], far.id) if out else (
+                    other["id"], far.id, node_id, port.id)  # fmt: skip
+                target = pair[2:]
+                limit = far.max if out else port.max
+                if pair in wired or (limit is not None and taken.get(target, 0) >= limit):
+                    continue
+                choices.append((f"{other['id']}/{far.id}", f"“{label_of(other)}” · {far.label}"))
         if not choices:
             continue
         choices.sort(key=lambda c: c[1].lower())
-        out = port.dir == "out"
         blocks.append(
             {
                 "port": port,
@@ -197,22 +222,21 @@ def _targets(node: dict, graph: dict) -> list[dict]:
     return blocks
 
 
-def node_popup(node: dict, graph: dict, found: list[Problem], *, is_new: bool = False) -> dict:
+def node_popup(node: dict, graph: dict, found: list[Problem]) -> dict:
     spec = NODE_TYPES.get(node["type"])
     fields = fields_for(node, graph)
     fields_view, general = _field_views(
-        fields, current_values(node, graph), [] if is_new else found, node, node["id"]
+        fields, current_values(node, graph), found, node, node["id"]
     )
     return {
         "node": node,
-        "is_new": is_new,
         "type_label": spec.label if spec else node["type"],
         "blurb": spec.blurb if spec else "",
         "fields": fields_view,
         "errors": [p for p in general if p.level == "error"],
         "notes": [p for p in general if p.level == "note"],
-        "connections": [] if is_new else _connections(node, graph, found),
-        "targets": [] if is_new else _targets(node, graph),
+        "connections": _connections(node, graph, found),
+        "targets": _targets(node, graph),
         "can_remove": node["type"] != "final",
     }
 

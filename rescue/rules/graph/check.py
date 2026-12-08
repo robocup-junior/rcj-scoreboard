@@ -215,6 +215,7 @@ def check(graph: object) -> list[Problem]:
                 )
 
     _check_list_fields(known, into, problem)
+    _check_setting_types(known, problem)
     _check_settings(known, problem)
     _check_rounding(known, finals, into, problem)
     _check_binds(graph, known, problem)
@@ -318,6 +319,85 @@ def _check_list_fields(known, into, problem):
                     [node_id, source["id"]],
                     [],
                     setting,
+                )
+
+
+_CARRY = ("points", "count", "factor")
+_TEXT, _NUM, _NUM_OR_NONE = "text", "number", "number or none"
+# Per node type: the settings a pop-up writes and the kind each must have when it is stored (a
+# missing one is fine: the engine has a default). A tuple lists the only values an option takes.
+_SETTING_TYPES: dict[str, dict] = {
+    "ticks": {"countAs": ("one", "number")},
+    "count": {"min": _NUM_OR_NONE, "max": _NUM_OR_NONE},
+    "time": {"limit": _NUM_OR_NONE},
+    "list": {"fields": "list"},
+    "fixed": {"points": _NUM},
+    "pointsPer": {"points": _NUM},
+    "deduction": {"pointsOff": _NUM},
+    "bonus": {"constant": _NUM},
+    "sum": {"carries": _CARRY[:2]},
+    "rowCount": {"mode": ("ticked", "first", "sum"), "field": _TEXT},
+    "table": {
+        "lookup": ("category", "attempt", "quantity", "perTile"),
+        "rowsWhere": _TEXT,
+        "by": "list of text",
+        "table": "table",
+        "field": _TEXT,
+        "capField": _TEXT,
+        "tilesField": _TEXT,
+        "attemptsField": _TEXT,
+        "totalCap": _NUM_OR_NONE,
+    },
+    "compare": {"carries": _CARRY[:2], "op": ("gt", "gte", "lt"), "limit": _NUM},
+    "condition": {"carries": _CARRY, "mode": ("all", "any"), "otherwise": _NUM_OR_NONE},
+    "floor": {"value": _NUM},
+    "ceiling": {"value": _NUM},
+    "factorConst": {"factorMilli": _NUM},
+    "factorCount": {"factorMilli": _NUM},
+    "factorList": {
+        "factorMilli": _NUM,
+        "lessMilli": _NUM,
+        "floorMilli": _NUM,
+        "kindField": _TEXT,
+        "zoneField": _TEXT,
+        "liveKind": _TEXT,
+        "deadKind": _TEXT,
+        "rightZone": "text by text",
+    },
+}
+
+
+def _fits(value, kind) -> bool:
+    if isinstance(kind, tuple):
+        return isinstance(value, str) and value in kind
+    if kind == _NUM:
+        return _is_number(value)
+    if kind == _NUM_OR_NONE:
+        return value is None or _is_number(value)
+    if kind == _TEXT:
+        return value is None or isinstance(value, str)
+    if kind == "list":
+        return isinstance(value, list)
+    if kind == "list of text":
+        return isinstance(value, list) and all(isinstance(v, str) for v in value)
+    if kind == "table":
+        return value is None or isinstance(value, dict | list)
+    return value is None or isinstance(value, dict)  # "text by text"
+
+
+def _check_setting_types(known, problem):
+    """A setting of the wrong kind (a forged save: an option that is a list, text for a number)."""
+    for node_id, n in known.items():
+        for key, kind in _SETTING_TYPES.get(n["type"], {}).items():
+            if key in n["settings"] and not _fits(n["settings"][key], kind):
+                problem(
+                    "error",
+                    "setting-type",
+                    f"{_name(n)}: the setting “{key}” is not a valid value"
+                    f" (it must be {'one of ' + ', '.join(kind) if isinstance(kind, tuple) else kind}).",
+                    [node_id],
+                    [],
+                    key,
                 )
 
 

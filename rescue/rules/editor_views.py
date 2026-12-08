@@ -4,15 +4,14 @@
 graph and posts it with every action; the server owns every rule (check, wiring, reading a
 pop-up's values), and nothing reaches the stored rules until ``save``. Actions, decided by the
 posted ``action``: ``check``, ``node_form``, ``link_form``, ``apply``, ``connect``, ``save``,
-``try``. A garbled ``graph`` is a 400 with one sentence and stores nothing.
+``try``. A garbled ``graph`` is a 400 with one sentence and stores nothing. ``save`` also needs the
+``base_hash`` the page was opened with: another editor's save in between refuses it.
 """
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import json
-import re
 
 from django.contrib import messages
 from django.http import HttpResponseBadRequest, JsonResponse
@@ -23,11 +22,11 @@ from rescue.rules import editor_forms, library, preview
 from rescue.rules.graph import changes as graph_changes
 from rescue.rules.graph import dryrun
 from rescue.rules.graph import model as graph_model
-from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, describe, new_node, ports_of
+from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, describe, ports_of
 from rescue.rules.graph.check import Problem, check, errors
 from rescue.rules.graph.fields import read_settings
 from rescue.rules.graph.summary import summaries_json
-from rescue.rules.models import RescueRuleSet
+from rescue.rules.models import RescueRuleSet, content_hash
 
 MAX_CHARS = 1_000_000
 MAX_NODES = 400
@@ -36,7 +35,10 @@ MAX_DEPTH = 16  # a graph is about eight levels deep; deeper is junk
 SUMMARY_LINES = 25
 CHANGE_LINES = 12
 CARRIES = ("points", "count", "factor")
-NEW_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
+STALE = (
+    "Someone else changed this rule set since you opened it. Copy your changes elsewhere, "
+    "reload the page and make them again."
+)
 ACTIONS = ("check", "node_form", "link_form", "apply", "connect", "save", "try")
 
 
@@ -190,6 +192,7 @@ class EditorMixin:
         try_run="",
         page_errors=(),
         summary="Not saved",
+        base_hash=None,
     ):
         """The editor showing ``graph`` (default: the stored rules) with its problems."""
         stored = self.stored_graph(rule_set)
@@ -203,13 +206,13 @@ class EditorMixin:
             rule_set=rule_set,
             old_format=stored is None,
             graph_text=json.dumps(graph, separators=(",", ":")),
+            base_hash=content_hash(rule_set.definition) if base_hash is None else base_hash,
             problems=[p.as_json() for p in found],
             rg_data={
                 "palette": describe(),
                 "problems": [p.as_json() for p in found],
                 "ports": ports_json(graph),
                 "summaries": summaries_json(graph),
-                "counts": preview.map_counts(rule_set, stored) if stored else {},
                 "league": rule_set.league_type,
             },
             changes=changes[:CHANGE_LINES],
@@ -232,7 +235,7 @@ class EditorMixin:
     # ---- actions --------------------------------------------------------------------------
 
     def do_check(self, request, rule_set, graph):
-        """Problems, ports and what saving would clear. Never stores."""
+        """Problems, ports, summaries and the changes saving would make. Never stores."""
         stored = self.stored_graph(rule_set) or graph_model.empty_graph(
             rule_set.league_type, rule_set.name
         )
@@ -241,22 +244,15 @@ class EditorMixin:
                 "problems": [p.as_json() for p in graph_problems(graph)],
                 "ports": ports_json(graph),
                 "summaries": summaries_json(graph),
-                "cleared": graph_model.normalize_binds(copy.deepcopy(graph)),
                 "changes": graph_changes.sentences(stored, graph),
             }
         )
 
     def do_node_form(self, request, rule_set, graph):
-        new_type = request.POST.get("new_type")
-        if new_type:
-            if new_type not in NODE_TYPES:
-                return JsonResponse({"error": "That node type does not exist."}, status=400)
-            node = new_node(new_type, "new")
-        else:
-            node = graph_model.node(graph, request.POST.get("node"))
-            if node is None:
-                return JsonResponse({"error": "That node is not in the graph."}, status=400)
-        popup = editor_forms.node_popup(node, graph, graph_problems(graph), is_new=bool(new_type))
+        node = graph_model.node(graph, request.POST.get("node"))
+        if node is None:
+            return JsonResponse({"error": "That node is not in the graph."}, status=400)
+        popup = editor_forms.node_popup(node, graph, graph_problems(graph))
         return render(request, "rescue/_graph_node_form.html", popup)
 
     def do_link_form(self, request, rule_set, graph):
@@ -270,24 +266,15 @@ class EditorMixin:
         )
 
     def do_apply(self, request, rule_set, graph):
-        """Read a pop-up's typed ``values`` for a node, a new node (``new_type`` and ``id``) or a
-        link. Answers ``{"ok": true, "item"}`` or ``{"ok": false, "errors": {field: sentence}}``."""
+        """Read a pop-up's typed ``values`` for a node or a link. Answers ``{"ok": true, "item"}`` or ``{"ok": false, "errors": {field: sentence}}``."""
         try:
             values = json.loads(request.POST.get("values", ""))
         except ValueError, RecursionError:
             values = None
         if not isinstance(values, dict):
             return JsonResponse({"error": "The values could not be read."}, status=400)
-        new_type, new_id = request.POST.get("new_type"), request.POST.get("id", "")
         if request.POST.get("link"):
             item = next((x for x in graph["links"] if x["id"] == request.POST["link"]), None)
-        elif new_type:
-            valid = new_type in NODE_TYPES and NEW_ID.fullmatch(new_id)
-            item = (
-                new_node(new_type, new_id)
-                if valid and not graph_model.node(graph, new_id)
-                else None
-            )
         else:
             item = graph_model.node(graph, request.POST.get("node"))
         if item is None:
@@ -299,10 +286,15 @@ class EditorMixin:
 
     def do_connect(self, request, rule_set, graph):
         ends = [request.POST.get(k, "") for k in ("from_node", "from_port", "to_node", "to_port")]
-        ok, reason = can_connect(graph, *ends, ignore_link=request.POST.get("ignore_link") or None)
+        ok, reason = can_connect(graph, *ends)
         return JsonResponse({"ok": ok, "reason": reason})
 
     def do_save(self, request, rule_set, graph):
+        posted = request.POST.get("base_hash", "")
+        if posted != content_hash(rule_set.definition):
+            return self.page(
+                rule_set, graph=graph, status=400, page_errors=[STALE], base_hash=posted
+            )
         graph_model.normalize_binds(graph)
         found = graph_problems(graph)
         if errors(found):

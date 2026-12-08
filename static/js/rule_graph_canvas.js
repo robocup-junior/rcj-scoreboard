@@ -7,7 +7,8 @@
 //                                free spot, select it and return its id; it opens no pop-up
 // A click selects a node or link (Shift/Ctrl/Cmd adds to the selection, a click on the empty canvas
 // clears it). It calls RuleGraph.open(kind, id) on a double click or Enter, and removes the selection
-// (a node with its links) on Delete or Backspace, with an Undo toast. DOM it draws, inside [data-rg-canvas]:
+// (a node with its links, never the Final score) on Delete or Backspace, with an Undo toast that puts
+// back only what was removed. DOM it draws, inside [data-rg-canvas]:
 //   .rg-node#rg-node-<id>     role=group, tabindex=0, data-rg-kind=node, data-rg-id; aria-current when
 //                             selected; head .rg-node-head
 //   .rg-port[data-node][data-port][data-dir][data-type]   button inside the node, with a .rg-dot
@@ -27,6 +28,7 @@
   var GAP = 16;
   var MARGIN = 40;
   var DRAG_AFTER = 4;
+  var KEPT = "The final score node cannot be removed";
   var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them. " +
     "Click selects (Shift-click adds), double-click or Enter changes, Delete removes.";
   var types = (RG.palette && RG.palette.types) || {};
@@ -635,14 +637,27 @@
     var graph = RG.state.graph;
     var nodes = {};
     var links = {};
-    targets.forEach(function (t) { (t.kind === "node" ? nodes : links)[t.id] = true; });
+    var kept = false; // the Final score stays: it is what every run is scored by
+    targets.forEach(function (t) {
+      var node = t.kind === "node" ? findNode(graph, t.id) : null;
+      if (node && node.type === "final") kept = true;
+      else (t.kind === "node" ? nodes : links)[t.id] = true;
+    });
     var nodeCount = graph.nodes.filter(function (n) { return nodes[n.id]; }).length;
     var linkCount = graph.links.filter(function (l) {
       return links[l.id] || nodes[l.from.node] || nodes[l.to.node];
     }).length;
-    if (!nodeCount && !linkCount) return;
+    if (!nodeCount && !linkCount) {
+      if (kept) say(KEPT, true);
+      return;
+    }
     var name = nodeCount === 1 ? nodeName(Object.keys(nodes)[0]) : "";
-    var before = JSON.parse(JSON.stringify(graph));
+    var gone = {
+      nodes: JSON.parse(JSON.stringify(graph.nodes.filter(function (n) { return nodes[n.id]; }))),
+      links: JSON.parse(JSON.stringify(graph.links.filter(function (l) {
+        return links[l.id] || nodes[l.from.node] || nodes[l.to.node];
+      }))),
+    };
     RG.update(function (g) {
       g.nodes = g.nodes.filter(function (n) { return !nodes[n.id]; });
       g.links = g.links.filter(function (l) { return !links[l.id] && !nodes[l.from.node] && !nodes[l.to.node]; });
@@ -653,10 +668,17 @@
     if (nodeCount) parts.push(name || plural(nodeCount, "node"));
     if (linkCount) parts.push(plural(linkCount, "link"));
     var text = "Removed " + parts.join(" and ") + ".";
-    say(text);
+    say(kept ? text + " " + KEPT + "." : text);
     if (window.rcjToast) {
       window.rcjToast(text, { level: "success", undo: function () {
-        RG.update(function () { return before; });
+        // Only what was removed comes back; edits made since stay.
+        RG.update(function (g) {
+          gone.nodes.forEach(function (n) { if (!findNode(g, n.id)) g.nodes.push(n); });
+          gone.links.forEach(function (l) {
+            var present = g.links.some(function (m) { return m.id === l.id; });
+            if (!present && findNode(g, l.from.node) && findNode(g, l.to.node)) g.links.push(l);
+          });
+        });
         say("Put back.");
       } });
     }

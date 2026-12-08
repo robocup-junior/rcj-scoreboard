@@ -139,13 +139,6 @@ def test_try_it_scores_a_draft_and_stores_nothing():
     assert preview.try_it(rule_set, draft, "")["score"] >= 0
 
 
-def test_map_counts_are_keyed_by_input_node():
-    stage = _run_stage()
-    RescueMapFactory(stage=stage, definition=_scored_run(stage).map.definition)
-    counts = preview.map_counts(rule_set_for(stage), rule_set_for(stage).definition)
-    assert counts["in_stretches"].endswith("maps") and "none on" not in counts["in_stretches"]
-
-
 def test_a_garbled_stored_graph_is_no_rule_set_not_a_crash():
     stage = _run_stage()
     _use_definition(stage, {"format": "rcj-rule-graph", "version": 9, "nodes": [], "links": []})

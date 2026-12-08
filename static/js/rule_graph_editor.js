@@ -1,7 +1,7 @@
 // The rule graph editor's client state (templates/rescue/rule_set_editor.html). Rule logic stays on
 // the server: this keeps the draft graph in the hidden field, asks the server to check it after each
 // change, and draws the problem list. Later scripts (canvas, pop-ups) build on window.RuleGraph:
-//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, summaries, cleared}
+//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, summaries}
 //                              (selection is the last of selected: the item Enter opens)
 //   RuleGraph.update(fn)       fn(graph) edits state.graph in place (or returns a new graph)
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
@@ -41,10 +41,8 @@
       problems: data.problems || [],
       ports: data.ports || {},
       summaries: data.summaries || {},
-      cleared: [],
     },
     palette: data.palette || [],
-    counts: data.counts || {},
     league: data.league || "",
   };
   window.RuleGraph = RG;
@@ -130,7 +128,6 @@
       RG.state.problems = result.problems || [];
       RG.state.ports = result.ports || {};
       RG.state.summaries = result.summaries || {};
-      RG.state.cleared = result.cleared || [];
       renderProblems();
       renderChanges(result.changes || []);
       emit("problems", RG.state);

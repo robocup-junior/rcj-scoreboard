@@ -1,12 +1,11 @@
 {% load picklist_tags %}
-{# The pop-up of one node (editor_forms.node_popup): its settings, its problems under their fields, its connections and the wires it may still be given. A new node (data-new-type) has no id yet and no connections. The script reads [data-field] values and posts them as typed "values" with action=apply. #}
-<form data-graph-form data-kind="node" data-node="{{ node.id }}"{% if is_new %} data-new-type="{{ node.type }}"{% endif %} novalidate>
+{# The pop-up of one node (editor_forms.node_popup): its settings, its problems under their fields, its connections and the wires it may still be given. The script reads [data-field] values and posts them as typed "values" with action=apply. #}
+<form data-graph-form data-kind="node" data-node="{{ node.id }}"novalidate>
   <h2 class="h5 mb-1" id="rg-popup-title" tabindex="-1">{{ type_label }}</h2>
   <p class="muted">{{ blurb }}</p>
   {% if errors %}<div class="alert alert-danger" role="alert"><ul class="mb-0">{% for p in errors %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
   {% if notes %}<div class="alert alert-info" role="status"><ul class="mb-0">{% for p in notes %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
   {% for f in fields %}{% include "rescue/_graph_field.html" %}{% endfor %}
-  {% if not is_new %}
   <section class="mb-3" data-connections aria-labelledby="rg-connections-title">
     <h3 class="h6" id="rg-connections-title">Connections</h3>
     <ul class="list-unstyled mb-2">
@@ -34,10 +33,9 @@
     </div>
     {% empty %}<p class="muted mb-0">No other node can be connected to this one yet.</p>{% endfor %}
   </section>
-  {% endif %}
   <div class="d-flex flex-wrap gap-2 mt-3">
-    <button type="submit" class="btn btn-primary" data-rg-apply>{% if is_new %}Add node{% else %}Apply{% endif %}</button>
+    <button type="submit" class="btn btn-primary" data-rg-apply>Apply</button>
     <button type="button" class="btn btn-outline-secondary" data-rg-close>Cancel</button>
-    {% if not is_new and can_remove %}<button type="button" class="btn btn-outline-danger ms-auto" data-rg-remove-node="{{ node.id }}">Remove node</button>{% endif %}
+    {% if can_remove %}<button type="button" class="btn btn-outline-danger ms-auto" data-rg-remove-node="{{ node.id }}">Remove node</button>{% endif %}
   </div>
 </form>

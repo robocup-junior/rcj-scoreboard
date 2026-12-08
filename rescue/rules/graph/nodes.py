@@ -93,7 +93,7 @@ def _time(settings, ins, run_value):
     if run_value is None or isinstance(run_value, bool):
         return {"time": None}
     t = max(to_int(run_value), 0)
-    if settings.get("limit"):
+    if settings.get("limit") is not None:
         t = min(t, settings["limit"])
     return {"time": t}
 
@@ -160,9 +160,15 @@ def _rounding(settings, ins, run_value):
     return {"out": round_half_up(_first(ins, "in"))}
 
 
+def _milli(settings) -> int:
+    """The stored factor in thousandths: 1000 (x1) only when none is stored, so a stored 0 is x0."""
+    milli = settings.get("factorMilli")
+    return 1000 if milli is None else milli
+
+
 @register("factorConst")
 def _factor_const(settings, ins, run_value):
-    return {"factor": Fraction(settings.get("factorMilli") or 1000, 1000)}
+    return {"factor": Fraction(_milli(settings), 1000)}
 
 
 @register("multiply")
@@ -261,7 +267,7 @@ def _power(milli: int, count) -> Fraction:
 
 @register("factorCount")
 def _factor_count(settings, ins, run_value):
-    return {"factor": _power(settings.get("factorMilli") or 1000, _first(ins, "count"))}
+    return {"factor": _power(_milli(settings), _first(ins, "count"))}
 
 
 @register("factorList")
