@@ -139,7 +139,7 @@ def test_every_route_is_classified():
     [
         ("tournament:league_edit", Cap.SCHEDULE_VIEW),
         ("tournament:league_edit", None),
-        ("rescue:stage_schedule", {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_VIEW}),
+        ("rescue:stage_runs", {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_VIEW}),
     ],
     ids=["wrong-capability", "missing-guard", "weakened-post-guard"],
 )

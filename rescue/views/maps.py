@@ -39,20 +39,9 @@ from rescue.views.guards import (
     _require_rescue_stage,
 )
 
-LOCKED_MAP_RUN_STATUSES = (
-    RescueRun.Status.RUNNING,
-    RescueRun.Status.SCORED,
-    RescueRun.Status.SIGNED,
-)
-
-#: A run in one of these statuses has been played and carries a result
-#: (the same set the ranking counts), so the run overview's bulk delete
-#: skips it.
-PLAYED_RUN_STATUSES = LOCKED_MAP_RUN_STATUSES
-
 
 def _map_has_locked_runs(map_):
-    return map_.runs.filter(status__in=LOCKED_MAP_RUN_STATUSES).exists()
+    return map_.runs.filter(status__in=RescueRun.PLAYED_STATUSES).exists()
 
 
 def _unique_map_name(stage, base_name, exclude_pk=None):
@@ -91,7 +80,7 @@ def _eligible_save_as_stages(user, rescue_type):
             league_app=RESCUE_APP_LABEL,
             stage_type=rescue_type,
         )
-        .exclude(rescue_runs__status__in=LOCKED_MAP_RUN_STATUSES)
+        .exclude(rescue_runs__status__in=RescueRun.PLAYED_STATUSES)
         .select_related("league", "league__tournament")
         .order_by("league__tournament__name", "league__tournament_id", "league__abbrev", "order")
     )

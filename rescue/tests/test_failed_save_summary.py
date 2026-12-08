@@ -1,6 +1,5 @@
 """#257: rescue forms show the "Not saved" summary and return 400 on a failed save."""
 
-import io
 import json
 
 import pytest
@@ -32,7 +31,6 @@ from rescue.tests.views_helpers import (
     _run_edit_data,
     _run_edit_url,
     _run_stage,
-    _schedule_url,
     _staff,
     _stage_create_url,
 )
@@ -83,26 +81,6 @@ def test_maze_map_editor_save(client):
         _editor_post_data(_cms_maze_map_definition(), name=""),
     )
     assert_not_saved(response, "id_name")
-
-
-def test_schedule_generator(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    _login(client, tournament, "rescue.committee")
-    response = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
-    assert_not_saved(response, "id_teams")
-
-
-def test_schedule_csv_import(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    _login(client, tournament, "rescue.committee")
-    upload = io.BytesIO(b"Round,Team\nR1,TeamA\n")
-    upload.name = "bad.csv"
-    response = client.post(
-        _schedule_url(tournament, stage.league, stage), {"action": "import_csv", "file": upload}
-    )
-    assert_not_saved(response, "id_file")
 
 
 def test_simulation_judge(client):
@@ -168,11 +146,3 @@ def test_technical_challenge_scores(client):
     )
     assert_not_saved(response, f"id_score_{team.id}")
     assert "Alpha</a>" in response.content.decode()
-
-
-def test_round_create(client):
-    url_name = "rescue:rounds"
-    tournament = TournamentFactory(is_public=False)
-    _login(client, tournament)
-    response = client.post(reverse(url_name, kwargs={"slug": tournament.slug}), {"name": ""})
-    assert_not_saved(response, "id_name")

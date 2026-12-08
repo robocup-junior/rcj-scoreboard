@@ -148,7 +148,7 @@ def test_judge_maze_post_victim_rescue_with_kit_scores_correctly(client):
     assert run.raw_score == 45
 
 
-@pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED])
+@pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
 def test_judge_maze_post_rejected_when_locked(client, locked_status):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)

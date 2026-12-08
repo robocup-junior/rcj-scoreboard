@@ -171,7 +171,7 @@ def test_ranking_config_rejects_non_run_stage():
 
 @pytest.mark.parametrize(
     "status",
-    [RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.CANCELLED],
+    [RescueRun.Status.PENDING],
 )
 def test_compute_ranking_ignores_unplayed_runs_in_normalized_mean(status):
     stage = _run_stage()

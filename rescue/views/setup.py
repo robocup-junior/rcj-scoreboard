@@ -1,27 +1,24 @@
-"""Rescue setup views: tournament-wide rounds and fields, league and stage
-landings, and stage creation."""
+"""Rescue setup views: league and stage landings and stage creation."""
 
-from django.contrib import messages
 from django.db import transaction
-from django.db.models import Max, ProtectedError
-from django.shortcuts import get_object_or_404, redirect
-from django.views.generic import TemplateView, View
+from django.db.models import Max
+from django.shortcuts import redirect
+from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
-    archived_response,
 )
 from core.models import Field, League
-from core.roles import Cap, Sport
+from core.roles import Cap
 from core.web.crud import FailedSaveStatusMixin
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LABELS
-from rescue.forms import RescueRoundForm, RescueStageForm
-from rescue.models import RescueRound, RescueRun
+from rescue.forms import RescueStageForm
+from rescue.models import RescueRun
 from rescue.views.guards import (
     _is_map_stage,
     _is_run_stage,
@@ -29,51 +26,6 @@ from rescue.views.guards import (
     _require_rescue_league,
     _require_rescue_stage,
 )
-
-
-class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
-    """Tournament-wide Round management (Common -> Rounds card target)."""
-
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    template_name = "rescue/rounds.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["rounds"] = RescueRound.objects.filter(tournament=self.tournament).order_by("name")
-        ctx["form"] = kwargs.get("form") or RescueRoundForm(tournament=self.tournament)
-        return ctx
-
-    def post(self, request, *args, **kwargs):
-        # Re-checks the archive on the locked tournament row (#213).
-        with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            form = RescueRoundForm(request.POST, tournament=self.tournament)
-            if form.is_valid():
-                form.save()
-                messages.success(request, "Round added.")
-                return redirect("rescue:rounds", slug=self.tournament.slug)
-        return self.render_to_response(self.get_context_data(form=form), status=400)
-
-
-class RescueRoundDeleteView(CapabilityRequiredMixin, View):
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    def post(self, request, *args, **kwargs):
-        round_ = get_object_or_404(RescueRound, pk=kwargs["pk"], tournament=self.tournament)
-        try:
-            round_.delete()
-        except ProtectedError:
-            messages.error(request, "Rounds used by a run cannot be deleted.")
-        else:
-            messages.success(request, "Round deleted.")
-        return redirect("rescue:rounds", slug=self.tournament.slug)
 
 
 class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
@@ -100,9 +52,8 @@ class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateVi
 
 
 class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
-    """Rescue stage hub: a lightweight summary linking out to the Maps
-    list, Schedule generator, and Run overview sub-sites, instead of the
-    single cluttered list the source CMS used (migration plan Phase 3a-C/D).
+    """Rescue stage hub: a lightweight summary linking out to the Maps and Runs pages, instead
+    of the single cluttered list the source CMS used (migration plan Phase 3a-C/D).
     """
 
     template_name = "rescue/stage.html"
@@ -132,7 +83,7 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
             ctx["field_count"] = Field.objects.filter(
                 tournament=league.tournament_id, group=Field.Group.RESCUE
             ).count()
-            ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
+            ctx["round_count"] = stage.rescue_rounds.count()
             if has_maps:
                 ctx["map_count"] = stage.rescue_maps.count()
         elif is_technical_challenge_stage:

@@ -175,9 +175,7 @@ def test_overview_stage_pills_link_the_league_full_standings(client, public_tour
     report_match(MatchFactory(stage=played), 2, 1)
     rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
     day = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 1")
-    RescuePublishedRound.objects.create(
-        stage=day, round=RescueRoundFactory(tournament=public_tournament)
-    )
+    RescuePublishedRound.objects.create(stage=day, round=RescueRoundFactory(stage=day))
     slug = public_tournament.slug
 
     soccer = client.get(reverse("soccer:landing", kwargs={"slug": slug})).content.decode()

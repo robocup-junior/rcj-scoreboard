@@ -148,6 +148,22 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the rounds-per-stage release (#582)
+
+Rescue rounds belong to a stage now (`RescueRound.stage`, unique per stage). Until the first
+production deploy the change lives in rescue `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has rescue `0001` applied, and the app then
+fails on `rescue_rescueround.stage_id`. Such a database is either wiped (`down -v`, as the
+Portainer test stack is) or brought over, keeping its runs, by the one-off script kept with the
+demo scenario (`demo-scenario/fixes/rounds-per-stage.py`, run with `manage.py shell`): it splits
+each tournament round per stage that has runs in it, copies rounds without runs to every Rescue
+run stage, and writes an Activity entry per tournament.
+
+The same release removes the run statuses Ready and Cancelled (the choices are in `0001_initial`
+too). A kept database still holds runs with those values and no rule handles them: convert Ready
+runs to Not started (`pending`) and delete the Cancelled runs, with the one-off script kept next
+to the project notes (`project-map/582-statuses.py`, run with `manage.py shell`), or wipe it.
+
 ## Notes for the migration reset release (#556)
 
 The migrations of core, soccer, rescue, documents, inspection and interviews were replaced by

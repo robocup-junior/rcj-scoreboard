@@ -17,11 +17,18 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.people.service import JUDGE
 from core.roles import Cap
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
-from rescue.models import RescueRun
-from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
+from rescue.models import RescueRun, RunPerson
+from rescue.run_writes import (
+    LOCKED_JUDGE_RUN_STATUSES,
+    JudgeRunLocked,
+    lock_run_for_judging,
+    plan_status,
+    set_no_show,
+)
 from rescue.views.guards import _require_rescue_stage
 
 
@@ -35,15 +42,31 @@ def _map_count(value):
 class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     """Shared GET/POST plumbing of the Line, Maze and Simulation judge views.
 
-    Same permission/scoping as :class:`rescue.views.runs.RescueRunEditView`
-    (``Cap.RESULTS_ENTER`` + ``StageScopedMixin``, run looked up
-    scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
-    guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
+    Result staff (``Cap.RESULTS_ENTER``) and the judge seated on the run get in (``StageScopedMixin``,
+    run looked up scoped to the resolved stage), with the ``LOCKED_JUDGE_RUN_STATUSES`` guard of
+    :mod:`rescue.run_writes`, checked under a row lock on POST.
     Subclasses set ``template_name``/``stage_type``/``judge_url_name`` and
     implement ``_score`` and ``_context``.
     """
 
     required_caps = Cap.RESULTS_ENTER
+
+    def has_required_role(self, user, tournament) -> bool:
+        """Result staff, or the judge seated on this run while they still hold the Rescue judge
+        role (as a match's referee enters its result while an active referee,
+        ``soccer.permissions.can_edit_match``)."""
+        # Filtered by the URL's ids, not ``self.stage``: a stage of another league answers the
+        # gate's 403 first, as for anyone without the right.
+        return super().has_required_role(user, tournament) or (
+            JUDGE in self.staff.grants
+            and RunPerson.objects.filter(
+                run_id=self.kwargs.get("run_pk"),
+                run__stage_id=self.kwargs.get("pk"),
+                run__stage__league=self.league,
+                user=user,
+                role=JUDGE,
+            ).exists()
+        )
 
     stage_type: str
     judge_url_name: str
@@ -77,6 +100,8 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
                 if blocks:
                     messages.error(request, f"Inspection: {block_message(blocks)}")
                     return self._judge_redirect(stage, run)
+                if request.POST.get("no_show") == "1":
+                    return self._save_no_show(request, stage, run)
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
             return self._locked_response(request, stage, locked.run)
@@ -94,18 +119,37 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         return payload if isinstance(payload, dict) else None
 
     def _save_scored(self, request, stage, run, **fields):
-        """Set ``fields`` on ``run``, mark it SCORED and redirect to the run list."""
+        """Set ``fields`` on ``run``, mark it SCORED and redirect to the run list (a seated judge
+        without the list: back to the run's judge screen, now locked)."""
         for name, value in fields.items():
             setattr(run, name, value)
         run.status = RescueRun.Status.SCORED
         run.save(update_fields=[*fields, "status", "updated_at"])
         messages.success(request, "Run scored.")
+        return self._after_judging(stage, run)
+
+    def _after_judging(self, stage, run):
+        """Back to the run list; a seated judge without the list: the run's judge screen."""
+        if not self.holds(Cap.SCHEDULE_VIEW):
+            return self._judge_redirect(stage, run)
         return redirect(
             "rescue:stage_runs",
             slug=self.tournament.slug,
             abbrev=stage.league.abbrev,
             pk=stage.pk,
         )
+
+    def _save_no_show(self, request, stage, run):
+        """The judge's "No show": score 0, no time, the run locked like a signed one. Only a run
+        not yet started (``run_writes.plan_status``, the rule of the staff paths): a run with a
+        result is never wiped from this button, however stale the judge's screen."""
+        refusal, _wipes = plan_status(run, RescueRun.Status.NO_SHOW)
+        if refusal:
+            messages.error(request, f"Not marked as a no show: {refusal}.")
+            return self._judge_redirect(stage, run)
+        set_no_show(run)
+        messages.success(request, "Run marked as a no show.")
+        return self._after_judging(stage, run)
 
     def _run_context(self, stage, run, **extra):
         """Template context shared by every judge page, plus ``extra``."""
@@ -115,6 +159,11 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "run": run,
             "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
+            "can_no_show": plan_status(run, RescueRun.Status.NO_SHOW)[0] is None,
+            # Manual edit needs the right to enter results, which a seated judge lacks.
+            "can_edit_run": self.holds(Cap.RESULTS_ENTER),
+            # A seated judge without the Runs page gets no Cancel link to it.
+            "can_list": self.holds(Cap.SCHEDULE_VIEW),
             **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
             **extra,
         }

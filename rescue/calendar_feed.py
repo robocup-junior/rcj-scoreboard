@@ -21,8 +21,7 @@ class RescueFeed:
     @staticmethod
     def ical(request):
         """The feed's runs (``core.ical.providers``). A league or whole-tournament feed carries
-        the placed runs of its rescue leagues as the public sees them (no draft stage, no
-        cancelled run), with the team and the field; a referee feed the runs the referee's
+        the placed runs of its rescue leagues as the public sees them (no draft stage), with the team and the field; a referee feed the runs the referee's
         account judges. A team's runs come with its schedule (``core.ical.team``)."""
         from core.ical.export import ExportItem
         from core.models import Stage
@@ -44,16 +43,14 @@ class RescueFeed:
             word = "Judge"
         else:
             return []
-        runs = (
-            runs.filter(start_time__isnull=False)
-            .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("stage__league", "team", "field", "map", "round")
+        runs = runs.filter(start_time__isnull=False).select_related(
+            "stage__league", "team", "field", "map", "round"
         )
         return [
             ExportItem(
                 key=f"run-{run.pk}",
                 summary=f"{word}: {run.team.name if run.team_id else 'Rescue run'} "
-                f"({run.stage.league.abbrev})",
+                f"({run.stage.league.abbrev}{f', {run.round.name}' if run.round_id else ''})",
                 starts_at=run.start_time,
                 ends_at=run.start_time + run.length,
                 location=run.field.name,
@@ -70,7 +67,6 @@ class RescueFeed:
         locked = ctx.tournament.is_archived
         runs = list(
             RescueRun.objects.filter(stage__league__in=leagues)
-            .exclude(status=RescueRun.Status.CANCELLED)
             .select_related("stage__league", "team", "field", "map", "round")
             .order_by("start_time", "pk")
         )
@@ -81,7 +77,8 @@ class RescueFeed:
             item = {
                 "id": run.pk,
                 "kind": "run",
-                "code": f"Run {run.pk}",
+                # The round, never the run's global number; the team is the card's teams line.
+                "code": run.round.name if run.round_id else "Run",
                 "league": run.stage.league_id,
                 "stage": run.stage_id,
                 "stageName": run.stage.name,
@@ -94,7 +91,7 @@ class RescueFeed:
                 "pending": False,
                 "version": run.version,
                 "token": run.version,
-                "done": run.status in (run.Status.SCORED, run.Status.SIGNED),
+                "done": run.status in RescueRun.FINISHED_STATUSES,
                 "edit": edit[run.stage.league_id] and not locked,
                 "url": ctx.url(
                     "rescue:stage_run",

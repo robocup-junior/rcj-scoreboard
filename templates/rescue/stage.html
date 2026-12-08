@@ -35,14 +35,7 @@
       <a class="card-link" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="card-link-icon">&#127937;</div>
         <div class="card-link-title">Runs <span class="muted">&middot; {{ run_count }}</span></div>
-        <div class="card-link-desc">Browse, filter, and edit scheduled/scored runs.</div>
-      </a>
-    {% endif %}
-    {% if "schedule.edit" in caps %}
-      <a class="card-link" href="{% url 'rescue:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        <div class="card-link-icon">&#128203;</div>
-        <div class="card-link-title">Schedule</div>
-        <div class="card-link-desc">Generate or import the round-robin schedule in bulk.</div>
+        <div class="card-link-desc">Rounds, schedule and runs: generate, preview on the calendar, assign judges.</div>
       </a>
     {% endif %}
     {% if "ranking.view" in caps %}
@@ -55,7 +48,7 @@
   </div>
   <div class="meta-row">
     <span class="pill mute">{{ field_count }} tournament field(s)</span>
-    <span class="pill mute">{{ round_count }} tournament round(s)</span>
+    <span class="pill mute">{{ round_count }} round(s)</span>
   </div>
 {% endif %}
 

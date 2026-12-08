@@ -220,7 +220,7 @@
       height: form.querySelector("[data-map-height]"),
       duration: form.querySelector("[data-map-duration]"),
       finished: form.querySelector("[name='is_finished']"),
-      leagueType: form.querySelector("[data-map-league-type]"),
+      leagueTypes: form.querySelectorAll("[data-map-league-type]"), // the radios of the League type pick list
     };
 
     let definition = normalizeDefinition(readInitialDefinition(root), form);
@@ -232,7 +232,7 @@
     function width() { return Math.max(1, intValue(inputs.width, definition.width || 1)); }
     function length() { return Math.max(1, intValue(inputs.length, definition.length || 1)); }
     function height() { return Math.max(1, intValue(inputs.height, definition.height || 1)); }
-    function leagueType() { return inputs.leagueType && inputs.leagueType.value === "entry" ? "entry" : "standard"; }
+    function leagueType() { const picked = form.querySelector("[data-map-league-type]:checked"); return picked && picked.value === "entry" ? "entry" : "standard"; }
 
     function saveHistory() {
       undoStack.push(JSON.stringify({ cells, startTile: definition.startTile }));
@@ -828,7 +828,7 @@
       if (!input) return;
       input.addEventListener("change", () => { pruneOutOfBounds(); render(); });
     });
-    if (inputs.leagueType) inputs.leagueType.addEventListener("change", render);
+    inputs.leagueTypes.forEach((radio) => radio.addEventListener("change", render));
 
     form.addEventListener("submit", () => {
       hiddenInput.value = JSON.stringify({
@@ -852,7 +852,7 @@
     });
 
     if (inputs.height) inputs.height.value = definition.height;
-    if (inputs.leagueType) inputs.leagueType.value = definition.leagueType;
+    inputs.leagueTypes.forEach((radio) => { radio.checked = radio.value === definition.leagueType; });
     render();
   }
 

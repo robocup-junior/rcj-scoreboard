@@ -305,7 +305,7 @@ TAGS: dict[str, Tags] = {
     ),
     "inspection.ChecklistItem": _none(SETUP, "an item of a shared checklist"),
     "inspection.ChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),
-    "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
+    "rescue.RescueRound": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "rescue.RunPerson": Tags(

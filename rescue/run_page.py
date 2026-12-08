@@ -33,7 +33,6 @@ from core.web.nav import safe_next_url
 from core.web.widgets import PickList
 from rescue.calendar_moves import (
     PLAYED,
-    PLAYED_STATUSES,
     check_run_change,
     commit_run_move,
 )
@@ -43,11 +42,10 @@ from rescue.views.guards import _require_rescue_stage, _require_run_stage
 #: The status badge's colour (``.pill`` variants).
 STATUS_PILL = {
     RescueRun.Status.PENDING: "mute",
-    RescueRun.Status.READY: "accent",
     RescueRun.Status.RUNNING: "warn",
     RescueRun.Status.SCORED: "ok",
     RescueRun.Status.SIGNED: "ok",
-    RescueRun.Status.CANCELLED: "danger",
+    RescueRun.Status.NO_SHOW: "warn",
 }
 
 
@@ -159,11 +157,9 @@ def team_day(run, staff) -> list[dict]:
     day_start = datetime.datetime.combine(local.date(), datetime.time(), tz)
     day_end = day_start + datetime.timedelta(days=1)
     rows = []
-    runs = (
-        RescueRun.objects.filter(team=team, start_time__gte=day_start, start_time__lt=day_end)
-        .exclude(Q(status=RescueRun.Status.CANCELLED) & ~Q(pk=run.pk))
-        .select_related("stage__league__tournament", "field", "map", "round")
-    )
+    runs = RescueRun.objects.filter(
+        team=team, start_time__gte=day_start, start_time__lt=day_end
+    ).select_related("stage__league__tournament", "field", "map", "round")
     for other in runs:
         rows.append(
             {
@@ -267,7 +263,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
             or judge != (current.user_id if current else None)
             # A played run's map is part of its result: changing it asks like a move.
             # With no round, the map sets how long the run holds its field, team and judge.
-            or (map_changed and (run.status in PLAYED_STATUSES or run.round_id is None))
+            or (map_changed and (run.status in RescueRun.PLAYED_STATUSES or run.round_id is None))
         )
         if moved:
             judges = {user.pk: user for user in User.objects.filter(pk=judge)} if judge else {}

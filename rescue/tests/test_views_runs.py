@@ -1,4 +1,4 @@
-"""Rescue run overview: filters, bulk delete, run edit and denials."""
+"""Rescue runs list on the Runs page: filters, bulk delete, run edit and denials."""
 
 import pytest
 from django.contrib.messages import get_messages
@@ -7,18 +7,23 @@ from core.mixins import role_denied_message
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from rescue.models import RescueRun
-from rescue.tests.factories import RescueMapFactory, RescueRoundFactory, RescueRunFactory
+from rescue.tests.factories import (
+    RescueFieldFactory,
+    RescueMapFactory,
+    RescueRoundFactory,
+    RescueRunFactory,
+)
 from rescue.tests.views_helpers import (
     _edit_version,
     _error_messages,
     _map_editor_url,
     _maps_url,
     _member,
+    _rescue_league,
     _run_edit_data,
     _run_edit_url,
     _run_stage,
     _runs_url,
-    _schedule_url,
     _staff,
 )
 
@@ -33,23 +38,62 @@ pytestmark = pytest.mark.django_db
 def test_run_overview_filters_by_round_field_team(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    round_a = RescueRoundFactory(tournament=tournament, name="R1")
-    round_b = RescueRoundFactory(tournament=tournament, name="R2")
+    round_a = RescueRoundFactory(stage=stage, name="R1")
+    round_b = RescueRoundFactory(stage=stage, name="R2")
     team_a = TeamFactory(league=stage.league, name="Alpha")
     team_b = TeamFactory(league=stage.league, name="Beta")
     RescueRunFactory(stage=stage, round=round_a, team=team_a)
     RescueRunFactory(stage=stage, round=round_b, team=team_b)
     client.force_login(_staff(tournament, "rescue.committee"))
 
-    resp = client.get(_runs_url(tournament, stage.league, stage), {"round": "R1"})
-    html = resp.content.decode()
-    assert "Alpha" in html
-    assert "Beta" not in html
+    def listed(**query):
+        resp = client.get(_runs_url(tournament, stage.league, stage), query)
+        return [run.team.name for run in resp.context["runs"]]
 
-    resp = client.get(_runs_url(tournament, stage.league, stage), {"team": "Bet"})
-    html = resp.content.decode()
-    assert "Beta" in html
-    assert "Alpha" not in html
+    assert listed(round=round_a.pk) == ["Alpha"]
+    assert listed(team=team_b.pk) == ["Beta"]
+    assert listed(judge="none") == ["Alpha", "Beta"]
+
+
+def test_run_filters_offer_only_this_leagues_fields_and_teams_and_narrow_by_team(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    other = _run_stage(tournament, league=_rescue_league(tournament, abbrev="RM")).league
+    mine = RescueFieldFactory(tournament=tournament, name="Line 1")
+    theirs = RescueFieldFactory(tournament=tournament, name="Maze 1")
+    theirs.leagues.set([other])
+    alpha = TeamFactory(league=stage.league, name="Alpha")
+    beta = TeamFactory(league=stage.league, name="Beta")
+    TeamFactory(league=other, name="Gamma")
+    RescueRunFactory(stage=stage, team=alpha, field=mine)
+    RescueRunFactory(stage=stage, team=beta, field=mine)
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _runs_url(tournament, stage.league, stage)
+
+    ctx = client.get(url).context
+    assert [name for _, name in ctx["field_choices"]] == ["Line 1"]
+    assert [name for _, name in ctx["team_choices"]] == ["Alpha", "Beta"]
+    assert [r.team.name for r in client.get(url, {"team": alpha.pk}).context["runs"]] == ["Alpha"]
+    both = client.get(url, {"team": [alpha.pk, beta.pk]}).context["runs"]
+    assert sorted(r.team.name for r in both) == ["Alpha", "Beta"]
+
+
+def test_run_filters_take_several_rounds_and_statuses(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    r1, r2, r3 = (RescueRoundFactory(stage=stage, name=f"R{i}") for i in (1, 2, 3))
+    for rnd, status in ((r1, "pending"), (r2, "scored"), (r3, "pending")):
+        RescueRunFactory(stage=stage, round=rnd, status=status)
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _runs_url(tournament, stage.league, stage)
+
+    def listed(**query):
+        return sorted(r.round.name for r in client.get(url, query).context["runs"])
+
+    assert listed(round=[r1.pk, r3.pk]) == ["R1", "R3"]
+    assert listed(status=["scored", "pending"]) == ["R1", "R2", "R3"]
+    assert listed(round=[r1.pk, r2.pk], status="pending") == ["R1"]
+    assert listed(round=[r1.pk, 99999]) == ["R1"]  # a round of another stage drops out
 
 
 def test_run_overview_paginates(client):
@@ -71,7 +115,10 @@ def test_run_overview_bulk_delete(client):
     run_b = RescueRunFactory(stage=stage)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run_a.pk, run_b.pk]})
+    resp = client.post(
+        _runs_url(tournament, stage.league, stage),
+        {"action": "delete", "run_id": [run_a.pk, run_b.pk]},
+    )
     assert resp.status_code in (302, 303)
     assert RescueRun.objects.filter(stage=stage).count() == 0
 
@@ -86,7 +133,7 @@ def test_run_overview_bulk_delete_skips_played_runs_and_reports_them(client, rol
 
     resp = client.post(
         _runs_url(tournament, stage.league, stage),
-        {"run_id": [run.pk for run in runs.values()]},
+        {"action": "delete", "run_id": [run.pk for run in runs.values()]},
     )
 
     assert resp.status_code in (302, 303)
@@ -95,27 +142,11 @@ def test_run_overview_bulk_delete_skips_played_runs_and_reports_them(client, rol
         RescueRun.Status.RUNNING,
         RescueRun.Status.SCORED,
         RescueRun.Status.SIGNED,
+        RescueRun.Status.NO_SHOW,
     }
     texts = [str(m) for m in get_messages(resp.wsgi_request)]
-    assert "Deleted 3 run(s)." in texts
-    assert any(text.startswith("Skipped 3 played run(s)") for text in texts)
-
-
-def test_run_overview_offers_delete_checkbox_only_for_unplayed_runs(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    pending = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
-    cancelled = RescueRunFactory(stage=stage, status=RescueRun.Status.CANCELLED)
-    scored = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED)
-    signed = RescueRunFactory(stage=stage, status=RescueRun.Status.SIGNED)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    html = client.get(_runs_url(tournament, stage.league, stage)).content.decode()
-
-    assert f'name="run_id" value="{pending.pk}"' in html
-    assert f'name="run_id" value="{cancelled.pk}"' in html
-    assert f'name="run_id" value="{scored.pk}"' not in html
-    assert f'name="run_id" value="{signed.pk}"' not in html
+    assert "Deleted 1 run(s)." in texts
+    assert any(text.startswith("Skipped 4 played run(s)") for text in texts)
 
 
 def test_run_edit_updates_fields(client):
@@ -145,10 +176,10 @@ def test_run_edit_updates_fields(client):
 
 def test_run_edit_rejects_form_opened_before_the_run_was_scored(client):
     """A host who opened the form before a judge scored the run must not
-    save READY/0 over the judge's result."""
+    save PENDING/0 over the judge's result."""
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, status=RescueRun.Status.READY)
+    run = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     stale_version = _edit_version(client, tournament, stage, run)
 
@@ -159,7 +190,7 @@ def test_run_edit_rejects_form_opened_before_the_run_was_scored(client):
 
     resp = client.post(
         _run_edit_url(tournament, stage.league, stage, run),
-        _run_edit_data(run, stale_version, status=RescueRun.Status.READY, score=0),
+        _run_edit_data(run, stale_version, status=RescueRun.Status.PENDING, score=0),
     )
 
     assert resp.status_code == 409
@@ -221,7 +252,7 @@ def test_run_edit_host_can_change_signed_run(client):
     assert (run.status, run.score) == (RescueRun.Status.SIGNED, 85)
 
 
-@pytest.mark.parametrize("page", ["maps", "map_editor", "schedule", "runs"])
+@pytest.mark.parametrize("page", ["maps", "map_editor", "runs"])
 def test_rescue_write_denial_names_the_role(client, page):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
@@ -231,7 +262,6 @@ def test_rescue_write_denial_names_the_role(client, page):
         "map_editor": lambda: _map_editor_url(
             tournament, league, stage, RescueMapFactory(stage=stage)
         ),
-        "schedule": lambda: _schedule_url(tournament, league, stage),
         "runs": lambda: _runs_url(tournament, league, stage),
     }[page]()
     # Anonymous visitors are sent to login; a signed-in user without a role gets the
@@ -242,3 +272,15 @@ def test_rescue_write_denial_names_the_role(client, page):
     assert (
         role_denied_message("Rescue committee and organizers", tournament) in resp.content.decode()
     )
+
+
+def test_add_rounds_refuses_a_count_and_a_length_past_their_maximum(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    client.force_login(_staff(tournament, "rescue.committee"))
+    for data in ({"count": 21, "slot_minutes": 12}, {"count": 3, "slot_minutes": 481}):
+        resp = client.post(
+            _runs_url(tournament, stage.league, stage), {"action": "add_rounds", **data}
+        )
+        assert resp.status_code == 400
+    assert not stage.rescue_rounds.exists()

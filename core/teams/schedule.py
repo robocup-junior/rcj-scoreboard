@@ -92,14 +92,8 @@ def team_schedule(team, *, public=False):
     runs = published_runs(
         RescueRun.objects.filter(team=team, stage__league=team.league)
     ).select_related("field", "round", "map", "stage")
-    if public:
-        runs = runs.exclude(status=RescueRun.Status.CANCELLED)
     for run in runs:
-        finished = run.status in (
-            RescueRun.Status.SCORED,
-            RescueRun.Status.SIGNED,
-            RescueRun.Status.CANCELLED,
-        )
+        finished = run.status in RescueRun.FINISHED_STATUSES
         if public:
             finished = run.start_time is not None and run.start_time < timezone.now()
         rows.append(

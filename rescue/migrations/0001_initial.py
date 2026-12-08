@@ -61,12 +61,12 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=80)),
-                ('slot_minutes', models.PositiveSmallIntegerField(default=12, help_text='How long a run of this round takes on the schedule, in minutes. The schedule generator sets it; calendar items use it to see whether they overlap a run.', validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(480)])),
+                ('slot_minutes', models.PositiveSmallIntegerField(default=12, help_text='How long a run of this round takes on the schedule, in minutes. It is set on the Runs page\'s Rounds card; the schedule generator and calendar items read it.', validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(480)])),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_rounds', to='core.tournament')),
+                ('stage', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_rounds', to='core.stage')),
             ],
             options={
-                'ordering': ['tournament', 'name'],
+                'ordering': ['stage', 'name'],
             },
         ),
         migrations.CreateModel(
@@ -86,7 +86,7 @@ class Migration(migrations.Migration):
                 ('score', models.IntegerField(default=0)),
                 ('raw_score', models.IntegerField(default=0)),
                 ('time_seconds', models.PositiveIntegerField(default=0)),
-                ('status', models.CharField(choices=[('pending', 'Pending'), ('ready', 'Ready'), ('running', 'Running'), ('scored', 'Scored'), ('signed', 'Signed'), ('cancelled', 'Cancelled')], default='pending', max_length=16)),
+                ('status', models.CharField(choices=[('pending', 'Not started'), ('running', 'Running'), ('scored', 'Scored'), ('signed', 'Signed'), ('no_show', 'No show')], default='pending', max_length=16)),
                 ('adjustment', models.SmallIntegerField(default=0, help_text='Percentage adjustment applied to the raw score.', validators=[django.core.validators.MinValueValidator(-100), django.core.validators.MaxValueValidator(100)])),
                 ('comment', models.TextField(blank=True)),
                 ('judge_log', models.JSONField(blank=True, default=dict, help_text="Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/exitBonus/showedUp/misidentification) driving score/raw_score via rescue.judging's ported scoring engine. Empty when scored the plain manual way instead. Source: rcj-rescue-cms-1's persistent per-run tiles/LoPs/rescueOrder fields, consumed by helper/scoreCalculatorRules/2026.js.")),
@@ -146,7 +146,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='rescueround',
-            constraint=models.UniqueConstraint(fields=('tournament', 'name'), name='rescue_round_tournament_name_uniq'),
+            constraint=models.UniqueConstraint(fields=('stage', 'name'), name='rescue_round_stage_name_uniq'),
         ),
         migrations.AddConstraint(
             model_name='rescuepublishedround',
