@@ -525,7 +525,7 @@ def test_a_referee_only_update_is_cleared_by_the_save_of_the_persons_page(
     assert "(1 updated)" not in page.content.decode()
 
 
-def test_a_rescue_committee_clears_the_wishes_and_leaves_the_referee_rows(
+def test_a_rescue_committee_takes_its_own_wishes_and_leaves_the_referee_side_for_soccer(
     client_for, public_tournament, setup, reapplied
 ):
     from django.utils import timezone
@@ -550,8 +550,9 @@ def test_a_rescue_committee_clears_the_wishes_and_leaves_the_referee_rows(
 
     assert response.status_code == 302
     person.refresh_from_db()
-    assert person.wishes_changed_at is None and person.decided_at is not None
-    assert person.application_decided["wishes"] == person.preferred_roles  # their part advanced
+    # Its own wish is settled; the new Referee wish waits for the Soccer committee, with the mark.
+    assert person.wishes_changed_at is not None
+    assert person.application_decided["wishes"] == person.preferred_roles[:1]
     assert person.referee_answers_decided == {"can": [setup["se"].pk]}  # the referee part did not
     assert _rows(referee)  # the rows wait for organizers and the Soccer committee
     host = staff_snapshot(make_caller("host", public_tournament), public_tournament)
@@ -559,6 +560,8 @@ def test_a_rescue_committee_clears_the_wishes_and_leaves_the_referee_rows(
     # The marker does not stay stuck for them: a Soccer save settles the rest.
     post_person_page(client_for("soccer.committee"), public_tournament, person)
     person.refresh_from_db()
+    assert person.wishes_changed_at is None and person.decided_at is not None
+    assert person.application_decided["wishes"] == person.preferred_roles
     assert person.referee_answers_decided == person.referee_answers
     assert _rows(referee) == {}
 

@@ -88,7 +88,7 @@
               {% for cell in person.role_cells %}
                 <label class="form-check dropdown-item">
                   <input class="form-check-input" type="checkbox" name="row_roles_{{ person.pk }}"
-                         value="{{ cell.option.token }}" data-role-type="{{ cell.option.league_type }}"
+                         value="{{ cell.option.token }}" data-role-type="{{ cell.option.league_type }}"{% if cell.option.referee %} data-shown-role{% endif %}
                          {% if cell.drop_warning %}data-drop-warning="{{ cell.drop_warning }}"{% endif %}
                          {% if cell.checked %}checked title="{{ cell.title }}"{% endif %}>
                   <span class="form-check-label">{{ cell.option.label }}</span>

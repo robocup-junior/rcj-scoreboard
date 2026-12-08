@@ -459,6 +459,27 @@ def test_the_person_page_asks_before_taking_hours_from_under_an_assigned_match(
     assert not person.availability.filter(starts_at__date=_day(t, 0)).exists()
 
 
+def test_another_sports_committee_cannot_take_hours_from_a_referees_assigned_match(
+    client_for, host_client, assigned
+):
+    from core.people.service import give_role, permission_role
+
+    t, person = assigned.tournament, assigned.person
+    give_role(person, permission_role(t, "rescue.judge"))  # opens their page to Rescue
+    iso1 = _day(t, 1).isoformat()
+    data = person_page_data(person, available_days=[iso1], confirm_availability="on")
+    url = reverse("tournament:person_edit", kwargs={"slug": t.slug, "pk": person.pk})
+
+    response = client_for("rescue.committee").post(url, data)
+
+    assert response.status_code == 400
+    assert assigned.match.code in str(response.context["form"].errors["available_days"])
+    assert person.availability.filter(starts_at__date=_day(t, 0)).exists()
+    # An organizer may, after the box.
+    assert host_client.post(url, data).status_code == 302
+    assert not person.availability.filter(starts_at__date=_day(t, 0)).exists()
+
+
 def test_the_person_page_does_not_ask_when_the_match_stays_covered(host_client, assigned):
     t, person = assigned.tournament, assigned.person
     isos = [_day(t, 0).isoformat(), _day(t, 1).isoformat()]

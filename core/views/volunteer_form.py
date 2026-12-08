@@ -43,6 +43,12 @@ _RATELIMIT_GROUP = "core.volunteer.submit"
 _WITHDRAWABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
 
 
+def withdrawable(person) -> bool:
+    """Who may withdraw: someone who applied and is waiting or approved. A person the organizers
+    added (never applied) holds roles they gave, and a declined one the decline: both stay."""
+    return person.status in _WITHDRAWABLE and person.applied_at is not None
+
+
 def volunteer_link(request, tournament) -> dict | None:
     """Template context for the volunteer form URL and its QR code; None while it is closed."""
     if not tournament.accepts_volunteer_requests:
@@ -184,8 +190,9 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if shown is not None and shown.status != Person.Status.APPLIED:
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
-        if person is not None and person.status in _WITHDRAWABLE:
+        if person is not None and withdrawable(person):
             kwargs.setdefault("can_withdraw", can_withdraw(person))
+            kwargs.setdefault("withdraw_offered", True)
         return super().get_context_data(**kwargs)
 
     def _consume_decision_toast(self, person):
@@ -259,9 +266,12 @@ class VolunteerWithdrawView(LoginRequiredVisibleMixin, View):
                 if person is None:
                     messages.info(request, "You have no application here.")
                     return redirect("tournament:volunteer_form", slug=tournament.slug)
-                if person.status not in _WITHDRAWABLE:
+                if not withdrawable(person):
                     messages.info(
-                        request, "Your request was declined, so there is nothing to withdraw."
+                        request,
+                        "Your request was declined, so there is nothing to withdraw."
+                        if person.status == Person.Status.DECLINED
+                        else "The organizers added you, so only they change or remove you.",
                     )
                     return redirect("tournament:volunteer_form", slug=tournament.slug)
                 recipients = list(withdrawal_recipients(person))
@@ -344,6 +354,11 @@ def approve_without_decider(
     are approved without it; the offer waits for a decider on the person's page
     (``wishes_changed_at``)."""
     tournament, user = link.tournament, request.user
+    earlier = (
+        tournament.people.filter(user=user, status=Person.Status.APPROVED)
+        .values_list("wishes_changed_at", flat=True)
+        .first()
+    )  # the mark of a re-send no decider has read yet
     person = record_application(
         tournament,
         user,
@@ -361,6 +376,7 @@ def approve_without_decider(
     # The link gives what it gives: nothing else waits on the person's page, except an offer to
     # referee the link cannot give (stamped after the decision, so it counts as changed).
     waiting = timezone.now() if offer and not referee else None
+    waiting = earlier or waiting  # the link's own re-send is nothing to decide, an earlier one is
     if person.wishes_changed_at != waiting:
         person.wishes_changed_at = waiting
         person.save(update_fields=["wishes_changed_at"])

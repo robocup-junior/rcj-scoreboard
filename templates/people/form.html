@@ -52,7 +52,8 @@
 <form method="post" id="person-form" novalidate>
   {% csrf_token %}
   {% include "_next_field.html" %}
-  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}">{% endif %}
+  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}"><input type="hidden" name="shown_details" value="{{ shown.details }}">{% endif %}
+  <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}
 
   {% card title="Roles" id="roles" %}
     <div class="person-grid">

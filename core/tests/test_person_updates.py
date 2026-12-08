@@ -17,6 +17,7 @@ from django.utils import timezone
 from core.calendar.hours import tournament_days
 from core.models import JoinLink
 from core.people.applications import record_application, wishes_changed
+from core.people.availability import day_picks
 from core.people.models import Person, PersonAvailability
 from core.people.referee_answers import keep_decided
 from core.people.service import assign_role, give_role, referee_role
@@ -32,6 +33,7 @@ from core.tests.factories import LeagueFactory, PersonFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
+from soccer.models import Referee
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -225,6 +227,29 @@ def test_a_resend_while_the_page_was_open_stays_pending_after_the_save(
     assert [w["role_name"] for w in volunteer.preferred_roles][-1] == "Runner"  # not written over
 
 
+def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_back(
+    host_client, tour, volunteer
+):
+    page = person_page_data(volunteer)  # the decider's page, built before the volunteer re-sends
+    day = tournament_days(tour)[1]
+    _apply(
+        volunteer,
+        details={"gender": "male", "tshirt_size": "l", "languages": "English, German"},
+        availability={day: None},
+    )
+
+    response = host_client.post(person_url(tour, volunteer), page)
+
+    assert response.status_code == 400
+    assert "sent their application again" in response.content.decode()
+    volunteer.refresh_from_db()
+    assert (volunteer.gender, volunteer.tshirt_size) == ("male", "l")
+    assert volunteer.languages == "English, German"
+    assert day in day_picks(volunteer)
+    # The reloaded page saves.
+    assert post_person_page(host_client, tour, volunteer).status_code == 302
+
+
 def test_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(
     host_client, tour, volunteer
 ):
@@ -259,6 +284,41 @@ def test_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_commi
     post_person_page(client_for("host"), tour, volunteer)
     volunteer.refresh_from_db()
     assert volunteer.wishes_changed_at is None and len(volunteer.application_decided["wishes"]) == 2
+
+
+def test_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_record(
+    client_for, tour, volunteer
+):
+    # No copy yet, and a Referee wish nobody has read: the first copy leaves it out.
+    Person.objects.filter(pk=volunteer.pk).update(application_decided={})
+    volunteer.refresh_from_db()
+    _change(
+        volunteer,
+        preferred_roles=[RESCUE_JUDGE, REFEREE],
+        wishes_changed_at=timezone.now(),
+    )
+
+    post_person_page(client_for("rescue.committee"), tour, volunteer, assigned_roles=[])
+
+    volunteer.refresh_from_db()
+    assert volunteer.wishes_changed_at is not None
+    assert [w["role_name"] for w in volunteer.application_decided["wishes"]] == ["Rescue: Judge"]
+
+    # Changed answers alone keep the mark too, until a reader of the answers saves.
+    _change(
+        volunteer,
+        preferred_roles=[RESCUE_JUDGE],
+        application_decided={"wishes": [RESCUE_JUDGE], "note": "First note"},
+        referee_answers={"organizations": ["Club B"]},
+        referee_answers_decided={"organizations": ["Club A"]},
+        wishes_changed_at=timezone.now(),
+    )
+    post_person_page(client_for("rescue.committee"), tour, volunteer, assigned_roles=[])
+    volunteer.refresh_from_db()
+    assert volunteer.wishes_changed_at is not None
+    post_person_page(client_for("host"), tour, volunteer)
+    volunteer.refresh_from_db()
+    assert volunteer.wishes_changed_at is None
 
 
 def test_every_wish_is_new_when_the_copy_has_none(client_for, tour, volunteer):
@@ -331,6 +391,32 @@ def test_an_unchanged_resend_marks_nobody_and_adds_nothing(tour, volunteer):
     person.refresh_from_db()
     assert person.wishes_changed_at is None  # the same answers in another order are no change
     assert person.preferred_roles == wishes_before  # no league-less Referee wish was added
+
+
+def test_the_answer_lists_compare_alike_regions_in_order_the_rest_as_sets(tour, volunteer):
+    give_role(volunteer, referee_role(tour))
+    referee = Referee.objects.get(person=volunteer)  # the role made the record
+    answers = {"regions": ["DE", "AT"], "organizations": ["A", "B"]}
+    _change(
+        volunteer,
+        preferred_roles=[RESCUE_JUDGE, REFEREE],
+        referee_answers=answers,
+        referee_answers_decided=answers,
+    )
+    referee.organizations, referee.regions = ["A", "B"], ["DE", "AT"]
+    referee.save()
+    keep_application(volunteer)
+
+    person = _apply(
+        volunteer, referee=True, referee_answers={**answers, "organizations": ["B", "A"]}
+    )
+    person.refresh_from_db()
+    assert person.wishes_changed_at is None  # the same organizations in another order
+    assert referee_rows(Referee.objects.get(pk=referee.pk)) == []
+
+    person = _apply(volunteer, referee=True, referee_answers={**answers, "regions": ["AT", "DE"]})
+    person.refresh_from_db()
+    assert person.wishes_changed_at is not None  # another home region is a change
 
 
 def test_an_inactive_referee_who_still_holds_the_role_sends_nothing_new(tour, volunteer, referee):
@@ -560,6 +646,7 @@ def test_the_grid_refuses_the_same_and_keeps_the_seat(host_client, tour, referee
         "row": [referee.person_id],
         f"row_type_{referee.person_id}": "soccer",
         f"row_roles_{referee.person_id}": [],
+        f"shown_{referee.person_id}": [str(referee_role(tour).pk)],  # the row showed the role
     }
 
     response = host_client.post(
@@ -572,6 +659,44 @@ def test_the_grid_refuses_the_same_and_keeps_the_seat(host_client, tour, referee
     assert body["ok"] is False and "calendar item" in body["message"]
     assert type(seated).objects.filter(pk=seated.pk).exists()
     assert referee.person.assignments.exists()
+
+
+def test_a_page_opened_before_the_referee_role_was_given_never_deletes_the_record(
+    host_client, tour
+):
+    person = PersonFactory(
+        tournament=tour,
+        user=UserFactory(),
+        status=Person.Status.APPROVED,
+        league_type="soccer",
+        applied_at=timezone.now(),
+    )
+    row = {
+        "row": [person.pk],
+        f"row_type_{person.pk}": "soccer",
+        f"row_roles_{person.pk}": [],
+    }  # the grid row as rendered before the role was given
+    page = person_page_data(person)  # so is the person page
+    referee = RefereeFactory(tournament=tour, person=person)
+    give_role(person, referee_role(tour))  # given in another tab, with a conflict
+    assert Referee.objects.filter(pk=referee.pk).exists()
+
+    grid = host_client.post(
+        reverse("tournament:people_inline_assign", kwargs={"slug": tour.slug}),
+        row,
+        headers={"X-Requested-With": "fetch", "Accept": "application/json"},
+    )
+    assert grid.json()["ok"]
+    response = host_client.post(person_url(tour, person), page)
+    assert response.status_code == 302
+
+    assert Referee.objects.filter(pk=referee.pk).exists()
+    assert person.assignments.filter(role__is_referee=True).exists()
+    # The page that showed the role takes it away on purpose.
+    shown = person_page_data(person, assigned_roles=[])
+    assert shown["shown_roles"] and str(referee_role(tour).pk) in shown["shown_roles"]
+    assert host_client.post(person_url(tour, person), shown).status_code == 302
+    assert not Referee.objects.filter(pk=referee.pk).exists()
 
 
 # -- the approved tab and the markers ------------------------------------------------------------------

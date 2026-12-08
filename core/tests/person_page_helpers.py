@@ -8,6 +8,7 @@ from core.forms.availability import availability_initial
 from core.people.availability import day_picks
 from core.people.service import assigned_tokens
 from core.people.updates import shown_state
+from core.roles import ROLES
 from soccer.models import Referee
 
 
@@ -58,6 +59,14 @@ def person_page_data(person, card=None, **fields) -> dict:
     if person.pk:
         # What the page shows, as it posts it back (``core.people.updates.shown_state``).
         data.update({f"shown_{part}": token for part, token in shown_state(person).items()})
+        referee_pks = {
+            str(pk)
+            for pk in person.assignments.filter(role__is_referee=True).values_list(
+                "role_id", flat=True
+            )
+        }
+        held = assigned_tokens([person])[person.pk]
+        data["shown_roles"] = ["", *sorted(held & (ROLES.keys() | referee_pks))]
     if person.user_id:
         data["link_account"] = "on"
     data.update(fields)

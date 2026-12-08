@@ -48,9 +48,10 @@
     if (toggle) toggle.title = names.join(", ");
   }
 
-  // Staff roles are the tokens that are not a custom role's numeric pk.
+  // Staff roles are the tokens that are not a custom role's numeric pk, and the referee role
+  // (taking it away deletes the referee record, so it is guarded like a staff role).
   function isStaff(box) {
-    return !/^\d+$/.test(box.value);
+    return !/^\d+$/.test(box.value) || box.hasAttribute("data-shown-role");
   }
 
   // The staff roles the server last confirmed this row shows. A save only changes staff

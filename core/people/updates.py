@@ -103,12 +103,31 @@ def _digest(person, part: str, value) -> str:
     return token.hexdigest()[:16]
 
 
+def _details(person) -> dict:
+    """What an application saves at once on an approved person and the page posts back: the
+    details it sends, their days and review numbers."""
+    from core.people.availability import day_picks
+    from documents.review_offers import offer_counts
+
+    return {
+        "fields": [getattr(person, name) for name in ("gender", "age", "tshirt_size", "languages")],
+        "days": {
+            day.isoformat(): pick and [t.isoformat() for t in pick]
+            for day, pick in day_picks(person).items()
+        },
+        "reviews": {str(pk): count for pk, count in sorted(offer_counts(person).items())},
+    }
+
+
 def shown_state(person) -> dict[str, str]:
     """What a reader is about to see of the application, as one short token per part (the
-    person's page posts them back): the wishes, the referee answers and the note. A save or
-    Mark as read moves a stored copy only for a part whose token still matches, so a re-send
-    that arrived while the page was open stays pending."""
+    person's page posts them back): the wishes, the referee answers, the note and the details
+    (personal details, days and review numbers). A save or Mark as read moves a stored copy only
+    for a part whose token still matches, and a save whose details token no longer matches is
+    refused (``VolunteerForm``), so a re-send that arrived while the page was open is never
+    written over."""
     return {
+        "details": _digest(person, "details", _details(person)),
         "wishes": _digest(person, "wishes", person.preferred_roles or []),
         "answers": _digest(person, "answers", person.referee_answers or {}),
         "note": _digest(person, "note", person.application_note or ""),
@@ -132,7 +151,7 @@ def settle_application(person, *, by, shown, referee_reader) -> None:
     answers_seen = shown.get("answers") == current["answers"]
     seen = dict(person.application_decided or {})
     held_back = False
-    if seen and wishes_seen:
+    if wishes_seen and (seen or person.applied_at is not None):
         wishes = snapshot(person)["wishes"]
         if not referee_reader:
             old = {_wish_key(wish) for wish in seen.get("wishes", [])}
@@ -143,16 +162,24 @@ def settle_application(person, *, by, shown, referee_reader) -> None:
             ]
             held_back = bool(new_referee)
             wishes = [wish for wish in wishes if wish not in new_referee]
-        seen["wishes"] = wishes
-        person.application_decided = seen
+        person.application_decided = {**(seen or snapshot(person)), "wishes": wishes}
         person.save(update_fields=["application_decided"])
-    elif not seen and wishes_seen and person.applied_at is not None:
-        keep_application(person)
+    if not referee_reader and not _has_referee_record(person):
+        # Their answers have no row to wait in: the mark is what tells the Soccer committee.
+        held_back = held_back or (person.referee_answers or {}) != (
+            person.referee_answers_decided or {}
+        )
     if wishes_seen and answers_seen and not held_back and person.wishes_changed_at is not None:
         person.wishes_changed_at = None
         person.decided_at = timezone.now()
         person.decided_by = by
         person.save(update_fields=["wishes_changed_at", "decided_at", "decided_by"])
+
+
+def _has_referee_record(person) -> bool:
+    from soccer.models import Referee
+
+    return Referee.objects.filter(person=person).exists()
 
 
 def read_note(person, shown) -> bool:
@@ -228,7 +255,7 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
             )
         )
     orgs, seen_orgs = answers.get("organizations") or [], seen.get("organizations") or []
-    if orgs != seen_orgs and orgs != list(referee.organizations or []):
+    if set(orgs) != set(seen_orgs) and set(orgs) != set(referee.organizations or []):
         rows.append(
             UpdateRow(
                 "organizations",

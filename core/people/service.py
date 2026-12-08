@@ -698,6 +698,7 @@ class RoleOption:
     name: str  # the short column header: the label, or the custom role's bare name
     league: object = None
     sport: str = ""  # a custom role's sport ("" for a role of no sport)
+    referee: bool = False  # the referee role: taking it away deletes the referee record
 
     @property
     def builtin(self) -> bool:
@@ -757,7 +758,7 @@ def role_options(tournament) -> list[RoleOption]:
     return [
         *(RoleOption(key, names[key], names[key]) for key in ROLES),
         *(
-            RoleOption(str(r.pk), r.label, r.name, league=r.league, sport=r.sport)
+            RoleOption(str(r.pk), r.label, r.name, r.league, r.sport, referee=r.is_referee)
             for r in tournament.roles.filter(permission="").select_related("league")
         ),
     ]
@@ -880,10 +881,10 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     """Give ``person`` exactly the roles ``tokens`` and return the permission keys newly given
     (what to mail).
 
-    Roles without a permission are replaced outright. Permission roles change by what differs
-    from ``shown``, the ones the page displayed (default: what they hold now), so a page
-    rendered before an account was linked never takes roles it could not show. Unknown pks
-    are ignored. A change ``by`` may not make (:func:`assignable_roles`) is a
+    Roles without a permission are replaced outright; permission roles and the referee role (it
+    owns the referee record) change by what differs from ``shown``, the tokens the page
+    displayed (default: what they hold now), so a page rendered before an account was linked
+    or a role given never takes roles it could not show. Unknown pks are ignored. A change ``by`` may not make (:func:`assignable_roles`) is a
     ``ValidationError`` and changes nothing. ``scope``: the tokens the page offered; the roles
     held outside them are not part of the change and stay as they are.
     """
@@ -893,7 +894,7 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     if scope is not None:
         held &= set(scope)
     held_keys = held & ROLES.keys()
-    shown = set(held_keys if shown is None else shown) & ROLES.keys()
+    shown = set(held if shown is None else shown)
     wanted_keys = tokens & ROLES.keys()
     add_keys = sorted((wanted_keys - shown) - held_keys)
     drop_keys = sorted((shown - wanted_keys) & held_keys)
@@ -901,7 +902,8 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     held_pks = {int(t) for t in held if t.isdigit()}
     custom = tournament.roles.filter(permission="").in_bulk(wanted_pks ^ held_pks)
     add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks) if pk in custom]
-    drop_custom = [custom[pk] for pk in sorted(held_pks - wanted_pks) if pk in custom]
+    kept = {pk for pk, r in custom.items() if r.is_referee and str(pk) not in shown}
+    drop_custom = [custom[pk] for pk in sorted(held_pks - wanted_pks - kept) if pk in custom]
     drop_roles = [
         *drop_custom,
         *Role.objects.filter(assignments__person=person, permission__in=drop_keys),

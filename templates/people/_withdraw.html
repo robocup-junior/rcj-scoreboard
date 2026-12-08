@@ -1,5 +1,5 @@
 {# Withdraw from the tournament (core.people.withdraw): the button, or why there is none. Needs tournament and can_withdraw. #}
-<div class="mt-4" data-withdraw>
+{% if withdraw_offered %}<div class="mt-4" data-withdraw>
   {% if can_withdraw %}
     <form method="post" action="{% url 'tournament:volunteer_withdraw' slug=tournament.slug %}"
           data-confirm="Withdraw from {{ tournament.name }}? This removes your application with its wishes, answers, days and notes, your roles and your referee record with its leagues and conflicts, and frees the matches, runs, reviews, interviews and calendar items you were still to do. Your account stays. This cannot be undone."
@@ -11,4 +11,4 @@
   {% else %}
     <p class="form-text mb-0">You've already helped at this tournament, so your application can't be withdrawn. Ask the organizers to change it.</p>
   {% endif %}
-</div>
+</div>{% endif %}

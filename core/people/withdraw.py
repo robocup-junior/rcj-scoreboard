@@ -54,23 +54,26 @@ class WithdrawRefused(Exception):
 
 def helped(person) -> list[str]:
     """What is recorded under ``person``'s name, as short phrases (empty: nothing yet)."""
-    from core.team_events.models import TeamEventReferee, TeamEventUser
+    from core.team_events.models import TeamEvent, TeamEventReferee, TeamEventUser
     from soccer.models import Match, MatchReferee
 
     found = []
-    if MatchReferee.objects.filter(
-        referee__person=person, match__status__in=Match.REPORTED_STATUSES
-    ).exists():
-        found.append("refereed a match that was played")
     started = timezone.now()
-    if TeamEventReferee.objects.filter(
-        referee__person=person, teamevent__starts_at__lte=started
-    ).exists() or (
+    # A match has no "running" status: one whose start has passed is under way or over.
+    if (
+        MatchReferee.objects.filter(referee__person=person)
+        .filter(
+            Q(match__status__in=Match.REPORTED_STATUSES)
+            | (Q(match__scheduled_start__lte=started) & ~Q(match__status=Match.Status.CANCELLED))
+        )
+        .exists()
+    ):
+        found.append("refereed a match that has started or was played")
+    live = ~Q(teamevent__status=TeamEvent.Status.CANCELLED) & Q(teamevent__starts_at__lte=started)
+    if TeamEventReferee.objects.filter(live, referee__person=person).exists() or (
         person.user_id is not None
         and TeamEventUser.objects.filter(
-            user_id=person.user_id,
-            teamevent__tournament=person.tournament,
-            teamevent__starts_at__lte=started,
+            live, user_id=person.user_id, teamevent__tournament=person.tournament
         ).exists()
     ):
         found.append("ran a calendar item that has started")
@@ -151,8 +154,10 @@ def _release_future_seats(person) -> None:
     """The seats ``person`` holds that are still to come: referee seats on matches not played
     (one on a cancelled match is deleted directly, the match being closed to changes),
     Rescue judge seats on runs that have not started, open document reviews, interview
-    assignments without a submitted score and seats on calendar items that have not started."""
-    from core.team_events.models import TeamEventReferee, TeamEventUser
+    assignments without a submitted score and the user's seats on calendar items (a started one
+    that counts as helping has already refused the withdrawal; the referee's own seats go with
+    the record, in the collector)."""
+    from core.team_events.models import TeamEventUser
     from documents.models import Review
     from interviews.models import InterviewAssignment, InterviewScore
     from rescue.models import RescueRun, RunPerson
@@ -169,9 +174,6 @@ def _release_future_seats(person) -> None:
             Match.objects.filter(pk=seat.match_id).update(version=F("version") + 1)
         else:
             remove_referee(seat.match, seat.pk)
-    TeamEventReferee.objects.filter(
-        referee__person=person, teamevent__starts_at__gt=timezone.now()
-    ).delete()
     user = person.user
     if user is None:
         return
@@ -195,9 +197,7 @@ def _release_future_seats(person) -> None:
     InterviewAssignment.objects.filter(
         interviewer=user, interview__league__tournament=tournament
     ).delete()
-    TeamEventUser.objects.filter(
-        user=user, teamevent__tournament=tournament, teamevent__starts_at__gt=timezone.now()
-    ).delete()
+    TeamEventUser.objects.filter(user=user, teamevent__tournament=tournament).delete()
 
 
 def _labels(collector) -> set[str]:

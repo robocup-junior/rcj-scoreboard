@@ -181,6 +181,12 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
         return editable_options(self.tournament, self.sport, organizer=self.is_host)
 
     @cached_property
+    def guarded_tokens(self) -> set[str]:
+        """The role tokens a save changes only against what the page showed: the permission
+        roles and the referee role (:func:`core.people.service.assign_roles`)."""
+        return ROLES.keys() | {option.token for option in self.options if option.referee}
+
+    @cached_property
     def list_url(self) -> str:
         """Where this page's people are listed: a sport's tool page for that page, else
         Everyone (with the page's sport)."""
@@ -400,7 +406,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             person.assigned_tokens = tokens[person.pk]
             # The permission roles this row is rendered with: posted back so a save only
             # changes what the page showed (see PeopleInlineAssignView).
-            person.shown_staff = sorted(person.assigned_tokens & ROLES.keys())
+            person.shown_staff = sorted(person.assigned_tokens & self.guarded_tokens)
             person.role_summary = [
                 option.label for option in self.options if option.token in person.assigned_tokens
             ]
@@ -531,6 +537,7 @@ def grid_cells(person, groups, warnings=None) -> list[dict]:
         {
             "token": role.token,
             "label": role.label,
+            "referee": role.referee,
             "group_start": index == 0,
             **_cell(person, role.token, warnings),
         }
@@ -681,7 +688,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
         )
         # The permission roles this row displayed: only a change against those is meant, so a
         # stale page never takes what another tab gave since.
-        shown = {t for t in posted.getlist(f"shown_{person.pk}") if t in ROLES}
+        shown = {t for t in posted.getlist(f"shown_{person.pk}") if t in self.guarded_tokens}
         keys = assign_roles(person, wanted, by=self.request.user, shown=shown)
         return person, keys
 
@@ -723,6 +730,7 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
             "tournament": self.tournament,
             "actor": self.request.user,
             "sport": self.form_sport,
+            "referee_hours": Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER),
         }
 
     def form_valid(self, form):

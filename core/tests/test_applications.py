@@ -477,6 +477,23 @@ class TestWishesChanged:
         assert person.status == "approved"
         assert person.wishes_changed_at is None  # nothing waits on the Approved tab
 
+    def test_an_auto_approve_link_keeps_an_earlier_unread_resend_marked(self, rf, tournament, host):
+        from core.views.volunteer_form import approve_without_decider
+
+        user = UserFactory()
+        marked = timezone.now() - datetime.timedelta(days=1)
+        make_applicant(
+            tournament=tournament, user=user, status="approved", wishes_changed_at=marked
+        )
+        link = JoinLink.objects.create(
+            tournament=tournament, label="Now", code="AUTO2346", created_by=host, auto_approve=True
+        )
+        link.roles.set([permission_role(tournament, "soccer.inspector")])
+        request = rf.post("/")
+        request.user = user
+        approve_without_decider(request, link, "Ada", "Lovelace", [], [], referee=False)
+        assert tournament.people.get(user=user).wishes_changed_at is not None
+
     def test_an_organizer_added_person_following_a_waiting_link_is_a_change(
         self, client_for, public_tournament, host
     ):

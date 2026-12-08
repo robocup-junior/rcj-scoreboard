@@ -60,7 +60,10 @@ def volunteer(tour):
     user = UserFactory()
     soccer = LeagueFactory(tournament=tour, league_type="soccer")
     referee = RefereeFactory(
-        tournament=tour, person__user=user, person__status=Person.Status.APPROVED
+        tournament=tour,
+        person__user=user,
+        person__status=Person.Status.APPROVED,
+        person__applied_at=timezone.now(),
     )
     person = referee.person
     RefereeLeagueEligibilityFactory(referee=referee, league=soccer)
@@ -163,7 +166,9 @@ def test_the_withdrawal_is_in_the_audit_log_and_told_to_the_committee(tour, volu
 
 def test_a_committee_of_another_sport_is_not_told(tour):
     user = UserFactory()
-    person = PersonFactory(tournament=tour, user=user, status=Person.Status.APPROVED)
+    person = PersonFactory(
+        tournament=tour, user=user, status=Person.Status.APPROVED, applied_at=timezone.now()
+    )
     person.set_disciplines(["soccer"])
     person.save()
     soccer_chair = make_caller("soccer.committee", tour)
@@ -265,6 +270,53 @@ def test_recorded_work_hides_the_button_and_the_server_refuses(tour, volunteer, 
     assert RoleAssignment.objects.filter(person=volunteer).exists()
     with pytest.raises(WithdrawRefused):
         withdraw(volunteer)
+
+
+def test_a_seat_on_a_match_that_has_started_without_a_result_counts_as_helping(tour, volunteer, me):
+    seat = _soccer_match(tour, volunteer.referee)
+    seat.match.scheduled_start = timezone.now() - datetime.timedelta(hours=1)
+    seat.match.save()
+
+    assert helped(volunteer)
+    assert "Withdraw</button>" not in _page(me, tour).content.decode()
+    assert _post(me, tour).status_code == 302
+    assert Person.objects.filter(pk=volunteer.pk).exists()
+    assert MatchReferee.objects.filter(pk=seat.pk).exists()  # the seat stays
+
+
+def test_a_cancelled_calendar_item_that_has_started_does_not_block_the_withdrawal(
+    tour, volunteer, me
+):
+    from core.team_events.models import TeamEvent, TeamEventReferee
+
+    start = timezone.now() - datetime.timedelta(hours=3)
+    event = TeamEvent.objects.create(
+        tournament=tour,
+        name="Interviews",
+        starts_at=start,
+        ends_at=start + datetime.timedelta(hours=1),
+        status=TeamEvent.Status.CANCELLED,
+    )
+    TeamEventReferee.objects.create(teamevent=event, referee=volunteer.referee)
+
+    assert helped(volunteer) == []
+    assert _post(me, tour).status_code == 302
+    assert not Person.objects.filter(pk=volunteer.pk).exists()
+
+
+def test_a_person_the_organizers_added_cannot_withdraw_their_record_and_roles(tour):
+    person = PersonFactory(
+        tournament=tour, user=UserFactory(), status=Person.Status.APPROVED, applied_at=None
+    )
+    give_role(person, permission_role(tour, "soccer.committee"))
+    client = Client()
+    client.force_login(person.user)
+
+    assert "Withdraw</button>" not in _page(client, tour).content.decode()
+    assert _post(client, tour).status_code == 302
+
+    assert Person.objects.filter(pk=person.pk).exists()
+    assert RoleAssignment.objects.filter(person=person).exists()
 
 
 def test_a_seat_on_a_cancelled_match_is_released_and_the_match_is_bumped(tour, volunteer, me):

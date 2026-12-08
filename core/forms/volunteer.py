@@ -35,6 +35,7 @@ from core.people.service import (
     role_names,
     set_account,
 )
+from core.people.updates import shown_state
 from core.roles import ROLES
 from core.web.widgets import PickList
 from documents.review_offers import (
@@ -299,9 +300,12 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             "tshirt_size": PickList(single=True, label="T-shirt size"),
         }
 
-    def __init__(self, *args, tournament, actor=None, sport="", **kwargs):
+    def __init__(self, *args, tournament, actor=None, sport="", referee_hours=True, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.actor = actor
+        #: Whether ``actor`` may take hours from a referee's assigned matches (Soccer
+        #: ``referees.manage``), as the referee calendar and the referee import allow.
+        self.referee_hours = referee_hours
         # An organizer (or no actor: scripts, tests) sets everything. Anyone else (a sport's
         # committee adding a person) offers only the roles it may give, never sees the notes,
         # and adds the person to its ``sport``.
@@ -349,6 +353,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             if self.sport:
                 del self.fields["disciplines"]
         self._shown = set()
+        self.shown_roles = []
         self._unlink = False
 
         volunteer = self.instance
@@ -357,7 +362,13 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             # What this form displays as built-in roles: only these can be taken away by it.
             if self._scope is not None:
                 held &= self._scope
-            self._shown = held & ROLES.keys()
+            guarded = ROLES.keys() | {option.token for option in self.options if option.referee}
+            #: The role tokens this page shows (it posts them back as ``shown_roles``); only a
+            #: change against these is meant, so a page opened before a role was given never
+            #: takes it away (the referee role least of all: it holds the referee record).
+            self.shown_roles = sorted(held & guarded)
+            posted = self.data.getlist("shown_roles") if hasattr(self.data, "getlist") else []
+            self._shown = set(posted) & guarded if posted else set(self.shown_roles)
             initial = {
                 "experience": list(volunteer.experience.values_list("pk", flat=True)),
                 "assigned_roles": sorted(held),
@@ -439,9 +450,25 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         if not self.account_locked:
             self._clean_link_account(cleaned, email)
             self._clean_unlink(cleaned)
+        self._clean_stale_details()
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         return cleaned
+
+    def _clean_stale_details(self) -> None:
+        """The page was built from the personal details, days and review numbers stored then:
+        when the volunteer sent them again meanwhile, saving this page would write the old ones
+        back with no mark, so the save is refused (the reload shows the new ones)."""
+        posted = self.data.get("shown_details")
+        if self.instance.pk is None or posted is None:
+            return
+        if posted != shown_state(self.instance)["details"]:
+            self.add_error(
+                None,
+                f"{self.instance.first_name} sent their application again while you had this "
+                "page open, so their details, days or review numbers changed. Nothing was "
+                "saved: reload the page and save again.",
+            )
 
     def _clean_availability_change(self, cleaned) -> None:
         """Hours cannot be taken from under an assigned match without asking, nor off a window
@@ -462,6 +489,13 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
                 + " past midnight, which this page cannot rewrite without losing the hours "
                 "across midnight. Change it in the referee calendar (the referee must be "
                 "active) or with the referee CSV import.",
+            )
+            return
+        if problems and not self.referee_hours:
+            self.add_error(
+                DAYS_FIELD,
+                f"{'; '.join(problems[:3])}. Only the organizers and the Soccer committee take "
+                "hours from under an assigned match: keep those hours.",
             )
             return
         if problems and not cleaned.get("confirm_availability"):

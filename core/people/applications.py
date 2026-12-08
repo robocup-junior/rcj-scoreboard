@@ -518,9 +518,9 @@ def _application_state(person) -> dict:
     """What an application can change on an approved person that waits for a decider: their
     wishes and referee answers. The rest is saved at once."""
     answers = {
-        key: sorted(value, key=str) if isinstance(value, list) else value
+        key: sorted(value, key=str) if isinstance(value, list) and key != "regions" else value
         for key, value in (person.referee_answers or {}).items()
-    }  # the order of a list the form sends is no change
+    }  # the order of a list is no change, but for the regions: the first is the home region
     return {"wishes": list(person.preferred_roles or []), "answers": answers}
 
 
