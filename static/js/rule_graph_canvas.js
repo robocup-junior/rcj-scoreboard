@@ -8,7 +8,9 @@
 // A click selects a node or link (Shift/Ctrl/Cmd adds to the selection, a click on the empty canvas
 // clears it). It calls RuleGraph.open(kind, id) on a double click or Enter, and removes the selection
 // (a node with its links, never the Final score) on Delete or Backspace, with an Undo toast that puts
-// back only what was removed. DOM it draws, inside [data-rg-canvas]:
+// back only what was removed. A drag with the left button on the empty canvas, or with the middle
+// button anywhere, pans it (mouse and pen; a touch keeps the browser's own scrolling). DOM it draws,
+// inside [data-rg-canvas]:
 //   .rg-node#rg-node-<id>     role=group, tabindex=0, data-rg-kind=node, data-rg-id; aria-current when
 //                             selected; head .rg-node-head
 //   .rg-port[data-node][data-port][data-dir][data-type]   button inside the node, with a .rg-dot
@@ -37,6 +39,7 @@
   var linkEls = {};
   var drag = null;
   var suppressClick = false;
+  var pan = null;
   var pointerDown = false; // the focus a mouse press gives is not a selection: the click decides
 
   // ---- structure -------------------------------------------------------------------------------
@@ -541,6 +544,61 @@
     if (drag && drag.kind === "move") render();
     drag = null;
   });
+
+  // ---- panning: left button on the empty canvas, middle button anywhere -------------------------
+  function onEmpty(target) {
+    return target === canvas || target === inner || target === svg;
+  }
+
+  function onScrollbar(ev) {
+    var box = canvas.getBoundingClientRect();
+    var grip = box.right - ev.clientX < 16 && box.bottom - ev.clientY < 16; // the resize corner
+    return grip || ev.clientX - box.left - canvas.clientLeft >= canvas.clientWidth ||
+      ev.clientY - box.top - canvas.clientTop >= canvas.clientHeight;
+  }
+
+  function endPan() {
+    if (!pan) return;
+    if (canvas.hasPointerCapture && canvas.hasPointerCapture(pan.id)) canvas.releasePointerCapture(pan.id);
+    canvas.classList.remove("is-panning");
+    pan = null;
+  }
+
+  // The middle button would start the browser's autoscroll (and paste on Linux): leave it to the pan.
+  canvas.addEventListener("mousedown", function (ev) { if (ev.button === 1) ev.preventDefault(); });
+  canvas.addEventListener("auxclick", function (ev) { if (ev.button === 1) ev.preventDefault(); });
+
+  canvas.addEventListener("pointerdown", function (ev) {
+    suppressClick = false;
+    var middle = ev.button === 1;
+    if (ev.isPrimary === false || ev.pointerType === "touch") return; // a touch scrolls natively
+    if (!middle && (ev.button !== 0 || !onEmpty(ev.target))) return;
+    if (onScrollbar(ev)) return;
+    pan = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, left: canvas.scrollLeft,
+      top: canvas.scrollTop, active: false, middle: middle };
+    canvas.setPointerCapture(ev.pointerId);
+  });
+
+  canvas.addEventListener("pointermove", function (ev) {
+    if (!pan || ev.pointerId !== pan.id) return;
+    var dx = ev.clientX - pan.x;
+    var dy = ev.clientY - pan.y;
+    if (!pan.active) {
+      if (Math.hypot(dx, dy) < DRAG_AFTER) return;
+      pan.active = true;
+      canvas.classList.add("is-panning");
+    }
+    canvas.scrollLeft = pan.left - dx;
+    canvas.scrollTop = pan.top - dy;
+  });
+
+  canvas.addEventListener("pointerup", function (ev) {
+    if (!pan || ev.pointerId !== pan.id) return;
+    // A pan is not a click: it must not clear the selection. The middle button makes no click.
+    if (pan.active && !pan.middle) suppressClick = true;
+    endPan();
+  });
+  canvas.addEventListener("pointercancel", endPan);
 
   function connect(src, target) {
     var from = src.dir === "out" ? src : target;
