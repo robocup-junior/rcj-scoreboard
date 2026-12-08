@@ -209,6 +209,27 @@ def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refu
     assert _post(client, url, mine, "save").status_code == 302  # reloaded: the new hash works
 
 
+def test_a_save_after_try_is_still_refused_when_someone_else_saved_in_between(client):
+    _stage, rule_set, url, graph = _editor(client)
+    opened_with = content_hash(rule_set.definition)  # editor A opens the page
+    theirs = copy.deepcopy(graph)
+    set_node(theirs, "fx_5.out", value="7")
+    assert _post(client, url, theirs, "save").status_code == 302  # editor B saves
+    mine = copy.deepcopy(graph)
+    set_node(mine, "fx_5.out", value="9")
+    tried = _post(client, url, mine, "try", try_run="", base_hash=opened_with)
+    assert tried.status_code == 200 and tried.context["base_hash"] == opened_with
+    assert f'name="base_hash" value="{opened_with}"' in tried.content.decode()
+    refused = _post(client, url, mine, "save", base_hash=tried.context["base_hash"])
+    assert refused.status_code == 400
+    rule_set.refresh_from_db()
+    assert model.node(rule_set.definition, "fx_5.out")["settings"]["value"] == "7"
+    broken = copy.deepcopy(mine)
+    set_node(broken, "fx_5.out", value="not a number")  # a Try that cannot run keeps it too
+    failed = _post(client, url, broken, "try", try_run="", base_hash=opened_with)
+    assert failed.status_code == 400 and failed.context["base_hash"] == opened_with
+
+
 def _stored(rule_set, definition):
     rule_set.definition = definition
     rule_set.save()

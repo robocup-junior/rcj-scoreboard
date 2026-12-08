@@ -315,6 +315,7 @@ class EditorMixin:
     def do_try(self, request, rule_set, graph):
         graph_model.normalize_binds(graph)
         found = graph_problems(graph)
+        opened_with = request.POST.get("base_hash", "")  # a later Save still sees another editor's save
         if errors(found):
             return self.page(
                 rule_set,
@@ -322,6 +323,7 @@ class EditorMixin:
                 found=found,
                 status=400,
                 summary="These changes cannot be tried yet",
+                base_hash=opened_with,
             )
         run = request.POST.get("try_run", "")
         run = run if run.isascii() and run.isdigit() else ""
@@ -332,4 +334,5 @@ class EditorMixin:
             found=found,
             tried=tried or {"error": "Nothing to try yet."},
             try_run=run,
+            base_hash=opened_with,
         )
