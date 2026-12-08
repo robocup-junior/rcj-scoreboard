@@ -205,7 +205,7 @@ def _store(settings: dict, key: str, value, old_settings: dict):
             for f in (
                 old_settings.get("fields") if isinstance(old_settings.get("fields"), list) else []
             )
-            if isinstance(f, dict)
+            if isinstance(f, dict) and isinstance(f.get("key"), str)
         }
         settings["fields"] = [_stored_field(r, old.get(r["key"], {})) for r in value]
     elif key == "values":

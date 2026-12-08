@@ -5,6 +5,7 @@ spike's graph-engine.js with the extra codes the plan lists.
 """
 
 import copy
+import math
 from dataclasses import dataclass, field
 
 from rescue.rules.graph import model
@@ -48,7 +49,7 @@ def _type_label(type_id) -> str:
 
 
 def _is_number(value) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and value == value
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _name(n: dict) -> str:
@@ -104,7 +105,8 @@ def check(graph: object) -> list[Problem]:
             finals,
         )
 
-    # Links.
+    # Links. Each node's ports are computed once (a List node has one port per field).
+    port_map = {i: {p.id: p for p in ports_of(n)} for i, n in known.items()}
     ok_links: list[dict] = []
     for link in graph["links"]:
         link_id = link.get("id")
@@ -114,8 +116,8 @@ def check(graph: object) -> list[Problem]:
             continue
         a, b = known[ends[0]["node"]], known[ends[1]["node"]]
         ports = (
-            {p.id: p for p in ports_of(a)}.get(ends[0]["port"]),
-            {p.id: p for p in ports_of(b)}.get(ends[1]["port"]),
+            port_map[a["id"]].get(ends[0]["port"]),
+            port_map[b["id"]].get(ends[1]["port"]),
         )
         if not all(ports):
             problem(
@@ -159,7 +161,7 @@ def check(graph: object) -> list[Problem]:
         outgoing.setdefault(a["node"], []).append(b["node"])
 
     for node_id, n in known.items():
-        for p in ports_of(n):
+        for p in port_map[node_id].values():
             if p.dir != "in":
                 continue
             wired = into.get((node_id, p.id), [])
@@ -223,7 +225,7 @@ def check(graph: object) -> list[Problem]:
 
     _check_setting_types(known, problem)
     _check_settings(known, problem)
-    _check_shapes(known, finals, into, feeders, outgoing, problem)
+    _check_shapes(known, port_map, finals, into, feeders, outgoing, problem)
     _check_divisors(known, into, problem)
     _check_binds(graph, known, problem)
     return out
@@ -367,6 +369,8 @@ def _field_problems(fields) -> list[tuple[str, str]]:
     """``(code, sentence)`` for each fault in a List node's fields."""
     if not isinstance(fields, list):
         return []  # reported by the setting type
+    if len(fields) > MAX_ROWS:
+        return [("too-many-fields", f"a List can have at most {MAX_ROWS} fields.")]
     found, keys = [], set()
     for i, f in enumerate(fields, 1):
         if not isinstance(f, dict):
@@ -419,7 +423,7 @@ def _decimals(value) -> bool:
         return False
 
 
-def _check_shapes(known, finals, into, feeders, outgoing, problem):
+def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
     """Walk the wiring from the inputs: is each value one number or one per row (of which list), and may it
     be a fraction? Reports mixed lists, reducers fed one value, a column or a fraction at Final, and a
     fractional exponent. Nodes inside a loop are never reached (the cycle is reported on its own)."""
@@ -432,7 +436,7 @@ def _check_shapes(known, finals, into, feeders, outgoing, problem):
         kind = n["type"]
         sources = {
             p.id: [link["from"]["node"] for link in into.get((node_id, p.id), [])]
-            for p in ports_of(n)
+            for p in port_map[node_id].values()
             if p.dir == "in"
         }
         in_shapes = [shape[s] for port in sources.values() for s in port if s in shape]

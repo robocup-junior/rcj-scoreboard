@@ -13,9 +13,10 @@ it cannot convert stay as they were and the check reports them.
 
 import copy
 import itertools
+import math
 
 from rescue.rules.graph import catalogue
-from rescue.rules.graph.units import from_milli
+from rescue.rules.graph.units import MAX_ROWS, from_milli
 
 # Old node type -> its output port ids; all the old calculation types.
 _OLD_OUTPUTS = {
@@ -249,7 +250,7 @@ class _Sub:
 
 
 def _is_number(value) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _link_type(nodes: list[dict], link: dict) -> str:
@@ -582,6 +583,9 @@ def _table(sub: _Sub, ctx) -> _Sub:
     return sub.finish(out, points=(out, "out"))
 
 
+_MAX_BY = 10
+
+
 def _category(sub: _Sub, rows, gate):
     s = sub.settings
     by = (
@@ -591,6 +595,16 @@ def _category(sub: _Sub, rows, gate):
     )
     options = [rows.options(k) if rows else [] for k in by]
     sizes = [max(len(o), 1) for o in options]
+    combinations = 1
+    for size in sizes:
+        combinations *= size
+        if combinations > MAX_ROWS:
+            break
+    if len(by) > _MAX_BY or len(set(by)) < len(by) or combinations > MAX_ROWS:
+        # forged: too many combinations to build; the check reports the table as too big
+        pick = sub.add("pick", "lookup", "Points by category", values=[0] * (MAX_ROWS + 1))
+        sub.wire((sub.number(0), "value"), (pick, "index"))
+        return gate((pick, "out"))
     terms = []
     for i, (key, keys) in enumerate(zip(by, options, strict=True)):
         stride = 1
@@ -788,10 +802,11 @@ def _round_before_final(graph: dict) -> None:
             node_id = f"{link_id}.round"
             rounding = catalogue.new_node("round", node_id, label="Whole points")
             final = next(n for n in graph["nodes"] if n.get("id") == link["to"]["node"])
-            if isinstance(final.get("pos"), dict):
+            pos = final.get("pos")
+            if isinstance(pos, dict) and all(_is_number(pos.get(k)) for k in ("x", "y")):
                 rounding["pos"] = {
-                    "x": final["pos"].get("x", 0) - 140,
-                    "y": final["pos"].get("y", 0) + 90,
+                    "x": pos["x"] - 140,
+                    "y": pos["y"] + 90,
                 }
             graph["nodes"].append(rounding)
             graph["links"].append(

@@ -21,7 +21,7 @@ from core.roles import Cap
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
-from rescue.rules.service import NoRuleSet, score_run
+from rescue.rules.service import NoRuleSet, RulesCannotScore, score_run
 from rescue.run_writes import (
     LOCKED_JUDGE_RUN_STATUSES,
     InvalidJudgeLog,
@@ -99,6 +99,9 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             fields = score_run(run, payload)
         except InvalidJudgeLog:
             messages.error(request, "Judge log was not valid for this map.")
+            return self._judge_redirect(stage, run)
+        except RulesCannotScore as error:
+            messages.error(request, f"The rules cannot score this run: {error.reason}")
             return self._judge_redirect(stage, run)
         except NoRuleSet:
             messages.error(

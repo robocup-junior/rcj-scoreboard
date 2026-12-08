@@ -27,6 +27,7 @@
   {% else %}{% card_empty "Every run was scored with the current rules." %}{% endif %}
 {% endcard %}
 <form method="post" class="d-flex gap-2">{% csrf_token %}
+  <input type="hidden" name="rules_hash" value="{{ rules_hash }}">
   {% if writable %}<button type="submit" class="btn btn-primary">Re-score {{ writable }} run{{ writable|pluralize }}</button>{% endif %}
   <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_rules' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
 </form>

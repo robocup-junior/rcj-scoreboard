@@ -173,7 +173,8 @@ def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(clie
         _use_definition(stage, make())
         run = _simulation_run(stage, status=RescueRun.Status.PENDING)
         resp = client.post(sim_judge_url(tournament, stage.league, stage, run), post, follow=True)
-        assert resp.status_code == 200 and b"no scoring rules yet" in resp.content
+        assert resp.status_code == 200 and b"The rules cannot score this run:" in resp.content
+        assert b"no scoring rules yet" not in resp.content
         run.refresh_from_db()
         assert run.status == RescueRun.Status.PENDING and run.score != 10**12
     with pytest.raises(NoRuleSet, match="“Final score” gives a time of -70"):

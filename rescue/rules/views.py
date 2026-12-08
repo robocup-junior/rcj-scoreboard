@@ -34,7 +34,7 @@ from rescue.rules.editor_views import EditorMixin
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.library import library_rows
-from rescue.rules.models import RescueRuleSet, RescueStageRules
+from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
 from rescue.rules.service import NoRuleSet, rule_set_for, wanted_variant
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
@@ -446,11 +446,19 @@ class StageRescoreView(StageRulesView):
         ctx = super().get_context_data(**kwargs)
         ctx["rows"] = rescore.plan(self._stage()) if ctx["active_rule_set"] else []
         ctx["writable"] = sum(1 for r in ctx["rows"] if r.new is not None)
+        if ctx["active_rule_set"]:
+            ctx["rules_hash"] = content_hash(ctx["active_rule_set"].definition)
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
         try:
+            if request.POST.get("rules_hash") != content_hash(rule_set_for(stage).definition):
+                messages.error(
+                    request,
+                    "The rules changed since this page was opened; check the list again.",
+                )
+                return redirect(request.path)
             count = rescore.apply(stage)
         except NoRuleSet:
             messages.error(request, "This stage has no scoring rules yet.")
@@ -471,12 +479,13 @@ def input_nodes(graph: dict) -> list[dict]:
 
 
 def rules_card(stage, caps) -> dict | None:
-    """The Rules card of a run stage's page, or None for a stage without rules."""
+    """The Rules card of a run stage's page; its ``rule_set`` is None for a stage without readable
+    rules, so staff can still reach the Rules page."""
+    can_configure = "league.configure" in caps
     try:
         rule_set = rule_set_for(stage)
     except NoRuleSet:
-        return None
-    can_configure = "league.configure" in caps
+        return {"rule_set": None, "inputs": [], "stale_runs": 0, "can_configure": can_configure}
     return {
         "rule_set": rule_set,
         "inputs": input_nodes(graph_model.read(rule_set.definition)),

@@ -31,6 +31,14 @@ class NoRuleSet(Exception):
     """The stage has no rule set (it was not provisioned)."""
 
 
+class RulesCannotScore(NoRuleSet):
+    """The stage's rules are readable, but a node cannot score this run; ``reason`` says why."""
+
+    def __init__(self, stage, reason):
+        super().__init__(f"{stage}: the rules cannot score this run ({reason}).")
+        self.reason = str(reason)
+
+
 def wanted_variant(stage) -> str:
     from rescue.models import RescueLeagueConfig
 
@@ -88,7 +96,7 @@ def compute(run, payload: dict, graph: dict) -> dict:
     except NodeError as error:
         # Judging must never 500 on a saved rule set: a node that cannot score this run is
         # reported like a stage without usable rules.
-        raise NoRuleSet(f"{run.stage}: the rules cannot score this run ({error}).") from error
+        raise RulesCannotScore(run.stage, error) from error
     fields = {
         "score": result.score,
         "raw_score": result.raw_score,
