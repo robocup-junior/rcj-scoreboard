@@ -2,10 +2,12 @@
 whole day or a from-to time (``core.people.availability``). Shared by the volunteer application
 and the person form staff use."""
 
+import zoneinfo
+
 from django import forms
 
 from core.calendar.hours import day_label, tournament_days
-from core.people.availability import day_picks
+from core.people.availability import day_picks, time_exists
 
 DAYS_FIELD = "available_days"
 
@@ -20,6 +22,7 @@ class AvailabilityFieldsMixin:
     _picks_before: dict = {}
 
     def add_availability_fields(self, tournament, person=None) -> None:
+        self.availability_tz = zoneinfo.ZoneInfo(tournament.timezone)
         self.availability_days = tournament_days(tournament)
         picks = day_picks(person) if person is not None and person.pk else {}
         self._picks_before = picks
@@ -65,7 +68,8 @@ class AvailabilityFieldsMixin:
         ]
 
     def clean_availability(self, cleaned) -> None:
-        """Times count only on a ticked day; a day has both times or none, from before to."""
+        """Times count only on a ticked day; a day has both times or none, from before to, each
+        on the tournament's clock that day (not in the hour the clocks skip)."""
         ticked = set(cleaned.get(DAYS_FIELD) or [])
         for day in self.availability_days:
             iso = day.isoformat()
@@ -80,6 +84,15 @@ class AvailabilityFieldsMixin:
                 continue
             if start is None or end is None:
                 self.add_error(names[start is not None], "Give both times, or leave both empty.")
+            elif skipped := [
+                name
+                for name, time in zip(names, (start, end), strict=True)
+                if not time_exists(day, time, self.availability_tz)
+            ]:
+                for name in skipped:
+                    self.add_error(
+                        name, "This time does not exist that day: the clocks go forward."
+                    )
             elif end <= start:
                 self.add_error(names[1], "The end must be after the start.")
 

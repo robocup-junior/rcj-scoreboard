@@ -69,6 +69,14 @@ def day_window(tournament, day: datetime.date, picked, *, whole=None):
     )
 
 
+def time_exists(day: datetime.date, time: datetime.time, tz) -> bool:
+    """Whether ``time`` is on ``tz``'s clock on ``day``: not in the hour the clocks skip."""
+    local = datetime.datetime.combine(day, time, tzinfo=tz)
+    return local.astimezone(datetime.UTC).astimezone(tz).replace(tzinfo=None) == (
+        local.replace(tzinfo=None)
+    )
+
+
 def day_picks(
     person, *, whole=False
 ) -> dict[datetime.date, tuple[datetime.time, datetime.time] | None]:

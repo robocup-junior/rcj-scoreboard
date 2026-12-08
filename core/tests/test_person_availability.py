@@ -22,6 +22,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.person_page_helpers import person_page_data
+from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
@@ -181,6 +182,52 @@ def test_a_ticked_day_needs_both_times_in_order_or_none(
     assert response.status_code == 200
     assert f"{field}_{iso}" in response.context["form"].errors
     assert not Person.objects.filter(user=volunteer).exists()
+
+
+def _spring_forward(tournament):
+    """The tournament on the Sunday Berlin's clocks jump from 02:00 to 03:00."""
+    tournament.timezone = "Europe/Berlin"
+    tournament.start_date = datetime.date(2027, 3, 28)
+    tournament.end_date = datetime.date(2027, 3, 29)
+    tournament.save()
+    return tournament.start_date.isoformat()
+
+
+@pytest.mark.parametrize(
+    "times, fields",
+    [
+        ({"from": "02:30", "to": "03:00"}, {"from"}),
+        ({"from": "01:00", "to": "02:15"}, {"to"}),
+        ({"from": "02:00", "to": "02:59"}, {"from", "to"}),
+    ],
+)
+def test_a_time_in_the_hour_the_clocks_skip_is_refused(
+    client, volunteer, public_tournament, times, fields
+):
+    iso = _spring_forward(public_tournament)
+    response = _apply(
+        client,
+        public_tournament,
+        available_days=[iso],
+        **{f"{part}_{iso}": value for part, value in times.items()},
+    )
+    assert response.status_code == 200
+    errors = response.context["form"].errors
+    assert {part for part in ("from", "to") if f"{part}_{iso}" in errors} == fields
+    assert not Person.objects.filter(user=volunteer).exists()
+
+
+def test_times_around_the_skipped_hour_save(client, volunteer, public_tournament):
+    iso = _spring_forward(public_tournament)
+    _apply(
+        client,
+        public_tournament,
+        available_days=[iso],
+        **{f"from_{iso}": "01:30", f"to_{iso}": "03:30"},
+    )
+    row = Person.objects.get(user=volunteer).availability.get()
+    assert row.ends_at - row.starts_at == datetime.timedelta(hours=1)
+    assert _local(Person.objects.get(user=volunteer)) == ["28 01:30-03:30"]
 
 
 def test_the_review_page_lists_the_days_and_times(client, client_for, volunteer, public_tournament):
