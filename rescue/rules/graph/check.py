@@ -15,7 +15,7 @@ from rescue.rules.graph.catalogue import (
     NODE_TYPES,
     ports_of,
 )
-from rescue.rules.graph.units import parse_decimal
+from rescue.rules.graph.units import MAX_ROWS, parse_decimal
 
 
 @dataclass
@@ -318,7 +318,11 @@ def _check_settings(known, problem):
         elif kind == "lookup":
             values = s.get("values")
             if isinstance(values, list):
-                if not values:
+                if len(values) > MAX_ROWS:
+                    _setting_problem(
+                        problem, n, "values", f"at most {MAX_ROWS} numbers to look up."
+                    )
+                elif not values:
                     problem(
                         "error",
                         "lookup-empty",
@@ -327,7 +331,7 @@ def _check_settings(known, problem):
                         [],
                         "values",
                     )
-                for item in values:
+                for item in values[:MAX_ROWS]:
                     try:
                         parse_decimal(item)
                     except ValueError:

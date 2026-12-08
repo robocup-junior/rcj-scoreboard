@@ -19,13 +19,16 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from rescue.rules.graph import catalogue
-from rescue.rules.graph.units import parse_decimal
+from rescue.rules.graph.units import MAX_DIGITS, parse_decimal
 
 NODE_FUNCS: dict[str, Callable] = {}
 ELEMENTWISE: dict[str, Callable] = {}
 STRICT: dict[str, Callable] = {}
 
 MAX_EXPONENT = 1000
+INT_MAX = 2**31 - 1  # what the score and time columns hold
+_LIMIT = 10**MAX_DIGITS
+_LIMIT_BITS = _LIMIT.bit_length()  # a number of this many bits is certainly over the limit
 _HALF = Fraction(1, 2)
 _ZERO = Fraction(0)
 
@@ -34,12 +37,27 @@ class RuleError(Exception):
     """A node cannot score this; the message is a plain sentence without the node's name."""
 
 
+class TooLarge(RuleError):
+    """A number has more than ``MAX_DIGITS`` digits (in its numerator or denominator)."""
+
+
 @dataclass
 class Column:
     """One value per row of the List input ``list_id``."""
 
     list_id: object
     values: list
+
+
+def check_size(value) -> None:
+    """Raise ``TooLarge`` for a number (or a column of numbers) with more than ``MAX_DIGITS`` digits."""
+    if isinstance(value, Column):
+        for v in value.values:
+            check_size(v)
+    elif isinstance(value, int | Fraction) and (
+        abs(value.numerator) >= _LIMIT or value.denominator >= _LIMIT
+    ):
+        raise TooLarge("is too large.")
 
 
 def register(type_name: str):
@@ -196,6 +214,7 @@ def _multiply(settings, ins):
     total = Fraction(1)
     for factor in ins.get("factors") or []:
         total *= factor
+        check_size(total)  # a long product would otherwise grow by every factor's digits
     return total
 
 
@@ -214,7 +233,13 @@ def _divide_strict(settings, ins):
 @elementwise("power")
 def _power(settings, ins):
     exponent = min(max(math.floor(_first(ins, "exponent")), 0), MAX_EXPONENT)
-    return _first(ins, "base") ** exponent
+    base = _first(ins, "base")
+    # The result is at least 2^((bits - 1) * exponent): refuse before computing a huge number.
+    if (
+        max(base.numerator.bit_length(), base.denominator.bit_length()) - 1
+    ) * exponent >= _LIMIT_BITS:
+        raise TooLarge("is too large.")
+    return base**exponent
 
 
 @elementwise("min")
@@ -298,6 +323,7 @@ def _product(settings, ins, run_value):
     total = Fraction(1)
     for v in _column(ins).values:
         total *= v
+        check_size(total)
     return {"out": total}
 
 
@@ -333,13 +359,20 @@ def _scalar(values, port):
     return values[0] if values else None
 
 
+def _in_range(value: int, port: str, lowest: int) -> int:
+    """``value`` when the run columns can hold it, else a ``RuleError`` (never a failed save)."""
+    if not lowest <= value <= INT_MAX:
+        raise RuleError(f"gives a {port} of {value}; it must be between {lowest} and {INT_MAX}.")
+    return value
+
+
 @register("final")
 def _final(settings, ins, run_value):
-    score = round_half_up(_scalar(ins.get("score"), "score") or 0)
+    score = _in_range(round_half_up(_scalar(ins.get("score"), "score") or 0), "score", -INT_MAX)
     raw = _scalar(ins.get("raw"), "raw")
     time = _scalar(ins.get("time"), "time")
     return {
         "score": score,
-        "raw": round_half_up(raw) if raw is not None else score,
-        "time": round_half_up(time) if time is not None else None,
+        "raw": _in_range(round_half_up(raw), "raw", -INT_MAX) if raw is not None else score,
+        "time": _in_range(round_half_up(time), "time", 0) if time is not None else None,
     }

@@ -32,6 +32,7 @@ _LINK_TYPE_OF_OLD = {
     "time": "number",
 }  # when a port is gone
 _STEP_X, _STEP_Y = 280, 110
+MAX_QUANTITY = 1000  # a quantity table's keys above this are ignored when it is converted
 
 
 def upgrade(graph: dict) -> dict:
@@ -651,7 +652,8 @@ def _quantity(sub: _Sub, rows, where):
     pairs = []
     for key, pts in table.items():
         try:
-            pairs.append((int(key), pts if _is_int(pts) else 0))
+            if int(key) <= MAX_QUANTITY:  # a forged key such as 10**6 would build a list that long
+                pairs.append((int(key), pts if _is_int(pts) else 0))
         except TypeError, ValueError:
             continue
     pairs.sort()

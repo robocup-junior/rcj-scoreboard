@@ -11,7 +11,7 @@ a column may itself be ``rows``, and may show only for some value of an earlier 
 import re
 from dataclasses import dataclass
 
-from rescue.rules.graph.units import decimal_text, parse_decimal
+from rescue.rules.graph.units import MAX_ROWS, decimal_text, parse_decimal
 
 _WHOLE = re.compile(r"-?\d+")
 
@@ -255,6 +255,8 @@ def _read_rows(raw, field: Field):
         raise ValueError("The rows are not valid.")
     if len(raw) < field.min_rows:
         raise ValueError("Add at least one row.")
+    if len(raw) > MAX_ROWS:
+        raise ValueError(f"Use at most {MAX_ROWS} rows.")
     rows, seen = [], set()
     for number, row in enumerate(raw, 1):
         out = {}

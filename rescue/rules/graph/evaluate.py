@@ -11,6 +11,8 @@ from rescue.rules.graph.nodes import (
     STRICT,
     Column,
     RuleError,
+    TooLarge,
+    check_size,
     list_columns,
 )
 
@@ -143,6 +145,12 @@ def evaluate(graph: dict, run: dict, *, strict: bool = False) -> Result:
                 out = {next(p.id for p in catalogue.ports_of(node) if p.dir == "out"): result}
             else:
                 out = NODE_FUNCS[node_type](settings, ins, run.get(node_id))
+            for value in out.values():
+                check_size(value)
+        except TooLarge as error:
+            raise NodeError(
+                node_id, f"The value of “{node.get('label') or spec.label}” is too large."
+            ) from error
         except RuleError as error:
             raise NodeError(node_id, f"“{node.get('label') or spec.label}” {error}") from error
         except Exception as error:  # a node must name itself, whatever went wrong inside it

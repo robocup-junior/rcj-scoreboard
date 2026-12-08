@@ -5,6 +5,8 @@ from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 
 MAX_DECIMALS = 6
+MAX_DIGITS = 40  # digits of any number in a rule graph (numerator and denominator each)
+MAX_ROWS = 1000
 _DECIMAL = re.compile(r"[+-]?(\d+(\.(\d*))?|\.(\d+))")
 
 
@@ -29,10 +31,13 @@ def from_milli(milli: int) -> str:
 def parse_decimal(text) -> Fraction:
     """An exact number from an int or text such as ``"1.4"`` (a comma works too).
 
-    At most 6 decimals; anything else raises ``ValueError`` with a plain sentence. No float."""
+    At most 6 decimals and ``MAX_DIGITS`` digits; anything else raises ``ValueError`` with a plain
+    sentence. No float."""
     if isinstance(text, bool) or not isinstance(text, int | str):
         raise ValueError("That is not a number.")
     if isinstance(text, int):
+        if abs(text) >= 10**MAX_DIGITS:
+            raise ValueError(f"A number has at most {MAX_DIGITS} digits.")
         return Fraction(text)
     shown = text.strip().replace(",", ".")
     match = _DECIMAL.fullmatch(shown)
@@ -40,6 +45,8 @@ def parse_decimal(text) -> Fraction:
         raise ValueError(f"'{text}' is not a number.")
     if len(match.group(3) or match.group(4) or "") > MAX_DECIMALS:
         raise ValueError(f"'{text}' has more than {MAX_DECIMALS} decimals.")
+    if sum(c.isdigit() for c in shown) > MAX_DIGITS:
+        raise ValueError(f"'{text[:12]}…' has more than {MAX_DIGITS} digits.")
     return Fraction(Decimal(shown))
 
 

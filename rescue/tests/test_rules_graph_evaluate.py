@@ -115,8 +115,10 @@ def test_power_floors_the_exponent_and_a_negative_one_is_zero(base, exponent, ex
     assert score(binary("power", base, exponent)) == expected  # 1.5**2 = 2.25
 
 
-def test_a_huge_exponent_is_clamped_to_1000_and_stays_fast():
-    assert score(binary("power", "2", "1000000000000000000")) == 2**1000
+def test_a_huge_exponent_is_refused_when_the_result_is_too_large_and_stays_fast():
+    with pytest.raises(NodeError, match="too large"):
+        score(binary("power", "2", "1000000000000000000"))
+    assert score(binary("power", "2", "30")) == 2**30
     assert score(binary("power", "1", "1000000000000000000")) == 1
 
 
