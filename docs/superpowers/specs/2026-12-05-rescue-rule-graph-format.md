@@ -1,11 +1,13 @@
-# Rule graph format, version 1
+# Rule graph format, version 2
+
+Version 2 removed the map-item concept: type `ticks` became `ticks`; `mapItem`, a list's `rows` source and a list field's `by` are gone. A reader still accepts version 1 and upgrades it in memory (the content hash is of the upgraded form); it refuses a higher version.
 
 A rule set as a graph: **input nodes** (what the judge records), **calculation nodes**, and exactly one **Final score** node, joined by **typed links**. Everything is plain JSON with integers only (factors are thousandths, like schema 1). The code is in `rescue/rules/graph/`: `model.py` (reading), `catalogue.py` (node types, ports, wiring rules), `check.py`, `evaluate.py` and `nodes.py` (evaluation), `dryrun.py`.
 
 ```jsonc
 {
   "format": "rcj-rule-graph",   // fixed
-  "version": 1,                 // bump on any change a v1 reader cannot ignore
+  "version": 2,                 // bump on any change a v2 reader cannot ignore
   "name": "Rescue Line 2026",
   "league": "line",
   "source": { "ruleSet": "Rescue Line 2026" },   // free provenance, not read by the evaluator
@@ -64,7 +66,7 @@ Wiring is refused up front by the same rules (`canConnect`): wrong direction, ty
 Topological order from the wiring (Kahn); a node runs when everything wired into it has run. A link value passes through the link's `cap`. The result is `final.score`, `final.raw` (the optional raw input, else the score) and `final.time`. Points and factors keep exact fractions where the engine does (`{n, d}` in a breakdown). Nothing uses floating point: points and factors are exact `Fraction`s. Rounding is half up, `floor(x + 1/2)`, toward +∞ (−2.5 → −2, 2.5 → 3).
 
 A **run** (not part of the graph) is `{ [inputNodeId]: value }`:
-tick → boolean · tickMap → `[{done, n}]` (n = the number printed on the tile) · count / capped / time → number · list → array of row objects keyed by field key.
+tick → boolean · ticks → `[{done, n}]` (n = the weight of the tick) · count / capped / time → number · list → array of row objects keyed by field key.
 
 ## Node types
 
@@ -75,10 +77,10 @@ Settings are the whole `settings` object; every key has a default (`GraphEngine.
 | type | ports out | settings | judge screen shows |
 |---|---|---|---|
 | `tick` | `value` yesno | – | a yes/no |
-| `tickMap` | `ticked` count | `mapItem` (kind of item on the map), `countAs`: `one` \| `number`, `perRun` (bool: count one per run of consecutive tiles, used for ramps) | one tick per such item on the map; gives how many were ticked (weighted by the number on the tile if `number`) |
+| `ticks` | `ticked` count | `countAs`: `one` \| `number` (the weight `n` of each tick), `perRun` (bool: count a row of consecutive ramp tiles once; Line Entry) | a list of done / not done ticks, each with an optional weight; gives how many were ticked, or their weights added |
 | `count` | `count` count | `min`, `max` (null = open) | a stepper |
 | `capped` | `count` count | `max` (≥ 1) | a 0..N picker |
-| `list` | `rows` list | `rows`: `{from: map\|judge, what}`, `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, by: judge\|map, options?: [{key,label}], max?: n \| {field}, min?}]` | a table: one row per map item, or rows the judge adds |
+| `list` | `rows` list | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, options?: [{key,label}], max?: n \| {field}, min?}]` | a table of rows with those fields |
 | `time` | `time` time | `limit` (seconds, null = none) | a mm:ss field |
 
 Every input also has a `label` and `binds`.
@@ -113,13 +115,13 @@ Every input also has a `label` and `binds`.
 
 | league | bind | node type |
 |---|---|---|
-| line | `line.items.gap`, `.speedbump`, `.intersection`, `.ramp`, `.obstacle`, `.seesaw` | `tickMap` (rows `{done, n}`) |
+| line | `line.items.gap`, `.speedbump`, `.intersection`, `.ramp`, `.obstacle`, `.seesaw` | `ticks` (rows `{done, n}`) |
 | line | `line.stretches` | `list` (rows `{tiles, reached, lop}`, one per checkpoint) |
 | line | `line.last_stretch` | `list` (one row `{tiles, lop}`) |
 | line | `line.lops_evac`, `line.lops_total`, `line.live_victims` | `count` |
 | line | `line.victims` | `list` (rows `{kind, zone}` in the order rescued: `kind` live\|dead, `zone` green\|red) |
 | line | `line.exit`, `line.showed_up` | `tick` |
-| maze | `maze.items.checkpoint`, `.speedbump`, `.ramp`, `.steps` | `tickMap` |
+| maze | `maze.items.checkpoint`, `.speedbump`, `.ramp`, `.steps` | `ticks` |
 | maze | `maze.blue` | `list` (rows `{visits}`) |
 | maze | `maze.victims` | `list` (rows `{type, allowed, scored, tile, kits}`) |
 | maze | `maze.lops`, `maze.misidentifications` | `count` |
@@ -145,8 +147,8 @@ A run result holds the score, the raw score and the time as integers. Its breakd
 
 | schema 1 | graph |
 |---|---|
-| element (map item, `check`, fixed points) | `tickMap` → `pointsPer` |
-| element, `times_map_count` | `tickMap` with `countAs: number` |
+| element (map item, `check`, fixed points) | `ticks` → `pointsPer` |
+| element, `times_map_count` | `ticks` with `countAs: number` |
 | element `by_attribute` / `by_attempt` / `by_quantity` / `per_tile_by_attempt` | `list` input → `table` (`category` / `attempt` / `quantity` / `perTile`) |
 | `max_per_instance` (attribute), `max_total` | `table.capField`, `table.totalCap` |
 | element `requires` (an input) | `condition` on the element's points |
@@ -162,7 +164,7 @@ A run result holds the score, the raw score and the time as integers. Its breakd
 | `final.raw_score: before_multipliers` | wire that sum into Final's `raw` |
 | `time_limit_seconds` | `time.limit`, wired to Final's `time` |
 
-Old schema-1 rows are not converted; a reader refuses them.
+Old schema-1 rows are not converted; a reader refuses them. Version 1 rule graphs are upgraded when read (see the top).
 
 ## Versioning
 

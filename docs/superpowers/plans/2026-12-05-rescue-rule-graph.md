@@ -1,5 +1,7 @@
 # Rescue rule graph Implementation Plan
 
+> **Superseded in part:** map items were removed from the rule set afterwards (graph format version 2). `rescue/rules/map_items.py` no longer exists, the input type `tickMap` is `ticks`, and `mapItem`, a list's `rows` source and a list field's `by` are gone; the tasks below describe the first build. See the design and format docs.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the schema-1 rule set definition, engine and form editor with a stored rule graph, a Python graph evaluator, a graph check, adapters keyed by `binds`, and a graph editor inside the existing rule set pages.
@@ -64,7 +66,7 @@ Create:
 - `tests/browser/test_rescue_rule_graph.py`.
 - `docs/superpowers/specs/2026-12-05-rescue-rule-graph-format.md`.
 
-Modify: `rescue/rules/{models,service,library,rescore,preview,views,map_items}.py`, `rescue/rules/adapters/{common,line,maze,simulation}.py`, `rescue/rules/library/rcj-rule-sets.json` (regenerated), `rescue/judging_line.py`, `rescue/judging_simulation.py`, `templates/rescue/stage_rules.html`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/superpowers/specs/2026-12-03-rescue-rule-sets-design.md` (header note).
+Modify: `rescue/rules/{models,service,library,rescore,preview,views}.py`, `rescue/rules/adapters/{common,line,maze,simulation}.py`, `rescue/rules/library/rcj-rule-sets.json` (regenerated), `rescue/judging_line.py`, `rescue/judging_simulation.py`, `templates/rescue/stage_rules.html`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/superpowers/specs/2026-12-03-rescue-rule-sets-design.md` (header note).
 
 Delete (Task 11 unless noted): `rescue/rules/{engine,schema,dryrun,editor,editor_page,formula}.py`, `templates/rescue/_rule_field.html`, `_rule_groups.html`, `static/js/rule_editor.js`, `static/css/rule_editor.css` (replaced in Task 15), `rescue/tests/test_rules_editor.py`, `test_rules_formula.py`, the schema-only tests in `test_rules_service.py` / `test_rules_review.py`, `tests/browser/test_rescue_rules_lists.py`; the rewritten parts of `tests/browser/test_rescue_rules.py` (Task 18).
 

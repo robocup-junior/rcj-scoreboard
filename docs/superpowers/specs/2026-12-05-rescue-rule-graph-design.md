@@ -17,7 +17,7 @@ Organizers and the Rescue committee should be able to build today's rules (Line,
 
 ## Non-goals (later PRs)
 
-- Generating the judge screen from the input nodes (with the judge's states and a starting template) and the map builder. Until then, a new input that today's judge screen can't record stays empty during a run; the graph check notes it and does not block.
+- Generating the judge screen from the input nodes (with the judge's states and a starting template) and the map builder. Until then, a new input that today's judge screen can't record stays empty during a run; the graph check notes it and does not block. The map editor is also later: it will read the graph's input nodes.
 - Free-form expressions or scripting inside nodes.
 
 ## Anti-goals
@@ -54,9 +54,9 @@ The graph replaces the schema-1 `definition` on `RuleSetVersion`; the field keep
 
 ## Node and link catalogue
 
-As in the spike: input nodes `tick`, `tickMap`, `count`, `capped`, `list`, `time` (output only); calculation nodes `fixed`, `pointsPer`, `deduction`, `bonus`, `sum`, `rowCount`, `table`, `compare`, `condition`, `floor`, `ceiling`, `rounding`, `factorConst`, `factorCount`, `factorList`, `multiply`; one `final` (inputs only: `score` 1..1, `raw` 0..1, `time` 0..1). Link types `points`, `count`, `yesno`, `factor`, `list`, `time`; a link joins ports of the same type only. Every port declares direction, type and cardinality (`min..max`), shown on the node.
+As in the spike: input nodes `tick`, `ticks`, `count`, `capped`, `list`, `time` (output only); calculation nodes `fixed`, `pointsPer`, `deduction`, `bonus`, `sum`, `rowCount`, `table`, `compare`, `condition`, `floor`, `ceiling`, `rounding`, `factorConst`, `factorCount`, `factorList`, `multiply`; one `final` (inputs only: `score` 1..1, `raw` 0..1, `time` 0..1). Link types `points`, `count`, `yesno`, `factor`, `list`, `time`; a link joins ports of the same type only. Every port declares direction, type and cardinality (`min..max`), shown on the node.
 
-What stays tied to the rule set (not free): list inputs whose rows come from the map (stretches, victims and kits, blue tiles) and their map item types; the rescue-order logic inside `factorList` (right zone, dead after all live); `tickMap` reading map items. These are settings on their nodes, not separate nodes.
+The rule set has no map items. The graph says only what the judge records (input nodes) and how it scores; which inputs are placed on a map and which are a number box is for the later map editor, which lists the graph's input nodes and decides there. What stays tied to the rule set (not free): the rescue-order logic inside `factorList` (right zone, dead after all live) and the `ticks` setting `perRun`. These are settings on their nodes, not separate nodes. (Version 1 graphs named a map item on each tick input, a source for each list's rows and a "filled in by" for each list field; version 2 dropped them, and a stored version 1 graph is upgraded when read.)
 
 `factorCount` (factor to the power of a count) is the one node with no schema-1 equivalent; it gets its own tests against hand-computed values.
 
