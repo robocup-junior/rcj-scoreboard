@@ -882,11 +882,11 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     (what to mail).
 
     Roles without a permission are replaced outright; permission roles and the referee role (it
-    owns the referee record) change by what differs from ``shown``, the tokens the page
-    displayed (default: what they hold now), so a page rendered before an account was linked
-    or a role given never takes roles it could not show. Unknown pks are ignored. A change ``by`` may not make (:func:`assignable_roles`) is a
-    ``ValidationError`` and changes nothing. ``scope``: the tokens the page offered; the roles
-    held outside them are not part of the change and stay as they are.
+    owns the referee record) change by what differs from ``shown``, the tokens the page showed
+    (default: what they hold now): given only if not shown, taken only if shown, so an old page
+    never takes a role it could not show or gives back one taken meanwhile. Unknown pks are
+    ignored. A change ``by`` may not make (:func:`assignable_roles`) is a ``ValidationError``
+    and changes nothing. ``scope``: the tokens the page offered; roles held outside them stay.
     """
     tournament = person.tournament
     tokens = set(tokens)
@@ -901,7 +901,8 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     wanted_pks = {int(t) for t in tokens if t.isdigit()}
     held_pks = {int(t) for t in held if t.isdigit()}
     custom = tournament.roles.filter(permission="").in_bulk(wanted_pks ^ held_pks)
-    add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks) if pk in custom]
+    gone = {pk for pk, r in custom.items() if r.is_referee and str(pk) in shown}
+    add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks - gone) if pk in custom]
     kept = {pk for pk, r in custom.items() if r.is_referee and str(pk) not in shown}
     drop_custom = [custom[pk] for pk in sorted(held_pks - wanted_pks - kept) if pk in custom]
     drop_roles = [

@@ -20,7 +20,7 @@ from core.people.applications import record_application, wishes_changed
 from core.people.availability import day_picks
 from core.people.models import Person, PersonAvailability
 from core.people.referee_answers import keep_decided
-from core.people.service import assign_role, give_role, referee_role
+from core.people.service import assign_role, give_role, referee_role, take_role
 from core.people.updates import (
     application_rows,
     keep_application,
@@ -253,6 +253,11 @@ def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_bac
 def _shown_again(response) -> dict:
     """The ``shown_*`` inputs of a page that came back with an error, as its next save posts them."""
     assert response.context["form"].errors
+    return _shown_inputs(response)
+
+
+def _shown_inputs(response) -> dict:
+    """The ``shown_*`` inputs of a rendered person page, as its save posts them."""
     shown: dict = {}
     for name, value in re.findall(
         r'<input type="hidden" name="(shown_\w+)" value="([^"]*)">', response.content.decode()
@@ -750,6 +755,37 @@ def test_a_page_opened_before_the_referee_role_was_given_never_deletes_the_recor
     assert shown["shown_roles"] and str(referee_role(tour).pk) in shown["shown_roles"]
     assert host_client.post(person_url(tour, person), shown).status_code == 302
     assert not Referee.objects.filter(pk=referee.pk).exists()
+
+
+def test_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_taken(
+    host_client, tour, volunteer
+):
+    role = referee_role(tour)
+    give_role(volunteer, role)
+    rendered = host_client.get(person_url(tour, volunteer))
+    page = {**person_page_data(volunteer), **_shown_inputs(rendered)}
+    assert str(role.pk) in page["shown_roles"] and str(role.pk) in page["assigned_roles"]
+    take_role(volunteer, role)  # another tab takes it, and the record with it
+
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 302
+
+    assert not volunteer.assignments.filter(role=role).exists()
+    assert not Referee.objects.filter(person=volunteer).exists()
+
+
+def test_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked(
+    host_client, tour, volunteer
+):
+    role = referee_role(tour)
+    rendered = host_client.get(person_url(tour, volunteer))
+    page = {**person_page_data(volunteer), **_shown_inputs(rendered)}
+    assert str(role.pk) not in page.get("shown_roles", [])
+    page["assigned_roles"] = [*page["assigned_roles"], str(role.pk)]
+
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 302
+
+    assert volunteer.assignments.filter(role=role).exists()
+    assert Referee.objects.filter(person=volunteer).exists()
 
 
 # -- the approved tab and the markers ------------------------------------------------------------------

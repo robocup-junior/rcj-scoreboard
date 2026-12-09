@@ -18,6 +18,7 @@ from core.people.service import (
     permission_role,
     referee_role,
     set_status,
+    take_role,
     unassign_role,
 )
 from core.roles import ROLES, Sport
@@ -32,6 +33,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from documents.models import Reviewer, sync_reviewer_rows
+from soccer.models import Referee
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -120,6 +122,20 @@ def test_giving_the_referee_role_makes_a_referee_without_capabilities(tournament
     assert person.referee.active
     assert list(person.referee.league_eligibilities.values_list("league", flat=True)) == [league.pk]
     assert not staff_snapshot(user, tournament).caps(None, Sport.SOCCER)
+
+
+def test_a_referee_role_the_page_showed_and_another_tab_took_is_not_given_back(
+    tournament, host, person
+):
+    referee = referee_role(tournament)
+    assign_role(person, referee, by=host)
+    shown = {str(referee.pk)}  # the page showed it held
+    take_role(person, referee)  # another tab takes it, and the record with it
+
+    assign_roles(person, [str(referee.pk)], by=host, shown=shown)
+
+    assert not RoleAssignment.objects.filter(person=person, role=referee).exists()
+    assert not Referee.objects.filter(person=person).exists()
 
 
 def test_committee_assigns_own_sport_and_general_roles_without_permission(tournament, soccer_chair):
