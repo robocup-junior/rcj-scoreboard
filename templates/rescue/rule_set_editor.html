@@ -26,7 +26,7 @@
 </div>
 {% endif %}
 
-<form method="post" id="rule-editor-form" data-rg-editor data-rg-endpoint="{{ request.get_full_path }}"{% if changes %} data-unsaved{% endif %} novalidate>
+<form method="post" id="rule-editor-form" data-rg-editor data-rg-endpoint="{{ request.get_full_path }}" data-rg-view-key="{{ rule_set.pk }}"{% if changes %} data-unsaved{% endif %} novalidate>
   {% csrf_token %}
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <input type="hidden" name="graph" id="rg-graph" value="{{ graph_text }}">
@@ -54,8 +54,18 @@
     </div>
     <div class="rg-main">
       {% card title="Rules" id="rg-canvas-card" %}
-        <p class="card-intro">Inputs on the left are what the judge records; they flow through calculations into the Final score. Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. Drag the canvas's bottom-right corner to resize it; dragged wider than this card, it widens the card too, up to the window.</p>
-        <div class="mb-2 d-flex flex-wrap gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-full aria-pressed="false">Full width</button><button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button></div>
+        <p class="card-intro">Inputs on the left are what the judge records; they flow through calculations into the Final score. Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Drag the canvas's bottom-right corner to resize it; dragged wider than this card, it widens the card too, up to the window.</p>
+        <div class="mb-2 d-flex flex-wrap gap-2 align-items-center">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-full aria-pressed="false">Full width</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button>
+          <span class="d-inline-flex gap-1" role="group" aria-label="Zoom">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-out aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary rg-zoom-pct" data-rg-zoom-pct title="Reset to 100% (0)">100%</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-in aria-label="Zoom in" title="Zoom in (+)">+</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-fit title="Show the whole graph">Fit</button>
+          </span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>
+        </div>
         <div id="rg-canvas" class="rg-canvas" data-rg-canvas tabindex="0" aria-label="Rule graph"></div>
         <noscript><div class="alert alert-warning mt-2" role="status">The graph editor needs JavaScript.</div></noscript>
       {% endcard %}
@@ -88,7 +98,10 @@
 </form>
 <dialog id="rg-dialog" class="rg-dialog" data-rg-dialog aria-labelledby="rg-popup-title"></dialog>
 <script src="{% static 'js/rule_graph_editor.js' %}"></script>
+<script src="{% static 'js/rule_graph_view.js' %}"></script>
 <script src="{% static 'js/rule_graph_canvas.js' %}"></script>
+<script src="{% static 'js/rule_graph_select.js' %}"></script>
+<script src="{% static 'js/rule_graph_palette.js' %}"></script>
 <script src="{% static 'js/rule_graph_resize.js' %}"></script>
 <script src="{% static 'js/rule_graph_dialogs.js' %}"></script>
 {% endblock %}

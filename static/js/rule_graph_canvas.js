@@ -1,16 +1,21 @@
-// The rule graph editor's canvas and palette (templates/rescue/rule_set_editor.html). Draws the draft
-// graph of window.RuleGraph (rule_graph_editor.js) as focusable HTML nodes over an SVG layer of links,
-// adds nodes from the palette, drags nodes (only `pos` changes) and wires an output port to an input
-// port. The server decides what may be wired (the `connect` action); the browser only dims ports of
-// the wrong direction or type while dragging. What it adds on RuleGraph:
-//   RuleGraph.addNode(type, at)  add a node of that palette type (defaults from the catalogue) at a
-//                                free spot, select it and return its id; it opens no pop-up
+// The rule graph editor's canvas (templates/rescue/rule_set_editor.html). Draws the draft graph of
+// window.RuleGraph (rule_graph_editor.js) as focusable HTML nodes over an SVG layer of links, inside the
+// zoomable content layer of rule_graph_view.js, drags nodes (only `pos` changes; every selected node moves
+// together) and wires an output port to an input port. Every pointer position is divided by the zoom.
+// The server decides what may be wired (the `connect` action); the browser only dims ports of the wrong
+// direction or type while dragging. What it adds on RuleGraph:
+//   RuleGraph.addNode(type, centre)  add a node of that palette type (defaults from the catalogue), select it
+//                                and return its id; it opens no pop-up. centre is a graph point to centre it on;
+//                                without it the node goes to the nearest free spot to the middle of the view
+//   RuleGraph.freeSpot(graph, height, around)  the nearest top-left to `around` where a node overlaps no other
+//   RuleGraph.say(text, bad)     write to the live region beside the canvas
+//   RuleGraph.nodeSize(id)       {w, h} of a node as drawn, in graph px
 // A click selects a node or link (Shift/Ctrl/Cmd adds to the selection, a click on the empty canvas
 // clears it). It calls RuleGraph.open(kind, id) on a double click or Enter, and removes the selection
 // (a node with its links, never the Final score) on Delete or Backspace, with an Undo toast that puts
-// back only what was removed. A drag with the left button on the empty canvas, or with the middle
-// button anywhere, pans it (mouse and pen; a touch keeps the browser's own scrolling). DOM it draws,
-// inside [data-rg-canvas]:
+// back only what was removed. Panning, zooming, the rubber band, key moves, undo and duplicate are in
+// rule_graph_view.js and rule_graph_select.js, the palette in rule_graph_palette.js. DOM it draws,
+// inside the content layer of [data-rg-canvas]:
 //   .rg-node#rg-node-<id>     role=group, tabindex=0, data-rg-kind=node, data-rg-id; aria-current when
 //                             selected; head .rg-node-head
 //   .rg-port[data-node][data-port][data-dir][data-type]   button inside the node, with a .rg-dot
@@ -30,20 +35,23 @@
   var GAP = 16;
   var MARGIN = 40;
   var DRAG_AFTER = 4;
+  var SPREAD = 14; // how many 30 px steps away from the wanted spot a free one is looked for
   var KEPT = "The final score node cannot be removed";
   var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them. " +
-    "Click selects (Shift-click adds), double-click or Enter changes, Delete removes.";
+    "Click selects (Shift-click adds), double-click or Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects several.";
   var types = (RG.palette && RG.palette.types) || {};
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
   var nodeEls = {};
   var linkEls = {};
   var drag = null;
   var suppressClick = false;
-  var pan = null;
   var pointerDown = false; // the focus a mouse press gives is not a selection: the click decides
+  var SPOTS = [];
+  for (var i = -SPREAD; i <= SPREAD; i += 1) for (var j = -SPREAD; j <= SPREAD; j += 1) SPOTS.push({ x: i * 30, y: j * 30 });
+  SPOTS.sort(function (a, b) { return a.x * a.x + a.y * a.y - b.x * b.x - b.y * b.y; });
 
   // ---- structure -------------------------------------------------------------------------------
-  var inner = div("rg-inner");
+  var inner = RG.view.layer;
   var svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "rg-links");
   svg.setAttribute("role", "group");
@@ -54,7 +62,7 @@
   svg.appendChild(linkLayer);
   svg.appendChild(temp);
   inner.appendChild(svg);
-  canvas.appendChild(inner);
+  RG.say = say;
   var hint = document.createElement("p");
   hint.className = "rg-hint";
   hint.id = "rg-hint";
@@ -194,7 +202,7 @@
     }
     el.className = "rg-node" + (found.errors ? " rg-invalid" : found.notes ? " rg-note" : "");
     el.classList.toggle("is-selected", el._on === true);
-    if (!(drag && drag.moving && drag.id === node.id) && node.pos) {
+    if (!(drag && drag.moving && drag.origins[node.id]) && node.pos) {
       el.style.left = node.pos.x + "px";
       el.style.top = node.pos.y + "px";
     }
@@ -213,7 +221,8 @@
   // ---- links -----------------------------------------------------------------------------------
   function dotCenter(dot, base) {
     var r = dot.getBoundingClientRect();
-    return { x: r.left + r.width / 2 - base.left, y: r.top + r.height / 2 - base.top };
+    var k = RG.view.scale();
+    return { x: (r.left + r.width / 2 - base.left) / k, y: (r.top + r.height / 2 - base.top) / k };
   }
 
   function curve(a, b) {
@@ -299,8 +308,6 @@
       w = Math.max(w, e.offsetLeft + e.offsetWidth + MARGIN);
       h = Math.max(h, e.offsetTop + e.offsetHeight + MARGIN);
     });
-    inner.style.width = w + "px";
-    inner.style.height = h + "px";
     svg.setAttribute("width", w);
     svg.setAttribute("height", h);
     drawLinks();
@@ -341,25 +348,31 @@
     return { w: e ? e.offsetWidth : NODE_W, h: e ? e.offsetHeight : estimate(node) };
   }
 
-  function freeSpot(graph, height) {
-    var x0 = canvas.scrollLeft + 24;
-    var y0 = canvas.scrollTop + 24;
-    var cols = Math.max(1, Math.floor((canvas.clientWidth - 24) / (NODE_W + 30))); // only spots in view
-    for (var r = 0; r < 40; r += 1) {
-      for (var c = 0; c < cols; c += 1) {
-        var x = x0 + c * (NODE_W + 30);
-        var y = y0 + r * 110;
-        var taken = graph.nodes.some(function (m) {
-          if (!m.pos) return false;
-          var box = boxOf(m);
-          return x < m.pos.x + box.w + 10 && x + NODE_W + 10 > m.pos.x &&
-            y < m.pos.y + box.h + 10 && y + height + 10 > m.pos.y;
-        });
-        if (!taken) return { x: x, y: y };
-      }
+  // The free spot nearest to `around` (the wanted top-left, in graph px) for a node of this height.
+  function freeSpot(graph, height, around) {
+    var ax = Math.max(0, Math.round(around.x));
+    var ay = Math.max(0, Math.round(around.y));
+    var boxes = graph.nodes.filter(function (m) { return m.pos; }).map(function (m) {
+      var box = boxOf(m);
+      return { x: m.pos.x, y: m.pos.y, w: box.w, h: box.h };
+    });
+    for (var s = 0; s < SPOTS.length; s += 1) {
+      var x = ax + SPOTS[s].x;
+      var y = ay + SPOTS[s].y;
+      if (x < 0 || y < 0) continue;
+      var taken = boxes.some(function (b) {
+        return x < b.x + b.w + 10 && x + NODE_W + 10 > b.x && y < b.y + b.h + 10 && y + height + 10 > b.y;
+      });
+      if (!taken) return { x: x, y: y };
     }
-    return { x: x0, y: y0 };
+    return { x: ax, y: ay };
   }
+
+  RG.freeSpot = freeSpot;
+  RG.nodeSize = function (id) {
+    var e = nodeEls[id];
+    return e ? { w: e.offsetWidth, h: e.offsetHeight } : { w: NODE_W, h: 0 };
+  };
 
   // A layered layout for nodes that have no position yet, like GraphBuilder.layout: inputs on the
   // left, one column per step towards the Final score. Nodes that sit among placed ones take a free spot.
@@ -367,7 +380,7 @@
     var loose = graph.nodes.filter(function (n) { return !n.pos; });
     if (!loose.length) return false;
     if (loose.length < graph.nodes.length) {
-      loose.forEach(function (n) { n.pos = freeSpot(graph, estimate(n)); });
+      loose.forEach(function (n) { n.pos = freeSpot(graph, estimate(n), { x: 24, y: 24 }); });
       return true;
     }
     var depth = {};
@@ -397,7 +410,7 @@
     return true;
   }
 
-  RG.addNode = function (type, at) {
+  RG.addNode = function (type, centre) {
     var spec = types[type];
     if (!spec) return "";
     var id = RG.newId(type);
@@ -409,8 +422,11 @@
     };
     if (spec.kind === "input") node.binds = "";
     RG.state.ports[id] = JSON.parse(JSON.stringify(spec.ports || [])); // shown at once; the next check replaces them
+    var height = estimate(node);
     RG.update(function (graph) {
-      node.pos = at || freeSpot(graph, HEAD_H + 3 * ROW_H + 8);
+      var c = centre || RG.view.centre();
+      var want = { x: c.x - NODE_W / 2, y: c.y - height / 2 };
+      node.pos = centre ? { x: Math.max(0, Math.round(want.x)), y: Math.max(0, Math.round(want.y)) } : freeSpot(graph, height, want);
       graph.nodes.push(node);
     });
     RG.select("node", id);
@@ -418,57 +434,11 @@
     return id;
   };
 
-  // ---- palette ---------------------------------------------------------------------------------
-  function buildPalette() {
-    var host = document.querySelector("[data-rg-palette]");
-    if (!host) return;
-    var groups = (RG.palette && RG.palette.groups) || [];
-    var byGroup = {};
-    Object.keys(types).forEach(function (type) {
-      var group = types[type].group;
-      if (!byGroup[group]) byGroup[group] = [];
-      byGroup[group].push(type);
-    });
-    groups.forEach(function (group, index) {
-      var box = div("rg-palette-group");
-      box.setAttribute("role", "group");
-      var title = span("rg-palette-title", group, "h3");
-      title.id = "rg-palette-group-" + index;
-      box.setAttribute("aria-labelledby", title.id);
-      var items = div("rg-palette-items");
-      byGroup[group].forEach(function (type) {
-        var chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "btn btn-sm btn-outline-secondary rg-chip";
-        chip.style.setProperty("--c", types[type].color);
-        chip.title = types[type].blurb;
-        chip.textContent = types[type].label;
-        chip.addEventListener("click", function () { RG.addNode(type); });
-        items.appendChild(chip);
-      });
-      box.appendChild(title);
-      box.appendChild(items);
-      host.appendChild(box);
-    });
-    var legend = document.createElement("ul");
-    legend.className = "rg-legend list-unstyled";
-    legend.setAttribute("aria-label", "Link types");
-    Object.keys(linkTypes).forEach(function (type) {
-      var item = document.createElement("li");
-      var swatch = span("rg-swatch", "");
-      swatch.style.background = linkTypes[type].color;
-      swatch.setAttribute("aria-hidden", "true");
-      item.appendChild(swatch);
-      item.appendChild(document.createTextNode(linkTypes[type].label));
-      legend.appendChild(item);
-    });
-    host.appendChild(legend);
-  }
-
   // ---- dragging: a node (position only) and a wire ----------------------------------------------
   function relative(ev) {
     var base = inner.getBoundingClientRect();
-    return { x: ev.clientX - base.left, y: ev.clientY - base.top };
+    var k = RG.view.scale();
+    return { x: (ev.clientX - base.left) / k, y: (ev.clientY - base.top) / k };
   }
 
   function portInfo(button) {
@@ -497,21 +467,28 @@
     var port = ev.target.closest(".rg-port");
     var node = ev.target.closest(".rg-node");
     if (port) drag = { kind: "wire", src: portInfo(port), x: ev.clientX, y: ev.clientY, active: false };
-    else if (node) {
+    else if (node && ev.pointerType !== "touch") { // a one-finger drag on a node scrolls the page instead
       var found = findNode(RG.state.graph, node.dataset.rgId);
-      if (found && found.pos) {
-        drag = { kind: "move", id: found.id, el: node, x: ev.clientX, y: ev.clientY,
-          ox: found.pos.x, oy: found.pos.y, active: false, moving: false };
-      }
+      if (!found || !found.pos) return;
+      // A selected node takes the whole selection with it; an unselected one moves alone.
+      var ids = isSelected("node", found.id) ? RG.state.selected.filter(function (s) { return s.kind === "node"; })
+        .map(function (s) { return s.id; }) : [found.id];
+      var origins = {};
+      ids.forEach(function (id) {
+        var n = findNode(RG.state.graph, id);
+        if (n && n.pos) origins[id] = { x: n.pos.x, y: n.pos.y };
+      });
+      drag = { kind: "move", origins: origins, x: ev.clientX, y: ev.clientY, active: false, moving: false, delta: null };
     }
   });
 
   document.addEventListener("pointermove", function (ev) {
     if (!drag) return;
-    var dx = ev.clientX - drag.x;
-    var dy = ev.clientY - drag.y;
+    var k = RG.view.scale();
+    var dx = (ev.clientX - drag.x) / k;
+    var dy = (ev.clientY - drag.y) / k;
+    if (!drag.active && Math.hypot(dx * k, dy * k) < DRAG_AFTER) return;
     if (!drag.active) {
-      if (Math.hypot(dx, dy) < DRAG_AFTER) return;
       drag.active = true;
       if (drag.kind === "wire") {
         dim(drag.src);
@@ -520,9 +497,18 @@
     }
     if (drag.kind === "move") {
       drag.moving = true;
-      drag.pos = { x: Math.max(0, Math.round(drag.ox + dx)), y: Math.max(0, Math.round(drag.oy + dy)) };
-      drag.el.style.left = drag.pos.x + "px";
-      drag.el.style.top = drag.pos.y + "px";
+      // One delta for all of them, held back so the leftmost and topmost stay inside the graph's space.
+      var ids = Object.keys(drag.origins);
+      var least = { x: Infinity, y: Infinity };
+      ids.forEach(function (id) {
+        least.x = Math.min(least.x, drag.origins[id].x);
+        least.y = Math.min(least.y, drag.origins[id].y);
+      });
+      drag.delta = { x: Math.round(Math.max(dx, -least.x)), y: Math.round(Math.max(dy, -least.y)) };
+      ids.forEach(function (id) {
+        nodeEls[id].style.left = drag.origins[id].x + drag.delta.x + "px";
+        nodeEls[id].style.top = drag.origins[id].y + drag.delta.y + "px";
+      });
       drawLinks();
     } else {
       var base = inner.getBoundingClientRect();
@@ -539,9 +525,14 @@
     if (!d || !d.active) return;
     suppressClick = true;
     if (d.kind === "move") {
+      var by = d.delta;
+      if (!by || (!by.x && !by.y)) return;
+      RG.history.moved(d.origins);
       RG.update(function (graph) {
-        var node = findNode(graph, d.id);
-        if (node) node.pos = d.pos;
+        Object.keys(d.origins).forEach(function (id) {
+          var node = findNode(graph, id);
+          if (node) node.pos = { x: d.origins[id].x + by.x, y: d.origins[id].y + by.y };
+        });
       });
       return;
     }
@@ -554,68 +545,14 @@
   });
 
   document.addEventListener("pointercancel", function () {
-    if (drag && drag.kind === "wire") {
+    var d = drag;
+    drag = null;
+    if (d && d.kind === "wire") {
       temp.setAttribute("d", "");
       undim();
     }
-    if (drag && drag.kind === "move") render();
-    drag = null;
+    if (d && d.kind === "move") render();
   });
-
-  // ---- panning: left button on the empty canvas, middle button anywhere -------------------------
-  function onEmpty(target) {
-    return target === canvas || target === inner || target === svg;
-  }
-
-  function onScrollbar(ev) {
-    var box = canvas.getBoundingClientRect();
-    var grip = box.right - ev.clientX < 16 && box.bottom - ev.clientY < 16; // the resize corner
-    return grip || ev.clientX - box.left - canvas.clientLeft >= canvas.clientWidth ||
-      ev.clientY - box.top - canvas.clientTop >= canvas.clientHeight;
-  }
-
-  function endPan() {
-    if (!pan) return;
-    if (canvas.hasPointerCapture && canvas.hasPointerCapture(pan.id)) canvas.releasePointerCapture(pan.id);
-    canvas.classList.remove("is-panning");
-    pan = null;
-  }
-
-  // The middle button would start the browser's autoscroll (and paste on Linux): leave it to the pan.
-  canvas.addEventListener("mousedown", function (ev) { if (ev.button === 1) ev.preventDefault(); });
-  canvas.addEventListener("auxclick", function (ev) { if (ev.button === 1) ev.preventDefault(); });
-
-  canvas.addEventListener("pointerdown", function (ev) {
-    suppressClick = false;
-    var middle = ev.button === 1;
-    if (ev.isPrimary === false || ev.pointerType === "touch") return; // a touch scrolls natively
-    if (!middle && (ev.button !== 0 || !onEmpty(ev.target))) return;
-    if (onScrollbar(ev)) return;
-    pan = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, left: canvas.scrollLeft,
-      top: canvas.scrollTop, active: false, middle: middle };
-    canvas.setPointerCapture(ev.pointerId);
-  });
-
-  canvas.addEventListener("pointermove", function (ev) {
-    if (!pan || ev.pointerId !== pan.id) return;
-    var dx = ev.clientX - pan.x;
-    var dy = ev.clientY - pan.y;
-    if (!pan.active) {
-      if (Math.hypot(dx, dy) < DRAG_AFTER) return;
-      pan.active = true;
-      canvas.classList.add("is-panning");
-    }
-    canvas.scrollLeft = pan.left - dx;
-    canvas.scrollTop = pan.top - dy;
-  });
-
-  canvas.addEventListener("pointerup", function (ev) {
-    if (!pan || ev.pointerId !== pan.id) return;
-    // A pan is not a click: it must not clear the selection. The middle button makes no click.
-    if (pan.active && !pan.middle) suppressClick = true;
-    endPan();
-  });
-  canvas.addEventListener("pointercancel", endPan);
 
   function connect(src, target) {
     var from = src.dir === "out" ? src : target;
@@ -670,14 +607,14 @@
   });
 
   canvas.addEventListener("click", function (ev) {
-    if (suppressClick) {
-      suppressClick = false;
-      return;
-    }
+    var swallowed = suppressClick || RG.view.swallowClick;
+    suppressClick = false;
+    RG.view.swallowClick = false;
+    if (swallowed) return;
     var more = ev.shiftKey || ev.ctrlKey || ev.metaKey;
     var item = itemOf(ev.target);
-    if (item) RG.select(item.dataset.rgKind, item.dataset.rgId, more);
-    else if (ev.target === canvas || ev.target === inner || ev.target === svg) {
+    if (item) RG.select(item.dataset.rgKind, item.dataset.rgId, more, "quiet");
+    else if (RG.view.isEmpty(ev.target)) {
       if (more) return;
       RG.select(null);
     } else return;
@@ -707,8 +644,9 @@
 
   canvas.addEventListener("focusin", function (ev) {
     var item = itemOf(ev.target);
-    if (pointerDown || !item || isSelected(item.dataset.rgKind, item.dataset.rgId)) return;
-    RG.select(item.dataset.rgKind, item.dataset.rgId);
+    if (pointerDown || !item) return;
+    RG.view.reveal(item); // Tab to a node out of view pans to it
+    if (!isSelected(item.dataset.rgKind, item.dataset.rgId)) RG.select(item.dataset.rgKind, item.dataset.rgId);
   });
 
   function remove(targets) {
@@ -793,15 +731,16 @@
     if (!moved) return;
     document.getElementById("rg-graph").value = JSON.stringify(graph);
     render();
+    RG.view.settle();
   }
 
   // ---- start ------------------------------------------------------------------------------------
   RG.on("change", render);
   RG.on("problems", function () { render(); separate(); });
   RG.on("select", applySelection);
-  buildPalette();
   canvas.setAttribute("role", "group");
   render();
   if (layout(RG.state.graph)) RG.update(function () {}); // saves the positions and redraws
+  RG.view.start();
   separate();
 })();

@@ -114,7 +114,7 @@ def test_moving_a_node_only_changes_its_position(host_page, smoke):
     rg.open_editor(page, smoke)
     before = rg.graph(page)
     head = page.locator("#rg-node-final .rg-node-head")
-    head.scroll_into_view_if_needed()
+    rg.show(page, "final")
     box = head.bounding_box()
     page.mouse.move(box["x"] + 20, box["y"] + 10)
     page.mouse.down()
@@ -272,22 +272,22 @@ def test_delete_never_removes_the_final_score_node(host_page, smoke):
 
 
 def _far_canvas(page):
-    """Two nodes and one far away, so the canvas scrolls both ways."""
+    """Two nodes and one far away (out of view at 100%)."""
     rg.bare_canvas(
         page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("far", "number", 1700, 1100)]
     )
 
 
 def _free_spot(page):
-    """A point on the empty canvas, once the page is scrolled to it."""
+    """A point on the empty canvas."""
     box = page.locator("#rg-canvas").bounding_box()
     return box["x"] + box["width"] - 120, box["y"] + box["height"] - 120
 
 
-def _scroll(page):
-    return page.evaluate(
-        "(() => { const c = document.getElementById('rg-canvas'); return [c.scrollLeft, c.scrollTop]; })()"
-    )
+def _pan(page):
+    """Where the graph's corner is: a pan moves it, a canvas that scrolled would not."""
+    view = rg.view(page)
+    return [view["x"], view["y"]]
 
 
 def test_a_left_drag_on_the_empty_canvas_pans_and_keeps_the_selection(host_page, smoke):
@@ -305,8 +305,12 @@ def test_a_left_drag_on_the_empty_canvas_pans_and_keeps_the_selection(host_page,
     assert canvas.evaluate("(c) => getComputedStyle(c).cursor") == "grabbing"
     page.mouse.move(x - 120, y - 80, steps=4)
     page.mouse.up()
-    left, top = _scroll(page)
-    assert left >= 100 and top >= 60
+    left, top = _pan(page)
+    assert left <= -100 and top <= -60
+    # The canvas is a viewport: it has nothing to scroll.
+    assert canvas.evaluate(
+        "(c) => c.scrollWidth <= c.clientWidth && c.scrollHeight <= c.clientHeight"
+    )
     expect(page.locator("#rg-node-a")).to_have_attribute("aria-current", "true")
     # A click without movement still clears the selection, and a small wobble is a click.
     page.mouse.move(x, y)
@@ -314,7 +318,7 @@ def test_a_left_drag_on_the_empty_canvas_pans_and_keeps_the_selection(host_page,
     page.mouse.move(x + 2, y + 1)
     page.mouse.up()
     expect(page.locator("#rg-node-a")).not_to_have_attribute("aria-current", "true")
-    assert _scroll(page) == [left, top]
+    assert _pan(page) == [left, top]
 
 
 def test_a_left_drag_on_a_node_still_moves_the_node_and_does_not_pan(host_page, smoke):
@@ -322,13 +326,14 @@ def test_a_left_drag_on_a_node_still_moves_the_node_and_does_not_pan(host_page, 
     rg.open_editor(page, smoke)
     head_a, _ = _two_nodes(page)
     _far_canvas(page)
-    before = _scroll(page)
+    before = _pan(page)
+    head_a.scroll_into_view_if_needed()
     box = head_a.bounding_box()
     page.mouse.move(box["x"] + 20, box["y"] + 10)
     page.mouse.down()
     page.mouse.move(box["x"] + 20, box["y"] + 70, steps=4)
     page.mouse.up()
-    assert _scroll(page) == before
+    assert _pan(page) == before
     pos = {n["id"]: n["pos"] for n in rg.graph(page)["nodes"]}
     assert pos["a"]["y"] > 40
 
@@ -338,11 +343,11 @@ def test_a_middle_drag_pans_from_over_a_node_and_moves_nothing(host_page, smoke)
     rg.open_editor(page, smoke)
     head_a, _ = _two_nodes(page)
     _far_canvas(page)
-    head_a.scroll_into_view_if_needed()
     page.evaluate(
         "document.addEventListener('mousedown', (e) => { window.__middleDown = e.defaultPrevented; })"
     )
     positions = {n["id"]: n["pos"] for n in rg.graph(page)["nodes"]}
+    head_a.scroll_into_view_if_needed()
     box = head_a.bounding_box()
     x, y = box["x"] + 20, box["y"] + 10
     page.mouse.move(x, y)
@@ -350,8 +355,8 @@ def test_a_middle_drag_pans_from_over_a_node_and_moves_nothing(host_page, smoke)
     page.mouse.move(x - 60, y - 40, steps=4)
     page.mouse.move(x - 120, y - 80, steps=4)
     page.mouse.up(button="middle")
-    left, top = _scroll(page)
-    assert left >= 100 and top >= 60
+    left, top = _pan(page)
+    assert left <= -100 and top <= -60
     assert page.evaluate("window.__middleDown") is True  # no browser autoscroll
     assert {n["id"]: n["pos"] for n in rg.graph(page)["nodes"]} == positions
     expect(page.locator("#rg-dialog")).to_be_hidden()

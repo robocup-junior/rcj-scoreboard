@@ -6,8 +6,10 @@
 //   RuleGraph.update(fn)       fn(graph) edits state.graph in place (or returns a new graph)
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
 //                              "open" ({kind, id, field}: open the pop-up of that node or link)
-//   RuleGraph.select(kind, id, add)  select a node or link (kind null clears), and focus its element;
-//                              add true toggles it in the selection instead of replacing it
+//   RuleGraph.select(kind, id, add, mode)  select a node or link (kind null clears), focus its element and pan it
+//                              into view; add true toggles it in the selection instead of replacing it
+//   RuleGraph.setSelection(items, mode)  select exactly these [{kind, id}] and focus the last. mode "quiet" leaves
+//                              the view where it is, "page" also scrolls the page to the canvas
 //   RuleGraph.open(kind, id, field)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
 //   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
@@ -188,20 +190,26 @@
   }
 
   // ---- selection and the problem list ------------------------------------------------------
-  RG.select = function (kind, id, add) {
+  RG.setSelection = function (items, mode) {
+    RG.state.selected = items;
+    var last = items[items.length - 1];
+    RG.state.selection = last ? { kind: last.kind, id: last.id } : { kind: null, id: "" };
+    emit("select", RG.state.selection);
+    if (!last) return;
+    var element = document.getElementById("rg-" + last.kind + "-" + last.id);
+    if (!element) return;
+    element.focus({ preventScroll: true }); // the canvas never scrolls: the view pans instead
+    if (mode !== "quiet" && RG.view) RG.view.reveal(element, mode === "page");
+  };
+
+  RG.select = function (kind, id, add, mode) {
     var chosen = RG.state.selected;
     if (!kind) chosen = [];
     else if (add) {
       var rest = chosen.filter(function (item) { return item.kind !== kind || item.id !== id; });
       chosen = rest.length === chosen.length ? chosen.concat({ kind: kind, id: id }) : rest;
     } else chosen = [{ kind: kind, id: id }];
-    RG.state.selected = chosen;
-    var last = chosen[chosen.length - 1];
-    RG.state.selection = last ? { kind: last.kind, id: last.id } : { kind: null, id: "" };
-    emit("select", RG.state.selection);
-    if (!kind || !chosen.length) return;
-    var element = document.getElementById("rg-" + last.kind + "-" + last.id);
-    if (element) element.focus();
+    RG.setSelection(chosen, mode);
   };
 
   RG.open = function (kind, id, field) {
@@ -216,7 +224,7 @@
     var id = node || link;
     // Enter on a button clicks it with detail 0: that is the "open its pop-up" path.
     if (byKeyboard) RG.open(kind, id, button.dataset.field || button.dataset.rgField || "");
-    else RG.select(kind, id);
+    else RG.select(kind, id, false, "page");
   }
 
   if (list) {

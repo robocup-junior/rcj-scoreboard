@@ -46,12 +46,13 @@ def node(node_id: str):
 
 
 def bare_canvas(page, nodes: list[tuple[str, str, int, int]]):
-    """Clear the draft down to the Final node plus the given (id, type, x, y) nodes, and wait for them to be described."""
+    """Clear the draft down to the Final node (below the first nodes) plus the given (id, type, x, y) nodes,
+    wait for them to be described and show the graph's corner at 100%."""
     page.evaluate(
         """(nodes) => {
             RuleGraph.update((g) => {
               const final = g.nodes.find((n) => n.type === "final");
-              final.pos = {x: 640, y: 40};
+              final.pos = {x: 330, y: 220};
               g.nodes = [final];
               g.links = [];
             });
@@ -65,6 +66,34 @@ def bare_canvas(page, nodes: list[tuple[str, str, int, int]]):
     )
     for node_id, *_ in nodes:
         page.wait_for_function(f"{node_id!r} in RuleGraph.state.ports")
+    page.evaluate("RuleGraph.view.set(0, 0, 1)")
+
+
+def view(page) -> dict:
+    """The canvas view: {x, y, k}, the graph's corner in px and the zoom."""
+    return page.evaluate("RuleGraph.view.get()")
+
+
+def show(page, node_id: str, zoom: float = 1.0):
+    """Zoom to ``zoom`` with the node in the middle of the canvas."""
+    page.evaluate(
+        """([id, k]) => {
+            const el = document.getElementById("rg-node-" + id);
+            const c = document.getElementById("rg-canvas");
+            RuleGraph.view.set(c.clientWidth / 2 - (el.offsetLeft + el.offsetWidth / 2) * k,
+                               c.clientHeight / 2 - (el.offsetTop + el.offsetHeight / 2) * k, k);
+        }""",
+        [node_id, zoom],
+    )
+
+
+def centre(locator) -> tuple[float, float]:
+    box = locator.bounding_box()
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def canvas_centre(page) -> tuple[float, float]:
+    return centre(page.locator("#rg-canvas"))
 
 
 def port(page, node_id: str, port_id: str):
