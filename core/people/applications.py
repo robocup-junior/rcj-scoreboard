@@ -517,10 +517,9 @@ def record_application(
 def _application_state(person) -> dict:
     """What an application can change on an approved person that waits for a decider: their
     wishes and referee answers. The rest is saved at once."""
-    answers = {
-        key: sorted(value, key=str) if isinstance(value, list) and key != "regions" else value
-        for key, value in (person.referee_answers or {}).items()
-    }  # the order of a list is no change, but for the regions: the first is the home region
+    from core.people.referee_answers import normalized_answers
+
+    answers = normalized_answers(person.referee_answers)
     return {"wishes": list(person.preferred_roles or []), "answers": answers}
 
 

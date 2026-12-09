@@ -36,7 +36,7 @@ from core.people.service import (
     role_names,
     set_account,
 )
-from core.people.updates import shown_state
+from core.people.updates import shown_details
 from core.roles import ROLES
 from core.web.widgets import PickList
 from documents.review_offers import (
@@ -466,7 +466,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         posted = self.data.get("shown_details")
         if self.instance.pk is None or posted is None:
             return
-        if posted != shown_state(self.instance)["details"]:
+        if posted != shown_details(self.instance):
             self.add_error(
                 None,
                 f"{self.instance.first_name}'s details, days or review numbers changed while "

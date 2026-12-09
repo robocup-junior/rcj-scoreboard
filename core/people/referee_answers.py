@@ -26,6 +26,18 @@ NOTE_HEADING = "Conflicts of interest (application)"
 NOTE_MAX = 500
 
 
+def normalized_answers(answers) -> dict:
+    """``answers`` with list order taken out: an order is no change, but for ``regions``, whose
+    first entry is the home region."""
+    out = {}
+    for key, value in (answers or {}).items():
+        if isinstance(value, list):
+            head = value[:1] if key == "regions" else []
+            value = [*head, *sorted(value[len(head) :], key=str)]
+        out[key] = value
+    return out
+
+
 def _leagues(answers) -> tuple[list[int], list[int]]:
     """``(can, want)`` league ids of ``answers`` (R32: what they want, they can)."""
     want = list(answers.get("want") or [])

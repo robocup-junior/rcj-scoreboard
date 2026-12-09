@@ -119,15 +119,18 @@ def _details(person) -> dict:
     }
 
 
+def shown_details(person) -> str:
+    """The token of the details the page shows (personal details, days and review numbers): a
+    save whose posted token no longer matches is refused (``VolunteerForm``)."""
+    return _digest(person, "details", _details(person))
+
+
 def shown_state(person) -> dict[str, str]:
     """What a reader is about to see of the application, as one short token per part (the
-    person's page posts them back): the wishes, the referee answers, the note and the details
-    (personal details, days and review numbers). A save or Mark as read moves a stored copy only
-    for a part whose token still matches, and a save whose details token no longer matches is
-    refused (``VolunteerForm``), so a re-send that arrived while the page was open is never
-    written over."""
+    person's page posts them back): the wishes, the referee answers and the note. A save or Mark
+    as read moves a stored copy only for a part whose token still matches, so a re-send that
+    arrived while the page was open is never written over (the details: :func:`shown_details`)."""
     return {
-        "details": _digest(person, "details", _details(person)),
         "wishes": _digest(person, "wishes", person.preferred_roles or []),
         "answers": _digest(person, "answers", person.referee_answers or {}),
         "note": _digest(person, "note", person.application_note or ""),
@@ -166,8 +169,10 @@ def settle_application(person, *, by, shown, referee_reader) -> None:
         person.save(update_fields=["application_decided"])
     if not referee_reader and not _has_referee_record(person):
         # Their answers have no row to wait in: the mark is what tells the Soccer committee.
-        held_back = held_back or (person.referee_answers or {}) != (
-            person.referee_answers_decided or {}
+        from core.people.referee_answers import normalized_answers
+
+        held_back = held_back or normalized_answers(person.referee_answers) != normalized_answers(
+            person.referee_answers_decided
         )
     if wishes_seen and answers_seen and not held_back and person.wishes_changed_at is not None:
         person.wishes_changed_at = None
@@ -213,7 +218,7 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
     """The updated fields of the referee's answers: those that differ from the copy the Soccer
     committee or an organizer last decided on **and** from the record. ``names``:
     ``core.people.referee_answers.answer_names``."""
-    from core.people.referee_answers import _leagues, answer_names
+    from core.people.referee_answers import _leagues, answer_names, normalized_answers
 
     person = referee.person
     answers = person.referee_answers or {}
@@ -266,8 +271,12 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
                 fill=[{"name": "referee-organizations", "value": "; ".join(orgs)}],
             )
         )
-    regions, seen_regions = answers.get("regions") or [], seen.get("regions") or []
-    if regions != seen_regions and regions != list(referee.regions or []):
+    regions = answers.get("regions") or []
+    norm = normalized_answers({"regions": regions})["regions"]
+    if (
+        norm != normalized_answers(seen).get("regions", [])
+        and norm != normalized_answers({"regions": list(referee.regions or [])})["regions"]
+    ):
         rows.append(
             UpdateRow(
                 "regions",
