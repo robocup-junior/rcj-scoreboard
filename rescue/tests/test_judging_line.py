@@ -222,8 +222,9 @@ def test_judge_line_unscored_checkpoint_still_advances_segment(client):
 
     _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [0, 0]})
     run.refresh_from_db()
-    # CP1 -> 0; CP2: (4-1)*5 = 15; +5 -> 20.
-    assert run.raw_score == 20
+    # Rescue Line 2026 pays every stretch, reached or not: stretch 1 = 1 tile * 5,
+    # stretch 2 = (4-1) = 3 tiles * 5 -> 20; showed up +5 -> 25.
+    assert run.raw_score == 25
 
 
 def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
@@ -231,7 +232,7 @@ def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
 
     _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [3, 0]})
     run.refresh_from_db()
-    # CP1's 3 LoPs do not reduce CP2's segment: 15 + 5.
+    # CP1's 3 LoPs pay 0 per tile on stretch 1 and do not touch stretch 2: 0 + 15, +5 showed up.
     assert run.raw_score == 20
 
 
@@ -250,11 +251,13 @@ def test_judge_line_tile_crossed_twice_scores_per_visit(client):
 
     _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"], "3": ["intersection"]}})
     run.refresh_from_db()
-    assert run.raw_score == 25  # 2 x 10 + 5
+    # 2 intersections x 10 = 20; the one stretch (path index 4, 0 -> 4 = 4 tiles) pays 4 * 5 = 20
+    # although its checkpoint is not ticked; showed up +5 -> 45.
+    assert run.raw_score == 45
 
     _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"]}})
     run.refresh_from_db()
-    assert run.raw_score == 15
+    assert run.raw_score == 35  # 1 x 10 + 20 + 5
 
 
 @pytest.mark.parametrize(
@@ -285,7 +288,8 @@ def test_judge_line_malformed_lops_do_not_error(client):
     resp = _post(client, tournament, stage, run, {"tiles": {"1": ["checkpoint"]}, "LoPs": {"0": 1}})
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
-    assert run.raw_score == 10
+    # No usable LoPs read as 0: stretches 1 * 5 + 3 * 5 = 20, showed up +5.
+    assert run.raw_score == 25
 
 
 def test_judge_line_caps_rescues_at_map_victim_counts(client):
@@ -307,9 +311,11 @@ def test_judge_line_caps_rescues_at_map_victim_counts(client):
         },
     )
     run.refresh_from_db()
-    # Only 1 LIVE + 1 DEAD count: 5 * 1.4 * 1.4 = 9.8 -> 10.
-    assert run.raw_score == 5
-    assert run.score == 10
+    # Capped to 1 LIVE + 1 DEAD, in that order. The live victim counts (x1.4); the dead one
+    # counts only after 2 live ones (the graph assumes 2 per field), so it does not.
+    # Raw: stretches (1 + 3 tiles) * 5 = 20, showed up +5 = 25; 25 * 1.4 = 35.
+    assert run.raw_score == 25
+    assert run.score == 35
     assert len(run.judge_log["rescueOrder"]) == 2
 
 

@@ -17,16 +17,20 @@ from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 from tests.browser import rule_graph as rg
 
+# The smoke stage uses Rescue Line 2026, whose two unbound inputs ("Stretch from last checkpoint",
+# "Time") are notes until the map builder / judge screen bind them.
+LINE_2026_NOTES = "2 problems"
+
 
 def test_the_problem_list_follows_the_draft(host_page, smoke):
     page = host_page
     rule_set = rg.open_editor(page, smoke)
     problems = page.get_by_role("list", name="Problems")
-    expect(page.locator("#rg-problem-count")).to_have_text("No problems")
+    expect(page.locator("#rg-problem-count")).to_have_text(LINE_2026_NOTES)
     # Cut every wire: the Final score has nothing feeding it.
     page.evaluate("RuleGraph.update((g) => { g.links = []; })")
     expect(problems.get_by_role("button", name="Final score", exact=False).first).to_be_visible()
-    expect(page.locator("#rg-problem-count")).not_to_have_text("No problems")
+    expect(page.locator("#rg-problem-count")).not_to_have_text(LINE_2026_NOTES)
     # An input nobody linked to a judge field is a note, listed after the errors.
     page.evaluate(
         """() => RuleGraph.update((g) => {
@@ -34,9 +38,12 @@ def test_the_problem_list_follows_the_draft(host_page, smoke):
                           settings: {}, pos: {x: 10, y: 10}});
         })"""
     )
-    note = problems.locator("li[data-level=note]", has_text="is not linked to")
+    # Line 2026 already has two such notes (its unbound inputs): the loose tick is the third.
+    note = problems.locator(
+        "li[data-level=note]", has_text=re.compile("Loose tick.*is not linked to")
+    )
     expect(note).to_have_count(1)
-    expect(note).to_contain_text("Loose tick")
+    expect(note).to_contain_text("is not linked to")
     levels = page.eval_on_selector_all("#rg-problems li", "els => els.map(e => e.dataset.level)")
     assert levels == sorted(levels, key=lambda level: level != "error")
     assert page.locator("#rg-graph").input_value() != ""
@@ -48,7 +55,7 @@ def test_a_node_is_added_from_the_palette_with_the_keyboard(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
     before = len(rg.graph(page)["nodes"])
-    expect(page.locator("#rg-problem-count")).to_have_text("No problems")
+    expect(page.locator("#rg-problem-count")).to_have_text(LINE_2026_NOTES)
     chip = page.get_by_role("button", name="Round", exact=True)
     chip.focus()
     page.keyboard.press("Enter")
@@ -64,7 +71,7 @@ def test_a_node_is_added_from_the_palette_with_the_keyboard(host_page, smoke):
     assert page.evaluate("RuleGraph.state.selection.id") == added["id"]
     # An unwired Round feeds nothing and misses its input: the list changes. Its two ports show at once.
     expect(node.locator(".rg-port")).to_have_count(2)
-    expect(page.locator("#rg-problem-count")).not_to_have_text("No problems")
+    expect(page.locator("#rg-problem-count")).not_to_have_text(LINE_2026_NOTES)
     expect(
         page.get_by_role("list", name="Problems")
         .get_by_role("button", name="Round", exact=False)
@@ -867,10 +874,10 @@ def test_the_node_face_shows_the_main_setting_without_changing_the_node_size(hos
 
 
 def test_a_bundled_graph_opens_with_no_node_on_another(host_page, smoke):
-    """The first load of the 73-node Line 2026 graph: every node has room."""
+    """The first load of the 60-node Line 2026 graph: every node has room."""
     page = host_page
     rg.open_editor(page, smoke)
-    assert page.locator(".rg-node").count() > 60
+    assert page.locator(".rg-node").count() >= 60
     boxes = page.eval_on_selector_all(
         ".rg-node",
         "els => els.map((e) => [e.id, e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight])",

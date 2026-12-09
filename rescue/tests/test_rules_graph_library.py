@@ -24,6 +24,16 @@ NAMES = [
 ]
 
 
+# Rescue Line 2026 and Maze 2026 are the graphs as built in the rule builder: they are read with
+# fixed assumptions (2 live victims per field), and these inputs are bound later by the map builder
+# / judge screen (docs/superpowers/specs/2026-12-08-rescue-rule-graph-math-nodes.md, "Bundled Line
+# 2026 and Maze 2026").
+UNBOUND = {
+    "Rescue Line 2026": {"list1", "time1"},  # "Stretch from last checkpoint", "Time"
+    "Rescue Maze 2026": {"time1"},  # "Time"
+}
+
+
 def _graph(name):
     entries = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
     return next(e["definition"] for e in entries if e["name"] == name)
@@ -39,6 +49,9 @@ def test_a_bundled_graph_has_no_check_problem_and_no_note_unless_it_is_a_technic
     if graph["name"] in TECHNICAL:
         # No adapter feeds a Technical Challenge: every input only notes that it is not bound.
         assert {(p.level, p.code) for p in problems} == {("note", "no-binds")}
+    elif graph["name"] in UNBOUND:
+        assert {(p.level, p.code) for p in problems} == {("note", "no-binds")}
+        assert {n for p in problems for n in p.nodes} == UNBOUND[graph["name"]]
     else:
         assert [p.as_json() for p in problems] == []
 
@@ -54,10 +67,13 @@ def test_every_input_is_bound_and_every_bind_fits_its_node_type(graph):
     if graph["name"] in TECHNICAL:
         assert not any(n["binds"] for n in inputs)
         return
-    for n in inputs:
+    unbound = UNBOUND.get(graph["name"], set())
+    assert {n["id"] for n in inputs if not n.get("binds")} == unbound
+    bound = [n for n in inputs if n["id"] not in unbound]
+    for n in bound:
         assert n["binds"] in binds, n["id"]
         assert binds[n["binds"]] == n["type"], n["id"]
-    assert len({n["binds"] for n in inputs}) == len(inputs)
+    assert len({n["binds"] for n in bound}) == len(bound)
 
 
 def test_a_ticks_node_has_no_settings_and_the_graphs_are_the_current_version(graph):
@@ -66,14 +82,16 @@ def test_a_ticks_node_has_no_settings_and_the_graphs_are_the_current_version(gra
 
 
 @pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
-def test_the_line_graph_has_one_rounding_node_before_final_and_the_evacuation_input_feeds_only_the_factor_list(
-    name,
-):
+def test_the_line_graph_has_one_rounding_node_before_final(name):
     g = _graph(name)
     rounding = [n["id"] for n in g["nodes"] if n["type"] == "round"]
     assert len(rounding) == 1
     feeding_score = model.links_to(g, "final", "score")
     assert [link["from"]["node"] for link in feeding_score] == rounding
+
+
+def test_the_line_entry_evacuation_input_feeds_only_the_factor_list():
+    g = _graph("Rescue Line Entry 2026")
     evac = next(n["id"] for n in g["nodes"] if n.get("binds") == "line.lops_evac")
     targets = [(link["to"]["node"], link["to"]["port"]) for link in model.links_from(g, evac)]
     assert targets == [
@@ -92,10 +110,10 @@ def test_the_trio_keeps_the_library_metadata():
         assert entry["year"] == 2026
 
 
-def test_the_line_graph_scores_the_hand_computed_example():
+def test_the_line_entry_graph_scores_the_hand_computed_example():
     # Two checkpoints reached, no lack of progress, exit, showed up, one live victim in green:
     # (tile points + exit bonus 60 + showed up 5) * 1.4, half up.
-    g = _graph("Rescue Line 2026")
+    g = _graph("Rescue Line Entry 2026")
     ids = {n["binds"]: n["id"] for n in g["nodes"] if n.get("binds")}
     stretches = [{"tiles": 4, "reached": True, "lop": 0}, {"tiles": 3, "reached": True, "lop": 0}]
     run = {

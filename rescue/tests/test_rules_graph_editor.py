@@ -143,7 +143,7 @@ def test_a_garbled_graph_is_a_400_with_a_sentence_and_nothing_is_stored(client, 
 def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client):
     _stage, rule_set, url, graph = _editor(client)
     stored = copy.deepcopy(rule_set.definition)
-    model.node(graph, "in_evac_lop")["binds"] = "line.exit"  # a tick field on a count node
+    model.node(graph, "in_gap")["binds"] = "line.exit"  # a tick field on a ticks node
     graph["links"] = [link for link in graph["links"] if link["id"] != "l38"]
     resp = _post(client, url, graph, "check")
     data = resp.json()
@@ -162,7 +162,7 @@ def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client):
     }
     tiles = {p["id"]: p for p in data["ports"]["in_stretches"]}
     assert tiles["tiles"]["shape"] == "row" and tiles["tiles"]["type"] == "number"
-    assert tiles["reached"]["type"] == "yesno"
+    assert tiles["lop"]["type"] == "number" and "reached" not in tiles
     assert (
         data["summaries"]["pp_gap.each"] == "10" and data["summaries"]["pp_gap.out"] == "\u00d7 all"
     )

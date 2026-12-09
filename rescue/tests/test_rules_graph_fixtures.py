@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures" / "rule_parity.json"
-GRID = ["Rescue Line 2026", "Rescue Line Entry 2026", "Rescue Maze 2026"]
+GRID = ["Rescue Line Entry 2026"]  # Line and Maze 2026: hand-computed tests instead
 SIMS = ["Rescue Simulation 2026"]
 
 

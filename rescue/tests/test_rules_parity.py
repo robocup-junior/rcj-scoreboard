@@ -12,16 +12,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.tests.factories import TournamentFactory
-from rescue.constants import RESCUE_MAZE_VICTIM_EDGES
-from rescue.models import RescueMap
 from rescue.rules import library
-from rescue.rules.adapters import line, maze, simulation
+from rescue.rules.adapters import line, simulation
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests.oracle import legacy_scoring as legacy
-from rescue.tests.test_import_cms import _run_import, mongo_fixture  # noqa: F401
-from rescue.tests.test_judging_line import _map_with_two_checkpoints
-from rescue.tests.test_maze_map_editor import _cms_maze_map_definition
 from rescue.tests.test_rules_graph_parity import assert_float_boundary_only, score_with_graph
 from rescue.tests.views_helpers import _cms_map_definition
 
@@ -30,8 +24,11 @@ BUNDLED = {
     entry["name"]: entry["definition"]
     for entry in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 }
-LINE, LINE_ENTRY = BUNDLED["Rescue Line 2026"], BUNDLED["Rescue Line Entry 2026"]
-MAZE, SIM = BUNDLED["Rescue Maze 2026"], BUNDLED["Rescue Simulation 2026"]
+# Rescue Line 2026 and Maze 2026 are the graphs as built in the rule builder, not the legacy
+# rules: they have no oracle (hand-computed tests in test_rules_graph_line_2026.py and
+# test_rules_graph_maze_2026.py). Line Entry and Simulation keep their parity.
+LINE_ENTRY = BUNDLED["Rescue Line Entry 2026"]
+SIM = BUNDLED["Rescue Simulation 2026"]
 
 
 def _fake_map(definition):
@@ -57,10 +54,7 @@ def _record(mismatches, key, new, old):
 
 # Seeds where the legacy float product landed just under an exact half and the graph's exact
 # arithmetic rounds it up: {key: (legacy (score, raw), graph (score, raw))}.
-LINE_FLOAT_BOUNDARY: dict = {}
 LINE_ENTRY_FLOAT_BOUNDARY: dict = {}
-HAND_BUILT_FLOAT_BOUNDARY: dict = {}
-IMPORT_FLOAT_BOUNDARY: dict = {}
 
 
 # --- Rescue Line -------------------------------------------------------------------------------
@@ -156,12 +150,8 @@ def _line_payload(rng, definition, entry=False):
     return payload
 
 
-@pytest.mark.parametrize(
-    "rules, entry, boundary",
-    [(LINE, False, LINE_FLOAT_BOUNDARY), (LINE_ENTRY, True, LINE_ENTRY_FLOAT_BOUNDARY)],
-    ids=["line", "entry"],
-)
-def test_line_matches_legacy(rules, entry, boundary):
+def test_line_entry_matches_legacy():
+    rules, entry, boundary = LINE_ENTRY, True, LINE_ENTRY_FLOAT_BOUNDARY
     compared, mismatches = 0, {}
     for seed in range(CASES):
         rng = random.Random(seed)
@@ -178,111 +168,8 @@ def test_line_matches_legacy(rules, entry, boundary):
 
 def test_line_path_without_tiles_scores_no_exit_tile_points():
     run_map = _fake_map(_cms_map_definition(tiles={}))
-    result = score_with_graph(line, run_map, {"LoPs": [6, 6], "exitBonus": True}, LINE)
+    result = score_with_graph(line, run_map, {"LoPs": [6, 6], "exitBonus": True}, LINE_ENTRY)
     assert result[0] == 0
-
-
-# --- Rescue Maze -------------------------------------------------------------------------------
-
-VICTIMS = ["None", "None", "PHI", "PSI", "OMEGA", "Cognitive", "H", "S", "Red"]
-
-
-def _maze_cell(rng):
-    tile = {}
-    for flag, chance in (
-        ("checkpoint", 0.2),
-        ("speedbump", 0.2),
-        ("ramp", 0.2),
-        ("steps", 0.2),
-        ("blue", 0.3),
-    ):
-        if rng.random() < chance:
-            tile[flag] = True
-    victims = {edge: rng.choice(VICTIMS) for edge in RESCUE_MAZE_VICTIM_EDGES if rng.random() < 0.6}
-    if victims:
-        tile["victims"] = victims
-        tile["cognitiveTargets"] = {
-            edge: {"rings": {f"ring{i}": rng.choice("KRYGB") for i in range(1, 6)}}
-            for edge in victims
-        }
-    return {"tile": tile}
-
-
-def _maze_map(rng):
-    width, length = rng.randint(1, 5), rng.randint(1, 4)
-    cells = {
-        f"{2 * x + 1},{2 * y + 1},0": _maze_cell(rng) for x in range(width) for y in range(length)
-    }
-    return {
-        "name": "M",
-        "width": width,
-        "length": length,
-        "height": 1,
-        "leagueType": rng.choice(["standard", "standard", "entry"]),
-        "startTile": {"x": 1, "y": 1, "z": 0},
-        "cells": cells,
-    }
-
-
-def _maze_payload(rng, definition):
-    tiles = {}
-    for key in definition["cells"]:
-        if rng.random() < 0.15:
-            continue
-        tiles[key] = {
-            "scored_checkpoint": rng.random() < 0.6,
-            "scored_speedbump": rng.random() < 0.6,
-            "scored_ramp": rng.random() < 0.6,
-            "scored_steps": rng.random() < 0.6,
-            "blue_visits": rng.choice([0, 0, 1, 1, 2, 3, 4, 5, -1, "x", None]),
-            "is_linear": rng.random() < 0.5,
-            "scored_victims": {e: rng.random() < 0.7 for e in RESCUE_MAZE_VICTIM_EDGES},
-            "rescue_kits": {
-                e: rng.choice([0, 0, 1, 2, 3, 5, "x", -1]) for e in RESCUE_MAZE_VICTIM_EDGES
-            },
-        }
-        if rng.random() < 0.05:
-            tiles[key]["scored_victims"] = ["top"]
-    roll = rng.random()
-    if roll < 0.03:
-        tiles[rng.choice(list(definition["cells"]))] = rng.choice(["x", 1, ["scored_ramp"]])
-    elif roll < 0.05:
-        tiles["99,99,0"] = {"scored_victims": {"top": True}}
-    payload = {
-        "tiles": tiles,
-        "LoPs": rng.choice([0, 0, 1, 2, 5, 9, 20, "x", None]),
-        "misidentification": rng.choice([0, 0, 1, 3, 10, 40, 200, "x"]),
-        "exitBonus": rng.random() < 0.5,
-    }
-    return payload
-
-
-def test_maze_matches_legacy():
-    compared = 0
-    for seed in range(CASES):
-        rng = random.Random(seed)
-        definition = _maze_map(rng)
-        payload = _maze_payload(rng, definition)
-        new, old = _both(maze, legacy.legacy_maze, _fake_map(definition), payload, MAZE)
-        assert new == old, f"seed {seed}: rules {new}, legacy {old}"
-        compared += old is not InvalidJudgeLog
-    assert compared > CASES * 0.9
-
-
-def test_maze_kit_cap_follows_key_string_order():
-    """Cells "11,1,0" and "3,1,0": the string order puts "11,1,0" first, so it takes the kits."""
-    victim = {"tile": {"victims": {"top": "PHI", "bottom": "PHI"}}}
-    cells = {f"{x},1,0": dict(victim) for x in (3, 5, 7, 9, 11)}
-    definition = {"width": 6, "length": 1, "height": 1, "leagueType": "standard", "cells": cells}
-    events = {
-        key: {
-            "scored_victims": {"top": True, "bottom": True},
-            "rescue_kits": {"top": 2, "bottom": 2},
-        }
-        for key in cells
-    }
-    new, old = _both(maze, legacy.legacy_maze, _fake_map(definition), {"tiles": events}, MAZE)
-    assert new == old and new != InvalidJudgeLog
 
 
 # --- Rescue Simulation ---------------------------------------------------------------------------
@@ -364,8 +251,8 @@ COUNTED_MAPS = {
 
 
 @pytest.mark.parametrize("name", COUNTED_MAPS)
-@pytest.mark.parametrize("rules, entry", [(LINE, False), (LINE_ENTRY, True)], ids=["line", "entry"])
-def test_counted_items_and_ramps_match_legacy_for_every_choice_of_the_judge(name, rules, entry):
+def test_counted_items_and_ramps_match_legacy_for_every_choice_of_the_judge(name):
+    rules, entry = LINE_ENTRY, True
     counts = COUNTED_MAPS[name]
     tiles = [_counted_tile(i, checkpoint=i == len(counts) - 1, **c) for i, c in enumerate(counts)]
     definition = _counted_map(*tiles)
@@ -377,56 +264,3 @@ def test_counted_items_and_ramps_match_legacy_for_every_choice_of_the_judge(name
         assert new == old != InvalidJudgeLog, payload
         scores.add(old)
     assert len(scores) > 2
-
-
-# --- Hand-built maps of the existing tests ---------------------------------------------------
-
-
-def test_hand_built_maps_match_legacy():
-    maps = [
-        (_map_with_two_checkpoints(), "line"),
-        (_cms_map_definition(), "line"),
-        (_cms_maze_map_definition(), "maze"),
-    ]
-    mismatches = {}
-    for index, (definition, kind) in enumerate(maps):
-        for seed in range(300):
-            rng = random.Random(seed)
-            if kind == "line":
-                payload = _line_payload(rng, line.normalize_line_map_definition(definition))
-                new, old = _both(
-                    line, legacy.legacy_line, _fake_map(definition), payload, LINE, entry=False
-                )
-            else:
-                payload = _maze_payload(rng, maze.normalize_maze_map_definition(definition))
-                new, old = _both(maze, legacy.legacy_maze, _fake_map(definition), payload, MAZE)
-            _record(mismatches, (index, seed), new, old)
-    assert_float_boundary_only(mismatches, HAND_BUILT_FLOAT_BOUNDARY)
-
-
-@pytest.mark.django_db
-def test_import_cms_maps_match_legacy(mongo_fixture):  # noqa: F811
-    tournament = TournamentFactory()
-    _run_import(mongo_fixture, tournament.slug)
-    maps = list(RescueMap.objects.select_related("stage"))
-    assert {m.stage.stage_type for m in maps} == {"line", "maze"}
-    mismatches = {}
-    for run_map in maps:
-        for seed in range(300):
-            rng = random.Random(seed)
-            if run_map.stage.stage_type == "line":
-                definition = line.normalize_line_map_definition(
-                    run_map.definition, instance=run_map
-                )
-                payload = _line_payload(rng, definition)
-                if not line.build_line_path_tiles(definition):  # the CMS fixture has no path
-                    payload["LoPs"] = [rng.randint(0, 2) for _ in range(3)]  # see _line_map
-                new, old = _both(line, legacy.legacy_line, run_map, payload, LINE, entry=False)
-            else:
-                definition = maze.normalize_maze_map_definition(
-                    run_map.definition, instance=run_map
-                )
-                payload = _maze_payload(rng, definition)
-                new, old = _both(maze, legacy.legacy_maze, run_map, payload, MAZE)
-            _record(mismatches, (run_map.pk, seed), new, old)
-    assert_float_boundary_only(mismatches, IMPORT_FLOAT_BOUNDARY)

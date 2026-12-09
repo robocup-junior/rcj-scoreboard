@@ -13,8 +13,7 @@ from rescue.rules.adapters.common import map_count
 from rescue.run_writes import InvalidJudgeLog
 
 _LETTER_VICTIMS = ("PHI", "PSI", "OMEGA")
-_LETTER_MAX_KITS = {"PHI": 2, "PSI": 1, "OMEGA": 0}
-_COGNITIVE_MAX_KITS = {"harmed": 2, "stable": 1}
+_LETTER_STATE = {"PHI": "harmed", "PSI": "stable", "OMEGA": "unharmed"}
 
 
 def ordered_scoring_tiles(definition):
@@ -33,10 +32,11 @@ def _as_dict(value):
     return value if isinstance(value, dict) else {}
 
 
-def _max_kits(victim_type, rings):
+def _state(victim_type, rings):
+    """Harmed, stable or unharmed (a victim of another kind or a dummy target pays no kits)."""
     if victim_type == "Cognitive":
-        return _COGNITIVE_MAX_KITS.get(cognitive_ring_status(rings or {}), 0)
-    return _LETTER_MAX_KITS.get(victim_type, 0)
+        return cognitive_ring_status(rings or {})
+    return _LETTER_STATE.get(victim_type, "unharmed")
 
 
 def observe(run_map, payload, graph):
@@ -68,8 +68,8 @@ def observe(run_map, payload, graph):
             rings = (targets.get(edge) or {}).get("rings")
             victim_rows.append(
                 {
-                    "type": "letter" if victim_type in _LETTER_VICTIMS else "other",
-                    "allowed": _max_kits(victim_type, rings),
+                    "type": "smiley" if victim_type in _LETTER_VICTIMS else "other",
+                    "state": _state(victim_type, rings),
                     "scored": bool(scored.get(edge)),
                     "tile": "linear" if events.get("is_linear") else "floating",
                     "kits": map_count(kits.get(edge)),

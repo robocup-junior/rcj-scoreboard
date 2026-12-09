@@ -197,7 +197,7 @@ def test_the_stage_page_scores_no_runs_for_visitors_who_cannot_configure_the_lea
     monkeypatch.setattr(rule_views.rescore, "stale_counts", boom)
     card = rule_views.rules_card(_run_stage(), caps=set())
     assert card["stale_runs"] == 0 and not card["can_configure"]
-    assert any(n["binds"] == "line.showed_up" for n in card["inputs"])
+    assert any(n["binds"] == "line.exit" for n in card["inputs"])
 
 
 def test_the_delete_confirm_reads_plainly(client):

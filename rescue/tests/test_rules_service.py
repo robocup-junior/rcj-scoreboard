@@ -71,7 +71,7 @@ def test_scoring_stores_the_version_and_the_breakdown_and_editing_keeps_old_runs
     stage = _run_stage()
     first = _scored_run(stage)
     assert first.score == 25
-    assert {"t_stretch.out", "c_show.out"} <= {b["node"] for b in first.judge_log["breakdown"]}
+    assert {"t_stretch.out", "sum_raw.out"} <= {b["node"] for b in first.judge_log["breakdown"]}
     again = _scored_run(stage)
     assert again.rule_version == first.rule_version  # same rules, same version
 

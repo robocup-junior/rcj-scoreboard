@@ -130,7 +130,7 @@ def test_junk_payloads_still_clean_to_whole_numbers(junk):
     assert values["line.lops_evac"] >= 0
 
 
-def test_maze_victim_rows_carry_allowed_kits_and_tile_type():
+def test_maze_victim_rows_carry_type_state_kits_and_tile_type():
     run_map = RescueMazeMapFactory(definition=_cms_maze_map_definition())
     payload = {
         "tiles": {
@@ -145,7 +145,7 @@ def test_maze_victim_rows_carry_allowed_kits_and_tile_type():
     }
     values, log = maze.observe(run_map, payload, GraphBuilder("maze", "t").graph)
     assert values["maze.victims"] == [
-        {"type": "letter", "allowed": 2, "scored": True, "tile": "linear", "kits": 2}
+        {"type": "smiley", "state": "harmed", "scored": True, "tile": "linear", "kits": 2}
     ]
     assert values["maze.items.checkpoint"] == [{"done": True}]
     assert values["maze.lops"] == 2 and log["LoPs"] == 2
