@@ -1,5 +1,8 @@
 """Browser checks for the rule graph canvas as a viewport: zoom, pan, multi-select, duplicate, palette."""
 
+import json
+import time
+
 import pytest
 from playwright.sync_api import expect
 
@@ -60,6 +63,22 @@ def _near(a: float, b: float, tolerance: float = 1.5):
 
 def _ids(page) -> list[str]:
     return page.evaluate("RuleGraph.state.selected.map((s) => s.id)")
+
+
+def _slow_scripts(page, seconds: float = 0.15):
+    """Serve the editor's scripts one by one with a pause between them: the browser paints (and measures the
+    canvas) in between, as it does when a busy runner is slow to answer."""
+
+    def pause(route):
+        time.sleep(seconds)
+        route.continue_()
+
+    page.route("**/static/js/rule_graph_*.js", pause)
+
+
+def _settled(page):
+    """Two frames on: every ResizeObserver callback for the layout so far has run."""
+    page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
 
 
 # ---- zoom --------------------------------------------------------------------------------------------
@@ -217,11 +236,16 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
         "Object.keys(sessionStorage).filter((k) => k.startsWith('rcj:rule-graph:view:'))"
     )
     assert keys == [f"rcj:rule-graph:view:{rule_set.pk}"]
-    page.reload()
-    page.wait_for_function("window.RuleGraph")
-    back = rg.view(page)
+    stored = json.loads(
+        page.evaluate(f"sessionStorage.getItem('rcj:rule-graph:view:{rule_set.pk}')")
+    )
     for name in ("x", "y", "k"):
-        _near(back[name], mine[name], 0.2)
+        _near(stored[name], mine[name], 0.2)  # stored rounded to 0.1 px and 0.001
+    _slow_scripts(page)
+    page.reload()
+    _settled(page)
+    # Exactly what was stored: not refitted, and not moved when the canvas then took its saved size.
+    assert rg.view(page) == stored
 
 
 def test_full_width_keeps_the_middle_of_the_view_in_the_middle(editor):
@@ -273,21 +297,42 @@ def test_focusing_a_node_by_keyboard_pans_it_into_view(editor):
         " return r.right < c.right && r.bottom < c.bottom; }"
     )
     page.keyboard.press("Tab")  # the next node in the tab order
+    # The browser scrolls the page smoothly, a few hundred ms after the focus: wait it out.
+    page.wait_for_timeout(800)
     assert page.evaluate("document.activeElement.id") == "rg-node-far"
     box = _box(page)
     n = page.locator("#rg-node-far").bounding_box()
     assert box["x"] <= n["x"] and n["x"] + n["width"] <= box["x"] + box["width"]
     assert box["y"] <= n["y"] and n["y"] + n["height"] <= box["y"] + box["height"]
-    # The browser may nudge the page when it focuses a node that is out of view (it aims at the canvas's edge),
-    # but never sideways, and the canvas itself never scrolls.
-    assert page.evaluate("scrollX") == scroll[0]
-    assert abs(page.evaluate("scrollY") - scroll[1]) < 40
+    # Neither the page nor the canvas scrolled: the view panned instead.
+    assert page.evaluate("[scrollX, scrollY]") == scroll
     assert (
         page.evaluate(
             "(() => { const c = document.getElementById('rg-canvas'); return c.scrollLeft + c.scrollTop; })()"
         )
         == 0
     )
+
+
+def test_the_page_follows_a_focused_node_only_as_far_as_the_node_needs(editor):
+    page, _ = editor
+    rg.bare_canvas(
+        page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("far", "number", 1700, 1100)]
+    )
+    page.locator("#rg-node-b").focus()
+    # The canvas's lower edge 150 px below the window's: the node the view pans to sits below it too.
+    page.evaluate(
+        "window.scrollTo({top: scrollY + document.getElementById('rg-canvas').getBoundingClientRect().bottom"
+        " - innerHeight - 150, behavior: 'instant'})"
+    )
+    scroll = page.evaluate("scrollY")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(800)
+    assert page.evaluate("document.activeElement.id") == "rg-node-far"
+    n = page.locator("#rg-node-far").bounding_box()
+    assert n["y"] >= 0 and n["y"] + n["height"] <= page.evaluate("innerHeight")
+    # Not to the bottom of the page, where the browser aims (it does not know the view panned).
+    assert 100 < page.evaluate("scrollY") - scroll < 300
 
 
 def test_a_selected_problem_pans_to_a_node_that_is_out_of_view(editor):

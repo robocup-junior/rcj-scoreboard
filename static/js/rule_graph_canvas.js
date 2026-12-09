@@ -645,8 +645,16 @@
   canvas.addEventListener("focusin", function (ev) {
     var item = itemOf(ev.target);
     if (pointerDown || !item) return;
-    RG.view.reveal(item); // Tab to a node out of view pans to it
+    var x = window.scrollX;
+    var y = window.scrollY;
+    var panned = RG.view.reveal(item); // Tab to a node out of view pans to it
     if (!isSelected(item.dataset.rgKind, item.dataset.rgId)) RG.select(item.dataset.rgKind, item.dataset.rgId);
+    // After this handler the browser scrolls the page (smoothly) to where the node was before the view panned.
+    // Undo that, then scroll the page only as far as the node, now in the canvas, needs.
+    if (panned) requestAnimationFrame(function () {
+      window.scrollTo({ left: x, top: y, behavior: "instant" });
+      item.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    });
   });
 
   function remove(targets) {

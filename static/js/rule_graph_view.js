@@ -1,7 +1,8 @@
 // The rule graph editor's viewport (templates/rescue/rule_set_editor.html). The canvas is a window onto
 // the graph: it never scrolls. Everything is drawn in one content layer that is moved and scaled with a
 // CSS transform, so a point of the graph (x, y) is at  box + (view.x, view.y) + zoom * (x, y).  Loaded
-// before rule_graph_canvas.js, which draws into the layer. What it adds on RuleGraph:
+// before rule_graph_canvas.js, which draws into the layer, and after rule_graph_resize.js, so the canvas has its size
+// before the view is restored (a resize later moves the view: see the ResizeObserver below). What it adds on RuleGraph:
 //   RuleGraph.view.layer           the transformed content layer (nodes and the SVG of links go in it)
 //   RuleGraph.view.clip            the clipping box around it (overlays that must not move go in it)
 //   RuleGraph.view.scale()         the zoom factor (0.1 to 2)
@@ -10,7 +11,7 @@
 //   RuleGraph.view.zoomTo(k, clientX, clientY)  zoom to k around a screen point (default: the middle)
 //   RuleGraph.view.fit()           everything in view with a margin, never larger than 100%
 //   RuleGraph.view.set(x, y, k)    set the view (graph point (0, 0) at x, y px from the corner, zoom k)
-//   RuleGraph.view.reveal(element, page)  pan the least that shows an element; page also scrolls the page to the canvas
+//   RuleGraph.view.reveal(element, page)  pan the least that shows an element (true if it panned); page also scrolls the page to the canvas
 //   RuleGraph.view.isEmpty(target) / onGrip(event)  pointer targets: bare canvas / the browser's resize corner
 //   RuleGraph.view.get()           {x, y, k}: the view as it is
 //   RuleGraph.view.swallowClick    true after a pan or a rubber band: the click that follows is not a click
@@ -198,7 +199,9 @@
     else if (r.right > b.left + b.w - m) dx = Math.max(b.left + b.w - m - r.right, b.left + m - r.left);
     if (r.top < b.top + m) dy = b.top + m - r.top;
     else if (r.bottom > b.top + b.h - m) dy = Math.max(b.top + b.h - m - r.bottom, b.top + m - r.top);
-    if (dx || dy) panBy(dx, dy);
+    if (!dx && !dy) return false;
+    panBy(dx, dy);
+    return true;
   };
 
   // ---- toolbar -----------------------------------------------------------------------------------
