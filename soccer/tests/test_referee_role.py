@@ -281,14 +281,13 @@ def test_deleting_a_person_deletes_their_referee_without_matches(client_for, tou
     assert not Referee.objects.filter(pk=referee.pk).exists()
 
 
-def test_deleting_a_person_whose_referee_has_matches_names_them(client_for, tournament):
+def test_deleting_a_person_whose_referee_has_matches_is_refused(client_for, tournament):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     referee = RefereeFactory(tournament=tournament)
-    assignment = MatchRefereeFactory(referee=referee, match=_match(league))
+    MatchRefereeFactory(referee=referee, match=_match(league))
     response = client_for("host").post(_url("person_delete", tournament, pk=referee.person.pk))
     assert response.status_code == 200
-    error = response.context["delete_error"]
-    assert str(assignment.match) in error and "referee" in error
+    assert "1 match(es)" in response.context["delete_error"]
     assert Referee.objects.filter(pk=referee.pk).exists()
 
 
