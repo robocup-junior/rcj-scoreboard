@@ -25,6 +25,7 @@ Django's migration autodetector sees ``ShortLink``.
 The source stores no usage stats for a short link at all.
 """
 
+import segno
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -32,8 +33,9 @@ from django.contrib.messages.views import SuccessMessageMixin
 from django.core.validators import validate_slug
 from django.db import models
 from django.db.models import F
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, ListView, UpdateView, View
 
 from core.mixins import SiteAdminDenied
@@ -128,6 +130,36 @@ class ShortLinkListView(SiteAdminRequiredMixin, ListView):
     template_name = "shorturl/list.html"
     context_object_name = "links"
     queryset = ShortLink.objects.select_related("created_by")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        for link in context["links"]:
+            link.short_url = self.request.build_absolute_uri(
+                reverse("core:shortlink_redirect", args=[link.code])
+            )
+        return context
+
+
+class ShortLinkQrView(SiteAdminRequiredMixin, View):
+    """``GET /shortlinks/<pk>/qr.<png|svg>`` -- the link's QR code as a download, drawn like the
+    join links' (segno, error level M, 4-module border, white background)."""
+
+    def get(self, request, pk, fmt):
+        link = get_object_or_404(ShortLink, pk=pk)
+        qr = segno.make(
+            request.build_absolute_uri(reverse("core:shortlink_redirect", args=[link.code])),
+            error="m",
+        )
+        if fmt == "png":
+            kind, kwargs = "image/png", {"scale": 10}
+        elif fmt == "svg":
+            kind, kwargs = "image/svg+xml", {"scale": 10}
+        else:
+            raise Http404
+        response = HttpResponse(content_type=kind)
+        qr.save(response, kind=fmt, border=4, light="#fff", **kwargs)
+        response["Content-Disposition"] = f'attachment; filename="short-link-{link.code}.{fmt}"'
+        return response
 
 
 class _ShortLinkFormMixin(SiteAdminRequiredMixin, FailedSaveStatusMixin, SuccessMessageMixin):
