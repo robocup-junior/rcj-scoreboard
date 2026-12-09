@@ -142,6 +142,8 @@ def test_delete_and_archive_belong_to_settings(host_client, tournament):
     settings = reverse("tournament:edit", kwargs={"slug": slug})
     delete = host_client.get(reverse("tournament:delete", kwargs={"slug": slug}))
     assert delete.context["cancel_url"] == settings
+    archive_page = host_client.get(reverse("tournament:archive", kwargs={"slug": slug}))
+    assert re.search(rf'href="{re.escape(settings)}"[^>]*>Cancel<', archive_page.content.decode())
     archive = host_client.get(reverse("tournament:archive", kwargs={"slug": slug}))
     sidebar = archive.content.decode().split("<aside", 1)[1].split("</aside>", 1)[0]
     assert re.search(rf'class="side-item active" href="{re.escape(settings)}"', sidebar)

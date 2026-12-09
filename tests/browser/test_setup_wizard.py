@@ -1,7 +1,7 @@
 """Browser checks for W3-D1, the setup wizard and settings fixes (checklist SETUP3.md):
 the duration box (WZ-01), one Award / closing ceremony (WZ-02, TP-13), the paused bar (WZ-04),
-no setup checklist (SETUP-6, WZ-05), the day-range colour (WZ-06), default / changed markers with
-Reset (SW3-1), the pre-filled hours (LF-03), the tie-break layout (LF-04), Reset to the type's
+no setup checklist (SETUP-6, WZ-05), the day-range colour (WZ-06), default / changed markers
+(SW3-1), the pre-filled hours (LF-03), the tie-break layout (LF-04), Reset to the type's
 leagues on Field Edit (LF-05) and Grid start next to Hours (LF-06)."""
 
 import datetime
