@@ -59,7 +59,11 @@ from core.people.csv_import import (
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.grid import grid_groups
 from core.people.models import in_discipline
-from core.people.referee_loss import refuse_referee_loss
+from core.people.referee_loss import (
+    referee_delete_loss,
+    referee_delete_refusal,
+    refuse_referee_loss,
+)
 from core.people.service import (
     REFEREE_ROLE,
     REFEREE_SUMMARY,
@@ -832,32 +836,28 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
     def get_confirm_heading(self):
         return f"Delete {self.object.full_name}?"
 
-    def check_deletable(self) -> str | None:
-        """A person whose referee add-on is on matches stays: the matches name them."""
-        from soccer.models import Match
+    @cached_property
+    def _refusal(self) -> str | None:  # once per request: the refusal page asks again
+        return referee_delete_refusal(self.object)
 
-        matches = Match.objects.filter(match_referees__referee__person=self.object).order_by("pk")
-        if not matches:
-            return None
-        names = ", ".join(str(match) for match in matches)
-        return (
-            f"{self.object.full_name} is the referee of {names}. Remove them from those "
-            "matches first, then delete."
-        )
+    def check_deletable(self) -> str | None:  # a referee's match or seat keeps the person
+        return self._refusal
 
     def form_valid(self, form):
-        # Their referee add-on has no matches (``check_deletable``): it goes first, as the
-        # person may not be deleted while it exists.
+        # Their referee has no match or calendar-item seat (``check_deletable``): it goes
+        # first, as the person may not be deleted while it exists.
         from soccer.models import Referee
 
         Referee.objects.filter(person=self.object).delete()
         return super().form_valid(form)
 
     def get_confirm_warning(self):
-        return (
+        warning = (
             "Their roles, preferences and ticked experience go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
+        loss = None if self._refusal else referee_delete_loss(self.object)
+        return f"{warning} {loss}" if loss else warning
 
 
 class PeopleImportTemplateView(_PeopleManagerMixin, View):
