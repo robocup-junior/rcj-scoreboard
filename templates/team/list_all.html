@@ -57,7 +57,7 @@
               <th scope="col">Contacts</th>
             {% endif %}
             {% if show_inspection %}<th scope="col">Inspection today</th>{% endif %}
-            {% if has_staff_role or "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+            {% if league.pk in view_as_league_ids or "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -85,7 +85,7 @@
                   {% else %}<span class="pill mute">Not inspected</span>{% endif %}
                 </td>
               {% endif %}
-              {% if has_staff_role or "league.configure" in league_caps %}
+              {% if league.pk in view_as_league_ids or "league.configure" in league_caps %}
               <td class="text-end stack-actions" data-label="">
                 <span class="row-actions row-actions-pair">
                   {% if "league.configure" in league_caps %}

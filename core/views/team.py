@@ -32,6 +32,7 @@ from core.web.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
+from documents.portal import can_view_as_team
 from inspection.service import team_inspection_statuses
 from soccer.models import Match
 from soccer.referees.assignments import (
@@ -52,7 +53,10 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["has_staff_role"] = self.has_staff_role  # staff get the Actions column (View as team)
+        first = ctx["teams"][0] if ctx["teams"] else None
+        ctx["can_view_as"] = bool(first) and can_view_as_team(
+            self.request.user, first, self.tournament
+        )
         names = contact_kinds.name_map(self.league.tournament)
         for team in ctx["teams"]:
             for contact in team.contacts.all():
@@ -141,7 +145,6 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["has_staff_role"] = self.has_staff_role  # staff get the Actions column (View as team)
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         values = state.values
         all_teams = Team.objects.filter(league__tournament=self.tournament)
@@ -221,6 +224,14 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                 for league, league_teams in groups.items()
             ],
             total_count=total,
+            # The leagues whose rows carry View as team: the Actions column is only for them
+            # and for league.configure.
+            view_as_league_ids={
+                league.pk
+                for league, league_teams in groups.items()
+                if league_teams
+                and can_view_as_team(self.request.user, league_teams[0], self.tournament)
+            },
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             region_choices=list(region_names.items()),
             inspection_choices=list(INSPECTION_LABELS.items()),
@@ -478,6 +489,9 @@ class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
     def get_success_url(self):
         # ``next``: opened from the Teams overview, the user goes back to it, filters kept.
         return self.get_next_url() or super().get_success_url()
+
+    def get_cancel_url(self):
+        return self.url("tournament:team_edit", pk=self.object.pk)
 
     def counts(self):
         matches = Match.objects.filter(Q(home_team=self.object) | Q(away_team=self.object))

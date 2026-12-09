@@ -1,5 +1,7 @@
 """Team roster (per-league and tournament-wide) and CRUD views."""
 
+from urllib.parse import quote
+
 import pytest
 from django.urls import reverse
 
@@ -289,6 +291,8 @@ def test_lists_link_the_team_name_to_its_schedule_with_no_schedule_button(
     )
     body = caller.get(url).content.decode()
     assert NO_SCHEDULE_BUTTON not in body
+    if role in ("referee", "linked_volunteer"):  # nothing left for them to do in a row
+        assert ">Actions</th>" not in body
     for row_team in (team, other):
         schedule = _url("team_schedule", league, team_pk=row_team.pk)
         assert f'href="{schedule}">{row_team.name}</a>' in body
@@ -337,7 +341,8 @@ def test_team_editor_links_the_public_page_and_ends_with_delete(host_client, lea
     assert f'href="{schedule}">See the team' + "'s public page</a>" in body
     assert NO_SCHEDULE_BUTTON not in body
     delete = _url("team_delete", league, pk=team.pk)
-    assert f'href="{delete}?next=' in body
+    teams_page = quote(_tournament_url("team_list_all", league))
+    assert f'href="{delete}?next={teams_page}"' in body
     assert host_client.get(schedule).status_code == 200
 
 

@@ -26,7 +26,7 @@
           <th scope="col">Contacts</th>
           <th scope="col">Members</th>
         {% endif %}
-        {% if has_staff_role or "league.configure" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if can_view_as or "league.configure" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -49,7 +49,7 @@
               {% if team.members %}<small>{{ team.members|linebreaksbr }}</small>{% endif %}
             </td>
           {% endif %}
-          {% if has_staff_role or "league.configure" in caps %}
+          {% if can_view_as or "league.configure" in caps %}
           <td class="text-end stack-actions" data-label="">
             <span class="row-actions row-actions-pair">
               {% if "league.configure" in caps %}
