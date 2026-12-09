@@ -31,22 +31,18 @@ from core.people.models import Person
 from core.people.referee_answers import answered_leagues
 from core.people.service import ensure_referee, give_role, referee_role, set_status
 from core.people.slot_manager import slot_manager_url
-from core.people.withdraw import WithdrawRefused, can_withdraw, withdraw, withdrawal_recipients
+from core.people.withdraw import (
+    WithdrawRefused,
+    can_withdraw,
+    withdraw,
+    withdrawable,
+    withdrawal_recipients,
+)
 from core.views.join import notify_hosts, qr_svg, warn_kept_days
 from documents.review_offers import offer_counts
 
 SUBMIT_RATE = "10/h"
 _RATELIMIT_GROUP = "core.volunteer.submit"
-
-#: The statuses the Withdraw button is shown for, and the only ones its POST accepts: a declined
-#: person keeps their record (the decline and the organizers' notes).
-_WITHDRAWABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
-
-
-def withdrawable(person) -> bool:
-    """Who may withdraw: someone who applied and is waiting or approved. A person the organizers
-    added (never applied) holds roles they gave, and a declined one the decline: both stay."""
-    return person.status in _WITHDRAWABLE and person.applied_at is not None
 
 
 def volunteer_link(request, tournament) -> dict | None:

@@ -187,12 +187,14 @@ def _played_match(tour, volunteer):
     _soccer_match(tour, volunteer.referee, status=Match.Status.COMPLETED)
 
 
-def _judged_run(tour, volunteer):
+def _judged_run(tour, volunteer, status=RescueRun.Status.SCORED):
     league = LeagueFactory(tournament=tour, league_type="rescue")
-    run = RescueRunFactory(
-        stage=StageFactory(league=league, league_app="rescue"), status=RescueRun.Status.SCORED
-    )
+    run = RescueRunFactory(stage=StageFactory(league=league, league_app="rescue"), status=status)
     RunPerson.objects.create(run=run, user=volunteer.user, role="rescue.judge")
+
+
+def _marked_a_no_show(tour, volunteer):
+    _judged_run(tour, volunteer, status=RescueRun.Status.NO_SHOW)
 
 
 def _submitted_review(tour, volunteer):
@@ -247,6 +249,7 @@ def _ran_a_calendar_item(tour, volunteer):
         _played_match,
         _ran_a_calendar_item,
         _judged_run,
+        _marked_a_no_show,
         _submitted_review,
         _scored_interview,
         _inspected,
@@ -394,6 +397,9 @@ def test_a_declined_person_cannot_withdraw_their_record(tour):
     person.refresh_from_db()
     assert person.status == Person.Status.DECLINED
     assert person.notes == "Asked twice already."
+    with pytest.raises(WithdrawRefused):
+        withdraw(person)
+    assert Person.objects.filter(pk=person.pk).exists()
 
 
 def test_an_archived_tournament_refuses(tour, volunteer, me):

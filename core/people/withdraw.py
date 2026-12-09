@@ -1,8 +1,10 @@
 """A volunteer withdraws: their person record goes, with everything attached to it, and the
 seats they held that are still to come are released. The account stays.
 
-Two checks decide whether they may, and the second one is the one that counts on a POST:
+Three rules decide whether they may, and :func:`withdraw` applies all of them on a POST:
 
+* :func:`withdrawable` lets only someone who applied, waiting or approved: a person the
+  organizers added or declined stays.
 * :func:`helped` names the work already recorded under their name (a played match, a calendar
   item that has started, a judged Rescue run with a result, a submitted review, an interview or
   inspection with a result, a result entered): the page hides the button and says why.
@@ -17,6 +19,8 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.utils import timezone
+
+from core.people.models import Person
 
 #: What the collector may reach when a person withdraws: their application (wishes, answers,
 #: days, the roles given), the review numbers they offered, their referee record with its
@@ -46,6 +50,11 @@ LOCKED_LINE = (
     "You've already helped at this tournament, so your application can't be withdrawn. "
     "Ask the organizers to change it."
 )
+
+
+#: The statuses the Withdraw button is shown for, and the only ones :func:`withdraw` accepts: a
+#: declined person keeps their record (the decline and the organizers' notes).
+_WITHDRAWABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
 
 
 class WithdrawRefused(Exception):
@@ -89,11 +98,7 @@ def helped(person) -> list[str]:
     if RunPerson.objects.filter(
         user=user,
         run__stage__league__tournament=tournament,
-        run__status__in=[
-            RescueRun.Status.RUNNING,
-            RescueRun.Status.SCORED,
-            RescueRun.Status.SIGNED,
-        ],
+        run__status__in=RescueRun.PLAYED_STATUSES,
     ).exists():
         found.append("judged a Rescue run")
     if Review.objects.filter(
@@ -122,6 +127,12 @@ def helped(person) -> list[str]:
     if Match.objects.filter(reported_by=user, stage__league__tournament=tournament).exists():
         found.append("entered a result")
     return found
+
+
+def withdrawable(person) -> bool:
+    """Who may withdraw: someone who applied and is waiting or approved. A person the organizers
+    added (never applied) holds roles they gave, and a declined one the decline: both stay."""
+    return person.status in _WITHDRAWABLE and person.applied_at is not None
 
 
 def can_withdraw(person) -> bool:
@@ -207,11 +218,14 @@ def _labels(collector) -> set[str]:
 @transaction.atomic
 def withdraw(person) -> None:
     """Delete ``person`` and everything attached, after releasing their future seats. Raises
-    :class:`WithdrawRefused` (nothing changed) when they have helped or the deletion would reach
+    :class:`WithdrawRefused` (nothing changed) when they are not :func:`withdrawable`, have
+    helped or the deletion would reach
     a model outside :data:`DELETED_ON_WITHDRAW`. The caller holds the tournament lock."""
     from soccer.models import Referee
     from soccer.referees.assignments import AssignmentError
 
+    if not withdrawable(person):
+        raise WithdrawRefused("Only an application that is waiting or approved can be withdrawn.")
     if helped(person):
         raise WithdrawRefused(LOCKED_LINE)
     try:
