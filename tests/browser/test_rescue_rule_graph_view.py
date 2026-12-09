@@ -294,13 +294,31 @@ def test_full_width_keeps_the_middle_of_the_view_in_the_middle(editor):
 # ---- pan ---------------------------------------------------------------------------------------------
 
 
+def _scroll_settled(page, frames=10):
+    """Wait until the page's scroll position has not changed for ``frames`` animation frames: the
+    browser's smooth scroll after a focus is over (a condition, not a fixed pause)."""
+    page.evaluate(
+        """(frames) => new Promise((resolve) => {
+            let last = [scrollX, scrollY], still = 0;
+            const tick = () => {
+                const now = [scrollX, scrollY];
+                still = now[0] === last[0] && now[1] === last[1] ? still + 1 : 0;
+                last = now;
+                if (still >= frames) resolve(); else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+        })""",
+        frames,
+    )
+
+
 def test_the_arrow_keys_pan_the_focused_canvas_and_the_page_stays_put(editor):
     page, _ = editor
     _three(page)
     page.locator(
         "#rg-canvas"
     ).focus()  # may scroll the canvas into view (smoothly); the arrow keys must not
-    page.wait_for_timeout(500)
+    _scroll_settled(page)
     scroll = page.evaluate("[scrollX, scrollY]")
     start = rg.view(page)
     page.keyboard.press("ArrowRight")
@@ -327,8 +345,8 @@ def test_focusing_a_node_by_keyboard_pans_it_into_view(editor):
         " return r.right < c.right && r.bottom < c.bottom; }"
     )
     page.keyboard.press("Tab")  # the next node in the tab order
-    # The browser scrolls the page smoothly, a few hundred ms after the focus: wait it out.
-    page.wait_for_timeout(800)
+    # The browser scrolls the page smoothly after the focus: wait until it is over.
+    _scroll_settled(page)
     assert page.evaluate("document.activeElement.id") == "rg-node-far"
     box = _box(page)
     n = page.locator("#rg-node-far").bounding_box()
