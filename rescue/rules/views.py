@@ -41,6 +41,10 @@ from rescue.views.guards import _require_rescue_stage, _require_run_stage
 RULE_SETS_LIST = "rescue_rule_sets"
 SITE_RULE_SETS_LIST = "rescue_rule_sets_site"
 LEAGUE_TYPES = [(value, label) for value, label in RescueRuleSet.League.choices]
+#: Why a rule set that scored runs stays (the Delete refusal and the list's disabled Delete).
+SCORED_RUNS_REASON = (
+    "scored runs, so it cannot be deleted. Those runs keep the rules they were scored with."
+)
 
 
 class RuleSetListMixin:
@@ -96,13 +100,20 @@ class RuleSetListMixin:
         copies = {r.source_id: r for r in everything if r.source_id}
         rows = list(shown.select_related("source"))
         used = self.used_by(rows)
+        scored = set(
+            RescueRun.objects.filter(rule_version__rule_set__in=rows)
+            .values_list("rule_version__rule_set_id", flat=True)
+            .distinct()
+        )
         here = self.request.get_full_path()
         return {
+            "scored_reason": SCORED_RUNS_REASON,
             "rows": [
                 {
                     "rule_set": r,
                     "url": append_next(self.edit_url(r), here),
                     "users": used.get(r.pk, []),
+                    "scored_runs": r.pk in scored,
                 }
                 for r in rows
             ],
@@ -189,11 +200,7 @@ class RuleSetListMixin:
             if library.used_by(row):
                 messages.error(request, f"{row.name} is used by a stage and cannot be deleted.")
             elif RescueRun.objects.filter(rule_version__rule_set=row).exists():
-                messages.error(
-                    request,
-                    f"{row.name} scored runs, so it cannot be deleted. Those runs keep the rules "
-                    "they were scored with.",
-                )
+                messages.error(request, f"{row.name} {SCORED_RUNS_REASON}")
             else:
                 row.delete()
                 messages.success(request, "Rule set deleted.")

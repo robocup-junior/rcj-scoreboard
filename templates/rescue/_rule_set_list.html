@@ -69,6 +69,9 @@
             {% if row.users %}
               <span title="Used by {% for u in row.users %}{{ u.name }}{% if not forloop.last %}, {% endif %}{% endfor %}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ r.name }} (used by a stage)">Delete</button></span>
               <span class="muted small">{% if row.users|length == 1 and row.users.0.here %}This stage scores with it.{% else %}Used by {% for u in row.users %}{{ u.name }}{% if not forloop.last %}, {% endif %}{% endfor %}; choose another rule set there first.{% endif %}</span>
+            {% elif row.scored_runs %}
+              <span title="{{ r.name }} {{ scored_reason }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ r.name }} (scored runs)">Delete</button></span>
+              <span class="muted small">This rule set {{ scored_reason }}</span>
             {% else %}
               <form method="post" class="d-inline" data-confirm="Delete {{ r.name }}?" data-confirm-label="Delete the rule set" data-confirm-danger>{% csrf_token %}
                 <input type="hidden" name="action" value="delete"><input type="hidden" name="rule_set" value="{{ r.pk }}">

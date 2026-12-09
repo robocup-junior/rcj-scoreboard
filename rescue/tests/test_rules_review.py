@@ -10,7 +10,7 @@ from core.tests.factories import TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRun
 from rescue.rules import library, rescore
-from rescue.rules.models import RescueRuleSet
+from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.rules.service import rule_set_for
 from rescue.tests.graph_builder import set_node
 from rescue.tests.test_rules_service import _host_client, _scored_run
@@ -244,3 +244,75 @@ def test_a_run_whose_result_is_cleared_no_longer_holds_its_rule_set(to):
     assert run.rule_version is None
     assert rescore.older_counts(stage) == 0
     assert not RescueRun.objects.filter(rule_version__rule_set=rule_set).exists()
+
+
+# --- rule set list: Delete state and copy names ----------------------------------------------------
+
+
+def _moved_off(client):
+    """A stage whose rule set ``old`` scored a run but is no longer linked, and the list page url."""
+    library.load_bundled()
+    stage = _run_stage()
+    tournament = stage.league.tournament
+    _scored_run(stage)
+    old = rule_set_for(stage)
+    other = library.copy_to_tournament(
+        [library.library_rows().get(name="Rescue Line 2026")], tournament
+    )[0]
+    link = RescueStageRules.objects.get(stage=stage)
+    link.rule_set = other
+    link.save()
+    _host_client(client, tournament)
+    url = reverse(
+        "rescue:stage_rules",
+        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+    )
+    return old, other, url + "?tab=templates"
+
+
+def _row_html(page, rule_set):
+    return page.content.decode().split(f'data-rule-set="{rule_set.pk}"')[1].split("</tr>")[0]
+
+
+def test_the_list_disables_delete_for_a_rule_set_that_scored_runs(client):
+    old, other, url = _moved_off(client)
+    page = client.get(url)
+    unused = library.copy_one(other, other.tournament, name="Unused")
+    page = client.get(url)
+    scored, free = _row_html(page, old), _row_html(page, unused)
+    assert "disabled" in scored and 'value="delete"' not in scored
+    assert "scored runs, so it cannot be deleted" in scored
+    assert 'value="delete"' in free and "disabled" not in free
+
+
+def test_the_list_finds_rule_sets_that_scored_runs_in_one_query(client):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    _old, other, url = _moved_off(client)
+
+    def count():
+        with CaptureQueriesContext(connection) as ctx:
+            client.get(url)
+        return len(ctx)
+
+    before = count()
+    for i in range(3):
+        library.copy_one(other, other.tournament, name=f"Extra {i}")
+    assert count() == before
+
+
+@pytest.mark.parametrize("length", [114, 120])
+def test_copying_a_rule_set_with_a_long_name_keeps_the_copy_name_in_the_field(length):
+    library.load_bundled()
+    tournament = _run_stage().league.tournament
+    source = library.copy_to_tournament(
+        [library.library_rows().get(name="Rescue Line 2026")], tournament
+    )[0]
+    source.name = "n" * length
+    source.save()
+    first = library.copy_one(source, tournament)
+    second = library.copy_one(source, tournament)
+    limit = RescueRuleSet._meta.get_field("name").max_length
+    names = {source.name, first.name, second.name}
+    assert len(names) == 3 and all(len(n) <= limit for n in names)

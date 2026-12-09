@@ -83,7 +83,8 @@ def free_name(tournament, name: str) -> str:
     candidate, n = name, 1
     while candidate in taken:
         n += 1
-        candidate = f"{name} (copy)" if n == 2 else f"{name} (copy {n - 1})"
+        suffix = " (copy)" if n == 2 else f" (copy {n - 1})"
+        candidate = name[: RescueRuleSet._meta.get_field("name").max_length - len(suffix)] + suffix
     return candidate
 
 
