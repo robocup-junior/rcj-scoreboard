@@ -836,14 +836,16 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
     def get_confirm_heading(self):
         return f"Delete {self.object.full_name}?"
 
-    def check_deletable(self) -> str | None:
-        """A person whose referee has a match or a calendar-item seat stays, as when their
-        last referee role is taken away."""
+    @cached_property
+    def _refusal(self) -> str | None:  # once per request: the refusal page asks again
         return referee_delete_refusal(self.object)
 
+    def check_deletable(self) -> str | None:  # a referee's match or seat keeps the person
+        return self._refusal
+
     def form_valid(self, form):
-        # Their referee add-on has no matches (``check_deletable``): it goes first, as the
-        # person may not be deleted while it exists.
+        # Their referee has no match or calendar-item seat (``check_deletable``): it goes
+        # first, as the person may not be deleted while it exists.
         from soccer.models import Referee
 
         Referee.objects.filter(person=self.object).delete()
@@ -854,7 +856,8 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
             "Their roles, preferences and ticked experience go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
-        return f"{warning} {referee_delete_loss(self.object) or ''}".strip()
+        loss = None if self._refusal else referee_delete_loss(self.object)
+        return f"{warning} {loss}" if loss else warning
 
 
 class PeopleImportTemplateView(_PeopleManagerMixin, View):
