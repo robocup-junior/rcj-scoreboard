@@ -135,7 +135,7 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
     return cleaned
 
 
-def observe(run_map, payload, graph, *, entry=False):
+def observe(run_map, payload, *, entry=False):
     """``(values by bind, cleaned judge log)`` of one Line run; ``entry``: Line Entry, one ramp per
     run of ramp tiles. Raises :class:`InvalidJudgeLog`."""
     definition = normalize_line_map_definition(run_map.definition or {}, instance=run_map)

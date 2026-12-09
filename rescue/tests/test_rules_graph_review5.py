@@ -149,7 +149,7 @@ def test_a_400_digit_number_is_refused_cleanly_by_check_save_and_apply(client, k
 def test_a_list_field_row_refuses_a_bound_above_int_max_at_the_rows():
     b = _one_list({"key": "f", "kind": "count"})
     row = {"key": "f", "label": "F", "kind": "count", "min": None, "max": str(HUGE), "options": []}
-    _item, errors = read_settings(model.node(b.graph, "l"), b.graph, {"fields": [row]})
+    _item, errors = read_settings(model.node(b.graph, "l"), {"fields": [row]})
     assert "Row 1" in errors["fields"] and str(INT_MAX) in errors["fields"]
 
 
@@ -168,7 +168,7 @@ def test_a_stored_graph_holding_such_a_number_still_opens_checks_and_scores(clie
     assert _post(client, url, stored, "node_form", node="big").status_code == 200
     node = model.node(model.read(stored), "big")
     assert summaries_json(stored) is not None
-    assert current_values(node, stored)[key] == HUGE
+    assert current_values(node)[key] == HUGE
     result = evaluate(stored, {"big": 7})  # clamps the bound: no overflow, no crash
     assert result.score is not None
 

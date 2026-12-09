@@ -416,11 +416,11 @@ class StageRulesView(
         if self.tab == "templates":
             ctx.update(self.list_context(), usable_type=stage.stage_type)
         elif current:
-            stale = sum(rescore.stale_counts(stage).values())
+            stale = rescore.stale_count(stage)
             ctx.update(
                 stale=stale,
                 kept=rescore.older_counts(stage) - stale,
-                inputs=input_nodes(graph_model.read(current.definition)),
+                inputs=judge_inputs(graph_model.read(current.definition)),
                 edit_url=append_next(self.edit_url(current), self.request.get_full_path()),
             )
         return ctx
@@ -482,27 +482,28 @@ class StageRescoreView(StageRulesView):
         )
 
 
-def input_nodes(graph: dict) -> list[dict]:
-    """The judge inputs of a rule graph: its input nodes, in the order they are stored."""
+def judge_inputs(graph: dict) -> list[dict]:
+    """The judge inputs of a rule graph, in the order they are stored: each node's name and the
+    catalogue label of its type."""
     return [
-        n
+        {"label": n.get("label", ""), "kind": NODE_TYPES[n["type"]].label}
         for n in graph["nodes"]
         if NODE_TYPES.get(n.get("type"), None) and NODE_TYPES[n["type"]].kind == "input"
     ]
 
 
 def rules_card(stage, caps) -> dict | None:
-    """The Rules card of a run stage's page; its ``rule_set`` is None for a stage without readable
-    rules, so staff can still reach the Rules page."""
-    can_configure = "league.configure" in caps
+    """The Rules card of a run stage's page, for staff who can configure the league (None for
+    everyone else); its ``rule_set`` is None for a stage without readable rules, so staff can still
+    reach the Rules page."""
+    if "league.configure" not in caps:
+        return None
     try:
         rule_set = rule_set_for(stage)
     except NoRuleSet:
-        return {"rule_set": None, "inputs": [], "stale_runs": 0, "can_configure": can_configure}
+        return {"rule_set": None, "stale_runs": 0, "can_configure": True}
     return {
         "rule_set": rule_set,
-        "inputs": input_nodes(graph_model.read(rule_set.definition)),
-        # Scoring the runs on older rules is for staff who see the card, not every visitor.
-        "stale_runs": sum(rescore.stale_counts(stage).values()) if can_configure else 0,
-        "can_configure": can_configure,
+        "stale_runs": rescore.stale_count(stage),
+        "can_configure": True,
     }

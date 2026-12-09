@@ -39,7 +39,7 @@ def _state(victim_type, rings):
     return _LETTER_STATE.get(victim_type, "unharmed")
 
 
-def observe(run_map, payload, graph):
+def observe(run_map, payload):
     """``(values by bind, judge log)`` of one Maze run. Raises :class:`InvalidJudgeLog`."""
     definition = normalize_maze_map_definition(run_map.definition or {}, instance=run_map)
     events_by_key = _as_dict(payload.get("tiles"))

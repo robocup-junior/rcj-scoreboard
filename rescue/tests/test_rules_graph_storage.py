@@ -45,7 +45,7 @@ def test_moving_a_node_makes_no_new_version():
     rule_set.definition["nodes"][0]["pos"] = {"x": 5, "y": 7}
     rule_set.save()
     assert rule_set.current_version() == before
-    assert rescore.stale_counts(stage) == {}
+    assert rescore.stale_count(stage) == 0
     assert run.rule_version == before
 
 

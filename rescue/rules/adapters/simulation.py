@@ -5,7 +5,7 @@ from __future__ import annotations
 from rescue.rules.graph.units import whole
 
 
-def observe(run_map, payload, graph):
+def observe(run_map, payload):
     """``(values by bind, judge log)``; ``payload`` holds ``score``, ``minutes`` and ``seconds``."""
     score, minutes, seconds = payload["score"], payload["minutes"], payload["seconds"]
     values = {"sim.score": int(score), "sim.time": int(minutes) * 60 + int(seconds)}

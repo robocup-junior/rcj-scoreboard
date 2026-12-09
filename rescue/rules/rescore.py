@@ -40,16 +40,10 @@ def _runs(stage):
     return runs.exclude(status__in=RescueRun.UNPLAYED_STATUSES).order_by("start_time", "id")
 
 
-def stale_counts(stage) -> dict[int, int]:
-    """``{version number: runs}`` of the stage's runs that re-scoring would change: scored with
-    other rules than the current ones and free to re-score (not signed or no show, and not corrected by
-    hand)."""
-    counts: dict[int, int] = {}
-    for row in plan(stage):
-        if row.new is not None and row.run.rule_version_id:
-            number = row.run.rule_version.number
-            counts[number] = counts.get(number, 0) + 1
-    return counts
+def stale_count(stage) -> int:
+    """How many of the stage's runs re-scoring would change: scored with other rules than the
+    current ones and free to re-score (not signed or no show, and not corrected by hand)."""
+    return sum(1 for row in plan(stage) if row.new is not None and row.run.rule_version_id)
 
 
 def older_counts(stage) -> int:

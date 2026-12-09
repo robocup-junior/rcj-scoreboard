@@ -3,6 +3,7 @@ scores a run and never re-scores one: a New rule set (a Final score node and no 
 every run 0."""
 
 import json
+import logging
 
 import pytest
 from django.urls import reverse
@@ -10,6 +11,8 @@ from django.urls import reverse
 from rescue.models import RescueRun
 from rescue.rules import library, rescore
 from rescue.rules.graph import model
+from rescue.rules.graph.evaluate import NodeError
+from rescue.rules.graph.nodes import NODE_FUNCS, RuleError
 from rescue.rules.models import RescueRuleSet, RescueRuleSetVersion, RescueStageRules
 from rescue.rules.service import RulesCannotScore, rule_set_for, score_run, unusable_reason
 from rescue.tests.test_judging_simulation import (
@@ -17,7 +20,7 @@ from rescue.tests.test_judging_simulation import (
 )
 from rescue.tests.test_judging_simulation import _simulation_run, _simulation_stage
 from rescue.tests.test_rules_graph_storage import _use_definition
-from rescue.tests.test_rules_service import _host_client, _scored_run
+from rescue.tests.test_rules_service import PAYLOAD, _host_client, _scored_run
 from rescue.tests.views_helpers import _run_stage
 
 pytestmark = pytest.mark.django_db
@@ -109,7 +112,53 @@ def test_re_score_lists_every_run_with_the_reason_and_writes_nothing():
     assert len(rows) == 2 and all(row.new is None for row in rows)
     assert all(row.why.startswith("The rules cannot score this run: ") for row in rows)
     assert rescore.apply(stage) == 0
-    assert rescore.stale_counts(stage) == {}
+    assert rescore.stale_count(stage) == 0
     for run, score in zip(runs, scores, strict=True):
         run.refresh_from_db()
         assert run.score == score != 0
+
+
+def _engine_fault(monkeypatch, error):
+    stage = _run_stage()
+    run = _scored_run(stage)  # also remembers the verdict on the graph: it passes
+    assert unusable_reason(rule_set_for(stage).definition) is None
+
+    def broken(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setitem(NODE_FUNCS, "final", broken)
+    return run
+
+
+def test_an_engine_fault_is_logged_with_its_traceback_and_the_judge_sees_the_same_sentence(
+    monkeypatch, caplog
+):
+    run = _engine_fault(monkeypatch, AttributeError("oops"))
+    with (
+        caplog.at_level(logging.ERROR, logger="rescue.rules.service"),
+        pytest.raises(RulesCannotScore, match="AttributeError: oops"),
+    ):
+        score_run(run, PAYLOAD)
+    (record,) = caplog.records
+    assert record.exc_info and isinstance(record.exc_info[1], NodeError)
+    assert isinstance(record.exc_info[1].__cause__, AttributeError)
+
+
+def test_a_rule_error_is_not_logged_as_a_fault(monkeypatch, caplog):
+    run = _engine_fault(monkeypatch, RuleError("gives nothing"))
+    with (
+        caplog.at_level(logging.ERROR, logger="rescue.rules.service"),
+        pytest.raises(RulesCannotScore, match="gives nothing"),
+    ):
+        score_run(run, PAYLOAD)
+    assert caplog.records == []
+
+
+def test_the_judge_inputs_table_shows_the_catalogue_label_of_each_kind(client):
+    stage = _run_stage()
+    _host_client(client, stage.league.tournament)
+    page = client.get(_rules_url(stage))
+    kinds = {row["kind"] for row in page.context["inputs"]}
+    assert {"Ticks", "List", "Time"} <= kinds
+    html = page.content.decode()
+    assert "<td>Ticks</td>" in html and "<td>ticks</td>" not in html

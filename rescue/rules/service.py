@@ -7,6 +7,8 @@ fields to store on the run; ``rescore`` does the same from the stored judge log.
 
 from __future__ import annotations
 
+import logging
+
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -20,7 +22,10 @@ from rescue.rules.graph import model
 from rescue.rules.graph.check import errors
 from rescue.rules.graph.dryrun import graph_problems
 from rescue.rules.graph.evaluate import NodeError, evaluate
+from rescue.rules.graph.nodes import RuleError, TooLarge
 from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
+
+logger = logging.getLogger(__name__)
 
 ADAPTERS = {
     RESCUE_STAGE_TYPE_LINE: line.observe,
@@ -116,12 +121,16 @@ def compute(run, payload: dict, graph: dict) -> dict:
         if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
         else {}
     )
-    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, graph, **options)
+    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
     try:
         result = evaluate(graph, inputs_by_binds(graph, values))
     except NodeError as error:
         # Judging must never 500 on a saved rule set: a node that cannot score this run is
         # reported like a stage without usable rules.
+        if not isinstance(error.__cause__, (RuleError, TooLarge, type(None))):
+            # An engine fault, not a rule the judge or editor can fix: the judge sees the same
+            # sentence, the log keeps the traceback.
+            logger.exception("Scoring run %s of stage %s failed in a node", run.pk, run.stage.pk)
         raise RulesCannotScore(run.stage, error) from error
     fields = {
         "score": result.score,
@@ -146,10 +155,6 @@ def score_run(run, payload: dict) -> dict:
     if reason := unusable_reason(rule_set.definition):  # before a version is written for it
         raise RulesCannotScore(run.stage, reason)
     version = rule_set.current_version()
-    try:
-        model.read(version.definition)
-    except model.GraphFormatError as error:
-        raise NoRuleSet(f"{run.stage}: {error}") from error
     return {**compute(run, payload, version.definition), "rule_version": version}
 
 

@@ -322,7 +322,7 @@ def test_the_unbound_inputs_score_nothing_and_no_time():
     assert sorted(unbound) == ["list1", "time1"]
     run_map = SimpleNamespace(definition=_definition(*TWO_CP))
     payload = {"tiles": BOTH_REACHED, "LoPs": [0, 0], "exitBonus": True}
-    values, _log = line.observe(run_map, payload, LINE_2026)
+    values, _log = line.observe(run_map, payload)
     result = evaluate(LINE_2026, inputs_by_binds(LINE_2026, values))
     assert (result.score, result.raw_score, result.time_seconds) == (85, 85, None)
     # Once something fills list1 it does count: a 2-tile stretch at lop 0 adds 2 x 5 = 10.

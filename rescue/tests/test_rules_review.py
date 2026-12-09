@@ -66,7 +66,7 @@ def test_a_score_corrected_by_hand_survives_a_re_score_and_is_listed_as_correcte
     rule_set.save()
     rows = rescore.plan(stage)
     assert [r.why for r in rows] == ["Score corrected by hand: kept"]
-    assert rescore.stale_counts(stage) == {}
+    assert rescore.stale_count(stage) == 0
     assert rescore.apply(stage) == 0
     run.refresh_from_db()
     assert run.score == 99
@@ -159,7 +159,7 @@ def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_correcte
     rule_set = rule_set_for(stage)
     set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
-    assert rescore.stale_counts(stage) == {1: 1}
+    assert rescore.stale_count(stage) == 1
     assert rescore.apply(stage) == 1
 
 
@@ -194,10 +194,9 @@ def test_the_stage_page_scores_no_runs_for_visitors_who_cannot_configure_the_lea
     def boom(stage):
         raise AssertionError("the public stage page must not score runs")
 
-    monkeypatch.setattr(rule_views.rescore, "stale_counts", boom)
-    card = rule_views.rules_card(_run_stage(), caps=set())
-    assert card["stale_runs"] == 0 and not card["can_configure"]
-    assert any(n["binds"] == "line.exit" for n in card["inputs"])
+    monkeypatch.setattr(rule_views.rescore, "stale_count", boom)
+    monkeypatch.setattr(rule_views, "rule_set_for", boom)  # not even the rule set is read
+    assert rule_views.rules_card(_run_stage(), caps=set()) is None
 
 
 def test_the_delete_confirm_reads_plainly(client):
@@ -276,7 +275,6 @@ def _row_html(page, rule_set):
 
 def test_the_list_disables_delete_for_a_rule_set_that_scored_runs(client):
     old, other, url = _moved_off(client)
-    page = client.get(url)
     unused = library.copy_one(other, other.tournament, name="Unused")
     page = client.get(url)
     scored, free = _row_html(page, old), _row_html(page, unused)

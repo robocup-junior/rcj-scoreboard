@@ -211,9 +211,9 @@ def test_list_and_option_keys_with_a_slash_or_dot_are_refused(client, bad):
         assert problem.nodes == ["x"] and problem.field == "fields" and "/" in problem.message
     node = {"id": "x", "type": "list", "settings": {}, "label": "X"}
     rows = [{"key": bad, "label": "", "kind": "number", "min": None, "max": None, "options": []}]
-    _changed, errors_ = read_settings(node, b.graph, {"fields": rows})
+    _changed, errors_ = read_settings(node, {"fields": rows})
     assert "cannot contain" in errors_["fields"]
     opts = [{"key": bad, "label": "Bad"}]
     rows = [{"key": "z", "label": "", "kind": "choice", "options": opts}]
-    _changed, errors_ = read_settings(node, b.graph, {"fields": rows})
+    _changed, errors_ = read_settings(node, {"fields": rows})
     assert "cannot contain" in errors_["fields"]

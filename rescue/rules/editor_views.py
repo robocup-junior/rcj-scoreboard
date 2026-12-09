@@ -267,7 +267,7 @@ class EditorMixin:
             item = graph_model.node(graph, request.POST.get("node"))
         if item is None:
             return JsonResponse({"error": "That item is not in the graph."}, status=400)
-        changed, found = read_settings(item, graph, values)
+        changed, found = read_settings(item, values)
         if found:
             return JsonResponse({"ok": False, "errors": found})
         return JsonResponse({"ok": True, "item": {**item, **changed}})

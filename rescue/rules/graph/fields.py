@@ -60,7 +60,7 @@ _OPTIONS = Field(
 )
 
 
-def _fields(node: dict, graph: dict) -> list[Field]:
+def _fields(node: dict) -> list[Field]:
     t = node.get("type")
     if t == "count":
         return [
@@ -106,11 +106,11 @@ def _fields(node: dict, graph: dict) -> list[Field]:
     return []  # every other node: only the name
 
 
-def fields_for(node: dict, graph: dict) -> list[Field]:
-    return [Field("label", "Name", "text"), *_fields(node, graph)]
+def fields_for(node: dict) -> list[Field]:
+    return [Field("label", "Name", "text"), *_fields(node)]
 
 
-def link_fields(link: dict, graph: dict) -> list[Field]:
+def link_fields(link: dict) -> list[Field]:
     return [Field("label", "Name", "text")]
 
 
@@ -158,11 +158,11 @@ def _load(settings: dict, key: str):
     return value
 
 
-def current_values(node: dict, graph: dict) -> dict:
+def current_values(node: dict) -> dict:
     """The form's starting values, one per field key."""
     settings = node.get("settings") if isinstance(node.get("settings"), dict) else {}
     out = {"label": node.get("label", "")}
-    for f in _fields(node, graph):
+    for f in _fields(node):
         out[f.key] = _load(settings, f.key)
     return out
 
@@ -279,7 +279,7 @@ def _read_rows(raw, field: Field):
     return rows
 
 
-def read_settings(item: dict, graph: dict, values: dict) -> tuple[dict, dict[str, str]]:
+def read_settings(item: dict, values: dict) -> tuple[dict, dict[str, str]]:
     """Read the pop-up's ``values`` for a node or a link.
 
     Returns ``({"label", "settings"}, errors)`` for a node and ``({"settings"}, errors)`` for a
@@ -287,7 +287,7 @@ def read_settings(item: dict, graph: dict, values: dict) -> tuple[dict, dict[str
     """
     is_link = "from" in item
     old = item.get("settings") if isinstance(item.get("settings"), dict) else {}
-    fields = link_fields(item, graph) if is_link else fields_for(item, graph)
+    fields = link_fields(item) if is_link else fields_for(item)
     errors: dict[str, str] = {}
     settings = dict(old)
     label = item.get("label", "")

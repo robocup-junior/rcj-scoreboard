@@ -324,8 +324,8 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
 
 def node_popup(node: dict, graph: dict, found: list[Problem]) -> dict:
     spec = NODE_TYPES.get(node["type"])
-    fields = fields_for(node, graph)
-    fields_view, general = _field_views(fields, current_values(node, graph), found, node["id"])
+    fields = fields_for(node)
+    fields_view, general = _field_views(fields, current_values(node), found, node["id"])
     index = PortIndex()
     connections, hidden_ports = _connections(node, graph, found, index)
     targets = _targets(node, graph, index)
@@ -352,7 +352,7 @@ def link_popup(link: dict, graph: dict, found: list[Problem]) -> dict:
         port_of(b_node, b["port"]) if b_node else None,
     )
     settings = link.get("settings") if isinstance(link.get("settings"), dict) else {}
-    fields = link_fields(link, graph)
+    fields = link_fields(link)
     values = {"label": settings.get("label", "")}
     mine = [p for p in found if link["id"] in p.links]
     return {

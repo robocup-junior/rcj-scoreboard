@@ -36,7 +36,7 @@ def test_a_number_of_zero_is_zero_not_missing_and_makes_the_score_zero():
     b.link("times.out", "round.in")
     b.link("round.out", "final.score")
     assert check(b.graph) == [] and evaluate(b.graph, {}).score == 0
-    changed, found = read_settings(model.node(b.graph, "zero"), b.graph, {"value": "0.0"})
+    changed, found = read_settings(model.node(b.graph, "zero"), {"value": "0.0"})
     assert found == {} and changed["settings"]["value"] == "0"
 
 
@@ -75,9 +75,9 @@ def test_a_wrong_typed_setting_is_refused_by_the_check_and_never_raises(type_, s
     # Everything that reads a stored graph tolerates it.
     summaries_json(graph)
     node = graph["nodes"][-1]
-    current_values(node, graph)
-    read_settings(node, graph, {"label": "x"})
-    read_settings(node, graph, {"label": "x", **{k: [{"value": "1"}] for k in setting}})
+    current_values(node)
+    read_settings(node, {"label": "x"})
+    read_settings(node, {"label": "x", **{k: [{"value": "1"}] for k in setting}})
 
 
 def test_the_bundled_rule_sets_have_no_setting_type_problem():
