@@ -16,6 +16,7 @@ from django.db.models.functions import Lower
 
 from core.csv_safe import csv_safe, csv_unsafe
 from core.models import Person
+from core.people.models import REFEREE_WISH
 from core.people.service import (
     BUILTIN_BY_LABEL,
     DEACTIVATED,
@@ -131,6 +132,10 @@ class _Catalog:
                     self.role_labels, f"{abbrev} {role.name}", (role.pk, role.league_id, role.name)
                 )
             _put(self.roles, role.name, role.pk)
+            if role.is_referee:
+                # Files written before the role was named like the other Soccer roles say
+                # "Referee" (what a referee wish is called).
+                _put(self.roles, REFEREE_WISH, role.pk)
 
         self.by_external_id: dict[str, int] = {}
         self.by_email: dict[str, int] = {}

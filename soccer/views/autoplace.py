@@ -348,7 +348,7 @@ def _eligible_referee_count(stage) -> int:
             tournament=stage.league.tournament,
             active=True,
             league_eligibilities__league=stage.league,
-            availability__isnull=False,
+            person__availability__isnull=False,
         )
         .distinct()
         .count()

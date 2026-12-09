@@ -232,7 +232,7 @@ def test_automatic_placement_respects_preassigned_referee_constraints(
     match = pending_match(stage, stage_round=round_, home_team=None, away_team=None)
     kept = assign_referee(match, ref)
     if constraint == "availability":
-        window = ref.availability.get()
+        window = ref.person.availability.get()
         window.starts_at = at(tournament, 9, 25)
         window.save()
     elif constraint == "occupied":

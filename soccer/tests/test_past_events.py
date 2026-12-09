@@ -117,8 +117,8 @@ def test_the_edit_form_prefills_and_shows_both_numbers_on_hover(host_client, tou
     _worked_elsewhere(user, 2)
     _volunteer(user, tournament, 3)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
-    html = host_client.get(url).content.decode()
-    assert 'name="past_events"' in html and 'value="3"' in html
+    html = host_client.get(url, follow=True).content.decode()
+    assert 'name="referee-past_events"' in html and 'value="3"' in html
     assert "Worked in our system (played matches): 2" in html and "Volunteer ticked: 3" in html
 
 
@@ -128,7 +128,7 @@ def test_the_detail_page_asks_when_the_stored_number_differs(host_client, tourna
     _worked_elsewhere(user, 2)
     _volunteer(user, tournament, 4)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
-    html = host_client.get(url).content.decode()
+    html = host_client.get(url, follow=True).content.decode()
     assert "data-past-events-ask" in html and "Use 4" in html
     assert "Worked in our system (played matches): 2" in html  # hover on the number
     pick = reverse(
@@ -137,7 +137,7 @@ def test_the_detail_page_asks_when_the_stored_number_differs(host_client, tourna
     assert host_client.post(pick, {"past_events": "4"}).status_code == 302
     referee.refresh_from_db()
     assert referee.past_events == 4
-    assert "data-past-events-ask" not in host_client.get(url).content.decode()
+    assert "data-past-events-ask" not in host_client.get(url, follow=True).content.decode()
 
 
 def test_nothing_is_asked_when_the_numbers_agree(host_client, tournament):
@@ -145,7 +145,7 @@ def test_nothing_is_asked_when_the_numbers_agree(host_client, tournament):
     referee = RefereeFactory(tournament=tournament, person__user=user, past_events=2)
     _worked_elsewhere(user, 2)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
-    assert "data-past-events-ask" not in host_client.get(url).content.decode()
+    assert "data-past-events-ask" not in host_client.get(url, follow=True).content.decode()
 
 
 def test_only_referee_managers_can_set_the_number(client_for, tournament):

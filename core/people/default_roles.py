@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from core.activity.audit import audit_context
 from core.people.models import Role
 from core.people.service import (
+    assignable_roles,
     ensure_builtin_roles,
     give_role,
     grantable_keys,
@@ -24,18 +25,27 @@ from core.people.service import (
     permission_role,
     role_names,
 )
-from core.roles import ROLES
+from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
 
 HOST_ADDED = "host"
 SELF_ADDED = "self"  # open sign-up, peer invites: nothing uses it yet
 
 _ORDER = {key: index for index, key in enumerate(ROLES)}
+#: Where the referee role sorts: right after the last Soccer permission role, with them.
+_REFEREE_AT = max(i for key, i in _ORDER.items() if ROLES[key].sport == Sport.SOCCER) + 0.5
 
 
 def in_role_order(roles) -> list[Role]:
-    """``roles`` with the permission roles first, in ``ROLES`` order, then the others by name."""
-    return sorted(roles, key=lambda role: (_ORDER.get(role.permission, len(_ORDER)), role.name))
+    """``roles`` with the permission roles first, in ``ROLES`` order, the referee role with the
+    Soccer ones (it is one), then the others by name."""
+
+    def place(role):
+        if role.permission in _ORDER:
+            return _ORDER[role.permission]
+        return _REFEREE_AT if role.is_referee else len(_ORDER)
+
+    return sorted(roles, key=lambda role: (place(role), role.name))
 
 
 def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
@@ -104,13 +114,22 @@ def assignable_keys(actor, tournament) -> frozenset[str]:
 def may_move_account(actor, person) -> bool:
     """Whether ``actor`` may change the sign-in e-mail (so the account) of ``person``: only if
     they could give every role ``person`` holds, or a committee member could hand a host's
-    roles to an account of their choosing."""
+    roles, or a sport's referee role, to an account of their choosing. A role with a permission
+    set counts by that set; one without (the referee role, a custom role) by whether
+    :func:`core.people.service.assignable_roles` offers it."""
     allowed = assignable_keys(actor, person.tournament)
-    return all(
-        may_give(assignment.role, allowed)
-        for assignment in person.assignments.select_related("role")
-        if assignment.role.permission
-    )
+    givable = None
+    for assignment in person.assignments.select_related("role"):
+        role = assignment.role
+        if role.permission:
+            if not may_give(role, allowed):
+                return False
+            continue
+        if givable is None:
+            givable = set(assignable_roles(actor, person.tournament).values_list("pk", flat=True))
+        if role.pk not in givable:
+            return False
+    return True
 
 
 @dataclass(frozen=True)

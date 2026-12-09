@@ -168,7 +168,7 @@ class Resolver:
         if head == "pk":
             return row.pk
         field_ = row.model._meta.get_field(head)  # also finds a column by its attname
-        if field_.one_to_many or field_.many_to_many:
+        if not field_.concrete or field_.many_to_many:  # a reverse link (one to many, one to one)
             if row.obj is None:
                 self.unresolved = True  # a deleted row's related rows are not recoverable
                 return []

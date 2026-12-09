@@ -56,6 +56,7 @@ __all__ = [
     "SOCCER_POINTS_WIN_DEFAULT",
     "TIEBREAK_CRITERIA",
     "TIEBREAK_ORDER_DEFAULT",
+    "ApplicationMarker",
     "CalendarExportLink",
     "ContactKind",
     "EventCategory",
@@ -75,6 +76,7 @@ __all__ = [
     "OutboundEmail",
     "PendingToast",
     "Person",
+    "PersonAvailability",
     "PlaceOverride",
     "QualifyOverride",
     "RegionAdmin",
@@ -158,7 +160,9 @@ from core.notifications.models import (  # noqa: E402
     TeamFollow,
 )
 from core.people.models import (  # noqa: E402
+    ApplicationMarker,
     Person,
+    PersonAvailability,
     Role,
     RoleAssignment,
     VolunteerEvent,
@@ -214,9 +218,19 @@ audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
-# A person's personal data (gender, age, country, languages, the ID in the source system) and free text (notes, preferences, application note) is
-# masked like a referee's notes: the trail says it was set, changed or cleared, never what
-# it says, so the log holds no more of it than the name and contact a host already sees.
+audit_register(PersonAvailability, tournament="person__tournament")
+# The marker of a deleted application: its reason is masked like a person's notes.
+audit_register(
+    ApplicationMarker,
+    tournament="tournament",
+    mask_fields=["reason"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+# A person's personal data (gender, age, country, languages, the ID in the source system) and
+# free text (notes, preferences, application note, the referee card's answers and the copies the
+# deciders last decided on) is masked like a referee's notes: the trail says it was set,
+# changed or cleared, never what it says, so the log holds no more of it than the name and
+# contact a host already sees.
 audit_register(
     Person,
     tournament="tournament",
@@ -230,6 +244,10 @@ audit_register(
         "external_id",
         "languages",
         "application_note",
+        "referee_answers",
+        "referee_answers_decided",
+        "application_decided",
+        "retraction_reason",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

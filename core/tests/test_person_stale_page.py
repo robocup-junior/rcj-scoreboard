@@ -1,0 +1,99 @@
+"""A person page shown again after an error, or after the details changed meanwhile: it keeps the
+tokens its first page posted, so the next save is judged against what was shown then, and a
+refused save offers a fresh page to start from."""
+
+import re
+
+import pytest
+
+from core.calendar.hours import tournament_days
+from core.people.availability import day_picks
+from core.people.service import give_role, referee_role
+from core.tests import test_person_updates as updates_tests
+from core.tests.person_page_helpers import (
+    opened_page,
+    person_page_data,
+    person_url,
+    shown_inputs,
+)
+from soccer.models import Referee
+
+pytestmark = pytest.mark.django_db
+
+tour, volunteer = updates_tests.tour, updates_tests.volunteer  # their fixtures
+_apply = updates_tests._apply
+
+
+def _shown_again(response) -> dict:
+    """The ``shown_*`` inputs of a page that came back with an error, as its next save posts them."""
+    assert response.context["form"].errors
+    return shown_inputs(response)
+
+
+def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, tour, volunteer):
+    page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
+    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
+
+    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
+
+    assert response.status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.tshirt_size == "xl"
+
+
+def test_the_page_shown_again_after_an_error_still_refuses_a_resend_it_never_showed(
+    host_client, tour, volunteer
+):
+    page = opened_page(host_client, tour, volunteer)
+    day = tournament_days(tour)[1]
+    _apply(volunteer, availability={day: None})  # the volunteer adds a day meanwhile
+    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
+
+    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
+
+    assert response.status_code == 400
+    volunteer.refresh_from_db()
+    assert day in day_picks(volunteer)
+
+
+def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works(
+    host_client, tour, volunteer
+):
+    page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
+    day = tournament_days(tour)[1]
+    _apply(volunteer, details={"languages": "English, German"}, availability={day: None})
+
+    refused = host_client.post(person_url(tour, volunteer), page)
+
+    assert refused.status_code == 400
+    html = refused.content.decode()
+    assert "enter your changes again" in html and "Tshirt size: xl" in html
+    [link] = re.findall(r'<a class="alert-link" href="([^"]+)" data-stale-reload>', html)
+    # Posting the refused page again is refused again; the fresh page is the way out.
+    assert (
+        host_client.post(person_url(tour, volunteer), {**page, **_shown_again(refused)}).status_code
+        == 400
+    )
+    fresh = host_client.get(link)
+    assert fresh.status_code == 200 and "data-stale-reload" not in fresh.content.decode()
+    volunteer.refresh_from_db()  # the fresh page shows the stored details
+    entered = {**shown_inputs(fresh), **person_page_data(volunteer, tshirt_size="xl")}
+
+    assert host_client.post(person_url(tour, volunteer), entered).status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.tshirt_size == "xl" and volunteer.languages == "English, German"
+    assert day in day_picks(volunteer)  # the volunteer's day survives
+
+
+def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile(
+    host_client, tour, volunteer
+):
+    page = opened_page(host_client, tour, volunteer)
+    give_role(volunteer, referee_role(tour))
+    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
+
+    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
+
+    assert response.status_code == 302
+    assert Referee.objects.filter(person=volunteer).exists()
+    assert volunteer.assignments.filter(role=referee_role(tour)).exists()

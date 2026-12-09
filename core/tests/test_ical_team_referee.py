@@ -28,7 +28,7 @@ from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     report_match,
 )
@@ -201,7 +201,7 @@ def test_referee_feed_has_own_assignments_without_co_referees(world):
     co = RefereeFactory(
         tournament=world["t"], person__first_name="Colleague", person__last_name="Private"
     )
-    RefereeAvailabilityFactory(referee=co)
+    PersonAvailabilityFactory(referee=co)
     MatchRefereeFactory(match=world["match"], referee=me)
     MatchRefereeFactory(match=world["match"], referee=co, role="assistant")
     MatchRefereeFactory(match=world["unrelated"], referee=co)

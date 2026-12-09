@@ -14,14 +14,13 @@ from dataclasses import dataclass, field
 
 from django.utils import timezone
 
-from core.models import TeamEvent
+from core.models import PersonAvailability, TeamEvent
 from core.team_events.service import venue_events
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     Match,
     MatchReferee,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     RefereePlanDraft,
     RefereePlanSettings,
@@ -171,9 +170,9 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         if wants:
             wanted.setdefault(ref_id, set()).add(league_id)
     windows: dict[int, list] = {}
-    for ref_id, start, end in RefereeAvailability.objects.filter(
-        referee__tournament=tournament
-    ).values_list("referee_id", "starts_at", "ends_at"):
+    for ref_id, start, end in PersonAvailability.objects.filter(
+        person__referee__tournament=tournament
+    ).values_list("person__referee", "starts_at", "ends_at"):
         windows.setdefault(ref_id, []).append((start, end))
 
     allowed = set()

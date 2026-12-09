@@ -6,6 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
+from core.tests.person_page_helpers import person_page_data, person_url
 from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 
@@ -106,17 +107,14 @@ def test_the_switch_off_means_no_question(host_client, assigned, tournament):
 
 
 def _referee_post(referee, **extra):
-    return {
-        "leagues": [referee.tournament.leagues.first().pk],
-        "first_name": referee.person.first_name,
-        "last_name": referee.person.last_name,
-        "active": "on",
-        "organizations": "Ada School",
-        **extra,
-    }
+    """The person's page with the card's organization changed (``extra``: the confirm step)."""
+    card = {"leagues": [referee.tournament.leagues.first().pk], "organizations": "Ada School"}
+    return {**person_page_data(referee.person, card), **extra}
 
 
-def test_a_referee_edit_that_creates_a_conflict_asks_then_unassigns(host_client, tournament, stage):
+def test_a_referee_card_edit_that_creates_a_conflict_asks_then_unassigns(
+    host_client, tournament, stage
+):
     team_org = "Ada School"
     match = MatchFactory(
         stage=stage,
@@ -130,7 +128,7 @@ def test_a_referee_edit_that_creates_a_conflict_asks_then_unassigns(host_client,
     team.save()
     referee = RefereeFactory(tournament=tournament, organizations=["Elsewhere"])
     MatchRefereeFactory(match=match, referee=referee)
-    url = reverse("tournament:referee_edit", kwargs={"slug": tournament.slug, "pk": referee.pk})
+    url = person_url(tournament, referee.person)
     first = host_client.post(url, _referee_post(referee))
     assert first.status_code == 200 and b"unassign-confirm" in first.content
     referee.refresh_from_db()
@@ -150,7 +148,7 @@ def test_the_referee_page_lists_the_derived_conflicts(host_client, tournament, s
     team.regions = []
     team.save()
     referee = RefereeFactory(tournament=tournament, organizations=["ada school"])
-    url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
+    url = person_url(tournament, referee.person)
     html = host_client.get(url).content.decode()
     assert "data-derived-conflicts" in html and team.name in html and "same organization" in html
 

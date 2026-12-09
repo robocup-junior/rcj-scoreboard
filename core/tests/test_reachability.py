@@ -142,10 +142,6 @@ UNLINKED: dict[str, str] = {
         "data feed: JSON of what Continue lists, fetched by the fixtures page script "
         "(templates/stage_entry/_fixtures_page.html:6-7)"
     ),
-    "tournament:referee_conflict_create": (
-        "form action: the referee page's 'Add conflicts' form posts here "
-        "(templates/referee/_page_extras.html:77); a GET is only where errors render"
-    ),
     "soccer:advance_report": (
         "landing page after the Advance action's POST (soccer/views/advance.py:397, 506)"
     ),
@@ -545,6 +541,17 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "GAP-entry_withdraw",
         "",
         "Soccer's fixtures page sends Withdraw to the team page instead; the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
+    ),
+    "tournament:person_edit": (
+        (
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "rescue.committee-private",
+            "rescue.committee-public",
+        ),
+        "GAP-person_edit",
+        "",
+        "the world's one person has no sport, so no sport's People list names them; a committee opens a person from its sport's People list (core/tests/test_person_page.py)",
     ),
     "tournament:referee_detail": (
         (

@@ -1,7 +1,5 @@
 """Referees, their availability / eligibility / conflicts, and match assignments."""
 
-import datetime
-import zoneinfo
 from decimal import Decimal
 
 from auditlog.models import LogEntry
@@ -20,14 +18,6 @@ from soccer.models.match import Match
 EXPERIENCED_LEVEL = Decimal("3.0")
 #: 4.0 and up counts as very experienced (#382). A constant for now, to be tuned on real events.
 VERY_EXPERIENCED_LEVEL = Decimal("4.0")
-
-
-def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
-    """``start``-``end`` on ``tz``'s wall clock; the end date shows only when the day differs."""
-    start, end = start.astimezone(tz), end.astimezone(tz)
-    if start.date() == end.date():
-        return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
-    return f"{start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
 
 
 class Referee(models.Model):
@@ -116,67 +106,6 @@ class Referee(models.Model):
         from soccer.referees.experience import is_experienced
 
         return is_experienced(self.experience_level, self.tournament)
-
-
-class RefereeAvailability(models.Model):
-    """Aware-datetime window; must overlap the tournament's dates (partial overlap is fine)."""
-
-    referee = models.ForeignKey(Referee, on_delete=models.CASCADE, related_name="availability")
-    starts_at = models.DateTimeField()
-    ends_at = models.DateTimeField()
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["referee", "starts_at", "id"]
-        constraints = [
-            models.CheckConstraint(
-                condition=models.Q(ends_at__gt=models.F("starts_at")),
-                name="soccer_refereeavail_ends_after_start",
-            )
-        ]
-
-    def __str__(self):
-        # Rows read from the database carry UTC; show the tournament's wall clock, as the
-        # import and the Activity log do.
-        tz = zoneinfo.ZoneInfo(self.referee.tournament.timezone)
-        return f"{self.referee} {format_window(self.starts_at, self.ends_at, tz)}"
-
-    def clean(self):
-        super().clean()
-        if self.referee_id is None or self.starts_at is None or self.ends_at is None:
-            return
-        naive = {
-            f: f"{f} must be a timezone-aware datetime."
-            for f in ("starts_at", "ends_at")
-            if dj_timezone.is_naive(getattr(self, f))
-        }
-        if naive:
-            raise ValidationError(naive)
-
-        check_window_in_tournament(self.referee.tournament, self.starts_at, self.ends_at)
-
-
-def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
-    """Raise ``ValidationError`` unless the window overlaps the tournament's dates."""
-    t = tournament
-    try:
-        tz = zoneinfo.ZoneInfo(t.timezone)
-    except zoneinfo.ZoneInfoNotFoundError as exc:
-        raise ValidationError(
-            f"Tournament timezone {t.timezone!r} is not a valid "
-            "IANA zone; cannot evaluate availability window."
-        ) from exc
-    window_start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
-    window_end = datetime.datetime.combine(
-        t.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
-    )
-    if ends_at <= window_start or starts_at >= window_end:
-        raise ValidationError(
-            {
-                "starts_at": "Availability window is fully outside the tournament's "
-                f"date range [{t.start_date} .. {t.end_date}] ({t.timezone})."
-            }
-        )
 
 
 class RefereeLeagueEligibility(models.Model):
@@ -355,7 +284,7 @@ def has_covering_availability(referee, match) -> bool:
     from soccer.schedule.timing import effective_match_duration
 
     end = match.scheduled_start + effective_match_duration(match)
-    return referee.availability.filter(
+    return referee.person.availability.filter(
         starts_at__lte=match.scheduled_start, ends_at__gte=end
     ).exists()
 
@@ -365,46 +294,6 @@ def conflict_of_interest_label(match, conflicted) -> str | None:
     from soccer.referees.conflicts import label
 
     return label(match, conflicted)
-
-
-def fill_availability_from_time_window(
-    referee, leagues, *, actor=None, days=None
-) -> list[RefereeAvailability]:
-    """Give ``referee`` one availability window per tournament day from the daily hours
-    (only on ``days``, ISO dates, when given).
-
-    The window runs from the earliest start to the latest end of the chosen
-    ``leagues``' time windows (each a league's own, else the tournament's), or is
-    the tournament's own window when no leagues are chosen. Nothing is created
-    when no window is set. Days on which the referee already has an overlapping
-    window are skipped, so running it again adds nothing. Call it inside the
-    caller's transaction. The rows are logged (``bulk_create`` skips auditlog's signals).
-    """
-    tournament = referee.tournament
-    leagues = list(leagues)
-    sources = (
-        [league.time_window() for league in leagues] if leagues else [tournament.time_window()]
-    )
-    windows = [window for window in sources if window is not None]
-    if not windows:
-        return []
-    starts_at = min(window.starts_at for window in windows)
-    ends_at = max(window.ends_at for window in windows)
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    taken = list(referee.availability.values_list("starts_at", "ends_at"))
-    new = []
-    for offset in range((tournament.end_date - tournament.start_date).days + 1):
-        day = tournament.start_date + datetime.timedelta(days=offset)
-        if days and day.isoformat() not in days:
-            continue
-        start = datetime.datetime.combine(day, starts_at, tzinfo=tz)
-        end = datetime.datetime.combine(day, ends_at, tzinfo=tz)
-        if any(s < end and e > start for s, e in taken):
-            continue
-        new.append(RefereeAvailability(referee=referee, starts_at=start, ends_at=end))
-    created = RefereeAvailability.objects.bulk_create(new)
-    log_bulk(created, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
-    return created
 
 
 def team_conflict_message(referee, match) -> str | None:

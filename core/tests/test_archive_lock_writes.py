@@ -132,7 +132,6 @@ def _seed_one_entry(world):
 def _reset_to_source(world):
     """The world's first stage has no fixtures and misses one league team: Reset adds it."""
     from core.models import StageEntry
-    from core.tests.factories import TeamFactory
 
     stage = world.stage["soccer"]
     with unlogged_writes("test data: an unfrozen stage without fixtures"):
@@ -197,14 +196,6 @@ VALID_WRITES = {
         lambda w: {"mac_address": "11:22:33:44:55:66"},
         {},
     ),
-    # A fresh team: the world's referee is assigned against the world's match teams.
-    "tournament:referee_conflict_create": (
-        lambda w: {
-            "teams": [TeamFactory(league=w.referee_conflict.team.league).pk],
-            "reason": "Coaches this team",
-        },
-        {},
-    ),
 }
 
 
@@ -240,7 +231,7 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
 # answer (423, nothing written) is tested in test_notifications_follow.py.
 _OPEN_TO_VISITORS = {"tournament:team_follow"}
 # A page that is a form for its writer: an empty POST is a validation error, not a redirect.
-_FORM_PAGES = {"tournament:referee_detail"}
+_FORM_PAGES: set[str] = set()
 
 
 _PUBLIC_WRITES = sorted(

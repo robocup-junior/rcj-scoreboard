@@ -173,7 +173,7 @@ STAMPED = [
     (isf.InspectionFactory, lambda o: o.robot.team.league.tournament, None),
     (isf.PhotoFactory, lambda o: o.robot.team.league.tournament, None),
     (soccer_factories.RefereeFactory, lambda o: o.tournament, None),
-    (soccer_factories.RefereeAvailabilityFactory, lambda o: o.referee.tournament, None),
+    (soccer_factories.PersonAvailabilityFactory, lambda o: o.person.tournament, None),
     (soccer_factories.RefereeLeagueEligibilityFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.RefereeTeamConflictFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.MatchRefereeFactory, lambda o: o.match.stage.league.tournament, None),
@@ -465,7 +465,9 @@ def test_volunteer_personal_data_stays_masked(tournament):
         notes="allergic to peanuts",
         preferences="maze judge",
         languages="Basque",
+        referee_answers={"conflict_note": "my cousin coaches Zebra"},
     )
+    volunteer.referee_answers = {"conflict_note": "my aunt coaches Yak"}
     volunteer.languages = "Welsh"
     volunteer.age = 31
     volunteer.notes = ""
@@ -475,7 +477,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
 
     entries = [created.changes, created.additional_data, updated.changes, updated.additional_data]
     text = json.dumps(_without_times(entries))
-    for secret in ("female", "Basque", "Welsh", "peanuts", "maze"):
+    for secret in ("female", "Basque", "Welsh", "peanuts", "maze", "Zebra", "Yak"):
         assert secret not in text
     # Short values (an age, a country code) are checked by field, not by searching the text:
     # their digits and letters turn up in ids by chance (``tournament: "277"`` held "27").
@@ -488,6 +490,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
             "preferences",
             "languages",
             "application_note",
+            "referee_answers",
         ):
             for value in _values_under(entry, field):
                 assert value in _MASKED_OR_EMPTY, (field, value)

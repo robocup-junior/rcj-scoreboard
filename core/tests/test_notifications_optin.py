@@ -18,6 +18,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from core.tests.person_page_helpers import post_person_page
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.helpers import make_caller
 
@@ -194,18 +195,16 @@ def test_no_tick_means_no_optin(host_client, world):
 # --- host-recorded consent of a referee -------------------------------------------------
 
 
-def referee_post(host_client, referee, **extra):
-    url = reverse(
-        "tournament:referee_edit", kwargs={"slug": referee.tournament.slug, "pk": referee.pk}
+def referee_post(host_client, referee, *, email="ref@example.test", **card):
+    """Post the person's page with the Referee card's ``notify`` choice and the sign-in e-mail."""
+    return post_person_page(
+        host_client,
+        referee.tournament,
+        referee.person,
+        card,
+        email=email,
+        link_account="on" if email else None,
     )
-    data = {
-        "first_name": referee.person.first_name,
-        "last_name": referee.person.last_name,
-        "active": "on",
-        "email": "ref@example.test",
-        **extra,
-    }
-    return host_client.post(url, data)
 
 
 def test_host_ticking_notify_on_a_referee_without_consent_is_refused(host_client, world):

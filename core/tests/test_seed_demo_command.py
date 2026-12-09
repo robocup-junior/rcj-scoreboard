@@ -4,9 +4,9 @@ from io import StringIO
 import pytest
 from django.core.management import CommandError, call_command
 
-from core.models import OrganizerRequest, Tournament, User
+from core.models import OrganizerRequest, PersonAvailability, Tournament, User
 from core.people.models import Person
-from soccer.models import Referee, RefereeAvailability
+from soccer.models import Referee
 
 pytestmark = pytest.mark.django_db
 
@@ -35,8 +35,8 @@ def test_seeds_every_flow(settings):
     assert a.fields.count() == 4
     # Four seeded referees; the former editor is on the Soccer committee, not a referee.
     assert Referee.objects.filter(tournament=a).count() == 4
-    assert RefereeAvailability.objects.filter(referee__tournament=a).exists()
-    ana = RefereeAvailability.objects.filter(referee__person__last_name="Silva")
+    assert PersonAvailability.objects.filter(person__tournament=a).exists()
+    ana = PersonAvailability.objects.filter(person__last_name="Silva")
     tz = zoneinfo.ZoneInfo(a.timezone)
     assert {(w.starts_at.astimezone(tz).hour, w.ends_at.astimezone(tz).hour) for w in ana} == {
         (10, 16)

@@ -2,7 +2,8 @@
 // The table's role picker shows general roles, the roles of the row's league type, and
 // anything already ticked (built-in roles carry their sport as their type); the grid shows
 // every role to everyone. Unticking a reviewer role that drops submitted reviews asks first
-// (data-drop-warning). Without JS both post through the "Save" fallback button. The filter
+// (data-drop-warning). A save the server refuses having changed nothing (data.revert) puts the
+// row back as it was last saved. Without JS both post through the "Save" fallback button. The filter
 // bar swaps the table in place (tab_swap.js), so listeners hang on the document and the rows
 // are set up again on `content:swapped`.
 (function () {
@@ -48,9 +49,10 @@
     if (toggle) toggle.title = names.join(", ");
   }
 
-  // Staff roles are the tokens that are not a custom role's numeric pk.
+  // Staff roles are the tokens that are not a custom role's numeric pk, and the referee role
+  // (taking it away deletes the referee record, so it is guarded like a staff role).
   function isStaff(box) {
-    return !/^\d+$/.test(box.value);
+    return !/^\d+$/.test(box.value) || box.hasAttribute("data-shown-role");
   }
 
   // The staff roles the server last confirmed this row shows. A save only changes staff
@@ -82,7 +84,11 @@
     }
     return response.json().then(function (data) {
       if (!response.ok || !data.ok) {
-        throw new Error((data.message || "Save failed.") + " Reload the page and try again.");
+        // A refusal that changed nothing puts the row back (data.revert): no reload needed.
+        var reload = data.revert ? "" : " Reload the page and try again.";
+        var error = new Error((data.message || "Save failed.") + reload);
+        error.revert = !!data.revert;
+        throw error;
       }
       return data;
     });
@@ -92,6 +98,29 @@
   // the row's latest state, so saves reach the server in order and none overwrites a newer one.
   var inFlight = {};
   var queued = {};
+  // Each row's league type and ticked roles as the server last saved them (or the page showed).
+  var saved = {};
+
+  function rowState(row) {
+    return {
+      type: rowType(row),
+      roles: Array.prototype.map.call(row.querySelectorAll("[data-role-type]:checked"), function (box) {
+        return box.value;
+      }),
+    };
+  }
+
+  function restore(row) {
+    var state = saved[row.dataset.volunteerRow];
+    if (!state) return;
+    row.querySelectorAll('[data-row-type] input[type="radio"]').forEach(function (radio) {
+      radio.checked = radio.value === state.type;
+    });
+    row.querySelectorAll("[data-role-type]").forEach(function (box) {
+      box.checked = state.roles.indexOf(box.value) !== -1;
+    });
+    syncRoles(row);
+  }
 
   function save(row) {
     var pk = row.dataset.volunteerRow;
@@ -105,6 +134,7 @@
     body.append("row", pk);
     body.append("row_type_" + pk, rowType(row));
     var sentStaff = [];
+    var sent = rowState(row);
     row.querySelectorAll("[data-role-type]:checked").forEach(function (box) {
       body.append("row_roles_" + pk, box.value);
       if (isStaff(box)) sentStaff.push(box.value);
@@ -121,6 +151,7 @@
       .then(readJson)
       .then(function (data) {
         setShownStaff(row, sentStaff);
+        saved[pk] = sent;
         note(data.message, "success");
         // The counts belong to the whole tournament, so they move with every save.
         var stats = document.querySelector("[data-volunteer-stats]");
@@ -128,6 +159,10 @@
       })
       .catch(function (error) {
         var network = error instanceof TypeError;
+        if (error.revert) {
+          delete queued[pk]; // the row goes back to what is saved: nothing is left to send
+          restore(row);
+        }
         note(network ? "Save failed (network error). Reload the page." : error.message, "error");
       })
       .finally(function () {
@@ -172,7 +207,10 @@
   });
 
   function init() {
-    document.querySelectorAll(TABLE + " tr[data-volunteer-row]").forEach(syncRoles);
+    document.querySelectorAll(TABLE + " tr[data-volunteer-row]").forEach(function (row) {
+      saved[row.dataset.volunteerRow] = rowState(row);
+      syncRoles(row);
+    });
     // The manual button is the no-JS fallback; autosave makes it noise.
     var fallback = document.querySelector("[data-table-save-fallback]");
     if (fallback) fallback.hidden = true;

@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from core.activity.audit import created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
-from core.models import Stage, User
+from core.models import PersonAvailability, Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
@@ -23,7 +23,6 @@ from soccer.models import (
     FieldHoursDay,
     Match,
     MatchReferee,
-    RefereeAvailability,
     ScheduleTemplate,
 )
 from soccer.schedule import warnings as registry
@@ -622,7 +621,7 @@ def _lock_tournament_rows(stage) -> None:
         Match.objects.filter(stage__league__tournament=tournament),
         FieldAvailability.objects.filter(field__tournament=tournament),
         FieldHoursDay.objects.filter(field__tournament=tournament),
-        RefereeAvailability.objects.filter(referee__tournament=tournament),
+        PersonAvailability.objects.filter(person__tournament=tournament),
     ):
         # Joined filters must not lock Stage/League ancestors: fixture writers
         # already hold those rows before reading the tournament configuration.

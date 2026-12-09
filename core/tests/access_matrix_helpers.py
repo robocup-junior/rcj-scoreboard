@@ -101,7 +101,7 @@ from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
     ModuleFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeTeamConflictFactory,
     make_soccer_stage,
@@ -408,7 +408,7 @@ def build_world(public: bool) -> World:
         match=match,
         match_referee=MatchRefereeFactory(match=match, referee=referee),
         referee=referee,
-        referee_availability=RefereeAvailabilityFactory(referee=referee),
+        referee_availability=PersonAvailabilityFactory(referee=referee),
         # A team with no match against ``referee``'s assignment, so its row can be removed.
         referee_plan_draft=RefereePlanDraft.objects.create(tournament=tournament),
         referee_conflict=RefereeTeamConflictFactory(

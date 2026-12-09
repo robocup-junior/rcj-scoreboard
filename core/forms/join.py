@@ -2,11 +2,13 @@
 
 from django import forms
 from django.conf import global_settings
+from django.db.models import Case, F, IntegerField, When
 
-from core.calendar.hours import day_label, tournament_days
+from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
+from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
 from core.people.applications import DETAILS
 from core.people.models import Person, Role
-from core.roles import ROLES
+from core.roles import ROLES, SPORTS_ORDERED, Sport
 from core.web.widgets import PickList, RankedChoiceField, RankedPicker
 from documents.review_offers import (
     MIN_TOTAL,
@@ -35,45 +37,56 @@ def wish_choices(tournament):
     )
 
 
-class VolunteerForm(ReviewCountsMixin, forms.Form):
+def wish_label(role) -> str:
+    """A role as the wish picker names it: "Sport: Name" for a role of a sport without a league
+    ("Soccer: Referee", "Rescue: Judge"), one pattern for all; a league role keeps its league's
+    short name ("IR Judge") and a role of no sport its own name."""
+    sport = Sport(role.sport).label if role.sport else ""
+    if role.league_id or not sport:
+        return role.label
+    name = role.name
+    if name.casefold().startswith(sport.casefold()):
+        name = name[len(sport) :].lstrip(": ").strip() or name
+    return f"{sport}: {name[:1].upper()}{name[1:]}"
+
+
+def _sport_rank():
+    """Order roles by sport (general first, then Rescue, OnStage, Soccer), league, name."""
+    return Case(
+        *(When(sport=sport.value, then=n) for n, sport in enumerate(SPORTS_ORDERED, start=1)),
+        default=0,
+        output_field=IntegerField(),
+    )
+
+
+class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin, forms.Form):
     """Names, the role wishes ranked best first (as many as they like), the days they can help
-    and a few details. The e-mail is the signed-in account's. A join link names its roles, so
-    the wishes only add to them; one that enlists referees also asks which leagues they can
-    and want to referee (R32). Wishing a Document reviewer role (or joining through a link that
-    gives one) asks how many of each document of its leagues they can review
+    (the whole day or from-to times) and a few details. The e-mail is the signed-in account's. A
+    join link names its roles, so the wishes only add to them. Wishing the Soccer referee role
+    (or joining through a link that enlists referees) asks the referee card
+    (``core.forms.referee_card``). Wishing a Document reviewer role (or joining through a link
+    that gives one) asks how many of each document of its leagues they can review
     (``documents.review_offers``)."""
 
-    first_name = forms.CharField(max_length=100)
-    last_name = forms.CharField(max_length=100)
+    first_name = forms.CharField(
+        max_length=100, error_messages={"required": "Enter your first name."}
+    )
+    last_name = forms.CharField(
+        max_length=100, error_messages={"required": "Enter your last name."}
+    )
     gender = Person._meta.get_field("gender").formfield(
         widget=PickList(single=True, label="Gender")
     )
-    age = forms.IntegerField(required=False, validators=Person._meta.get_field("age").validators)
+    age = forms.IntegerField(
+        required=False,
+        validators=Person._meta.get_field("age").validators,
+        widget=forms.NumberInput(attrs={"data-field-short": ""}),
+    )
     wish_roles = RankedChoiceField(
         queryset=Role.objects.none(),
         widget=RankedPicker(available_label="Roles", picked_label="Your wishes"),
         label="Roles you would like",
-        help_text="Add the roles you would like and put your first choice at the top.",
-    )
-    leagues = forms.ModelMultipleChoiceField(
-        queryset=None,
-        widget=PickList,
-        required=False,  # ``clean`` asks for one here or under "Want to referee"
-        label="Can referee",
-        help_text="Every league you are able to referee. The planner only gives you these.",
-    )
-    wanted_leagues = forms.ModelMultipleChoiceField(
-        queryset=None,
-        widget=PickList,
-        required=False,
-        label="Want to referee",
-        help_text=(
-            "Of those, the leagues you would prefer. Ticking one here also ticks it under "
-            '"Can referee". The planner gives you these first and the others only when it has to.'
-        ),
-    )
-    days_available = forms.MultipleChoiceField(
-        label="Days you can help", required=False, widget=PickList
+        help_text="Add the roles you'd like, best first.",
     )
     tshirt_size = Person._meta.get_field("tshirt_size").formfield(
         label="T-shirt size", widget=PickList(single=True, label="T-shirt size")
@@ -86,17 +99,29 @@ class VolunteerForm(ReviewCountsMixin, forms.Form):
     application_note = Person._meta.get_field("application_note").formfield(
         label="Note to the organizers",
         widget=forms.Textarea(attrs={"rows": 3}),
-        help_text="Optional, e.g. your experience.",
+        help_text="For example your experience, or something the organizers should change.",
     )
 
-    #: The leagues only offer to referee, nobody needs them now (set in ``__init__``).
-    offer_only = False
+    field_order = (
+        "first_name",
+        "last_name",
+        "gender",
+        "age",
+        "tshirt_size",
+        "languages",
+        "wish_roles",
+    )
 
     def __init__(self, *args, tournament, join_link=None, **kwargs):
         super().__init__(*args, **kwargs)
         roles = wish_choices(tournament)
-        self.fields["wish_roles"].queryset = roles
-        self.fields["wish_roles"].label_from_instance = lambda role: role.label
+        # By sport, then league and name, so each sport's roles sit together. A link that already
+        # signs referees up has no use for the referee wish.
+        wishable = roles.order_by(_sport_rank(), F("league__order").asc(nulls_first=True), "name")
+        if join_link is not None and join_link.enlists_referee:
+            wishable = wishable.exclude(is_referee=True)
+        self.fields["wish_roles"].queryset = wishable
+        self.fields["wish_roles"].label_from_instance = wish_label
         if join_link is not None and join_link.approves_at_once:
             # The link gives its roles at once: nobody would read wishes.
             del self.fields["wish_roles"]
@@ -108,27 +133,24 @@ class VolunteerForm(ReviewCountsMixin, forms.Form):
         self.initial["languages"] = known
         extra = [name for name in known if name not in LANGUAGES]
         self.fields["languages"].choices = [(name, name) for name in [*LANGUAGES, *extra]]
-        self.fields["days_available"].choices = [
-            (day.isoformat(), day_label(day)) for day in tournament_days(tournament)
-        ]
-        leagues = tournament.leagues.order_by("order", "abbrev")
-        if join_link is not None and join_link.enlists_referee and leagues.exists():
-            for name in ("leagues", "wanted_leagues"):
-                self.fields[name].queryset = leagues
-                # League.__str__ appends the tournament, which the page heading already names.
-                self.fields[name].label_from_instance = lambda league: league.name
-            # At once without the referee role, the leagues are an offer to referee that waits
-            # for a decider (Ruling AT): optional.
-            self.offer_only = join_link.approves_at_once and not join_link.gives_referee
-            if self.offer_only:
-                self.fields["leagues"].help_text = (
-                    "Optional: tick leagues to offer to referee. The organizers decide on it; "
-                    "you join as a volunteer now either way."
-                )
-        else:
-            del self.fields["leagues"]
-            del self.fields["wanted_leagues"]
+        self.add_availability_fields(tournament)
+        self.add_referee_card(tournament, roles if "wish_roles" in self.fields else [], join_link)
+        self.card_wish_label = next(
+            (wish_label(r) for r in roles if r.is_referee), "Soccer: Referee"
+        )
         self._add_review_counts(tournament, roles, join_link)
+        # The order of the cards on the page (people/_application_cards.html), which is also the
+        # order of ``error_fields``.
+        self.order_fields(
+            [
+                *self.field_order,
+                *CARD_FIELDS,
+                *(name for name in self.fields if name in self.review_names),
+                DAYS_FIELD,
+                *(name for name in self.fields if name in self.availability_names),
+                "application_note",
+            ]
+        )
 
     #: The least a Document reviewer wish asks for in total (shown in the section).
     review_min = MIN_TOTAL
@@ -156,22 +178,10 @@ class VolunteerForm(ReviewCountsMixin, forms.Form):
             )
         self.add_review_fields(documents)
 
-    def __iter__(self):
-        """The fields but the review numbers, which ``people/_review_counts.html`` lays out."""
-        names = self.review_names
-        return (field for field in super().__iter__() if field.name not in names)
-
     @property
-    def review_after(self) -> str:
-        """The field the review numbers follow: the wishes, else none (they go last)."""
-        return "wish_roles" if "wish_roles" in self.fields else ""
-
-    def clean_wanted_leagues(self):
-        """Wanting a league implies being able to: ``leagues`` then holds both (R32)."""
-        wanted = list(self.cleaned_data.get("wanted_leagues") or [])
-        can = list(self.cleaned_data.get("leagues") or [])
-        self.cleaned_data["leagues"] = can + [league for league in wanted if league not in can]
-        return wanted
+    def error_fields(self) -> list:
+        """The bound fields that have errors, in page order: what ``_error_summary.html`` lists."""
+        return [self[name] for name in self.fields if name in self.errors]
 
     def clean_languages(self) -> str:
         """Stored as before: the names in the list's order, comma-separated."""
@@ -187,13 +197,8 @@ class VolunteerForm(ReviewCountsMixin, forms.Form):
         cleaned = super().clean()
         if self.review_documents:
             self._clean_review_counts(cleaned)
-        if (
-            "leagues" in self.fields
-            and not self.offer_only
-            and not self.errors
-            and not cleaned.get("leagues")
-        ):
-            self.add_error("leagues", "Pick at least one league you can or want to referee.")
+        self.clean_availability(cleaned)
+        self.clean_referee_card(cleaned, cleaned.get("wish_roles") or [])
         return cleaned
 
     def _clean_review_counts(self, cleaned) -> None:

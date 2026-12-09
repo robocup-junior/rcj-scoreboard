@@ -148,6 +148,17 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the referee role release (#590)
+
+Availability moves from referees to people. Until the first production deploy the change lives in
+the initial migrations, not in new ones: core `0001_initial` drops `Person.days_available`, adds
+`Person.application_decided` and the referee answer fields and creates `PersonAvailability`, core
+`0002_initial` adds its person link and constraint, and soccer `0001_initial` drops
+`RefereeAvailability`. `migrate` does nothing on a database that already has them applied,
+and the app then fails on the missing columns and table. Such a database (the Portainer test
+stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
+entered in it before are not carried over.
+
 ## Notes for the rounds-per-stage release (#582)
 
 Rescue rounds belong to a stage now (`RescueRound.stage`, unique per stage). Until the first

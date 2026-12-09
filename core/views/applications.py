@@ -3,8 +3,9 @@ decide (``core.people.applications``), each its own URL, and the decision with i
 
 Approving gives the picked roles in the same step: the picker starts with the first wish's role
 (and the join link's roles, or the tournament's default roles); the server gives only roles the
-picker offered. An approved person whose wishes changed (Ruling G) waits on the Approved tab;
-saving their picker gives the roles and marks the change decided.
+picker offered. An approved person whose application was updated (Ruling G) is marked on the
+Approved tab and settled on the person's page (``core.views.person_page``): this page decides
+only new applications.
 """
 
 import logging
@@ -17,7 +18,6 @@ from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.activity.audit import audit_context
@@ -26,22 +26,24 @@ from core.calendar.hours import day_label, tournament_days
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League, PendingToast
 from core.people.applications import (
-    CHANGED,
     decidable_applications,
-    decidable_count,
     decider_kind,
     decision_defaults,
     offered_roles,
     peer_sports,
     picked_roles,
     prefilled_roles,
-    wishes_changed,
+    shown_wishes,
 )
+from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
-from core.people.service import give_role, notify_grant, set_status
+from core.people.referee_answers import answer_names, describe, keep_decided, may_see_answers
+from core.people.retract import application_email, markers_by_email
+from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
 from core.people.slot_manager import SlotManagerNoticeMixin
-from core.roles import Cap, Sport
+from core.people.updates import keep_application
+from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.views.volunteer_form import _decision_toast_text, approve, make_referee
 from core.web.saved_filters import (
     FilterSpec,
@@ -52,6 +54,7 @@ from core.web.saved_filters import (
 )
 from core.web.ui import tab_items
 from documents.review_offers import offer_labels
+from soccer.models import Referee
 
 logger = logging.getLogger(__name__)
 
@@ -78,15 +81,36 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         return {day.isoformat(): day_label(day) for day in tournament_days(self.tournament)}
 
     @cached_property
+    def role_groups(self) -> list[tuple[str, list[str]]]:
+        """The role names a wish can carry, grouped like the other role lists (general, then
+        each sport; a name once): the tournament's roles, "Volunteer", and "Referee" with
+        Soccer's. A referee role is wished as "Referee" (``REFEREE_WISH``), never by its own
+        name."""
+        by_sport: dict[str, list[str]] = {"": [], **{sport.value: [] for sport in SPORTS_ORDERED}}
+        roles = self.tournament.roles.filter(is_referee=False).order_by("name")
+        for name, sport in roles.values_list("name", "sport"):
+            by_sport.setdefault(sport, []).append(name)
+        by_sport[""].append(VOLUNTEER_WISH)
+        by_sport[Sport.SOCCER].append(REFEREE_WISH)
+        seen: set[str] = set()
+        groups = []
+        for sport, names in by_sport.items():
+            names = [name for name in dict.fromkeys(names) if name not in seen]
+            seen.update(names)
+            if names:
+                label = Sport(sport).label if sport else GENERAL_GROUP_LABEL
+                groups.append((label, names))
+        return groups
+
+    @cached_property
     def role_names(self) -> list[str]:
-        """The role names a wish can carry: the tournament's roles, and the league picks. A
-        referee role is wished as "Referee" (``REFEREE_WISH``), never by its own name."""
-        names = (
-            self.tournament.roles.filter(is_referee=False)
-            .order_by("name")
-            .values_list("name", flat=True)
-        )
-        return list(dict.fromkeys([*names, REFEREE_WISH, VOLUNTEER_WISH]))
+        return [name for _, names in self.role_groups for name in names]
+
+    @cached_property
+    def sees_referee_answers(self) -> bool:
+        """The card on the application says only organizers and the Soccer committee read the
+        answers (``may_see_answers``)."""
+        return may_see_answers(self.staff)
 
     @cached_property
     def filter_spec(self) -> FilterSpec:
@@ -101,17 +125,28 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             multi=frozenset({"sport", "role", "day"}),
         )
 
+    def _people(self, tab):
+        people = self.tournament.people.filter(status=TAB_STATUS[tab])
+        if tab == "approved":
+            # People who applied, and people an organizer added who sent a change since.
+            people = people.filter(
+                Q(applied_at__isnull=False)
+                | Q(wishes_changed_at__isnull=False)
+                | ~Q(application_decided={})
+            )
+        return people
+
     def _rows(self) -> list[Person]:
-        people = self.tournament.people.filter(status=TAB_STATUS[self.tab])
-        if self.tab == "approved":
-            # People who applied, and people an organizer added who sent wishes since.
-            people = people.filter(Q(applied_at__isnull=False) | Q(wishes_changed_at__isnull=False))
+        people = self._people(self.tab)
         # Organizers, committees and volunteers of the application's sport (Ruling AW).
         rows = decidable_applications(
             self.request.user, self.tournament, self.staff, people.order_by("applied_at", "id")
         )
         if self.tab == "approved":
-            rows.sort(key=lambda person: not person.wishes_changed)  # changed wishes first
+            rows.sort(key=lambda person: not person.updated)  # updated applications first
+        whole = whole_day_hours(self.tournament)
+        for person in rows:
+            person.day_picks = day_picks(person, whole=whole)
         return rows
 
     @staticmethod
@@ -128,7 +163,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             names = {name.casefold() for name in values["role"]}
             if not any(wish["role_name"].casefold() in names for wish in wishes):
                 return False
-        return "day" not in values or bool(set(values["day"]) & set(person.days_available or []))
+        return "day" not in values or bool(
+            set(values["day"]) & {day.isoformat() for day in person.day_picks}
+        )
 
     def _offer_sports(self):
         """The sports whose review numbers the caller sees on the rows: every one for
@@ -139,22 +176,51 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         committees = {s.value for s in Sport if Cap.VOLUNTEERS_MANAGE in self.staff.caps(None, s)}
         return committees | peer_sports(self.request.user, self.tournament)
 
+    def _updated_count(self, rows) -> int:
+        """Approved people the caller may decide whose application is updated: new wishes, a
+        note not yet read, or (for those who read the answers) a referee's answers with an open
+        row. On the Approved tab ``rows`` are those people; elsewhere they are looked up."""
+        if self.tab != "approved":
+            rows = decidable_applications(
+                self.request.user,
+                self.tournament,
+                self.staff,
+                self._people("approved").order_by("id"),
+            )
+        return sum(person.updated for person in rows)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         rows = self._rows()
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         people = [person for person in rows if self._matches(person, state.values)]
         offers = offer_labels(people, self._offer_sports())
+        # A person with a referee record has their answers on the person's page, with what
+        # changed; the row keeps the full answers only for someone who has no record yet.
+        with_record = set(
+            Referee.objects.filter(person__in=people).values_list("person_id", flat=True)
+        )
+        waiting_people = [person for person in people if person.pk not in with_record]
+        answer_lookup = (
+            answer_names(waiting_people) if self.sees_referee_answers and waiting_people else None
+        )
         for person in people:
             person.review_offers_shown = offers.get(person.pk, [])
-            person.ranked_wishes = sorted(
-                person.preferred_roles or [], key=lambda wish: wish["rank"]
+            person.ranked_wishes = shown_wishes(person)
+            person.availability_lines = availability_lines(person.day_picks)
+            person.referee_card = (
+                describe(person, answer_lookup)
+                if answer_lookup and person.pk not in with_record
+                else []
             )
-            person.day_labels = [
-                self.days.get(day) or day for day in sorted(person.days_available or [])
-            ]
-            if person.wishes_changed and person.join_link_id:
+            if person.updated and person.join_link_id:
                 person.requested_roles = [role.label for role in person.join_link.roles.all()]
+        # Earlier applications the organizers deleted, matched on the e-mail: theirs alone.
+        organizer = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
+        emails = {person.pk: application_email(person) for person in people} if organizer else {}
+        markers = markers_by_email(self.tournament, emails.values()) if organizer else {}
+        for person in people:
+            person.application_markers = markers.get(emails.get(person.pk), [])
         sport_choices = dict(League.Type.ordered_choices())
         role_choices = {name: name for name in self.role_names}
         ctx.update(
@@ -172,20 +238,20 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 ),
             )
         )
-        changed = decidable_count(
-            self.request.user, self.tournament.slug, self.staff, where=CHANGED
-        )
+        changed = self._updated_count(rows)
         tabs = application_tabs(self, self.tab)
         for item in tabs:
             if item["key"] == "approved" and changed:
-                item["label"] = f"{item['label']} ({changed} changed)"
+                item["label"] = f"{item['label']} ({changed} updated)"
         ctx.update(
             tab=self.tab,
             tabs=tabs,
             changed_count=changed,
+            is_organizer=organizer,
+            retract_count=sum(person.retraction_requested_at is not None for person in people),
             people=people,
             sport_choices=list(sport_choices.items()),
-            role_choices=list(role_choices.items()),
+            role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),
         )
         return ctx
@@ -262,9 +328,9 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
 
     ``approve`` with ``roles`` (role ids; ``roles_shown`` says the picker was posted, else the
     picker's pre-filled roles apply) approves a waiting applicant and gives the roles in one
-    step; on an approved person whose wishes changed (Ruling G) it gives the roles and marks the
-    change decided. ``decline`` declines a waiting applicant. Only roles the picker offered are
-    given, and the new ones are mailed once (Ruling W).
+    step. ``decline`` declines a waiting applicant. Only roles the picker offered are given, and
+    the new ones are mailed once (Ruling W). An approved person is left as they are: their
+    updates are settled on their page.
     """
 
     http_method_names = ["post"]
@@ -278,65 +344,60 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
     def _decide(self, request):
         decision = request.POST.get("decision")
         if decision not in ("approve", "decline"):
-            return self._back(changed=False)
-        changed, newly = False, []
+            return self._back()
+        newly = []
         with transaction.atomic():
             lock_tournament(self.tournament.pk)
             # A double click, or a second decider at the same moment, finds it decided.
             person = Person.objects.select_for_update().filter(pk=self.target.pk).first()
-            changed = person is not None and decision == "approve" and wishes_changed(person)
-            if person is None or not (person.status == Person.Status.APPLIED or changed):
+            if person is None or person.status != Person.Status.APPLIED:
                 person = None
             elif decision == "approve":
-                newly = self._approve(person, changed=changed)
+                newly = self._approve(person)
             else:
                 set_status(person, Person.Status.DECLINED, by=request.user)
         if person is None:
             messages.info(
                 request, f"The application from {self.target.full_name} was already decided."
             )
-            return self._back(changed=False)
+            return self._back()
         if decision == "decline":
             self._notify_denied(person)
             messages.info(request, f"Declined the application from {person.full_name}.")
-            return self._back(changed=False)
+            return self._back()
         referee = (
             person.offers_to_referee
             and self.tournament.referees.filter(person=person, active=True).exists()
         )
-        if not changed:
-            self._notify_approved(person, referee=referee)
+        self._notify_approved(person, referee=referee)
         # One mail for every role this save gave. On approval, the approval mail already says
         # they referee if they offered to: no grant mail for that role alone.
-        covered = not changed and person.offers_to_referee
+        covered = person.offers_to_referee
         mailed = newly if any(not (covered and role.is_referee) for role in newly) else []
         recipient = person.user if person.user_id is not None else person
         if mailed and recipient.email:
             notify_grant(request, recipient, self.tournament, [role.label for role in mailed])
-        if changed:
-            messages.success(request, f"Saved the roles of {person.full_name}.")
-        else:
-            messages.success(
-                request,
-                f"Approved {person.full_name}: now a volunteer"
-                + (" and a referee." if referee else "."),
-            )
-        return self._back(changed=changed)
+        messages.success(
+            request,
+            f"Approved {person.full_name}: now a volunteer"
+            + (" and a referee." if referee else "."),
+        )
+        return self._back()
 
-    def _approve(self, person, *, changed):
-        """Approve ``person`` (or mark their changed wishes decided) and give the picked roles;
-        returns the roles newly given."""
+    def _approve(self, person):
+        """Approve ``person`` and give the picked roles; returns the roles newly given."""
         actor = self.request.user
-        if changed:
-            person.decided_by, person.decided_at = actor, timezone.now()
-            person.wishes_changed_at = None
-            person.save(update_fields=["decided_by", "decided_at", "wishes_changed_at"])
-        else:
-            approve(
-                person,
-                decided_by=actor,
-                disciplines=person.join_link.join_disciplines if person.join_link_id else (),
-            )
+        approve(
+            person,
+            decided_by=actor,
+            disciplines=person.join_link.join_disciplines if person.join_link_id else (),
+        )
+        # Any decider saw the application as it is now: what changes later is "updated".
+        keep_application(person)
+        if may_see_answers(self.staff):
+            # Only organizers and the Soccer committee read the referee answers: a Rescue or
+            # OnStage committee's decision leaves those rows for them.
+            keep_decided(person)
         roles = self._picked(person)
         if person.user_id is not None and not person.user.is_active:
             return []  # a deactivated account gets no roles
@@ -360,12 +421,10 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             return picked_roles(post.getlist("roles"), offered)
         return prefilled_roles(person, offered, decision_defaults(self.tournament, self.decider))
 
-    def _back(self, *, changed):
-        """Back to where the decision was made: Volunteer applications (the Approved tab for
-        changed wishes) for those who see it, else the dashboard."""
+    def _back(self):
+        """Back to Volunteer applications for those who see it, else the dashboard."""
         if Cap.STAFF_GRANT in self.staff.caps():
-            name = "tournament:applications_approved" if changed else "tournament:applications"
-            return redirect(name, slug=self.tournament.slug)
+            return redirect("tournament:applications", slug=self.tournament.slug)
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 
     def _notify_approved(self, person, *, referee):

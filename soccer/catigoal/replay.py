@@ -34,6 +34,7 @@ from core.activity.audit import audit_context, created_changes, log_bulk
 from core.models import (
     Field,
     League,
+    PersonAvailability,
     Stage,
     StageEntry,
     Team,
@@ -54,7 +55,6 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     SoccerStageConfig,
 )
@@ -305,8 +305,8 @@ class Replay:
                     )
             for day in days:
                 date = datetime.date.fromisoformat(day["date"])
-                RefereeAvailability.objects.get_or_create(
-                    referee=ref,
+                PersonAvailability.objects.get_or_create(
+                    person=ref.person,
                     starts_at=datetime.datetime.combine(
                         date, datetime.time.fromisoformat(day["starts"]), tzinfo=self.tz
                     ),

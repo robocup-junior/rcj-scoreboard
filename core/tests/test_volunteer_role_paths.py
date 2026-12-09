@@ -248,7 +248,9 @@ def test_a_committee_cannot_give_another_sports_role_on_its_volunteers_page(
     assert list(volunteer.assignments.values_list("role", flat=True)) == [field.pk]
 
 
-def test_the_form_refuses_a_role_the_caller_may_not_give(tournament, soccer_chair):
+def test_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuses_it(
+    tournament, soccer_chair
+):
     volunteer = PersonFactory(tournament=tournament, email="judy@example.test")
     data = {
         "first_name": volunteer.first_name,
@@ -262,10 +264,11 @@ def test_the_form_refuses_a_role_the_caller_may_not_give(tournament, soccer_chai
         "assigned_roles": [JUDGE],
     }
     form = VolunteerForm(data, instance=volunteer, tournament=tournament, actor=soccer_chair)
-    assert form.is_valid(), form.errors
+    assert not form.is_valid()  # the Decide picker offers a Soccer committee no Rescue role
+    assert "is not one of the available choices" in str(form.errors["assigned_roles"])
 
     with pytest.raises(ValidationError, match=REFUSED_JUDGE), transaction.atomic():
-        form.sync_related(form.save(), granted_by=soccer_chair)
+        assign_roles(volunteer, [JUDGE], by=soccer_chair)
 
     assert not permission_assignments(tournament, key=JUDGE).exists()
 

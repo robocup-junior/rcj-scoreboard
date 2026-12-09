@@ -25,7 +25,7 @@ from soccer.services.advance import advance_state
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
@@ -357,7 +357,9 @@ def test_preview_query_count_bounded(host_client, advanceable, django_assert_max
     target = advanceable(n=8, size=8)
     url = _url(target, "soccer:advance_preview")
     host_client.get(url)
-    with django_assert_max_num_queries(46):  # + the running-tournaments banner
+    with django_assert_max_num_queries(
+        47
+    ):  # + the running-tournaments banner and the sidebar's application link
         assert host_client.get(url).status_code == 200
 
 
@@ -397,7 +399,7 @@ class TestPlannedBracket:
         ref = RefereeFactory(tournament=tournament)
         RefereeLeagueEligibilityFactory(referee=ref, league=league)
         day_start = timezone.make_aware(dt.datetime.combine(tournament.start_date, dt.time(9, 0)))
-        RefereeAvailabilityFactory(
+        PersonAvailabilityFactory(
             referee=ref,
             starts_at=day_start - dt.timedelta(hours=1),
             ends_at=day_start + dt.timedelta(hours=8),

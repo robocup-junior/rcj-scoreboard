@@ -22,8 +22,8 @@
 {% endif %}
 {% if warned_count and not has_errors %}
   <div class="alert alert-warning" role="status">
-    {{ warned_count }} referee{{ warned_count|pluralize }} {{ warned_count|pluralize:"has,have" }} availability windows that overlap or meet (marked &#9888; below).
-    This does not stop the import; check that the windows are what you meant.
+    {{ warned_count }} referee{{ warned_count|pluralize }} {{ warned_count|pluralize:"has,have" }} a warning (marked &#9888; below), such as availability windows that overlap or meet, or availability that replaces what the person gave.
+    This does not stop the import; check that each is what you meant.
   </div>
 {% endif %}
 {% for note in file_warnings %}
