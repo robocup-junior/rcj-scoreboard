@@ -59,7 +59,11 @@ from core.people.csv_import import (
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.grid import grid_groups
 from core.people.models import in_discipline
-from core.people.referee_loss import refuse_referee_loss
+from core.people.referee_loss import (
+    referee_delete_loss,
+    referee_delete_refusal,
+    refuse_referee_loss,
+)
 from core.people.service import (
     REFEREE_ROLE,
     REFEREE_SUMMARY,
@@ -833,17 +837,9 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
         return f"Delete {self.object.full_name}?"
 
     def check_deletable(self) -> str | None:
-        """A person whose referee add-on is on matches stays: the matches name them."""
-        from soccer.models import Match
-
-        matches = Match.objects.filter(match_referees__referee__person=self.object).order_by("pk")
-        if not matches:
-            return None
-        names = ", ".join(str(match) for match in matches)
-        return (
-            f"{self.object.full_name} is the referee of {names}. Remove them from those "
-            "matches first, then delete."
-        )
+        """A person whose referee has a match or a calendar-item seat stays, as when their
+        last referee role is taken away."""
+        return referee_delete_refusal(self.object)
 
     def form_valid(self, form):
         # Their referee add-on has no matches (``check_deletable``): it goes first, as the
@@ -854,10 +850,11 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
         return super().form_valid(form)
 
     def get_confirm_warning(self):
-        return (
+        warning = (
             "Their roles, preferences and ticked experience go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
+        return f"{warning} {referee_delete_loss(self.object) or ''}".strip()
 
 
 class PeopleImportTemplateView(_PeopleManagerMixin, View):

@@ -65,3 +65,27 @@ def refuse_referee_loss(person, tokens, *, shown) -> None:
         raise ValidationError(
             f"{loss} Do it on {person.full_name}'s page, which asks you to confirm."
         )
+
+
+def _referee_roles(person):
+    return [a.role for a in person.assignments.filter(role__is_referee=True).select_related("role")]
+
+
+def referee_delete_refusal(person) -> str | None:
+    """Why deleting ``person`` is refused: the refusal for taking away all their referee roles
+    (a match or a calendar-item seat); None when it is not."""
+    from core.people.service import check_referee_role_free
+
+    try:
+        check_referee_role_free(person, _referee_roles(person))
+    except ValidationError as error:
+        return error.messages[0]
+    return None
+
+
+def referee_delete_loss(person) -> str | None:
+    """What deleting ``person`` takes with their referee record, as when its last role goes;
+    None when there is none or the delete is refused anyway."""
+    if referee_delete_refusal(person):
+        return None
+    return referee_loss(person, (), shown={str(role.pk) for role in _referee_roles(person)})
