@@ -88,7 +88,7 @@ def test_an_oversized_post_is_refused_before_any_parse_work(client, which):
 
     with (
         mock.patch.object(model, "read", side_effect=guarded),
-        mock.patch("rescue.rules.editor_views.check", side_effect=lambda g: guarded(g) and []),
+        mock.patch("rescue.rules.graph.dryrun.check", side_effect=lambda g: guarded(g) and []),
     ):
         for action in ("check", "save"):
             resp = _post(client, url, graph, action)
@@ -152,7 +152,7 @@ def test_a_stored_field_whose_key_is_not_text_does_not_break_apply(bad):
     b.add("x", "list", fields=[{"key": bad, "kind": "number"}, {"key": "a", "kind": "number"}])
     node = next(n for n in b.graph["nodes"] if n["id"] == "x")
     rows = [{"key": "a", "label": "A", "kind": "number", "min": None, "max": None, "options": []}]
-    read_settings(node, b.graph, {"fields": rows})  # must not raise
+    read_settings(node, {"fields": rows})  # must not raise
 
 
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])

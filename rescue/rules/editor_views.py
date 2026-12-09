@@ -23,10 +23,10 @@ from django.shortcuts import redirect, render
 from core.web.nav import safe_next_url
 from rescue.rules import editor_forms, library, preview
 from rescue.rules.graph import changes as graph_changes
-from rescue.rules.graph import dryrun
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, describe, ports_of
-from rescue.rules.graph.check import Problem, check, errors
+from rescue.rules.graph.check import Problem, errors
+from rescue.rules.graph.dryrun import graph_problems
 from rescue.rules.graph.fields import read_settings
 from rescue.rules.graph.summary import summaries_json
 from rescue.rules.graph.units import MAX_ROWS
@@ -108,12 +108,6 @@ def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     if not isinstance(graph.get("name"), str):
         graph["name"] = rule_set.name
     return graph
-
-
-def graph_problems(graph: dict) -> list[Problem]:
-    """The graph check, then the dry run when the check found no error."""
-    found = check(graph)
-    return found if errors(found) else [*found, *dryrun.problems(graph)]
 
 
 def ports_json(graph: dict) -> dict:

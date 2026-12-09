@@ -35,7 +35,7 @@ from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.library import library_rows
 from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
-from rescue.rules.service import NoRuleSet, rule_set_for, wanted_variant
+from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
 RULE_SETS_LIST = "rescue_rule_sets"
@@ -437,6 +437,12 @@ class StageRulesView(
             kind=RescueRuleSet.Kind.STANDARD,
             archived=False,
         )
+        if reason := unusable_reason(row.definition):
+            messages.error(
+                request,
+                f"{row.name} cannot score runs yet: {reason}. Open it in the editor and fix it first.",
+            )
+            return redirect(self.page_url("templates"))
         RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": row})
         messages.success(
             request, f"{stage.name} now scores with {row.name}. Nothing was re-scored."

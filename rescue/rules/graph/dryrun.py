@@ -8,7 +8,7 @@ from itertools import islice, product
 
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.check import Problem
+from rescue.rules.graph.check import Problem, check, errors
 from rescue.rules.graph.evaluate import NodeError, evaluate
 from rescue.rules.graph.units import whole
 
@@ -104,3 +104,9 @@ def problems(graph) -> list[Problem]:
         Problem("error", "dry-run", message, [] if node_id is None else [node_id])
         for node_id, message in found.items()
     ]
+
+
+def graph_problems(graph: dict) -> list[Problem]:
+    """The graph check, then the dry run when the check found no error."""
+    found = check(graph)
+    return found if errors(found) else [*found, *problems(graph)]

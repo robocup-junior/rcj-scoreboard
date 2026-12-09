@@ -8,9 +8,9 @@ import pytest
 
 from rescue.models import RescueRun
 from rescue.rules import preview, rescore
-from rescue.rules.editor_views import graph_problems
 from rescue.rules.graph import dryrun
 from rescue.rules.graph.check import check, errors
+from rescue.rules.graph.dryrun import graph_problems
 from rescue.rules.graph.evaluate import NodeError, evaluate
 from rescue.rules.graph.units import MAX_DIGITS, parse_decimal
 from rescue.rules.service import NoRuleSet, rule_set_for, score_run
@@ -121,6 +121,8 @@ def _negative_time():
     b.link("ten.value", "left.a")
     b.link("t.time", "left.b")
     b.link("left.out", "final.time")
+    b.add("none", "number", "Nothing", value="0")
+    b.link("none.value", "final.score")
     return b.graph
 
 
@@ -129,6 +131,19 @@ def _huge_score():
     b.add("t", "time", "Time", binds="sim.time")
     b.add("n", "number", "A trillion", value="1000000000000")
     b.link("n.value", "final.score")
+    return b.graph
+
+
+def _overflowing_score():
+    """Passes the check and the dry run (a 1 second run scores 10**8), but a 62 second run overflows."""
+    b = GraphBuilder("simulation", "Overflowing score")
+    b.add("t", "time", "Time", binds="sim.time")
+    b.add("k", "number", "A hundred million", value="100000000")
+    b.add("m", "multiply", "Times")
+    b.many(["t.time", "k.value"], "m.factors")
+    b.add("r", "round")
+    b.link("m.out", "r.in")
+    b.link("r.out", "final.score")
     return b.graph
 
 
@@ -166,7 +181,7 @@ def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(clie
     tournament = stage.league.tournament
     _host_client(client, tournament)
     for make, post in (
-        (_huge_score, {"score": 3, "minutes": 1, "seconds": 2}),
+        (_overflowing_score, {"score": 3, "minutes": 1, "seconds": 2}),
         (_negative_time, {"score": 3, "minutes": 1, "seconds": 20}),
     ):
         _use_definition(stage, make())
@@ -175,7 +190,7 @@ def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(clie
         assert resp.status_code == 200 and b"The rules cannot score this run:" in resp.content
         assert b"no scoring rules yet" not in resp.content
         run.refresh_from_db()
-        assert run.status == RescueRun.Status.PENDING and run.score != 10**12
+        assert run.status == RescueRun.Status.PENDING and run.score != 6_200_000_000
     with pytest.raises(NoRuleSet, match="“Final score” gives a time of -70"):
         score_run(run, {"score": 3, "minutes": 1, "seconds": 20})
 
