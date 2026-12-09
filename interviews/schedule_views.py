@@ -14,9 +14,9 @@ from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.calendar.component import mini_context
+from core.calendar.component import plan_calendar
 from core.calendar.hours import tournament_days
-from core.models import Field, tournament_tz
+from core.models import Field
 from core.team_events.service import TeamEventError
 from core.web.widgets import PickList
 from interviews import schedule
@@ -118,10 +118,6 @@ def _kept_text(kept) -> str:
     )
 
 
-def _minutes(moment) -> int:
-    return moment.hour * 60 + moment.minute
-
-
 class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
     """GET shows the form; GET with ``preview`` plans without saving and draws the plan on the
     calendar. POST with ``probe`` checks the slots the host moved there (JSON); POST without
@@ -136,20 +132,7 @@ class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
 
     def calendar(self, slots) -> dict:
         """The small calendar over every day of ``slots`` (as ``preview`` reads it)."""
-        if not slots:
-            return {}
-        tz = tournament_tz(self.tournament)
-        first = min(slots, key=lambda s: s.start)
-        start, end = first.start.astimezone(tz), first.end.astimezone(tz)
-        return mini_context(
-            self.tournament,
-            self.staff,
-            day=start.date().isoformat(),
-            days=sorted({s.start.astimezone(tz).date().isoformat() for s in slots}),
-            start=_minutes(start),
-            end=_minutes(end),
-            held=[first.room.pk],
-        )
+        return plan_calendar(self.tournament, self.staff, [(s.start, s.end, s.room) for s in slots])
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -182,10 +165,15 @@ class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
             rows=list(zip(plan.slots, items, strict=True)),
             items_json=json.dumps(items),
             hidden=[(n, v) for n in FIELDS for v in form.data.getlist(n)],
-            # The calendar shows the rooms and the fields of the planned interviews' sports.
+            # The calendar shows the rooms, other locations and the fields of the planned
+            # interviews' sports (static/js/plan_preview.js reads ``groups``).
             plan_data={
                 "items": items,
-                "sports": sorted({i.league.league_type for s in plan.slots for i in s.interviews}),
+                "groups": [
+                    "room",
+                    "other",
+                    *sorted({i.league.league_type for s in plan.slots for i in s.interviews}),
+                ],
             },
         )
         return ctx

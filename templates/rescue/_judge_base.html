@@ -8,7 +8,7 @@
 {% block tournament_heading %}Judge &middot; {{ run.team.name|default:"Unassigned" }}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Manual edit instead</a>
+  {% if can_edit_run %}<a class="btn btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Manual edit instead</a>{% endif %}
 {% endblock %}
 
 {% block tournament_content %}
@@ -28,12 +28,18 @@
 {% if locked %}
   <div class="alert alert-warning">
     This run is <strong>{{ run.get_status_display }}</strong> and can no longer be scored from the
-    judge UI. Use "Manual edit instead" above for corrections.
+    judge UI. {% if can_edit_run %}Use "Manual edit instead" above for corrections.{% else %}Ask the committee for a correction.{% endif %}
   </div>
 {% elif inspection_blocked %}
   {# The inspection panel above says why; the server refuses a save as well. #}
 {% else %}
 {% block judge_form %}{% endblock %}
+{% if can_no_show %}
+<form method="post" class="mt-3" data-confirm="The team did not come: mark this run as a no show? The score is 0 and the run is locked." data-confirm-label="No show" data-confirm-danger>{% csrf_token %}
+  <input type="hidden" name="no_show" value="1">
+  <button type="submit" class="btn btn-outline-danger">No show</button>
+</form>
+{% endif %}
 {% endif %}
 
 {% block judge_script %}{% endblock %}

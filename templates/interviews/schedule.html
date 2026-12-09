@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static ui %}
-{# The Schedule tab (interviews.schedule_views.ScheduleView): tick interviews, rooms, days and a time window, preview the planned interviews on the calendar (calendar/_mini.html, several days side by side; static/js/interview_schedule.js lets the host drag them and checks them again), the teams that could not be placed, then Schedule saves them as drafts. #}
+{# The Schedule tab (interviews.schedule_views.ScheduleView): tick interviews, rooms, days and a time window, preview the planned interviews on the calendar (calendar/_mini.html, several days side by side; static/js/plan_preview.js lets the host drag them and checks them again), the teams that could not be placed, then Schedule saves them as drafts. #}
 {% block page_title %}Schedule · Interviews · {% endblock %}
 {% block tournament_heading %}Interviews{% endblock %}
 
@@ -87,13 +87,13 @@
 {% endif %}
 
 {% if rows and not tournament.is_archived %}
-<form method="post" action="{{ schedule_url }}" class="d-flex flex-wrap gap-2 align-items-center mt-3" data-interview-plan{% if plan.replaced %} data-confirm-label="Replace and schedule" data-confirm-danger data-confirm="Replace {{ plan.replaced|length }} calendar item{{ plan.replaced|length|pluralize }} and schedule {{ rows|length }} interview{{ rows|length|pluralize }} as drafts?{% if replaced_drafts %} {{ replaced_drafts }} draft{{ replaced_drafts|pluralize:' is,s are' }} deleted.{% endif %}{% if replaced_published %} {{ replaced_published }} published item{{ replaced_published|pluralize:' is,s are' }} cancelled; teams see it when you publish.{% endif %}"{% endif %}>{% csrf_token %}
+<form method="post" action="{{ schedule_url }}" class="d-flex flex-wrap gap-2 align-items-center mt-3" data-plan-form{% if plan.replaced %} data-confirm-label="Replace and schedule" data-confirm-danger data-confirm="Replace {{ plan.replaced|length }} calendar item{{ plan.replaced|length|pluralize }} and schedule {{ rows|length }} interview{{ rows|length|pluralize }} as drafts?{% if replaced_drafts %} {{ replaced_drafts }} draft{{ replaced_drafts|pluralize:' is,s are' }} deleted.{% endif %}{% if replaced_published %} {{ replaced_published }} published item{{ replaced_published|pluralize:' is,s are' }} cancelled; teams see it when you publish.{% endif %}"{% endif %}>{% csrf_token %}
   {% for name, value in hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <input type="hidden" name="items" value="{{ items_json }}">
   <button type="submit" class="btn btn-primary">Schedule</button>
   <span class="muted">Saves the planned interviews as draft calendar items; publish them on the calendar.</span>
 </form>
 {% endif %}
-{% if rows %}{{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/interview_schedule.js' %}" defer></script>{% endif %}
+{% if rows %}{{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/plan_preview.js' %}" defer></script>{% endif %}
 {% endif %}
 {% endblock %}

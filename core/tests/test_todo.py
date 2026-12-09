@@ -332,11 +332,13 @@ def test_rescue_setup_items_and_main_stage_map(rescue):
     assert not _by_step(items, "ranking_settings", stage).required
     rescue_factories.RescueMapFactory(stage=stage, is_finished=True)
     rescue_factories.RescueFieldFactory(tournament=rescue.tournament)
-    rescue_factories.RescueRoundFactory(tournament=rescue.tournament)
     TeamFactory(league=rescue)
     items = _items(rescue)
-    for step in ("map", "fields", "rounds", "teams"):
+    for step in ("map", "fields", "teams"):
         assert _by_step(items, step, stage if step == "map" else None).done, step
+    assert _by_step(items, "schedule_runs", stage).hint == "Set up the rounds first."
+    rescue_factories.RescueRoundFactory(stage=stage)
+    assert _by_step(_items(rescue), "schedule_runs", stage).hint == ""
 
 
 def test_rescue_run_past_its_start_without_a_score_is_overdue(rescue):

@@ -47,7 +47,6 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=SCHEDULE_EDIT)": {
         "rescue:stage_run",
         "rescue:stage_runs",
-        "rescue:stage_schedule",
         "tournament:team_event_list",
         "tournament:calendar_reminders",
     },
@@ -119,8 +118,6 @@ EXPECTED_GATES = {
         "tournament:team_import_example",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
-        "rescue:round_delete",
-        "rescue:rounds",
         "rescue:ranking_overall",
         "rescue:ranking_runs",
         "rescue:ranking_documents",
@@ -186,11 +183,14 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(RESULTS_ENTER)": {
         "rescue:stage_run_edit",
+        "rescue:stage_run_inspection_confirm",
+        "rescue:stage_technical_challenge",
+    },
+    # Result staff or the judge seated on the run.
+    "CapabilityRequiredMixin(RESULTS_ENTER; has_required_role=JudgeRunViewBase)": {
         "rescue:stage_run_judge_line",
         "rescue:stage_run_judge_maze",
         "rescue:stage_run_judge_simulation",
-        "rescue:stage_run_inspection_confirm",
-        "rescue:stage_technical_challenge",
     },
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer)": {
         "soccer:dashboard_jump_to_match",

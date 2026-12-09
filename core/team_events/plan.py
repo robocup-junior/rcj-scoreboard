@@ -162,15 +162,11 @@ def _busy(tournament, team_ids, table_ids):
         tables[hold.location_id].append((hold.start, hold.end))
     from core.team_events.overlaps import run_end
 
-    for run in (
-        RescueRun.objects.filter(
-            stage__league__tournament=tournament,
-            team_id__in=list(team_ids),
-            start_time__isnull=False,
-        )
-        .exclude(status=RescueRun.Status.CANCELLED)
-        .select_related("round", "map")
-    ):
+    for run in RescueRun.objects.filter(
+        stage__league__tournament=tournament,
+        team_id__in=list(team_ids),
+        start_time__isnull=False,
+    ).select_related("round", "map"):
         teams[run.team_id].append((run.start_time, run_end(run)))
     for team_id, spans in team_event_intervals(tournament, team_ids).items():
         teams.setdefault(team_id, []).extend(spans)

@@ -63,7 +63,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
     FieldFactory(tournament=world.tournament, name="Zq Field 22").leagues.add(so, rl)
     RoleFactory(tournament=world.tournament, name="Zq Role 23")
     arena = RescueFieldFactory(tournament=world.tournament, name="Zq Arena 33")
-    for run in world.run.values():  # the run overview lists the arenas its runs use
+    for run in world.run.values():  # the Runs page lists the arenas its runs use
         run.field = arena
         run.save(update_fields=["field"])
     # A second approved volunteer with a login: the dashboard's "Approved volunteers" panel

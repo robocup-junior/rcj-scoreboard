@@ -269,12 +269,12 @@ def test_catigoal_external_ref_only_change_is_logged():
 def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
     stage = _run_stage(tournament)
     teams = [TeamFactory(league=stage.league, name=f"Team{i}") for i in range(2)]
-    round_ = RescueRoundFactory(tournament=tournament, name="R1")
+    round_ = RescueRoundFactory(stage=stage, name="R1")
     field = RescueFieldFactory(tournament=tournament, name="F1")
     map_ = RescueMapFactory(stage=stage, name="M1")
     before = snapshot()
     url = reverse(
-        "rescue:stage_schedule",
+        "rescue:stage_runs",
         kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
     )
     rows = "".join(
@@ -283,9 +283,17 @@ def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
     )
     upload = io.BytesIO(("Round,Team,Map,Field,StartTime,NormalizationGroupId\n" + rows).encode())
     upload.name = "schedule.csv"
-    host_client.post(url, {"action": "import_csv", "file": upload})
+    preview = host_client.post(url, {"action": "import_csv", "file": upload})
 
-    host_client.post(url, {"action": "execute"})
+    host_client.post(
+        url,
+        {
+            "action": "save",
+            "source": "csv",
+            "items": preview.context["items_json"],
+            "plan_state": preview.context["plan_state"],
+        },
+    )
 
     created = new_entries(before, RescueRun, LogEntry.Action.CREATE)
     assert created.count() == 2

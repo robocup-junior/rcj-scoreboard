@@ -258,9 +258,9 @@ def test_the_current_leagues_stages_start_open_and_the_others_folded(
 @pytest.mark.parametrize(
     ("staff_role", "shown", "hidden"),
     [
-        (None, {"Rounds", "Documents", "Referees", "Enter results", "People"}, set()),
-        ("rescue.committee", {"Rounds", "Documents", "People"}, {"Enter results"}),
-        ("soccer.committee", {"Referees", "Enter results", "People"}, {"Rounds"}),
+        (None, {"Ranking", "Documents", "Referees", "Enter results", "People"}, set()),
+        ("rescue.committee", {"Ranking", "Documents", "People"}, {"Enter results"}),
+        ("soccer.committee", {"Referees", "Enter results", "People"}, set()),
     ],
 )
 def test_sport_tools_follow_the_callers_roles(

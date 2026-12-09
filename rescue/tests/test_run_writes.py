@@ -107,7 +107,7 @@ def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monk
 def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(monkeypatch):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, status=RescueRun.Status.READY)
+    run = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
     host = Client()
     host.force_login(_member(tournament, TournamentMembership.Role.HOST))
     url = _url("stage_run_edit", tournament, stage, run)
@@ -115,7 +115,7 @@ def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(mon
     data = {
         "field": run.field_id,
         "map": run.map_id,
-        "status": RescueRun.Status.READY,
+        "status": RescueRun.Status.PENDING,
         "score": 0,
         "time_seconds": 0,
         "adjustment": 0,

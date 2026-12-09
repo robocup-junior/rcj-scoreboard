@@ -21,7 +21,7 @@ def world(public_tournament):
     stage = StageFactory(
         league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
     )
-    r1, r2 = (RescueRoundFactory(tournament=public_tournament, name=n) for n in ("R1", "R2"))
+    r1, r2 = (RescueRoundFactory(stage=stage, name=n) for n in ("R1", "R2"))
     return {"league": league, "stage": stage, "r1": r1, "r2": r2, "slug": public_tournament.slug}
 
 
@@ -142,3 +142,28 @@ def test_a_user_without_rights_in_the_league_cannot_publish(client_for, world):
     world["league"].refresh_from_db()
     assert world["league"].final_ranking_published_at is None
     assert not world["stage"].rescue_published_rounds.exists()
+
+
+def test_each_stage_publishes_and_ranks_its_own_rounds(client, client_for, world):
+    final = StageFactory(
+        league=world["league"], league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
+    )
+    final_r1 = RescueRoundFactory(stage=final, name="R1")
+    team = TeamFactory(league=world["league"], name="Alpha")
+    _run(world, team, world["r1"], 40)
+    _run(world, team, world["r2"], 30)
+    RescueRunFactory(
+        stage=final, team=team, round=final_r1, score=99, status=RescueRun.Status.SCORED
+    )
+
+    # A round of another stage posted with this stage's form is not published.
+    _publish_rounds(client_for("rescue.committee"), world, world["r1"], final_r1)
+
+    assert list(world["stage"].rescue_published_rounds.values_list("round", flat=True)) == [
+        world["r1"].pk
+    ]
+    html = _standings(client, world)
+    assert ">40<" in html and ">99<" not in html
+    # One counting run per (team, round): the stages' two R1 rounds never merge.
+    assert compute_ranking(world["stage"])[0][0].final_score == 70
+    assert compute_ranking(final)[0][0].final_score == 99

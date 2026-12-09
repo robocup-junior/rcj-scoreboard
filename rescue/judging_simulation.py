@@ -3,7 +3,7 @@
 Rescue Simulation is a first-class stage type
 (``rescue.constants.RESCUE_STAGE_TYPE_SIMULATION``) and a full run stage:
 ``rescue.models.RUN_STAGE_TYPES`` includes it, so the schedule
-generator, ``RescueRunForm``, the run overview and ranking all work for
+generator, ``RescueRunForm``, the Runs page and ranking all work for
 it. It owns no maps -- ``rescue.models.MAP_STAGE_TYPES`` is Line/Maze
 only, matching ``models/simRun.js``, which carries no ``map`` field.
 This view only edits an *existing* ``RescueRun`` row, exactly like
@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from django import forms
 from django.contrib import messages
-from django.shortcuts import redirect, render
+from django.shortcuts import render
 
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging_views import JudgeRunViewBase
@@ -69,15 +69,11 @@ class SimulationJudgeForm(forms.Form):
 class RescueSimulationJudgeView(JudgeRunViewBase):
     """Judge scoring page for one Rescue Simulation run.
 
-    Same permission as the manual ``RescueRunEditView``
-    (``Cap.RESULTS_ENTER``) plus a
-    judge-UI-only locked-status guard (``LOCKED_JUDGE_RUN_STATUSES`` in
-    :mod:`rescue.run_writes`, checked under a row lock on POST).
-    The plain manual edit form (``RescueRunEditView``) stays available for
-    corrections past that guard (a SIGNED run only for hosts) -- matching
-    how the source CMS also keeps quick admin score edits alongside its
-    judge UI (this view is the *alternative* richer entry point, not a
-    replacement).
+    Opened by result staff (``Cap.RESULTS_ENTER``) and by the judge seated on the run
+    (``JudgeRunViewBase``), with a judge-UI-only locked-status guard (``LOCKED_JUDGE_RUN_STATUSES``
+    in :mod:`rescue.run_writes`, checked under a row lock on POST). The plain manual edit form
+    (``RescueRunEditView``, result staff only) stays available for corrections past that guard,
+    as the source CMS keeps quick admin score edits beside its judge UI.
     """
 
     template_name = "rescue/judge_simulation.html"
@@ -85,17 +81,8 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
     judge_url_name = "rescue:stage_run_judge_simulation"
 
     def _locked_response(self, request, stage, run):
-        messages.error(
-            request,
-            f"This run is {run.get_status_display()} and can no longer be judged "
-            "here. Use the manual edit form for corrections.",
-        )
-        return redirect(
-            "rescue:stage_runs",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-        )
+        messages.error(request, "This run is locked and can no longer be judged.")
+        return self._after_judging(stage, run)  # staff back to the Runs page
 
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted form."""

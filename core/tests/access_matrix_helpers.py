@@ -93,7 +93,6 @@ from rescue.tests.factories import (
     RescueFieldFactory,
     RescueMapFactory,
     RescueMazeMapFactory,
-    RescueRoundFactory,
     RescueRunFactory,
 )
 from soccer.models import RefereePlanDraft
@@ -300,7 +299,6 @@ class World:
     template: object
     rescue_field: object
     room: object
-    rescue_round: object
     shortlink: object
     volunteer: object
     volunteer_role: object
@@ -427,7 +425,6 @@ def build_world(public: bool) -> World:
         template=MailTemplateFactory(tournament=tournament),
         rescue_field=rescue_field,
         room=FieldFactory(tournament=tournament, group="room", name="Room 1", short_name="R1"),
-        rescue_round=RescueRoundFactory(tournament=tournament),
         shortlink=ShortLinkFactory(),
         volunteer=PersonFactory(tournament=tournament),
         volunteer_role=RoleFactory(tournament=tournament),
@@ -490,7 +487,6 @@ _PK_KINDS = [
     ("/fields/locations/<int:pk>/", "field"),
     ("/fields/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
-    ("/rounds/<int:pk>/", "rescue_round"),
     ("/mail/sent/<int:pk>/", "email"),
     ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
@@ -517,7 +513,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "team": world.team[sport],
             "field": world.rescue_field if sport == RESCUE else world.field,
             "referee": world.referee,
-            "rescue_round": world.rescue_round,
             "email": world.email,
             "draft": world.draft,
             "template": world.template,

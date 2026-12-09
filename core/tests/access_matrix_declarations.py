@@ -326,8 +326,6 @@ CAPABILITIES = {
     "soccer:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
     "rescue:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "onstage:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE),
-    "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
-    "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -370,7 +368,6 @@ CAPABILITIES = {
     "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_export": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_schedule": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_run": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_ranking": CapabilityRule(Cap.RANKING_VIEW, "league"),
@@ -445,7 +442,6 @@ EMPTY_POST_404 = frozenset(
         "documents:review_clear_conflict",  # reviewer
         "documents:reviewers",  # action
         "documents:hub",  # action
-        "rescue:stage_schedule",  # action
         "soccer:ranking_overall",  # action
         "soccer:ranking_matches",  # action
         "soccer:ranking_documents",  # action
@@ -454,6 +450,7 @@ EMPTY_POST_404 = frozenset(
         "rescue:ranking_documents",  # action
         "soccer:ranking_interviews",  # action
         "rescue:ranking_interviews",  # action
+        "rescue:stage_runs",  # action
         "interviews:assignments",  # action
         "interviews:templates",  # action
         "interviews:interview_add",  # league
