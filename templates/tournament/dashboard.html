@@ -1,38 +1,14 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz picklist_tags %}
+{% load static %}
+{% comment %}
+  The tournament dashboard. Two pages in one view (core.views.tournament.TournamentDashboardView):
+  committee and hosts get the workspace (_dashboard_staff.html: what is waiting first, the
+  tournament's facts and leagues beside it); everyone else gets the public page
+  (_dashboard_public.html: hero, their tasks, calendar, leagues). No action buttons at the top:
+  the sidebar links the pages, Edit settings sits in the Tournament card.
+{% endcomment %}
 
-{% block tournament_actions %}
-{% if not public_view %}
-  <a class="btn" href="{% url 'soccer:schedule' slug=tournament.slug %}">Schedule</a>
-  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
-  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:locations' slug=tournament.slug %}">Fields &amp; rooms</a>{% endif %}
-  {% if "tournament.settings" in caps %}
-    <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
-    <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}" class="d-inline">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="open">
-      <button type="submit" class="btn">Setup wizard</button>
-    </form>
-  {% endif %}
-  {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
-    <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
-          class="d-inline" data-confirm-label="Re-fetch and sync from CatiGoal" data-confirm="{{ catigoal_refresh_note }}">
-      {% csrf_token %}
-      <button type="submit" class="btn" data-catigoal-refresh
-              title="Re-fetch the latest data from CatiGoal and sync it here">
-        ↻ Refresh from CatiGoal
-      </button>
-    </form>
-  {% endif %}
-  {% if "tournament.settings" in caps %}
-    <a class="btn" href="{% url 'tournament:archive' slug=tournament.slug %}">
-      {% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %}
-    </a>
-    <a class="btn btn-outline-danger"
-       href="{% url 'tournament:delete' slug=tournament.slug %}">Delete</a>
-  {% endif %}
-{% endif %}
-{% endblock %}
+{% block tournament_actions %}{% endblock %}
 
 {# Visitors and people below the committee: a hero instead of the workspace head. #}
 {% block tournament_head %}{% if public_view %}
@@ -55,309 +31,22 @@
     {% endif %}
     {% if tournament.description %}<div class="pub-hero-desc">{{ tournament.description|linebreaksbr }}</div>{% endif %}
   </section>
-{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% else %}
+  <div class="main-head">
+    <div>
+      <div class="eyebrow">tournament · {{ tournament.slug }}</div>
+      <h1>{{ tournament.name }}</h1>
+      <div class="sub">
+        {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
+        {% if tournament.is_archived %}<span class="pill mute">archived</span>{% endif %}
+        <span class="mono">{{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
+        · {{ tournament.get_region_display }} · {{ team_total }} team{{ team_total|pluralize }} · {{ leagues|length }} league{{ leagues|length|pluralize }}
+      </div>
+    </div>
+  </div>
+{% endif %}{% endblock %}
 
 {% block tournament_content %}
-{% if "tournament.settings" in caps %}
-<div class="d-flex flex-wrap gap-2 align-items-center mb-3" data-visibility-strip>
-      {% if tournament.is_public %}
-        <span class="pill ok">public</span>
-        <span class="small text-muted">Anyone with the link can see the published schedule and the results.</span>
-      {% else %}
-        <span class="pill mute">private</span>
-        <span class="small text-muted">Only people with a role, team or request at the tournament, and admins, can see it.</span>
-      {% endif %}
-      {% if "tournament.settings" in caps and not tournament.is_archived %}
-        <form method="post" action="{% url 'tournament:visibility' slug=tournament.slug %}" class="d-inline">
-          {% csrf_token %}
-          {% if tournament.is_public %}
-            <button class="btn btn-sm" type="submit" name="public" value="0" data-make-private>Make private</button>
-          {% else %}
-            <button class="btn btn-sm btn-primary" type="submit" name="public" value="1" data-make-public>Make public</button>
-          {% endif %}
-        </form>
-      {% endif %}
-      <div class="small text-muted w-100">A shortcut: the same setting is in <a href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a> (Public).</div>
-      <div class="mt-1"><span class="small text-muted">Public link</span>
-        <input class="form-control form-control-sm d-inline-block mono" style="width:min(28rem,100%)" readonly aria-label="Public link" data-public-link value="{{ request.scheme }}://{{ request.get_host }}{% url 'tournament:dashboard' slug=tournament.slug %}" onfocus="this.select()">
-        {% if not tournament.is_public %}<span class="small text-muted">(works for visitors once the tournament is public)</span>{% endif %}
-      </div>
-</div>
-{% endif %}
-{% if wizard_open %}
-  <div class="alert alert-warning wizard-banner" role="status" id="wizard-banner">
-    <strong>Setup wizard incomplete</strong>
-    <span>{{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (steps you skipped count). The same steps are in the to-do list below.</span>
-    <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="open">
-      <button type="submit" class="btn btn-sm btn-primary">Go back to Setup Wizard</button>
-    </form>
-  </div>
-{% endif %}
-
-
-{% if decidable_requests or peer_rows %}
-  <div class="panel" aria-labelledby="decide-title">
-    <div class="panel-head"><div class="panel-title" id="decide-title">Waiting for approval <span class="muted">· {{ decidable_requests|length }}</span></div></div>
-    <div class="panel-body">
-      {% if not decidable_requests %}<p class="muted mb-2">Nobody is waiting for approval.</p>{% endif %}
-      {% for req in decidable_requests %}
-        {% url 'tournament:application_decide' slug=tournament.slug pk=req.pk as decide_action %}
-        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-          <span><strong>{{ req.full_name }}</strong>{% if req.offers_to_referee %} · referee{% endif %}{% for league in req.wish_leagues %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.application_note %} · {{ req.application_note|truncatechars:80 }}{% endif %}</span>
-          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<details class="mb-1"><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}</details><button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve</button></form>
-          <form method="post" action="{{ decide_action }}" class="d-inline" data-confirm-label="Decline the application" data-confirm="Decline the application from {{ req.full_name }}? They get an email and can apply again later.">{% csrf_token %}<button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button></form>
-        </div>
-      {% endfor %}
-      {% if peer_rows %}{% include "tournament/_volunteer_panel.html" %}{% endif %}
-    </div>
-  </div>
-{% endif %}
-
-{% if public_view and request.user.is_authenticated %}{% if nav_my_matches_url or nav_my_reviews_url or nav_my_inspections_url or nav_my_interviews_url or "results.enter" in nav_soccer_caps or my_tasks.teams or my_tasks.pending_request or "schedule.view" in nav_caps or "mail.send" in nav_caps %}
-<div class="panel dash-tasks" aria-labelledby="tasks-title" data-my-tasks>
-  <div class="panel-head"><div class="panel-title" id="tasks-title">Your tasks here</div></div>
-  <ul class="dash-task-list">
-    {% if nav_my_matches_url %}
-      <li>
-        <span class="dash-task-icon" aria-hidden="true">◷</span>
-        <a href="{{ nav_my_matches_url }}">My matches</a>
-        {% with a=my_tasks.next_match %}
-          {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
-          {% else %}<span class="muted">no upcoming matches</span>{% endif %}
-        {% endwith %}
-      </li>
-    {% endif %}
-    {% if nav_my_reviews_url %}
-      <li><span class="dash-task-icon" aria-hidden="true">✓</span><a href="{{ nav_my_reviews_url }}">My reviews</a>
-        <span class="muted">{% if my_tasks.review_count %}{{ my_tasks.review_count }} to do{% else %}nothing to do{% endif %}</span></li>
-    {% endif %}
-    {% if nav_my_inspections_url %}
-      <li><span class="dash-task-icon" aria-hidden="true">▢</span><a href="{{ nav_my_inspections_url }}">My inspections</a></li>
-    {% endif %}
-    {% if nav_my_interviews_url %}
-      <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{{ nav_my_interviews_url }}">My interviews</a></li>
-    {% endif %}
-    {% if "results.enter" in nav_soccer_caps %}
-      <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{% url 'soccer:results_entry' slug=tournament.slug %}">Enter results</a></li>
-    {% endif %}
-    {% for team in my_tasks.teams %}
-      <li><span class="dash-task-icon" aria-hidden="true">◍</span><a href="{% url 'portal:home' slug=tournament.slug team_pk=team.pk %}">{{ team.name }}</a> <span class="muted">your team's schedule · {{ team.league.name }}</span></li>
-    {% endfor %}
-    {% if my_tasks.pending_request %}
-      <li><span class="dash-task-icon" aria-hidden="true">…</span><span class="pill warn">Waiting for approval</span> <span class="muted">Your request to help here is waiting for an organizer.</span></li>
-    {% endif %}
-    {% if "schedule.view" in nav_caps %}
-      <li><span class="dash-task-icon" aria-hidden="true">▤</span><a href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a></li>
-    {% endif %}
-    {% if "mail.send" in nav_caps %}
-      <li><span class="dash-task-icon" aria-hidden="true">&#9993;</span><a href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Messages</a></li>
-    {% endif %}
-  </ul>
-</div>
-{% endif %}{% endif %}
-
-{% if schedule_teams %}
-<div class="panel team-finder" aria-labelledby="finder-title">
-  <div class="panel-head"><div class="panel-title" id="finder-title">Find your team</div></div>
-  {# A single pick list of the teams; picking one only fills the field; the button opens its page (GET ?team=<pk>), with or without JavaScript. #}
-  <form method="get" class="panel-body team-finder-form" data-team-finder data-pl-no-submit>
-    <div class="form-label" id="schedule-team-label">Team name</div>
-    <div class="team-finder-row">
-      <div class="team-finder-pick">{% picklist "team" team_finder_choices single=True rows=8 empty="Choose a team" search_label="Type a team or league" label="Team name" id="schedule-team" %}</div>
-      <button class="btn btn-primary team-finder-go" type="submit" aria-label="Open the team's page" title="Open the team's page"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg></button>
-    </div>
-  </form>
-</div>
-{% endif %}
-
-{% if public_view %}
-<div class="panel" id="tournament-calendar" aria-labelledby="calendar-title">
-  <div class="panel-head"><div class="panel-title" id="calendar-title">Calendar</div></div>
-  <div class="panel-body">{% include "calendar/_readonly.html" with cal=public_calendar %}</div>
-</div>
-<div class="panel" aria-labelledby="leagues-title">
-  <div class="panel-head"><div class="panel-title" id="leagues-title">Leagues <span class="muted">· {{ league_cards|length }}</span></div></div>
-  {% if league_cards %}
-    <div class="pub-league-grid">
-      {% for league in league_cards %}
-        <div class="pub-league">
-          <span class="pub-league-sport">{% if league.sport %}<span aria-hidden="true">{{ league.sport.icon }}</span> {{ league.sport.label }}{% endif %}</span>
-          <a class="pub-league-name" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>
-          <span class="pub-league-meta">{{ league.team_count }} team{{ league.team_count|pluralize }}{% if league.public_url %}<a class="pub-league-go" href="{{ league.public_url }}">{% if league.league_type == "soccer" %}Standings{% else %}Results{% endif %} →</a>{% endif %}</span>
-        </div>
-      {% endfor %}
-    </div>
-  {% else %}
-    <div class="panel-empty">No leagues yet.</div>
-  {% endif %}
-</div>
-{% endif %}
-
-{% if other_events %}
-<div class="panel" id="other-events">
-  <div class="panel-head"><div class="panel-title">Other calendar items <span class="muted">· {{ other_events|length }}</span></div></div>
-  <ul class="event-list" aria-label="Other calendar items">
-    {% for event in other_events %}
-      <li class="event-item">
-        {% timezone tournament.timezone %}
-          <div class="event-when"><span class="event-day">{{ event.starts_at|date:"D j M" }}</span><span class="mono">{{ event.starts_at|date:"H:i" }}&ndash;{{ event.ends_at|date:"H:i" }}</span></div>
-        {% endtimezone %}
-        <div class="event-what">
-          <div class="event-name">{{ event.name }} <span class="pill mute">{{ event.get_kind_display }}</span></div>
-          <div class="event-meta muted">
-            {% if event.place_label %}<span>&#128205; {{ event.place_label }}</span>{% endif %}
-            {% if event.leagues.all or event.teams.all %}<span>For {% for league in event.leagues.all %}{{ league.abbrev }}{% if not forloop.last or event.teams.all %}, {% endif %}{% endfor %}{% for team in event.teams.all %}{{ team.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
-          </div>
-        </div>
-      </li>
-    {% endfor %}
-  </ul>
-</div>
-{% endif %}
-{% if "results.enter" in nav_soccer_caps and not public_view %}
-  <div class="mb-3">
-    <a class="btn btn-primary"
-       href="{% url 'soccer:results_entry' slug=tournament.slug %}">
-      Enter results →
-    </a>
-  </div>
-{% endif %}
-
-{% if join_links %}
-  <div class="panel" aria-labelledby="invite-title">
-    <div class="panel-head">
-      <div class="panel-title" id="invite-title">Invite people</div>
-    </div>
-    <div class="panel-body">
-      <p class="mb-2">
-        Share a link or QR code with volunteers who want to help. They sign in and send a
-        request, and the people who may decide requests approve it.
-      </p>
-      {% for entry in join_links %}{% include "join/_join_link.html" %}{% endfor %}
-    </div>
-  </div>
-{% endif %}
-
-{% if todo_groups and dates_in_past and not tournament.is_archived %}
-  <div class="alert alert-info" role="note" data-dates-in-past>
-    <strong>This tournament's dates are in the past</strong> ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so everything with a date below shows as overdue. That is expected when you re-run or replay an old tournament. To plan a new one,
-    {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">change the dates</a>{% else %}ask an organizer to change the dates{% endif %}.
-  </div>
-{% endif %}
-{% if todo_groups %}
-<div class="panel" id="todo-dashboard" data-todo-tournament="{{ tournament.slug }}">
-  <div class="panel-head">
-    <div class="panel-title">To do <span class="muted">· from setup to winners</span></div>
-    {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
-    <div class="todo-filter" data-todo-filter hidden>{% picklist "todo_league" todo_filter_choices single=True popover="Show" empty="all leagues" label="Filter the to-do list by league" id="todo-filter" %}</div>
-  </div>
-  {% for group in todo_groups %}
-    <section class="todo-league" data-todo-league="{{ group.key }}"{% if not group.abbrev %} data-todo-wide{% endif %}>
-      <h2 class="todo-league-head panel-title" style="padding:10px 12px 0;font-size:14px">
-        <button type="button" class="btn btn-sm btn-link todo-toggle" aria-expanded="true"
-                aria-controls="todo-body-{{ group.key }}">
-          {{ group.label }}
-          <span class="muted">· {{ group.panel.open_count }} open</span>
-        </button>
-        {% if group.abbrev %}<a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=group.abbrev %}">Open league</a>{% endif %}
-      </h2>
-      <div class="todo-body" id="todo-body-{{ group.key }}">
-        {% include "todo/_list.html" with panel=group.panel next_url=request.path others_open=group.others_open is_tournament=group.tournament_wide %}
-      </div>
-    </section>
-  {% endfor %}
-</div>
-<script src="{% static 'js/todo_panel.js' %}" defer></script>
-{% endif %}
-
-{% if notify %}{% include "notifications/_toggle.html" %}{% endif %}
-{% if not public_view %}
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">Properties</div>
-  </div>
-  <dl class="kv">
-    <dt>Region</dt>
-    <dd>{{ tournament.get_region_display }}</dd>
-
-    <dt>Dates</dt>
-    <dd class="mono">
-      {{ tournament.start_date|date:"Y-m-d" }} → {{ tournament.end_date|date:"Y-m-d" }}
-    </dd>
-
-    <dt>Hours</dt>
-    <dd class="mono">{{ tournament.time_window|default:"not set" }}</dd>
-
-    <dt>Timezone</dt>
-    <dd class="mono">{{ tournament.timezone }}</dd>
-
-    <dt>Visibility</dt>
-    <dd>
-      {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
-      {% if tournament.is_archived %}
-        <span class="pill mute" title="Archived {% timezone tournament.timezone %}{{ tournament.archived_at|date:'Y-m-d' }}{% endtimezone %}">archived</span>
-      {% endif %}
-    </dd>
-
-
-    {% if tournament.description %}
-      <dt>Description</dt>
-      <dd class="desc">{{ tournament.description|linebreaksbr }}</dd>
-    {% endif %}
-  </dl>
-</div>
-
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">
-      Leagues <span class="muted">· {{ leagues|length }}</span>
-    </div>
-    {% if "tournament.leagues.manage" in caps %}
-      <a class="btn btn-sm btn-primary"
-         href="{% url 'tournament:league_create' slug=tournament.slug %}?next={{ request.path|urlencode }}">Add league</a>
-    {% endif %}
-  </div>
-  {% if leagues %}
-    <div class="leagues-list">
-      {% for league in leagues %}
-        <a class="league-row"
-           href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">
-          <span class="lg-code">{{ league.abbrev }}</span>
-          <span class="league-name">{{ league.name }}</span>
-          <span class="league-meta">order {{ league.order }}</span>
-        </a>
-      {% endfor %}
-    </div>
-  {% else %}
-    <div class="panel-empty">
-      No leagues yet.
-      {% if "tournament.leagues.manage" in caps %}
-        <a href="{% url 'tournament:league_create' slug=tournament.slug %}?next={{ request.path|urlencode }}">Add league</a>
-        to pick one of the standard RoboCupJunior leagues or start an own one.
-      {% endif %}
-    </div>
-  {% endif %}
-</div>
-{% endif %}
-
-{% if volunteer_link and show_help %}
-  <div class="panel pub-help" aria-labelledby="volunteer-title">
-    <div class="panel-head">
-      <div class="panel-title" id="volunteer-title">Help at this tournament</div>
-    </div>
-    <div class="panel-body">
-      <p class="mb-2">
-        {{ tournament.name }} needs referees{% if league_cards %} and volunteers for {% for league in league_cards %}{{ league.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}.
-        Scan the QR code or open the link, sign in and tell the organizers how you can help.
-      </p>
-      {% include "people/_volunteer_link.html" %}
-    </div>
-  </div>
-{% endif %}
-
-{% if join_links or volunteer_link %}
-  <script src="{% static 'js/join_link.js' %}" defer></script>
-{% endif %}
+<link rel="stylesheet" href="{% static 'css/dashboard.css' %}">
+{% if public_view %}{% include "tournament/_dashboard_public.html" %}{% else %}{% include "tournament/_dashboard_staff.html" %}{% endif %}
 {% endblock %}

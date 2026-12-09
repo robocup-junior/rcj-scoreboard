@@ -1,15 +1,19 @@
 {% comment %}
-  The tournament settings, in sections (core.forms.tournament.TournamentSettingsForm.sections):
-  Basics, Start from (create only) and Setup options. Create, edit and the organizer-request
-  review all lay their form out with this, so they show the same settings. The Setup options
-  section marks each option "default" or "changed" and offers "Reset all setup options to their
-  defaults" (js/setup_options.js; SW3-1 variant 1).
+  The tournament settings as cards, one per section (core.forms.tournament.TournamentSettingsForm.sections):
+  Basics, Dates and hours, Start from (create only), Setup options and People. Create, edit and the
+  organizer-request review all lay their form out with this, so they show the same settings.
+  The Setup options card marks each option "default" or "changed" and offers "Reset all setup options
+  to their defaults" (js/setup_options.js; SW3-1 variant 1). The Slot manager season shows only while
+  People come from is Slot manager (js/reveal_when.js; without the script it is always shown).
 {% endcomment %}
-{% load static %}
+{% load static ui %}
+<link rel="stylesheet" href="{% static 'css/tournament_settings.css' %}">
+<div class="settings-cards">
 {% for title, fields in form.sections %}
-  <section class="mb-4" aria-labelledby="settings-{{ forloop.counter }}"{% if title == "Setup options" %} data-setup-options{% endif %}>
-    <h2 class="h5 mb-3" id="settings-{{ forloop.counter }}">{{ title }}</h2>
+  {% with sid="settings-"|add:title|slugify %}
+  {% card title=title id=sid %}
     {% if title == "Setup options" %}
+      <div data-setup-options>
       <p class="form-text mt-0">The choices people make when setting up a tournament. Each shows the state it starts in.</p>
       {% for row in form.setup_option_rows %}
         {% if row.is_roles %}
@@ -28,12 +32,39 @@
         <span class="form-text m-0" data-opt-foot aria-live="polite">Everything is at its default.</span>
         <button type="button" class="btn btn-sm" data-opt-reset>Reset all setup options to their defaults</button>
       </div>
+      </div>
     {% else %}
       {% for field in fields %}
-        {% include "tournament/_form_field.html" with field=field %}
-        {% if field.name == "day_ends_at" %}{% include "_hours_note.html" %}{% endif %}
+        {% if field.name == "start_date" %}
+          <div class="field-row">
+            {% include "tournament/_form_field.html" with field=field %}
+            {% include "tournament/_form_field.html" with field=form.end_date %}
+          </div>
+        {% elif field.name == "end_date" %}
+        {% elif field.name == "day_starts_at" %}
+          <div class="field-row">
+            {% include "tournament/_form_field.html" with field=field hide_help=True %}
+            {% include "tournament/_form_field.html" with field=form.day_ends_at hide_help=True %}
+          </div>
+          <div class="form-text mb-2">{{ field.help_text }}</div>
+          {% include "_hours_note.html" %}
+        {% elif field.name == "day_ends_at" %}
+        {% elif field.name == "slot_manager_season" %}
+          {# Shown only for Slot manager. The live region announces the field when it opens; the script sets aria-controls on the radio. #}
+          <div aria-live="polite">
+            <div id="slot-manager-season-field" data-reveal-when="people_source" data-reveal-value="slot_manager"{% if form.people_source.value != "slot_manager" %} hidden{% endif %}>
+              {% include "tournament/_form_field.html" with field=field %}
+            </div>
+          </div>
+          <noscript><style>[data-reveal-when][hidden] { display: block !important; }</style></noscript>
+        {% else %}
+          {% include "tournament/_form_field.html" with field=field %}
+        {% endif %}
       {% endfor %}
     {% endif %}
-  </section>
+  {% endcard %}
+  {% endwith %}
 {% endfor %}
+</div>
 <script src="{% static 'js/setup_options.js' %}" defer></script>
+<script src="{% static 'js/reveal_when.js' %}" defer></script>

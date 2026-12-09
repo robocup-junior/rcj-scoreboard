@@ -50,22 +50,12 @@ def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
     assert ">Teams<" in body and ">Fields &amp; rooms<" in body
 
 
-_HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
-
-
 @pytest.mark.parametrize("role", ["anon", "soccer.inspector"])
 def test_below_committee_dashboard_has_no_fields_link(client_for, public_t, role):
-    """The calendar card replaces the hero's Full schedule; Fields & rooms is a committee button."""
+    """The calendar card replaces the hero's Full schedule; Fields & rooms is a committee page."""
     body = _dash(client_for(role), public_t)
     assert 'id="tournament-calendar"' in body
     assert reverse("tournament:locations", kwargs={"slug": public_t.slug}) not in body
-
-
-@pytest.mark.parametrize("role", ["host", "soccer.committee"])
-def test_committee_dashboard_links_the_fields(client_for, public_t, role):
-    block = re.search(_HEAD_ACTIONS, _dash(client_for(role), public_t), re.S)
-    fields_url = reverse("tournament:locations", kwargs={"slug": public_t.slug})
-    assert f'href="{fields_url}">Fields &amp; rooms</a>' in block.group(1)
 
 
 def test_sidebar_team_count_includes_every_league(client_for, public_t):

@@ -27,6 +27,11 @@
       </button>
     </form>
   {% endif %}
+  {% if "tournament.settings" in nav_caps %}
+    <a class="side-item{% if nav_section_key == 'settings' %} active{% endif %}" href="{% url 'tournament:edit' slug=tournament.slug %}">
+      <span class="icon">&#9881;&#xFE0E;</span><span>Settings</span>
+    </a>
+  {% endif %}
   {% if "schedule.view" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
       <span class="icon">▤</span><span>Calendar</span>

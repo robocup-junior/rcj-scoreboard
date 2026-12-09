@@ -1,4 +1,4 @@
-{# One form field with Bootstrap label / help / error markup; expects ``field``. #}
+{# One form field with Bootstrap label / help / error markup; expects ``field``; ``hide_help`` leaves the help text to the caller (two fields sharing one). #}
 {# Checkbox and radio groups have no single input to label, so a legend names the group. #}
 {% load form_extras %}
 {% if field.use_fieldset %}
@@ -13,7 +13,7 @@
   {% else %}
     {{ field }}
   {% endif %}
-  {% if field.help_text %}
+  {% if field.help_text and not hide_help %}
     <div class="form-text">{{ field.help_text }}</div>
   {% endif %}
   {% if field.errors %}

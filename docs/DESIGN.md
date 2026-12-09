@@ -332,6 +332,11 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Responsive cards**: cards sit side by side only when they fit; on narrow screens and phones they stack below each other.
 - **Action row**: at the bottom left of the page, Save first, destructive actions last and red. No action buttons in the page's top right except navigation that already lives in the breadcrumb.
 
+### Tournament dashboard and Settings
+
+- **Dashboard** (`templates/tournament/dashboard.html`, `_dashboard_staff.html`, `_dashboard_public.html`): no buttons in the header; the sidebar links Schedule, Calendar and Fields & rooms. Committee and hosts get the workspace: from 1200 px work on the left (setup banner, applications notice, requests, one folding to-do card per league, the next calendar items) and the facts on the right (Tournament with Edit settings, visibility and the public link; Leagues; Invite people, folded; reminders). A to-do card is open while something *needed* is left for the viewer and folded otherwise (`TodoPanel.needed_count`); each card remembers its state (`card remember`). Everyone else gets the hero, then what is theirs (tasks, requests they may decide), then finder, calendar and leagues. Tables that manage people (Approved volunteers) are folded cards, never the first thing.
+- **Settings** (`templates/tournament/edit.html`, `_settings_fields.html`, shared with create): one `{% card %}` per section of `TournamentSettingsForm.sections`, at most 760 px wide; short fields (dates, hours) share a `.field-row`; the Save bar is the sticky `_page_actions.html`; Archive and Delete are the last card, away from Save. A field that only matters for one choice (the Slot manager season) is rendered hidden and revealed by `static/js/reveal_when.js` (`data-reveal-when`, `data-reveal-value`); a `<noscript>` rule shows it without the script, the server ignores it for any other choice, and a validation error keeps it open.
+
 ---
 
 ## 4. Buttons

@@ -1,0 +1,28 @@
+{% load ui %}{% comment %}
+  The to-do cards of the dashboard, one per league and one for the whole tournament. A card is open
+  while something is needed from the viewer and folded otherwise; the browser remembers each card's
+  choice. Context: todo_groups, dates_in_past (core.views.tournament.TournamentDashboardView).
+{% endcomment %}
+{% if todo_groups %}
+  {% if dates_in_past and not tournament.is_archived %}
+    <p class="form-text" role="note" data-dates-in-past>
+      This tournament's dates are in the past ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so dated to-dos show as overdue.
+      {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">Change the dates</a> to plan a new one.{% else %}Ask an organizer to change the dates to plan a new one.{% endif %}
+    </p>
+  {% endif %}
+  <div id="todo-dashboard" data-todo-tournament="{{ tournament.slug }}">
+    {% for group in todo_groups %}
+      <div data-todo-league="{{ group.key }}">
+        {% card title=group.label id=group.card_id collapsible=True collapsed=group.collapsed remember=True %}
+          {% card_pills %}
+            {% if group.panel.needed_count %}<span class="pill warn">{{ group.panel.needed_count }} needed</span>{% endif %}
+            <span class="pill mute">{{ group.panel.open_count }} open</span>
+            {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
+          {% endcard_pills %}
+              {% include "todo/_list.html" with panel=group.panel next_url=request.path others_open=group.others_open is_tournament=group.tournament_wide %}
+          {% if group.abbrev %}<p class="dash-more"><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=group.abbrev %}">Open league {{ group.abbrev }}</a></p>{% endif %}
+        {% endcard %}
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}

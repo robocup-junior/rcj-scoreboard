@@ -32,7 +32,7 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
-from core.people.applications import decidable_requests
+from core.people.applications import decidable_count, decidable_requests
 from core.people.models import Person
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
@@ -160,7 +160,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
+        ctx["leagues"] = self.tournament.leagues.annotate(team_count=Count("teams")).order_by(
+            "order", "name"
+        )
         user = self.request.user
         # Visitors and people below the committee get the public page (hero, team finder,
         # league cards); committee and above keep the workspace.
@@ -188,13 +190,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
-        ctx["todo_filter_choices"] = [
-            ("", "all leagues"),
-            *((g["key"], g["label"]) for g in ctx["todo_groups"] if g.get("abbrev")),
-        ]
-        from core.team_events.display import public_events
-
-        ctx["other_events"] = [] if public_view else list(public_events(self.tournament))
+        if not public_view:
+            ctx["next_events"], ctx["events_total"] = self._next_events()
+            ctx["team_total"] = Team.objects.filter(league__tournament=self.tournament).count()
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -208,6 +206,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             # list of what is left (SETUP-6: the old getting-started checklist is gone).
             ctx["wizard_enabled"] = wizard.enabled(self.tournament)
             ctx["wizard_open"] = wizard.open_count(self.tournament)
+            # Hosts decide on the Volunteer applications page (with the roles to give); the
+            # dashboard only says how many wait.
+            ctx["applications_waiting"] = decidable_count(
+                self.request.user, self.tournament.slug, self.staff
+            )
         elif self.request.user.is_authenticated:
             # Committees and other volunteers who may decide requests see them here.
             ctx["decidable_requests"] = decidable_requests(
@@ -222,6 +225,14 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["can_request_to_volunteer"] = not self.staff.has_role
         ctx["notify"] = self.staff_notify_toggle()
         return ctx
+
+    def _next_events(self):
+        """The next five published calendar items that have not ended, and how many there are."""
+        from core.team_events.display import public_events
+
+        now = timezone.now()
+        coming = [event for event in public_events(self.tournament) if event.ends_at > now]
+        return coming[:5], len(coming)
 
     def _public_context(self):
         """The hero's status and sport chips, and the league cards with their public page."""
@@ -318,6 +329,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 groups.append(
                     {
                         "key": league.abbrev if league else "tournament",
+                        "card_id": f"todo-{league.abbrev if league else 'tournament'}",
+                        # Open while something is needed from the viewer, folded otherwise.
+                        "collapsed": not panel.needed_count,
                         "label": label,
                         "abbrev": league.abbrev if league else "",
                         "tournament_wide": league is None,

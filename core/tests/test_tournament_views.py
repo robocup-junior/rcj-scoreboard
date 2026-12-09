@@ -161,7 +161,8 @@ class TestDashboard:
             body = response.content
             assert public_tournament.name.encode() in body, role
             assert (f"/t/{slug}/edit/".encode() in body) is admin_links, role
-            assert (f"/t/{slug}/delete/".encode() in body) is admin_links, role
+            # Delete (and Archive) sit on the settings page, away from the dashboard.
+            assert f"/t/{slug}/delete/".encode() not in body, role
             # Schedule settings live on the soccer schedule page, not the dashboard.
             assert f"/t/{slug}/schedule/edit/".encode() not in body, role
             assert (results_url.encode() in body) is results_cta, role
@@ -734,11 +735,17 @@ def test_create_and_edit_show_the_same_settings_in_the_same_sections(
         assert name not in create_form.fields and name not in edit_form.fields
     assert [title for title, _ in create_form.sections] == [
         "Basics",
+        "Dates and hours",
         "Start from",
         "Setup options",
         "People",
     ]
-    assert [title for title, _ in edit_form.sections] == ["Basics", "Setup options", "People"]
+    assert [title for title, _ in edit_form.sections] == [
+        "Basics",
+        "Dates and hours",
+        "Setup options",
+        "People",
+    ]
     # Only creation has the region and the "Start from" choices.
     assert {"region", "start_from", "copy_from"} <= set(create_form.fields)
     assert not {"region", "start_from", "copy_from"} & set(edit_form.fields)

@@ -4,7 +4,7 @@
   <div class="todo-main">
     <span class="todo-labels">
       <span class="pill {% if item.required %}danger{% else %}mute{% endif %}">{{ item.need_label }}</span>
-      <span class="pill {% if item.state == 'done' %}ok{% elif item.state == 'dismissed' %}warn{% else %}accent{% endif %}">{% if item.state == "done" %}✓ {% elif item.state == "dismissed" %}– {% endif %}{{ item.state_label }}</span>
+      {% if item.state != "open" %}<span class="pill {% if item.state == 'done' %}ok{% else %}warn{% endif %}">{% if item.state == "done" %}✓ {% else %}– {% endif %}{{ item.state_label }}</span>{% endif %}
     </span>
     <span class="todo-title">
       {% if item.url and row.actionable and item.state != "done" %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}

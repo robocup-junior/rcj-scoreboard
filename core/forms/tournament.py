@@ -21,13 +21,10 @@ _DAY_WINDOW_LABELS = {
 }
 _DAY_WINDOW_HELP = {
     "day_starts_at": (
-        "The same hours apply to every day of the tournament; different hours per day are not "
-        "supported. To block time on one day, add an Avoid calendar item to the calendar."
+        "The same hours every day; set both or neither. To block time on one day, add an "
+        "Avoid item to the calendar."
     ),
-    "day_ends_at": (
-        "The same on every day. Set both times or neither. To block time on one day, add a "
-        "Avoid calendar item to the calendar."
-    ),
+    "day_ends_at": "",
 }
 # The first and last day: plain date inputs, which ``js/date_range.js`` pairs with a small month
 # calendar to click the range in (S3). Without the script they are just date inputs.
@@ -38,29 +35,10 @@ _DATE_RANGE_END = forms.DateInput(attrs={"type": "date", "data-date-range": "end
 # The settings every tournament has, in the order they are shown (P-S3). Create and edit show
 # the same ones: edit leaves out "Start from" and the region, which only make sense at creation.
 _SETTINGS_SECTIONS = (
-    (
-        "Basics",
-        (
-            "name",
-            "slug",
-            "region",
-            "start_date",
-            "end_date",
-            "day_starts_at",
-            "day_ends_at",
-            "timezone",
-            "description",
-        ),
-    ),
+    ("Basics", ("name", "slug", "region", "description")),
+    ("Dates and hours", ("start_date", "end_date", "day_starts_at", "day_ends_at", "timezone")),
     ("Start from", ("start_from", "copy_from")),
-    (
-        "Setup options",
-        (
-            "is_public",
-            "default_roles",
-            "default_roles_for_self_added",
-        ),
-    ),
+    ("Setup options", ("is_public", "default_roles", "default_roles_for_self_added")),
     ("People", ("people_source", "slot_manager_season")),
 )
 _SETTINGS_FIELDS = [
@@ -117,39 +95,52 @@ class TournamentSettingsForm(forms.ModelForm):
         }
         labels = {
             **_DAY_WINDOW_LABELS,
+            "is_public": "Public tournament",
             "default_roles_for_self_added": (
-                "Also apply to people who added themselves or were added by another volunteer"
+                "Also for people who signed up or were invited by a volunteer"
             ),
         }
         help_texts = {
             **_DAY_WINDOW_HELP,
+            "slug": (
+                "Part of the tournament's web address. Changing it breaks links you already shared."
+            ),
             "default_roles_for_self_added": (
-                "For open sign-up and invites from other volunteers, once they exist. "
+                "Open sign-up and invites from other volunteers. "
                 "People you add yourself always get the default roles."
             ),
             "is_public": (
-                "Public: anyone can view the schedule, standings and results "
-                "without signing in. Private: visible only to you and members "
-                "you add."
+                "Public: anyone can see the schedule, standings and results without signing in. "
+                "Private: only the people linked to the tournament."
             ),
         }
 
     timezone = TimezoneField()
+    # Only read when people come from the slot manager (``clean``); the settings page shows it
+    # only then (static/js/reveal_when.js).
+    slot_manager_season = forms.IntegerField(
+        label="Slot manager season",
+        required=False,
+        min_value=2000,
+        max_value=2100,
+        help_text="The season year in the slot manager, e.g. 2027. Optional.",
+        widget=forms.NumberInput(attrs={"min": 2000, "max": 2100, "inputmode": "numeric"}),
+    )
     default_roles = forms.MultipleChoiceField(
         label="Default roles for people added to this tournament",
         required=False,
         # Every role offered starts ticked; ``data-opt-default`` lets js/setup_options.js mark
         # each role "default" or "changed".
-        widget=PickList(noun="roles selected", option_attrs={"data-opt-default": "1"}),
+        widget=PickList(
+            noun="roles selected", empty="No roles", option_attrs={"data-opt-default": "1"}
+        ),
         # A new tournament's roles are named after their sets; an existing one's by their stored
         # names (__init__).
         choices=_default_role_choices({k: r.display_label for k, r in ROLES.items()}),
         help_text=(
-            "Applies to every person added to this tournament by an organizer or by anyone else who "
-            "may add people: the volunteer manager, its CSV import, the People pages, and when a "
-            "referee's sign-in is linked. These roles come pre-ticked; whoever adds a person can "
-            "untick any, and can only give roles they may grant. Organizer, the committee roles "
-            "and Referee are never a default: they are given by hand."
+            "Applies to every person added to this tournament. They come pre-ticked; whoever "
+            "adds a person can untick any, and can only give roles they may grant. Organizer, "
+            "the committee roles and Referee are never a default: they are given by hand."
         ),
     )
 
@@ -174,6 +165,17 @@ class TournamentSettingsForm(forms.ModelForm):
 
     def clean_people_source(self):
         return self.cleaned_data.get("people_source") or self.instance.people_source
+
+    def clean(self):
+        cleaned = super().clean()
+        if "slot_manager_season" in self.fields and (
+            cleaned.get("people_source") != Tournament.PeopleSource.SLOT_MANAGER
+        ):
+            # "Entered here" has no season: whatever was sent (the field is hidden then, or an
+            # old form posts it) is ignored and the stored season stays for a later switch back.
+            self.errors.pop("slot_manager_season", None)
+            cleaned["slot_manager_season"] = self.instance.slot_manager_season
+        return cleaned
 
     @property
     def setup_option_rows(self):
