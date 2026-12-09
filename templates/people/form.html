@@ -33,9 +33,9 @@
     </p>
     {% if object.retraction_requested_at %}
       <div class="alert alert-danger py-2" role="status" data-retraction-request>
-        Asked on {{ object.retraction_requested_at|date:"j M, H:i" }} to retract their application{% if is_organizer and not object.retraction_reason %}, with no reason given{% endif %}.
-        {% if is_organizer and object.retraction_reason %}Their reason: &ldquo;{{ object.retraction_reason }}&rdquo;{% endif %}
-        {% if delete_application_url %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% else %}The organizers delete it.{% endif %}
+        <div>Asked on {{ object.retraction_requested_at|date:"j M, H:i" }} to retract their application{% if is_organizer and not object.retraction_reason %}, with no reason given{% endif %}.</div>
+        {% if is_organizer and object.retraction_reason %}<div data-retraction-reason>Their reason: &ldquo;{{ object.retraction_reason }}&rdquo;</div>{% endif %}
+        <div>{% if delete_application_url %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% else %}The organizers delete it.{% endif %}</div>
       </div>
     {% endif %}
     {% for marker in application_markers %}

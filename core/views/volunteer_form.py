@@ -34,7 +34,7 @@ from core.views.join import notify_hosts, qr_svg, warn_kept_days
 from documents.review_offers import offer_counts
 
 SUBMIT_RATE = "10/h"
-_RATELIMIT_GROUP = "core.volunteer.submit"
+SUBMIT_RATELIMIT_GROUP = "core.volunteer.submit"
 
 
 def volunteer_link(request, tournament) -> dict | None:
@@ -137,7 +137,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return response
         if is_ratelimited(
             request,
-            group=_RATELIMIT_GROUP,
+            group=SUBMIT_RATELIMIT_GROUP,
             key="user",
             rate=SUBMIT_RATE,
             method="POST",

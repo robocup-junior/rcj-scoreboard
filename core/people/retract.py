@@ -137,8 +137,9 @@ def helped(person) -> list[str]:
 
 
 def retractable(person) -> bool:
-    """Whose application may be retracted and deleted: someone who applied and is waiting or approved. A person the organizers
-    added (never applied) holds roles they gave, and a declined one the decline: both stay."""
+    """Whose application may be retracted and deleted: someone who applied and is waiting or
+    approved. A person the organizers added (never applied) holds roles they gave, and a
+    declined one the decline: both stay."""
     return person.status in _RETRACTABLE and person.applied_at is not None
 
 
@@ -223,14 +224,26 @@ def _labels(collector) -> set[str]:
     return {model._meta.label for model in models}
 
 
+def retraction_refusal(person) -> str | None:
+    """Why ``person`` (None: the caller has no application here) may not ask to retract, in
+    the volunteer's words; None when they may."""
+    if person is None:
+        return "You have no application here."
+    if not retractable(person):
+        if person.status == Person.Status.DECLINED:
+            return "Your request was declined, so there is nothing to retract."
+        return "The organizers added you, so only they change or remove you."
+    if helped(person):
+        return LOCKED_LINE
+    return None
+
+
 def request_retraction(person, reason: str) -> None:
     """Record ``person``'s request to retract their application, with ``reason`` (may be
-    blank). Raises :class:`RetractRefused` when the application may not go. Nothing is deleted:
-    the organizers do that (:func:`delete_application`)."""
-    if not retractable(person):
-        raise RetractRefused("Only an application that is waiting or approved can be retracted.")
-    if helped(person):
-        raise RetractRefused(LOCKED_LINE)
+    blank). Raises :class:`RetractRefused` with :func:`retraction_refusal` when they may not ask.
+    Nothing is deleted: the organizers do that (:func:`delete_application`)."""
+    if refusal := retraction_refusal(person):
+        raise RetractRefused(refusal)
     person.retraction_requested_at = timezone.now()
     person.retraction_reason = reason.strip()
     person.save(update_fields=["retraction_requested_at", "retraction_reason"])

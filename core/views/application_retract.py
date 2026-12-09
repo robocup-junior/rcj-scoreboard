@@ -17,20 +17,18 @@ from core.archive_views import TournamentLockedPostMixin
 from core.forms.retract import ApplicationDeleteForm, RetractRequestForm
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
-from core.people.models import Person
 from core.people.retract import (
-    LOCKED_LINE,
     RetractRefused,
-    can_retract,
     cancel_retraction,
     delete_application,
     deletion_refusal,
     request_retraction,
     retractable,
     retraction_recipients,
+    retraction_refusal,
 )
 from core.views.people import PersonDeleteView, _PersonScopedMixin
-from core.views.volunteer_form import _RATELIMIT_GROUP, SUBMIT_RATE
+from core.views.volunteer_form import SUBMIT_RATE, SUBMIT_RATELIMIT_GROUP
 
 
 class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
@@ -47,21 +45,9 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
     def _back(self):
         return redirect("tournament:volunteer_form", slug=self.tournament.slug)
 
-    def _refusal(self, person) -> str | None:
-        """Why ``person`` may not ask (None: they may)."""
-        if person is None:
-            return "You have no application here."
-        if not retractable(person):
-            if person.status == Person.Status.DECLINED:
-                return "Your request was declined, so there is nothing to retract."
-            return "The organizers added you, so only they change or remove you."
-        if not can_retract(person):
-            return LOCKED_LINE
-        return None
-
     def get(self, request, *args, **kwargs):
         person = self.tournament.people.filter(user=request.user).first()
-        if refusal := self._refusal(person):
+        if refusal := retraction_refusal(person):
             messages.info(request, refusal)
             return self._back()
         if person.retraction_requested_at is not None:
@@ -72,9 +58,11 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
         tournament = self.tournament
         form = RetractRequestForm(request.POST)
         cancel = "cancel" in request.POST
-        if is_ratelimited(
+        # A new request counts against the application form's budget; Cancel never does, so a
+        # volunteer who used it up can still take a pending request back.
+        if not cancel and is_ratelimited(
             request,
-            group=_RATELIMIT_GROUP,  # the application form's limiter: one budget for both
+            group=SUBMIT_RATELIMIT_GROUP,
             key="user",
             rate=SUBMIT_RATE,
             method="POST",
@@ -94,14 +82,11 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
                             request, "You cancelled your request to retract your application."
                         )
                     return self._back()
-                if refusal := self._refusal(person):
-                    messages.info(request, refusal)
-                    return self._back()
-                if person.retraction_requested_at is None:
+                if person is None or person.retraction_requested_at is None:
                     request_retraction(person, form.cleaned_data["reason"])
                     _tell(person)
         except RetractRefused as exc:
-            messages.error(request, str(exc))
+            messages.info(request, str(exc))
             return self._back()
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)

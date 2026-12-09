@@ -122,6 +122,14 @@ def test_only_organizers_read_the_reason(tour, volunteer, me):
         assert ("Delete it on their page" in listed) is reads
 
 
+@pytest.mark.parametrize("reason", ["Exams moved.", "Exams moved"])
+def test_the_reason_stands_on_its_own_line_in_the_request_banner(tour, volunteer, me, reason):
+    me.post(_url(tour), {"reason": reason})
+    page = signed_in(make_caller("host", tour)).get(person_url(tour, volunteer)).content.decode()
+    assert f"<div data-retraction-reason>Their reason: &ldquo;{reason}&rdquo;</div>" in page
+    assert "&rdquo;." not in page and "&rdquo; Only organizers" not in page
+
+
 def test_a_reason_ending_in_a_period_is_not_followed_by_another(tour, volunteer, me):
     me.post(_url(tour), {"reason": "Exams moved."})
     host = signed_in(make_caller("host", tour))
@@ -221,10 +229,19 @@ def test_an_archived_tournament_refuses(tour, volunteer, me):
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_requests_and_cancels_share_the_application_forms_rate_limit(tour, volunteer, me):
-    for _ in range(10):
-        assert me.post(_url(tour), {"cancel": "1"}).status_code == 302
-    assert me.post(_url(tour), {"cancel": "1"}).status_code == 429
+def test_requests_share_the_application_forms_rate_limit_and_cancel_never_counts(
+    tour, volunteer, me
+):
+    for _ in range(10):  # the first one asks; the rest find it pending and change nothing
+        assert me.post(_url(tour), {"reason": "Exams."}).status_code == 302
+    assert me.post(_url(tour), {"reason": "Exams."}).status_code == 429
+
+    # The budget is used up, and the pending request can still be taken back.
+    response = me.post(_url(tour), {"cancel": "1"})
+    assert response.status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.retraction_requested_at is None
+    # A new request is still refused until the hour is over; other volunteers are not affected.
     assert me.post(_url(tour), {"reason": ""}).status_code == 429
     volunteer.refresh_from_db()
     assert volunteer.retraction_requested_at is None
