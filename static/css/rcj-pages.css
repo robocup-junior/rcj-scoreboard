@@ -432,6 +432,9 @@
     width: 100%;
   }
   .table.stack > tbody > tr > td.stack-actions .row-actions form { display: block; margin: 0; }
+  /* Two actions (Edit, View as team) sit side by side, 44 px tall. */
+  .table.stack > tbody > tr > td.stack-actions .row-actions-pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .table.stack > tbody > tr > td.stack-actions .row-actions-pair .btn { min-height: 44px; }
   .table.stack > tbody > tr > td.stack-actions .btn {
     width: 100%;
     justify-content: center;

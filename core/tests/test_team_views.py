@@ -262,7 +262,7 @@ def test_delete_blocked_message_names_the_blockers(
     assert not any(text in error for text in absent)
 
 
-SCHEDULE_BUTTON = b">Public team schedule</a>"
+NO_SCHEDULE_BUTTON = "Public team schedule"
 
 
 def _links_volunteer(client, tournament):
@@ -276,10 +276,10 @@ def _links_volunteer(client, tournament):
 
 @pytest.mark.parametrize("role", ["referee", "soccer.committee", "host", "linked_volunteer"])
 @pytest.mark.parametrize("name", ["team_list", "team_list_all"])
-def test_lists_link_every_team_row_to_its_schedule_for_staff(
+def test_lists_link_the_team_name_to_its_schedule_with_no_schedule_button(
     client, client_for, public_tournament, league, team, role, name
 ):
-    """Staff without ``league.configure`` get the button too: the dashboard finder is gone."""
+    """The name is the one way to the public team page; staff get no second button for it."""
     other = TeamFactory(league=league, name="Other")
     url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
     caller = (
@@ -288,36 +288,63 @@ def test_lists_link_every_team_row_to_its_schedule_for_staff(
         else client_for(role)
     )
     body = caller.get(url).content.decode()
-    assert body.count(SCHEDULE_BUTTON.decode()) == 2
+    assert NO_SCHEDULE_BUTTON not in body
     for row_team in (team, other):
         schedule = _url("team_schedule", league, team_pk=row_team.pk)
-        assert f'href="{schedule}">Public team schedule</a>' in " ".join(body.split())
+        assert f'href="{schedule}">{row_team.name}</a>' in body
+
+
+def test_teams_page_actions_sit_in_the_filter_bar(host_client, tournament):
+    one = LeagueFactory(tournament=tournament, abbrev="ONE")
+    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
+    body = host_client.get(url).content.decode()
+    bar = body[body.index('class="fbar') : body.index("fbar-actions")]
+    actions = body[body.index("fbar-actions") : body.index("</form>", body.index("fbar-actions"))]
+    assert "Contact kinds" in actions and "Contact kinds" not in bar
+    # one league: a plain link; two or more: the picker
+    assert f'href="{_url("team_create", one)}">New team</a>' in actions
+    assert "data-new-team-picker" not in actions
+    LeagueFactory(tournament=tournament, abbrev="TWO")
+    assert "data-new-team-picker" in host_client.get(url).content.decode()
+
+
+@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
+def test_team_rows_have_no_delete_button(host_client, league, team, name):
+    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
+    body = host_client.get(url).content.decode()
+    assert _url("team_edit", league, pk=team.pk) in body
+    assert _url("team_delete", league, pk=team.pk) not in body
 
 
 @pytest.mark.parametrize("name", ["team_list", "team_list_all"])
 def test_lists_keep_non_staff_on_the_team_name_link(client, public_tournament, league, team, name):
     """A linked non-staff caller (a team contact: the public gets a 404 here,
-    core.mixins.PUBLIC_PAGES) gets no Schedule button and no Actions column; the name links to
+    core.mixins.PUBLIC_PAGES) gets no Actions column; the name links to
     the schedule."""
     user = UserFactory()
     TeamContact.objects.create(team=team, email=user.email, kind="mentor")
     client.force_login(user)
     url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
     body = client.get(url).content.decode()
-    assert SCHEDULE_BUTTON.decode() not in body
+    assert NO_SCHEDULE_BUTTON not in body
     assert ">Actions</th>" not in body
     assert f'href="{_url("team_schedule", league, team_pk=team.pk)}"' in body
 
 
-def test_team_page_links_to_the_team_schedule(host_client, league, team):
+def test_team_editor_links_the_public_page_and_ends_with_delete(host_client, league, team):
     body = host_client.get(_url("team_edit", league, pk=team.pk)).content.decode()
     schedule = _url("team_schedule", league, team_pk=team.pk)
-    assert f'href="{schedule}">Public team schedule</a>' in body
+    assert f'href="{schedule}">See the team' + "'s public page</a>" in body
+    assert NO_SCHEDULE_BUTTON not in body
+    delete = _url("team_delete", league, pk=team.pk)
+    assert f'href="{delete}?next=' in body
     assert host_client.get(schedule).status_code == 200
 
 
-def test_new_team_page_has_no_schedule_link(host_client, league):
-    assert SCHEDULE_BUTTON not in host_client.get(_url("team_create", league)).content
+def test_new_team_page_has_no_schedule_link_or_delete(host_client, league):
+    body = host_client.get(_url("team_create", league)).content.decode()
+    assert NO_SCHEDULE_BUTTON not in body
+    assert ">Delete</a>" not in body
 
 
 def _tournament_url(name, league):
