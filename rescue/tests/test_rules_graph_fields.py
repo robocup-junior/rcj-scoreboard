@@ -1,8 +1,9 @@
 import pytest
 
 from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES, new_node
+from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.graph.fields import current_values, fields_for, link_fields, read_settings
+from rescue.tests.graph_builder import new_node
 
 
 def _graph(*nodes, links=()):

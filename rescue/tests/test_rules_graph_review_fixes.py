@@ -11,14 +11,14 @@ from django.urls import reverse
 from rescue.rules import library
 from rescue.rules.editor_forms import _targets
 from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, new_node, ports_of
+from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, ports_of
 from rescue.rules.graph.check import check
 from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.graph.fields import current_values, read_settings
 from rescue.rules.graph.nodes import NODE_FUNCS
 from rescue.rules.graph.summary import summaries_json
 from rescue.rules.models import content_hash
-from rescue.tests.graph_builder import GraphBuilder, bundled, set_node
+from rescue.tests.graph_builder import GraphBuilder, bundled, new_node, set_node
 from rescue.tests.test_rules_graph_editor import _editor, _post
 
 pytestmark = pytest.mark.django_db

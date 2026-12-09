@@ -11,7 +11,7 @@ a column may itself be ``rows``, and may show only for some value of an earlier 
 import re
 from dataclasses import dataclass
 
-from rescue.rules.graph.units import MAX_ROWS, decimal_text, parse_decimal
+from rescue.rules.graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal
 
 _WHOLE = re.compile(r"-?\d+")
 
@@ -211,15 +211,22 @@ def _read_int(raw, field: Field):
     if isinstance(raw, bool):
         raise ValueError("Enter a whole number.")
     if isinstance(raw, int):
-        return raw
-    text = "" if raw is None else str(raw).strip()
-    if text == "":
-        if field.nullable:
-            return None
-        raise ValueError("Enter a number.")
-    if not _WHOLE.fullmatch(text):
-        raise ValueError("Enter a whole number.")
-    return int(text)
+        value = raw
+    else:
+        text = "" if raw is None else str(raw).strip()
+        if text == "":
+            if field.nullable:
+                return None
+            raise ValueError("Enter a number.")
+        if not _WHOLE.fullmatch(text):
+            raise ValueError("Enter a whole number.")
+        # Judge the digits before converting: a very long number would not even convert.
+        if len(text.lstrip("-").lstrip("0")) > len(str(INT_MAX)):
+            raise ValueError(f"Enter a number between -{INT_MAX} and {INT_MAX}.")
+        value = int(text)
+    if abs(value) > INT_MAX:
+        raise ValueError(f"Enter a number between -{INT_MAX} and {INT_MAX}.")
+    return value
 
 
 def _read_value(raw, field: Field):

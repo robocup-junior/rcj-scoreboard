@@ -2,8 +2,9 @@
 
 import pytest
 
-from rescue.rules.graph.catalogue import NODE_TYPES, new_node
+from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.graph.summary import summaries_json, summary_of
+from rescue.tests.graph_builder import new_node
 
 
 def _line(type_, **settings):

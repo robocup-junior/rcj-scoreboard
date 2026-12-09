@@ -9,7 +9,22 @@ import json
 
 from rescue.rules import library
 from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import new_node, port_of
+from rescue.rules.graph.catalogue import NODE_TYPES, port_of
+
+
+def new_node(type: str, node_id: str, *, label: str = "", pos: dict | None = None) -> dict:
+    spec = NODE_TYPES[type]
+    node = {
+        "id": node_id,
+        "type": type,
+        "label": label or spec.label,
+        "settings": copy.deepcopy(spec.defaults),
+    }
+    if spec.kind == "input":
+        node["binds"] = ""
+    if pos is not None:
+        node["pos"] = pos
+    return node
 
 
 class GraphBuilder:

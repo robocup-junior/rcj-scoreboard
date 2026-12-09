@@ -1,0 +1,169 @@
+"""Review 5: a List field keeps its Lowest and Highest, a whole number above ``INT_MAX`` is refused
+(and never breaks the editor), the node pop-up does bounded work, the library editor's Save is atomic."""
+
+import json
+
+import pytest
+
+from rescue.rules.graph import model
+from rescue.rules.graph.check import check
+from rescue.rules.graph.evaluate import evaluate
+from rescue.rules.graph.fields import current_values, read_settings
+from rescue.rules.graph.summary import summaries_json
+from rescue.rules.graph.units import INT_MAX
+from rescue.tests.graph_builder import GraphBuilder, set_node
+from rescue.tests.test_rules_graph_editor import _editor, _post
+
+pytestmark = pytest.mark.django_db
+
+HUGE = 10**400
+
+
+def _one_list(*fields):
+    """A List ``l`` whose first field's column is the final score (summed)."""
+    b = GraphBuilder("line", "Fields")
+    b.add("l", "list", fields=list(fields))
+    b.add("s", "sum")
+    b.link("l.f", "s.in")
+    b.link("s.out", "final.score")
+    return b
+
+
+def _score(b, *rows):
+    return evaluate(b.graph, {"l": list(rows)}).score
+
+
+# --- a field is held to its Lowest and Highest -------------------------------------------------
+
+
+def test_a_count_field_is_held_between_its_lowest_and_highest():
+    b = _one_list({"key": "f", "kind": "count", "min": 2, "max": 5})
+    # one row per value: 0 -> 2 (lowest), 3 stays, 9 -> 5 (highest), -4 -> 2 : 2 + 3 + 5 + 2
+    assert _score(b, {"f": 0}, {"f": 3}, {"f": 9}, {"f": -4}) == 12
+
+
+def test_a_count_field_with_an_empty_bound_is_open_on_that_side():
+    b = _one_list({"key": "f", "kind": "count", "max": 5})
+    assert _score(b, {"f": -7}, {"f": 9}) == -7 + 5
+    b = _one_list({"key": "f", "kind": "count", "min": 1})
+    assert _score(b, {"f": 0}, {"f": 9}) == 1 + 9
+
+
+def test_a_number_field_with_a_lowest_is_raised_to_it():
+    b = _one_list({"key": "f", "kind": "number", "min": 1})
+    assert _score(b, {"f": 0}, {"f": 4}) == 1 + 4
+
+
+def test_a_capped_field_keeps_its_floor_of_0_and_its_highest():
+    b = _one_list({"key": "f", "kind": "capped", "min": -3, "max": 4})
+    assert _score(b, {"f": -2}, {"f": 2}, {"f": 9}) == 0 + 2 + 4
+
+
+def test_a_field_highest_can_be_the_value_of_another_field_of_the_row():
+    b = _one_list(
+        {"key": "f", "kind": "capped", "max": {"field": "allowed"}},
+        {"key": "allowed", "kind": "count"},
+    )
+    # row 1: min(5, 2) = 2; row 2: min(1, 3) = 1; row 3 names a field the row lacks (value 0): 0
+    assert _score(b, {"f": 5, "allowed": 2}, {"f": 1, "allowed": 3}, {"f": 4}) == 2 + 1 + 0
+
+
+def test_a_bound_above_int_max_is_held_to_it_when_scoring():
+    b = _one_list({"key": "f", "kind": "count", "min": -HUGE, "max": HUGE})
+    assert _score(b, {"f": 7}) == 7
+
+
+# --- a whole number above INT_MAX -----------------------------------------------------------------
+
+
+def _forged(kind, key, value):
+    b = GraphBuilder("line", "Forged")
+    b.add("n", kind, **{key: value})
+    return b.graph
+
+
+CASES = [("count", "max"), ("count", "min"), ("capped", "max"), ("time", "limit")]
+
+
+@pytest.mark.parametrize(("kind", "key"), CASES)
+def test_the_check_names_the_node_and_the_setting_of_a_number_above_int_max(kind, key):
+    graph = _forged(kind, key, HUGE)
+    problems = [p for p in check(graph) if p.code == "setting-type" and p.nodes == ["n"]]
+    assert len(problems) == 1 and problems[0].field == key
+    assert f"must be between -{INT_MAX} and {INT_MAX}" in problems[0].message
+    assert "“" in problems[0].message  # names the node and the setting
+
+
+def test_the_check_refuses_a_list_field_bound_above_int_max():
+    graph = _one_list({"key": "f", "kind": "count", "max": HUGE}).graph
+    messages = [p.message for p in check(graph) if p.code == "setting-type"]
+    assert any("field “f”" in m and "Highest" in m for m in messages)
+
+
+def test_int_max_itself_is_fine():
+    assert not [p for p in check(_forged("count", "max", INT_MAX)) if p.code == "setting-type"]
+
+
+@pytest.mark.parametrize(("kind", "key"), [("count", "max"), ("capped", "max"), ("time", "limit")])
+def test_a_400_digit_number_is_refused_cleanly_by_check_save_and_apply(client, kind, key):
+    _stage, rule_set, url, graph = _editor(client)
+    before = rule_set.definition
+    graph["nodes"].append(
+        {"id": "big", "type": kind, "label": "Big", "settings": {key: HUGE}, "binds": ""}
+    )
+    checked = _post(client, url, graph, "check")
+    assert checked.status_code == 200
+    assert any(
+        p["field"] == key and "must be between" in p["message"] for p in checked.json()["problems"]
+    )
+    saved = _post(client, url, graph, "save")
+    assert saved.status_code == 400 and "must be between" in saved.content.decode()
+    rule_set.refresh_from_db()
+    assert rule_set.definition == before
+    for typed in (str(HUGE), HUGE, "9" * 5000):
+        applied = _post(
+            client, url, graph, "apply", node="big", values=json.dumps({key: typed})
+        ).json()
+        assert applied["ok"] is False and list(applied["errors"]) == [key]
+        assert str(INT_MAX) in applied["errors"][key]
+    # the pop-up of the node that holds it still opens
+    assert _post(client, url, graph, "node_form", node="big").status_code == 200
+
+
+def test_a_list_field_row_refuses_a_bound_above_int_max_at_the_rows():
+    b = _one_list({"key": "f", "kind": "count"})
+    row = {"key": "f", "label": "F", "kind": "count", "min": None, "max": str(HUGE), "options": []}
+    _item, errors = read_settings(model.node(b.graph, "l"), b.graph, {"fields": [row]})
+    assert "Row 1" in errors["fields"] and str(INT_MAX) in errors["fields"]
+
+
+@pytest.mark.parametrize(("kind", "key"), CASES)
+def test_a_stored_graph_holding_such_a_number_still_opens_checks_and_scores(client, kind, key):
+    _stage, rule_set, url, graph = _editor(client)
+    graph["nodes"].append(
+        {"id": "big", "type": kind, "label": "Big", "settings": {key: HUGE}, "binds": ""}
+    )
+    rule_set.definition = graph  # written around the model
+    rule_set.save()
+    assert client.get(url).status_code == 200
+    stored = rule_set.definition
+    assert _post(client, url, stored, "check").status_code == 200
+    assert _post(client, url, stored, "save").status_code == 400
+    assert _post(client, url, stored, "node_form", node="big").status_code == 200
+    node = model.node(model.read(stored), "big")
+    assert summaries_json(stored) is not None
+    assert current_values(node, stored)[key] == HUGE
+    result = evaluate(stored, {"big": 7})  # clamps the bound: no overflow, no crash
+    assert result.score is not None
+
+
+def test_a_forged_bound_clamps_when_scoring():
+    b = GraphBuilder("line", "Clamp")
+    b.add("c", "count", max=HUGE, min=-HUGE)
+    b.add("t", "time", limit=HUGE)
+    b.link("c.count", "final.score")
+    b.link("t.time", "final.time")
+    result = evaluate(b.graph, {"c": 7, "t": 12})
+    assert (result.score, result.time_seconds) == (7, 12)
+    set_node(b.graph, "c", max=-HUGE, min=None)
+    assert evaluate(b.graph, {"c": 7}).score == -INT_MAX

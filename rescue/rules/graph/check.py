@@ -16,7 +16,7 @@ from rescue.rules.graph.catalogue import (
     NODE_TYPES,
     ports_of,
 )
-from rescue.rules.graph.units import MAX_ROWS, parse_decimal
+from rescue.rules.graph.units import INT_MAX, MAX_ROWS, parse_decimal
 
 
 @dataclass
@@ -49,7 +49,21 @@ def _type_label(type_id) -> str:
 
 
 def _is_number(value) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (isinstance(value, float) and math.isfinite(value))
+
+
+_BOUND_LABELS = {"min": "Lowest", "max": "Highest", "limit": "Time limit"}
+
+
+def _too_big(key, value) -> bool:
+    """A stored bound the engine cannot hold: the columns stop at ``INT_MAX``."""
+    return key in _BOUND_LABELS and _is_number(value) and abs(value) > INT_MAX
+
+
+def _range_sentence(key) -> str:
+    return f"“{_BOUND_LABELS[key]}” must be between -{INT_MAX} and {INT_MAX}."
 
 
 def _name(n: dict) -> str:
@@ -292,6 +306,8 @@ def _check_setting_types(known, problem):
                     [],
                     key,
                 )
+            elif _too_big(key, n["settings"].get(key)):
+                _setting_problem(problem, n, key, _range_sentence(key))
 
 
 def _setting_problem(problem, n, key, message, code="setting-type"):
@@ -384,6 +400,9 @@ def _field_problems(fields) -> list[tuple[str, str]]:
             found.append(("setting-type", f"two fields share the key “{key}”."))
         else:
             keys.add(key)
+        for bound in ("min", "max"):
+            if _too_big(bound, f.get(bound)):
+                found.append(("setting-type", f"field “{key}”: {_range_sentence(bound)}"))
         if f.get("kind") not in FIELD_KINDS:
             kinds = ", ".join(FIELD_KINDS)
             found.append(("setting-type", f"field “{key}” has no valid kind (one of {kinds})."))

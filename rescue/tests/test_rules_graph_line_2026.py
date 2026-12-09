@@ -181,6 +181,15 @@ def test_the_tiles_after_the_last_checkpoint_pay_nothing():
     assert _run(tiles, tiles={"2": ["checkpoint"]}, LoPs=[0, 0]) == (15, 15)
 
 
+def test_a_stretch_of_0_tiles_counts_as_1_tile_because_the_tiles_field_has_a_lowest_of_1():
+    # A checkpoint on the first tile (path index 0) and another on index 2. Stretch rows: 0 tiles
+    # (0 -> 0) and 2 tiles (0 -> 2). ``in_stretches``'s ``tiles`` field has Lowest 1, so the first row
+    # reads 1 tile: (1 + 2) tiles x 5 per tile (lop 0) = 15, + 5 showed up = 20 (not 10 + 5 = 15).
+    tiles = [_tile(0, cp=True), _tile(1), _tile(2, cp=True)]
+    both = {"0": ["checkpoint"], "2": ["checkpoint"]}
+    assert _run(tiles, tiles=both, LoPs=[0, 0, 0]) == (20, 20)
+
+
 @pytest.mark.parametrize(
     "lops, raw",
     [

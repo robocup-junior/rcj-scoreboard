@@ -4,7 +4,6 @@ A wire carries a ``number`` or a ``yesno``. Whether a value is one number or one
 is worked out by the check and the evaluator, not by the wire type (see the 2026-12-08 design).
 """
 
-import copy
 from dataclasses import asdict, dataclass, field
 
 from rescue.rules.graph import model
@@ -241,21 +240,6 @@ def ports_of(node: dict) -> list[Port]:
 
 def port_of(node: dict, port_id) -> Port | None:
     return next((p for p in ports_of(node) if p.id == port_id), None)
-
-
-def new_node(type: str, node_id: str, *, label: str = "", pos: dict | None = None) -> dict:
-    spec = NODE_TYPES[type]
-    node = {
-        "id": node_id,
-        "type": type,
-        "label": label or spec.label,
-        "settings": copy.deepcopy(spec.defaults),
-    }
-    if spec.kind == "input":
-        node["binds"] = ""
-    if pos is not None:
-        node["pos"] = pos
-    return node
 
 
 def _reaches(graph: dict, start, goal) -> bool:
