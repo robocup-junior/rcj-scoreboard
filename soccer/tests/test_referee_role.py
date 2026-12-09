@@ -160,10 +160,11 @@ def test_the_grid_refuses_to_untick_referee_while_matches_are_assigned(client_fo
     _play(assignment.match)  # a played match keeps the referee too
     assert _grid_post(client, tournament, person, []).status_code == 400
     assert RoleAssignment.objects.filter(person=person, role=role).exists()
-    assignment.delete()  # with no match left, unticking deletes the record
-    assert _grid_post(client, tournament, person, []).json()["ok"] is True
-    assert not RoleAssignment.objects.filter(person=person, role=role).exists()
-    assert not Referee.objects.filter(person=person).exists()
+    assignment.delete()  # with no match left, the record would go: the person's page asks first
+    response = _grid_post(client, tournament, person, [])
+    assert response.json()["ok"] is False and "page" in response.json()["message"]
+    assert RoleAssignment.objects.filter(person=person, role=role).exists()
+    assert Referee.objects.filter(person=person).exists()
 
 
 def test_the_peer_panel_never_takes_the_referee_role(client, tournament):

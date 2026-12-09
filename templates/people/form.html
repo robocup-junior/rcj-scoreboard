@@ -94,6 +94,7 @@
       {% endif %}
       <div>
         {% include "tournament/_form_field.html" with field=form.assigned_roles %}
+        {% if form.confirm_referee.errors or form.confirm_referee.value %}{% include "tournament/_form_field.html" with field=form.confirm_referee %}{% endif %}
         {% if "disciplines" in form.fields %}{% include "tournament/_form_field.html" with field=form.disciplines %}{% endif %}
       </div>
     </div>

@@ -21,6 +21,7 @@ from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_blocks, save_days
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
+from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
     BUILTIN_BY_LABEL,
     account_for_email,
@@ -270,6 +271,11 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
         label="Save anyway: they lose their document review assignments",
     )
+    confirm_referee = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        label="Save anyway: their referee record is deleted",
+    )
     confirm_availability = forms.BooleanField(
         required=False,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
@@ -458,7 +464,20 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         self._clean_stale_details()
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
+        self._clean_referee_loss(cleaned)
         return cleaned
+
+    def _clean_referee_loss(self, cleaned) -> None:
+        """Taking away the last referee role deletes the referee record
+        (:mod:`core.people.referee_loss`): only with ``confirm_referee`` ticked."""
+        person = self.instance
+        if self.errors or person.pk is None or cleaned.get("confirm_referee"):
+            return
+        tokens = cleaned.get("assigned_roles") or ()
+        if loss := referee_loss_to_confirm(person, tokens, shown=self._shown, scope=self._scope):
+            self.add_error(
+                "confirm_referee", f"{loss} Tick the box to save anyway, or keep the role."
+            )
 
     def _clean_stale_details(self) -> None:
         """The page was built from the personal details, days and review numbers stored then:
@@ -482,7 +501,13 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
     def _differing_values(self) -> list[tuple[str, str]]:
         """``(label, value)`` of the person's own fields this post sets to something other than
         what is stored now, so a refused save can be entered again."""
-        skip = {"assigned_roles", "confirm_availability", "confirm_reviews", DAYS_FIELD}
+        skip = {
+            "assigned_roles",
+            "confirm_availability",
+            "confirm_referee",
+            "confirm_reviews",
+            DAYS_FIELD,
+        }
         found = []
         for name in self.changed_data:
             if name in skip or name.startswith(("from_", "to_")) or name not in self.fields:

@@ -59,6 +59,7 @@ from core.people.csv_import import (
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.grid import grid_groups
 from core.people.models import in_discipline
+from core.people.referee_loss import refuse_referee_loss
 from core.people.service import (
     REFEREE_ROLE,
     REFEREE_SUMMARY,
@@ -676,9 +677,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
 
     def save_row(self, person, league_type: str, held: set[str]) -> tuple:
         """Write one row's league type and roles; returns ``(person, newly granted keys)``.
-
-        ``held`` is what the person holds now: roles this page doesn't show carry over.
-        """
+        ``held`` is what the person holds now: roles this page doesn't show carry over."""
         posted = self.request.POST
         if person.league_type != league_type:
             person.set_disciplines([league_type])
@@ -690,8 +689,8 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
         # The permission roles this row displayed: only a change against those is meant, so a
         # stale page never takes what another tab gave since.
         shown = {t for t in posted.getlist(f"shown_{person.pk}") if t in self.guarded_tokens}
-        keys = assign_roles(person, wanted, by=self.request.user, shown=shown)
-        return person, keys
+        refuse_referee_loss(person, wanted, shown=shown)  # the person's page asks first
+        return person, assign_roles(person, wanted, by=self.request.user, shown=shown)
 
     def respond(self, request, message: str, *, ok: bool, status: int | None = None):
         if request.headers.get("X-Requested-With") == "fetch":
