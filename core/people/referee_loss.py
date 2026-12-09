@@ -27,10 +27,14 @@ def referee_loss(person, tokens, *, shown, scope=None) -> str | None:
         taken &= set(scope)
     if not held or held - taken:
         return None
+    return _loss_sentence(person, referee, "Taking away the referee role deletes")
+
+
+def _loss_sentence(person, referee, action) -> str:
     leagues = referee.league_eligibilities.count()
     conflicts = referee.conflicts.count()
     return (
-        f"Taking away the referee role deletes {person.full_name}'s referee record: their "
+        f"{action} {person.full_name}'s referee record: their "
         f"{leagues} referee league{'s' if leagues != 1 else ''}, {conflicts} team "
         f"conflict{'s' if conflicts != 1 else ''}, experience level, past tournaments, organizations "
         "and calendar feed link."
@@ -67,17 +71,11 @@ def refuse_referee_loss(person, tokens, *, shown) -> None:
         )
 
 
-def _referee_roles(person):
-    return [a.role for a in person.assignments.filter(role__is_referee=True).select_related("role")]
-
-
 def referee_delete_refusal(person) -> str | None:
     """Why deleting ``person`` is refused: the refusal for taking away all their referee roles
     (a match or a calendar-item seat); None when it is not."""
-    from core.people.service import check_referee_free
-
     try:
-        check_referee_free(person)
+        check_referee_free(person, "they cannot be deleted")
     except ValidationError as error:
         return error.messages[0]
     return None
@@ -86,6 +84,38 @@ def referee_delete_refusal(person) -> str | None:
 def referee_delete_loss(person) -> str | None:
     """What deleting ``person`` takes with their referee record, as when its last role goes;
     None when there is none or the delete is refused anyway."""
-    if referee_delete_refusal(person):
+    from soccer.models import Referee
+
+    referee = Referee.objects.filter(person=person).first()
+    if referee is None or referee_delete_refusal(person):
         return None
-    return referee_loss(person, (), shown={str(role.pk) for role in _referee_roles(person)})
+    return _loss_sentence(person, referee, "Deleting them deletes")
+
+
+def check_referee_free(person, blocked: str) -> None:
+    """``ValidationError`` while ``person``'s referee has a match (played or still to play) or a
+    calendar-item seat: the record keeps them. ``blocked`` says what is refused, as the clause
+    after "so" ("they cannot be deleted"); without any, the record may go, and its leagues,
+    conflicts and calendar feed link with it."""
+    from core.team_events.models import TeamEventReferee
+    from soccer.models import MatchReferee
+
+    count = MatchReferee.objects.filter(referee__person=person).values("match").distinct().count()
+    if count:
+        raise ValidationError(
+            f"{person.full_name} is the referee of {count} match(es), played or still to play, "
+            f"so {blocked}: the referee keeps their matches. To stop "
+            "scheduling them, set them inactive in the Referee card of their page."
+        )
+    items = list(
+        TeamEventReferee.objects.filter(referee__person=person)
+        .order_by("teamevent__starts_at", "teamevent__name")
+        .values_list("teamevent__name", flat=True)
+    )
+    if items:
+        shown = ", ".join(items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+        raise ValidationError(
+            f"{person.full_name} is the referee of {len(items)} calendar item(s) ({shown}), so "
+            f"{blocked}: take them off the item(s) first, or set them inactive in the Referee "
+            "card of their page."
+        )

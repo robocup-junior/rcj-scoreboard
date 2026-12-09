@@ -38,7 +38,9 @@ def test_delete_refuses_a_person_whose_referee_has_a_calendar_seat(host_client, 
 
     url = _delete_url(tournament, referee.person)
     assert "calendar feed link" not in host_client.get(url).content.decode()
-    assert "1 calendar item(s) (Interviews)" in host_client.post(url).content.decode()
+    refusal = host_client.post(url).content.decode()
+    assert "1 calendar item(s) (Interviews), so they cannot be deleted: take them off" in refusal
+    assert "taken away" not in refusal
     assert TeamEventReferee.objects.filter(pk=seat.pk).exists()
     assert Person.objects.filter(pk=referee.person.pk).exists()
 
@@ -53,7 +55,7 @@ def test_delete_refuses_a_person_whose_referee_has_a_match(host_client, tourname
 
     html = host_client.post(_delete_url(tournament, referee.person)).content.decode()
 
-    assert "1 match(es)" in html
+    assert "1 match(es), played or still to play, so they cannot be deleted" in html
     assert Person.objects.filter(pk=referee.person.pk).exists()
 
 
@@ -76,3 +78,13 @@ def test_delete_of_a_person_without_a_referee_is_unchanged(host_client, tourname
     assert "calendar feed link" not in host_client.get(url).content.decode()
     assert host_client.post(url).status_code == 302
     assert not Person.objects.filter(pk=person.pk).exists()
+
+
+def test_delete_names_the_loss_of_a_referee_without_a_referee_role(host_client, tournament):
+    from soccer.tests.factories import RefereeFactory
+
+    referee = RefereeFactory(tournament=tournament)
+
+    html = host_client.get(_delete_url(tournament, referee.person)).content.decode()
+
+    assert "calendar feed link" in html

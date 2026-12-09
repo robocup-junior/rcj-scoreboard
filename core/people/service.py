@@ -42,6 +42,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
+from core.people.referee_loss import check_referee_free
 from core.people.retract import clear_retraction_on_decline
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, SPORTS_ORDERED, Sport
 
@@ -555,6 +556,7 @@ def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
 
 
 def check_referee_role_free(person, leaving) -> None:
+    """:func:`check_referee_free` when ``leaving`` holds their last referee role."""
     leaving_pks = {role.pk for role in leaving if role.is_referee}
     if not leaving_pks:
         return
@@ -564,33 +566,10 @@ def check_referee_role_free(person, leaving) -> None:
         .exists()
     ):
         return
-    check_referee_free(person, several=len(leaving_pks) > 1)
-
-
-def check_referee_free(person, *, several=False) -> None:
-    from core.team_events.models import TeamEventReferee
-    from soccer.models import MatchReferee
-
-    roles = "their referee roles" if several else "the referee role"
-    count = MatchReferee.objects.filter(referee__person=person).values("match").distinct().count()
-    if count:
-        raise ValidationError(
-            f"{person.full_name} is the referee of {count} match(es), played or still to play, "
-            f"so {roles} cannot be taken away: the referee keeps their matches. To stop "
-            "scheduling them, set them inactive in the Referee card of their page."
-        )
-    items = list(
-        TeamEventReferee.objects.filter(referee__person=person)
-        .order_by("teamevent__starts_at", "teamevent__name")
-        .values_list("teamevent__name", flat=True)
+    several = len(leaving_pks) > 1
+    check_referee_free(
+        person, f"{'their referee roles' if several else 'the referee role'} cannot be taken away"
     )
-    if items:
-        shown = ", ".join(items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
-        raise ValidationError(
-            f"{person.full_name} is the referee of {len(items)} calendar item(s) ({shown}), so "
-            f"{roles} cannot be taken away: take them off the item(s) first, or set them "
-            "inactive in the Referee card of their page."
-        )
 
 
 def take_role(person, role: Role) -> bool:
