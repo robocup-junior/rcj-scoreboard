@@ -24,21 +24,7 @@
     </div>
   </div>
 {% endif %}
-{% include "_saved_filter_bar.html" with controls="team/_filter_controls.html" %}
-{% if "tournament.settings" in caps %}<a class="btn btn-outline-secondary btn-sm mb-3 me-2" href="{% url 'tournament:contact_kinds' slug=tournament.slug %}">Contact kinds</a>{% endif %}
-{% if addable_leagues %}
-  <details class="mb-3 d-inline-block" data-new-team-picker>
-    <summary class="btn btn-primary btn-sm" style="list-style:none">New team</summary>
-    <div class="panel mt-2" role="group" aria-label="Pick the league of the new team">
-      <div class="panel-body">
-        <p class="mb-2">Which league is the new team in?</p>
-        <ul class="list-unstyled mb-0">
-          {% for lg in addable_leagues %}<li><a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}">{{ lg.abbrev }} · {{ lg.name }}</a></li>{% endfor %}
-        </ul>
-      </div>
-    </div>
-  </details>
-{% endif %}
+{% include "_saved_filter_bar.html" with controls="team/_filter_controls.html" bar_actions="team/_list_actions.html" %}
 {% if teams_by_league %}
   {% for league, teams, league_caps in teams_by_league %}
     <div class="panel mb-3">
@@ -52,9 +38,9 @@
         {% if "league.configure" in league_caps %}
           <div class="panel-actions">
             <a class="btn btn-outline-secondary btn-sm me-2"
-               href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
-            <a class="btn btn-primary btn-sm"
                href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">New team</a>
+            <a class="btn btn-outline-secondary btn-sm"
+               href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
           </div>
         {% endif %}
       </div>
@@ -71,7 +57,7 @@
               <th scope="col">Contacts</th>
             {% endif %}
             {% if show_inspection %}<th scope="col">Inspection today</th>{% endif %}
-            {% if has_staff_role or "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+            {% if league.pk in view_as_league_ids or "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -99,18 +85,12 @@
                   {% else %}<span class="pill mute">Not inspected</span>{% endif %}
                 </td>
               {% endif %}
-              {% if has_staff_role or "league.configure" in league_caps %}
+              {% if league.pk in view_as_league_ids or "league.configure" in league_caps %}
               <td class="text-end stack-actions" data-label="">
-                <span class="row-actions">
-                  {% if has_staff_role %}
-                    <a class="btn btn-sm btn-outline-secondary"
-                       href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Public team schedule</a>
-                  {% endif %}
+                <span class="row-actions row-actions-pair">
                   {% if "league.configure" in league_caps %}
                     <a class="btn btn-sm btn-outline-secondary"
-                       href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
-                    <a class="btn btn-sm btn-outline-danger"
-                       href="{% url 'tournament:team_delete' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">Delete</a>
+                       href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
                   {% endif %}
                   {% team_portal_actions team %}
                 </span>

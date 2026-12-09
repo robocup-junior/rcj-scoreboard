@@ -220,9 +220,12 @@ def test_delete_from_an_overview_returns_to_it(soccer):
     client = _client("host", tournament)
     team = TeamFactory(league=a)
     teams = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
-    teams += f"?league={a.pk}"
+    # Delete sits at the end of the team editor and returns to the Teams page.
+    edit = reverse(
+        "tournament:team_edit", kwargs={"slug": tournament.slug, "abbrev": "AAQ", "pk": team.pk}
+    )
     delete = _delete_link(
-        client.get(teams).content.decode(),
+        client.get(edit).content.decode(),
         "team_delete",
         slug=tournament.slug,
         abbrev="AAQ",

@@ -77,3 +77,28 @@ def test_new_team_from_an_empty_league_and_the_csv_button(host_page, smoke):
     page.get_by_role("button", name="Create team").click()
     assert Team.objects.filter(league=empty, name="Foxes").exists()
     assert_no_console_errors(page)
+
+
+def test_new_team_picker_stays_on_screen_and_closes_on_escape_and_outside_click(host_page, smoke):
+    page = host_page
+    LeagueFactory(tournament=smoke.tournament, abbrev="TWO", name="Second League")
+    for width in (320, 390, 1600):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.goto(f"/t/{smoke.tournament.slug}/teams/")
+        picker = page.locator("[data-new-team-picker]")
+        picker.locator("summary").click()
+        box = picker.locator(".fbar-menu-pop").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width, (width, box)
+        link = picker.get_by_role("link").first
+        if width < 760:
+            assert link.bounding_box()["height"] >= 44
+        page.keyboard.press("Escape")
+        expect(picker.locator(".fbar-menu-pop")).to_be_hidden()
+        expect(picker.locator("summary")).to_be_focused()
+        picker.locator("summary").click()
+        page.get_by_role("heading", name="Teams").first.click()
+        expect(picker.locator(".fbar-menu-pop")).to_be_hidden()
+        picker.locator("summary").click()
+        page.get_by_placeholder("Search teams").focus()  # Tab out: the focus leaves the picker
+        expect(picker.locator(".fbar-menu-pop")).to_be_hidden()
+    assert_no_console_errors(page)

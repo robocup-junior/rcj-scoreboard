@@ -5,7 +5,7 @@ from django import template
 
 from core.models import League
 from core.web.nav import append_next
-from documents.portal import can_view_as_team, portal_url
+from documents.portal import can_view_as_team_cached, portal_url
 
 register = template.Library()
 
@@ -19,10 +19,7 @@ def team_portal_actions(context, team):
     tournament = context.get("tournament")
     if tournament is None or tournament.pk != team.league.tournament_id:
         tournament = team.league.tournament
-    cache = request.__dict__.setdefault("_view_as_team_cache", {})
-    if team.league_id not in cache:
-        cache[team.league_id] = can_view_as_team(request.user, team, tournament)
-    if not cache[team.league_id]:
+    if not can_view_as_team_cached(request, team, tournament):
         return {}
     return {"view_as_url": append_next(portal_url(team, tournament), request.get_full_path())}
 

@@ -26,7 +26,7 @@
           <th scope="col">Contacts</th>
           <th scope="col">Members</th>
         {% endif %}
-        {% if has_staff_role or "league.configure" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if can_view_as or "league.configure" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -49,18 +49,12 @@
               {% if team.members %}<small>{{ team.members|linebreaksbr }}</small>{% endif %}
             </td>
           {% endif %}
-          {% if has_staff_role or "league.configure" in caps %}
+          {% if can_view_as or "league.configure" in caps %}
           <td class="text-end stack-actions" data-label="">
-            <span class="row-actions">
-              {% if has_staff_role %}
-                <a class="btn btn-sm btn-outline-secondary"
-                   href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Public team schedule</a>
-              {% endif %}
+            <span class="row-actions row-actions-pair">
               {% if "league.configure" in caps %}
                 <a class="btn btn-sm btn-outline-secondary"
-                   href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
-                <a class="btn btn-sm btn-outline-danger"
-                   href="{% url 'tournament:team_delete' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Delete</a>
+                   href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
               {% endif %}
               {% team_portal_actions team %}
             </span>
