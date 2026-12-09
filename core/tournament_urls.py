@@ -208,7 +208,11 @@ people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
-    path("<int:pk>/delete/", people.PersonDeleteView.as_view(), name="person_delete"),
+    path(
+        "<int:pk>/delete/",
+        application_retract.PersonOrApplicationDeleteView.as_view(),
+        name="person_delete",
+    ),
     path(
         "<int:pk>/delete-application/",
         application_retract.ApplicationDeleteView.as_view(),

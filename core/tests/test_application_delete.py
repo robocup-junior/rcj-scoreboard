@@ -443,3 +443,37 @@ def test_every_table_pointing_at_a_person_or_referee_is_classified():
 
 def test_the_two_lists_do_not_overlap():
     assert not DELETED_WITH_APPLICATION & BLOCKS_DELETION
+
+
+# -- Everyone's row Delete --------------------------------------------------------------------------
+
+
+def _row_delete_url(tour, person):
+    return reverse("tournament:person_delete", kwargs={"slug": tour.slug, "pk": person.pk})
+
+
+def test_the_row_delete_of_an_applicant_ends_in_delete_application(tour, volunteer, host):
+    listed = host.get(reverse("tournament:people", kwargs={"slug": tour.slug})).content.decode()
+    assert _url(tour, volunteer) in listed
+
+    for method in (host.get, host.post):
+        response = method(_row_delete_url(tour, volunteer))
+        assert response.status_code == 302 and response.url == _url(tour, volunteer)
+    assert Person.objects.filter(pk=volunteer.pk).exists()  # the plain delete did not run
+
+    response = host.post(response.url, {"kind": "retracted", "reason": ""})
+    assert response.status_code == 302
+    assert not Person.objects.filter(pk=volunteer.pk).exists()
+    assert ApplicationMarker.objects.get().email == volunteer.email.lower()
+
+
+def test_the_row_delete_of_an_added_person_stays_a_plain_delete(tour, host):
+    person = PersonFactory(tournament=tour, status=Person.Status.APPROVED, applied_at=None)
+    listed = host.get(reverse("tournament:people", kwargs={"slug": tour.slug})).content.decode()
+    assert _row_delete_url(tour, person) in listed
+
+    response = host.post(_row_delete_url(tour, person))
+
+    assert response.status_code == 302
+    assert not Person.objects.filter(pk=person.pk).exists()
+    assert not ApplicationMarker.objects.exists()

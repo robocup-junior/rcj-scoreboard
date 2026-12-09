@@ -28,7 +28,7 @@ from core.people.retract import (
     retractable,
     retraction_recipients,
 )
-from core.views.people import _PersonScopedMixin
+from core.views.people import PersonDeleteView, _PersonScopedMixin
 
 
 class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
@@ -162,3 +162,20 @@ class ApplicationDeleteView(TournamentLockedPostMixin, _PersonScopedMixin, Templ
             )
         messages.success(request, f"Deleted the application of {name}.")
         return redirect(self.url("tournament:people"))
+
+
+class PersonOrApplicationDeleteView(PersonDeleteView):
+    """``people/<pk>/delete/``, Everyone's row Delete: a person the organizers added, or a
+    declined one, is deleted plainly; an application goes to Delete application, the one way
+    an application is deleted (marker included)."""
+
+    def _application(self):
+        if retractable(self.person):
+            return redirect(self.url("tournament:application_delete", pk=self.person.pk))
+        return None
+
+    def get(self, request, *args, **kwargs):
+        return self._application() or super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return self._application() or super().post(request, *args, **kwargs)
