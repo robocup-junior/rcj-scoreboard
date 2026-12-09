@@ -42,6 +42,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
+from core.people.retract import clear_retraction_on_decline
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, SPORTS_ORDERED, Sport
 
 logger = logging.getLogger(__name__)
@@ -112,10 +113,9 @@ def set_status(person, status: str, *, by) -> None:
     and when; their reviewer rows follow. Setting the status they have changes nothing."""
     if person.status == status:
         return
-    person.status = status
-    person.decided_by = by
-    person.decided_at = timezone.now()
-    person.save(update_fields=["status", "decided_by", "decided_at"])
+    person.status, person.decided_by, person.decided_at = status, by, timezone.now()
+    fields = ["status", "decided_by", "decided_at", *clear_retraction_on_decline(person)]
+    person.save(update_fields=fields)
     _sync_reviewer_rows_of(person)
     _sync_interview_assignments_of(person)
 

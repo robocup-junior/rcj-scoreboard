@@ -87,3 +87,24 @@ def test_the_grid_refuses_to_take_the_last_referee_role(tournament, referee, hos
     assert f"{person.full_name}'s page" in response.json()["message"]
     assert Referee.objects.filter(pk=referee.pk).exists()
     assert RoleAssignment.objects.filter(person=person, role=role).exists()
+
+
+def test_a_referee_with_a_match_gets_the_refusal_not_the_confirm(tournament, referee, host):
+    from core.tests.retract_helpers import soccer_match
+
+    seat = soccer_match(tournament, referee)
+    person = referee.person
+    response = post_person_page(
+        host,
+        tournament,
+        person,
+        assigned_roles=_without_referee(person),
+        confirm_referee=None,
+    )
+
+    assert response.status_code == 400
+    errors = response.context["form"].errors
+    assert "confirm_referee" not in errors
+    assert "1 match(es), played or still to play" in " ".join(errors["assigned_roles"])
+    assert Referee.objects.filter(pk=referee.pk).exists()
+    assert seat.__class__.objects.filter(pk=seat.pk).exists()

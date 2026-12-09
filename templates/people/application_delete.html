@@ -10,11 +10,7 @@
     <p>{{ person.first_name }} asked on {{ person.retraction_requested_at|date:"Y-m-d" }} to retract their application.</p>
     {% endtimezone %}
   {% endif %}
-  {% if not retractable %}
-    <div class="alert alert-danger" role="alert">{{ person.full_name }} did not apply or was declined: only an application that is waiting or approved can be deleted here.</div>
-  {% elif helped %}
-    <div class="alert alert-danger" role="alert">{{ person.full_name }} has already helped at this tournament ({{ helped|join:"; " }}), so their application can't be deleted. Change their roles on their page instead.</div>
-  {% endif %}
+  {% if confirm_refused %}<div class="alert alert-danger" role="alert">{{ confirm_refused }}</div>{% endif %}
 {% endblock %}
 
 {% block confirm_warning %}

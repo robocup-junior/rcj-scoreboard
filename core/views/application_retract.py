@@ -9,6 +9,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
+from django_ratelimit.core import is_ratelimited
 
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
@@ -23,12 +24,13 @@ from core.people.retract import (
     can_retract,
     cancel_retraction,
     delete_application,
-    helped,
+    deletion_refusal,
     request_retraction,
     retractable,
     retraction_recipients,
 )
 from core.views.people import PersonDeleteView, _PersonScopedMixin
+from core.views.volunteer_form import _RATELIMIT_GROUP, SUBMIT_RATE
 
 
 class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
@@ -70,6 +72,16 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
         tournament = self.tournament
         form = RetractRequestForm(request.POST)
         cancel = "cancel" in request.POST
+        if is_ratelimited(
+            request,
+            group=_RATELIMIT_GROUP,  # the application form's limiter: one budget for both
+            key="user",
+            rate=SUBMIT_RATE,
+            method="POST",
+            increment=True,
+        ):
+            messages.error(request, "You sent too many requests. Try again in an hour.")
+            return self.render_to_response(self.get_context_data(form=form), status=429)
         if not cancel and not form.is_valid():
             return self.render_to_response(self.get_context_data(form=form))
         try:
@@ -86,9 +98,8 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
                     messages.info(request, refusal)
                     return self._back()
                 if person.retraction_requested_at is None:
-                    reason = form.cleaned_data["reason"]
-                    request_retraction(person, reason)
-                    _tell(person, reason)
+                    request_retraction(person, form.cleaned_data["reason"])
+                    _tell(person)
         except RetractRefused as exc:
             messages.error(request, str(exc))
             return self._back()
@@ -102,11 +113,13 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
         return self._back()
 
 
-def _tell(person, reason: str) -> None:
-    """The organizers and committees a withdrawal used to reach hear of the request."""
-    text = f"{person.full_name} asked to retract their application to {person.tournament.name}."
-    if reason.strip():
-        text += f" Reason: {reason.strip()}"
+def _tell(person) -> None:
+    """The organizers and the committees of the person's sports hear of the request, once each.
+    The reason stays on the person (organizers only), never in the toast."""
+    text = (
+        f"{person.full_name} asked to retract their application to {person.tournament.name}. "
+        "See their page under Volunteer applications."
+    )
     PendingToast.objects.bulk_create(
         PendingToast(recipient=user, level=PendingToast.Level.INFO, text=text)
         for user in retraction_recipients(person)
@@ -126,12 +139,9 @@ class ApplicationDeleteView(TournamentLockedPostMixin, _PersonScopedMixin, Templ
             "form",
             ApplicationDeleteForm(initial={"reason": person.retraction_reason}),
         )
-        may, work = retractable(person), helped(person)
         return super().get_context_data(
             person=person,
-            retractable=may,
-            helped=work,
-            confirm_refused=not may or bool(work),
+            confirm_refused=deletion_refusal(person),
             back_url=self.url("tournament:person_edit", pk=person.pk),
             **kwargs,
         )

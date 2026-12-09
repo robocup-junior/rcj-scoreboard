@@ -393,6 +393,31 @@ def test_organizers_see_the_marker_on_a_later_application_with_the_same_email(to
         assert "Did not show up on" not in response.content.decode()
 
 
+def test_a_re_application_without_its_own_email_shows_the_marker_by_the_account(
+    tour, volunteer, host
+):
+    user = volunteer.user
+    _delete(host, tour, volunteer, kind="no_show")
+    _reapply(tour, user, "")
+
+    listed = host.get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
+    assert "Did not show up on" in listed.content.decode()
+
+
+def test_the_collector_labels_name_the_models_it_would_null_out(tour):
+    from django.db.models.deletion import Collector
+
+    from core.people.retract import _labels
+
+    decider = UserFactory()
+    PersonFactory(tournament=tour, decided_by=decider)
+    collector = Collector(using="default")
+    collector.collect([decider])
+
+    assert collector.field_updates
+    assert "core.Person" in _labels(collector)
+
+
 def test_the_marker_stays_in_its_tournament(tour, volunteer):
     email, user = volunteer.email, volunteer.user
     _delete(signed_in(make_caller("host", tour)), tour, volunteer, kind="retracted")
@@ -454,7 +479,7 @@ def _row_delete_url(tour, person):
 
 def test_the_row_delete_of_an_applicant_ends_in_delete_application(tour, volunteer, host):
     listed = host.get(reverse("tournament:people", kwargs={"slug": tour.slug})).content.decode()
-    assert _url(tour, volunteer) in listed
+    assert _row_delete_url(tour, volunteer) in listed  # the view sends an applicant on
 
     for method in (host.get, host.post):
         response = method(_row_delete_url(tour, volunteer))

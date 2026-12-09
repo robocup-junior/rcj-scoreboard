@@ -39,7 +39,7 @@ from core.people.availability import availability_lines, day_picks, whole_day_ho
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
 from core.people.referee_answers import answer_names, describe, keep_decided, may_see_answers
-from core.people.retract import markers_by_email
+from core.people.retract import application_email, markers_by_email
 from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.updates import keep_application
@@ -216,13 +216,11 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             if person.updated and person.join_link_id:
                 person.requested_roles = [role.label for role in person.join_link.roles.all()]
         # Earlier applications the organizers deleted, matched on the e-mail: theirs alone.
-        markers = (
-            markers_by_email(self.tournament, [person.email for person in people])
-            if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
-            else {}
-        )
+        organizer = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
+        emails = {person.pk: application_email(person) for person in people} if organizer else {}
+        markers = markers_by_email(self.tournament, emails.values()) if organizer else {}
         for person in people:
-            person.application_markers = markers.get(person.email.strip().lower(), [])
+            person.application_markers = markers.get(emails.get(person.pk), [])
         sport_choices = dict(League.Type.ordered_choices())
         role_choices = {name: name for name in self.role_names}
         ctx.update(
@@ -249,6 +247,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             tab=self.tab,
             tabs=tabs,
             changed_count=changed,
+            is_organizer=organizer,
             retract_count=sum(person.retraction_requested_at is not None for person in people),
             people=people,
             sport_choices=list(sport_choices.items()),

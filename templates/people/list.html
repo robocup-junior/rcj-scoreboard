@@ -104,7 +104,7 @@
             <a class="btn btn-sm btn-outline-secondary"
                href="{% url_back_here 'tournament:person_edit' slug=tournament.slug pk=person.pk %}">Edit</a>
             {% if is_host %}<a class="btn btn-sm btn-outline-danger"
-               href="{% if person.applied_at and person.status != "declined" %}{% url 'tournament:application_delete' slug=tournament.slug pk=person.pk %}{% else %}{% url 'tournament:person_delete' slug=tournament.slug pk=person.pk %}{% endif %}">Delete</a>{% endif %}
+               href="{% url 'tournament:person_delete' slug=tournament.slug pk=person.pk %}">Delete</a>{% endif %}
           </span>
         </td>
       </tr>

@@ -1,7 +1,6 @@
 """The forms of retracting and deleting an application (``core.people.retract``)."""
 
 from django import forms
-from django.core.validators import MaxLengthValidator
 
 from core.people.models import ApplicationMarker
 
@@ -13,8 +12,7 @@ def _reason_field(label: str, help_text: str) -> forms.CharField:
         label=label,
         required=False,
         max_length=REASON_MAX,
-        validators=[MaxLengthValidator(REASON_MAX)],
-        widget=forms.Textarea(attrs={"rows": 3, "maxlength": REASON_MAX}),
+        widget=forms.Textarea(attrs={"rows": 3}),
         help_text=help_text,
     )
 

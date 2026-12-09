@@ -218,7 +218,8 @@ def _labels(collector) -> set[str]:
     """Every model the collector would delete or change (``SET_NULL`` and the like)."""
     models = set(collector.data)
     models |= {queryset.model for queryset in collector.fast_deletes}
-    models |= {model for model, _ in collector.field_updates}
+    # ``field_updates`` is keyed by ``(field, value)``: the field's model is the one changed.
+    models |= {field.model for field, _ in collector.field_updates}
     return {model._meta.label for model in models}
 
 
@@ -245,10 +246,26 @@ def cancel_retraction(person) -> bool:
     return True
 
 
+def clear_retraction_on_decline(person) -> list[str]:
+    """A declined application has nothing left to retract: a pending request goes with the
+    decline (``core.people.service.set_status``). Returns the fields to save with it."""
+    if person.status != Person.Status.DECLINED:
+        return []
+    person.retraction_requested_at, person.retraction_reason = None, ""
+    return ["retraction_requested_at", "retraction_reason"]
+
+
+def application_email(person) -> str:
+    """The e-mail an application is known by, as markers store it: the person's, else their
+    account's, stripped and lowercased ("" when neither)."""
+    email = person.email or (person.user.email if person.user_id else "")
+    return email.strip().lower()
+
+
 def markers_by_email(tournament, emails) -> dict[str, list[ApplicationMarker]]:
-    """The markers of ``tournament`` for ``emails`` (any case), newest first, by lowercased
-    e-mail. Only this tournament's: other tournaments never see them (#602)."""
-    wanted = {email.strip().lower() for email in emails if email and email.strip()}
+    """The markers of ``tournament`` for ``emails`` (each an :func:`application_email`), newest
+    first, by e-mail. Only this tournament's: other tournaments never see them (#602)."""
+    wanted = {email for email in emails if email}
     found: dict[str, list[ApplicationMarker]] = {}
     if not wanted:
         return found
@@ -269,13 +286,8 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
     from soccer.referees.assignments import AssignmentError
 
     name = person.full_name
-    if not retractable(person):
-        raise RetractRefused(
-            f"{name} did not apply or was declined: only an application that is waiting or "
-            "approved can be deleted here."
-        )
-    if work := helped(person):
-        raise RetractRefused(_helped_line(name, work))
+    if refusal := deletion_refusal(person):
+        raise RetractRefused(refusal)
     try:
         _release_future_seats(person)
     except AssignmentError as exc:  # a match that refuses the change: say so, never a 500
@@ -287,14 +299,14 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
             collector.collect(referees)
         collector.collect([person])  # a RESTRICT on the referee is met: it is collected too
     except (ProtectedError, RestrictedError) as exc:
-        raise RetractRefused(_helped_line(name, [])) from exc
+        raise RetractRefused(helped_line(name, [])) from exc
     if extra := _labels(collector) - DELETED_WITH_APPLICATION:
-        raise RetractRefused(f"{_helped_line(name, [])} ({', '.join(sorted(extra))})")
+        raise RetractRefused(f"{helped_line(name, [])} ({', '.join(sorted(extra))})")
     marker = ApplicationMarker.objects.create(
         tournament=person.tournament,
         first_name=person.first_name,
         last_name=person.last_name,
-        email=person.email or (person.user.email if person.user_id else ""),
+        email=application_email(person),
         kind=kind,
         reason=reason.strip(),
         recorded_by=by,
@@ -305,9 +317,21 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
     return marker
 
 
-def _helped_line(name: str, work: list[str]) -> str:
+def deletion_refusal(person) -> str | None:
+    """Why an organizer may not delete ``person``'s application (None: they may)."""
+    if not retractable(person):
+        return (
+            f"{person.full_name} did not apply or was declined: only an application that is "
+            "waiting or approved can be deleted here."
+        )
+    if work := helped(person):
+        return helped_line(person.full_name, work)
+    return None
+
+
+def helped_line(name: str, work: list[str]) -> str:
     done = f" ({'; '.join(work)})" if work else ""
     return (
         f"{name} has already helped at this tournament{done}, so their application can't be "
-        "deleted. Change their roles on this page instead."
+        "deleted. Change their roles on their page instead."
     )

@@ -700,10 +700,6 @@ class ApplicationMarker(models.Model):
     def __str__(self):
         return f"{self.last_name}, {self.first_name} ({self.get_kind_display()})"
 
-    def save(self, *args, **kwargs):
-        self.email = (self.email or "").strip().lower()
-        super().save(*args, **kwargs)
-
     @property
     def verb(self) -> str:
         """What the page says before the date: "Retracted an application" or "Did not show up"."""

@@ -10,7 +10,7 @@
   <p class="small mb-2">{{ changed_count }} approved {{ changed_count|pluralize:"person,people" }} updated their application: <a href="{% url 'tournament:applications_approved' slug=tournament.slug %}">see Approved</a>.</p>
 {% endif %}
 {% if retract_count %}
-  <p class="small mb-2">{{ retract_count }} {{ retract_count|pluralize:"person,people" }} on this tab asked to retract their application: marked <span class="pill danger">Asked to retract</span>. Delete it on their page.</p>
+  <p class="small mb-2">{{ retract_count }} {{ retract_count|pluralize:"person,people" }} on this tab asked to retract their application: marked <span class="pill danger">Asked to retract</span>.{% if is_organizer %} Delete it on their page.{% endif %}</p>
 {% endif %}
 
 {# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
