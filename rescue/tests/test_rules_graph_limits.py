@@ -189,7 +189,11 @@ def test_re_scoring_and_try_say_the_rules_cannot_score_the_run_never_500(client)
     b.link("n.value", "final.score")
     _use_definition(stage, b.graph)
     (row,) = rescore.plan(stage)
-    assert row.new is None and row.why == "The rules cannot score this run"
+    assert row.new is None
+    assert row.why.startswith("The rules cannot score this run: ")
+    assert (
+        "“Final score” gives a score of" in row.why
+    )  # the node and the problem, not only the verdict
     assert rescore.apply(stage) == 0
     run.refresh_from_db()
     assert run.score == 25

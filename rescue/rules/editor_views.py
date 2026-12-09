@@ -4,7 +4,8 @@
 graph and posts it with every action; the server owns every rule (check, wiring, reading a
 pop-up's values), and nothing reaches the stored rules until ``save``. Actions, decided by the
 posted ``action``: ``check``, ``node_form``, ``link_form``, ``apply``, ``connect``, ``save``,
-``try``. A posted ``graph`` that is not today's version (3), or is oversized, or garbled is a 400 with one sentence and stores nothing. ``save`` also needs the
+``try``. A posted ``graph`` that is not today's version (``graph_model.VERSION``), or is oversized, or
+garbled is a 400 with one sentence and stores nothing. ``save`` also needs the
 ``base_hash`` the page was opened with: another editor's save in between refuses it.
 """
 
@@ -14,6 +15,7 @@ import dataclasses
 import json
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 
@@ -275,14 +277,23 @@ class EditorMixin:
 
     def do_save(self, request, rule_set, graph):
         posted = request.POST.get("base_hash", "")
-        if posted != content_hash(rule_set.definition):
-            return self.page(
-                rule_set, graph=graph, status=400, page_errors=[STALE], base_hash=posted
-            )
-        graph_model.normalize_binds(graph)
-        found = graph_problems(graph)
-        if errors(found):
-            return self.page(rule_set, graph=graph, found=found, status=400)
+        with transaction.atomic():
+            # The library editor has no tournament lock: two Saves at the same moment must not both
+            # pass the check against the row they read, so the row is locked and read again here.
+            current = RescueRuleSet.objects.select_for_update().get(pk=rule_set.pk)
+            if posted != content_hash(current.definition):
+                refusal = {"page_errors": [STALE], "base_hash": posted}
+            else:
+                graph_model.normalize_binds(graph)
+                found = graph_problems(graph)
+                refusal = {"found": found} if errors(found) else None
+            if refusal is None:
+                self.store(request, current, graph)
+        if refusal is not None:
+            return self.page(current, graph=graph, status=400, **refusal)
+        return redirect(request.get_full_path())
+
+    def store(self, request, rule_set, graph) -> None:
         stored = self.stored_graph(rule_set)
         if stored is None or graph_model.canonical(stored) != graph_model.canonical(graph):
             rule_set.definition = graph
@@ -295,7 +306,6 @@ class EditorMixin:
                 rule_set.definition = graph
                 rule_set.save(update_fields=["definition", "updated_at"])
             messages.info(request, "Nothing to save: there are no changes.")
-        return redirect(request.get_full_path())
 
     def do_try(self, request, rule_set, graph):
         graph_model.normalize_binds(graph)

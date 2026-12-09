@@ -1,16 +1,22 @@
 """Review 5: a List field keeps its Lowest and Highest, a whole number above ``INT_MAX`` is refused
 (and never breaks the editor), the node pop-up does bounded work, the library editor's Save is atomic."""
 
+import copy
 import json
+from unittest import mock
 
 import pytest
+from django.urls import reverse
 
+from rescue.rules import editor_forms, library
 from rescue.rules.graph import model
 from rescue.rules.graph.check import check
 from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.graph.fields import current_values, read_settings
 from rescue.rules.graph.summary import summaries_json
 from rescue.rules.graph.units import INT_MAX
+from rescue.rules.models import RescueRuleSet, content_hash
+from rescue.rules.views import LibraryEditView
 from rescue.tests.graph_builder import GraphBuilder, set_node
 from rescue.tests.test_rules_graph_editor import _editor, _post
 
@@ -167,3 +173,117 @@ def test_a_forged_bound_clamps_when_scoring():
     assert (result.score, result.time_seconds) == (7, 12)
     set_node(b.graph, "c", max=-HUGE, min=None)
     assert evaluate(b.graph, {"c": 7}).score == -INT_MAX
+
+
+# --- the node pop-up does bounded work on a huge List -------------------------------------------------
+
+
+def _huge_list(fields, options):
+    """A List of ``fields`` choice fields with ``options`` options each (``fields x options`` yes / no
+    outputs), three And nodes to wire them into, and a Count yes."""
+    b = GraphBuilder("line", "Huge")
+    rows = [
+        {
+            "key": f"f{i}",
+            "label": f"F{i}",
+            "kind": "choice",
+            "options": [{"key": f"o{j}", "label": f"O{j}"} for j in range(options)],
+        }
+        for i in range(fields)
+    ]
+    b.add("l", "list", fields=rows)
+    for i in range(3):
+        b.add(f"and{i}", "and")
+    b.add("sum", "count_yes")
+    return b.graph
+
+
+@pytest.mark.parametrize(("fields", "options"), [(40, 1000), (20, 1000)])
+def test_the_node_popup_builds_each_nodes_ports_once_and_lists_a_bounded_number_of_targets(
+    fields, options
+):
+    graph = _huge_list(fields, options)
+    found = check(graph)
+    count = len(graph["nodes"])
+    for node_id in ("l", "and1"):
+        with (
+            mock.patch.object(editor_forms, "ports_of", wraps=editor_forms.ports_of) as forms_ports,
+            mock.patch("rescue.rules.graph.catalogue.ports_of") as other_ports,
+            mock.patch("rescue.rules.graph.catalogue.can_connect") as connect,
+        ):
+            other_ports.side_effect = AssertionError("rebuilt a node's ports")
+            popup = editor_forms.node_popup(model.node(graph, node_id), graph, found)
+        assert forms_ports.call_count <= count, node_id  # once per node, however many ports it has
+        assert connect.call_count == 0
+        assert len(popup["targets"]) <= editor_forms.MAX_BLOCKS
+        assert all(len(b["choices"]) <= editor_forms.MAX_CHOICES for b in popup["targets"])
+        assert len(popup["connections"]) <= editor_forms.MAX_PORT_ROWS + 1
+    # the List's outputs: only some get a pick list, the rest are counted
+    list_popup = editor_forms.node_popup(model.node(graph, "l"), graph, found)
+    assert len(list_popup["targets"]) == editor_forms.MAX_BLOCKS
+    assert list_popup["more_target_ports"] == fields * options - editor_forms.MAX_BLOCKS
+    assert list_popup["hidden_ports"] == fields * options - editor_forms.MAX_PORT_ROWS
+    # an And node's input lists the List's outputs: the first 1000 and a count of the rest
+    popup = editor_forms.node_popup(model.node(graph, "and1"), graph, found)
+    (block,) = [
+        b for b in popup["targets"] if b["direction"] == "from" and b["port"].id == "inputs"
+    ]
+    assert len(block["choices"]) == editor_forms.MAX_CHOICES
+    assert block["more"] == fields * options + 2 - editor_forms.MAX_CHOICES  # +2: the other Ands
+
+
+def test_a_huge_lists_popup_request_answers_and_says_what_it_leaves_out(client):
+    _stage, _rule_set, url, _graph = _editor(client)
+    graph = _huge_list(20, 1000)
+    for action, node in (("node_form", "l"), ("node_form", "and1")):
+        resp = _post(client, url, graph, action, node=node)
+        assert resp.status_code == 200
+        assert b"drag from the port on the canvas" in resp.content
+
+
+# --- the library editor's Save is atomic ----------------------------------------------------------------
+
+
+def _library_editor(client, django_user_model):
+    library.load_bundled()
+    row = RescueRuleSet.objects.filter(tournament__isnull=True).first()
+    client.force_login(django_user_model.objects.create_superuser("root@example.com", "pw"))
+    return row, reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
+
+
+def test_the_second_of_two_library_saves_is_refused_as_stale(client, django_user_model):
+    row, url = _library_editor(client, django_user_model)
+    opened_with = content_hash(row.definition)
+    first, second = copy.deepcopy(row.definition), copy.deepcopy(row.definition)
+    first["name"] = "First"
+    second["name"] = "Second"
+    assert (
+        _post(client, url, first, "save", base_hash=opened_with).status_code == 302
+    )  # the first lands
+    refused = _post(client, url, second, "save", base_hash=opened_with)  # opened before it
+    assert refused.status_code == 400 and "Someone else changed" in refused.content.decode()
+    row.refresh_from_db()
+    assert row.definition["name"] == "First"
+
+
+def test_a_library_save_compares_the_hash_on_the_row_it_locked(client, django_user_model):
+    row, url = _library_editor(client, django_user_model)
+    opened_with = content_hash(row.definition)
+    read_before = RescueRuleSet.objects.get(pk=row.pk)  # what the request loaded ...
+    theirs = copy.deepcopy(row.definition)
+    theirs["name"] = "Theirs"
+    row.definition = theirs  # ... before another Save landed
+    row.save()
+    mine = copy.deepcopy(row.definition)
+    mine["name"] = "Mine"
+    manager = type(RescueRuleSet.objects)
+    real = manager.select_for_update
+    with (
+        mock.patch.object(LibraryEditView, "rule_set", return_value=read_before),
+        mock.patch.object(manager, "select_for_update", autospec=True, side_effect=real) as lock,
+    ):
+        resp = _post(client, url, mine, "save", base_hash=opened_with)
+    assert lock.called
+    assert resp.status_code == 400 and "Someone else changed" in resp.content.decode()
+    row.refresh_from_db()
+    assert row.definition["name"] == "Theirs"
