@@ -355,6 +355,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
                 del self.fields["disciplines"]
         self._shown = set()
         self.shown_roles = []
+        self.stale_details = False  # set when a save is refused for stale details
+        self.stale_changes = []
         self._unlink = False
 
         volunteer = self.instance
@@ -462,16 +464,32 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         """The page was built from the personal details, days and review numbers stored then:
         when they changed meanwhile (a re-sent application, staff, the referee calendar or
         an import), saving this page would write the old ones
-        back with no mark, so the save is refused (the reload shows the new ones)."""
+        back with no mark, so the save is refused. The page that comes back keeps this page's
+        token (a reload would send the same post again), so it offers the way out: the person's
+        page opened afresh, with ``stale_changes`` listing what this post would have changed."""
         posted = self.data.get("shown_details")
         if self.instance.pk is None or posted is None:
             return
         if posted != shown_details(self.instance):
+            self.stale_details, self.stale_changes = True, self._differing_values()
             self.add_error(
                 None,
                 f"{self.instance.first_name}'s details, days or review numbers changed while "
-                "you had this page open. Nothing was saved: reload the page and save again.",
+                "you had this page open. Nothing was saved: open the current details (the link "
+                "below) and enter your changes again.",
             )
+
+    def _differing_values(self) -> list[tuple[str, str]]:
+        """``(label, value)`` of the person's own fields this post sets to something other than
+        what is stored now, so a refused save can be entered again."""
+        skip = {"assigned_roles", "confirm_availability", "confirm_reviews", DAYS_FIELD}
+        found = []
+        for name in self.changed_data:
+            if name in skip or name.startswith(("from_", "to_")) or name not in self.fields:
+                continue
+            values = self.data.getlist(name) if hasattr(self.data, "getlist") else [self.data[name]]
+            found.append((self.fields[name].label or name, ", ".join(v for v in values if v)))
+        return found
 
     def _clean_availability_change(self, cleaned) -> None:
         """Hours cannot be taken from under an assigned match without asking, nor off a window

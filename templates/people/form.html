@@ -47,6 +47,15 @@
 {% endif %}
 
 {% include "_error_summary.html" %}
+{% if form.stale_details %}
+  <div class="alert alert-warning" role="status">
+    <p class="mb-1"><a class="alert-link" href="{{ request.path }}" data-stale-reload>Show the current details</a> (a fresh page: reloading this one would send the same save again).</p>
+    {% if form.stale_changes %}
+      <p class="mb-1">Values on this page that differ from what is stored now (some may be what you left as it was):</p>
+      <ul class="mb-0">{% for label, value in form.stale_changes %}<li>{{ label }}: {{ value|default:"(empty)" }}</li>{% endfor %}</ul>
+    {% endif %}
+  </div>
+{% endif %}
 {% if referee_form.errors %}{% include "_error_summary.html" with form=referee_form title="Referee card not saved" %}{% endif %}
 
 <form method="post" id="person-form" novalidate>

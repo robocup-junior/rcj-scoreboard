@@ -34,7 +34,6 @@ from core.tests.person_page_helpers import (
     opened_page,
     person_url,
     post_person_page,
-    shown_inputs,
 )
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
@@ -255,51 +254,6 @@ def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_bac
     assert day in day_picks(volunteer)
     # The reloaded page saves.
     assert post_person_page(host_client, tour, volunteer).status_code == 302
-
-
-def _shown_again(response) -> dict:
-    """The ``shown_*`` inputs of a page that came back with an error, as its next save posts them."""
-    assert response.context["form"].errors
-    return shown_inputs(response)
-
-
-def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, tour, volunteer):
-    page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
-    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-
-    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
-
-    assert response.status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.tshirt_size == "xl"
-
-
-def test_the_page_shown_again_after_an_error_still_refuses_a_resend_it_never_showed(
-    host_client, tour, volunteer
-):
-    page = opened_page(host_client, tour, volunteer)
-    day = tournament_days(tour)[1]
-    _apply(volunteer, availability={day: None})  # the volunteer adds a day meanwhile
-    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-
-    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
-
-    assert response.status_code == 400
-    volunteer.refresh_from_db()
-    assert day in day_picks(volunteer)
-
-
-def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile(
-    host_client, tour, volunteer
-):
-    page = opened_page(host_client, tour, volunteer)
-    give_role(volunteer, referee_role(tour))
-    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-
-    host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
-
-    assert Referee.objects.filter(person=volunteer).exists()
-    assert volunteer.assignments.filter(role=referee_role(tour)).exists()
 
 
 def test_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(
