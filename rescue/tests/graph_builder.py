@@ -66,7 +66,11 @@ class GraphBuilder:
         def depth_of(node_id: str) -> int:
             if node_id not in depth:
                 depth[node_id] = 0  # guards a cycle
-                feeders = [link["from"]["node"] for link in model.links_to(self.graph, node_id)]
+                feeders = [
+                    link["from"]["node"]
+                    for link in self.graph["links"]
+                    if link["to"]["node"] == node_id
+                ]
                 depth[node_id] = 1 + max(map(depth_of, feeders)) if feeders else 0
             return depth[node_id]
 

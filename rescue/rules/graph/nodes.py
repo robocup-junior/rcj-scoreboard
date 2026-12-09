@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from rescue.rules.graph import catalogue
-from rescue.rules.graph.units import INT_MAX, MAX_DIGITS, parse_decimal
+from rescue.rules.graph.units import INT_MAX, MAX_DIGITS, parse_decimal, whole
 
 NODE_FUNCS: dict[str, Callable] = {}
 ELEMENTWISE: dict[str, Callable] = {}
@@ -150,7 +150,7 @@ def _capped(settings, ins, run_value):
 
 def _field_bound(bound):
     """A List field's Lowest or Highest: a whole number, else ``None`` (open; a forged bound is open too)."""
-    return _clamp(bound) if isinstance(bound, int) and not isinstance(bound, bool) else None
+    return _clamp(bound) if whole(bound) is not None else None
 
 
 def _field_value(f, row):

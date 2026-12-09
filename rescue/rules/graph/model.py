@@ -116,15 +116,6 @@ def _end(link: dict, side: str) -> dict:
     return end if isinstance(end, dict) else {}
 
 
-def links_to(graph: dict, node_id, port=None) -> list[dict]:
-    return [
-        link
-        for link in graph["links"]
-        if _end(link, "to").get("node") == node_id
-        and (port is None or _end(link, "to").get("port") == port)
-    ]
-
-
 def links_from(graph: dict, node_id, port=None) -> list[dict]:
     return [
         link

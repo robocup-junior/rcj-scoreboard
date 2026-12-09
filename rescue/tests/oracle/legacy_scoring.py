@@ -413,7 +413,7 @@ def calculate_maze_score(
 # differential test in rescue/tests/test_rules_parity.py. Do not edit; it is today's behaviour.
 # ---------------------------------------------------------------------------
 
-from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition  # noqa: E402
+from rescue.forms import normalize_line_map_definition  # noqa: E402
 from rescue.run_writes import InvalidJudgeLog  # noqa: E402
 
 
@@ -569,76 +569,8 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
     return cleaned
 
 
-def _ordered_scoring_tiles(definition):
-    """Every tile cell (``isTile: True``), sorted by cell key for a stable,
-    deterministic iteration order.
-
-    Unlike Line, Maze's ``calculate_maze_score`` has no path-distance-
-    dependent scoring (no checkpoint-segment tile-count term) -- tile
-    order only needs to be *stable* (it feeds ``kits_by_victim``'s
-    ``f"{tile_index}:{edge}"`` identity key), not a physically walked
-    path. Sorting by cell key is simpler and sufficient.
-    """
-    cells = definition.get("cells") or {}
-    entries = [
-        (key, cell["tile"])
-        for key, cell in cells.items()
-        if cell.get("isTile") and isinstance(cell.get("tile"), dict)
-    ]
-    entries.sort(key=lambda entry: entry[0])
-    return entries
-
-
 def _as_dict(value):
     return value if isinstance(value, dict) else {}
-
-
-def _build_tiles_payload(ordered_cells, judge_events_by_key):
-    """Merge each tile's static map attributes with the judge's recorded
-    events for that tile into the dict shape ``calculate_maze_score``
-    expects (see its docstring).
-
-    Raises :class:`InvalidJudgeLog` when a tile's events are not an object.
-    """
-    tiles = []
-    for tile_key, tile in ordered_cells:
-        events = judge_events_by_key.get(tile_key)
-        if events is None:
-            events = {}
-        elif not isinstance(events, dict):
-            raise InvalidJudgeLog
-        victims = tile.get("victims") or {}
-        cognitive_targets = tile.get("cognitiveTargets") or {}
-        cognitive_rings = {
-            edge: (cognitive_targets.get(edge) or {}).get("rings")
-            for edge in RESCUE_MAZE_VICTIM_EDGES
-        }
-        scored_victims = _as_dict(events.get("scored_victims"))
-        rescue_kits = _as_dict(events.get("rescue_kits"))
-        tiles.append(
-            {
-                "is_linear": bool(events.get("is_linear")),
-                "checkpoint": bool(tile.get("checkpoint")),
-                "speedbump": bool(tile.get("speedbump")),
-                "ramp": bool(tile.get("ramp")),
-                "steps": bool(tile.get("steps")),
-                "blue": bool(tile.get("blue")),
-                "scored_checkpoint": bool(events.get("scored_checkpoint")),
-                "scored_speedbump": bool(events.get("scored_speedbump")),
-                "scored_ramp": bool(events.get("scored_ramp")),
-                "scored_steps": bool(events.get("scored_steps")),
-                "blue_visits": _map_count(events.get("blue_visits")),
-                "victims": victims,
-                "cognitive_rings": cognitive_rings,
-                "scored_victims": {
-                    edge: bool(scored_victims.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
-                },
-                "rescue_kits": {
-                    edge: _map_count(rescue_kits.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
-                },
-            }
-        )
-    return tiles
 
 
 def legacy_line(run_map, payload, *, entry):
@@ -663,16 +595,3 @@ def legacy_line(run_map, payload, *, entry):
         showed_up=bool(payload.get("showedUp")),
     )
     return result["score"], result["raw_score"]
-
-
-def legacy_maze(run_map, payload):
-    """(score, raw_score) the old Maze judge view stored."""
-    definition = normalize_maze_map_definition(run_map.definition or {}, instance=run_map)
-    tiles = _build_tiles_payload(_ordered_scoring_tiles(definition), _as_dict(payload.get("tiles")))
-    result = calculate_maze_score(
-        lops=_map_count(payload.get("LoPs")),
-        tiles=tiles,
-        exit_bonus=bool(payload.get("exitBonus")),
-        misidentification=_map_count(payload.get("misidentification")),
-    )
-    return result["score"], result["score"]

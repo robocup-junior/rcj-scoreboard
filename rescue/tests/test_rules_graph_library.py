@@ -86,8 +86,12 @@ def test_the_line_graph_has_one_rounding_node_before_final(name):
     g = _graph(name)
     rounding = [n["id"] for n in g["nodes"] if n["type"] == "round"]
     assert len(rounding) == 1
-    feeding_score = model.links_to(g, "final", "score")
-    assert [link["from"]["node"] for link in feeding_score] == rounding
+    feeding_score = [
+        link["from"]["node"]
+        for link in g["links"]
+        if link["to"] == {"node": "final", "port": "score"}
+    ]
+    assert feeding_score == rounding
 
 
 def test_the_line_entry_evacuation_input_feeds_only_the_factor_list():

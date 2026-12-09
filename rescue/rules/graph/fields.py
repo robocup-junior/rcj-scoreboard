@@ -11,7 +11,7 @@ a column may itself be ``rows``, and may show only for some value of an earlier 
 import re
 from dataclasses import dataclass
 
-from rescue.rules.graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal
+from rescue.rules.graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal, whole
 
 _WHOLE = re.compile(r"-?\d+")
 
@@ -135,12 +135,8 @@ def _field_row(f: dict) -> dict:
         "key": _text(f.get("key")),
         "label": _text(f.get("label")),
         "kind": _text(f.get("kind")),
-        "min": f["min"]
-        if isinstance(f.get("min"), int) and not isinstance(f["min"], bool)
-        else None,
-        "max": f["max"]
-        if isinstance(f.get("max"), int) and not isinstance(f["max"], bool)
-        else None,
+        "min": whole(f.get("min")),
+        "max": whole(f.get("max")),
         "options": [
             {"key": _text(o.get("key")), "label": _text(o.get("label"))}
             for o in (options if isinstance(options, list) else [])

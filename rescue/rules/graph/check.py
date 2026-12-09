@@ -16,7 +16,7 @@ from rescue.rules.graph.catalogue import (
     NODE_TYPES,
     ports_of,
 )
-from rescue.rules.graph.units import INT_MAX, MAX_ROWS, parse_decimal
+from rescue.rules.graph.units import INT_MAX, MAX_ROWS, parse_decimal, whole
 
 
 @dataclass
@@ -52,10 +52,6 @@ def _is_number(value) -> bool:
     if isinstance(value, bool):
         return False
     return isinstance(value, int) or (isinstance(value, float) and math.isfinite(value))
-
-
-def _is_whole(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 _BOUND_LABELS = {"min": "Lowest", "max": "Highest", "limit": "Time limit"}
@@ -409,7 +405,7 @@ def _field_problems(fields) -> list[tuple[str, str]]:
         else:
             keys.add(key)
         for bound in ("min", "max"):
-            if bound in f and f[bound] is not None and not _is_whole(f[bound]):
+            if bound in f and f[bound] is not None and whole(f[bound]) is None:
                 found.append(
                     (
                         "setting-type",

@@ -11,6 +11,11 @@ INT_MAX = 2**31 - 1  # what the score and time columns hold; a whole number sett
 _DECIMAL = re.compile(r"[+-]?(\d+(\.(\d*))?|\.(\d+))")
 
 
+def whole(value, default=None):
+    """``value`` when it is a whole number (not a bool), else ``default``."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
 def parse_decimal(text) -> Fraction:
     """An exact number from an int or text such as ``"1.4"`` (a comma works too).
 
