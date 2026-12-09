@@ -220,10 +220,12 @@ def _read_int(raw, field: Field):
             raise ValueError("Enter a number.")
         if not _WHOLE.fullmatch(text):
             raise ValueError("Enter a whole number.")
-        # Judge the digits before converting: a very long number would not even convert.
-        if len(text.lstrip("-").lstrip("0")) > len(str(INT_MAX)):
+        # Judge the digits before converting, without their leading zeros: a very long number would
+        # not even convert, and 5000 zeros before a 5 is just 5.
+        digits = text.lstrip("-").lstrip("0") or "0"
+        if len(digits) > len(str(INT_MAX)):
             raise ValueError(f"Enter a number between -{INT_MAX} and {INT_MAX}.")
-        value = int(text)
+        value = int(digits) * (-1 if text.startswith("-") else 1)
     if abs(value) > INT_MAX:
         raise ValueError(f"Enter a number between -{INT_MAX} and {INT_MAX}.")
     return value

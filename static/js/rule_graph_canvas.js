@@ -44,7 +44,7 @@
   var drag = null;
   var suppressClick = false;
   var pointerDown = false; // the focus a mouse press gives is not a selection: the click decides
-  var adding = false; // after Shift/Ctrl+Space: focus moves keep the selection, so more items can be added
+  var adding = false; // after Shift+Space: focus moves inside the canvas keep the selection, so more items can be added
   var SPOTS = [];
   for (var i = -SPREAD; i <= SPREAD; i += 1) for (var j = -SPREAD; j <= SPREAD; j += 1) SPOTS.push({ x: i * 30, y: j * 30 });
   SPOTS.sort(function (a, b) { return a.x * a.x + a.y * a.y - b.x * b.x - b.y * b.y; });
@@ -631,19 +631,26 @@
       var focused = item && { kind: item.dataset.rgKind, id: item.dataset.rgId };
       // The focused item is deleted alone unless it is part of the selection.
       remove(!focused || isSelected(focused.kind, focused.id) ? RG.state.selected.slice() : [focused]);
-    } else if (ev.key === " " && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
+    } else if (ev.key === " " && ev.shiftKey) {
       // Tab already selected this item; the first press starts adding (it keeps it), later ones toggle.
       ev.preventDefault();
       var kind = item.dataset.rgKind;
       var id = item.dataset.rgId;
-      if (adding || !isSelected(kind, id)) RG.select(kind, id, true, "quiet");
+      var wasAdding = adding;
       adding = true;
+      if (wasAdding || !isSelected(kind, id)) RG.select(kind, id, true, "quiet");
+      item.focus({ preventScroll: true }); // setSelection focused another selected item: stay on this one
       announceSelection();
     } else if (ev.key === "Enter" || (ev.key === " " && item.dataset.rgKind === "link")) {
       adding = false;
       ev.preventDefault();
       RG.open(item.dataset.rgKind, item.dataset.rgId);
     }
+  });
+
+  // Adding ends when focus leaves the canvas (Tab between its items keeps it).
+  canvas.addEventListener("focusout", function (ev) {
+    if (!ev.relatedTarget || !canvas.contains(ev.relatedTarget)) adding = false;
   });
 
   canvas.addEventListener("focusin", function (ev) {

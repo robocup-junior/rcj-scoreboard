@@ -285,18 +285,24 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
             continue
         if not entries:
             continue
-        if len(blocks) >= MAX_BLOCKS:
-            blocks.more_ports += 1
+
+        def pair_of(entry, port=port, out=out):
+            return (
+                (node_id, port.id, entry[0], entry[1])
+                if out
+                else (entry[0], entry[1], node_id, port.id)
+            )
+
+        if (
+            len(blocks) >= MAX_BLOCKS
+        ):  # counted only if something is left to connect (stops at the first)
+            blocks.more_ports += any(pair_of(e) not in wired for e in entries)
             continue
         choices, more = [], 0
-        for other_id, far_id, value, name in entries:
-            pair = (
-                (node_id, port.id, other_id, far_id)
-                if out
-                else (other_id, far_id, node_id, port.id)
-            )
-            if pair in wired:
+        for entry in entries:
+            if pair_of(entry) in wired:
                 continue
+            _other_id, _far_id, value, name = entry
             if len(choices) < MAX_CHOICES:
                 choices.append((value, name))
             else:

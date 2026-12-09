@@ -297,8 +297,11 @@ def test_full_width_keeps_the_middle_of_the_view_in_the_middle(editor):
 def test_the_arrow_keys_pan_the_focused_canvas_and_the_page_stays_put(editor):
     page, _ = editor
     _three(page)
+    page.locator(
+        "#rg-canvas"
+    ).focus()  # may scroll the canvas into view (smoothly); the arrow keys must not
+    page.wait_for_timeout(500)
     scroll = page.evaluate("[scrollX, scrollY]")
-    page.locator("#rg-canvas").focus()
     start = rg.view(page)
     page.keyboard.press("ArrowRight")
     _near(rg.view(page)["x"], start["x"] - 60, 0.01)
@@ -570,7 +573,7 @@ def test_arrow_keys_never_push_a_node_out_of_the_graphs_corner(editor):
     assert _positions(page)["a"][0] == 0
 
 
-def test_shift_or_ctrl_space_adds_the_focused_node_to_the_selection_and_plain_space_does_not(
+def test_shift_space_adds_the_focused_node_to_the_selection_and_plain_space_does_not(
     editor,
 ):
     page, _ = editor
@@ -588,14 +591,37 @@ def test_shift_or_ctrl_space_adds_the_focused_node_to_the_selection_and_plain_sp
     page.keyboard.press("Shift+Space")
     assert _ids(page) == ["a", "b"]
     page.keyboard.press("Tab")
-    page.keyboard.press("Control+Space")  # Ctrl works too
-    assert _ids(page) == ["a", "b", "c"]
-    page.keyboard.press("Control+Space")  # and toggles it off again
+    page.keyboard.press("Control+Space")  # Ctrl+Space is not a selection key (macOS keeps it)
     assert _ids(page) == ["a", "b"]
+    page.keyboard.press("Shift+Space")
+    assert _ids(page) == ["a", "b", "c"]
+    page.keyboard.press("Shift+Space")  # takes it out again ...
+    assert _ids(page) == ["a", "b"]
+    assert page.evaluate("document.activeElement.id") == "rg-node-c"  # ... and focus stays on c
     expect(page.locator("#rg-node-a")).to_have_attribute("aria-current", "true")
     expect(page.locator("#rg-node-b")).to_have_attribute("aria-current", "true")
     page.locator("#rg-node-c .rg-node-head").click()  # a click ends adding: c alone
     assert _ids(page) == ["c"]
+
+
+def test_adding_ends_when_focus_leaves_the_canvas_and_ctrl_d_copies_what_is_selected(editor):
+    page, _ = editor
+    _three(page)
+    page.locator("#rg-node-a").focus()
+    page.keyboard.press("Shift+Space")
+    page.keyboard.press("Tab")  # Tab between nodes keeps adding
+    page.keyboard.press("Shift+Space")
+    assert _ids(page) == ["a", "b"]
+    page.keyboard.press("Control+d")  # the selection the user sees: both copied
+    assert len(rg.graph(page)["nodes"]) == 3 + 1 + 2  # three, the Final score, two copies
+    page.keyboard.press("Control+z")
+    page.locator("#rg-node-a").focus()
+    page.keyboard.press("Shift+Space")
+    page.get_by_role("button", name="Number", exact=True).focus()  # focus leaves the canvas
+    page.locator("#rg-node-b").focus()
+    assert _ids(page) == ["b"]  # focusing b selects it alone again
+    page.keyboard.press("Control+d")
+    assert len(rg.graph(page)["nodes"]) == 3 + 1 + 1
 
 
 # ---- duplicate -------------------------------------------------------------------------------------
