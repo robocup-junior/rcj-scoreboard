@@ -8,12 +8,13 @@ every judge action (``calculateLineScore`` / ``calculateMazeScore``,
 pure functions of a populated ``run`` object -- no DB access, no
 side effects). This module ports those functions to plain Python
 functions of primitives/dicts so they are trivially unit-testable and
-reusable outside of any Django view (e.g. offline re-scoring from a
-stored ``RescueRun.judge_log``).
+reusable outside of any Django view.
 
+This is a test-only copy of the old scoring, independent of the app: the
+app scores with the rule graph (``rescue.rules``), and the parity tests
+(``test_rules_graph_parity.py``) check the graphs against these functions.
 Each league (Line, Maze, Simulation) owns a top-level ``calculate_*``
-function in this shared file -- see ``rescue/judging_line.py`` /
-``rescue/judging_maze.py`` for the Django views that call these.
+function in this shared file.
 """
 
 from __future__ import annotations

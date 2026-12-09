@@ -1,7 +1,7 @@
 """View-layer tests for the Rescue Simulation judge scoring page
-(rescue/judging_simulation.py). Scoring-formula correctness (score floor
-at -1000, fixed 600s clock cap) is covered separately in
-rescue/tests/test_judging.py (pure-function, no DB); these tests only
+(rescue/judging_simulation.py). Scoring-formula correctness is covered by the rule graph tests
+(rescue/tests/test_rules_graph_parity.py, test_rules_graph_adapters.py);
+test_judging.py checks the test oracle. These tests only
 exercise the view's HTTP contract.
 
 Simulation has no shared RUN_STAGE_TYPES wiring (see
