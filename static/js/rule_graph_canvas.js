@@ -32,7 +32,9 @@
   var LAYER_DX = 280;
   var GAP = 16;
   var MARGIN = 40;
-  var DRAG_AFTER = 4;
+  var DRAG_AFTER = RG.DRAG_AFTER;
+  var findNode = RG.findNode;
+  var plural = RG.plural;
   var SPREAD = 14; // how many 30 px steps away from the wanted spot a free one is looked for
   var KEPT = "The final score node cannot be removed";
   var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them. " +
@@ -96,17 +98,8 @@
     return linkTypes[type] || { label: type, color: "#6b6361" };
   }
 
-  function findNode(graph, id) {
-    for (var i = 0; i < graph.nodes.length; i += 1) if (graph.nodes[i].id === id) return graph.nodes[i];
-    return null;
-  }
-
   function cardinality(port) {
     return port.min + ".." + (port.max == null ? "*" : port.max);
-  }
-
-  function plural(n, word) {
-    return n + " " + word + (n === 1 ? "" : "s");
   }
 
   // ---- what each node shows --------------------------------------------------------------------

@@ -32,7 +32,7 @@
   var MARGIN = 32;       // what Fit leaves free around the graph, in px
   var PAN_STEP = 60;
   var PAN_BIG = 300;
-  var DRAG_AFTER = 4;
+  var DRAG_AFTER = RG.DRAG_AFTER;
   var DOT = 18;          // the background dots' spacing at 100%
   var form = document.getElementById("rule-editor-form");
   var KEY = "rcj:rule-graph:view:" + ((form && form.dataset.rgViewKey) || "");

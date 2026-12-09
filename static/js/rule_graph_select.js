@@ -24,7 +24,9 @@
   var OFFSET = 40;
   var KEY_STEP = 10;
   var KEY_BIG = 50;
-  var DRAG_AFTER = 4;
+  var DRAG_AFTER = RG.DRAG_AFTER;
+  var findNode = RG.findNode;
+  var plural = RG.plural;
   var stack = [];
   var burst = null;
   var band = null;
@@ -33,15 +35,6 @@
   bandEl.className = "rg-band";
   bandEl.hidden = true;
   RG.view.clip.appendChild(bandEl);
-
-  function findNode(graph, id) {
-    for (var i = 0; i < graph.nodes.length; i += 1) if (graph.nodes[i].id === id) return graph.nodes[i];
-    return null;
-  }
-
-  function plural(n, word) {
-    return n + " " + word + (n === 1 ? "" : "s");
-  }
 
   function selectedIds() {
     return RG.state.selected.filter(function (s) { return s.kind === "node"; }).map(function (s) { return s.id; });
