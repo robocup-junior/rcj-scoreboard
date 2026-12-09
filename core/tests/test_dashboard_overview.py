@@ -147,11 +147,25 @@ def test_delete_and_archive_belong_to_settings(host_client, tournament):
     assert re.search(rf'class="side-item active" href="{re.escape(settings)}"', sidebar)
 
 
-def test_an_empty_leagues_card_only_invites_adding_to_those_who_may(client_for, tournament):
-    host = _dashboard(client_for("host"), tournament)
-    committee = _dashboard(client_for("soccer.committee"), tournament)
-    assert "Add one to pick a standard RoboCupJunior league" in host
-    assert "No leagues yet." in committee and "Add one to pick" not in committee
+def test_the_dashboard_has_no_add_league_button_and_an_empty_leagues_card_says_so(
+    client_for, tournament
+):
+    from core.tests.factories import LeagueFactory
+
+    create = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    for role in ("host", "soccer.committee"):
+        html = _dashboard(client_for(role), tournament)
+        assert "No leagues yet." in html and create not in html, role
+    LeagueFactory(tournament=tournament, abbrev="ALQ")
+    assert create not in _dashboard(client_for("host"), tournament)
+
+
+def test_the_settings_page_has_no_reset_for_the_setup_options(host_client, tournament):
+    html = host_client.get(
+        reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert "data-setup-options" in html and "data-opt-chip" in html  # the markers stay
+    assert "Reset all setup options" not in html and "data-opt-reset" not in html
 
 
 def test_the_calendar_card_counts_what_is_left_beyond_the_five(host_client, tournament):

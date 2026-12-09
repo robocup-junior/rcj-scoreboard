@@ -2,8 +2,7 @@
   The tournament settings as cards, one per section (core.forms.tournament.TournamentSettingsForm.sections):
   Basics, Dates and hours, Start from (create only), Setup options and People. Create, edit and the
   organizer-request review all lay their form out with this, so they show the same settings.
-  The Setup options card marks each option "default" or "changed" and offers "Reset all setup options
-  to their defaults" (js/setup_options.js; SW3-1 variant 1). The Slot manager season shows only while
+  The Setup options card marks each option "default" or "changed" (js/setup_options.js). The Slot manager season shows only while
   People come from is Slot manager (js/reveal_when.js; without the script it is always shown).
 {% endcomment %}
 {% load static ui %}
@@ -28,10 +27,6 @@
           </div>
         {% endif %}
       {% endfor %}
-      <div class="setup-opt-foot d-flex flex-wrap align-items-center gap-3">
-        <span class="form-text m-0" data-opt-foot aria-live="polite">Everything is at its default.</span>
-        <button type="button" class="btn btn-sm" data-opt-reset>Reset all setup options to their defaults</button>
-      </div>
       </div>
     {% else %}
       {% for field in fields %}

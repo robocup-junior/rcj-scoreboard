@@ -121,7 +121,6 @@
     {% endcard %}
 
     {% card title="Leagues" count=leagues|length id="leagues-card" heading=2 flush=True %}
-      {% card_actions %}{% if "tournament.leagues.manage" in caps %}<a class="btn btn-sm" href="{% url 'tournament:league_create' slug=tournament.slug %}?next={{ request.path|urlencode }}">Add league</a>{% endif %}{% endcard_actions %}
       {% if leagues %}
         <div class="leagues-list">
           {% for league in leagues %}
@@ -133,7 +132,7 @@
           {% endfor %}
         </div>
       {% else %}
-        {% if "tournament.leagues.manage" in caps %}{% card_empty "No leagues yet. Add one to pick a standard RoboCupJunior league or start an own one." %}{% else %}{% card_empty "No leagues yet." %}{% endif %}
+        {% card_empty "No leagues yet." %}
       {% endif %}
     {% endcard %}
 

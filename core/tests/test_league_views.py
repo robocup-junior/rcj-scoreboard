@@ -82,18 +82,11 @@ def test_list_orders_leagues_by_order_field(host_client, public_tournament):
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
 
 
-@pytest.mark.parametrize("page", ["tournament:league_list", "tournament:dashboard"])
-def test_add_league_is_the_one_way_to_add_and_the_picker_is_not_linked(
-    client_for, tournament, page
-):
-    url = reverse(page, kwargs={"slug": tournament.slug})
+def test_add_league_is_the_one_way_to_add_and_the_picker_is_not_linked(client_for, tournament):
+    url = reverse("tournament:league_list", kwargs={"slug": tournament.slug})
     body = client_for("host").get(url).content.decode()
-    if page == "tournament:league_list":
-        primary = re.findall(r'<a class="[^"]*\bbtn-primary\b[^"]*"\s+href="([^"?]+)', body)
-        assert _create_url(tournament) in primary
-    else:
-        # The dashboard's Add league is a plain small button: its page keeps the one primary.
-        assert re.search(rf'<a class="btn[^"]*"\s+href="{re.escape(_create_url(tournament))}', body)
+    primary = re.findall(r'<a class="[^"]*\bbtn-primary\b[^"]*"\s+href="([^"?]+)', body)
+    assert _create_url(tournament) in primary
     assert reverse("tournament:league_select", kwargs={"slug": tournament.slug}) not in body
     assert _create_url(tournament) not in client_for("scorer").get(url).content.decode()
 
