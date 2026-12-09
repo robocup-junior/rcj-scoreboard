@@ -14,6 +14,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
 from core.people.models import Person
 from core.people.referee_answers import keep_decided, may_see_answers
+from core.people.retract import markers_by_email, retractable
 from core.people.updates import (
     application_rows,
     note_unread,
@@ -179,4 +180,14 @@ class PersonUpdateView(
             is_referee=Referee.objects.filter(person=person).first(),
         )
         ctx.update(self.referee_context())
+        if self.is_organizer:
+            # The organizers' own: deleting an application and the markers of earlier ones.
+            email = person.email or (person.user.email if person.user_id else "")
+            ctx["application_markers"] = markers_by_email(self.tournament, [email]).get(
+                email.strip().lower(), []
+            )
+            if retractable(person):
+                ctx["delete_application_url"] = self.url(
+                    "tournament:application_delete", pk=person.pk
+                )
         return ctx

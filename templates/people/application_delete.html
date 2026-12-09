@@ -1,0 +1,36 @@
+{% extends "tournament/_base_confirm.html" %}
+{% load tz %}
+{# Delete application (core.views.application_retract.ApplicationDeleteView): what goes for good, the kind (retracted / did not show up) and the reason kept in the marker. confirm_refused when it cannot go. #}
+
+{% block confirm_heading %}Delete the application of {{ person.full_name }}?{% endblock %}
+
+{% block confirm_lead %}
+  {% if person.retraction_requested_at %}
+    {% timezone tournament.timezone %}
+    <p>{{ person.first_name }} asked on {{ person.retraction_requested_at|date:"Y-m-d" }} to retract their application.</p>
+    {% endtimezone %}
+  {% endif %}
+  {% if not retractable %}
+    <div class="alert alert-danger" role="alert">{{ person.full_name }} did not apply or was declined: only an application that is waiting or approved can be deleted here.</div>
+  {% elif helped %}
+    <div class="alert alert-danger" role="alert">{{ person.full_name }} has already helped at this tournament ({{ helped|join:"; " }}), so their application can't be deleted. Change their roles on their page instead.</div>
+  {% endif %}
+{% endblock %}
+
+{% block confirm_warning %}
+  <strong>This cannot be undone.</strong>
+  This deletes for good their application with its wishes, answers, days and notes, their roles and their referee record with its leagues and conflicts, and frees the matches, runs, reviews, interviews and calendar items they were still to do. Their account stays.
+  Their name, e-mail, the date, the kind and the reason below are kept, for this tournament's organizers only.
+{% endblock %}
+
+{% block confirm_form_extra %}
+  {% if not confirm_refused %}
+    {% include "_error_summary.html" %}
+    {% include "tournament/_form_field.html" with field=form.kind %}
+    {% include "tournament/_form_field.html" with field=form.reason %}
+  {% endif %}
+{% endblock %}
+
+{% block confirm_submit_label %}Delete application{% endblock %}
+
+{% block confirm_cancel_url %}{{ back_url }}{% endblock %}

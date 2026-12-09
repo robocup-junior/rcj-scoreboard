@@ -1,18 +1,24 @@
-"""A volunteer withdraws: their person record goes, with everything attached to it, and the
-seats they held that are still to come are released. The account stays.
+"""A volunteer retracts their application; the organizers delete it.
 
-Three rules decide whether they may, and :func:`withdraw` applies all of them on a POST:
+The volunteer asks (:func:`request_retraction`, with an optional reason) and may cancel the
+request while it is pending (:func:`cancel_retraction`); nothing is deleted then. Deleting an
+application is the organizers' alone (:func:`delete_application`), with or without a pending
+request: the person record goes with everything attached to it, the seats they held that are
+still to come are released, the account stays, and an :class:`ApplicationMarker` keeps the name,
+e-mail, kind (retracted, did not show up), reason and date for this tournament's organizers.
 
-* :func:`withdrawable` lets only someone who applied, waiting or approved: a person the
+Three rules decide whether an application may go, for the request and the deletion alike:
+
+* :func:`retractable` lets only someone who applied, waiting or approved: a person the
   organizers added or declined stays.
 * :func:`helped` names the work already recorded under their name (a played match, a calendar
   item that has started, a judged Rescue run with a result, a submitted review, an interview or
   inspection with a result, a result entered): the page hides the button and says why.
 * Django's deletion collector, run over the person and their referee record, must reach only the
-  models of :data:`DELETED_ON_WITHDRAW` and nothing it would protect (``PROTECT`` / ``RESTRICT``)
-  or null out. A model nobody classified refuses the withdrawal, so a new table that points at a
-  person can never be deleted (or crash the delete) unnoticed: ``core/tests/test_withdraw.py``
-  makes every such table pick a side.
+  models of :data:`DELETED_WITH_APPLICATION` and nothing it would protect (``PROTECT`` /
+  ``RESTRICT``) or null out. A model nobody classified refuses the deletion, so a new table that
+  points at a person can never be deleted (or crash the delete) unnoticed:
+  ``core/tests/test_application_delete.py`` makes every such table pick a side.
 """
 
 from django.db import transaction
@@ -20,12 +26,12 @@ from django.db.models import F, Q
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.utils import timezone
 
-from core.people.models import Person
+from core.people.models import ApplicationMarker, Person
 
-#: What the collector may reach when a person withdraws: their application (wishes, answers,
+#: What the collector may reach when an application is deleted: their application (wishes, answers,
 #: days, the roles given), the review numbers they offered, their referee record with its
 #: leagues and conflicts, and the event seats of that record.
-DELETED_ON_WITHDRAW = frozenset(
+DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
         "core.Person_experience",
@@ -40,25 +46,26 @@ DELETED_ON_WITHDRAW = frozenset(
     }
 )
 
-#: Tables that point at a person or a referee and that BLOCK a withdrawal: recorded work.
+#: Tables that point at a person or a referee and that BLOCK the deletion: recorded work.
 #: ``soccer.MatchReferee`` is the referee's seat on a match: seats on matches not played (a
 #: cancelled one too) are released first, one on a played match stays and the collector refuses
 #: (it is ``PROTECT``).
-BLOCKS_WITHDRAWAL = frozenset({"soccer.MatchReferee"})
+BLOCKS_DELETION = frozenset({"soccer.MatchReferee"})
 
 LOCKED_LINE = (
-    "You've already helped at this tournament, so your application can't be withdrawn. "
+    "You've already helped at this tournament, so your application can't be retracted. "
     "Ask the organizers to change it."
 )
 
 
-#: The statuses the Withdraw button is shown for, and the only ones :func:`withdraw` accepts: a
+#: The statuses Retract application is shown for, and the only ones an application is deleted in: a
 #: declined person keeps their record (the decline and the organizers' notes).
-_WITHDRAWABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
+_RETRACTABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
 
 
-class WithdrawRefused(Exception):
-    """The person has already helped (or something unclassified points at them)."""
+class RetractRefused(Exception):
+    """The application cannot go: not one that was sent, the person has already helped, or
+    something unclassified points at them. The message says why."""
 
 
 def helped(person) -> list[str]:
@@ -129,17 +136,17 @@ def helped(person) -> list[str]:
     return found
 
 
-def withdrawable(person) -> bool:
-    """Who may withdraw: someone who applied and is waiting or approved. A person the organizers
+def retractable(person) -> bool:
+    """Whose application may be retracted and deleted: someone who applied and is waiting or approved. A person the organizers
     added (never applied) holds roles they gave, and a declined one the decline: both stay."""
-    return person.status in _WITHDRAWABLE and person.applied_at is not None
+    return person.status in _RETRACTABLE and person.applied_at is not None
 
 
-def can_withdraw(person) -> bool:
+def can_retract(person) -> bool:
     return not helped(person)
 
 
-def withdrawal_recipients(person):
+def retraction_recipients(person):
     """Who is told: the active hosts and the committees of the sports the person helped with
     (their disciplines, wishes and roles; a referee: soccer)."""
     from core.models import TournamentMembership, User
@@ -166,7 +173,7 @@ def _release_future_seats(person) -> None:
     (one on a cancelled match is deleted directly, the match being closed to changes),
     Rescue judge seats on runs that have not started, open document reviews, interview
     assignments without a submitted score and the user's seats on calendar items (a started one
-    that counts as helping has already refused the withdrawal; the referee's own seats go with
+    that counts as helping has already refused the deletion; the referee's own seats go with
     the record, in the collector)."""
     from core.team_events.models import TeamEventUser
     from documents.models import Review
@@ -215,23 +222,64 @@ def _labels(collector) -> set[str]:
     return {model._meta.label for model in models}
 
 
+def request_retraction(person, reason: str) -> None:
+    """Record ``person``'s request to retract their application, with ``reason`` (may be
+    blank). Raises :class:`RetractRefused` when the application may not go. Nothing is deleted:
+    the organizers do that (:func:`delete_application`)."""
+    if not retractable(person):
+        raise RetractRefused("Only an application that is waiting or approved can be retracted.")
+    if helped(person):
+        raise RetractRefused(LOCKED_LINE)
+    person.retraction_requested_at = timezone.now()
+    person.retraction_reason = reason.strip()
+    person.save(update_fields=["retraction_requested_at", "retraction_reason"])
+
+
+def cancel_retraction(person) -> bool:
+    """Drop the pending request; the application stays as it is. Returns whether one
+    was pending."""
+    if person.retraction_requested_at is None:
+        return False
+    person.retraction_requested_at, person.retraction_reason = None, ""
+    person.save(update_fields=["retraction_requested_at", "retraction_reason"])
+    return True
+
+
+def markers_by_email(tournament, emails) -> dict[str, list[ApplicationMarker]]:
+    """The markers of ``tournament`` for ``emails`` (any case), newest first, by lowercased
+    e-mail. Only this tournament's: other tournaments never see them (#602)."""
+    wanted = {email.strip().lower() for email in emails if email and email.strip()}
+    found: dict[str, list[ApplicationMarker]] = {}
+    if not wanted:
+        return found
+    for marker in ApplicationMarker.objects.filter(tournament=tournament, email__in=wanted):
+        found.setdefault(marker.email, []).append(marker)
+    return found
+
+
 @transaction.atomic
-def withdraw(person) -> None:
-    """Delete ``person`` and everything attached, after releasing their future seats. Raises
-    :class:`WithdrawRefused` (nothing changed) when they are not :func:`withdrawable`, have
-    helped or the deletion would reach
-    a model outside :data:`DELETED_ON_WITHDRAW`. The caller holds the tournament lock."""
+def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMarker:
+    """Delete ``person`` and everything attached, after releasing their future seats, and record
+    an :class:`ApplicationMarker` of ``kind`` with ``reason``, recorded ``by`` an organizer.
+    Raises :class:`RetractRefused` (nothing changed) when the application is not
+    :func:`retractable`, they have helped or the deletion would reach a model outside
+    :data:`DELETED_WITH_APPLICATION`; the message is the organizer's. The caller holds the
+    tournament lock."""
     from soccer.models import Referee
     from soccer.referees.assignments import AssignmentError
 
-    if not withdrawable(person):
-        raise WithdrawRefused("Only an application that is waiting or approved can be withdrawn.")
-    if helped(person):
-        raise WithdrawRefused(LOCKED_LINE)
+    name = person.full_name
+    if not retractable(person):
+        raise RetractRefused(
+            f"{name} did not apply or was declined: only an application that is waiting or "
+            "approved can be deleted here."
+        )
+    if work := helped(person):
+        raise RetractRefused(_helped_line(name, work))
     try:
         _release_future_seats(person)
     except AssignmentError as exc:  # a match that refuses the change: say so, never a 500
-        raise WithdrawRefused(str(exc)) from exc
+        raise RetractRefused(str(exc)) from exc
     referees = list(Referee.objects.filter(person=person))
     collector = Collector(using=person._state.db)
     try:
@@ -239,9 +287,27 @@ def withdraw(person) -> None:
             collector.collect(referees)
         collector.collect([person])  # a RESTRICT on the referee is met: it is collected too
     except (ProtectedError, RestrictedError) as exc:
-        raise WithdrawRefused(LOCKED_LINE) from exc
-    if extra := _labels(collector) - DELETED_ON_WITHDRAW:
-        raise WithdrawRefused(f"{LOCKED_LINE} ({', '.join(sorted(extra))})")
+        raise RetractRefused(_helped_line(name, [])) from exc
+    if extra := _labels(collector) - DELETED_WITH_APPLICATION:
+        raise RetractRefused(f"{_helped_line(name, [])} ({', '.join(sorted(extra))})")
+    marker = ApplicationMarker.objects.create(
+        tournament=person.tournament,
+        first_name=person.first_name,
+        last_name=person.last_name,
+        email=person.email or (person.user.email if person.user_id else ""),
+        kind=kind,
+        reason=reason.strip(),
+        recorded_by=by,
+    )
     # The collector deletes in an order that satisfies the constraints; the Person's own delete
     # signals (reviewer rows follow their role) fire with it.
     collector.delete()
+    return marker
+
+
+def _helped_line(name: str, work: list[str]) -> str:
+    done = f" ({'; '.join(work)})" if work else ""
+    return (
+        f"{name} has already helped at this tournament{done}, so their application can't be "
+        "deleted. Change their roles on this page instead."
+    )

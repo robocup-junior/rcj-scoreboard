@@ -217,6 +217,7 @@ TAGS: dict[str, Tags] = {
     "core.TeamEventUser": Tags(SETUP, leagues=("teamevent__leagues__id",)),
     "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Person": _none(SETUP, "people are tournament-wide"),
+    "core.ApplicationMarker": _none(SETUP, "what stays of a deleted application"),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),

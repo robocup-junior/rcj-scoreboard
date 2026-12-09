@@ -351,6 +351,17 @@ class Person(models.Model):
         help_text="The join link they applied through, if any.",
     )
     applied_at = models.DateTimeField(null=True, blank=True)
+    retraction_requested_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When the volunteer asked the organizers to retract their application; empty when "
+            "no request is pending (core.people.retract)."
+        ),
+    )
+    retraction_reason = models.TextField(
+        blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
+    )
     wishes_changed_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -652,6 +663,53 @@ class PersonAvailability(models.Model):
         if naive:
             raise ValidationError(naive)
         check_window_in_tournament(self.person.tournament, self.starts_at, self.ends_at)
+
+
+class ApplicationMarker(models.Model):
+    """What stays of an application the organizers deleted because the volunteer retracted it
+    or did not show up (``core.people.retract.delete_application``): the name, the e-mail
+    (lowercased), the kind, the reason and when. Organizers of the same tournament see it on a
+    later application with the same e-mail. Kept until deleted by hand (#601)."""
+
+    class Kind(models.TextChoices):
+        RETRACTED = "retracted", "Retracted"
+        NO_SHOW = "no_show", "Did not show up"
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="application_markers"
+    )
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    email = models.EmailField(blank=True, default="")
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.RETRACTED)
+    reason = models.TextField(
+        blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.last_name}, {self.first_name} ({self.get_kind_display()})"
+
+    def save(self, *args, **kwargs):
+        self.email = (self.email or "").strip().lower()
+        super().save(*args, **kwargs)
+
+    @property
+    def verb(self) -> str:
+        """What the page says before the date: "Retracted an application" or "Did not show up"."""
+        if self.kind == self.Kind.NO_SHOW:
+            return "Did not show up"
+        return "Retracted an application"
 
 
 @receiver(m2m_changed, sender=Person.experience.through)

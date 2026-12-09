@@ -31,8 +31,22 @@
       {% if object.applied_at %}&middot; applied {{ object.applied_at|date:"j M" }}{% endif %}
       {% if object.decided_at and object.status != "applied" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
     </p>
+    {% if object.retraction_requested_at %}
+      <div class="alert alert-danger py-2" role="status" data-retraction-request>
+        Asked on {{ object.retraction_requested_at|date:"j M, H:i" }} to retract their application{% if object.retraction_reason %}: &ldquo;{{ object.retraction_reason }}&rdquo;{% else %}, with no reason given{% endif %}.
+        {% if delete_application_url %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% else %}The organizers delete it.{% endif %}
+      </div>
+    {% endif %}
+    {% for marker in application_markers %}
+      <div class="alert alert-warning py-2" role="status" data-application-marker>
+        {{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: &ldquo;{{ marker.reason }}&rdquo;{% endif %}.
+      </div>
+    {% endfor %}
     {% if object.status == "applied" %}
       <div class="alert alert-info py-2" role="status">Waiting for approval: decide on <a href="{% url 'tournament:applications' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a>.</div>
+    {% endif %}
+    {% if delete_application_url and not object.retraction_requested_at %}
+      <p class="mb-2"><a class="btn btn-outline-danger btn-sm" href="{{ delete_application_url }}">Delete application</a></p>
     {% endif %}
     {% if updated %}
       <div class="alert alert-warning py-2" role="status" id="updates">

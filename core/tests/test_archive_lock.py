@@ -165,7 +165,7 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
-        "tournament:volunteer_withdraw",
+        "tournament:volunteer_retract",
         "portal:calendar",
         "portal:document_upload_image",
         "portal:answer",

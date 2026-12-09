@@ -58,6 +58,7 @@ WRITERS: dict[str, str] = {
     "core.PlaceOverride": "soccer:place_override",
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",
+    "core.ApplicationMarker": "tournament:application_delete",
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
     "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline

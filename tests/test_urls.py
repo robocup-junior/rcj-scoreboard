@@ -324,6 +324,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
         "tournament:applications_settings",
         "tournament:person_delete",
+        "tournament:application_delete",
         "tournament:person_edit",
         "tournament:past_event_create",
         "tournament:past_event_delete",
@@ -427,7 +428,7 @@ EXPECTED_GATES = {
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
         "tournament:volunteer_form",
-        "tournament:volunteer_withdraw",
+        "tournament:volunteer_retract",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
         "tournament:person_edit",

@@ -376,9 +376,9 @@ class TestStatus:
         response = client.get(volunteer_url(public_tournament))
         html = response.content.decode()
         assert response.status_code == 200
-        assert "Withdraw</button>" in html and "<textarea" not in html
+        assert "Retract application</a>" in html and "<textarea" not in html
         assert "approved your request on" not in html  # no decision date to print
-        assert "volunteer/withdraw/" in html
+        assert "volunteer/retract/" in html
         assert response.context["nav_my_application_url"] == volunteer_url(public_tournament)
 
         posted = client.post(volunteer_url(public_tournament), _payload(application_note="Changed"))

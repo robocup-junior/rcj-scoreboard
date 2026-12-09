@@ -255,6 +255,7 @@ CAPABILITIES = {
         f"tournament:{name}": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
         for name in (
             "person_delete",
+            "application_delete",
             "people_import",
             "people_import_confirm",
             "people_import_template",
@@ -709,10 +710,10 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers.manage in some sport, then the person must be one of the sports they manage "
         "(the world's person has none: any committee); core/tests/test_person_page.py",
     ),
-    "tournament:volunteer_withdraw": Rule(
+    "tournament:volunteer_retract": Rule(
         lambda c, w: c.sees(w.tournament.is_public),
-        "whoever can see the tournament: it only deletes the caller's own person, if any "
-        "(a private tournament is a 404 for the rest; core/tests/test_withdraw.py)",
+        "whoever can see the tournament: it only asks to retract the caller's own application, "
+        "if any (a private tournament is a 404 for the rest; core/tests/test_retract.py)",
         denied=Outcome.NOT_FOUND,
     ),
 }

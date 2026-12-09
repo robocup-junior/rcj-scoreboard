@@ -339,7 +339,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         ),
         "nav_my_inspections_url": my_inspections_url(snapshot, slug),
         "nav_my_interviews_url": my_interviews_url(snapshot, slug),
-        # Whoever has an application page here: applied or approved (and so its withdrawal), or
+        # Whoever has an application page here: applied or approved (and so its retraction), or
         # declined while new requests are open.
         "nav_my_application_url": (
             reverse("tournament:volunteer_form", kwargs={"slug": slug})

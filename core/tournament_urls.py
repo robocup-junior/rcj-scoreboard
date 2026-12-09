@@ -8,6 +8,7 @@ from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
+    application_retract,
     applications,
     audience,
     calendar,
@@ -208,6 +209,11 @@ people_patterns = [
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path("<int:pk>/delete/", people.PersonDeleteView.as_view(), name="person_delete"),
+    path(
+        "<int:pk>/delete-application/",
+        application_retract.ApplicationDeleteView.as_view(),
+        name="application_delete",
+    ),
     path("import/", people.PeopleImportUploadView.as_view(), name="people_import"),
     path(
         "import/confirm/",
@@ -558,8 +564,8 @@ urlpatterns = [
     ),
     path("volunteer/", volunteer_form.VolunteerFormView.as_view(), name="volunteer_form"),
     path(
-        "volunteer/withdraw/",
-        volunteer_form.VolunteerWithdrawView.as_view(),
-        name="volunteer_withdraw",
+        "volunteer/retract/",
+        application_retract.VolunteerRetractView.as_view(),
+        name="volunteer_retract",
     ),
 ]

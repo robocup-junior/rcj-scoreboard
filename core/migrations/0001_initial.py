@@ -326,6 +326,8 @@ class Migration(migrations.Migration):
                 ('languages', models.CharField(blank=True, default='', max_length=200)),
                 ('application_note', models.TextField(blank=True, default='', max_length=1000, validators=[django.core.validators.MaxLengthValidator(1000)])),
                 ('applied_at', models.DateTimeField(blank=True, null=True)),
+                ('retraction_requested_at', models.DateTimeField(blank=True, help_text='When the volunteer asked the organizers to retract their application; empty when no request is pending (core.people.retract).', null=True)),
+                ('retraction_reason', models.TextField(blank=True, default='', max_length=1000, validators=[django.core.validators.MaxLengthValidator(1000)])),
                 ('wishes_changed_at', models.DateTimeField(blank=True, help_text='When an approved person last changed their wishes, referee answers or join link; cleared once someone saves their page (Ruling G).', null=True)),
                 ('decided_at', models.DateTimeField(blank=True, null=True)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
