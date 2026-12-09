@@ -6,6 +6,8 @@ These run against pytest-django's ``live_server`` inside the Playwright image, d
 
 import os
 import re
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -66,8 +68,66 @@ def browser(playwright):
     chromium.close()
 
 
+class _InFlight:
+    """Counts the requests the live server is still handling (response closed = done)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.count = 0
+
+    def add(self, n):
+        with self.lock:
+            self.count += n
+
+    def wait_idle(self, timeout=15):
+        deadline = time.monotonic() + timeout
+        while self.count:
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{self.count} live-server request(s) still running")
+            time.sleep(0.02)
+
+
+class _Counted:
+    def __init__(self, body, inflight):
+        self._body, self._inflight, self._done = body, inflight, False
+
+    def __iter__(self):
+        return iter(self._body)
+
+    def close(self):
+        try:
+            if hasattr(self._body, "close"):
+                self._body.close()
+        finally:
+            if not self._done:
+                self._done = True
+                self._inflight.add(-1)
+
+
 @pytest.fixture
-def context(browser, live_server, request):
+def server_inflight(live_server, monkeypatch):
+    """The live server's in-flight request counter. A request the browser abandons (page or
+    context closed) keeps running on the server and would collide with the database flush that
+    follows the test, so ``context`` waits for this to reach zero before the database goes."""
+    from django.core.handlers.wsgi import WSGIHandler
+
+    inflight = _InFlight()
+    original = WSGIHandler.__call__
+
+    def counted(self, environ, start_response):
+        inflight.add(1)
+        try:
+            return _Counted(original(self, environ, start_response), inflight)
+        except BaseException:
+            inflight.add(-1)
+            raise
+
+    monkeypatch.setattr(WSGIHandler, "__call__", counted)
+    return inflight
+
+
+@pytest.fixture
+def context(browser, live_server, server_inflight, request):
     # Device scale 2: checklist screenshots sit beside 2x mockup crops (sharp-images rule).
     ctx = browser.new_context(
         base_url=live_server.url,
@@ -87,6 +147,7 @@ def context(browser, live_server, request):
     else:
         ctx.tracing.stop()
     ctx.close()
+    server_inflight.wait_idle()
 
 
 @pytest.fixture
