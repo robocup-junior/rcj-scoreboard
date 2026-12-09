@@ -227,3 +227,20 @@ def test_the_simulation_preview_is_told_the_score_inputs_limits(client):
     _host_client(client, tournament)
     page = client.get(_judge_url(tournament, stage.league, stage, run)).content.decode()
     assert 'data-min-score="-50"' in page and 'data-max-score="400"' in page
+
+
+@pytest.mark.parametrize("to", [RescueRun.Status.PENDING, RescueRun.Status.NO_SHOW])
+def test_a_run_whose_result_is_cleared_no_longer_holds_its_rule_set(to):
+    from rescue.run_writes import status_change
+
+    stage = _run_stage()
+    run = _scored_run(stage)
+    rule_set = rule_set_for(stage)
+    set_node(rule_set.definition, "fx_5.out", value="7")
+    rule_set.save()
+    assert rescore.older_counts(stage) == 1
+    status_change(run, to)
+    run.refresh_from_db()
+    assert run.rule_version is None
+    assert rescore.older_counts(stage) == 0
+    assert not RescueRun.objects.filter(rule_version__rule_set=rule_set).exists()
