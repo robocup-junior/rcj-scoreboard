@@ -4,7 +4,7 @@
 // before rule_graph_canvas.js, which draws into the layer. What it adds on RuleGraph:
 //   RuleGraph.view.layer           the transformed content layer (nodes and the SVG of links go in it)
 //   RuleGraph.view.clip            the clipping box around it (overlays that must not move go in it)
-//   RuleGraph.view.scale()         the zoom factor (0.25 to 2)
+//   RuleGraph.view.scale()         the zoom factor (0.1 to 2)
 //   RuleGraph.view.toGraph(clientX, clientY)  a screen point as a point of the graph
 //   RuleGraph.view.centre()        the middle of what is in view, as a point of the graph
 //   RuleGraph.view.zoomTo(k, clientX, clientY)  zoom to k around a screen point (default: the middle)
@@ -25,7 +25,7 @@
   var canvas = document.querySelector("[data-rg-canvas]");
   if (!RG || !canvas) return;
 
-  var MIN = 0.25;
+  var MIN = 0.1;
   var MAX = 2;
   var STEP = 1.25;       // a click on + or -, a key press
   var MARGIN = 32;       // what Fit leaves free around the graph, in px

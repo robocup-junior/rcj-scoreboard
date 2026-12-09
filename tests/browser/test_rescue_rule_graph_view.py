@@ -103,7 +103,7 @@ def test_a_wheel_outside_the_canvas_scrolls_the_page(editor):
     assert _k(page) == k
 
 
-def test_zoom_stops_at_25_and_200_percent(editor):
+def test_zoom_stops_at_10_and_200_percent(editor):
     page, _ = editor
     _three(page)
     x, y = rg.canvas_centre(page)
@@ -112,8 +112,8 @@ def test_zoom_stops_at_25_and_200_percent(editor):
     expect(page.get_by_role("button", name="Zoom 200%. Reset to 100%")).to_have_text("200%")
     expect(page.get_by_role("button", name="Zoom in")).to_be_disabled()
     _wheel(page, x, y, 9000)
-    assert _k(page) == 0.25
-    expect(page.get_by_role("button", name="Zoom 25%. Reset to 100%")).to_have_text("25%")
+    assert _k(page) == 0.1
+    expect(page.get_by_role("button", name="Zoom 10%. Reset to 100%")).to_have_text("10%")
     expect(page.get_by_role("button", name="Zoom out")).to_be_disabled()
 
 
@@ -151,7 +151,7 @@ def test_the_zoom_buttons_and_fit(editor):
     assert _k(page) == 1
     page.get_by_role("button", name="Fit").click()
     k = _k(page)
-    assert 0.25 <= k < 1
+    assert 0.1 <= k < 1
     box = _box(page)
     for el in page.locator(".rg-node").all():
         n = el.bounding_box()
@@ -173,6 +173,25 @@ def test_a_small_graph_fits_at_100_percent_and_stays_centred(editor):
     _near(left, right, 2)
 
 
+def _assert_inside(rects, box):
+    assert min(r["x"] for r in rects) >= box["x"] - 1
+    assert min(r["y"] for r in rects) >= box["y"] - 1
+    assert max(r["x"] + r["width"] for r in rects) <= box["x"] + box["width"] + 1
+    assert max(r["y"] + r["height"] for r in rects) <= box["y"] + box["height"] + 1
+
+
+def test_the_bundled_line_graph_opens_whole_in_the_default_card_and_fit_keeps_it_whole(editor):
+    page, _ = editor
+    box = _box(page)
+    rects = [el.bounding_box() for el in page.locator(".rg-node").all()]
+    assert len(rects) > 50
+    assert 0.1 <= _k(page) < 0.5
+    _assert_inside(rects, box)
+    page.evaluate("RuleGraph.view.set(-900, -300, 1)")
+    page.get_by_role("button", name="Fit").click()
+    _assert_inside([el.bounding_box() for el in page.locator(".rg-node").all()], box)
+
+
 def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     page, rule_set = editor
     page.get_by_role("button", name="Full width").click()
@@ -184,10 +203,7 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     assert first["k"] < 1  # the bundled graph is wider than the canvas
     box = _box(page)
     rects = [el.bounding_box() for el in page.locator(".rg-node").all()]
-    # The bundled graph is wider than even 25% shows in this canvas: it starts at its left edge, and all of it is within the height.
-    assert min(r["x"] for r in rects) >= box["x"] - 1
-    assert min(r["y"] for r in rects) >= box["y"] - 1
-    assert max(r["y"] + r["height"] for r in rects) <= box["y"] + box["height"] + 1
+    _assert_inside(rects, box)
     # Zoom and pan; they are stored for this rule set only and come back after a reload.
     graph_before = rg.graph(page)
     x, y = rg.canvas_centre(page)
