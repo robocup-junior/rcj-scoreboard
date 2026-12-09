@@ -143,3 +143,23 @@ def test_a_link_shown_in_the_card_counts_as_passed_on_for_the_warning_and_the_no
     assert not join_summary(tournament, [link])["note"]
     tournament.show_join_link_to_members = False
     assert join_summary(tournament, [link])["note"] == SENTENCES["note"]
+
+
+def test_an_at_once_link_of_several_sports_does_not_count_as_passed_on(tournament):
+    """A link naming two sports shows only to people who hold both: no deciding volunteer of one
+    sport can hand it out, so with the form off the volunteers' warning stays; a one-sport or
+    a sport-free link still counts."""
+    from core.people.models import Role
+
+    tournament.accept_volunteer_requests = False
+    soccer = roles(tournament, "soccer.inspector")
+    rescue = roles(tournament, "rescue.judge")
+    both = JoinLink.create_for(tournament, label="Both", auto_approve=True, roles=soccer + rescue)
+    assert join_summary(tournament, [both])["warning"].startswith(SENTENCES["warning"])
+    one = JoinLink.create_for(tournament, label="One", auto_approve=True, roles=soccer)
+    assert not join_summary(tournament, [both, one])["warning"]
+    general = Role.objects.create(tournament=tournament, name="Desk")
+    free = JoinLink.create_for(tournament, label="Free", auto_approve=True, roles=[general])
+    assert not join_summary(tournament, [both, free])["warning"]
+    tournament.volunteers_may_decide_requests = False
+    assert join_summary(tournament, [both])["note"] == SENTENCES["note"]

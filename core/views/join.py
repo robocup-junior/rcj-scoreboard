@@ -88,11 +88,9 @@ def join_link_context(request, link) -> dict:
     }
 
 
-def join_links(request, tournament, *, only_active=True) -> list[dict]:
-    """The tournament's join links as template contexts (active ones unless told otherwise)."""
+def join_links(request, tournament) -> list[dict]:
+    """Every join link of the tournament, on or off, as template contexts."""
     links = tournament.join_links.prefetch_related("roles")
-    if only_active:
-        links = links.filter(active=True)
     return [join_link_context(request, link) for link in links]
 
 

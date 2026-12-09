@@ -43,7 +43,8 @@
     else lines.push(v2v ? S.shown_on : S.shown_on_staff);
 
     var waitSource = formOpen || live.some(function (l) { return !l.at_once; });
-    var direct = show && live.some(function (l) { return l.at_once; });
+    // A link naming several sports is shown only to people who hold all of them.
+    var direct = show && live.some(function (l) { return l.at_once && l.sports <= 1; });
     var warning = "", note = "";
     if (v2v && !waitSource && !direct) {
       warning = S.warning;

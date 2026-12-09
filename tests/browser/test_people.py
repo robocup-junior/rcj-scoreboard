@@ -202,6 +202,35 @@ def test_the_live_summary_names_who_sees_the_invite_card_as_the_server_does(host
     expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the script's, after a change
 
 
+def test_the_live_warning_ignores_an_at_once_link_of_several_sports(host_page, smoke):
+    """Such a link shows only to people who hold every sport, so no deciding volunteer can hand
+    it out: with the form off, the warning stays after a switch is changed, as on the server."""
+    tournament = smoke.tournament
+    tournament.accept_volunteer_requests = False
+    tournament.volunteers_may_decide_requests = True
+    tournament.save()
+    ensure_default_join_links(tournament)
+    for link in tournament.join_links.all():  # only the link below is live
+        link.deactivate()
+    JoinLink.create_for(
+        tournament,
+        label="Both sports",
+        auto_approve=True,
+        roles=[
+            permission_role(tournament, "soccer.inspector"),
+            permission_role(tournament, "rescue.judge"),
+        ],
+    )
+    page = host_page
+    page.goto(_url("join_links", tournament))
+    warning = page.locator("[data-join-warning]")
+    expect(warning).to_be_visible()  # the server's
+    show = page.get_by_label("Show the join links to members", exact=True)
+    show.uncheck()
+    show.check()
+    expect(warning).to_be_visible()  # the script's, after a change
+
+
 def test_join_link_created_edited_and_auto_approved_gives_its_roles(
     page, context, live_server, smoke
 ):

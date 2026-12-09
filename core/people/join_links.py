@@ -9,7 +9,7 @@ deleted default link is not created again at all (:func:`forget_default`).
 from __future__ import annotations
 
 from core.models import JoinLink, League, TodoDismissal
-from core.people.applications import peer_sports
+from core.people.applications import link_sports, peer_sports
 from core.people.models import Role
 from core.people.service import permission_role
 from core.roles import ROLES, Sport
@@ -57,7 +57,7 @@ def shown_join_links(user, tournament, staff) -> list[JoinLink]:
     held = _sports_held(user, tournament, staff)
     if held is None:
         return []
-    return [link for link in links if _link_sports(link) <= held]
+    return [link for link in links if link_sports(link) <= held]
 
 
 def _sports_held(user, tournament, staff) -> frozenset[str] | None:
@@ -71,15 +71,6 @@ def _sports_held(user, tournament, staff) -> frozenset[str] | None:
     peers = peer_sports(user, tournament)
     sports |= peers
     return frozenset(sports) if seats or peers else None
-
-
-def _link_sports(link) -> frozenset[str]:
-    """The sports of the roles ``link`` names (a league role has its league's sport)."""
-    return frozenset(
-        sport
-        for role in link.roles.all()
-        if (sport := role.sport or (role.league.league_type if role.league_id else ""))
-    )
 
 
 def _forgotten_key(league_type: str) -> str:
