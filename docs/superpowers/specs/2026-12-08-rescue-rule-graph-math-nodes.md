@@ -30,12 +30,35 @@ One `final`: `score` 1..1, `raw` 0..1, `time` 0..1 (number).
 
 ## How today's rules are built
 
+The Line recipes below are the ones of Line Entry 2026 (and the old Line 2026), and the Maze ones the old Maze 2026 with its 8-kit total; the bundled Line 2026 and Maze 2026 are built differently, see the next section.
+
 - **Per-tile points by try (Line):** list columns `reached` (yes/no), `tiles`, `lop` (numbers). `lookup(lop; [5,3,1,0])`, times `tiles`, `if(reached, that, 0)`, then `sum`. The last stretch is the same without the `if`.
 - **Rescue-order multiplier (Line):** list `in_order` columns `kind: live`, `kind: dead`, `zone: green`, `zone: red`. `liveRight = and(kind live, zone green)`; `before = running_count(liveRight)`; `deadRight = and(kind dead, zone red, compare(before, gte, live victims on the map))`; `counted = count_yes(or(liveRight, deadRight))`; `factor = max(subtract(1.4, multiply(0.05, evacuation lack of progress)), 1.25)`; `multiplier = power(factor, counted)`; score `= round(multiply(points, multiplier))`.
 - **Kits by quantity (Maze):** per scored victim `q = if(scored, min(kits, allowed), 0)`; `earlier = running_sum(q)`; `given = subtract(min(add(earlier, q), 8), min(earlier, 8))` (the 8-kit total in row order); points `lookup(given; [0,10,30])`; `sum`.
 - **Victim by category (Maze):** index `add(if(type other, 2, 0), if(tile floating, 1, 0))`, `lookup(index; [5,15,10,30])`, `if(scored, that, 0)`, `sum`.
 - **Blue tile by visit (Maze):** `if(compare(visits, gt, 0), lookup(subtract(visits, 1); [30,20,10,0]), 0)`, `sum`. The first-visit count is `count_yes(compare(visits, eq, 1))`.
 - **Floor / ceiling:** `max(x, 0)` / `min(x, 100)`.
+
+## Bundled Line 2026 and Maze 2026 (as built in the rule builder)
+
+Rescue Line 2026 (60 nodes, 67 links) and Rescue Maze 2026 (79 nodes, 107 links) in the library are the graphs the rule builder produced, exactly as built, not conversions of the old implementation. They are read with fixed assumptions: every field has 2 live victims and 1 dead victim (node `number1` = 2 live victims), "showed up" is a constant 5 (`fx_5.out`; it will become a judge-screen step: the judge ticks it on the title screen and advancing gives the 5 points, and a no-show button will count the run at 8 minutes), and three inputs have no bind yet: Line "Stretch from last checkpoint" (`list1`) and "Time" (`time1`), Maze "Time" (`time1`); the map builder or the judge screen will bind them later. Until then they give no rows and no time (the graph check notes them as `no-binds`).
+
+How it scores, which differs from the old Line 2026 implementation:
+
+- Showed up (5) is always paid.
+- Every stretch between checkpoints pays tiles x (5, 3, 1, 0 by lack of progress), whether its checkpoint was reached or not; there is no stretch after the last checkpoint.
+- The exit bonus is 60 less 5 per lack of progress, never below 10, and needs the exit.
+- Rescue order has no zone field: each live victim counts; a dead victim counts only when exactly 2 live ones were rescued before it (`running_count` of live victims equal to `number1`).
+- The multiplier is 1.4 less 0.05 per lack of progress of `list1`, never below 1.25, to the power of the victims that count; the score is rounded half up.
+
+Maze 2026 differs from the old implementation too:
+
+- Victims pay 5 / 15 (smiley, linear / floating tile) and 10 / 30 (cognitive); a letter victim is a smiley, and the row has the victim's `state` (harmed, stable, unharmed) instead of the allowed kits.
+- Kits: a harmed victim pays 0 / 10 / 30 for 0 / 1 / 2 kits, a stable one 10 for 1 kit, more are not paid, and there is no 8-kit total for the run.
+- The reliability bonus (10 per identified victim and per kit, 10 per blue tile visited once, minus 15 per lack of progress) never goes below 0. The exit bonus (with the exit) is 10 per identified victim and per first-visit blue tile, plus 5 per stair and per ramp ticked.
+- Blue tiles pay 30 / 20 / 10 / 0 by visit, each misidentified victim takes 5 off, and the whole score is `max(Total, 0)` (`max1`, the floor the user added): 3 misidentifications and no points score 0.
+
+Existing scored Line and Maze runs would score differently if re-scored; nothing is deployed. Tests: `rescue/tests/test_rules_graph_line_2026.py` and `test_rules_graph_maze_2026.py` (hand-computed, one test per rule); the legacy oracle and fixtures of these two sets are gone. Line Entry 2026, Simulation 2026 and the Technical Challenges keep their graphs, Line Entry and Simulation their parity with the legacy scorer.
 
 ## Versions
 

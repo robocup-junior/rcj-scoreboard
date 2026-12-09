@@ -13,7 +13,7 @@ Organizers and the Rescue committee should be able to build today's rules (Line,
 ## Goals
 
 - A rule set template stores a graph. Editing a template shows the graph inside the existing rule set pages; details go into small pop-up forms on nodes and links. The big form editor is removed.
-- Line 2026, Maze 2026 and Simulation 2026 are rebuilt as graphs and score exactly as the rules define (see Arithmetic).
+- Line Entry 2026 and Simulation 2026 are rebuilt as graphs and score exactly as the rules define (see Arithmetic). Line 2026 and Maze 2026 are the graphs as built in the rule builder (Line 60 nodes and 67 links, Maze 79 nodes and 107 links), read with fixed assumptions and scoring differently from the old implementation: see "Bundled Line 2026 and Maze 2026" in [2026-12-08-rescue-rule-graph-math-nodes.md](2026-12-08-rescue-rule-graph-math-nodes.md).
 - A live graph check refuses or flags graphs that can't be scored.
 - Judging with the converted Line, Maze and Simulation rule sets keeps working on today's judge screens.
 
@@ -80,7 +80,7 @@ The rule set page keeps its list, versions, library and "used by" parts. Edit op
 
 - **Final is a whole number.** The stored score stays an integer. If the value reaching Final can have a fraction (any `factor` or division upstream) and no `rounding` node sits before Final, the graph check refuses it ("add a rounding node"). Maze and Simulation 2026 are whole numbers throughout and need no rounding node.
 - **Half up means toward +∞:** `floor(x + 1/2)`, as today's engine and the CMS do (−2.5 → −2, 2.5 → 3).
-- **Evacuation lack of progress, no judge-screen change, parity kept.** Today the evacuation count is `lops[EvacuationAreaLoPIndex]`, one slot of the per-stretch list (`rescue/rules/adapters/line.py:150-181`), and in real maps that index is the last stretch's own slot (`static/js/rescue_map_editor.js:196`). The converted Line 2026 graph wires `line.lops_evac` only into the `factorList`; the stretch rows keep their own slot for tile points; the exit bonus reads `line.lops_total`. Wiring the evacuation input into the stretch table as well would count that slot twice. A future rule set can combine them with a `sum`. The judge screen is unchanged.
+- **Evacuation lack of progress, no judge-screen change, parity kept.** Today the evacuation count is `lops[EvacuationAreaLoPIndex]`, one slot of the per-stretch list (`rescue/rules/adapters/line.py:150-181`), and in real maps that index is the last stretch's own slot (`static/js/rescue_map_editor.js:196`). The converted Line Entry 2026 graph (Line 2026 is built differently, see above) wires `line.lops_evac` only into the `factorList`; the stretch rows keep their own slot for tile points; the exit bonus reads `line.lops_total`. Wiring the evacuation input into the stretch table as well would count that slot twice. A future rule set can combine them with a `sum`. The judge screen is unchanged.
 - **Unbound inputs during a run:** tick = no, count / capped = 0, list = no rows, time = none. `factorList` with no counted entries gives ×1, `multiply` with no factors leaves points unchanged. The engine never raises on these.
 - **No float anywhere:** `factorCount` raises an exact fraction to a whole power; `factorList` has no arithmetic setting.
 - **Parity record:** before the schema-1 engine is deleted, the random runs and their #592 scores are generated once and committed as fixtures; the parity test then compares the graph engine with the fixtures, so it survives the deletion.

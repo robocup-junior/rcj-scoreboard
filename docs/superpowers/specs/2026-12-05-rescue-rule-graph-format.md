@@ -206,7 +206,7 @@ Every input also has a `label` and `binds`.
 | line | `line.exit`, `line.showed_up` | `tick` |
 | maze | `maze.items.checkpoint`, `.speedbump`, `.ramp`, `.steps` | `ticks` |
 | maze | `maze.blue` | `list` (rows `{visits}`) |
-| maze | `maze.victims` | `list` (rows `{type, allowed, scored, tile, kits}`) |
+| maze | `maze.victims` | `list` (rows `{type, state, scored, tile, kits}`: `type` is `smiley` for a letter victim and `other` for a cognitive one, `state` is `harmed`, `stable` or `unharmed`, `dummy` for a dummy target) |
 | maze | `maze.lops`, `maze.misidentifications` | `count` |
 | maze | `maze.exit` | `tick` |
 | simulation | `sim.score` | `count` |
@@ -216,7 +216,7 @@ Rows of the Line item inputs: a map tile with n of an intersection, ramp, obstac
 
 ## Line: evacuation lack of progress
 
-The spec wires the evacuation count into "the stretch's per-tile table", but `table` takes a list, not a count. In real maps `EvacuationAreaLoPIndex` equals the checkpoint count, which is the last stretch's own slot, so a graph that sums the stretch lists and also counts the evacuation input would count that slot twice. The bundled Line graphs therefore:
+The spec wires the evacuation count into "the stretch's per-tile table", but `table` takes a list, not a count. In real maps `EvacuationAreaLoPIndex` equals the checkpoint count, which is the last stretch's own slot, so a graph that sums the stretch lists and also counts the evacuation input would count that slot twice. The bundled Line Entry 2026 graph therefore (Line 2026 as built in the rule builder has no `line.lops_evac`, `line.lops_total`, `line.last_stretch` or `line.showed_up` input; see the math-nodes spec):
 
 - keep `lop` in every stretch row as its own slot, so the evacuation stretch's tile points drop, as before;
 - feed `line.lops_evac` only into the `factorList` (`less` port);
