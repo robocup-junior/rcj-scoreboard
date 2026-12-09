@@ -9,6 +9,7 @@ from django.utils import timezone
 from core.models import (
     Field,
     League,
+    PersonAvailability,
     Stage,
     StageEntry,
     Team,
@@ -31,7 +32,6 @@ from soccer.models import (
     Match,
     MatchReferee,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
 )
 from soccer.results import standings
@@ -295,7 +295,7 @@ class TestOfficials:
             ("Daniel", "Vellone"): MatchReferee.Role.ASSISTANT,
         }
         # CatiGoal is authoritative: bound although no local eligibility rows exist.
-        assert not RefereeAvailability.objects.exists()
+        assert not PersonAvailability.objects.exists()
         assert not RefereeLeagueEligibility.objects.exists()
 
     def test_referee_only_republish_counts_as_updated_without_a_version_bump(self, actor):
@@ -336,7 +336,7 @@ class TestOfficials:
         assert main.referee_id == paulo.pk
         nora = people.get(first_name="Nora")
         assert RoleAssignment.objects.filter(person=nora, role__is_referee=True).exists()
-        assert not RefereeAvailability.objects.exists()
+        assert not PersonAvailability.objects.exists()
 
     def test_bye_never_gets_officials(self, actor):
         bye_numbers = []

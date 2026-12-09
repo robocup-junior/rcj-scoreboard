@@ -283,7 +283,9 @@ class TestTournamentCreateView:
         kwargs = {"slug": created.slug, "abbrev": league.abbrev}
         urls = [
             reverse("tournament:locations", kwargs={"slug": created.slug}),
-            reverse("tournament:referee_detail", kwargs={"slug": created.slug, "pk": referee.pk}),
+            reverse(
+                "tournament:person_edit", kwargs={"slug": created.slug, "pk": referee.person_id}
+            ),
             reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
         ]
         for url in urls:

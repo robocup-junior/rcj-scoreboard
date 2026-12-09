@@ -1,8 +1,8 @@
 """Volunteer profile + the two host-configurable setup tables.
 
 ``VolunteerForm`` carries proxy fields the model has no column for: ticked experience,
-assigned roles (built-in and custom, addressed by token), an opt-in login account and how many
-of each document they can review (``documents.review_offers``).
+assigned roles (built-in and custom, addressed by token), the days and times they can help, an
+opt-in login account and how many of each document they can review (``documents.review_offers``).
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
 inside its transaction; assignments go through ``core.people.service.assign_roles``, which turns a
 staff role into an assignment of the role carrying that permission.
@@ -13,10 +13,15 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
+from core.calendar.hours import day_label
+from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
+from core.people.applications import HOST_OR_COMMITTEE, offered_roles
+from core.people.availability import availability_blocks, save_days
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
+from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
     BUILTIN_BY_LABEL,
     account_for_email,
@@ -25,12 +30,14 @@ from core.people.service import (
     builtin_role_names,
     editable_options,
     group_options,
+    guarded_tokens,
     league_label,
     may_edit_roles,
     review_drop_warning,
     role_names,
     set_account,
 )
+from core.people.updates import shown_details
 from core.roles import ROLES
 from core.web.widgets import PickList
 from documents.review_offers import (
@@ -39,6 +46,7 @@ from documents.review_offers import (
     person_documents,
     save_offers,
 )
+from soccer.referees.experience import fill_level_if_blank
 
 
 class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
@@ -223,7 +231,7 @@ class VolunteerEventForm(_TournamentPinnedForm):
         fields = ["name", "year"]
 
 
-class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
+class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinnedForm):
     disciplines = forms.MultipleChoiceField(
         required=False,
         label="Which of Soccer, Rescue and OnStage do they help with?",
@@ -250,6 +258,7 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
     )
     link_account = forms.BooleanField(
         required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
         label="Give this person a sign-in account",
         help_text=(
             "Links (or creates) the account for the email above, so they can sign in "
@@ -259,7 +268,18 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
     )
     confirm_reviews = forms.BooleanField(
         required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
         label="Save anyway: they lose their document review assignments",
+    )
+    confirm_referee = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        label="Save anyway: their referee record is deleted",
+    )
+    confirm_availability = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        label="Save anyway: their assigned matches stay, outside these hours",
     )
 
     class Meta:
@@ -273,6 +293,8 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
             "age",
             "country",
             "english_proficiency",
+            "tshirt_size",
+            "languages",
             "notes",
             "preferences",
         ]
@@ -282,11 +304,15 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
             "gender": PickList(single=True, label="Gender"),
             "country": PickList(single=True, rows=8, label="Country"),
             "english_proficiency": PickList(single=True, label="English proficiency"),
+            "tshirt_size": PickList(single=True, label="T-shirt size"),
         }
 
-    def __init__(self, *args, tournament, actor=None, sport="", **kwargs):
+    def __init__(self, *args, tournament, actor=None, sport="", referee_hours=True, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.actor = actor
+        #: Whether ``actor`` may take hours from a referee's assigned matches (Soccer
+        #: ``referees.manage``), as the referee calendar and the referee import allow.
+        self.referee_hours = referee_hours
         # An organizer (or no actor: scripts, tests) sets everything. Anyone else (a sport's
         # committee adding a person) offers only the roles it may give, never sees the notes,
         # and adds the person to its ``sport``.
@@ -295,8 +321,34 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
         self.leagues = list(tournament.leagues.all())
         # Evaluated once: the form reads each option's role by its token.
         self.options = editable_options(tournament, self.sport, organizer=self.organizer)
+        if not self.organizer:
+            # Only what the Decide picker would offer them for a person of their sport.
+            offered = {
+                role.permission or str(role.pk)
+                for role in offered_roles(actor, tournament, HOST_OR_COMMITTEE)
+            }
+            self.options = [option for option in self.options if option.token in offered]
+        self._scope = None if self.organizer else {option.token for option in self.options}
+        # A committee that could not give every role the person holds may not move their account.
+        self.account_locked = bool(
+            not self.organizer
+            and self.instance.pk is not None
+            and not may_move_account(actor, self.instance)
+        )
+        for name in ("gender", "country", "english_proficiency", "tshirt_size"):
+            # An empty single pick names its none row, never Django's "---------".
+            choices = list(self.fields[name].choices)
+            if choices and choices[0][0] == "":
+                self.fields[name].choices = [("", "Not given"), *choices[1:]]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
-        # One searchable pick list, grouped: built-in roles, general roles, then each league's.
+        self.add_availability_fields(tournament, self.instance)
+        self.fields[DAYS_FIELD].label = "Days they can help"
+        self.fields[DAYS_FIELD].help_text = (
+            "Tick the days they can help. Referee planning and the referee calendar read these. "
+            "A day without times is the whole day; days with several windows stay as they are "
+            "until you change them."
+        )
+        # One searchable pick list, grouped: general roles, each sport's, then each league's.
         self.fields["assigned_roles"].choices = [
             (group.label, [(o.token, o.label) for o in group.options])
             for group in group_options(self.options, self.leagues)
@@ -308,13 +360,26 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
             if self.sport:
                 del self.fields["disciplines"]
         self._shown = set()
+        self.shown_roles = []
+        self.stale_details = False  # set when a save is refused for stale details
+        self.stale_changes = []
         self._unlink = False
 
         volunteer = self.instance
         if volunteer.pk is not None:
             held = assigned_tokens([volunteer])[volunteer.pk]
-            # What this form displays as built-in roles: only these can be taken away by it.
-            self._shown = held & ROLES.keys()
+            if self._scope is not None:
+                held &= self._scope
+            guarded = guarded_tokens(self.options)
+            #: The role tokens this page shows (it posts them back as ``shown_roles``); only a
+            #: change against these is meant, so a page opened before a role was given never
+            #: takes it away (the referee role least of all: it holds the referee record). A
+            #: page shown again after an error shows the ones its first page posted.
+            self.shown_roles = sorted(held & guarded)
+            posted = self.data.getlist("shown_roles") if hasattr(self.data, "getlist") else []
+            self._shown = set(posted) & guarded if posted else set(self.shown_roles)
+            if posted:
+                self.shown_roles = sorted(self._shown)
             initial = {
                 "experience": list(volunteer.experience.values_list("pk", flat=True)),
                 "assigned_roles": sorted(held),
@@ -322,6 +387,8 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
             }
             for name, value in initial.items():
                 self.fields[name].initial = value
+            if self.account_locked:
+                del self.fields["link_account"]
             # How many of each document they can review: of their reviewer roles' and wishes'
             # leagues (a committee: its sport's), with what they entered (Ruling AX).
             self.add_review_fields(person_documents(volunteer, self.sport), offer_counts(volunteer))
@@ -351,17 +418,6 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
                 "one: check that this is right."
             )
         return ""
-
-    def profile_fields(self):
-        """The model's own columns, rendered as a plain block above the grouped extras.
-
-        ``preferences`` and ``disciplines`` sit under their own heading instead.
-        """
-        return [
-            self[name]
-            for name in self._meta.fields
-            if name != "preferences" and name in self.fields
-        ]
 
     def clean_email(self):
         """A new e-mail moves the person's sign-in to another account: only for whoever could
@@ -402,9 +458,99 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
             self.add_error(
                 "external_id", "Another volunteer in this tournament already has that id."
             )
-        self._clean_link_account(cleaned, email)
-        self._clean_unlink(cleaned)
+        if not self.account_locked:
+            self._clean_link_account(cleaned, email)
+            self._clean_unlink(cleaned)
+        self._clean_stale_details()
+        self.clean_availability(cleaned)
+        self._clean_availability_change(cleaned)
+        self._clean_referee_loss(cleaned)
         return cleaned
+
+    def _clean_referee_loss(self, cleaned) -> None:
+        """Taking away the last referee role deletes the referee record
+        (:mod:`core.people.referee_loss`): only with ``confirm_referee`` ticked."""
+        person = self.instance
+        if self.errors or person.pk is None or cleaned.get("confirm_referee"):
+            return
+        tokens = cleaned.get("assigned_roles") or ()
+        if loss := referee_loss_to_confirm(person, tokens, shown=self._shown, scope=self._scope):
+            self.add_error(
+                "confirm_referee", f"{loss} Tick the box to save anyway, or keep the role."
+            )
+
+    def _clean_stale_details(self) -> None:
+        """The page was built from the personal details, days and review numbers stored then:
+        when they changed meanwhile (a re-sent application, staff, the referee calendar or
+        an import), saving this page would write the old ones
+        back with no mark, so the save is refused. The page that comes back keeps this page's
+        token (a reload would send the same post again), so it offers the way out: the person's
+        page opened afresh, with ``stale_changes`` listing what this post would have changed."""
+        posted = self.data.get("shown_details")
+        if self.instance.pk is None or posted is None:
+            return
+        if posted != shown_details(self.instance):
+            self.stale_details, self.stale_changes = True, self._differing_values()
+            self.add_error(
+                None,
+                f"{self.instance.first_name}'s details, days or review numbers changed while "
+                "you had this page open. Nothing was saved: open the current details (the link "
+                "below) and enter your changes again.",
+            )
+
+    def _differing_values(self) -> list[tuple[str, str]]:
+        """``(label, value)`` of the person's own fields this post sets to something other than
+        what is stored now, so a refused save can be entered again."""
+        skip = {
+            "assigned_roles",
+            "confirm_availability",
+            "confirm_referee",
+            "confirm_reviews",
+            DAYS_FIELD,
+        }
+        found = []
+        for name in self.changed_data:
+            if name in skip or name.startswith(("from_", "to_")) or name not in self.fields:
+                continue
+            values = self.data.getlist(name) if hasattr(self.data, "getlist") else [self.data[name]]
+            found.append((self.fields[name].label or name, ", ".join(v for v in values if v)))
+        return found
+
+    def _clean_availability_change(self, cleaned) -> None:
+        """Hours cannot be taken from under an assigned match without asking, nor off a window
+        past midnight (:func:`core.people.availability.availability_blocks`): the same checks the
+        application and the referee import make."""
+        person = self.instance
+        if self.errors or person.pk is None:
+            return
+        changed = self.availability_changed_days()
+        if not changed:
+            return
+        crossing, problems = availability_blocks(person, self.availability_picks(), changed)
+        if crossing:
+            self.add_error(
+                DAYS_FIELD,
+                ", ".join(day_label(day) for day in sorted(crossing))
+                + (" has a window" if len(crossing) == 1 else " have windows")
+                + " past midnight, which this page cannot rewrite without losing the hours "
+                "across midnight. Change it in the referee calendar (the referee must be "
+                "active) or with the referee CSV import.",
+            )
+            return
+        if problems and not self.referee_hours:
+            self.add_error(
+                DAYS_FIELD,
+                f"{'; '.join(problems[:3])}. Only the organizers and the Soccer committee take "
+                "hours from under an assigned match: keep those hours.",
+            )
+            return
+        if problems and not cleaned.get("confirm_availability"):
+            self.add_error(
+                "confirm_availability",
+                f"{'; '.join(problems[:3])}"
+                f"{f' (and {len(problems) - 3} more)' if len(problems) > 3 else ''}. "
+                "Tick the box to save anyway, or keep those hours.",
+            )
 
     def _clean_unlink(self, cleaned) -> None:
         """Unlinking the account drops the review assignments their reviewer roles gave it
@@ -456,13 +602,15 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
     def save(self, commit=True):
         # Unlinking waits for sync_related: the staff roles shown are revoked from the
         # account still linked, which needs the link to exist until then.
-        disciplines = (
-            self.cleaned_data.get("disciplines") if "disciplines" in self.fields else [self.sport]
-        )
-        self.instance.set_disciplines(disciplines or [])
-        self._unlink = not self.cleaned_data.get("link_account")
+        if "disciplines" in self.fields:
+            self.instance.set_disciplines(self.cleaned_data.get("disciplines") or [])
+        elif not self.instance.discipline_list:
+            # A committee adds its own sport to a person who has none; the sports a person
+            # already helps in are not its to change.
+            self.instance.set_disciplines([self.sport])
+        self._unlink = not self.account_locked and not self.cleaned_data.get("link_account")
         account = None
-        if not self._unlink and self.instance.user_id is None:
+        if not self._unlink and not self.account_locked and self.instance.user_id is None:
             # Looked up again: the address may have signed up since clean() ran. A linked
             # volunteer keeps their account, so editing the email never strands its grants.
             account = account_for_email(self.cleaned_data["email"])
@@ -478,9 +626,13 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
+        save_days(volunteer, self.availability_picks(), days=self.availability_changed_days())
+        referee = getattr(volunteer, "referee", None)
+        if referee is not None:
+            fill_level_if_blank(referee)  # more past tournaments ticked: a blank level follows
         save_offers(volunteer, self.review_values(self.review_documents))
         newly_granted = assign_roles(
-            volunteer, data["assigned_roles"], by=granted_by, shown=self._shown
+            volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)

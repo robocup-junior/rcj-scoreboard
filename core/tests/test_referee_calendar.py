@@ -7,9 +7,10 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
+from core.models import PersonAvailability
 from core.referees import calendar as rc
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from soccer.models import MatchReferee, Referee, RefereeAvailability, RefereeLeagueEligibility
+from soccer.models import MatchReferee, Referee, RefereeLeagueEligibility
 from soccer.tests.factories import MatchFactory, RefereeFactory, StageFactory
 
 pytestmark = pytest.mark.django_db
@@ -23,8 +24,8 @@ def local(tournament, hour, minute=0, day=0):
 
 
 def window(tournament, referee, start, end, day=0):
-    return RefereeAvailability.objects.create(
-        referee=referee,
+    return PersonAvailability.objects.create(
+        person=referee.person,
         starts_at=local(tournament, *start, day=day),
         ends_at=local(tournament, *end, day=day),
     )
@@ -149,7 +150,7 @@ def test_painting_not_available_splits_the_window_and_undo_puts_it_back(
 ):
     response = paint(host_client, tournament, [refs["anna"]])
     assert response.status_code == 200 and response.json()["ok"]
-    rows = list(RefereeAvailability.objects.filter(referee=refs["anna"]).order_by("starts_at"))
+    rows = list(PersonAvailability.objects.filter(person=refs["anna"].person).order_by("starts_at"))
     assert [(r.starts_at, r.ends_at) for r in rows] == [
         (local(tournament, 8), local(tournament, 10)),
         (local(tournament, 11), local(tournament, 13)),
@@ -167,7 +168,7 @@ def test_painting_not_available_splits_the_window_and_undo_puts_it_back(
         HTTP_ACCEPT="application/json",
     )
     assert back.status_code == 200
-    rows = list(RefereeAvailability.objects.filter(referee=refs["anna"]).order_by("starts_at"))
+    rows = list(PersonAvailability.objects.filter(person=refs["anna"].person).order_by("starts_at"))
     assert [(r.starts_at, r.ends_at) for r in rows] == [
         (local(tournament, 8), local(tournament, 13))
     ]
@@ -175,7 +176,7 @@ def test_painting_not_available_splits_the_window_and_undo_puts_it_back(
 
 def test_painting_available_extends_hours(host_client, tournament, refs):
     paint(host_client, tournament, [refs["jonas"]], mode="available", start="12:00", end="14:00")
-    rows = RefereeAvailability.objects.filter(referee=refs["jonas"])
+    rows = PersonAvailability.objects.filter(person=refs["jonas"].person)
     assert [(r.starts_at, r.ends_at) for r in rows] == [
         (local(tournament, 8), local(tournament, 14))
     ]
@@ -184,13 +185,16 @@ def test_painting_available_extends_hours(host_client, tournament, refs):
 def test_a_window_across_midnight_keeps_its_other_day(host_client, tournament, refs):
     if tournament.end_date == tournament.start_date:
         pytest.skip("a one-day tournament")
-    RefereeAvailability.objects.all().delete()
-    RefereeAvailability.objects.create(
-        referee=refs["anna"], starts_at=local(tournament, 22), ends_at=local(tournament, 2, day=1)
+    PersonAvailability.objects.all().delete()
+    PersonAvailability.objects.create(
+        person=refs["anna"].person,
+        starts_at=local(tournament, 22),
+        ends_at=local(tournament, 2, day=1),
     )
     paint(host_client, tournament, [refs["anna"]], start="23:00", end="23:30")
     spans = sorted(
-        (r.starts_at, r.ends_at) for r in RefereeAvailability.objects.filter(referee=refs["anna"])
+        (r.starts_at, r.ends_at)
+        for r in PersonAvailability.objects.filter(person=refs["anna"].person)
     )
     assert spans[0] == (local(tournament, 22), local(tournament, 23))
     assert spans[-1][1] == local(tournament, 2, day=1)
@@ -205,7 +209,9 @@ def test_painting_over_a_shift_asks_then_unassigns_or_keeps(host_client, tournam
     MatchReferee.objects.create(match=match, referee=refs["anna"])
     asked = paint(host_client, tournament, [refs["anna"]])
     assert asked.status_code == 409 and asked.json()["assigned"][0]["referee"] == "Anna Berg"
-    assert RefereeAvailability.objects.filter(referee=refs["anna"]).count() == 1  # nothing changed
+    assert (
+        PersonAvailability.objects.filter(person=refs["anna"].person).count() == 1
+    )  # nothing changed
     kept = paint(host_client, tournament, [refs["anna"]], keep="1")
     assert kept.status_code == 200 and kept.json()["stranded"] == 1
     assert MatchReferee.objects.filter(referee=refs["anna"]).exists()
@@ -243,7 +249,8 @@ def test_the_referees_list_and_page_point_to_the_calendar(host_client, tournamen
     detail = host_client.get(
         reverse(
             "tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": refs["anna"].pk}
-        )
+        ),
+        follow=True,
     ).content.decode()
     assert "Show in the People view" in detail and "Add a window" not in detail
 

@@ -94,7 +94,7 @@ def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(
     host_client, tournament, league
 ):
     referee = RefereeFactory(tournament=tournament)
-    url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
+    url = reverse("tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk})
     response = host_client.get(url)
     crumbs = _crumbs(response)
 

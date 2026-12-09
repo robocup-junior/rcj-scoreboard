@@ -1,0 +1,99 @@
+{# The Referee card of a person's page (core.views.person_referee), in the page's <form>: the referee's own fields, each with the update row of its application answer under it. Needs referee_form (core.forms.referee.RefereeCardForm), referee, tournament and update_rows. #}
+{% include "referee/_unassign_confirm.html" with form=referee_form %}
+
+<section class="person-sub" aria-labelledby="referee-scheduling">
+  <h3 class="h6" id="referee-scheduling">Scheduling</h3>
+  {% include "people/_check.html" with field=referee_form.active label="Active referee" %}
+  <p class="form-text mt-0">Only active referees are scheduled.</p>
+  <fieldset class="mb-3">
+    <legend class="form-label">Schedule emails</legend>
+    <p class="form-text mt-0 mb-1">{{ referee_form.notify_consent.help_text }}</p>
+    {% include "people/_check.html" with field=referee_form.notify label="Send them" %}
+    <div class="ms-4">{% include "people/_check.html" with field=referee_form.notify_consent %}</div>
+  </fieldset>
+</section>
+
+<section class="person-sub" aria-labelledby="referee-leagues-title">
+  <h3 class="h6" id="referee-leagues-title">Leagues</h3>
+  <p class="form-text mt-0">The planner prefers the leagues they want and uses the others only when it has to.</p>
+  <div class="person-grid">
+    {% include "tournament/_form_field.html" with field=referee_form.leagues %}
+    {% include "tournament/_form_field.html" with field=referee_form.wanted_leagues %}
+  </div>
+  {% if not referee_form.leagues.field.queryset %}<p class="form-text">This tournament has no leagues yet. Eligibility can be added later.</p>{% endif %}
+  {% include "people/_update_slot.html" with key="leagues" %}
+</section>
+
+<section class="person-sub" aria-labelledby="referee-org-title">
+  <h3 class="h6" id="referee-org-title">Organization and region</h3>
+  <p class="form-text mt-0">Kept for staff only. Used to find conflicts of interest with teams.</p>
+  <div class="person-grid">
+    {% include "tournament/_form_field.html" with field=referee_form.organizations %}
+    {% include "tournament/_form_field.html" with field=referee_form.home_region %}
+    {% include "tournament/_form_field.html" with field=referee_form.other_regions %}
+  </div>
+  {% include "people/_update_slot.html" with key="organizations" %}
+  {% include "people/_update_slot.html" with key="regions" %}
+</section>
+
+<section class="person-sub" aria-labelledby="referee-conflicts-title" id="conflicts">
+  <h3 class="h6" id="referee-conflicts-title">Conflicts of interest</h3>
+  {% if referee_form.conflict_teams.field.choices %}
+    <div data-conflict-list>{% include "tournament/_form_field.html" with field=referee_form.conflict_teams %}</div>
+  {% else %}
+    <p class="form-text mt-0">This tournament has no soccer teams yet. Conflicts can be added later.</p>
+  {% endif %}
+  {% include "people/_update_slot.html" with key="conflict_teams" %}
+  {% include "people/_update_slot.html" with key="conflict_note" %}
+  {% if conflicts %}
+    <div class="table-wrap">
+    <table class="table table-sm align-middle stack">
+      <caption class="visually-hidden">Recorded conflicts of interest</caption>
+      <thead>
+        <tr>
+          <th scope="col">Team</th>
+          <th scope="col">League</th>
+          {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(organizers and admins)</span></th><th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for conflict in conflicts %}
+          <tr>
+            <td class="stack-title">{{ conflict.team.name }}</td>
+            <td data-label="League"><code>{{ conflict.team.league.abbrev }}</code></td>
+            {% if can_see_reasons %}
+              <td data-label="Reason">{% if conflict.reason %}{{ conflict.reason|linebreaksbr }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>
+              <td class="text-end stack-actions" data-label=""><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:referee_conflict_reason' slug=tournament.slug pk=referee.pk cid=conflict.pk %}">Edit reason</a></td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  {% endif %}
+  <h4 class="h6 mt-3 mb-1" id="derived-conflicts">From organization or region</h4>
+  {% if derived_conflicts %}
+    <p class="form-text mt-0">Worked out from the organizations and regions of this referee and the teams, so they change when either is edited.</p>
+    <ul data-derived-conflicts>
+      {% for row in derived_conflicts %}<li>{{ row.team.name }} <code>{{ row.team.league.abbrev }}</code>: {{ row.why }}</li>{% endfor %}
+    </ul>
+  {% else %}
+    <p class="form-text mt-0">None.</p>
+  {% endif %}
+</section>
+
+<section class="person-sub" aria-labelledby="referee-exp-title">
+  <h3 class="h6" id="referee-exp-title">Experience</h3>
+  <div class="person-grid">
+    {% include "tournament/_form_field.html" with field=referee_form.experience_level %}
+    <div>
+      {% include "tournament/_form_field.html" with field=referee_form.past_events %}
+      {% if past_events_choices %}
+        <div class="form-text" data-past-events-ask>
+          Past tournaments is {{ referee.past_events }} here, but {{ past_events.hover }}. Which number should it be?
+          {% for n in past_events_choices %}<button type="submit" form="past-events-form" name="past_events" value="{{ n }}" class="btn btn-sm btn-outline-secondary ms-1">Use {{ n }}</button>{% endfor %}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</section>

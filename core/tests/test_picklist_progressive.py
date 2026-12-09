@@ -74,7 +74,7 @@ def test_referee_conflicts_use_one_picklist_search_with_school_labels(host_clien
     TeamFactory(league=league, name="Gamma", organizations=["Lindenschule"])
     referee = RefereeFactory(tournament=tournament)
     html = host_client.get(
-        reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
+        reverse("tournament:person_edit", kwargs={"slug": tournament.slug, "pk": referee.person_id})
     ).content.decode()
     assert 'data-search-label="Find a team or school"' in html
     assert "Gamma (Lindenschule)" in html

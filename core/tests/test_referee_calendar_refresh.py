@@ -10,8 +10,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.urls import reverse
 
+from core.models import PersonAvailability
 from core.tests.factories import LeagueFactory, TournamentFactory
-from soccer.models import RefereeAvailability, RefereeLeagueEligibility
+from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 
@@ -38,8 +39,8 @@ def world(client):
     tz = ZoneInfo(tournament.timezone)
     start = dt.datetime.combine(tournament.start_date, dt.time(8), tzinfo=tz)
     for referee in (anna, jonas):
-        RefereeAvailability.objects.create(
-            referee=referee, starts_at=start, ends_at=start + dt.timedelta(hours=5)
+        PersonAvailability.objects.create(
+            person=referee.person, starts_at=start, ends_at=start + dt.timedelta(hours=5)
         )
         RefereeLeagueEligibility.objects.create(referee=referee, league=league)
     client.force_login(make_caller("host", tournament))

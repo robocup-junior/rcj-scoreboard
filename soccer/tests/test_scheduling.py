@@ -78,12 +78,14 @@ def _no_league(ref, match):
 
 
 def _no_availability(ref, match):
-    ref.availability.all().delete()
+    ref.person.availability.all().delete()
 
 
 def _short_availability(ref, match):
     with unlogged_writes("test data: a short availability window"):
-        ref.availability.update(ends_at=match.scheduled_start + datetime.timedelta(minutes=10))
+        ref.person.availability.update(
+            ends_at=match.scheduled_start + datetime.timedelta(minutes=10)
+        )
 
 
 def _home_conflict(ref, match):

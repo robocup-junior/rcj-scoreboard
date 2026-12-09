@@ -1,6 +1,6 @@
 """Show by People (P-C9, REF-1 b, #553): the calendar with a column per person who runs
 something (referees, judges, interviewers, any seated role), and a "how many referees are
-available" view. Referee hours are unchanged: a ``RefereeAvailability`` row means the referee
+available" view. Referee hours are unchanged: a ``PersonAvailability`` row means the referee
 is available then, no row means never. Everything here works on minutes of a day in the
 tournament's time zone and on aware windows; the calendar component draws a person as it draws
 a location (a column; their matches, runs and calendar items are read-only cards in it).
@@ -63,7 +63,7 @@ def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=N
     rows = (
         Referee.objects.filter(tournament=tournament, active=True)
         .select_related("person")
-        .prefetch_related("league_eligibilities", "availability")
+        .prefetch_related("league_eligibilities", "person__availability")
     )
     if only:
         rows = rows.filter(pk__in=list(only))
@@ -174,11 +174,11 @@ def paint_day(windows, start: int, end: int, mode: str) -> list[Window]:
 def write_day(referee, day, new: list[Window], tz) -> None:
     """Make the referee's windows on ``day`` exactly ``new``. A row that touches the day is
     replaced by what it had outside the day plus ``new``."""
-    from soccer.models import RefereeAvailability
+    from core.models import PersonAvailability
 
     start = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
     end = start + datetime.timedelta(days=1)
-    touching = [r for r in referee.availability.all() if clip(r, day, tz)]
+    touching = [r for r in referee.person.availability.all() if clip(r, day, tz)]
     unchanged = {(a, b) for a, b in day_windows(touching, day, tz)} == set(new)
     if unchanged and all(
         r.starts_at.astimezone(tz) >= start and r.ends_at.astimezone(tz) <= end for r in touching
@@ -188,12 +188,14 @@ def write_day(referee, day, new: list[Window], tz) -> None:
         before, after = row.starts_at.astimezone(tz), row.ends_at.astimezone(tz)
         row.delete()
         if before < start:
-            RefereeAvailability.objects.create(referee=referee, starts_at=before, ends_at=start)
+            PersonAvailability.objects.create(
+                person=referee.person, starts_at=before, ends_at=start
+            )
         if after > end:
-            RefereeAvailability.objects.create(referee=referee, starts_at=end, ends_at=after)
+            PersonAvailability.objects.create(person=referee.person, starts_at=end, ends_at=after)
     for s, e in new:
-        RefereeAvailability.objects.create(
-            referee=referee,
+        PersonAvailability.objects.create(
+            person=referee.person,
             starts_at=start + datetime.timedelta(minutes=s),
             ends_at=start + datetime.timedelta(minutes=e),
         )
@@ -202,7 +204,8 @@ def write_day(referee, day, new: list[Window], tz) -> None:
 def digest(referee) -> str:
     """A stable hash of the referee's windows, whatever order they come in."""
     parts = sorted(
-        f"{r.starts_at.isoformat()}|{r.ends_at.isoformat()}" for r in referee.availability.all()
+        f"{r.starts_at.isoformat()}|{r.ends_at.isoformat()}"
+        for r in referee.person.availability.all()
     )
     return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:16]
 
@@ -211,7 +214,7 @@ def availability_blocks(referees, day, tz, *, on_shift=None) -> list[dict]:
     """One block wherever the available and on-shift referee sets stay constant:
     ``{"start", "end", "count", "names", "on_shift"}`` in minutes. ``on_shift``: a mapping
     referee id -> list of ``(start, end)`` minutes of the day (they still count)."""
-    per = {r.pk: day_windows(r.availability.all(), day, tz) for r in referees}
+    per = {r.pk: day_windows(r.person.availability.all(), day, tz) for r in referees}
     shift_edges = {
         max(0, min(DAY_MINUTES, m))
         for windows in (on_shift or {}).values()
@@ -353,7 +356,9 @@ def build_data(
                 "Referees",
                 leagues=[e.league_id for e in r.league_eligibilities.all()],
                 windows={
-                    d.isoformat(): [list(w) for w in day_windows(r.availability.all(), d, tz)]
+                    d.isoformat(): [
+                        list(w) for w in day_windows(r.person.availability.all(), d, tz)
+                    ]
                     for d in days
                 },
                 paint=r.pk if may_paint else None,
@@ -435,7 +440,7 @@ def build_data(
 def _shift_problem(referee, match, tz) -> str:
     """The existing availability warning for a shift outside the referee's hours (what "Keep the
     shift" leaves behind), else an empty string. A referee with no hours at all is not judged."""
-    rows = list(referee.availability.all())
+    rows = list(referee.person.availability.all())
     if not rows:
         return ""
     day = datetime.date.fromisoformat(match["day"]) if isinstance(match["day"], str) else None

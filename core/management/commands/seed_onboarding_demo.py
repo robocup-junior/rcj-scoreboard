@@ -12,6 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
+from core.calendar.hours import tournament_days
 from core.models import (
     Field,
     JoinLink,
@@ -22,11 +23,11 @@ from core.models import (
     TournamentMembership,
     User,
 )
+from core.people.availability import save_days
 from core.people.models import Person
 from core.people.service import grant_permission, referee_by_name, set_account
 from core.regions import region_for_country
 from soccer.models import RefereeLeagueEligibility
-from soccer.models.referee import fill_availability_from_time_window
 
 PASSWORD = "demo-pass-221"
 SLUG_A = "rcj-demo-open-2026"
@@ -148,7 +149,7 @@ class Command(BaseCommand):
         )
         leagues = {"OPEN": open_, "LW": lw}
 
-        # Two fields per league, with no availability yet so "Fill availability" has work.
+        # Two fields per league.
         for league, numbers in ((open_, (1, 2)), (lw, (3, 4))):
             for n in numbers:
                 field = Field.objects.create(tournament=a, name=f"Field {n}", short_name=f"F{n}")
@@ -173,7 +174,11 @@ class Command(BaseCommand):
                 r.person.save(update_fields=["email"])
             for lg in chosen:
                 RefereeLeagueEligibility.objects.get_or_create(referee=r, league=lg)
-            fill_availability_from_time_window(r, chosen)
+            hours = [lg.time_window() for lg in chosen if lg.time_window()]
+            span = (
+                (min(w.starts_at for w in hours), max(w.ends_at for w in hours)) if hours else None
+            )
+            save_days(r.person, {day: span for day in tournament_days(a)})
 
         referee("Rita", "Ferreira", [open_, lw], account=users["ref@example.com"])
         referee("Jonas", "Weber", [open_])

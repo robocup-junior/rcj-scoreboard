@@ -1,0 +1,20 @@
+{# Retract application (core.people.retract): the link to the request form, the pending request with its Cancel, or why there is none. Needs tournament, retract_offered, can_retract and retract_person. #}
+{% load tz %}
+{% if retract_offered %}<div class="mt-4" data-retract>
+  {% if retract_person.retraction_requested_at %}
+    {% timezone tournament.timezone %}
+    <div class="alert alert-info mb-0" role="status">
+      You asked the organizers on {{ retract_person.retraction_requested_at|date:"Y-m-d" }} to retract your application. They delete it; until then it stays as it is.
+      <form method="post" action="{% url 'tournament:volunteer_retract' slug=tournament.slug %}" class="d-inline">
+        {% csrf_token %}
+        <button type="submit" name="cancel" value="1" class="btn btn-outline-secondary btn-sm ms-2">Cancel the request</button>
+      </form>
+    </div>
+    {% endtimezone %}
+  {% elif can_retract %}
+    <a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:volunteer_retract' slug=tournament.slug %}">Retract application</a>
+    <span class="form-text ms-2">Asks the organizers to delete your application.</span>
+  {% else %}
+    <p class="form-text mb-0">You've already helped at this tournament, so your application can't be retracted. Ask the organizers to change it.</p>
+  {% endif %}
+</div>{% endif %}

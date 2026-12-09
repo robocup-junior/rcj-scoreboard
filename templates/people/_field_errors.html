@@ -1,0 +1,1 @@
+{% load form_extras %}{# A field's errors under it, joined by line breaks; expects ``field``, optional ``extra`` classes. #}{% if field.errors %}<span id="{{ field|error_id }}" class="invalid-feedback d-block{% if extra %} {{ extra }}{% endif %}">{% for err in field.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}

@@ -68,3 +68,9 @@ def and_choice(choices, pair):
     (value and label split at the first colon)."""
     value, label = pair.split(":", 1)
     return [*choices, (value, label)]
+
+
+@register.filter
+def get_item(mapping, key):
+    """``mapping[key]`` or None, for a key a template builds (``rows|get_item:"wishes"``)."""
+    return mapping.get(key) if mapping else None

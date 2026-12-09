@@ -41,20 +41,22 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
-from core.people.models import Person, Role, RoleAssignment
-from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, Sport
+from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
+from core.people.referee_loss import check_referee_free
+from core.people.retract import clear_retraction_on_decline
+from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, SPORTS_ORDERED, Sport
 
 logger = logging.getLogger(__name__)
 
-#: The name of the soccer role whose holders referee (``Role.is_referee``): a built-in role with
-#: no permission set (a referee edits only the matches they referee, which their referee add-on
-#: gives; results for every match belong to the Soccer committee).
-REFEREE_ROLE = "Referee"
+#: The name of the soccer role whose holders referee (``Role.is_referee``), named like the other
+#: Soccer roles ("Soccer: Robot inspector", ``core.roles.Role.display_label``): a built-in role
+#: with no permission set (a referee edits only the matches they referee, which their referee
+#: add-on gives; results for every match belong to the Soccer committee).
+REFEREE_ROLE = "Soccer: Referee"
 REFEREE_SUMMARY = (
     "Referees matches (My matches): enters the result of their own matches, no other permissions."
 )
 
-BUILTIN_GROUP_LABEL = "Built-in roles"
 GENERAL_GROUP_LABEL = "General roles"
 # By label ("Rescue judge") and by the name of the role carrying it ("Rescue: Robot inspector").
 BUILTIN_BY_LABEL = {
@@ -112,10 +114,9 @@ def set_status(person, status: str, *, by) -> None:
     and when; their reviewer rows follow. Setting the status they have changes nothing."""
     if person.status == status:
         return
-    person.status = status
-    person.decided_by = by
-    person.decided_at = timezone.now()
-    person.save(update_fields=["status", "decided_by", "decided_at"])
+    person.status, person.decided_by, person.decided_at = status, by, timezone.now()
+    fields = ["status", "decided_by", "decided_at", *clear_retraction_on_decline(person)]
+    person.save(update_fields=fields)
     _sync_reviewer_rows_of(person)
     _sync_interview_assignments_of(person)
 
@@ -264,6 +265,25 @@ def person_without_referee(
     return matches[0] if len(matches) == 1 else None
 
 
+def new_referee_joins(
+    tournament, email: str, account, first_name: str, last_name: str
+) -> tuple[str, Person | None, bool]:
+    """Who a new referee (a CSV row) joins, as ``(kind, person, by_name)``: ``kind`` is the
+    refusal of ``referee_email_holder`` (empty when there is none); ``person`` the one with that
+    e-mail or account without a referee here, else the one of that name
+    (``person_without_referee``, ``by_name`` True), else None. The preview's warning and the
+    confirm both ask this, so they name the same person."""
+    kind, person = (
+        referee_email_holder(tournament, email, account, new=True) if email else ("", None)
+    )
+    if kind not in ("", "join"):
+        return kind, None, False
+    if person is not None:
+        return "", person, False
+    person = person_without_referee(tournament, first_name, last_name, email_less=bool(email))
+    return "", person, person is not None
+
+
 def account_for_email(email: str):
     """The login account for ``email`` (any case), created when there is none yet."""
     email = email.strip().lower()
@@ -352,56 +372,60 @@ def ensure_builtin_roles(tournament) -> dict[str, Role]:
 # -- the referee add-on ---------------------------------------------------------------
 
 
-def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availability=True):
-    """``person``'s referee add-on (``soccer.Referee``), active: created when missing, an
-    inactive one reactivated. A referee helps with soccer: it joins their sports (after any
+def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
+    """``person``'s referee add-on (``soccer.Referee``), active: created when missing (an existing
+    one is left as it is). A referee helps with soccer: it joins their sports (after any
     they have), so the soccer pages list them.
 
     A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
-    wants ``wanted`` of them (None: all, R32); with ``availability`` it gets availability from
-    the leagues' time windows, on the days the person said they can help (every day when they
-    named none). An existing one keeps its leagues and availability. Call it
-    inside the caller's transaction."""
+    wants ``wanted`` of them (None: all, R32), then takes the person's answers; an existing one
+    is never changed by them. Their availability is the person's (``core.people.availability``),
+    never copied. A referee without an experience level gets the one their ticked past
+    tournaments suggest (``soccer.referees.experience.suggested_level``). Call it inside the
+    caller's transaction."""
     from auditlog.models import LogEntry
 
     from core.activity.audit import created_changes, log_bulk
+    from core.people.referee_answers import answered_leagues, apply_answers
     from soccer.models import Referee, RefereeLeagueEligibility
-    from soccer.models.referee import fill_availability_from_time_window
+    from soccer.referees.experience import fill_level_if_blank
 
     actor = actor or person.user
     if Sport.SOCCER not in person.discipline_list:
         person.set_disciplines([*person.discipline_list, Sport.SOCCER])
         person.save(update_fields=["league_type", "disciplines"])
     referee = Referee.objects.filter(person=person).first()
-    if referee is not None:
-        if not referee.active:
-            referee.active = True
-            referee.save(update_fields=["active"])
-        return referee
-    if leagues is None:
-        leagues = person.tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order")
-    leagues = list(leagues)
-    referee = Referee.objects.create(tournament=person.tournament, person=person, active=True)
-    wanted_ids = None if wanted is None else {league.pk for league in wanted}
-    eligibilities = RefereeLeagueEligibility.objects.bulk_create(
-        RefereeLeagueEligibility(
-            referee=referee, league=league, wants=wanted_ids is None or league.pk in wanted_ids
+    if referee is None:
+        answered = answered_leagues(person)
+        if leagues is None and answered:
+            # The leagues they answered on the application (R32), else every soccer league.
+            by_pk = person.tournament.leagues.in_bulk(answered[0])
+            leagues = [by_pk[pk] for pk in answered[0] if pk in by_pk]
+            wanted = [by_pk[pk] for pk in answered[1] if pk in by_pk]
+        if leagues is None:
+            leagues = person.tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order")
+        leagues = list(leagues)
+        referee = Referee.objects.create(tournament=person.tournament, person=person, active=True)
+        wanted_ids = None if wanted is None else {league.pk for league in wanted}
+        eligibilities = RefereeLeagueEligibility.objects.bulk_create(
+            RefereeLeagueEligibility(
+                referee=referee, league=league, wants=wanted_ids is None or league.pk in wanted_ids
+            )
+            for league in leagues
         )
-        for league in leagues
-    )
-    log_bulk(eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
-    if availability:
-        fill_availability_from_time_window(
-            referee, leagues, actor=actor, days=set(person.days_available or [])
+        log_bulk(
+            eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes
         )
+        apply_answers(referee)
+    fill_level_if_blank(referee)
     return referee
 
 
 def referee_by_name(tournament, first_name: str, last_name: str):
     """The referee here whose person has these names (case, spacing and Unicode form ignored,
     ``core.affiliation.name_key``; the oldest wins), else a new approved, e-mail-less Person
-    given the referee role. A new referee gets no leagues and no availability: importers and
-    seeds add what they know. For importers that only know names (CatiGoal, seeds)."""
+    given the referee role. A new referee gets no leagues: importers and seeds add what they know.
+    For importers that only know names (CatiGoal, seeds)."""
     from core.affiliation import name_key
     from soccer.models import Referee
 
@@ -419,29 +443,29 @@ def referee_by_name(tournament, first_name: str, last_name: str):
         status=Person.Status.APPROVED,
         league_type=Sport.SOCCER,
     )
-    referee = ensure_referee(person, leagues=[], availability=False)
+    referee = ensure_referee(person, leagues=[])
     give_role(person, referee_role(tournament))
     return referee
 
 
-def _retire_referee(person) -> None:
-    """``person`` holds no referee role any more: their referee add-on, if any, goes inactive
-    (it keeps its matches)."""
+def _remove_referee(person) -> None:
+    """``person`` holds no referee role any more: their referee record goes, with its leagues,
+    conflicts and calendar feed link (their availability is the person's and stays). A referee
+    with a match or a calendar-item seat never gets here (:func:`check_referee_role_free`)."""
     from soccer.models import Referee
 
-    if RoleAssignment.objects.filter(person=person, role__is_referee=True).exists():
-        return
-    referee = Referee.objects.filter(person=person, active=True).first()
-    if referee is not None:
-        referee.active = False
-        referee.save(update_fields=["active"])
+    if not RoleAssignment.objects.filter(person=person, role__is_referee=True).exists():
+        Referee.objects.filter(person=person).delete()
 
 
 def builtin_role_names(tournament, *, exclude=None) -> set[str]:
     """Lower-cased names a custom role may not take: every built-in role's label and
     ``display_label``, and the names the tournament's built-in roles carry now (``exclude``:
-    a role's own pk)."""
-    names = set(BUILTIN_BY_LABEL)
+    the pk of the role being edited, which may keep or take back its own name)."""
+    # The bare "Referee" too: it is what a referee wish names (``REFEREE_WISH``).
+    names = {*BUILTIN_BY_LABEL, REFEREE_WISH.lower(), REFEREE_ROLE.lower()}
+    if exclude is not None and Role.objects.filter(pk=exclude, is_referee=True).exists():
+        names.discard(REFEREE_ROLE.lower())
     stored = Role.objects.filter(
         Q(tournament=tournament) & (~Q(permission="") | Q(is_referee=True))
     )
@@ -532,9 +556,7 @@ def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
 
 
 def check_referee_role_free(person, leaving) -> None:
-    """``ValidationError`` when taking the roles ``leaving`` would leave ``person`` with no
-    referee role while their referee still has matches to play (Ruling AY): the matches
-    must be reassigned first. Played matches do not count."""
+    """:func:`check_referee_free` when ``leaving`` holds their last referee role."""
     leaving_pks = {role.pk for role in leaving if role.is_referee}
     if not leaving_pks:
         return
@@ -544,29 +566,19 @@ def check_referee_role_free(person, leaving) -> None:
         .exists()
     ):
         return
-    from soccer.models import Match, MatchReferee
-
-    count = (
-        MatchReferee.objects.filter(referee__person=person, match__status=Match.Status.SCHEDULED)
-        .values("match")
-        .distinct()
-        .count()
+    several = len(leaving_pks) > 1
+    check_referee_free(
+        person, f"{'their referee roles' if several else 'the referee role'} cannot be taken away"
     )
-    if count:
-        raise ValidationError(
-            f"{person.full_name} is still the referee of {count} match(es) to play, so "
-            f"{'the referee role' if len(leaving_pks) == 1 else 'their referee roles'} "
-            "cannot be taken away. Reassign those matches first (the referee's page "
-            "lists them)."
-        )
 
 
 def take_role(person, role: Role) -> bool:
     """Take ``role`` back from ``person``; a reviewer set also loses its reviewer rows unless
     another of the person's roles carries it (``documents.models`` does that on delete), and
-    their last referee role leaves their referee add-on inactive. Their last referee role
-    stays while their referee has matches to play (:func:`check_referee_role_free`, a
-    ``ValidationError``). No other gate. Returns whether they held it. The Person stays."""
+    their last referee role takes their referee record with it. Their last referee role stays
+    while their referee has any match or calendar-item seat (:func:`check_referee_role_free`,
+    a ``ValidationError``).
+    No other gate. Returns whether they held it. The Person stays."""
     if role.is_referee and RoleAssignment.objects.filter(person=person, role=role).exists():
         check_referee_role_free(person, [role])
     return _drop_role(person, role)
@@ -575,26 +587,16 @@ def take_role(person, role: Role) -> bool:
 def _drop_role(person, role: Role) -> bool:
     deleted, _ = RoleAssignment.objects.filter(person=person, role=role).delete()
     if deleted and role.is_referee:
-        _retire_referee(person)
+        _remove_referee(person)
     return bool(deleted)
 
 
 def give_referee_role(referee, *, by) -> list[Role]:
-    """A referee written by the referee form or import holds the tournament's referee role
-    while active and loses it while inactive (Ruling AU): ``[role]`` when it was newly given
-    (for the caller's one mail), else ``[]``."""
+    """A referee written by the referee form or import holds the tournament's referee role,
+    active or not (``active`` only says whether they are scheduled): ``[role]`` when it was
+    newly given (for the caller's one mail), else ``[]``."""
     role = referee_role(referee.tournament)
-    if not referee.active:
-        take_role(referee.person, role)
-        return []
     return [role] if give_role(referee.person, role, by=by)[1] else []
-
-
-def take_referee_roles(person) -> None:
-    """Take every referee role from ``person`` (their referee add-on is being deleted, which
-    its matches refuse themselves)."""
-    for role in Role.objects.filter(assignments__person=person, is_referee=True):
-        _drop_role(person, role)
 
 
 def _gate(person, role: Role, by) -> None:
@@ -675,6 +677,7 @@ class RoleOption:
     name: str  # the short column header: the label, or the custom role's bare name
     league: object = None
     sport: str = ""  # a custom role's sport ("" for a role of no sport)
+    referee: bool = False  # the referee role: taking it away deletes the referee record
 
     @property
     def builtin(self) -> bool:
@@ -687,17 +690,23 @@ class RoleOption:
 
     @property
     def group_key(self):
-        """Built-in roles share a group; custom ones group by league (None: general)."""
+        """A role groups by its sport, never by how it is stored (a permission key or not): a
+        built-in role with the sport's other roles that have no league (the Referee role is a
+        Soccer role like Soccer committee); a custom one by its league, else by its sport; None:
+        a general role of no sport."""
         if self.builtin:
-            return BUILTIN_GROUP_LABEL
-        return self.league.pk if self.league is not None else None
+            return self.league_type
+        if self.league is not None:
+            return self.league.pk
+        return self.sport or None
 
 
 @dataclass(frozen=True)
 class RoleGroup:
     label: str
-    league: object  # the League, or None for the built-in and general groups
+    league: object  # the League, or None for the built-in, general and sport groups
     options: list
+    sport: str = ""  # the sport of a group of roles with a sport but no league
 
 
 def league_label(league) -> str:
@@ -728,7 +737,7 @@ def role_options(tournament) -> list[RoleOption]:
     return [
         *(RoleOption(key, names[key], names[key]) for key in ROLES),
         *(
-            RoleOption(str(r.pk), r.label, r.name, league=r.league, sport=r.sport)
+            RoleOption(str(r.pk), r.label, r.name, r.league, r.sport, referee=r.is_referee)
             for r in tournament.roles.filter(permission="").select_related("league")
         ),
     ]
@@ -751,7 +760,8 @@ def editable_options(tournament, sport: str, *, organizer: bool) -> list[RoleOpt
 
 
 def group_options(options, leagues) -> list[RoleGroup]:
-    """Options grouped: built-in roles, general roles, then each league that has roles.
+    """Options grouped: general roles, then each sport's roles without a league (its built-in
+    roles, then custom ones: Soccer committee ... Referee), then each league that has roles.
 
     Leagues come in the order ``leagues`` gives them; one without roles has no group.
     """
@@ -759,10 +769,13 @@ def group_options(options, leagues) -> list[RoleGroup]:
     for option in options:
         by_group.setdefault(option.group_key, []).append(option)
     groups = []
-    if BUILTIN_GROUP_LABEL in by_group:
-        groups.append(RoleGroup(BUILTIN_GROUP_LABEL, None, by_group[BUILTIN_GROUP_LABEL]))
     if None in by_group:
         groups.append(RoleGroup(GENERAL_GROUP_LABEL, None, by_group[None]))
+    groups += [
+        RoleGroup(sport.label, None, by_group[sport.value], sport=sport.value)
+        for sport in SPORTS_ORDERED
+        if sport.value in by_group
+    ]
     groups += [
         RoleGroup(league_label(league), league, by_group[league.pk])
         for league in leagues
@@ -843,29 +856,34 @@ def grant_staff_defaults(person, keys, *, by) -> list[str]:
     return granted
 
 
-def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
-    """Give ``person`` exactly the roles ``tokens`` and return the permission keys newly given
-    (what to mail).
+def guarded_tokens(options) -> set[str]:
+    """Roles a page must have shown to take away: permission roles and the referee role."""
+    return ROLES.keys() | {option.token for option in options if option.referee}
 
-    Roles without a permission are replaced outright. Permission roles change by what differs
-    from ``shown``, the ones the page displayed (default: what they hold now), so a page
-    rendered before an account was linked never takes roles it could not show. Unknown pks
-    are ignored. A change ``by`` may not make (:func:`assignable_roles`) is a
-    ``ValidationError`` and changes nothing.
-    """
+
+def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
+    """Give ``person`` exactly ``tokens`` (unknown pks ignored, held roles outside ``scope`` stay);
+    return the new permission keys. :func:`guarded_tokens` (the referee role owns the referee
+    record) change by what differs from ``shown`` (default: held): given only if not shown, taken
+    only if shown, so an old page never takes a role it could not show or gives back one taken
+    meanwhile. A change ``by`` may not make (:func:`assignable_roles`) raises, changing nothing."""
     tournament = person.tournament
     tokens = set(tokens)
     held = assigned_tokens([person])[person.pk]
+    if scope is not None:
+        held &= set(scope)
     held_keys = held & ROLES.keys()
-    shown = set(held_keys if shown is None else shown) & ROLES.keys()
+    shown = set(held if shown is None else shown)
     wanted_keys = tokens & ROLES.keys()
     add_keys = sorted((wanted_keys - shown) - held_keys)
     drop_keys = sorted((shown - wanted_keys) & held_keys)
     wanted_pks = {int(t) for t in tokens if t.isdigit()}
     held_pks = {int(t) for t in held if t.isdigit()}
     custom = tournament.roles.filter(permission="").in_bulk(wanted_pks ^ held_pks)
-    add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks) if pk in custom]
-    drop_custom = [custom[pk] for pk in sorted(held_pks - wanted_pks) if pk in custom]
+    gone = {pk for pk, r in custom.items() if r.is_referee and str(pk) in shown}
+    add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks - gone) if pk in custom]
+    kept = {pk for pk, r in custom.items() if r.is_referee and str(pk) not in shown}
+    drop_custom = [custom[pk] for pk in sorted(held_pks - wanted_pks - kept) if pk in custom]
     drop_roles = [
         *drop_custom,
         *Role.objects.filter(assignments__person=person, permission__in=drop_keys),

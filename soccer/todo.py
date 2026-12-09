@@ -11,7 +11,7 @@ from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, Stage, StageEntry
+from core.models import League, PersonAvailability, Stage, StageEntry
 from core.roles import Cap
 from core.setup.todo import (
     PHASE_SETUP,
@@ -27,7 +27,6 @@ from soccer.models import (
     KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
     Referee,
-    RefereeAvailability,
     ScheduleTemplate,
 )
 from soccer.publish.todo import publish_changes_item
@@ -131,7 +130,9 @@ def load(ctx: TodoContext) -> SoccerData:
         else list(
             Referee.objects.filter(tournament=ctx.tournament, active=True)
             .annotate(
-                has_availability=Exists(RefereeAvailability.objects.filter(referee=OuterRef("pk")))
+                has_availability=Exists(
+                    PersonAvailability.objects.filter(person=OuterRef("person"))
+                )
             )
             .values_list("has_availability", flat=True)
         )

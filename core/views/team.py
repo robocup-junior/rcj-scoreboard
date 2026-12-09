@@ -24,7 +24,7 @@ from core.roles import Cap
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.web.nav import NextUrlMixin
+from core.web.nav import NextUrlMixin, append_next
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
@@ -32,6 +32,7 @@ from core.web.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
+from documents.portal import can_view_as_team_cached
 from inspection.service import team_inspection_statuses
 from soccer.models import Match
 from soccer.referees.assignments import (
@@ -52,7 +53,10 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
+        first = ctx["teams"][0] if ctx["teams"] else None
+        ctx["can_view_as"] = bool(first) and can_view_as_team_cached(
+            self.request, first, self.tournament
+        )
         names = contact_kinds.name_map(self.league.tournament)
         for team in ctx["teams"]:
             for contact in team.contacts.all():
@@ -141,7 +145,6 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         values = state.values
         all_teams = Team.objects.filter(league__tournament=self.tournament)
@@ -221,6 +224,14 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                 for league, league_teams in groups.items()
             ],
             total_count=total,
+            # The leagues whose rows carry View as team: the Actions column is only for them
+            # and for league.configure.
+            view_as_league_ids={
+                league.pk
+                for league, league_teams in groups.items()
+                if league_teams
+                and can_view_as_team_cached(self.request, league_teams[0], self.tournament)
+            },
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             region_choices=list(region_names.items()),
             inspection_choices=list(INSPECTION_LABELS.items()),
@@ -428,7 +439,10 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
         return f"New team in {self.league.name}"
 
 
-class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
+class TeamUpdateView(TournamentLockedPostMixin, NextUrlMixin, _TeamFormMixin, UpdateView):
+    """``next`` feeds the editor's Back link and its Delete link; Save and Cancel still end on the
+    league list."""
+
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict.
 
@@ -478,6 +492,10 @@ class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
     def get_success_url(self):
         # ``next``: opened from the Teams overview, the user goes back to it, filters kept.
         return self.get_next_url() or super().get_success_url()
+
+    def get_cancel_url(self):
+        # Back to the editor, which keeps ``next`` for its Back link and its Delete link.
+        return append_next(self.url("tournament:team_edit", pk=self.object.pk), self.get_next_url())
 
     def counts(self):
         matches = Match.objects.filter(Q(home_team=self.object) | Q(away_team=self.object))

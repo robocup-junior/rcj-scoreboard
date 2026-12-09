@@ -38,27 +38,43 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   person's days available, T-shirt size and application status are stored as written. Other
   audited fields are stored as written.
 - **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
-  `Person.age` are kept (both optional, host-only, masked in the audit log); the volunteer form
+  `Person.age` are kept (both optional, masked in the audit log; organizers and the committee of the person's sport see them, see "Sport committees see volunteers' age, gender and preferences"); the volunteer form
   asks for them.
+- **When a volunteer can help, and the referee card (#588).** The days and times a volunteer
+  can help are `PersonAvailability` windows on the Person (every volunteer, one list; referee
+  planning and the referee calendar read it). A referee who applies also answers a referee card,
+  stored on `Person.referee_answers`: organizations and regions (staff only), the leagues they
+  can and want to referee, conflicts of interest as teams and a free text. Approval copies them
+  to a new referee record once; an existing referee record is never changed by them (the
+  committee owns it). The answers stay on the person afterwards. The Volunteer applications page shows them only
+  until a referee record exists; afterwards what they add to the record is listed only on the
+  person's page, in the Referee card, as "Updated" rows, for the committee to apply by hand. That list is what
+  changed since the Soccer committee or an organizer last saved the person's page
+  (`Person.referee_answers_decided` keeps that copy; a Rescue or OnStage committee's save does
+  not advance it; `Person.application_decided` keeps the wishes and the volunteer's note as any
+  decider last saw them; both are masked in the audit log), until the person is deleted. The free text goes into the person's notes, which only organizers read. The
+  Volunteer applications page shows the answers only to organizers and the Soccer committee;
+  another sport's committee or a fellow volunteer who decides the application does not see them.
 - **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21
   (people phase 1): the former volunteer, volunteer request and staff grant records of one
   human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
   form stores on that row what the volunteer sends: names, gender and age (both kept, see
-  2026-11-20), up to three ranked wishes, `days_available`, `tshirt_size`, `languages` and
+  2026-11-20), up to three ranked wishes, `tshirt_size`, `languages` and
   `application_note`, plus `wishes_changed_at` (when an approved person last changed their
   wishes). All of it is optional except the names and (without a join link) the first wish. The
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
-  shows the applicant's e-mail, days, T-shirt size, languages and note (never gender or age).
+  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender or age).
   Organizers see every application; a committee member sees only the applications for their
   sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
   no wishes and no join-link discipline (one wishing only for roles of no sport is the
   organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
   volunteers or referees who may decide (where the organizers allow it) decide only on the
   tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
-  excerpt of up to 80 characters. In the audit log gender, age, languages and the note are masked;
+  excerpt of up to 80 characters. In the audit log gender, age, languages, the note and the
+  referee card's answers (and the copies the deciders last decided on) are masked;
   days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
-  tournament like the rest of the person. A person's notes are for organizers only: the people
-  form and the referee form show them to organizers alone.
+  tournament like the rest of the person. A person's notes are for organizers only: the person's
+  page (the only page of a person, with the Referee card for a referee) shows them to organizers alone.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).
@@ -129,6 +145,23 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *A held sync keeps the fetched entries* (title, time, place, category: never the address)
     on its history row so that "Apply anyway" applies exactly what an organizer saw, for up to ten
     minutes. The stored copy is cleared once a later attempt replaces it.
+
+- **Retracted and no-show applications** (#590, decided 2026-12-09):
+  - *Deleting an application always goes through the organizers.* A volunteer's "Retract
+    application" only asks (with an optional reason) and can be cancelled while it is pending;
+    an organizer deletes the application on the person's page ("Delete application"), whether
+    or not a request is pending.
+  - *What stays:* deleting it keeps a marker with the volunteer's first and last name, e-mail
+    (lowercased), the kind (retracted, or did not show up), the reason they gave (or the
+    organizer's), the date and the organizer who recorded it. Nothing else.
+  - *Why:* so the organizers do not spend volunteer coordination again on people who retracted
+    or did not show up. Legal basis: legitimate interest, Art. 6(1)(f) GDPR. The application
+    form and the retract form say so in one sentence.
+  - *Who sees it:* only this tournament's organizers, on the person's page and on Volunteer
+    applications of a later application with the same e-mail. Not committees, not other
+    tournaments (see #602).
+  - *How long:* kept until deleted by hand for now; automatic deletion is #601.
+  - *Audit log:* the marker's reason is masked like a person's notes.
 
 ## Open
 

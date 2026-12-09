@@ -20,7 +20,7 @@ from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
     MatchRefereeFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
@@ -171,7 +171,7 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
     referee = RefereeFactory(
         tournament=tournament, person__first_name="Alice", person__last_name="Smith"
     )
-    RefereeAvailabilityFactory(
+    PersonAvailabilityFactory(
         referee=referee,
         starts_at=timezone.make_aware(dt.datetime(2026, 5, 1, 8, 0)),
         ends_at=timezone.make_aware(dt.datetime(2026, 5, 1, 18, 0)),

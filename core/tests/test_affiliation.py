@@ -18,7 +18,7 @@ from core.affiliation import (
     validate_organizations,
     validate_regions,
 )
-from core.forms.referee import RefereeForm
+from core.forms.referee import RefereeCardForm
 from core.forms.team import TeamForm
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.tests.factories import RefereeFactory
@@ -251,21 +251,20 @@ def test_team_affiliation_edit_is_audited(league):
     assert "Gymnasium Nord" in entry.changes["organizations"][1]
 
 
-# --- referee form ---------------------------------------------------------------------------
+# --- referee card ---------------------------------------------------------------------------
 
 
-def test_referee_form_saves_several_organizations_and_regions():
+def test_referee_card_saves_several_organizations_and_regions():
     tournament = TournamentFactory()
-    form = RefereeForm(
+    form = RefereeCardForm(
         data={
-            "first_name": "Mia",
-            "last_name": "Schulz",
-            "active": True,
-            "organizations": "Gymnasium Nord; Robo Club",
-            "home_region": "slovakia",
-            "other_regions": ["germany"],
+            "referee-active": True,
+            "referee-organizations": "Gymnasium Nord; Robo Club",
+            "referee-home_region": "slovakia",
+            "referee-other_regions": ["germany"],
         },
         tournament=tournament,
+        instance=RefereeFactory(tournament=tournament),
     )
     assert form.is_valid(), form.errors
     referee = form.save()
@@ -275,10 +274,12 @@ def test_referee_form_saves_several_organizations_and_regions():
     assert referee.home_region == "slovakia"
 
 
-def test_referee_form_rejects_an_unknown_region():
-    form = RefereeForm(
-        data={"first_name": "Mia", "last_name": "Schulz", "home_region": "nowhere"},
-        tournament=TournamentFactory(),
+def test_referee_card_rejects_an_unknown_region():
+    referee = RefereeFactory()
+    form = RefereeCardForm(
+        data={"referee-home_region": "nowhere"},
+        tournament=referee.tournament,
+        instance=referee,
     )
     assert not form.is_valid()
     assert "home_region" in form.errors

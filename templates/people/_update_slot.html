@@ -1,0 +1,3 @@
+{# The update row of one key of the person's page, if it has one (people/_update_row.html). Needs ``update_rows`` (the page's context) and ``key``. #}
+{% load form_extras %}
+{% with u=update_rows|get_item:key %}{% if u %}<div class="field-update-wrap">{% include "people/_update_row.html" %}</div>{% endif %}{% endwith %}

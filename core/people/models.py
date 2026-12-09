@@ -12,6 +12,8 @@ Lives beside ``core.models`` (which imports it, so Django registers these under 
 this module never imports ``core.models`` back at import time.
 """
 
+import zoneinfo
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import (
@@ -23,6 +25,7 @@ from django.db import models
 from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django_countries.fields import CountryField
 
@@ -308,8 +311,32 @@ class Person(models.Model):
         ),
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.APPROVED)
-    days_available = models.JSONField(
-        default=list, blank=True, help_text="The days they can help, as ISO dates."
+    referee_answers = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "What they answered on the referee card of the application: organizations, "
+            "regions, leagues they can and want to referee, team conflicts and other "
+            "conflicts. A new referee record is filled from it; for an existing one the "
+            "committee sees what changed."
+        ),
+    )
+    referee_answers_decided = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "The referee answers as they were when the Soccer committee or an organizer last "
+            "decided on this person (or made the referee record from them). What differs from "
+            "this copy is shown as an update on their page."
+        ),
+    )
+    application_decided = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "The wishes and the volunteer's note as a decider last saw them. What differs from "
+            "this copy marks the person as updated."
+        ),
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
     languages = models.CharField(max_length=200, blank=True, default="")
@@ -325,12 +352,23 @@ class Person(models.Model):
         help_text="The join link they applied through, if any.",
     )
     applied_at = models.DateTimeField(null=True, blank=True)
+    retraction_requested_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When the volunteer asked the organizers to retract their application; empty when "
+            "no request is pending (core.people.retract)."
+        ),
+    )
+    retraction_reason = models.TextField(
+        blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
+    )
     wishes_changed_at = models.DateTimeField(
         null=True,
         blank=True,
         help_text=(
-            "When an approved person last changed their wishes or join link; cleared once a "
-            "decider saves their roles (Ruling G)."
+            "When an approved person last changed their wishes, referee answers or join link; "
+            "cleared once someone saves their page (Ruling G)."
         ),
     )
     decided_by = models.ForeignKey(
@@ -396,39 +434,10 @@ class Person(models.Model):
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}"
 
-    @classmethod
-    def from_db(cls, db, field_names, values):
-        person = super().from_db(db, field_names, values)
-        # What was stored, so ``clean`` checks only days being written: a tournament that moved
-        # must not lock the People form for someone who picked the old days.
-        # A copy: an in-place edit of the loaded list must still count as a write.
-        days = person.__dict__.get("days_available")
-        person._stored_days = list(days) if isinstance(days, list) else days
-        return person
-
     def clean(self):
         super().clean()
         # Normalised here so the partial unique index can't be bypassed by case.
         self.email = (self.email or "").strip().lower()
-        days = self.days_available
-        if (
-            self.tournament_id is not None
-            and days != getattr(self, "_stored_days", None)
-            and not (
-                isinstance(days, list)
-                and all(isinstance(day, str) for day in days)
-                and set(days) <= self.tournament_day_values()
-            )
-        ):
-            raise ValidationError(
-                {"days_available": "Days available must be days of the tournament (ISO dates)."}
-            )
-
-    def tournament_day_values(self) -> set:
-        """The ISO dates of the tournament's days: what ``days_available`` may hold."""
-        from core.calendar.hours import tournament_days
-
-        return {day.isoformat() for day in tournament_days(self.tournament)}
 
     @cached_property
     def leagues_by_name(self) -> dict:
@@ -533,6 +542,14 @@ class Person(models.Model):
         wished = {key(wish) for wish in wishes}
         rank = max((wish["rank"] for wish in wishes), default=0)
         for pick in picks:
+            # A Referee pick without a league adds nothing when they already offer to referee
+            # (as add_referee_wishes): a re-send would else grow a league-less wish.
+            if (
+                pick["role_name"] == REFEREE_WISH
+                and not pick["league"]
+                and any(wish["role_name"] == REFEREE_WISH for wish in wishes)
+            ):
+                continue
             if key(pick) not in wished:
                 wished.add(key(pick))
                 rank += 1
@@ -605,6 +622,91 @@ class RoleAssignment(models.Model):
             return
         if self.role.tournament_id != self.person.tournament_id:
             raise ValidationError({"role": "Role must belong to the person's tournament."})
+
+
+class PersonAvailability(models.Model):
+    """A window in which a person can help (aware datetimes; it must overlap the tournament's
+    dates, partial overlap is fine). One list for every volunteer: the application fills it,
+    referee planning and the referee calendar read it (``core.people.availability``)."""
+
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="availability")
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["person", "starts_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at")),
+                name="core_personavailability_ends_after_start",
+            )
+        ]
+
+    def __str__(self):
+        from core.people.availability import format_window
+
+        # Rows read from the database carry UTC; show the tournament's wall clock.
+        tz = zoneinfo.ZoneInfo(self.person.tournament.timezone)
+        return f"{self.person} {format_window(self.starts_at, self.ends_at, tz)}"
+
+    def clean(self):
+        super().clean()
+        if self.person_id is None or self.starts_at is None or self.ends_at is None:
+            return
+        from core.people.availability import check_window_in_tournament
+
+        naive = {
+            f: f"{f} must be a timezone-aware datetime."
+            for f in ("starts_at", "ends_at")
+            if timezone.is_naive(getattr(self, f))
+        }
+        if naive:
+            raise ValidationError(naive)
+        check_window_in_tournament(self.person.tournament, self.starts_at, self.ends_at)
+
+
+class ApplicationMarker(models.Model):
+    """What stays of an application the organizers deleted because the volunteer retracted it
+    or did not show up (``core.people.retract.delete_application``): the name, the e-mail
+    (lowercased), the kind, the reason and when. Organizers of the same tournament see it on a
+    later application with the same e-mail. Kept until deleted by hand (#601)."""
+
+    class Kind(models.TextChoices):
+        RETRACTED = "retracted", "Retracted"
+        NO_SHOW = "no_show", "Did not show up"
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="application_markers"
+    )
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    email = models.EmailField(blank=True, default="")
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.RETRACTED)
+    reason = models.TextField(
+        blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.last_name}, {self.first_name} ({self.get_kind_display()})"
+
+    @property
+    def verb(self) -> str:
+        """What the page says before the date: "Retracted an application" or "Did not show up"."""
+        if self.kind == self.Kind.NO_SHOW:
+            return "Did not show up"
+        return "Retracted an application"
 
 
 @receiver(m2m_changed, sender=Person.experience.through)

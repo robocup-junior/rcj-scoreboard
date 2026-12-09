@@ -29,7 +29,7 @@ from soccer.models import Match, Referee
 from soccer.schedule import warnings as registry
 from soccer.tests.factories import (
     MatchRefereeFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
@@ -187,7 +187,7 @@ class TestPost:
             datetime.time(18, 0),
             tzinfo=zoneinfo.ZoneInfo(tournament.timezone),
         )
-        RefereeAvailabilityFactory(
+        PersonAvailabilityFactory(
             referee=late, starts_at=evening, ends_at=evening + datetime.timedelta(hours=2)
         )
         preview = host_client.get(_url(ready_stage))

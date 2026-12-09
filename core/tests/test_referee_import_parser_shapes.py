@@ -17,7 +17,7 @@ from core.tests.factories import TeamFactory
 from core.tests.referee_import_parser_helpers import HEADER, _day, _parse, _tz
 from core.tests.referee_import_parser_helpers import vis as vis
 from soccer.tests.factories import (
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
@@ -82,7 +82,7 @@ def test_existing_referee_without_changes_is_unchanged(tournament, league):
         experience_level=2,
     )
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
-    RefereeAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
+    PersonAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
     day = _day(tournament)
     result = _parse(tournament, f'Mia,Schulz,yes,2,IR,"{day} 09:00-12:00",', "Tim,Roth,yes,2,IR,,")
     mia, tim = result.rows
@@ -431,7 +431,7 @@ def test_no_window_warning_without_the_column(tournament):
         tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
     )
     for hours in ((9, 13), (12, 16)):
-        RefereeAvailabilityFactory(
+        PersonAvailabilityFactory(
             referee=ref,
             starts_at=datetime.datetime.combine(
                 tournament.start_date, datetime.time(hours[0]), tzinfo=_tz(tournament)

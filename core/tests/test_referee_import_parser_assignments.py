@@ -13,7 +13,7 @@ from soccer.models import Match
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
@@ -141,7 +141,7 @@ def test_assignment_check_uses_template_duration_when_match_has_none(tournament,
         tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
     )
     match = MatchFactory(stage=stage, code="IR#1:4", scheduled_start=start, duration=None)
-    RefereeAvailabilityFactory(
+    PersonAvailabilityFactory(
         referee=ref,
         starts_at=start - datetime.timedelta(hours=1),
         ends_at=start + datetime.timedelta(hours=3),

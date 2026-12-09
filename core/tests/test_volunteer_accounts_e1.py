@@ -111,9 +111,9 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
     user = make_caller("viewer", public_t)
     client.force_login(user)
     page = client.get(reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}))
-    assert page.status_code == 200 and "Can referee" not in page.content.decode()
+    assert page.status_code == 200 and "Leagues you can referee" not in page.content.decode()
     soccer = client.get(reverse("core:join_code", kwargs={"code": links["Soccer volunteers"].code}))
-    assert "Can referee" in soccer.content.decode()
+    assert "Leagues you can referee" in soccer.content.decode()
     response = client.post(
         reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}),
         {"first_name": "Rex", "last_name": "Rescue"},
@@ -191,18 +191,26 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
 # --- VA-03: the request page for someone who already holds a role -----------------------------
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.inspector"])
-def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, public_t, role):
-    client = client_for(role)
+def test_a_host_without_a_person_is_sent_back_from_the_request_page(client_for, public_t):
+    client = client_for("host")
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_t.slug})
     url = reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
     got = client.get(url)
     assert got.status_code == 302 and got["Location"] == dashboard
-    # The form posts the same way: no application appears. A permission holder already is an
-    # approved person (Ruling P); that row stays exactly as it was.
-    people = list(Person.objects.filter(tournament=public_t).values())
+    # The form posts the same way: no application appears.
     assert client.post(url, {"first_name": "A", "last_name": "B"}).status_code == 302
-    assert list(Person.objects.filter(tournament=public_t).values()) == people
+    assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
+
+
+def test_a_permission_holder_is_an_approved_volunteer_who_may_send_the_form_again(
+    client_for, public_t
+):
+    """A permission holder already is an approved person (Ruling P): the page shows the form to
+    change what is stored, and sending it makes no application."""
+    client = client_for("soccer.inspector")
+    url = reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
+    got = client.get(url)
+    assert got.status_code == 200 and b'name="first_name"' in got.content
     assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
 
 

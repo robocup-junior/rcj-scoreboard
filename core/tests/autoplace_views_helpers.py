@@ -11,7 +11,7 @@ from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, SoccerStageConfig
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
@@ -72,7 +72,7 @@ def ready_stage(frozen_stage, tournament, league):
     day_start = datetime.datetime.combine(
         tournament.start_date, datetime.time(9, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
     )
-    RefereeAvailabilityFactory(
+    PersonAvailabilityFactory(
         referee=ref,
         starts_at=day_start - datetime.timedelta(hours=1),
         ends_at=day_start + datetime.timedelta(hours=5),
