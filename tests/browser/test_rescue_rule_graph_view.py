@@ -1,6 +1,7 @@
 """Browser checks for the rule graph canvas as a viewport: zoom, pan, multi-select, duplicate, palette."""
 
 import json
+import math
 import time
 
 import pytest
@@ -109,6 +110,32 @@ def test_the_wheel_zooms_around_the_pointer_and_the_page_stays_put(editor):
     page.keyboard.up("Control")
     assert _k(page) < k
     assert page.evaluate("[scrollX, scrollY]") == scroll
+
+
+def test_a_ctrl_wheel_notch_zooms_one_plain_step_and_a_small_pinch_zooms_finely(editor):
+    page, _ = editor
+    _three(page)
+    x, y = rg.canvas_centre(page)
+    _wheel(page, x, y, 100)  # one mouse wheel notch
+    plain = _k(page)
+    assert (
+        0.5 < plain < 0.95
+    )  # a plain notch is a modest step (0.0015 a pixel, not the 0.01 of a pinch)
+    page.evaluate("RuleGraph.view.zoomTo(1)")
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, 100)
+    page.keyboard.up("Control")
+    _near(_k(page), plain, 0.001)  # the same step with Ctrl held
+    page.evaluate("RuleGraph.view.zoomTo(1)")
+    page.evaluate(
+        "document.getElementById('rg-canvas').addEventListener('wheel', (e) => { window.__dy = e.deltaY; }, true)"
+    )
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, 20)  # a pinch: small deltas zoom 0.01 a pixel
+    page.keyboard.up("Control")
+    delta = page.evaluate("window.__dy")  # the browser may scale what was sent
+    assert 0 < delta < 50
+    _near(_k(page), math.exp(-0.01 * delta), 0.001)
 
 
 def test_a_wheel_outside_the_canvas_scrolls_the_page(editor):
@@ -543,6 +570,34 @@ def test_arrow_keys_never_push_a_node_out_of_the_graphs_corner(editor):
     assert _positions(page)["a"][0] == 0
 
 
+def test_shift_or_ctrl_space_adds_the_focused_node_to_the_selection_and_plain_space_does_not(
+    editor,
+):
+    page, _ = editor
+    _three(page)
+    page.locator("#rg-node-a").focus()  # a focused node is selected, alone
+    assert _ids(page) == ["a"]
+    page.keyboard.press(" ")  # plain Space on a node does nothing
+    page.keyboard.press("Tab")
+    assert _ids(page) == ["b"]
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Shift+Space")  # starts adding: a stays selected
+    assert _ids(page) == ["a"]
+    page.keyboard.press("Tab")  # b is focused, the selection is kept
+    assert _ids(page) == ["a"]
+    page.keyboard.press("Shift+Space")
+    assert _ids(page) == ["a", "b"]
+    page.keyboard.press("Tab")
+    page.keyboard.press("Control+Space")  # Ctrl works too
+    assert _ids(page) == ["a", "b", "c"]
+    page.keyboard.press("Control+Space")  # and toggles it off again
+    assert _ids(page) == ["a", "b"]
+    expect(page.locator("#rg-node-a")).to_have_attribute("aria-current", "true")
+    expect(page.locator("#rg-node-b")).to_have_attribute("aria-current", "true")
+    page.locator("#rg-node-c .rg-node-head").click()  # a click ends adding: c alone
+    assert _ids(page) == ["c"]
+
+
 # ---- duplicate -------------------------------------------------------------------------------------
 
 
@@ -581,7 +636,14 @@ def test_ctrl_d_duplicates_the_selection_with_settings_and_inner_links(editor):
     assert copy_a["pos"] == {"x": 60, "y": 80} and copy_b["pos"] == {"x": 370, "y": 80}
     originals = {n["id"]: n for n in before["nodes"]}
     assert graph["nodes"][: len(before["nodes"])] == before["nodes"]  # the originals did not change
-    assert copy_a["settings"] is not originals["a"]["settings"]
+    # Change the copy's setting in the page: the original keeps its own.
+    page.evaluate(
+        "(id) => RuleGraph.update((g) => { g.nodes.find((n) => n.id === id).settings.value = '9'; })",
+        copy_a["id"],
+    )
+    changed = {n["id"]: n for n in rg.graph(page)["nodes"]}
+    assert changed[copy_a["id"]]["settings"] == {"value": "9"}
+    assert changed["a"]["settings"] == originals["a"]["settings"] == {"value": "7"}
     # a -> b was copied between the copies; x -> b (x was not selected) was not.
     added = [link for link in graph["links"] if link["id"] not in {"l1", "l2"}]
     assert [(link["from"]["node"], link["to"]["node"]) for link in added] == [

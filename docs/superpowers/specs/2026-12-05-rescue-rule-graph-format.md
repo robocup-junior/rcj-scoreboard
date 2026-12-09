@@ -19,7 +19,7 @@ Inputs (outputs only; each also has `label` and `binds`):
 | `count` | `count` number | `min`, `max` (null = open) | a whole number |
 | `capped` | `count` number | `max` (>= 1) | 0..max |
 | `time` | `time` number | `limit` (seconds, null = none) | seconds; an unrecorded time is `none` and only survives to Final's `time` |
-| `list` | one column per field (`shape: row`) | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, min?, max?, options?: [{key, label}]}]` | rows with fields. A `tick` field gives a yes/no column, `count`/`capped`/`number` a number column, a `choice` one yes/no column per option, port label `<field>: <option>` |
+| `list` | one column per field (`shape: row`) | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, min?, max?, options?: [{key, label}]}]` | rows with fields. A `tick` field gives a yes/no column, `count`/`capped`/`number` a number column, a `choice` one yes/no column per option, port label `<field>: <option>`. A `count`, `capped` or `number` value is held to the field's `min` and `max` (empty = open; a `max` may be `{"field": key}`, the value of another field of the same row; `capped` never goes below 0). Every whole-number setting (`min`, `max`, `limit`, a field's `min`/`max`) is at most 2147483647 in size: the check refuses more, and scoring holds a stored one to it. |
 
 Numbers and arithmetic (elementwise: scalar or column):
 
@@ -253,4 +253,4 @@ Old schema-1 rows and graphs of another version are not converted; a reader refu
 
 ## Versioning
 
-`format` + `version`. A reader of version N refuses a higher version (`GraphFormatError`). Unknown settings keys are ignored on read and kept on write. Node types are never repurposed; a new meaning is a new type. Settings stay integers (thousandths for factors) so that a stored graph never depends on float parsing.
+`format` + `version`. A reader accepts only the current version (4); any other, older or newer, raises `GraphFormatError` (see the first Versioning section above: there is no conversion). Unknown settings keys are ignored on read and kept on write. Node types are never repurposed; a new meaning is a new type. A decimal is stored as a string, never a float, so a stored graph never depends on float parsing.

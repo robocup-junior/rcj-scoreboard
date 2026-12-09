@@ -89,7 +89,7 @@ The rule set page keeps its list, versions, library and "used by" parts. Edit op
 
 ## Verification
 
-- Parity: the converted Line, Maze and Simulation graphs score like #592's engine on 300+ random runs each, except Line cases where the old float path crossed a .5 boundary (listed and explained in the test).
+- Parity: the converted Line Entry and Simulation graphs score like #592's engine on 300+ random runs each, except Line cases where the old float path crossed a .5 boundary (listed and explained in the test). Line 2026 and Maze 2026 were rebuilt by hand (hand-computed tests), and the Technical Challenge sets have no adapter, so they have no parity test.
 - Rules tests: hand-computed Line examples from the 2026 rules (multipliers 1.4/1.35/1.3/1.25, dead after live, exit bonus floor), Maze examples, `factorCount`.
 - Graph check: one test per error and note.
 - Judging and re-scoring with graph rule sets (unit + browser), tournament copy, versions, re-score keeps hand-corrected scores.

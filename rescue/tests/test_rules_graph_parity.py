@@ -1,5 +1,7 @@
-"""The bundled rule graphs score like the schema-1 engine did (fixtures) and like the legacy judge
-code (``test_rules_parity.py``), apart from a few exact-half cases the old float product missed."""
+"""The Line Entry and Simulation rule graphs score like the schema-1 engine did (fixtures) and like the
+legacy judge code (``test_rules_parity.py``), apart from a few exact-half cases the old float product
+missed. Line 2026 and Maze 2026 are hand-computed, and the Technical Challenge sets have no adapter, so
+no parity test."""
 
 import json
 from functools import cache

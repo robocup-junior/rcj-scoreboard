@@ -215,7 +215,9 @@
     ev.preventDefault();
     var d = ev.deltaY * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? canvas.clientHeight : 1);
     if (!d) return;
-    view.zoomTo(v.k * Math.exp(-d * (ev.ctrlKey ? 0.01 : 0.0015)), ev.clientX, ev.clientY); // a pinch sends small deltas
+    // Ctrl+wheel is a trackpad pinch (small deltas, 0.01 a pixel) unless it is a mouse wheel notch (100): that steps like a plain notch.
+    var rate = ev.ctrlKey && Math.abs(d) < 50 ? 0.01 : 0.0015;
+    view.zoomTo(v.k * Math.exp(-d * rate), ev.clientX, ev.clientY);
   }, { passive: false });
 
   // ---- keyboard: only the canvas itself or a node has the keys (a port keeps its own) -------------------

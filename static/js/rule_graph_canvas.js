@@ -7,9 +7,7 @@
 //   RuleGraph.addNode(type, centre)  add a node of that palette type (defaults from the catalogue), select it
 //                                and return its id; it opens no pop-up. centre is a graph point to centre it on;
 //                                without it the node goes to the nearest free spot to the middle of the view
-//   RuleGraph.freeSpot(graph, height, around)  the nearest top-left to `around` where a node overlaps no other
 //   RuleGraph.say(text, bad)     write to the live region beside the canvas
-//   RuleGraph.nodeSize(id)       {w, h} of a node as drawn, in graph px
 // A click selects a node or link (Shift/Ctrl/Cmd adds to the selection, a click on the empty canvas
 // clears it). It calls RuleGraph.open(kind, id) on a double click or Enter, and removes the selection
 // (a node with its links, never the Final score) on Delete or Backspace, with an Undo toast that puts
@@ -46,6 +44,7 @@
   var drag = null;
   var suppressClick = false;
   var pointerDown = false; // the focus a mouse press gives is not a selection: the click decides
+  var adding = false; // after Shift/Ctrl+Space: focus moves keep the selection, so more items can be added
   var SPOTS = [];
   for (var i = -SPREAD; i <= SPREAD; i += 1) for (var j = -SPREAD; j <= SPREAD; j += 1) SPOTS.push({ x: i * 30, y: j * 30 });
   SPOTS.sort(function (a, b) { return a.x * a.x + a.y * a.y - b.x * b.x - b.y * b.y; });
@@ -368,12 +367,6 @@
     return { x: ax, y: ay };
   }
 
-  RG.freeSpot = freeSpot;
-  RG.nodeSize = function (id) {
-    var e = nodeEls[id];
-    return e ? { w: e.offsetWidth, h: e.offsetHeight } : { w: NODE_W, h: 0 };
-  };
-
   // A layered layout for nodes that have no position yet, like GraphBuilder.layout: inputs on the
   // left, one column per step towards the Final score. Nodes that sit among placed ones take a free spot.
   function layout(graph) {
@@ -611,6 +604,7 @@
     suppressClick = false;
     RG.view.swallowClick = false;
     if (swallowed) return;
+    adding = false;
     var more = ev.shiftKey || ev.ctrlKey || ev.metaKey;
     var item = itemOf(ev.target);
     if (item) RG.select(item.dataset.rgKind, item.dataset.rgId, more, "quiet");
@@ -632,11 +626,21 @@
     if (ev.target !== canvas && (!item || item !== ev.target)) return; // keys on a port button keep their own meaning
     if (!item && !gone) return;
     if (gone) {
+      adding = false;
       ev.preventDefault();
       var focused = item && { kind: item.dataset.rgKind, id: item.dataset.rgId };
       // The focused item is deleted alone unless it is part of the selection.
       remove(!focused || isSelected(focused.kind, focused.id) ? RG.state.selected.slice() : [focused]);
+    } else if (ev.key === " " && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
+      // Tab already selected this item; the first press starts adding (it keeps it), later ones toggle.
+      ev.preventDefault();
+      var kind = item.dataset.rgKind;
+      var id = item.dataset.rgId;
+      if (adding || !isSelected(kind, id)) RG.select(kind, id, true, "quiet");
+      adding = true;
+      announceSelection();
     } else if (ev.key === "Enter" || (ev.key === " " && item.dataset.rgKind === "link")) {
+      adding = false;
       ev.preventDefault();
       RG.open(item.dataset.rgKind, item.dataset.rgId);
     }
@@ -648,7 +652,7 @@
     var x = window.scrollX;
     var y = window.scrollY;
     var panned = RG.view.reveal(item); // Tab to a node out of view pans to it
-    if (!isSelected(item.dataset.rgKind, item.dataset.rgId)) RG.select(item.dataset.rgKind, item.dataset.rgId);
+    if (!adding && !isSelected(item.dataset.rgKind, item.dataset.rgId)) RG.select(item.dataset.rgKind, item.dataset.rgId);
     // After this handler the browser scrolls the page (smoothly) to where the node was before the view panned.
     // Undo that, then scroll the page only as far as the node, now in the canvas, needs.
     if (panned) requestAnimationFrame(function () {
