@@ -74,10 +74,10 @@ def _referee_roles(person):
 def referee_delete_refusal(person) -> str | None:
     """Why deleting ``person`` is refused: the refusal for taking away all their referee roles
     (a match or a calendar-item seat); None when it is not."""
-    from core.people.service import check_referee_role_free
+    from core.people.service import check_referee_free
 
     try:
-        check_referee_role_free(person, _referee_roles(person))
+        check_referee_free(person)
     except ValidationError as error:
         return error.messages[0]
     return None

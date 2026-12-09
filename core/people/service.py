@@ -555,10 +555,6 @@ def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
 
 
 def check_referee_role_free(person, leaving) -> None:
-    """``ValidationError`` when taking the roles ``leaving`` would leave ``person`` with no
-    referee role while their referee has any match, played or still to play, or a seat on a
-    calendar item: the record keeps them (set it inactive instead). Without any, it is deleted
-    with the role, and its leagues, conflicts and calendar feed link go with it."""
     leaving_pks = {role.pk for role in leaving if role.is_referee}
     if not leaving_pks:
         return
@@ -568,10 +564,14 @@ def check_referee_role_free(person, leaving) -> None:
         .exists()
     ):
         return
+    check_referee_free(person, several=len(leaving_pks) > 1)
+
+
+def check_referee_free(person, *, several=False) -> None:
     from core.team_events.models import TeamEventReferee
     from soccer.models import MatchReferee
 
-    roles = "the referee role" if len(leaving_pks) == 1 else "their referee roles"
+    roles = "their referee roles" if several else "the referee role"
     count = MatchReferee.objects.filter(referee__person=person).values("match").distinct().count()
     if count:
         raise ValidationError(
