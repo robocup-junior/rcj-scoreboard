@@ -8,6 +8,7 @@ from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
+    application_retract,
     applications,
     audience,
     calendar,
@@ -21,6 +22,7 @@ from core.views import (
     locations,
     outgoing_mails,
     people,
+    person_page,
     publish_popup,
     referee,
     referee_calendar,
@@ -167,7 +169,6 @@ league_patterns = [
 
 referee_patterns = [
     path("", referee.RefereeListView.as_view(), name="referee_list"),
-    path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
     path(
         "planning-settings/",
         referee.RefereePlanSettingsView.as_view(),
@@ -188,27 +189,16 @@ referee_patterns = [
     ),
     path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
     path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
-    path("<int:pk>/edit/", referee.RefereeUpdateView.as_view(), name="referee_edit"),
+    path("<int:pk>/edit/", referee.RefereeEditRedirect.as_view(), name="referee_edit"),
     path(
         "<int:pk>/past-events/",
         referee.RefereePastEventsView.as_view(),
         name="referee_past_events",
     ),
-    path("<int:pk>/delete/", referee.RefereeDeleteView.as_view(), name="referee_delete"),
-    path(
-        "<int:pk>/conflicts/new/",
-        referee.RefereeConflictCreateView.as_view(),
-        name="referee_conflict_create",
-    ),
     path(
         "<int:pk>/conflicts/<int:cid>/reason/",
         referee.RefereeConflictReasonView.as_view(),
         name="referee_conflict_reason",
-    ),
-    path(
-        "<int:pk>/conflicts/<int:cid>/delete/",
-        referee.RefereeConflictDeleteView.as_view(),
-        name="referee_conflict_delete",
     ),
 ]
 
@@ -217,8 +207,17 @@ referee_patterns = [
 people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
-    path("<int:pk>/edit/", people.PersonUpdateView.as_view(), name="person_edit"),
-    path("<int:pk>/delete/", people.PersonDeleteView.as_view(), name="person_delete"),
+    path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
+    path(
+        "<int:pk>/delete/",
+        application_retract.PersonOrApplicationDeleteView.as_view(),
+        name="person_delete",
+    ),
+    path(
+        "<int:pk>/delete-application/",
+        application_retract.ApplicationDeleteView.as_view(),
+        name="application_delete",
+    ),
     path("import/", people.PeopleImportUploadView.as_view(), name="people_import"),
     path(
         "import/confirm/",
@@ -568,4 +567,9 @@ urlpatterns = [
         name="mail_template_delete",
     ),
     path("volunteer/", volunteer_form.VolunteerFormView.as_view(), name="volunteer_form"),
+    path(
+        "volunteer/retract/",
+        application_retract.VolunteerRetractView.as_view(),
+        name="volunteer_retract",
+    ),
 ]

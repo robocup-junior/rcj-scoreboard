@@ -33,7 +33,6 @@ def _schedule_template():
         ("soccerstageconfig", factories.SoccerStageConfigFactory),
         ("fieldavailability", factories.FieldAvailabilityFactory),
         ("referee", factories.RefereeFactory),
-        ("refereeavailability", factories.RefereeAvailabilityFactory),
         ("refereeleagueeligibility", factories.RefereeLeagueEligibilityFactory),
         ("refereeteamconflict", factories.RefereeTeamConflictFactory),
         ("scheduletemplate", _schedule_template),

@@ -17,19 +17,24 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
+from core.forms.availability import availability_initial
 from core.forms.join import VolunteerForm, wish_choices
+from core.forms.referee_card import card_initial
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
 from core.people.applications import DETAILS, record_application, wished_roles
+from core.people.availability import day_picks
 from core.people.default_roles import grant_default_roles
 from core.people.models import Person
+from core.people.referee_answers import answered_leagues
+from core.people.retract import can_retract, retractable
 from core.people.service import ensure_referee, give_role, referee_role, set_status
 from core.people.slot_manager import slot_manager_url
-from core.views.join import notify_hosts, qr_svg
+from core.views.join import notify_hosts, qr_svg, warn_kept_days
 from documents.review_offers import offer_counts
 
 SUBMIT_RATE = "10/h"
-_RATELIMIT_GROUP = "core.volunteer.submit"
+SUBMIT_RATELIMIT_GROUP = "core.volunteer.submit"
 
 
 def volunteer_link(request, tournament) -> dict | None:
@@ -94,42 +99,25 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         return bool(person and person.offers_to_referee and referee and referee.active)
 
     def _status_response(self):
-        """The response for a caller who cannot send a request now, else None."""
-        tournament, person, referee = self.tournament, self.person, self.referee
+        """The response for a caller who cannot send a request now, else None. An approved
+        volunteer may while requests are open: they send the form again to change anything in
+        it; when they are closed they still get their application page, with Retract application."""
+        tournament, person = self.tournament, self.person
         status = person.status if person is not None else None
-        # Approved on their last application: a person a host added never applied, so has no
-        # request.
-        decided = (
-            status == Person.Status.APPROVED
-            and person.applied_at is not None
-            and person.decided_at is not None
-            and person.decided_at >= person.applied_at
-        )
-        # An approved applicant whose referee add-on went inactive and who holds no referee role
-        # may offer again.
-        lost_seat = (
-            decided
-            and person.offers_to_referee
-            and referee is not None
-            and not referee.active
-            and not person.assignments.filter(role__is_referee=True).exists()
-        )
-        if referee is not None and not lost_seat:
-            if decided:
-                return self._render(volunteer_request=person)
-            messages.info(self.request, f"You are already a referee in {tournament.name}.")
-            return redirect("tournament:my_matches", slug=tournament.slug)
-        if decided and not lost_seat:
-            return self._render(volunteer_request=person)
         if status == Person.Status.APPLIED:
             return self._render(volunteer_request=person)
+        if status == Person.Status.APPROVED:
+            if tournament.accepts_volunteer_requests or self.referee is not None:
+                return None
+            # Requests are closed: they still see their application and can retract it, but the
+            # form is not offered (a post lands here too and changes nothing).
+            return self._render(closed=True)
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
-        if self.staff.has_role and not lost_seat:
-            # VA-03: someone who already holds a role (a person given it here without applying,
-            # or one that only holds a host or admin seat) has no use for "Request to
-            # volunteer" (the button is hidden for them), so a typed or bookmarked URL says so
-            # too. An approved applicant who lost their referee seat may still ask again.
+        if self.staff.has_role and person is None:
+            # VA-03: someone who holds a role without a person here (a host or admin seat) has
+            # no use for "Request to volunteer" (the button is hidden for them), so a typed or
+            # bookmarked URL says so too.
             messages.info(self.request, "You already have a role in this tournament.")
             return redirect("tournament:dashboard", slug=tournament.slug)
         return None
@@ -149,7 +137,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return response
         if is_ratelimited(
             request,
-            group=_RATELIMIT_GROUP,
+            group=SUBMIT_RATELIMIT_GROUP,
             key="user",
             rate=SUBMIT_RATE,
             method="POST",
@@ -160,12 +148,14 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def get_initial(self):
         user, person = self.request.user, self.person
-        if person is None or person.status != Person.Status.DECLINED:
+        if person is None or person.status == Person.Status.APPLIED:
             return {"first_name": user.first_name, "last_name": user.last_name}
-        # Asking again starts from what they sent last time.
+        # Asking again (after a decline, or changing an approved application) starts from what
+        # they sent last time.
         initial = {"first_name": person.first_name, "last_name": person.last_name}
         initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
+        initial.update(availability_initial(day_picks(person)), **card_initial(person))
         initial.update({f"review_{pk}": count for pk, count in offer_counts(person).items()})
         return initial
 
@@ -176,12 +166,22 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         person = self.person
         if person is not None and person.status == Person.Status.DECLINED:
             kwargs.setdefault("denied_request", person)
-        shown = kwargs.get("denied_request") or kwargs.get("volunteer_request")
+        if person is not None and person.status == Person.Status.APPROVED:
+            kwargs.setdefault("approved_request", person)
+        shown = (
+            kwargs.get("denied_request")
+            or kwargs.get("approved_request")
+            or kwargs.get("volunteer_request")
+        )
         if kwargs.get("volunteer_request") is not None:
             kwargs["wishes"] = _wishes(kwargs["volunteer_request"])
         if shown is not None and shown.status != Person.Status.APPLIED:
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
+        if person is not None and retractable(person):
+            kwargs.setdefault("can_retract", can_retract(person))
+            kwargs.setdefault("retract_offered", True)
+            kwargs.setdefault("retract_person", person)
         return super().get_context_data(**kwargs)
 
     def _consume_decision_toast(self, person):
@@ -208,6 +208,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     wishes=form.wishes(),
                     details=form.details(),
                     review_counts=form.review_counts(),
+                    referee_answers=form.referee_answers(),
+                    availability=form.availability_picks(),
                 )
                 if person.status == Person.Status.APPLIED:
                     notify_hosts(
@@ -219,11 +221,12 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return archived_response(self.request, exc.tournament)
         if person.status == Person.Status.APPROVED:
             # Already approved: they stay so with their roles; changed wishes wait for a decider
-            # on the Approved tab (Rulings G and AE).
+            # on their page (Rulings G and AE).
             messages.info(
                 self.request,
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
             )
+            warn_kept_days(self.request, getattr(person, "availability_kept", None))
             return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(
             self.request,
@@ -274,18 +277,25 @@ def approve_without_decider(
     offer=False,
     details=None,
     review_counts=None,
+    referee_answers=None,
+    availability=None,
 ) -> Person:
-    """A join link marked auto-approve (R16): record the application (with its ``details`` and
-    ``review_counts``, :func:`core.people.applications.record_application`; such a link asks for no
-    wishes) approved and give the link's preset roles, with nobody deciding (and, if
+    """A join link marked auto-approve (R16): record the application (with its ``details``,
+    ``review_counts``, ``referee_answers`` and ``availability``,
+    :func:`core.people.applications.record_application`; such a link asks for no wishes) approved and give the link's preset roles, with nobody deciding (and, if
     ``referee``, make them a referee of the leagues they ``can`` referee, holding the referee
     role). The host who set the link up chose this, and is shown as the granter. Returns their
     person.
 
     ``offer``: they offered to referee through a link without the referee role (Ruling AT). They
-    are approved without it; the offer waits for a decider on the Approved tab
+    are approved without it; the offer waits for a decider on the person's page
     (``wishes_changed_at``)."""
     tournament, user = link.tournament, request.user
+    earlier = (
+        tournament.people.filter(user=user, status=Person.Status.APPROVED)
+        .values_list("wishes_changed_at", flat=True)
+        .first()
+    )  # the mark of a re-send no decider has read yet
     person = record_application(
         tournament,
         user,
@@ -296,11 +306,14 @@ def approve_without_decider(
         join_link=link,
         details=details,
         review_counts=review_counts,
+        referee_answers=referee_answers,
+        availability=availability,
     )
     approve(person, decided_by=None, disciplines=link.join_disciplines)
-    # The link gives what it gives: nothing else waits on the Approved tab, except an offer to
+    # The link gives what it gives: nothing else waits on the person's page, except an offer to
     # referee the link cannot give (stamped after the decision, so it counts as changed).
     waiting = timezone.now() if offer and not referee else None
+    waiting = earlier or waiting  # the link's own re-send is nothing to decide, an earlier one is
     if person.wishes_changed_at != waiting:
         person.wishes_changed_at = waiting
         person.save(update_fields=["wishes_changed_at"])
@@ -326,7 +339,9 @@ def approve_without_decider(
 def make_referee(person, leagues, wanted, *, by, actor) -> list:
     """Make ``person`` an active referee of ``leagues`` (wanting ``wanted``) who holds the
     tournament's referee role; returns ``[role]`` when the role was newly given (to be mailed
-    once with the save's other roles)."""
+    once with the save's other roles). The leagues they answered on the application win (R32)."""
+    if answered_leagues(person):
+        leagues = wanted = None
     ensure_referee(person, leagues=leagues, wanted=wanted, actor=actor)
     role = referee_role(person.tournament)
     return [role] if give_role(person, role, by=by)[1] else []

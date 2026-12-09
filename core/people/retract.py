@@ -1,0 +1,350 @@
+"""A volunteer retracts their application; the organizers delete it.
+
+The volunteer asks (:func:`request_retraction`, with an optional reason) and may cancel the
+request while it is pending (:func:`cancel_retraction`); nothing is deleted then. Deleting an
+application is the organizers' alone (:func:`delete_application`), with or without a pending
+request: the person record goes with everything attached to it, the seats they held that are
+still to come are released, the account stays, and an :class:`ApplicationMarker` keeps the name,
+e-mail, kind (retracted, did not show up), reason and date for this tournament's organizers.
+
+Three rules decide whether an application may go, for the request and the deletion alike:
+
+* :func:`retractable` lets only someone who applied, waiting or approved: a person the
+  organizers added or declined stays.
+* :func:`helped` names the work already recorded under their name (a played match, a calendar
+  item that has started, a judged Rescue run with a result, a submitted review, an interview or
+  inspection with a result, a result entered): the page hides the button and says why.
+* Django's deletion collector, run over the person and their referee record, must reach only the
+  models of :data:`DELETED_WITH_APPLICATION` and nothing it would protect (``PROTECT`` /
+  ``RESTRICT``) or null out. A model nobody classified refuses the deletion, so a new table that
+  points at a person can never be deleted (or crash the delete) unnoticed:
+  ``core/tests/test_application_delete.py`` makes every such table pick a side.
+"""
+
+from django.db import transaction
+from django.db.models import F, Q
+from django.db.models.deletion import Collector, ProtectedError, RestrictedError
+from django.utils import timezone
+
+from core.people.models import ApplicationMarker, Person
+
+#: What the collector may reach when an application is deleted: their application (wishes, answers,
+#: days, the roles given), the review numbers they offered, their referee record with its
+#: leagues and conflicts, and the event seats of that record.
+DELETED_WITH_APPLICATION = frozenset(
+    {
+        "core.Person",
+        "core.Person_experience",
+        "core.RoleAssignment",
+        "core.PersonAvailability",
+        "documents.ReviewOffer",
+        "soccer.Referee",
+        "soccer.RefereeLeagueEligibility",
+        "soccer.RefereeTeamConflict",
+        "core.CalendarExportLink",
+        "core.TeamEventReferee",
+    }
+)
+
+#: Tables that point at a person or a referee and that BLOCK the deletion: recorded work.
+#: ``soccer.MatchReferee`` is the referee's seat on a match: seats on matches not played (a
+#: cancelled one too) are released first, one on a played match stays and the collector refuses
+#: (it is ``PROTECT``).
+BLOCKS_DELETION = frozenset({"soccer.MatchReferee"})
+
+LOCKED_LINE = (
+    "You've already helped at this tournament, so your application can't be retracted. "
+    "Ask the organizers to change it."
+)
+
+
+#: The statuses Retract application is shown for, and the only ones an application is deleted in: a
+#: declined person keeps their record (the decline and the organizers' notes).
+_RETRACTABLE = (Person.Status.APPLIED, Person.Status.APPROVED)
+
+
+class RetractRefused(Exception):
+    """The application cannot go: not one that was sent, the person has already helped, or
+    something unclassified points at them. The message says why."""
+
+
+def helped(person) -> list[str]:
+    """What is recorded under ``person``'s name, as short phrases (empty: nothing yet)."""
+    from core.team_events.models import TeamEvent, TeamEventReferee, TeamEventUser
+    from soccer.models import Match, MatchReferee
+
+    found = []
+    started = timezone.now()
+    # A match has no "running" status: one whose start has passed is under way or over.
+    if (
+        MatchReferee.objects.filter(referee__person=person)
+        .filter(
+            Q(match__status__in=Match.REPORTED_STATUSES)
+            | (Q(match__scheduled_start__lte=started) & ~Q(match__status=Match.Status.CANCELLED))
+        )
+        .exists()
+    ):
+        found.append("refereed a match that has started or was played")
+    live = ~Q(teamevent__status=TeamEvent.Status.CANCELLED) & Q(teamevent__starts_at__lte=started)
+    if TeamEventReferee.objects.filter(live, referee__person=person).exists() or (
+        person.user_id is not None
+        and TeamEventUser.objects.filter(
+            live, user_id=person.user_id, teamevent__tournament=person.tournament
+        ).exists()
+    ):
+        found.append("ran a calendar item that has started")
+    user = person.user
+    if user is None:
+        return found
+    tournament = person.tournament
+    from documents.models import Review
+    from inspection.models import Inspection, InspectionCondition, Photo
+    from interviews.models import InterviewScore
+    from rescue.models import RescueRun, RunPerson
+
+    if RunPerson.objects.filter(
+        user=user,
+        run__stage__league__tournament=tournament,
+        run__status__in=RescueRun.PLAYED_STATUSES,
+    ).exists():
+        found.append("judged a Rescue run")
+    if Review.objects.filter(
+        reviewer=user,
+        submission__team__league__tournament=tournament,
+        submitted_at__isnull=False,
+    ).exists():
+        found.append("submitted a document review")
+    if InterviewScore.objects.filter(
+        interviewer=user,
+        interview__league__tournament=tournament,
+        submitted_at__isnull=False,
+    ).exists():
+        found.append("scored an interview")
+    inspected = Inspection.objects.filter(
+        Q(inspected_by=user) | Q(cleared_by=user), robot__team__league__tournament=tournament
+    ).exists()
+    if (
+        inspected
+        or InspectionCondition.objects.filter(
+            met_by=user, inspection__robot__team__league__tournament=tournament
+        ).exists()
+        or Photo.objects.filter(uploaded_by=user, tournament=tournament).exists()
+    ):
+        found.append("held an inspection")
+    if Match.objects.filter(reported_by=user, stage__league__tournament=tournament).exists():
+        found.append("entered a result")
+    return found
+
+
+def retractable(person) -> bool:
+    """Whose application may be retracted and deleted: someone who applied and is waiting or
+    approved. A person the organizers added (never applied) holds roles they gave, and a
+    declined one the decline: both stay."""
+    return person.status in _RETRACTABLE and person.applied_at is not None
+
+
+def can_retract(person) -> bool:
+    return not helped(person)
+
+
+def retraction_recipients(person):
+    """Who is told: the active hosts and the committees of the sports the person helped with
+    (their disciplines, wishes and roles; a referee: soccer)."""
+    from core.models import TournamentMembership, User
+    from core.people.applications import person_sports
+    from core.people.service import held_permissions
+    from core.roles import ROLES
+
+    sports = person_sports(person)
+    keys = [k for k, role in ROLES.items() if role.committee and role.sport in sports]
+    tournament = person.tournament
+    host_ids = TournamentMembership.objects.filter(
+        tournament=tournament, role=TournamentMembership.Role.HOST
+    ).values_list("user_id", flat=True)
+    committee_ids = held_permissions(
+        person__tournament=tournament, role__permission__in=keys
+    ).values_list("person__user_id", flat=True)
+    return User.objects.filter(is_active=True, pk__in=[*host_ids, *committee_ids]).exclude(
+        pk=person.user_id
+    )
+
+
+def _release_future_seats(person) -> None:
+    """The seats ``person`` holds that are still to come: referee seats on matches not played
+    (one on a cancelled match is deleted directly, the match being closed to changes),
+    Rescue judge seats on runs that have not started, open document reviews, interview
+    assignments without a submitted score and the user's seats on calendar items (a started one
+    that counts as helping has already refused the deletion; the referee's own seats go with
+    the record, in the collector)."""
+    from core.team_events.models import TeamEventUser
+    from documents.models import Review
+    from interviews.models import InterviewAssignment, InterviewScore
+    from rescue.models import RescueRun, RunPerson
+    from soccer.models import Match, MatchReferee
+    from soccer.referees.assignments import remove_referee
+
+    tournament = person.tournament
+    seats = MatchReferee.objects.filter(referee__person=person).exclude(
+        match__status__in=Match.REPORTED_STATUSES
+    )
+    for seat in seats.select_related("match"):
+        if seat.match.status == Match.Status.CANCELLED:
+            MatchReferee.objects.filter(pk=seat.pk).delete()
+            Match.objects.filter(pk=seat.match_id).update(version=F("version") + 1)
+        else:
+            remove_referee(seat.match, seat.pk)
+    user = person.user
+    if user is None:
+        return
+    RunPerson.objects.filter(
+        user=user,
+        run__stage__league__tournament=tournament,
+        run__status__in=RescueRun.UNPLAYED_STATUSES,
+    ).delete()
+    Review.objects.filter(
+        reviewer=user,
+        submission__team__league__tournament=tournament,
+        submitted_at__isnull=True,
+    ).delete()
+    InterviewScore.objects.filter(
+        interviewer=user, interview__league__tournament=tournament, submitted_at__isnull=True
+    ).delete()
+    InterviewAssignment.objects.filter(
+        interviewer=user, interview__league__tournament=tournament
+    ).delete()
+    TeamEventUser.objects.filter(user=user, teamevent__tournament=tournament).delete()
+
+
+def _labels(collector) -> set[str]:
+    """Every model the collector would delete or change (``SET_NULL`` and the like)."""
+    models = set(collector.data)
+    models |= {queryset.model for queryset in collector.fast_deletes}
+    # ``field_updates`` is keyed by ``(field, value)``: the field's model is the one changed.
+    models |= {field.model for field, _ in collector.field_updates}
+    return {model._meta.label for model in models}
+
+
+def retraction_refusal(person) -> str | None:
+    """Why ``person`` (None: the caller has no application here) may not ask to retract, in
+    the volunteer's words; None when they may."""
+    if person is None:
+        return "You have no application here."
+    if not retractable(person):
+        if person.status == Person.Status.DECLINED:
+            return "Your request was declined, so there is nothing to retract."
+        return "The organizers added you, so only they change or remove you."
+    if helped(person):
+        return LOCKED_LINE
+    return None
+
+
+def request_retraction(person, reason: str) -> None:
+    """Record ``person``'s request to retract their application, with ``reason`` (may be
+    blank). Raises :class:`RetractRefused` with :func:`retraction_refusal` when they may not ask.
+    Nothing is deleted: the organizers do that (:func:`delete_application`)."""
+    if refusal := retraction_refusal(person):
+        raise RetractRefused(refusal)
+    person.retraction_requested_at = timezone.now()
+    person.retraction_reason = reason.strip()
+    person.save(update_fields=["retraction_requested_at", "retraction_reason"])
+
+
+def cancel_retraction(person) -> bool:
+    """Drop the pending request; the application stays as it is. Returns whether one
+    was pending."""
+    if person.retraction_requested_at is None:
+        return False
+    person.retraction_requested_at, person.retraction_reason = None, ""
+    person.save(update_fields=["retraction_requested_at", "retraction_reason"])
+    return True
+
+
+def clear_retraction_on_decline(person) -> list[str]:
+    """A declined application has nothing left to retract: a pending request goes with the
+    decline (``core.people.service.set_status``). Returns the fields to save with it."""
+    if person.status != Person.Status.DECLINED:
+        return []
+    person.retraction_requested_at, person.retraction_reason = None, ""
+    return ["retraction_requested_at", "retraction_reason"]
+
+
+def application_email(person) -> str:
+    """The e-mail an application is known by, as markers store it: the person's, else their
+    account's, stripped and lowercased ("" when neither)."""
+    email = person.email or (person.user.email if person.user_id else "")
+    return email.strip().lower()
+
+
+def markers_by_email(tournament, emails) -> dict[str, list[ApplicationMarker]]:
+    """The markers of ``tournament`` for ``emails`` (each an :func:`application_email`), newest
+    first, by e-mail. Only this tournament's: other tournaments never see them (#602)."""
+    wanted = {email for email in emails if email}
+    found: dict[str, list[ApplicationMarker]] = {}
+    if not wanted:
+        return found
+    for marker in ApplicationMarker.objects.filter(tournament=tournament, email__in=wanted):
+        found.setdefault(marker.email, []).append(marker)
+    return found
+
+
+@transaction.atomic
+def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMarker:
+    """Delete ``person`` and everything attached, after releasing their future seats, and record
+    an :class:`ApplicationMarker` of ``kind`` with ``reason``, recorded ``by`` an organizer.
+    Raises :class:`RetractRefused` (nothing changed) when the application is not
+    :func:`retractable`, they have helped or the deletion would reach a model outside
+    :data:`DELETED_WITH_APPLICATION`; the message is the organizer's. The caller holds the
+    tournament lock."""
+    from soccer.models import Referee
+    from soccer.referees.assignments import AssignmentError
+
+    name = person.full_name
+    if refusal := deletion_refusal(person):
+        raise RetractRefused(refusal)
+    try:
+        _release_future_seats(person)
+    except AssignmentError as exc:  # a match that refuses the change: say so, never a 500
+        raise RetractRefused(str(exc)) from exc
+    referees = list(Referee.objects.filter(person=person))
+    collector = Collector(using=person._state.db)
+    try:
+        if referees:
+            collector.collect(referees)
+        collector.collect([person])  # a RESTRICT on the referee is met: it is collected too
+    except (ProtectedError, RestrictedError) as exc:
+        raise RetractRefused(helped_line(name, [])) from exc
+    if extra := _labels(collector) - DELETED_WITH_APPLICATION:
+        raise RetractRefused(f"{helped_line(name, [])} ({', '.join(sorted(extra))})")
+    marker = ApplicationMarker.objects.create(
+        tournament=person.tournament,
+        first_name=person.first_name,
+        last_name=person.last_name,
+        email=application_email(person),
+        kind=kind,
+        reason=reason.strip(),
+        recorded_by=by,
+    )
+    # The collector deletes in an order that satisfies the constraints; the Person's own delete
+    # signals (reviewer rows follow their role) fire with it.
+    collector.delete()
+    return marker
+
+
+def deletion_refusal(person) -> str | None:
+    """Why an organizer may not delete ``person``'s application (None: they may)."""
+    if not retractable(person):
+        return (
+            f"{person.full_name} did not apply or was declined: only an application that is "
+            "waiting or approved can be deleted here."
+        )
+    if work := helped(person):
+        return helped_line(person.full_name, work)
+    return None
+
+
+def helped_line(name: str, work: list[str]) -> str:
+    done = f" ({'; '.join(work)})" if work else ""
+    return (
+        f"{name} has already helped at this tournament{done}, so their application can't be "
+        "deleted. Change their roles on their page instead."
+    )

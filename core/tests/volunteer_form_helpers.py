@@ -1,0 +1,31 @@
+"""What the volunteer-application tests share: a signed-in volunteer, the page's URL and the
+ranked picker's POST. Import the fixtures into the test module (``x as x``)."""
+
+import pytest
+from django.core.cache import cache
+from django.urls import reverse
+
+from core.tests.factories import UserFactory
+
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.fixture
+def volunteer(client):
+    user = UserFactory(first_name="Grace", last_name="Hopper")
+    client.force_login(user)
+    return user
+
+
+def volunteer_url(tournament):
+    return reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
+
+
+def wishes(*roles):
+    """The ranked picker's POST: ``wish_roles_<pk>=<rank>``, best first."""
+    return {f"wish_roles_{role.pk}": str(rank) for rank, role in enumerate(roles, start=1)}

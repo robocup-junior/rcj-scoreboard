@@ -25,8 +25,9 @@ from core.affiliation import (
     validate_regions,
 )
 from core.csv_safe import csv_unsafe
-from core.models import League, Team
-from core.people.service import referee_email_holder
+from core.models import League, PersonAvailability, Team
+from core.people.availability import check_window_in_tournament, format_window
+from core.people.service import new_referee_joins, referee_email_holder
 from core.teams.csv_import import (
     _EXTRA_CELLS_KEY,
     JSON_NUL_ERROR,
@@ -42,11 +43,9 @@ from soccer.models import (
     Match,
     MatchReferee,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
-from soccer.models.referee import check_window_in_tournament, format_window
 from soccer.referees.assignments import scheduled_assignments_against
 from soccer.schedule.timing import effective_match_duration
 
@@ -606,6 +605,8 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
             for key, default in _DEFAULTS.items():
                 row.data.setdefault(key, list(default) if isinstance(default, list) else default)
             _check_notify_consent(row, tournament)
+            if "available_windows" in present:
+                _warn_replaced_windows(row, tournament, tz)
         elif row.action == "update":
             _fill_from_existing(row, existing[row.existing_pk], state, lookups, tz)
             if not row.diff:
@@ -626,6 +627,30 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
             row.data["unassign_match_ids"] = [match.pk for match in matches]
             row.warnings["unassign"] = _unassign_text(matches, row.data)
     return rows
+
+
+def _warn_replaced_windows(row: ParsedRow, tournament, tz) -> None:
+    """A create row that joins a person already here (by e-mail or sign-in account, else name) replaces the windows
+    that person gave on their application: say so. No assignment check is needed: a person
+    without a referee add-on has no matches (the same check, ``availability_problems``, guards
+    every other way hours change)."""
+    from django.contrib.auth import get_user_model
+
+    email = (row.data.get("login_email") or "").strip()
+    account = get_user_model().objects.filter(email__iexact=email).first() if email else None
+    _kind, person, _by_name = new_referee_joins(
+        tournament, email, account, row.data["first_name"], row.data["last_name"]
+    )
+    if person is None:
+        return
+    have = sorted((r.starts_at, r.ends_at) for r in person.availability.all())
+    wanted = sorted(windows_from_iso(row.data.get("windows", [])))
+    if have and have != wanted:
+        before = "; ".join(format_window(start, end, tz) for start, end in have)
+        after = "the file's windows replace it" if wanted else "all their windows are removed"
+        row.warnings["replaced_windows"] = (
+            f"Joins {person.full_name}, who already gave availability ({before}): {after}."
+        )
 
 
 def _unassign_text(matches, data) -> str:
@@ -668,9 +693,9 @@ class _ExistingState:
             referee_id__in=referee_pks
         ).values_list("referee_id", "league_id"):
             self.league_ids[referee_id].append(league_id)
-        for referee_id, starts_at, ends_at in RefereeAvailability.objects.filter(
-            referee_id__in=referee_pks
-        ).values_list("referee_id", "starts_at", "ends_at"):
+        for referee_id, starts_at, ends_at in PersonAvailability.objects.filter(
+            person__referee__in=referee_pks
+        ).values_list("person__referee", "starts_at", "ends_at"):
             self.windows[referee_id].append((starts_at.astimezone(tz), ends_at.astimezone(tz)))
         for referee_id, team_id in RefereeTeamConflict.objects.filter(
             referee_id__in=referee_pks
@@ -890,7 +915,7 @@ def current_data(referee: Referee) -> dict:
         "organizations": list(referee.organizations),
         "regions": list(referee.regions),
         "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
-        "windows": windows_to_iso(referee.availability.values_list("starts_at", "ends_at")),
+        "windows": windows_to_iso(referee.person.availability.values_list("starts_at", "ends_at")),
         "conflict_team_ids": list(referee.conflicts.values_list("team_id", flat=True)),
     }
 

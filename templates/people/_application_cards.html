@@ -1,0 +1,44 @@
+{% load static ui form_extras %}
+{% comment %} The volunteer application as one card per section (core.forms.join.VolunteerForm), on the
+  tournament's volunteer page and on a join link's page: About you, Roles you would like, Refereeing
+  and Documents you can review (each only while its role is picked: static/js/referee_card.js,
+  review_counts.js), When you can help, Anything else, then the action row. Needs ``form``;
+  ``submit_label`` and ``cancel_url`` name the buttons. {% endcomment %}
+{% include "_error_summary.html" with title="Not sent" intro="Fix the problems below and send again." %}
+{# Before the card scripts, which defer in order and call it: any page that can show either card. #}
+<script src="{% static 'js/card_notice.js' %}" defer></script>
+
+{% card title="About you" id="about-you" %}
+  {% include "tournament/_form_field.html" with field=form.first_name %}
+  {% include "tournament/_form_field.html" with field=form.last_name %}
+  {% include "tournament/_form_field.html" with field=form.gender %}
+  {% include "tournament/_form_field.html" with field=form.age %}
+  {% include "tournament/_form_field.html" with field=form.tshirt_size %}
+  {% include "tournament/_form_field.html" with field=form.languages %}
+{% endcard %}
+
+{% if "wish_roles" in form.fields %}
+{% card title="Roles you would like" id="roles" %}
+  <p class="form-text mt-0">{{ form.wish_roles.help_text }}</p>
+  {% if form.wish_roles.errors %}{{ form.wish_roles|render_with_error_aria }}{% else %}{{ form.wish_roles }}{% endif %}
+  {% include "people/_field_errors.html" with field=form.wish_roles %}
+  <div class="card-notices" aria-live="polite" data-card-notices></div>
+{% endcard %}
+{% endif %}
+
+{% include "people/_referee_card.html" %}
+{% include "people/_review_counts.html" %}
+
+{% card title="When you can help" id="availability" %}
+  {% include "people/_availability_times.html" %}
+{% endcard %}
+
+{% card title="Anything else" id="anything-else" %}
+  {% include "tournament/_form_field.html" with field=form.application_note %}
+{% endcard %}
+
+<div class="d-flex gap-2 mb-4 form-actions">
+  <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+  <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+</div>
+<p class="form-text" data-marker-notice>{% include "people/_marker_notice.txt" %}</p>

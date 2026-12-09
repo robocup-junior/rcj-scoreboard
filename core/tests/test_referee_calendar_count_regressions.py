@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.urls import reverse
 
+from core.models import PersonAvailability
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -16,7 +17,6 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
 )
-from soccer.models import RefereeAvailability
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.helpers import make_caller
 
@@ -55,8 +55,10 @@ def world(client):
     )
     for referee in (anna, jonas):
         for day in (0, 1):
-            RefereeAvailability.objects.create(
-                referee=referee, starts_at=local(result, day, 8), ends_at=local(result, day, 12)
+            PersonAvailability.objects.create(
+                person=referee.person,
+                starts_at=local(result, day, 8),
+                ends_at=local(result, day, 12),
             )
     client.force_login(make_caller("host", tournament))
     return result

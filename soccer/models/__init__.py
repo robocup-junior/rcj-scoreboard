@@ -32,7 +32,6 @@ from soccer.models.module import Module
 from soccer.models.referee import (
     MatchReferee,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
@@ -70,7 +69,6 @@ __all__ = [
     "MatchReferee",
     "Module",
     "Referee",
-    "RefereeAvailability",
     "RefereeLeagueEligibility",
     "RefereePlanDraft",
     "RefereePlanSettings",
@@ -104,7 +102,6 @@ for model, path in (
     (LeagueScheduleOverrides, "league__tournament"),
     (Module, "tournament"),
     (Referee, "tournament"),
-    (RefereeAvailability, "referee__tournament"),
     (RefereeLeagueEligibility, "referee__tournament"),
     (RefereeTeamConflict, "referee__tournament"),
     (MatchReferee, "match__stage__league__tournament"),

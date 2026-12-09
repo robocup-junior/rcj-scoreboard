@@ -14,6 +14,7 @@ from django.urls import reverse
 
 from core.forms.join import VolunteerForm
 from core.models import JoinLink, PendingToast, TournamentMembership
+from core.people.availability import day_picks
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import (
@@ -208,7 +209,7 @@ class TestJoinPage:
         assert membership.role == TournamentMembership.Role.HOST
         assert not PendingToast.objects.exists()
 
-    def test_join_adds_availability_from_the_chosen_leagues_hours(
+    def test_join_stores_the_days_they_can_help_as_the_persons_availability(
         self, client, joiner, tournament, code
     ):
         tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
@@ -216,14 +217,19 @@ class TestJoinPage:
         early = LeagueFactory(
             tournament=tournament, day_starts_at=datetime.time(8), day_ends_at=datetime.time(12)
         )
-        inherits = LeagueFactory(tournament=tournament)
+        days = [tournament.start_date + datetime.timedelta(days=n) for n in range(2)]
         client.post(
             _join_url(code),
-            {"first_name": "Grace", "last_name": "Hopper", "leagues": [early.pk, inherits.pk]},
+            {
+                "first_name": "Grace",
+                "last_name": "Hopper",
+                "leagues": [early.pk],
+                "available_days": [day.isoformat() for day in days],
+            },
         )
         tz = zoneinfo.ZoneInfo(tournament.timezone)
-        windows = Referee.objects.get(person__user=joiner).availability.order_by("starts_at")
-        days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
+        windows = Referee.objects.get(person__user=joiner).person.availability.order_by("starts_at")
+        # A whole day runs over the tournament's and the leagues' hours (8-17).
         assert [(w.starts_at.astimezone(tz), w.ends_at.astimezone(tz)) for w in windows] == [
             (
                 datetime.datetime.combine(day, datetime.time(8), tzinfo=tz),
@@ -236,15 +242,15 @@ class TestJoinPage:
         self, client, joiner, tournament, code
     ):
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
-        assert not Referee.objects.get(person__user=joiner).availability.exists()
+        assert not Referee.objects.get(person__user=joiner).person.availability.exists()
 
-    def test_availability_is_part_of_the_join_transaction(
+    def test_the_referee_is_part_of_the_join_transaction(
         self, client, joiner, tournament, code, monkeypatch
     ):
-        def fail(referee, leagues, **kwargs):
+        def fail(referee):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", fail)
+        monkeypatch.setattr("soccer.referees.experience.fill_level_if_blank", fail)
         with pytest.raises(RuntimeError):
             client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert not Referee.objects.exists()
@@ -260,14 +266,14 @@ class TestJoinPage:
         assert not Referee.objects.exists()
         # The checkboxes are a named group, and the error has an id of its own.
         html = response.content.decode()
-        assert '<legend class="form-label">Can referee</legend>' in html
+        assert '<legend class="form-label">Leagues you can referee</legend>' in html
         assert 'for=""' not in html
         assert 'aria-describedby="id_leagues_errors"' in html
         assert '<span id="id_leagues_errors"' in html
 
     def test_no_league_field_without_leagues(self, client, joiner, tournament, code):
         response = client.get(_join_url(code))
-        assert "leagues" not in response.context["form"].fields
+        assert not response.context["form"].fields["leagues"].queryset.exists()
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert Referee.objects.get(person__user=joiner).league_eligibilities.count() == 0
 
@@ -305,10 +311,10 @@ class TestJoinPage:
     ):
         """E.g. a league deleted mid-join: the join rolled back, so my-matches would 404."""
 
-        def clash(referee, leagues, **kwargs):
-            raise IntegrityError("soccer_refereeavail_ends_after_start")
+        def clash(referee):
+            raise IntegrityError("soccer_refereeleagueelig_ref_league_uniq")
 
-        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", clash)
+        monkeypatch.setattr("soccer.referees.experience.fill_level_if_blank", clash)
         with pytest.raises(IntegrityError):
             client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert not Referee.objects.exists()
@@ -565,7 +571,7 @@ class TestTheLinkOpensTheVolunteerForm:
         assert isinstance(form, VolunteerForm)
         assert "wish_roles" not in form.fields
         html = response.content.decode()
-        assert 'name="days_available"' in html and 'name="tshirt_size"' in html
+        assert 'name="available_days"' in html and 'name="tshirt_size"' in html
         role = referee_role(tournament)
         assert f"<strong>{role.name}</strong>" in html
         assert "wishes of your own" not in html
@@ -586,14 +592,59 @@ class TestTheLinkOpensTheVolunteerForm:
                 "last_name": "H",
                 f"wish_roles_{runner.pk}": "1",
                 "tshirt_size": "m",
-                "days_available": [day],
+                "available_days": [day],
                 "application_note": "Weekends",
             },
         )
         person = Person.objects.get(user=joiner)
         assert person.preferred_roles[0] == {"rank": 1, "role_name": "Runner", "league": None}
-        assert (person.tshirt_size, person.days_available) == ("m", [day])
+        assert person.tshirt_size == "m"
+        assert [d.isoformat() for d in day_picks(person)] == [day]
         assert person.application_note == "Weekends"
+
+
+class TestRefereeWishOnALinkWithoutTheReferee:
+    """A link that does not enlist referees (here a plain one, as a Rescue or OnStage link is)
+    still offers the Soccer referee wish, as the volunteer page does: ticked, it stays the offer
+    to referee, with the referee card's answers asked."""
+
+    @pytest.fixture
+    def rescue_code(self, tournament):
+        link = JoinLink.create_for(tournament, label="Rescue volunteers")
+        assert not link.enlists_referee
+        return link.code
+
+    def test_the_wish_stays_a_referee_wish_with_its_league(
+        self, client, joiner, tournament, rescue_code
+    ):
+        league = LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
+        referee = referee_role(tournament)
+        response = client.post(
+            _join_url(rescue_code),
+            {
+                "first_name": "G",
+                "last_name": "H",
+                f"wish_roles_{referee.pk}": "1",
+                "leagues": [league.pk],
+            },
+        )
+        assert response.status_code == 302, response.context["form"].errors
+        person = Person.objects.get(user=joiner)
+        assert person.offers_to_referee
+        assert [wish["league"] for wish in person.preferred_roles] == [league.name]
+        assert not any(wish["role_name"] == "Volunteer" for wish in person.preferred_roles)
+
+    def test_the_card_asks_for_a_league_as_on_the_volunteer_page(
+        self, client, joiner, tournament, rescue_code
+    ):
+        LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
+        referee = referee_role(tournament)
+        response = client.post(
+            _join_url(rescue_code),
+            {"first_name": "G", "last_name": "H", f"wish_roles_{referee.pk}": "1"},
+        )
+        assert response.status_code == 200
+        assert "leagues" in response.context["form"].errors
 
 
 class TestAutoApproveLink:
@@ -645,10 +696,11 @@ class TestCanVersusWant:
         }
         assert rows == {"AA": False, "BB": True, "CC": True}
 
-    def test_a_request_ranks_wanted_leagues_first_and_approval_wants_them_all(
+    def test_a_request_ranks_wanted_leagues_first_and_approval_keeps_can_and_want_apart(
         self, client, client_for, joiner, tournament, request_code
     ):
-        """A waiting application keeps only ranked wishes, so approval wants every league."""
+        """The application ranks wanted leagues first and keeps its can / want answers, which
+        approval writes to the referee as they were given (R32)."""
         a = LeagueFactory(tournament=tournament, abbrev="AA")
         b = LeagueFactory(tournament=tournament, abbrev="BB")
         client.post(
@@ -668,7 +720,7 @@ class TestCanVersusWant:
             e.league.abbrev: e.wants
             for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
         }
-        assert rows == {"AA": True, "BB": True}
+        assert rows == {"AA": False, "BB": True}
 
     def test_ticking_neither_list_is_refused(self, client, joiner, tournament, code):
         LeagueFactory(tournament=tournament, abbrev="AA")
@@ -771,3 +823,39 @@ def test_an_auto_approve_link_names_no_committee_role(client, joiner, tournament
         "Soccer committee",
         "Soccer: Robot inspector",
     ]
+
+
+class TestApprovedPersonRefereeWishOnALinkWithoutTheReferee:
+    def test_an_approved_person_who_wishes_the_referee_keeps_it_as_a_referee_wish(
+        self, client, joiner, tournament
+    ):
+        link = JoinLink.create_for(tournament, label="Rescue volunteers")
+        league = LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
+        person = make_applicant(
+            tournament=tournament, user=joiner, status="approved", referee=False
+        )
+        response = client.post(
+            _join_url(link.code),
+            {
+                "first_name": "G",
+                "last_name": "H",
+                f"wish_roles_{referee_role(tournament).pk}": "1",
+                "leagues": [league.pk],
+            },
+        )
+        assert response.status_code == 302, response.context["form"].errors
+        person.refresh_from_db()
+        assert person.offers_to_referee
+        assert [w["role_name"] for w in person.preferred_roles].count("Volunteer") == 0
+        assert any(w["league"] == league.name for w in person.preferred_roles)
+
+
+def test_every_application_page_loads_the_notice_script_before_the_card_scripts(
+    client, joiner, tournament, code
+):
+    """An approve-at-once link has no roles card, but its review card still calls the script."""
+    html = client.get(_join_url(code)).content.decode()
+    assert html.count("js/card_notice.js") == 1
+    assert "js/review_counts.js" not in html or html.index("card_notice.js") < html.index(
+        "review_counts.js"
+    )

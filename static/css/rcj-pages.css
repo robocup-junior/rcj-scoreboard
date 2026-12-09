@@ -402,6 +402,8 @@
     font-weight: 500;
   }
   .table.stack > tbody > tr > td[data-label=""]::before { content: none; }
+  /* A cell of several lines is one flex item beside its label, not one column per line. */
+  .table.stack > tbody > tr > td > .stack-cell { min-width: 0; }
   .table.stack > tbody > tr > td.hide-sm { display: none; }
   .table.stack > tbody > tr > td.stack-title {
     display: block;

@@ -38,7 +38,7 @@ from soccer.fixtures import generate_single_elim, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     ScheduleTemplateFactory,
     SoccerStageConfigFactory,
@@ -74,7 +74,7 @@ def _setup_done(league):
     field = FieldFactory(tournament=league.tournament)
     FieldAvailabilityFactory(field=field)
     referee = RefereeFactory(tournament=league.tournament)
-    RefereeAvailabilityFactory(referee=referee)
+    PersonAvailabilityFactory(referee=referee)
     TeamFactory(league=league)
 
 

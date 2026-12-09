@@ -44,7 +44,7 @@ How to write a Banned cell:
 | Page titles | Page name first, in Title Case. | - | RUL-27, T-26 |
 | US spelling | US spelling, with no blind word swaps just for spelling. Only the unambiguous British forms are banned. | `colour`, `colours`, `behaviour`, `centre`, `programme`, `favourite` | RUL-28, T-28 |
 | button words | One set (FE-12c): **Save** on every form; **Create <thing>** for a new record; **Add <thing>** for a row; **Delete** destroys data, **Remove** takes something out of a list; **Cancel** on forms, **Back to <page>** only for navigation. A submit button that reads "Save <something>" fails `test_submit_buttons_read_save`. | `Save changes`, `Save settings`, `Save reminders`, `Save leagues` | FE-12c a |
-| "Withdraw", "withdrawn" | Open (RUL-29): what withdrawing does has to be settled first. Left as is. | - | RUL-29, T-15 |
+| Withdraw / Retract application | Teams **withdraw** from a stage ("Withdraw", "withdrawn"). Volunteers **retract** their application ("Retract application"): it asks the organizers, who delete it with **Delete application**, marked as retracted or as did not show up. Never "withdraw" for a volunteer. | - | RUL-29, T-15, #590 |
 
 ## Other terms
 
@@ -83,4 +83,3 @@ How to write a Banned cell:
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.
-- "Withdraw" and "withdrawn": RUL-29, open.

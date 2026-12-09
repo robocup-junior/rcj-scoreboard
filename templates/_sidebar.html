@@ -123,6 +123,11 @@
       <span class="icon">✎</span><span>My interviews</span>
     </a>
   {% endif %}
+  {% if nav_my_application_url %}
+    <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
+      <span class="icon">☺</span><span>Your application</span>
+    </a>
+  {% endif %}
   {% if nav_low_role and "results.enter" in nav_soccer_caps %}
     <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
       <span class="icon">✎</span><span>Enter results</span>

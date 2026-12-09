@@ -29,6 +29,7 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
+from core.tests.person_page_helpers import person_page_data
 from core.tests.volunteer_import_helpers import post_confirm
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -73,7 +74,6 @@ from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
     RefereeFactory,
-    RefereeTeamConflictFactory,
     make_soccer_stage,
     report_match,
 )
@@ -398,30 +398,16 @@ def _tournament_url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
-def test_referee_edit_refuses_an_archive_after_dispatch(
+def test_person_page_refuses_an_archive_after_dispatch(
     host_client, tournament, archive_after_dispatch
 ):
     referee = RefereeFactory(
         tournament=tournament, person__first_name="Ada", person__last_name="Lovelace"
     )
-    url = _tournament_url("referee_edit", tournament, pk=referee.pk)
-    data = {"first_name": "Renamed", "last_name": "Lovelace", "active": "on"}
+    url = _tournament_url("person_edit", tournament, pk=referee.person_id)
+    data = person_page_data(referee.person, first_name="Renamed")
     _assert_locked_page(host_client.post(url, data))
     assert Referee.objects.get(pk=referee.pk).person.first_name == "Ada"
-
-
-def test_conflict_add_and_remove_refuse_an_archive_after_dispatch(
-    host_client, tournament, archive_after_dispatch
-):
-    referee = RefereeFactory(tournament=tournament)
-    league = LeagueFactory(tournament=tournament)
-    kept = RefereeTeamConflictFactory(referee=referee, team=TeamFactory(league=league))
-    other = TeamFactory(league=league)
-    add_url = _tournament_url("referee_conflict_create", tournament, pk=referee.pk)
-    _assert_locked_page(host_client.post(add_url, {"teams": [other.pk]}))
-    delete_url = _tournament_url("referee_conflict_delete", tournament, pk=referee.pk, cid=kept.pk)
-    _assert_locked_page(host_client.post(delete_url))
-    assert list(RefereeTeamConflict.objects.values_list("pk", flat=True)) == [kept.pk]
 
 
 def test_update_conflicts_refuses_an_archive_after_the_check(tournament):
@@ -742,17 +728,12 @@ def _delete_target(name, league):
         team = TeamFactory(league=league)
         kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": team.pk}
         return team, reverse(f"tournament:{name}", kwargs=kwargs), {}
-    if name == "referee_delete":
-        referee = RefereeFactory(tournament=tournament)
-        return referee, _tournament_url(name, tournament, pk=referee.pk), {}
     volunteer = PersonFactory(tournament=tournament)
     return volunteer, _tournament_url(name, tournament, pk=volunteer.pk), {}
 
 
 @both
-@pytest.mark.parametrize(
-    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "person_delete"]
-)
+@pytest.mark.parametrize("name", ["stage_delete", "league_delete", "team_delete", "person_delete"])
 def test_deletes_recheck_the_archive_under_the_lock(
     host_client, league, dispatch_sees_live, name, archived
 ):

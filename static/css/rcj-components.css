@@ -70,11 +70,6 @@
   background: var(--danger-soft); border: 1px solid rgba(77, 11, 24, 0.18);
   color: var(--danger); font-size: 12.5px;
 }
-/* Referee page: the "Add conflicts" team list can be long. */
-.referee-conflict-teams .form-check-input + .form-check-label { overflow-wrap: anywhere; }
-.referee-conflict-teams [id$="teams"] { max-height: 20rem; overflow-y: auto; columns: 16rem; column-gap: 24px; }
-.referee-conflict-teams [id$="teams"] > .mb-2 { break-inside: avoid; }
-
 /* In-page jump links (error summary): marked with a down arrow, smooth scroll */
 .jump-link::after { content: " ↓"; }
 @media (prefers-reduced-motion: no-preference) {
@@ -444,8 +439,8 @@ fieldset:disabled .score-reset { display: none; }
 .sort-arrow { display: inline-block; min-width: 1em; margin-left: .25em; font-size: .75em; }
 
 /* The ranked picker (core.web.widgets.RankedPicker, static/js/ranked_picker.js): picked | available. */
-.ranker { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
-@media (max-width: 767.98px) { .ranker { grid-template-columns: 1fr; } }
+.ranker { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 767.98px) { .ranker { grid-template-columns: minmax(0, 1fr); } }
 .ranker-nojs { grid-column: 1 / -1; margin: 0; }
 .ranker-title { font-size: .9rem; font-weight: 600; margin: 0 0 .35rem; }
 .ranker-list { list-style: none; padding: 0; margin: 0; }
@@ -472,6 +467,31 @@ fieldset:disabled .score-reset { display: none; }
 .review-count input { width: 5.5rem; flex: none; }
 .review-count .invalid-feedback { flex-basis: 100%; }
 .review-counts.is-enhanced .review-counts-nojs { display: none; }
+/* The referee card (people/_referee_card.html) and the times of each day (people/_availability_times.html) on the volunteer form. */
+.card-block[hidden] { display: none; }
+.referee-card-nojs, .avail-nojs { display: none; }
+[data-referee-card]:not(.is-enhanced) .referee-card-nojs { display: block; }
+.availability:not(.is-enhanced) .avail-nojs { display: inline; }
+.availability-times-list { list-style: none; padding: 0; margin: 0; max-width: 40rem; }
+.avail-day { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.avail-head { flex: 0 0 9rem; min-height: 2rem; display: flex; align-items: center; gap: .5rem; padding-left: 0; }
+.avail-head .form-check-input { float: none; margin: 0; }
+.avail-span { display: inline-flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.avail-span[hidden], .avail-times[hidden] { display: none; }
+.avail-radio { display: inline-flex; align-items: center; gap: .35rem; margin: 0; }
+.avail-times { display: inline-flex; align-items: center; gap: .5rem; }
+.avail-times input { width: 9.5rem; flex: none; }
+.avail-day .invalid-feedback { flex-basis: 100%; }
+[data-field-short] { max-width: 6rem; }
+.card-notices:empty { display: none; }
+.card-notices { margin-top: .5rem; }
+@media (max-width: 760px) {
+  .ranker.is-enhanced .ranker-buttons .btn, .form-actions .btn { min-height: 44px; min-width: 44px; }
+  .avail-head { flex-basis: 100%; }
+  .ranker-item { flex-wrap: wrap; }
+  .ranker-label { flex-basis: 6rem; }
+  .ranker.is-enhanced .ranker-buttons { margin-left: auto; }
+}
 /* Calendar item categories (team_events/categories.html): a table on wide screens, one stacked card per category below 900px. */
 @media (max-width: 899.98px) {
   .cat-table, .cat-table tbody, .cat-table tr, .cat-table td { display: block; width: 100%; }
@@ -589,4 +609,24 @@ fieldset:disabled .score-reset { display: none; }
   .pub-hero { margin: 14px 14px 0; padding: 20px 18px 18px; }
   .pub-hero h1 { font-size: 23px; }
   .event-item { flex-direction: column; gap: 4px; }
+}
+
+/* The person's page (people/form.html): the header, the sub-sections of a card, the update rows
+   under the fields an application changed, and the danger area at the end. */
+.person-page { max-width: 1040px; }
+.person-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; font-size: 1rem; }
+.person-sub { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
+.person-sub:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
+@media (min-width: 992px) { .person-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; } }
+.person-wishes li { padding: 2px 0; line-height: 1.7; }
+.person-wishes .pill { vertical-align: 1px; margin-left: 4px; }
+.field-update-wrap { margin: -8px 0 12px; }
+.field-update { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border: 1px solid rgba(138,90,0,.3); border-radius: 8px; background: var(--warn-soft); color: var(--ink); }
+.field-update-text { flex: 1 1 260px; }
+.field-update-actions { display: inline-flex; gap: 6px; }
+.field-update.is-settled { opacity: .75; }
+.field-update .btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+@media (max-width: 760px) {
+  .field-update-actions { width: 100%; }
+  .field-update-actions .btn { flex: 1 1 0; min-height: 44px; }
 }

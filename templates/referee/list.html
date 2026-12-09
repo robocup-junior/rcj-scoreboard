@@ -35,7 +35,7 @@
       {% for referee in referees %}
         <tr>
           <td class="stack-title">
-            <a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">{{ referee.person.full_name }}</a>
+            {% if "referees.manage" in caps %}<a href="{% url_with_next 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#referee">{{ referee.person.full_name }}</a>{% else %}<a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk %}">{{ referee.person.full_name }}</a>{% endif %}
           </td>
           <td data-label="Active">{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
           {% if "referees.manage" in caps %}<td data-label="Experience">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
@@ -43,14 +43,12 @@
           <td data-label="Eligible leagues">
             {% for elig in referee.league_eligibilities.all %}<code{% if not elig.wants %} class="text-muted" title="can referee, does not especially want to"{% endif %}>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>
-          {% if "referees.manage" in caps %}<td class="text-end" data-label="Conflicts">{% if referee.conflict_count %}<a href="{% url 'tournament:referee_detail' slug=tournament.slug pk=referee.pk %}#conflicts">{{ referee.conflict_count }}</a>{% else %}<span class="text-muted">0</span>{% endif %}</td>{% endif %}
+          {% if "referees.manage" in caps %}<td class="text-end" data-label="Conflicts">{% if referee.conflict_count %}<a href="{% url 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#conflicts">{{ referee.conflict_count }}</a>{% else %}<span class="text-muted">0</span>{% endif %}</td>{% endif %}
           {% if "referees.manage" in caps %}
             <td class="text-end stack-actions" data-label="">
               <span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
-                   href="{% url_with_next 'tournament:referee_edit' slug=tournament.slug pk=referee.pk%}">Edit</a>
-                <a class="btn btn-sm btn-outline-danger"
-                   href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
+                   href="{% url_with_next 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#referee">Edit</a>
               </span>
             </td>
           {% endif %}
@@ -65,9 +63,9 @@
   <p class="text-muted">
     No referees yet.
     {% if "referees.manage" in caps %}
-      <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one yourself</a>
-      (you tick their roles on the form), or share a join link (People › Join links). Matches
-      can be scheduled first and staffed later.
+      Give a person the Referee role (People › add a person, or tick Referee on their row), import
+      a CSV, or share a join link (People › Join links). Matches can be scheduled first and
+      staffed later.
     {% endif %}
   </p>
 {% endif %}

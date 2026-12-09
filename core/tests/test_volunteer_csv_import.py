@@ -187,7 +187,7 @@ def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament,
 
 
 @pytest.mark.parametrize("email", ["a@example.org", ""], ids=["with email", "no email"])
-@pytest.mark.parametrize("name", ["REFEREE"])
+@pytest.mark.parametrize("name", ["REFEREE", "Soccer: Referee"])
 def test_referee_imports_as_the_referee_role_with_or_without_an_email(
     tournament, vocabulary, name, email
 ):

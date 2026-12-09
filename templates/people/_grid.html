@@ -38,7 +38,7 @@
           <td class="grid-cell{% if cell.group_start %} grid-group-start{% endif %}">
             <label class="grid-hit">
               <input class="form-check-input" type="checkbox"
-                     name="row_roles_{{ person.pk }}" value="{{ cell.token }}" data-role-type
+                     name="row_roles_{{ person.pk }}" value="{{ cell.token }}" data-role-type{% if cell.referee %} data-shown-role{% endif %}
                      aria-label="{{ cell.label }} for {{ person.full_name }}"
                      {% if cell.drop_warning %}data-drop-warning="{{ cell.drop_warning }}"{% endif %}
                      {% if cell.checked %}checked title="{{ cell.title }}"{% endif %}>

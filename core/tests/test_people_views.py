@@ -328,7 +328,9 @@ def test_a_committee_cannot_change_an_email_on_the_person_page(client, tournamen
     chair = _committee(client, tournament, "rescue")
     data = {"first_name": boss.first_name, "last_name": boss.last_name, "email": "mine@example.org"}
 
-    assert client.post(_url("person_edit", tournament, pk=boss.pk), data).status_code == 403
+    response = client.post(_url("person_edit", tournament, pk=boss.pk), data)
+    assert response.status_code == 400
+    assert "only an organizer" in str(response.context["form"].errors["email"])
     boss.refresh_from_db()
     assert boss.email == "boss@example.org"
     # The form itself refuses it too, whoever reaches it (core.people.default_roles.may_move_account).
@@ -593,12 +595,13 @@ def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary)
     assert theirs.league_type == "soccer", "another sport's volunteer is out of reach"
 
 
-def test_a_committee_sees_names_but_no_organizer_only_links(client, tournament):
+def test_a_committee_opens_the_person_page_but_sees_no_organizer_only_links(client, tournament):
     volunteer = PersonFactory(tournament=tournament, league_type="rescue", last_name="Lovelace")
     response = _committee_client(client, tournament, "rescue").get(_sport_url("rescue", tournament))
     html = response.content.decode()
     assert "Lovelace" in html
-    assert _url("person_edit", tournament, pk=volunteer.pk) not in html
+    assert _url("person_edit", tournament, pk=volunteer.pk) in html
+    assert _url("person_delete", tournament, pk=volunteer.pk) not in html
     assert _url("people_import", tournament) not in html
     assert _url("person_create", tournament) in html, "a committee adds people of its sport"
 
@@ -643,10 +646,13 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
         for group in ctx["stats_groups"]
         for role in group["roles"]
     }
-    assert counts[("Built-in roles", "Rescue judge")] == 1, "built-in roles count too"
-    assert [n for (_, name), n in counts.items() if name == "Referee"] == [0]
+    assert counts[("Rescue", "Rescue judge")] == 1, "built-in roles count too"
+    assert [n for (group, name), n in counts.items() if name == "Soccer: Referee"] == [0]
+    assert counts[("Soccer", "Soccer: Referee")] == 0, "the Referee role is a Soccer built-in"
     assert {
-        key: n for key, n in counts.items() if key[0] != "Built-in roles" and key[1] != "Referee"
+        key: n
+        for key, n in counts.items()
+        if key[0] not in ("Rescue", "OnStage", "Soccer") and key[1] != "Soccer: Referee"
     } == {
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
@@ -676,13 +682,21 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     assert list(response.context["people"]) == [ada], "the filters narrow the grid too"
     groups = response.context["grid_groups"]
     assert [g.label for g in groups] == [
-        "Built-in roles",
         "General roles",
+        "Rescue",
+        "OnStage",
+        "Soccer",
         "RES · Rescue",
         # Soccer stays because Ada holds a soccer role; OnStage is nobody's business here.
         "SOC · Soccer",
     ]
-    assert len(groups[0].options) == len(ROLES), "every built-in role is a column"
+    assert sum(option.builtin for g in groups for option in g.options) == len(ROLES), (
+        "every built-in role is a column"
+    )
+    soccer = next(g for g in groups if g.label == "Soccer")
+    assert [o.label for o in soccer.options][-1] == "Soccer: Referee", (
+        "the Referee role is Soccer's"
+    )
     cells = {c["token"]: c["checked"] for c in response.context["people"][0].grid_cells}
     assert cells["rescue.judge"] is True
     assert cells["soccer.inspector"] is False
@@ -1487,14 +1501,16 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     # The new name is the role's name everywhere: Everyone, its filter, the Roles table, mail.
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
     everyone = host_client.get(_url("people", tournament))
-    assert ("soccer.inspector", "Score desk") in everyone.context["role_pick"]
+    assert ("soccer.inspector", "Score desk") in [
+        row for _group, rows in everyone.context["role_pick"] for row in rows
+    ]
     assert ">Score desk</span>" in everyone.content.decode()
     assert ">Score desk</th>" in host_client.get(_url("roles", tournament)).content.decode()
     mail.outbox.clear()
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
     assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
 
-    for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer committee", "Referee"):
+    for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer committee", "Referee", "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
@@ -1563,10 +1579,10 @@ def test_roles_page_lists_the_referee_role_among_the_built_ins_only(host_client,
     response = host_client.get(_url("roles", tour))
     body = response.content.decode()
     entry = next(e for e in response.context["builtin_roles"] if e["role"] == referee)
-    assert entry["name"] == "Referee"
+    assert entry["name"] == "Soccer: Referee"
     assert len(response.context["builtin_roles"]) == len(ROLES) + 1
     assert referee not in response.context["volunteer_roles"]
-    assert 'aria-label="Rename Referee"' in body
+    assert 'aria-label="Rename Soccer: Referee"' in body
     delete = _url("role_delete", tour, pk=referee.pk)
     assert f'href="{delete}"' not in body
     assert host_client.get(delete).status_code == 404

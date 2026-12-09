@@ -26,13 +26,10 @@ def append_next(url: str, next_url: str | None) -> str:
 
 
 class NextUrlMixin:
-    """Puts the validated ``next_url`` in the context; ``with_next(url)`` carries it on."""
+    """Puts the validated ``next_url`` in the context."""
 
     def get_next_url(self) -> str | None:
         return safe_next_url(self.request)
-
-    def with_next(self, url: str) -> str:
-        return append_next(url, self.get_next_url())
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
