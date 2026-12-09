@@ -30,7 +30,12 @@ from core.people.updates import (
     snapshot,
 )
 from core.tests.factories import LeagueFactory, PersonFactory, UserFactory
-from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
+from core.tests.person_page_helpers import (
+    opened_page,
+    person_url,
+    post_person_page,
+    shown_inputs,
+)
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
 from soccer.models import Referee
@@ -207,7 +212,7 @@ def test_a_resend_while_the_page_was_open_stays_pending_after_the_save(
     host_client, tour, volunteer
 ):
     _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
-    data = person_page_data(volunteer)  # what the decider's page showed
+    data = opened_page(host_client, tour, volunteer)  # what the decider's page showed
     _apply(volunteer, details={"application_note": "Second note"})  # then a re-send arrives
     volunteer.refresh_from_db()
     volunteer.preferred_roles = [
@@ -230,7 +235,9 @@ def test_a_resend_while_the_page_was_open_stays_pending_after_the_save(
 def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_back(
     host_client, tour, volunteer
 ):
-    page = person_page_data(volunteer)  # the decider's page, built before the volunteer re-sends
+    page = opened_page(
+        host_client, tour, volunteer
+    )  # the decider's page, built before the volunteer re-sends
     day = tournament_days(tour)[1]
     _apply(
         volunteer,
@@ -241,7 +248,7 @@ def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_bac
     response = host_client.post(person_url(tour, volunteer), page)
 
     assert response.status_code == 400
-    assert "sent their application again" in response.content.decode()
+    assert "changed while you had this page open" in response.content.decode()
     volunteer.refresh_from_db()
     assert (volunteer.gender, volunteer.tshirt_size) == ("male", "l")
     assert volunteer.languages == "English, German"
@@ -253,24 +260,11 @@ def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_bac
 def _shown_again(response) -> dict:
     """The ``shown_*`` inputs of a page that came back with an error, as its next save posts them."""
     assert response.context["form"].errors
-    return _shown_inputs(response)
-
-
-def _shown_inputs(response) -> dict:
-    """The ``shown_*`` inputs of a rendered person page, as its save posts them."""
-    shown: dict = {}
-    for name, value in re.findall(
-        r'<input type="hidden" name="(shown_\w+)" value="([^"]*)">', response.content.decode()
-    ):
-        if name == "shown_roles":
-            shown.setdefault(name, []).append(value)
-        else:
-            shown[name] = value
-    return shown
+    return shown_inputs(response)
 
 
 def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, tour, volunteer):
-    page = person_page_data(volunteer, tshirt_size="xl")
+    page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
     again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
 
     response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
@@ -283,7 +277,7 @@ def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, t
 def test_the_page_shown_again_after_an_error_still_refuses_a_resend_it_never_showed(
     host_client, tour, volunteer
 ):
-    page = person_page_data(volunteer)
+    page = opened_page(host_client, tour, volunteer)
     day = tournament_days(tour)[1]
     _apply(volunteer, availability={day: None})  # the volunteer adds a day meanwhile
     again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
@@ -298,7 +292,7 @@ def test_the_page_shown_again_after_an_error_still_refuses_a_resend_it_never_sho
 def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile(
     host_client, tour, volunteer
 ):
-    page = person_page_data(volunteer)
+    page = opened_page(host_client, tour, volunteer)
     give_role(volunteer, referee_role(tour))
     again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
 
@@ -734,7 +728,7 @@ def test_a_page_opened_before_the_referee_role_was_given_never_deletes_the_recor
         f"row_type_{person.pk}": "soccer",
         f"row_roles_{person.pk}": [],
     }  # the grid row as rendered before the role was given
-    page = person_page_data(person)  # so is the person page
+    page = opened_page(host_client, tour, person)  # so is the person page
     referee = RefereeFactory(tournament=tour, person=person)
     give_role(person, referee_role(tour))  # given in another tab, with a conflict
     assert Referee.objects.filter(pk=referee.pk).exists()
@@ -751,7 +745,7 @@ def test_a_page_opened_before_the_referee_role_was_given_never_deletes_the_recor
     assert Referee.objects.filter(pk=referee.pk).exists()
     assert person.assignments.filter(role__is_referee=True).exists()
     # The page that showed the role takes it away on purpose.
-    shown = person_page_data(person, assigned_roles=[])
+    shown = opened_page(host_client, tour, person, assigned_roles=[])
     assert shown["shown_roles"] and str(referee_role(tour).pk) in shown["shown_roles"]
     assert host_client.post(person_url(tour, person), shown).status_code == 302
     assert not Referee.objects.filter(pk=referee.pk).exists()
@@ -762,8 +756,7 @@ def test_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_ta
 ):
     role = referee_role(tour)
     give_role(volunteer, role)
-    rendered = host_client.get(person_url(tour, volunteer))
-    page = {**person_page_data(volunteer), **_shown_inputs(rendered)}
+    page = opened_page(host_client, tour, volunteer)
     assert str(role.pk) in page["shown_roles"] and str(role.pk) in page["assigned_roles"]
     take_role(volunteer, role)  # another tab takes it, and the record with it
 
@@ -777,8 +770,7 @@ def test_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked(
     host_client, tour, volunteer
 ):
     role = referee_role(tour)
-    rendered = host_client.get(person_url(tour, volunteer))
-    page = {**person_page_data(volunteer), **_shown_inputs(rendered)}
+    page = opened_page(host_client, tour, volunteer)
     assert str(role.pk) not in page.get("shown_roles", [])
     page["assigned_roles"] = [*page["assigned_roles"], str(role.pk)]
 
@@ -882,7 +874,7 @@ def test_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_sav
     )
     person = referee.person
     keep_application(person)
-    data = person_page_data(person)  # the page as the decider's GET showed it
+    data = opened_page(host_client, tour, person)  # the page as the decider's GET showed it
     person.referee_answers = {"organizations": ["Robo Club", "Other Club"]}
     person.save()  # the referee sends the form again before the decider saves
 
@@ -915,7 +907,7 @@ def test_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles(
     assert len(shown_state(first)["answers"]) == 16
 
     keep_application(second)
-    data = person_page_data(second)
+    data = opened_page(host_client, tour, second)
     data["shown_answers"] = shown_state(first)["answers"]  # the other person's token
     assert host_client.post(person_url(tour, second), data).status_code == 302
     second.refresh_from_db()
@@ -983,7 +975,7 @@ def test_an_application_row_keeps_the_full_answers_only_for_someone_without_a_re
 
 
 def test_person_page_data_posts_what_the_page_holds(host_client, tour, volunteer):
-    data = person_page_data(volunteer)
+    data = opened_page(host_client, tour, volunteer)
     assert data["age"] == 30 and data["tshirt_size"] == "m" and data["languages"] == "English"
     response = host_client.post(person_url(tour, volunteer), data)
     assert response.status_code == 302

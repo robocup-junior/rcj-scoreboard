@@ -877,17 +877,17 @@ def grant_staff_defaults(person, keys, *, by) -> list[str]:
     return granted
 
 
-def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
-    """Give ``person`` exactly the roles ``tokens`` and return the permission keys newly given
-    (what to mail).
+def guarded_tokens(options) -> set[str]:
+    """Roles a page must have shown to take away: permission roles and the referee role."""
+    return ROLES.keys() | {option.token for option in options if option.referee}
 
-    Roles without a permission are replaced outright; permission roles and the referee role (it
-    owns the referee record) change by what differs from ``shown``, the tokens the page showed
-    (default: what they hold now): given only if not shown, taken only if shown, so an old page
-    never takes a role it could not show or gives back one taken meanwhile. Unknown pks are
-    ignored. A change ``by`` may not make (:func:`assignable_roles`) is a ``ValidationError``
-    and changes nothing. ``scope``: the tokens the page offered; roles held outside them stay.
-    """
+
+def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
+    """Give ``person`` exactly ``tokens`` (unknown pks ignored, held roles outside ``scope`` stay);
+    return the new permission keys. :func:`guarded_tokens` (the referee role owns the referee
+    record) change by what differs from ``shown`` (default: held): given only if not shown, taken
+    only if shown, so an old page never takes a role it could not show or gives back one taken
+    meanwhile. A change ``by`` may not make (:func:`assignable_roles`) raises, changing nothing."""
     tournament = person.tournament
     tokens = set(tokens)
     held = assigned_tokens([person])[person.pk]

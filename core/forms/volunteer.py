@@ -29,6 +29,7 @@ from core.people.service import (
     builtin_role_names,
     editable_options,
     group_options,
+    guarded_tokens,
     league_label,
     may_edit_roles,
     review_drop_warning,
@@ -359,10 +360,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         volunteer = self.instance
         if volunteer.pk is not None:
             held = assigned_tokens([volunteer])[volunteer.pk]
-            # What this form displays as built-in roles: only these can be taken away by it.
             if self._scope is not None:
                 held &= self._scope
-            guarded = ROLES.keys() | {option.token for option in self.options if option.referee}
+            guarded = guarded_tokens(self.options)
             #: The role tokens this page shows (it posts them back as ``shown_roles``); only a
             #: change against these is meant, so a page opened before a role was given never
             #: takes it away (the referee role least of all: it holds the referee record). A
@@ -460,7 +460,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
 
     def _clean_stale_details(self) -> None:
         """The page was built from the personal details, days and review numbers stored then:
-        when the volunteer sent them again meanwhile, saving this page would write the old ones
+        when they changed meanwhile (a re-sent application, staff, the referee calendar or
+        an import), saving this page would write the old ones
         back with no mark, so the save is refused (the reload shows the new ones)."""
         posted = self.data.get("shown_details")
         if self.instance.pk is None or posted is None:
@@ -468,9 +469,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         if posted != shown_state(self.instance)["details"]:
             self.add_error(
                 None,
-                f"{self.instance.first_name} sent their application again while you had this "
-                "page open, so their details, days or review numbers changed. Nothing was "
-                "saved: reload the page and save again.",
+                f"{self.instance.first_name}'s details, days or review numbers changed while "
+                "you had this page open. Nothing was saved: reload the page and save again.",
             )
 
     def _clean_availability_change(self, cleaned) -> None:

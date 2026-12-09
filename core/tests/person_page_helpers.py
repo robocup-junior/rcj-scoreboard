@@ -2,13 +2,13 @@
 own fields and, for a referee, the Referee card under the ``referee`` prefix. Both start from what
 is stored, so a test names only what it changes."""
 
+import re
+
 from django.urls import reverse
 
 from core.forms.availability import availability_initial
 from core.people.availability import day_picks
 from core.people.service import assigned_tokens
-from core.people.updates import shown_state
-from core.roles import ROLES
 from soccer.models import Referee
 
 
@@ -56,17 +56,6 @@ def person_page_data(person, card=None, **fields) -> dict:
         "confirm_availability": "on",  # a day left out goes, as the box allows
         **availability_initial(day_picks(person)),
     }
-    if person.pk:
-        # What the page shows, as it posts it back (``core.people.updates.shown_state``).
-        data.update({f"shown_{part}": token for part, token in shown_state(person).items()})
-        referee_pks = {
-            str(pk)
-            for pk in person.assignments.filter(role__is_referee=True).values_list(
-                "role_id", flat=True
-            )
-        }
-        held = assigned_tokens([person])[person.pk]
-        data["shown_roles"] = ["", *sorted(held & (ROLES.keys() | referee_pks))]
     if person.user_id:
         data["link_account"] = "on"
     data.update(fields)
@@ -77,6 +66,27 @@ def person_page_data(person, card=None, **fields) -> dict:
     return {name: value for name, value in data.items() if value is not None}
 
 
+def shown_inputs(response) -> dict:
+    """The ``shown_*`` inputs of a rendered person page, as its save posts them."""
+    shown: dict = {}
+    for name, value in re.findall(
+        r'<input type="hidden" name="(shown_\w+)" value="([^"]*)">', response.content.decode()
+    ):
+        if name == "shown_roles":
+            shown.setdefault(name, []).append(value)
+        else:
+            shown[name] = value
+    return shown
+
+
+def opened_page(client, tournament, person, card=None, **fields) -> dict:
+    """:func:`person_page_data` with the ``shown_*`` inputs the page renders now, as a page
+    opened at this moment posts them."""
+    shown = shown_inputs(client.get(person_url(tournament, person)))
+    return {**shown, **person_page_data(person, card, **fields)}
+
+
 def post_person_page(client, tournament, person, card=None, **fields):
-    """Post the person's page. ``fields`` may carry ``next``."""
-    return client.post(person_url(tournament, person), person_page_data(person, card, **fields))
+    """Post the person's page, as opened just before. ``fields`` may carry ``next``."""
+    data = opened_page(client, tournament, person, card, **fields)
+    return client.post(person_url(tournament, person), data)

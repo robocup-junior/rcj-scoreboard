@@ -69,6 +69,7 @@ from core.people.service import (
     grant_staff_defaults,
     grantable_keys,
     group_options,
+    guarded_tokens,
     holding,
     may_edit_roles,
     merge_into_builtin,
@@ -184,7 +185,7 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
     def guarded_tokens(self) -> set[str]:
         """The role tokens a save changes only against what the page showed: the permission
         roles and the referee role (:func:`core.people.service.assign_roles`)."""
-        return ROLES.keys() | {option.token for option in self.options if option.referee}
+        return guarded_tokens(self.options)
 
     @cached_property
     def list_url(self) -> str:
