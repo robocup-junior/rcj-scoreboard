@@ -143,6 +143,17 @@ class PersonUpdateView(
         copy = person.application_decided or {}
         seen_wishes = {(wish["role_name"], wish.get("league")) for wish in copy.get("wishes", [])}
         wishes = shown_wishes(person)
+        if self.request.method == "POST":
+            # Shown again after an error: the tokens stay the ones the first page posted, so the
+            # next save is still judged against what was shown then (``person`` carries the
+            # posted fields now, so a token the post lacks is the stored state's).
+            stored = shown_state(Person.objects.get(pk=person.pk))
+            shown = {
+                part: self.request.POST.get(f"shown_{part}", token)
+                for part, token in stored.items()
+            }
+        else:
+            shown = shown_state(person)
         ctx.update(
             person=person,
             update_rows={row.key: row for row in rows},
@@ -150,7 +161,7 @@ class PersonUpdateView(
             first_update=rows[0] if rows else None,
             note_unread=bool(unread),
             seen_note=copy.get("note", ""),
-            shown=shown_state(person),
+            shown=shown,
             updated=bool(rows) or unread or wishes_changed(person),
             wishes=[
                 {

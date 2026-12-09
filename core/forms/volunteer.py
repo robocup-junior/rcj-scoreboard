@@ -365,10 +365,13 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             guarded = ROLES.keys() | {option.token for option in self.options if option.referee}
             #: The role tokens this page shows (it posts them back as ``shown_roles``); only a
             #: change against these is meant, so a page opened before a role was given never
-            #: takes it away (the referee role least of all: it holds the referee record).
+            #: takes it away (the referee role least of all: it holds the referee record). A
+            #: page shown again after an error shows the ones its first page posted.
             self.shown_roles = sorted(held & guarded)
             posted = self.data.getlist("shown_roles") if hasattr(self.data, "getlist") else []
             self._shown = set(posted) & guarded if posted else set(self.shown_roles)
+            if posted:
+                self.shown_roles = sorted(self._shown)
             initial = {
                 "experience": list(volunteer.experience.values_list("pk", flat=True)),
                 "assigned_roles": sorted(held),
