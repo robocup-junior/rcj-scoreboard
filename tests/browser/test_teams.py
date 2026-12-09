@@ -98,4 +98,7 @@ def test_new_team_picker_stays_on_screen_and_closes_on_escape_and_outside_click(
         picker.locator("summary").click()
         page.get_by_role("heading", name="Teams").first.click()
         expect(picker.locator(".fbar-menu-pop")).to_be_hidden()
+        picker.locator("summary").click()
+        page.get_by_placeholder("Search teams").focus()  # Tab out: the focus leaves the picker
+        expect(picker.locator(".fbar-menu-pop")).to_be_hidden()
     assert_no_console_errors(page)

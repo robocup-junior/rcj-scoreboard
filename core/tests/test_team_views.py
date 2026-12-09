@@ -1,5 +1,7 @@
 """Team roster (per-league and tournament-wide) and CRUD views."""
 
+import html
+import re
 from urllib.parse import quote
 
 import pytest
@@ -223,7 +225,10 @@ def test_delete_confirms_then_deletes(host_client, league, team):
 def test_delete_page_cancels_back_to_the_editor_and_returns_to_next(host_client, league, team):
     url = _url("team_delete", league, pk=team.pk)
     page = host_client.get(f"{url}?next=/t/x/teams/%3Fq%3Dab").content.decode()
-    assert f'href="{_url("team_edit", league, pk=team.pk)}">Cancel</a>' in page
+    edit = _url("team_edit", league, pk=team.pk)
+    assert f'href="{edit}?next=%2Ft%2Fx%2Fteams%2F%3Fq%3Dab">Cancel</a>' in page
+    bare = host_client.get(url).content.decode()
+    assert f'href="{edit}">Cancel</a>' in bare
     assert host_client.post(f"{url}?next=/t/x/teams/%3Fq%3Dab").url == "/t/x/teams/?q=ab"
     assert not Team.objects.filter(pk=team.pk).exists()
 
@@ -399,3 +404,21 @@ def test_a_volunteer_keeps_their_league_team_list_after_a_permission_role_elsewh
 
     kwargs = {"slug": tournament.slug, "abbrev": soccer.abbrev}
     assert client.get(reverse("tournament:team_list", kwargs=kwargs)).status_code == 200
+
+
+def test_list_edit_delete_cancel_delete_still_returns_to_the_filtered_list(
+    host_client, league, team
+):
+    list_url = _tournament_url("team_list_all", league) + "?q=Goner"
+    edit = _url("team_edit", league, pk=team.pk)
+    delete = _url("team_delete", league, pk=team.pk)
+    edit_page = host_client.get(f"{edit}?next={quote(list_url)}").content.decode()
+    delete_link = html.unescape(
+        re.search(rf'href="({re.escape(delete)}[^"]*)"', edit_page).group(1)
+    )
+    confirm = host_client.get(delete_link).content.decode()
+    cancel = html.unescape(re.search(r'href="([^"]+)">Cancel<', confirm).group(1))
+    assert cancel.startswith(edit)
+    again = host_client.get(cancel).content.decode()
+    delete_again = html.unescape(re.search(rf'href="({re.escape(delete)}[^"]*)"', again).group(1))
+    assert host_client.post(delete_again).url == list_url

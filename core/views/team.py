@@ -24,7 +24,7 @@ from core.roles import Cap
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.web.nav import NextUrlMixin
+from core.web.nav import NextUrlMixin, append_next
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
@@ -440,7 +440,8 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
 
 
 class TeamUpdateView(TournamentLockedPostMixin, NextUrlMixin, _TeamFormMixin, UpdateView):
-    """``next`` only reaches the Delete link; Save and Cancel still end on the league list."""
+    """``next`` feeds the editor's Back link and its Delete link; Save and Cancel still end on the
+    league list."""
 
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict.
@@ -493,7 +494,8 @@ class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
         return self.get_next_url() or super().get_success_url()
 
     def get_cancel_url(self):
-        return self.url("tournament:team_edit", pk=self.object.pk)
+        # Back to the editor, which keeps ``next`` for its Back link and its Delete link.
+        return append_next(self.url("tournament:team_edit", pk=self.object.pk), self.get_next_url())
 
     def counts(self):
         matches = Match.objects.filter(Q(home_team=self.object) | Q(away_team=self.object))

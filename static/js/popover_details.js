@@ -1,5 +1,5 @@
 // A <details data-popover> is a small menu: it closes on Escape (focus goes back to its summary)
-// and on a click or focus outside it. Delegated on the document, so a filter bar that tab_swap.js
+// and when a click or the focus (Tab) lands outside it. Delegated on the document, so a filter bar that tab_swap.js
 // swaps in keeps working.
 (function () {
   "use strict";
@@ -15,9 +15,11 @@
     if (summary) summary.focus();
   });
 
-  document.addEventListener("click", function (event) {
+  function closeOutside(event) {
     document.querySelectorAll(SELECTOR).forEach(function (details) {
       if (!details.contains(event.target)) details.open = false;
     });
-  });
+  }
+  document.addEventListener("click", closeOutside);
+  document.addEventListener("focusin", closeOutside);
 })();
