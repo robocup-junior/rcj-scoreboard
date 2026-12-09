@@ -54,6 +54,10 @@ def _is_number(value) -> bool:
     return isinstance(value, int) or (isinstance(value, float) and math.isfinite(value))
 
 
+def _is_whole(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 _BOUND_LABELS = {"min": "Lowest", "max": "Highest", "limit": "Time limit"}
 
 
@@ -295,6 +299,10 @@ def _fits(value, kind) -> bool:
 def _check_setting_types(known, problem):
     """A setting of the wrong kind (a forged save: an option that is a list, text for a number)."""
     for node_id, n in known.items():
+        if model.non_finite(n):
+            problem(
+                "error", "setting-type", f"{_name(n)} holds a number that is not finite.", [node_id]
+            )
         for key, kind in _SETTING_TYPES.get(n["type"], {}).items():
             if key in n["settings"] and not _fits(n["settings"][key], kind):
                 problem(
@@ -401,7 +409,14 @@ def _field_problems(fields) -> list[tuple[str, str]]:
         else:
             keys.add(key)
         for bound in ("min", "max"):
-            if _too_big(bound, f.get(bound)):
+            if bound in f and f[bound] is not None and not _is_whole(f[bound]):
+                found.append(
+                    (
+                        "setting-type",
+                        f"field “{key}”: “{_BOUND_LABELS[bound]}” must be a whole number.",
+                    )
+                )
+            elif _too_big(bound, f.get(bound)):
                 found.append(("setting-type", f"field “{key}”: {_range_sentence(bound)}"))
         if f.get("kind") not in FIELD_KINDS:
             kinds = ", ".join(FIELD_KINDS)

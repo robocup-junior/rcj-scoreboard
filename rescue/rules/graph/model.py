@@ -1,6 +1,7 @@
 """The stored rule graph: constants, reading, accessors and the content form."""
 
 import copy
+import math
 
 FORMAT = "rcj-rule-graph"
 VERSION = 4
@@ -33,11 +34,28 @@ def is_graph(definition) -> bool:
     return isinstance(definition, dict) and definition.get("format") == FORMAT
 
 
+def non_finite(data) -> bool:
+    """Whether a number anywhere in ``data`` is infinite or not a number (no column holds one)."""
+    stack = [data]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                return True
+        elif isinstance(value, dict):
+            stack.extend(value.values())
+        elif isinstance(value, list):
+            stack.extend(value)
+    return False
+
+
 def _shape_problem(graph: dict) -> str:
     """A sentence when the graph, a node or a link lacks what the editor itself always writes (or has
     it of the wrong type), else "". the check relies on this."""
     if not all(isinstance(graph.get(k, ""), str) for k in ("league", "name")):
         return "The rule graph's league or name is not text."
+    if non_finite(graph["links"]):  # a node's own is named by the check
+        return "The rule graph holds a number that is not finite."
     for number, n in enumerate(graph["nodes"], 1):
         settings = n.get("settings", {})
         if not isinstance(n.get("id"), str) or not n["id"]:

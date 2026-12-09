@@ -65,13 +65,23 @@ def test_a_capped_field_keeps_its_floor_of_0_and_its_highest():
     assert _score(b, {"f": -2}, {"f": 2}, {"f": 9}) == 0 + 2 + 4
 
 
-def test_a_field_highest_can_be_the_value_of_another_field_of_the_row():
+@pytest.mark.parametrize("bound", [{"field": "allowed"}, 2.5, "3", [3], True])
+def test_a_stored_bound_that_is_not_a_whole_number_is_open_when_scoring(bound):
     b = _one_list(
-        {"key": "f", "kind": "capped", "max": {"field": "allowed"}},
+        {"key": "f", "kind": "capped", "max": bound, "min": bound},
         {"key": "allowed", "kind": "count"},
     )
-    # row 1: min(5, 2) = 2; row 2: min(1, 3) = 1; row 3 names a field the row lacks (value 0): 0
-    assert _score(b, {"f": 5, "allowed": 2}, {"f": 1, "allowed": 3}, {"f": 4}) == 2 + 1 + 0
+    assert _score(b, {"f": 5, "allowed": 2}, {"f": 4}) == 5 + 4
+
+
+@pytest.mark.parametrize("bound", [{"field": "allowed"}, 2.5, "3", [3], True])
+@pytest.mark.parametrize("which", ["min", "max"])
+def test_the_check_refuses_a_field_bound_that_is_not_a_whole_number(bound, which):
+    graph = _one_list({"key": "f", "kind": "count", which: bound}).graph
+    found = [p for p in check(graph) if p.code == "setting-type" and p.nodes == ["l"]]
+    assert len(found) == 1 and found[0].field == "fields"
+    assert "“List”" in found[0].message or "field “f”" in found[0].message
+    assert "must be a whole number" in found[0].message
 
 
 def test_a_bound_above_int_max_is_held_to_it_when_scoring():
@@ -239,6 +249,48 @@ def test_a_huge_lists_popup_request_answers_and_says_what_it_leaves_out(client):
         resp = _post(client, url, graph, action, node=node)
         assert resp.status_code == 200
         assert b"drag from the port on the canvas" in resp.content
+
+
+# --- a number that is not finite -------------------------------------------------------------------------
+
+
+def _with_infinity(graph, where, sign):
+    """The posted text of ``graph`` whose last node holds ``1e400`` (``-1e400``) at ``where``."""
+    node = graph["nodes"][-1]
+    if where == "pos":
+        node["pos"] = {"x": "@@", "y": 0}
+    elif where == "settings":
+        node["settings"]["unknown"] = "@@"
+    else:
+        node["type"] = "list"
+        node["settings"] = {"fields": [{"key": "f", "kind": "count", where: "@@"}]}
+    return json.dumps(graph).replace('"@@"', f"{sign}1e400")
+
+
+@pytest.mark.parametrize("sign", ["", "-"])
+@pytest.mark.parametrize("where", ["pos", "settings", "min", "max"])
+@pytest.mark.parametrize("action", ["check", "save", "try"])
+def test_1e400_anywhere_is_refused_as_unreadable_and_stores_nothing(client, where, sign, action):
+    _stage, rule_set, url, graph = _editor(client)
+    before = rule_set.definition
+    graph["nodes"].append(
+        {"id": "x", "type": "count", "label": "X", "settings": {}, "binds": "", "pos": {}}
+    )
+    resp = _post(client, url, _with_infinity(graph, where, sign), action)
+    assert resp.status_code == 400
+    assert "could not be read" in resp.content.decode()
+    rule_set.refresh_from_db()
+    assert rule_set.definition == before
+
+
+def test_a_graph_holding_infinity_that_got_past_the_parser_names_the_node_or_is_a_format_problem():
+    b = GraphBuilder("line", "Inf")
+    b.add("c", "count", unknown=float("inf"))
+    b.add("d", "count", pos={"x": float("-inf"), "y": 0})
+    named = [p for p in check(b.graph) if "not finite" in p.message]
+    assert sorted(p.nodes[0] for p in named) == ["c", "d"]
+    b.link("c.count", "final.score", weight=float("nan"))
+    assert [p.code for p in check(b.graph)] == ["format"]
 
 
 # --- the library editor's Save is atomic ----------------------------------------------------------------

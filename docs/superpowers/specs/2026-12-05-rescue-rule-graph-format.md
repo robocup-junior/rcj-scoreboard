@@ -19,7 +19,7 @@ Inputs (outputs only; each also has `label` and `binds`):
 | `count` | `count` number | `min`, `max` (null = open) | a whole number |
 | `capped` | `count` number | `max` (>= 1) | 0..max |
 | `time` | `time` number | `limit` (seconds, null = none) | seconds; an unrecorded time is `none` and only survives to Final's `time` |
-| `list` | one column per field (`shape: row`) | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, min?, max?, options?: [{key, label}]}]` | rows with fields. A `tick` field gives a yes/no column, `count`/`capped`/`number` a number column, a `choice` one yes/no column per option, port label `<field>: <option>`. A `count`, `capped` or `number` value is held to the field's `min` and `max` (empty = open; a `max` may be `{"field": key}`, the value of another field of the same row; `capped` never goes below 0). Every whole-number setting (`min`, `max`, `limit`, a field's `min`/`max`) is at most 2147483647 in size: the check refuses more, and scoring holds a stored one to it. |
+| `list` | one column per field (`shape: row`) | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, min?, max?, options?: [{key, label}]}]` | rows with fields. A `tick` field gives a yes/no column, `count`/`capped`/`number` a number column, a `choice` one yes/no column per option, port label `<field>: <option>`. A `count`, `capped` or `number` value is held to the field's `min` and `max` (each a whole number, or empty = open; the check refuses anything else and scoring treats a stored non-number bound as open; `capped` never goes below 0). Every whole-number setting (`min`, `max`, `limit`, a field's `min`/`max`) is at most 2147483647 in size: the check refuses more, and scoring holds a stored one to it. |
 
 Numbers and arithmetic (elementwise: scalar or column):
 
@@ -163,7 +163,7 @@ Settings are the whole `settings` object; every key has a default (`GraphEngine.
 | `ticks` | `ticked` count | none | a list of done / not done ticks; gives how many were ticked |
 | `count` | `count` count | `min`, `max` (null = open) | a stepper |
 | `capped` | `count` count | `max` (≥ 1) | a 0..N picker |
-| `list` | `rows` list | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, options?: [{key,label}], max?: n \| {field}, min?}]` | a table of rows with those fields |
+| `list` | `rows` list | `fields: [{key, label, kind: tick\|count\|capped\|number\|choice, options?: [{key,label}], max?: n, min?: n}]` | a table of rows with those fields |
 | `time` | `time` time | `limit` (seconds, null = none) | a mm:ss field |
 
 Every input also has a `label` and `binds`.
@@ -237,7 +237,7 @@ A run result holds the score, the raw score and the time as integers. Its breakd
 | element `by_attribute` / `by_attempt` / `by_quantity` / `per_tile_by_attempt` | `list` input → `table` (`category` / `attempt` / `quantity` / `perTile`) |
 | `max_per_instance` (attribute), `max_total` | `table.capField`, `table.totalCap` |
 | element `requires` (an input) | `condition` on the element's points |
-| `children_of` (rescue kits) | a field of the parent's `list` (`kits`, `capped`, `max: {field: "allowed"}`), a second `table` on the same list with `rowsWhere` = the parent's tick |
+| `children_of` (rescue kits) | a field of the parent's `list` (`kits`, `capped`), a second `table` on the same list with `rowsWhere` = the parent's tick |
 | counter | a `count` input, or a `list` field; totals via `rowCount` + `sum` |
 | bonus (`constant`, `terms`, `min`, `max`, `when`) | `bonus` (+ `floor` / `ceiling`, + `condition`) |
 | `terms` of kind count / first_visit / element_points / counter | `table.units`, `rowCount`, the element's points, a count input, each through `pointsPer` |

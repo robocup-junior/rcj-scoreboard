@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 
 from django.contrib import messages
 from django.db import transaction
@@ -65,6 +66,13 @@ def _no_constant(name):
     raise ValueError(name)  # NaN and Infinity are not JSON
 
 
+def _finite_float(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(text)  # 1e400 reads as infinity
+    return value
+
+
 def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     """The graph the browser posted, as a dict this editor can work on, or ``Garbled``."""
     if not isinstance(raw, str) or not raw.strip():
@@ -72,7 +80,7 @@ def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     if len(raw) > MAX_CHARS:
         raise Garbled("This rule graph is too large to save.")
     try:
-        data = json.loads(raw, parse_constant=_no_constant)
+        data = json.loads(raw, parse_constant=_no_constant, parse_float=_finite_float)
     except ValueError, RecursionError:
         raise Garbled("The graph could not be read. Reload the editor and try again.") from None
     if _too_deep(data):

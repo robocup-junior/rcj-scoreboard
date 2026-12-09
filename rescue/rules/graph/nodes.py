@@ -148,11 +148,8 @@ def _capped(settings, ins, run_value):
     return {"count": Fraction(min(max(to_int(run_value), 0), _clamp(settings.get("max") or 0)))}
 
 
-def _field_bound(bound, row):
-    """A List field's Lowest or Highest: a whole number, the value of another field of the row
-    (``{"field": key}``), or ``None`` for open (anything else is open too)."""
-    if isinstance(bound, dict):
-        return _clamp(to_int(row.get(bound.get("field"))))
+def _field_bound(bound):
+    """A List field's Lowest or Highest: a whole number, else ``None`` (open; a forged bound is open too)."""
     return _clamp(bound) if isinstance(bound, int) and not isinstance(bound, bool) else None
 
 
@@ -161,9 +158,9 @@ def _field_value(f, row):
     if f["kind"] == "tick":
         return bool(raw)
     v = to_int(raw)
-    if (low := _field_bound(f.get("min"), row)) is not None:
+    if (low := _field_bound(f.get("min"))) is not None:
         v = max(v, low)
-    if (high := _field_bound(f.get("max"), row)) is not None:
+    if (high := _field_bound(f.get("max"))) is not None:
         v = min(v, high)
     return Fraction(max(v, 0) if f["kind"] == "capped" else v)  # a capped field never goes below 0
 
