@@ -224,7 +224,7 @@ class RescueRun(models.Model):
     external_ref = models.JSONField(
         default=dict,
         blank=True,
-        help_text="Source-system identifiers, e.g. {'cms_run_id': ...} for CMS-imported runs.",
+        help_text="Source-system identifiers.",
     )
     # An optimistic-lock counter bumped on every save, like ``Match.version``: the calendar's
     # move of a run sends the one it was shown and is refused (409) when it changed since.

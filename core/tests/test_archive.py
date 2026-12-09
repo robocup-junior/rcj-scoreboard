@@ -436,7 +436,6 @@ class TestCatigoal:
 # Every project management command, with what it does to an archived tournament.
 COMMANDS = {
     "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
-    "import_cms": "refused: CommandError (rescue/tests/test_import_cms.py)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
     "seed_inspection_demo": (
         "refused: CommandError on an archived tournament (inspection/tests/test_seed_demo.py)"
