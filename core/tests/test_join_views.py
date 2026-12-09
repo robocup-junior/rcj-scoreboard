@@ -708,42 +708,16 @@ class TestRefereePagePointsToJoinLinks:
         assert "js/join_link.js" not in html
 
 
-class TestDashboardInvite:
-    def _html(self, client, tournament):
-        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-        return client.get(url).content.decode()
+class TestDashboardHasNoInviteCard:
+    """The join links live on People > Join links; the dashboard shows no link, code or QR."""
 
-    @pytest.mark.parametrize(
-        ("role", "shown"),
-        [
-            ("host", True),
-            ("referee", True),
-            ("region_admin", True),  # not a member; hosts' Referees page has it
-            ("viewer", False),
-            ("anon", False),
-        ],
-    )
-    def test_members_see_it(self, client_for, public_tournament, code, role, shown):
-        html = self._html(client_for(role), public_tournament)
-        assert ("Invite people" in html) is shown
-        assert (code in html) is shown
-
-    def test_hidden(self, client_for, tournament, code):
-        referee = client_for("referee")
-        tournament.show_join_link_to_members = False
-        tournament.save()
-        hidden = {"setting_off": self._html(referee, tournament)}
-        tournament.show_join_link_to_members = True
-        tournament.is_archived = True
-        tournament.save()
-        hidden["archived"] = self._html(referee, tournament)
-        tournament.is_archived = False
-        tournament.save()
-        _switch_off(tournament)
-        hidden["joining_off"] = self._html(referee, tournament)
-        for state, html in hidden.items():
-            assert "Invite people" not in html, state
-            assert QR_MARKER not in html, state
+    @pytest.mark.parametrize("role", ["host", "referee", "region_admin", "viewer", "anon"])
+    def test_no_role_sees_a_link_code_or_qr_there(self, client_for, public_tournament, code, role):
+        url = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+        html = client_for(role).get(url).content.decode()
+        assert "Invite people" not in html and code not in html
+        if role not in ("anon", "viewer"):  # they see the public volunteer link instead
+            assert QR_MARKER not in html
 
 
 def test_an_auto_approve_link_never_grants_a_committee_role(client, joiner, tournament):

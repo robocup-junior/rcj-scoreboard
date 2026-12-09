@@ -54,7 +54,6 @@ from core.setup.todo import TodoContext, build_panel, tournament_todo
 from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
-from core.views.join import join_links
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
@@ -222,7 +221,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
                 ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
-        ctx["join_links"] = self._member_join_links()
         ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         # VA-03: someone who already holds a role has no use for "Request to volunteer".
         ctx["can_request_to_volunteer"] = not self.staff.has_role
@@ -295,20 +293,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             tournament=tournament, status=Person.Status.APPLIED
         ).exists()
         return tasks
-
-    def _member_join_links(self):
-        """Any staff member or referee may recruit referees, if the hosts allow it; never public.
-        None when the tournament's people come from the slot manager: it serves no join links."""
-        tournament, user = self.tournament, self.request.user
-        if (
-            not tournament.show_join_link_to_members
-            or tournament.uses_slot_manager
-            or tournament.is_archived
-            or not user.is_authenticated
-            or not self.has_staff_role
-        ):
-            return []
-        return join_links(self.request, tournament)
 
     def _todo_groups(self):
         """Per league: what is left, what is done and what was dismissed (#386).

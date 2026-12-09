@@ -99,8 +99,8 @@
   </div>
 {% endif %}
 
-{% include "tournament/_dashboard_invite_notify.html" %}
+{% include "tournament/_dashboard_notify.html" %}
 
-{% if join_links or volunteer_link %}
+{% if volunteer_link and show_help %}
   <script src="{% static 'js/join_link.js' %}" defer></script>
 {% endif %}

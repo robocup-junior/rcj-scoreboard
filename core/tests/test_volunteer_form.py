@@ -541,9 +541,8 @@ class TestTournamentPage:
     def test_hidden_from_people_with_a_role(self, client_for, public_tournament):
         JoinLink.create_for(public_tournament)
         html = self._html(client_for("referee"), public_tournament)
-        assert "Invite people" in html and 'id="volunteer-title"' not in html
-        assert html.count('class="join-qr-svg"') == 1
-        assert html.count("js/join_link.js") == 1
+        assert "Invite people" not in html and 'id="volunteer-title"' not in html
+        assert 'class="join-qr-svg"' not in html and "js/join_link.js" not in html
 
 
 class TestAcceptingMakesAVolunteer:
