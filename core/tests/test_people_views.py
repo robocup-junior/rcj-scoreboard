@@ -1613,3 +1613,36 @@ def test_picker_offers_the_referee_role_to_a_soccer_committee_only(client, tourn
     )
     assert response.status_code == 403
     assert not person.assignments.exists()
+
+
+def test_the_inline_save_takes_the_tournament_lock(host_client, tournament, monkeypatch):
+    import core.archive_views as archive_views
+
+    locked = []
+    real = archive_views.lock_tournament
+    monkeypatch.setattr(
+        archive_views, "lock_tournament", lambda pk, **kw: locked.append(pk) or real(pk, **kw)
+    )
+    person = PersonFactory(tournament=tournament)
+
+    host_client.post(_url("people_inline_assign", tournament), {"row": [person.pk]})
+
+    assert locked == [tournament.pk]
+
+
+def test_a_sport_filter_keeps_every_sport_group_and_only_that_types_league_groups(
+    host_client, tournament, vocabulary
+):
+    onstage = LeagueFactory(
+        tournament=tournament, name="Dance", abbrev="OSD", order=3, league_type="onstage"
+    )
+    RoleFactory(tournament=tournament, league=onstage, name="Dance Judge")
+
+    response = host_client.get(
+        _url("people", tournament), {"view": "grid", "league_type": "rescue"}
+    )
+
+    labels = [g.label for g in response.context["grid_groups"]]
+    assert labels[:3] == ["Rescue", "OnStage", "Soccer"]
+    assert "OSD · Dance" not in labels
+    assert "RES · Rescue" in labels
