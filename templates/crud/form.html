@@ -2,13 +2,14 @@
 {% load static %}
 {% comment %}
   Generic create / edit page. Context from core.web.crud.FormPageMixin:
-  form, form_title, submit_label, cancel_url, breadcrumbs; optional next_url
+  form, form_title, submit_label, cancel_url, page_crumb (the last crumb); optional next_url
   (core.web.nav); optional read_only (a viewer's rendering: no Save, the view disables the inputs); optional replace_confirm ({replaces, by, confirm}): the page shows what the save
   would replace, and its button then submits with confirm_replace=1. Override {% block form_fields %} to lay fields out by hand.
 {% endcomment %}
 
 {% block tournament_content %}
-{% block form_breadcrumb %}{% include "crud/_breadcrumbs.html" %}{% endblock %}
+{% block topbar_crumbs_extra %}{% if page_crumb %}<span class="sep">/</span><span class="cur">{{ page_crumb }}</span>{% endif %}{% endblock %}
+{% block form_top %}{% endblock %}
 {% block back_link %}{% include "_back_link.html" %}{% endblock %}
 <h2 class="h4 mb-3">{{ form_title }}</h2>
 {% block form_before %}{% endblock %}

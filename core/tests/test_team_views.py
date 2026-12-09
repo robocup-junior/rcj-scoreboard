@@ -103,7 +103,7 @@ def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournamen
         for abbrev in abbrevs
     ] or [create_league]
     body = client_for("host").get(url).content.decode()
-    assert all(f'href="{target}"' in body for target in targets)
+    assert all(f'href="{target}' in body for target in targets)
     assert (f'href="{create_league}"' in body) is not bool(abbrevs)
     scorer_body = client_for("referee").get(url).content.decode()
     assert not any(f'href="{target}"' in scorer_body for target in targets)
@@ -139,7 +139,7 @@ def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament
     Team.objects.all().delete()
     # The empty league keeps its New team button, and the page-level picker lists it too
     # (see the empty-state test).
-    hint = f'href="{_url("team_create", league)}"'
+    hint = f'href="{_url("team_create", league)}?next='
     assert hint in client_for("host").get(url).content.decode()
     assert hint not in client_for("referee").get(url).content.decode()
 
@@ -328,7 +328,7 @@ def test_teams_page_actions_sit_in_the_filter_bar(host_client, tournament):
     actions = body[body.index("fbar-actions") : body.index("</form>", body.index("fbar-actions"))]
     assert "Contact kinds" in actions and "Contact kinds" not in bar
     # one league: a plain link; two or more: the picker
-    assert f'href="{_url("team_create", one)}">New team</a>' in actions
+    assert f'href="{_url("team_create", one)}?next=' in actions
     assert "data-new-team-picker" not in actions
     LeagueFactory(tournament=tournament, abbrev="TWO")
     assert "data-new-team-picker" in host_client.get(url).content.decode()
@@ -422,3 +422,28 @@ def test_list_edit_delete_cancel_delete_still_returns_to_the_filtered_list(
     again = host_client.get(cancel).content.decode()
     delete_again = html.unescape(re.search(rf'href="({re.escape(delete)}[^"]*)"', again).group(1))
     assert host_client.post(delete_again).url == list_url
+
+
+def test_save_and_cancel_go_back_to_a_safe_next(host_client, league, team):
+    back = _tournament_url("team_list_all", league) + "?q=Goner"
+    nxt = quote(back)
+    for page in (_url("team_create", league), _url("team_edit", league, pk=team.pk)):
+        html_ = host_client.get(f"{page}?next={nxt}").content.decode()
+        assert f'href="{back}">Cancel</a>' in html_
+        assert f'<input type="hidden" name="next" value="{back}">' in html_
+    created = host_client.post(
+        _url("team_create", league), {"name": "Robonauts", "next": back, **BLANK}
+    )
+    assert created.url == back
+    saved = host_client.post(
+        _url("team_edit", league, pk=team.pk), {"name": "Goner", "next": back, **BLANK}
+    )
+    assert saved.url == back
+
+
+def test_save_and_cancel_ignore_an_unsafe_next(host_client, league, team):
+    edit = _url("team_edit", league, pk=team.pk)
+    page = host_client.get(f"{edit}?next=https://evil.example/").content.decode()
+    assert f'href="{_url("team_list", league)}">Cancel</a>' in page
+    saved = host_client.post(edit, {"name": "Goner", "next": "https://evil.example/", **BLANK})
+    assert saved.url == _url("team_list", league)

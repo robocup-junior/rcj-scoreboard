@@ -1,20 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Confirm tied cut line</span>{% endblock %}
+
 {% block tournament_content %}
-<nav aria-label="breadcrumb" class="mb-2">
-  <ol class="breadcrumb mb-0 small">
-    <li class="breadcrumb-item">
-      <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
-    </li>
-    <li class="breadcrumb-item">
-      <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-    </li>
-    <li class="breadcrumb-item">
-      <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-    </li>
-    <li class="breadcrumb-item active" aria-current="page">Confirm tied cut line</li>
-  </ol>
-</nav>
 
 <h2 class="h4 mb-3">Confirm qualification decided by start number</h2>
 

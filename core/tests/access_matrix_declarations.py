@@ -407,7 +407,6 @@ MEMBERS = frozenset(
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
-        "rescue:league",
         "rescue:stage",
         "soccer:stage_standings",
     }
