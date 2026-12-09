@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 from core.models import JoinLink, Role
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
-from core.people.service import permission_role, referee_role
+from core.people.service import give_role, permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -20,6 +20,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from soccer.tests.factories import RefereeFactory
 from tests.browser.conftest import open_picklist
 from tests.browser.picklist import pick
 
@@ -185,6 +186,42 @@ def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_
     page.reload()
     page.get_by_role("link", name="Grid", exact=True).click()
     expect(page.get_by_label(f"{inspector.label} for Ada Lovelace", exact=True)).to_be_checked()
+
+
+@pytest.mark.console_errors_ok("each refused save answers 400, which the browser logs")
+def test_a_refused_referee_role_stays_ticked_without_a_reload_line(host_page, smoke):
+    """Everyone refuses to take the last referee role (it deletes the referee record; the
+    person's page asks first): the row goes back to its saved state, in both layouts."""
+    tournament = smoke.tournament
+    role = referee_role(tournament)
+    referee = RefereeFactory(
+        tournament=tournament,
+        person__first_name="Rita",
+        person__last_name="Whistle",
+        person__league_type="soccer",
+        person__status=Person.Status.APPROVED,
+    )
+    give_role(referee.person, role)
+    page = host_page
+    dialog = page.locator(".rcj-dialog")  # an error opens the info dialog, never a toast
+
+    def refused(box):
+        with page.expect_response(lambda r: "inline" in r.url and r.request.method == "POST") as r:
+            box.click()
+        assert r.value.status == 400
+        expect(box).to_be_checked()
+        expect(dialog).to_contain_text("which asks you to confirm")
+        expect(dialog).not_to_contain_text("Reload the page")
+        _confirm_dialog(page)
+
+    page.goto(_url("people", tournament))
+    row = page.get_by_role("row").filter(has_text="Rita Whistle")
+    row.get_by_role("button", name="Roles of Rita Whistle").click()
+    refused(row.get_by_role("checkbox", name=role.label))
+    expect(row.locator("[data-role-summary]")).to_have_text(role.label)
+
+    page.get_by_role("link", name="Grid", exact=True).click()
+    refused(page.get_by_label(f"{role.label} for Rita Whistle", exact=True))
 
 
 def test_join_link_created_edited_and_auto_approved_gives_its_roles(

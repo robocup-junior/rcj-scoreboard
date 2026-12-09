@@ -641,7 +641,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
             with transaction.atomic():
                 granted = [self.save_row(p, types[p.pk], held[p.pk]) for p in people]
         except ValidationError as exc:
-            return self.respond(request, " ".join(exc.messages), ok=False)
+            return self.respond(request, " ".join(exc.messages), ok=False, revert=True)
         except IntegrityError:
             return self.respond(
                 request,
@@ -692,7 +692,8 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
         refuse_referee_loss(person, wanted, shown=shown)  # the person's page asks first
         return person, assign_roles(person, wanted, by=self.request.user, shown=shown)
 
-    def respond(self, request, message: str, *, ok: bool, status: int | None = None):
+    def respond(self, request, message: str, *, ok: bool, status=None, revert=False):
+        """``revert``: a refusal that saved nothing, so the row goes back as it was saved."""
         if request.headers.get("X-Requested-With") == "fetch":
             # The counts move with every save, so hand back fresh markup for them.
             stats = render_to_string(
@@ -701,7 +702,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
                 request=request,
             )
             return JsonResponse(
-                {"ok": ok, "message": message, "stats": stats},
+                {"ok": ok, "message": message, "stats": stats, "revert": revert},
                 status=status or (200 if ok else 400),
             )
         if status == 403:
