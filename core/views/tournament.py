@@ -33,6 +33,7 @@ from core.models import (
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.people.applications import decidable_count, decidable_requests
+from core.people.join_links import may_see_join_links
 from core.people.models import Person
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
@@ -54,6 +55,7 @@ from core.setup.todo import TodoContext, build_panel, tournament_todo
 from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
+from core.views.join import join_links
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
@@ -221,6 +223,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
                 ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
+        ctx["join_links"] = (
+            join_links(self.request, self.tournament)
+            if may_see_join_links(self.request.user, self.tournament, self.staff)
+            else []
+        )
         ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         # VA-03: someone who already holds a role has no use for "Request to volunteer".
         ctx["can_request_to_volunteer"] = not self.staff.has_role

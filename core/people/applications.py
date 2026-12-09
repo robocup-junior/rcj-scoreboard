@@ -420,8 +420,13 @@ SENTENCES = {
     ),
     "links_none": "No join link is on.",
     "shown_on": (
-        "Organizers, staff, referees and volunteers see these links and QR codes on the tournament "
-        "page, so they can show them to someone who turns up."
+        "Organizers, staff, referees and volunteers who may accept applications see these links as "
+        "QR codes on the tournament page, so they can show them to someone who turns up."
+    ),
+    "shown_on_staff": (
+        "Organizers, staff and referees see these links as QR codes on the tournament page, so "
+        "they can show them to someone who turns up. Volunteers do not: they cannot accept "
+        "applications here."
     ),
     "shown_on_no_link": "Members would see the join links on the tournament page, but none is on.",
     "shown_off": "Only organizers see the join links (under People).",
@@ -491,7 +496,12 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
     if not live:
         lines.append(S["links_none"])
     if state["show_join_link_to_members"]:
-        lines.append(S["shown_on"] if live else S["shown_on_no_link"])
+        if not live:
+            lines.append(S["shown_on_no_link"])
+        elif state["volunteers_may_decide_requests"]:
+            lines.append(S["shown_on"])
+        else:
+            lines.append(S["shown_on_staff"])
     else:
         lines.append(S["shown_off"])
 

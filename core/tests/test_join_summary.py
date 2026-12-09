@@ -120,3 +120,25 @@ def test_a_stale_key_marks_nothing(client, tournament):
     done = reverse("tournament:join_warning_done", kwargs={"slug": tournament.slug})
     client.post(done, {"key": "volunteers:direct_join:nope"})
     assert not TodoDismissal.objects.exists()
+
+
+def test_the_shown_sentence_names_who_sees_the_card(tournament):
+    link = _at_once(tournament)
+    on = join_summary(tournament, [link])["lines"][3]
+    assert on == SENTENCES["shown_on"] and "volunteers who may accept applications" in on
+    tournament.volunteers_may_decide_requests = False
+    off = join_summary(tournament, [link])["lines"][3]
+    assert off == SENTENCES["shown_on_staff"]
+    assert "Organizers, staff and referees" in off and "Volunteers do not" in off
+
+
+def test_a_link_shown_in_the_card_counts_as_passed_on_for_the_warning_and_the_note(tournament):
+    """Members see an at-once link in the Invite people card: nobody has to wait, so neither the
+    volunteers' warning nor the "nobody can join" note applies; hide it and they do."""
+    tournament.accept_volunteer_requests = False
+    link = _at_once(tournament)
+    assert not join_summary(tournament, [link])["warning"]
+    tournament.volunteers_may_decide_requests = False
+    assert not join_summary(tournament, [link])["note"]
+    tournament.show_join_link_to_members = False
+    assert join_summary(tournament, [link])["note"] == SENTENCES["note"]

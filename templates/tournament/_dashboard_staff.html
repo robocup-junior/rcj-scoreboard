@@ -1,8 +1,8 @@
 {% load static tz ui %}{% comment %}
   The workspace dashboard of a committee member or host: one column, top to bottom. First the
   tournament's facts (with Edit settings, visibility and the public link), then its leagues; then what
-  is waiting (setup banner, applications, requests, to-dos per league, the next calendar items), then
-  the email-reminder switch. A to-do card is open while something needed is left for the viewer and
+  is waiting (setup banner, applications, requests, to-dos per league), then the Invite people card
+  (a tool for the day, after the work), the next calendar items and the email-reminder switch. A to-do card is open while something needed is left for the viewer and
   folded otherwise; the browser remembers each card's choice.
 {% endcomment %}
 <div class="dash-col">
@@ -108,6 +108,8 @@
   {% include "tournament/_dashboard_approvals.html" %}
 
   {% include "tournament/_dashboard_todo.html" %}
+
+  {% include "tournament/_dashboard_invite.html" %}
 
   {% card title="Next calendar items" count=next_events|length|add:events_more id="next-events" heading=2 flush=True %}
     {% card_actions %}{% if "schedule.view" in caps %}<a class="btn btn-sm" href="{% url 'tournament:calendar' slug=tournament.slug %}">Open calendar</a>{% endif %}{% endcard_actions %}

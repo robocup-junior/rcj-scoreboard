@@ -9,9 +9,11 @@ deleted default link is not created again at all (:func:`forget_default`).
 from __future__ import annotations
 
 from core.models import JoinLink, League, TodoDismissal
+from core.people.applications import peer_roles
 from core.people.models import Role
 from core.people.service import permission_role
 from core.roles import ROLES
+from core.scopes import is_linked_referee
 
 NO_ROLES_WARNING = "No roles: whoever joins gets nothing to do."
 
@@ -28,6 +30,29 @@ def discipline_roles(tournament, league_type: str) -> list[Role]:
         for r in ROLES.values()
         if r.sport.value == league_type and not r.committee
     ]
+
+
+def may_see_join_links(user, tournament, staff) -> bool:
+    """Whether the dashboard's "Invite people" card (the join links as QR codes) shows to ``user``.
+
+    Only while the host shows the links to members (``show_join_link_to_members``), the
+    tournament is not archived and its people do not come from the slot manager (which serves no
+    join links). Then: organizers (and admins), staff with a role, linked referees, and volunteers
+    who may decide applications (``core.people.applications.peer_roles``: the host allows it and
+    they hold a role of a sport). Nobody else: not the public, not other volunteers.
+    """
+    if (
+        not tournament.show_join_link_to_members
+        or tournament.uses_slot_manager
+        or tournament.is_archived
+        or not user.is_authenticated
+    ):
+        return False
+    return (
+        staff.has_role
+        or is_linked_referee(user, tournament.slug)
+        or peer_roles(user, tournament).exists()
+    )
 
 
 def _forgotten_key(league_type: str) -> str:

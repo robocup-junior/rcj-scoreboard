@@ -243,12 +243,10 @@ class TestSidebarAndMembers:
         labels = self._labels(host_client, tournament)
         assert "Join links" not in labels and "Everyone" in labels
 
-    def test_the_tournament_page_shows_no_join_link_in_either_mode(
-        self, host_client, tournament, link
-    ):
-        assert link.code not in host_client.get(_url("dashboard", tournament)).content.decode()
+    def test_members_are_shown_no_link_on_the_tournament_page(self, host_client, tournament, link):
+        assert host_client.get(_url("dashboard", tournament)).context["join_links"]
         _slot_manager(tournament)
-        assert link.code not in host_client.get(_url("dashboard", tournament)).content.decode()
+        assert host_client.get(_url("dashboard", tournament)).context["join_links"] == []
 
     def test_the_referees_page_does_not_point_to_join_links(self, host_client, tournament):
         assert (

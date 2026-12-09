@@ -48,6 +48,7 @@
 
 {% include "tournament/_dashboard_approvals.html" %}
 {% include "tournament/_dashboard_todo.html" %}
+{% include "tournament/_dashboard_invite.html" %}
 
 {% if schedule_teams %}
 <div class="panel team-finder" aria-labelledby="finder-title">
@@ -101,6 +102,6 @@
 
 {% include "tournament/_dashboard_notify.html" %}
 
-{% if volunteer_link and show_help %}
+{% if join_links or volunteer_link and show_help %}
   <script src="{% static 'js/join_link.js' %}" defer></script>
 {% endif %}

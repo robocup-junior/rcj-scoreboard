@@ -1,0 +1,23 @@
+{% load ui %}{% comment %}
+  The "Invite people" card: each live join link as its QR code with the link below it and a Copy
+  button, nothing else (the code, roles and settings are on People > Join links). ``join_links`` is
+  only filled for people who may hand the links out (core.people.join_links.may_see_join_links);
+  the page loads js/join_link.js for the Copy button.
+{% endcomment %}
+{% if join_links %}
+  {% card title="Invite people" id="invite" heading=2 collapsible=True remember=True %}
+    <div class="dash-invite">
+      {% for entry in join_links %}
+        <div class="dash-invite-link">
+          <h3 class="h6">{{ entry.link.label }}</h3>
+          <div class="join-qr">{{ entry.qr_svg }}</div>
+          <div class="join-url-row">
+            <input id="join-url-{{ entry.link.pk }}" class="form-control form-control-sm mono" type="text" readonly aria-label="Join link: {{ entry.link.label }}" value="{{ entry.url }}" onfocus="this.select()">
+            {# Shown by join_link.js once the clipboard API is available. #}
+            <button type="button" class="btn btn-sm" data-copy-target="join-url-{{ entry.link.pk }}" hidden>Copy</button>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% endcard %}
+{% endif %}

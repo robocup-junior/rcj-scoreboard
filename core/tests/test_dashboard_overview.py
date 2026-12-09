@@ -194,16 +194,18 @@ def test_the_calendar_card_counts_what_is_left_beyond_the_five(host_client, tour
 def test_the_staff_dashboard_is_one_column_tournament_then_leagues_then_the_work(
     client_for, tournament, role
 ):
+    from core.models import JoinLink
     from core.tests.factories import LeagueFactory
 
     LeagueFactory(tournament=tournament, abbrev="OCQ", league_type="soccer")
+    JoinLink.create_for(tournament, label="Helpers")
     html = _dashboard(client_for(role), tournament)
     assert 'class="dash-col"' in html and "dash-grid" not in html and "dash-side" not in html
     order = [
         html.index('id="tournament-facts"'),
         html.index('id="leagues-card"'),
         html.index('id="todo-dashboard"'),
+        html.index('id="invite"'),  # a tool for the day: after the to-do cards
         html.index('id="next-events"'),
     ]
     assert order == sorted(order)
-    assert "Invite people" not in html

@@ -708,16 +708,98 @@ class TestRefereePagePointsToJoinLinks:
         assert "js/join_link.js" not in html
 
 
-class TestDashboardHasNoInviteCard:
-    """The join links live on People > Join links; the dashboard shows no link, code or QR."""
+class TestDashboardInvite:
+    """The "Invite people" card: each live join link as a QR code with the link and Copy, shown to
+    those who can hand it out while the host shows the links to members."""
 
-    @pytest.mark.parametrize("role", ["host", "referee", "region_admin", "viewer", "anon"])
-    def test_no_role_sees_a_link_code_or_qr_there(self, client_for, public_tournament, code, role):
-        url = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-        html = client_for(role).get(url).content.decode()
+    def _html(self, client, tournament):
+        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        return client.get(url).content.decode()
+
+    def _volunteer(self, client, tournament, *, sport_role):
+        """An approved volunteer with no staff permission: with a role of a sport (the kind that
+        decides applications when the host allows it) or with a general role only."""
+        from core.tests.factories import PersonFactory, RoleAssignmentFactory
+
+        user = UserFactory()
+        person = PersonFactory(tournament=tournament, user=user, status="approved")
+        league = LeagueFactory(tournament=tournament, abbrev="VQ") if sport_role else None
+        RoleAssignmentFactory(
+            person=person, role=RoleFactory(tournament=tournament, league=league, name="Helper")
+        )
+        client.force_login(user)
+        return client
+
+    @pytest.mark.parametrize(
+        ("role", "shown"),
+        [
+            ("host", True),
+            ("region_admin", True),
+            ("soccer.committee", True),
+            ("soccer.inspector", True),
+            ("referee", True),
+            ("viewer", False),
+            ("anon", False),
+        ],
+    )
+    def test_who_sees_it(self, client_for, public_tournament, code, role, shown):
+        html = self._html(client_for(role), public_tournament)
+        assert ("Invite people" in html) is shown
+        assert (code in html) is shown
+
+    def test_a_volunteer_sees_it_only_when_volunteers_may_decide_applications(
+        self, client, public_tournament, code
+    ):
+        self._volunteer(client, public_tournament, sport_role=True)
+        public_tournament.volunteers_may_decide_requests = False
+        public_tournament.save()
+        assert "Invite people" not in self._html(client, public_tournament)
+        public_tournament.volunteers_may_decide_requests = True
+        public_tournament.save()
+        html = self._html(client, public_tournament)
+        assert "Invite people" in html and code in html
+
+    def test_a_plain_volunteer_never_sees_it(self, client, public_tournament, code):
+        public_tournament.volunteers_may_decide_requests = True
+        public_tournament.save()
+        self._volunteer(client, public_tournament, sport_role=False)
+        html = self._html(client, public_tournament)
         assert "Invite people" not in html and code not in html
-        if role not in ("anon", "viewer"):  # they see the public volunteer link instead
-            assert QR_MARKER not in html
+
+    def test_it_is_one_block_per_live_link_with_qr_link_and_copy_and_nothing_else(
+        self, client_for, public_tournament, code
+    ):
+        second = JoinLink.create_for(public_tournament, label="Helpers")
+        gone = JoinLink.create_for(public_tournament, label="Switched off")
+        gone.active = False
+        gone.save()
+        html = self._html(client_for("host"), public_tournament)
+        card = html.split('id="invite"', 1)[1].split("</details>", 1)[0]
+        assert card.count(QR_MARKER) == 2  # the fixture's link and Helpers
+        assert "Helpers" in card and "Switched off" not in card
+        assert second.code in card and code in card  # the link is in the field below its QR
+        assert card.count(" hidden>Copy</button>") == 2  # the script shows Copy
+        assert "js/join_link.js" in html
+        # nothing but the links: no code line, roles or settings
+        assert "Or enter the code" not in card and "Roles" not in card
+
+    def test_hidden(self, client_for, tournament, code):
+        referee = client_for("referee")
+        tournament.show_join_link_to_members = False
+        tournament.save()
+        hidden = {"setting_off": self._html(referee, tournament)}
+        hidden["setting_off_host"] = self._html(client_for("host"), tournament)
+        tournament.show_join_link_to_members = True
+        tournament.is_archived = True
+        tournament.save()
+        hidden["archived"] = self._html(referee, tournament)
+        tournament.is_archived = False
+        tournament.save()
+        _switch_off(tournament)
+        hidden["joining_off"] = self._html(referee, tournament)
+        for state, html in hidden.items():
+            assert "Invite people" not in html, state
+            assert QR_MARKER not in html, state
 
 
 def test_an_auto_approve_link_never_grants_a_committee_role(client, joiner, tournament):
