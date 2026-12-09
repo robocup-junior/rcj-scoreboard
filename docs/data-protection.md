@@ -146,6 +146,23 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     on its history row so that "Apply anyway" applies exactly what an organizer saw, for up to ten
     minutes. The stored copy is cleared once a later attempt replaces it.
 
+- **Retracted and no-show applications** (#590, decided 2026-12-09):
+  - *Deleting an application always goes through the organizers.* A volunteer's "Retract
+    application" only asks (with an optional reason) and can be cancelled while it is pending;
+    an organizer deletes the application on the person's page ("Delete application"), whether
+    or not a request is pending.
+  - *What stays:* deleting it keeps a marker with the volunteer's first and last name, e-mail
+    (lowercased), the kind (retracted, or did not show up), the reason they gave (or the
+    organizer's), the date and the organizer who recorded it. Nothing else.
+  - *Why:* so the organizers do not spend volunteer coordination again on people who retracted
+    or did not show up. Legal basis: legitimate interest, Art. 6(1)(f) GDPR. The application
+    form and the retract form say so in one sentence.
+  - *Who sees it:* only this tournament's organizers, on the person's page and on Volunteer
+    applications of a later application with the same e-mail. Not committees, not other
+    tournaments (see #602).
+  - *How long:* kept until deleted by hand for now; automatic deletion is #601.
+  - *Audit log:* the marker's reason is masked like a person's notes.
+
 ## Open
 
 - **Retention of team contact and mentor emails in the audit log.** Whether and when those
