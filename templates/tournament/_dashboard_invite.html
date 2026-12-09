@@ -1,7 +1,7 @@
 {% load ui %}{% comment %}
   The "Invite people" card: each live join link as its QR code with the link below it and a Copy
   button, nothing else (the code, roles and settings are on People > Join links). ``join_links`` is
-  only filled for people who may hand the links out (core.people.join_links.may_see_join_links);
+  only filled for people who may hand the links out (core.people.join_links.shown_join_links);
   the page loads js/join_link.js for the Copy button.
 {% endcomment %}
 {% if join_links %}

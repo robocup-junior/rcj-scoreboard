@@ -14,7 +14,7 @@ from django.urls import reverse
 
 from core.forms.join import VolunteerForm
 from core.models import JoinLink, PendingToast, TournamentMembership
-from core.people.models import Person
+from core.people.models import Person, Role
 from core.people.service import referee_role
 from core.tests.factories import (
     LeagueFactory,
@@ -716,13 +716,13 @@ class TestDashboardInvite:
         url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         return client.get(url).content.decode()
 
-    def _volunteer(self, client, tournament, *, sport_role):
-        """An approved volunteer with no staff permission: with a role of a sport (the kind that
-        decides applications when the host allows it) or with a general role only."""
+    def _volunteer(self, client, tournament, *, sport_role, status="approved"):
+        """A volunteer with no staff permission: with a role of a sport (the kind that decides
+        applications when the host allows it) or with a general role only."""
         from core.tests.factories import PersonFactory, RoleAssignmentFactory
 
         user = UserFactory()
-        person = PersonFactory(tournament=tournament, user=user, status="approved")
+        person = PersonFactory(tournament=tournament, user=user, status=status)
         league = LeagueFactory(tournament=tournament, abbrev="VQ") if sport_role else None
         RoleAssignmentFactory(
             person=person, role=RoleFactory(tournament=tournament, league=league, name="Helper")
@@ -738,26 +738,64 @@ class TestDashboardInvite:
             ("soccer.committee", True),
             ("soccer.inspector", True),
             ("referee", True),
+            ("reviewer_row", False),  # reviews Rescue documents: not a Soccer link
             ("viewer", False),
             ("anon", False),
         ],
     )
     def test_who_sees_it(self, client_for, public_tournament, code, role, shown):
+        """``code`` is a Soccer referee link: Soccer people see it, Rescue people do not."""
+        LeagueFactory(tournament=public_tournament, abbrev="RQ", league_type="rescue")
         html = self._html(client_for(role), public_tournament)
         assert ("Invite people" in html) is shown
         assert (code in html) is shown
 
-    def test_a_volunteer_sees_it_only_when_volunteers_may_decide_applications(
+    def test_reviewer_row_staff_sees_the_links_of_their_reviewed_sport(
+        self, client_for, public_tournament
+    ):
+        LeagueFactory(tournament=public_tournament, abbrev="RQ", league_type="rescue")
+        rescue = JoinLink.create_for(
+            public_tournament,
+            label="Rescue helpers",
+            roles=[
+                Role.objects.create(
+                    tournament=public_tournament, name="Maze helper", sport="rescue"
+                )
+            ],
+        )
+        html = self._html(client_for("reviewer_row"), public_tournament)
+        assert "Invite people" in html and rescue.code in html
+
+    def test_a_pending_sport_volunteer_and_a_pending_referee_see_no_card(
         self, client, public_tournament, code
     ):
+        public_tournament.volunteers_may_decide_requests = True
+        public_tournament.save()
+        self._volunteer(client, public_tournament, sport_role=True, status="applied")
+        assert "Invite people" not in self._html(client, public_tournament)
+        user = UserFactory()
+        RefereeFactory(tournament=public_tournament, person__user=user, person__status="applied")
+        client.force_login(user)
+        assert "Invite people" not in self._html(client, public_tournament)
+
+    def test_a_volunteer_sees_it_only_when_volunteers_may_decide_applications(
+        self, client, public_tournament
+    ):
         self._volunteer(client, public_tournament, sport_role=True)
+        # A link of the volunteer's own league (their role's sport), and one with no roles.
+        vq = public_tournament.leagues.get(abbrev="VQ")
+        link = JoinLink.create_for(
+            public_tournament,
+            label="Mine",
+            roles=[RoleFactory(tournament=public_tournament, league=vq, name="Mine")],
+        )
         public_tournament.volunteers_may_decide_requests = False
         public_tournament.save()
         assert "Invite people" not in self._html(client, public_tournament)
         public_tournament.volunteers_may_decide_requests = True
         public_tournament.save()
         html = self._html(client, public_tournament)
-        assert "Invite people" in html and code in html
+        assert "Invite people" in html and link.code in html
 
     def test_a_plain_volunteer_never_sees_it(self, client, public_tournament, code):
         public_tournament.volunteers_may_decide_requests = True
@@ -765,6 +803,37 @@ class TestDashboardInvite:
         self._volunteer(client, public_tournament, sport_role=False)
         html = self._html(client, public_tournament)
         assert "Invite people" not in html and code not in html
+
+    def test_members_see_only_the_links_of_their_own_sports(self, client_for, public_tournament):
+        """Organizers see every link. The rest see the links whose roles all belong to their
+        sports, and links with no sport; a link mixing sports needs every one of them."""
+        LeagueFactory(tournament=public_tournament, abbrev="RQ", league_type="rescue")
+        soccer = referee_role(public_tournament)
+        rescue = Role.objects.create(tournament=public_tournament, name="Maze", sport="rescue")
+        general = Role.objects.create(tournament=public_tournament, name="Desk")
+        links = {
+            "soccer": JoinLink.create_for(public_tournament, label="Soccer", roles=[soccer]),
+            "rescue": JoinLink.create_for(public_tournament, label="Rescue", roles=[rescue]),
+            "general": JoinLink.create_for(public_tournament, label="General", roles=[general]),
+            "bare": JoinLink.create_for(public_tournament, label="Bare"),
+            "soccer+general": JoinLink.create_for(
+                public_tournament, label="SoccerPlus", roles=[soccer, general]
+            ),
+            "mixed": JoinLink.create_for(public_tournament, label="Mixed", roles=[soccer, rescue]),
+        }
+
+        def seen(role):
+            html = self._html(client_for(role), public_tournament)
+            return {name for name, link in links.items() if link.code in html}
+
+        assert seen("host") == set(links)
+        assert seen("referee") == {"soccer", "general", "bare", "soccer+general"}
+        assert seen("soccer.committee") == {"soccer", "general", "bare", "soccer+general"}
+        assert seen("reviewer_row") == {"rescue", "general", "bare"}
+        # The results desk holds Soccer and Rescue: the mixed link too.
+        assert seen("scorer") == set(links)
+        # Nothing but sport-free links: a Rescue committee does not see the Soccer referee link.
+        assert seen("rescue.committee") == {"rescue", "general", "bare"}
 
     def test_it_is_one_block_per_live_link_with_qr_link_and_copy_and_nothing_else(
         self, client_for, public_tournament, code

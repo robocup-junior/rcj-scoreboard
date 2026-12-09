@@ -129,7 +129,8 @@ def test_the_shown_sentence_names_who_sees_the_card(tournament):
     tournament.volunteers_may_decide_requests = False
     off = join_summary(tournament, [link])["lines"][3]
     assert off == SENTENCES["shown_on_staff"]
-    assert "Organizers, staff and referees" in off and "Volunteers do not" in off
+    assert "Staff and referees see only the links of their own sport" in off
+    assert "Volunteers do not" in off
 
 
 def test_a_link_shown_in_the_card_counts_as_passed_on_for_the_warning_and_the_note(tournament):

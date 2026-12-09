@@ -1,7 +1,8 @@
 {% load static ui picklist_tags %}{% comment %}
   The dashboard of visitors and of people below the committee (referees, judges, volunteers, team
   mentors): the hero is in dashboard.html; here first what is theirs (tasks, requests they may decide),
-  then the finder, calendar and leagues, then the ways to help or to invite.
+  then Invite people (only for those who may hand the join links out), the finder, calendar and
+  leagues, then the ways to help.
 {% endcomment %}
 {% if request.user.is_authenticated %}{% if nav_my_matches_url or nav_my_reviews_url or nav_my_inspections_url or nav_my_interviews_url or "results.enter" in nav_soccer_caps or my_tasks.teams or my_tasks.pending_request or "schedule.view" in nav_caps or "mail.send" in nav_caps %}
 <div class="panel dash-tasks" aria-labelledby="tasks-title" data-my-tasks>

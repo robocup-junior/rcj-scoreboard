@@ -93,9 +93,9 @@ class Tournament(models.Model):
         "Show the referee join link to members",
         default=True,
         help_text=(
-            "Organizers, staff and referees of this tournament see the join links as QR "
-            "codes in an Invite people card on its main page, so they can hand them out. "
-            "Volunteers see it only when they may accept applications. Organizers always "
+            "Organizers see every join link as a QR code in an Invite people card on the "
+            "main page. Staff and referees see the links of their own sport (and links with "
+            "no sport), and so do volunteers who may accept applications. Organizers always "
             "find the links under People, Join links."
         ),
     )

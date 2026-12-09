@@ -10,6 +10,7 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import JoinLink, Role
+from core.people.applications import SENTENCES
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.people.service import permission_role, referee_role
@@ -181,6 +182,24 @@ def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_
     page.reload()
     page.get_by_role("link", name="Grid", exact=True).click()
     expect(page.get_by_label(f"{inspector.label} for Ada Lovelace", exact=True)).to_be_checked()
+
+
+def test_the_live_summary_names_who_sees_the_invite_card_as_the_server_does(host_page, smoke):
+    """With volunteers not deciding applications, the sentence after a switch is changed (the
+    script's own text, not the server's) says volunteers see no link."""
+    tournament = smoke.tournament
+    tournament.volunteers_may_decide_requests = False
+    tournament.save()
+    JoinLink.create_for(tournament, label="Saturday helpers", roles=[referee_role(tournament)])
+    page = host_page
+    page.goto(_url("join_links", tournament))
+    shown = page.locator("[data-join-lines] li").last  # the "who sees the links" line
+    expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the server's, before any change
+
+    page.get_by_label("Show the join links to members", exact=True).uncheck()
+    expect(shown).to_have_text(SENTENCES["shown_off"])
+    page.get_by_label("Show the join links to members", exact=True).check()
+    expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the script's, after a change
 
 
 def test_join_link_created_edited_and_auto_approved_gives_its_roles(
