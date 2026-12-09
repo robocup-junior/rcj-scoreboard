@@ -9,8 +9,9 @@
 // (Shift: 50); a burst of presses is one undo step, as is one drag and one duplicate. The undo stack lives in
 // memory (50 steps) and each step puts back only what it touched: positions, or the removal of the copies.
 // Duplicate (Ctrl/Cmd+D on the canvas or a node, or the toolbar button [data-rg-duplicate]) copies the selected
-// nodes with their settings, label and binds (the check allows two nodes on one judge field), 40 graph px down
-// and right, with the links between them re-pointed to the copies; links to other nodes are not copied. The Final
+// nodes with their settings and label but not their bind (a copy is wired later, in the map builder or judge
+// screen designer; until then the check gives it the no-binds note), 40 graph px down and right,
+// with the links between them re-pointed to the copies; links to other nodes are not copied. The Final
 // score is never copied. The copies become the selection. It only edits the draft.
 (function () {
   "use strict";
@@ -155,6 +156,7 @@
     var copies = originals.map(function (n) {
       var c = copyOf(n);
       c.id = RG.newId(n.type);
+      if (c.binds) c.binds = "";
       ids[n.id] = c.id;
       if (n.pos) c.pos = { x: n.pos.x + OFFSET, y: n.pos.y + OFFSET };
       RG.state.ports[c.id] = copyOf(RG.state.ports[n.id] || []); // drawn at once; the next check replaces them

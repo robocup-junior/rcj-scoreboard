@@ -570,32 +570,30 @@ def test_the_final_score_cannot_be_duplicated(editor):
     assert [n["type"] for n in nodes].count("final") == 1
 
 
-def test_a_copy_keeps_the_input_bind_and_the_check_accepts_both(editor):
+def test_a_copy_loses_the_input_bind_and_gets_the_no_binds_note(editor):
     page, _ = editor
-    # Two nodes on one judge field are allowed: the check only clears a bind that does not fit the node.
     rg.bare_canvas(page, [("a", "count", 20, 40)])
     page.evaluate(
         "RuleGraph.update((g) => { g.nodes.find((n) => n.id === 'a').binds = 'line.lops_evac'; })"
     )
     page.locator("#rg-node-a .rg-node-head").click()
 
-    def two_binds(r):
-        body = r.request.post_data or ""
-        return (
-            r.request.method == "POST"
-            and "action=check" in body
-            and body.count("line.lops_evac") == 2
-        )
+    def checked_copy(r):
+        if r.request.method != "POST" or "action=check" not in (r.request.post_data or ""):
+            return False
+        return any(p["code"] == "no-binds" and p["nodes"] != ["a"] for p in r.json()["problems"])
 
-    with page.expect_response(two_binds) as answer:
+    with page.expect_response(checked_copy) as answer:
         page.keyboard.press("Control+d")
-    copy = rg.graph(page)["nodes"][-1]
-    assert copy["id"] != "a" and copy["binds"] == "line.lops_evac"
-    problems = answer.value.json()["problems"]  # the check's answer for the two nodes
-    assert all(p["code"] != "bind-cleared" for p in problems)
-    assert not [
-        p for p in problems if p["code"] == "no-binds" and {"a", copy["id"]} & set(p["nodes"])
-    ]
+    nodes = rg.graph(page)["nodes"]
+    copy = nodes[-1]
+    assert copy["id"] != "a" and copy["binds"] == ""
+    assert (
+        next(n for n in nodes if n["id"] == "a")["binds"] == "line.lops_evac"
+    )  # the original keeps it
+    notes = [p for p in answer.value.json()["problems"] if p["code"] == "no-binds"]
+    assert [p["nodes"] for p in notes] == [[copy["id"]]]
+    assert "is not linked to a field of the judge screen" in notes[0]["message"]
 
 
 # ---- palette -----------------------------------------------------------------------------------------

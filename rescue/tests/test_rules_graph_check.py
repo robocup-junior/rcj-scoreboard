@@ -224,6 +224,9 @@ def test_an_input_without_binds_is_a_note():
     g["nodes"][1]["binds"] = ""
     p = one(g, "no-binds")
     assert (p.level, p.nodes) == ("note", ["exit"])
+    assert (
+        "is not linked to a field of the judge screen" in p.message
+    )  # also what a duplicated input shows
 
 
 def test_a_bind_on_a_calculation_node_is_cleared_with_a_note_and_the_graph_is_untouched():
