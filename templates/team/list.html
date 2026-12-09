@@ -54,7 +54,7 @@
             <span class="row-actions row-actions-pair">
               {% if "league.configure" in caps %}
                 <a class="btn btn-sm btn-outline-secondary"
-                   href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
+                   href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
               {% endif %}
               {% team_portal_actions team %}
             </span>

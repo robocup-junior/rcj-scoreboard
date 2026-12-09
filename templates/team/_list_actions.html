@@ -3,7 +3,7 @@
 {% if addable_leagues|length == 1 %}
   {% with lg=addable_leagues.0 %}<a class="btn btn-primary btn-sm" href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}">New team</a>{% endwith %}
 {% elif addable_leagues %}
-  <details class="fbar-menu" data-new-team-picker>
+  <details class="fbar-menu" data-new-team-picker data-popover>
     <summary class="btn btn-primary btn-sm">New team</summary>
     <div class="fbar-menu-pop" role="group" aria-label="Pick the league of the new team">
       <p class="mb-2">Which league is the new team in?</p>

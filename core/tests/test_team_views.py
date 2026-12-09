@@ -220,6 +220,23 @@ def test_delete_confirms_then_deletes(host_client, league, team):
     assert not Team.objects.filter(pk=team.pk).exists()
 
 
+def test_delete_page_cancels_back_to_the_editor_and_returns_to_next(host_client, league, team):
+    url = _url("team_delete", league, pk=team.pk)
+    page = host_client.get(f"{url}?next=/t/x/teams/%3Fq%3Dab").content.decode()
+    assert f'href="{_url("team_edit", league, pk=team.pk)}">Cancel</a>' in page
+    assert host_client.post(f"{url}?next=/t/x/teams/%3Fq%3Dab").url == "/t/x/teams/?q=ab"
+    assert not Team.objects.filter(pk=team.pk).exists()
+
+
+def test_edit_links_carry_the_list_and_the_editor_passes_it_to_delete(host_client, league, team):
+    list_url = _tournament_url("team_list_all", league) + "?q=Goner"
+    edit = _url("team_edit", league, pk=team.pk)
+    nxt = quote(list_url)
+    assert f'href="{edit}?next={nxt}"' in host_client.get(list_url).content.decode()
+    page = host_client.get(f"{edit}?next={nxt}").content.decode()
+    assert f'href="{_url("team_delete", league, pk=team.pk)}?next={quote(list_url)}"' in page
+
+
 def test_delete_blocked_by_stage_entry(host_client, league, team):
     StageEntryFactory(stage=StageFactory(league=league), team=team)
     response = host_client.post(_url("team_delete", league, pk=team.pk))

@@ -32,7 +32,7 @@ from core.web.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
-from documents.portal import can_view_as_team
+from documents.portal import can_view_as_team_cached
 from inspection.service import team_inspection_statuses
 from soccer.models import Match
 from soccer.referees.assignments import (
@@ -54,8 +54,8 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         first = ctx["teams"][0] if ctx["teams"] else None
-        ctx["can_view_as"] = bool(first) and can_view_as_team(
-            self.request.user, first, self.tournament
+        ctx["can_view_as"] = bool(first) and can_view_as_team_cached(
+            self.request, first, self.tournament
         )
         names = contact_kinds.name_map(self.league.tournament)
         for team in ctx["teams"]:
@@ -230,7 +230,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                 league.pk
                 for league, league_teams in groups.items()
                 if league_teams
-                and can_view_as_team(self.request.user, league_teams[0], self.tournament)
+                and can_view_as_team_cached(self.request, league_teams[0], self.tournament)
             },
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             region_choices=list(region_names.items()),
@@ -439,7 +439,9 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
         return f"New team in {self.league.name}"
 
 
-class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
+class TeamUpdateView(TournamentLockedPostMixin, NextUrlMixin, _TeamFormMixin, UpdateView):
+    """``next`` only reaches the Delete link; Save and Cancel still end on the league list."""
+
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict.
 

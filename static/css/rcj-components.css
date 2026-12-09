@@ -301,10 +301,13 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 .fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
 .fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
 .fbar-actions { display: flex; gap: 6px; align-self: end; }  /* the page's own buttons (Table/Grid, Add person …), after the count, level with the inputs */
-.fbar-menu { position: relative; }
+.fbar-row { position: relative; }  /* the menu below anchors to the bar, so it stays inside the screen at every width */
+.fbar-menu { position: static; }
 .fbar-menu > summary { list-style: none; cursor: pointer; }
 .fbar-menu > summary::-webkit-details-marker { display: none; }
-.fbar-menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 15rem; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); font-size: 13px; text-transform: none; letter-spacing: 0; }
+.fbar-menu-pop { position: absolute; right: 12px; max-width: calc(100% - 24px); top: calc(100% - 6px); z-index: 20; min-width: 15rem; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); font-size: 13px; text-transform: none; letter-spacing: 0; }
+.fbar-menu-pop a { display: block; padding: 3px 0; }
+@media (max-width: 760px) { .fbar-menu-pop a { padding: 11px 0; min-height: 44px; } }
 .fbar-actions .btn-group { margin-right: 6px; }  /* the Table/Grid switch apart from the buttons that act */
 .fbar-row .fbar-end { order: 1; font-size: 13px; padding: 4px 8px; }  /* after the count: the row's right end (the schedule's Print) */
 .fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
