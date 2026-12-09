@@ -32,7 +32,6 @@ dev = [
     "pytest-cov",
     "pytest-env",
     "pytest-xdist",
-    "mongomock>=4.3.0",
 ]
 # Browser smoke tests (tests/browser). Kept out of the default groups so `uv sync` and
 # `uv run pytest` are unchanged; scripts/browser-tests.sh syncs it explicitly. The version must
