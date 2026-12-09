@@ -1,5 +1,5 @@
 """Review fixes of the rule graph editor: a stored 0, wrongly typed settings, the Connect to... list,
-the lock, another editor's save and stored version 1 and 2 graphs in the editor and on the Rules page."""
+the lock, another editor's save and a stored graph in the editor and on the Rules page."""
 
 import copy
 import json

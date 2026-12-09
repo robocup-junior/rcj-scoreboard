@@ -375,7 +375,7 @@ def test_the_page_follows_a_focused_node_only_as_far_as_the_node_needs(editor):
     )
     scroll = page.evaluate("scrollY")
     page.keyboard.press("Tab")
-    page.wait_for_timeout(800)
+    _scroll_settled(page)
     assert page.evaluate("document.activeElement.id") == "rg-node-far"
     n = page.locator("#rg-node-far").bounding_box()
     assert n["y"] >= 0 and n["y"] + n["height"] <= page.evaluate("innerHeight")

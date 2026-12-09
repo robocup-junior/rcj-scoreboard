@@ -133,19 +133,17 @@
     return out;
   }
 
-  // Fields and row cells with data-show-field hide and show with no round trip (the server skips hidden
-  // ones). A cell looks at the cell of its own row, a field at another field.
+  // Row cells with data-show-field hide and show with no round trip (the server skips hidden ones). A
+  // cell looks at the cell of its own row.
   function applyVisibility() {
     var root = form();
     if (!root) return;
     Array.prototype.forEach.call(root.querySelectorAll("[data-show-field]"), function (wrap) {
       var row = wrap.closest("[data-row]");
-      var source = row
-        ? Array.prototype.filter.call(row.children, function (c) { return c.dataset.col === wrap.dataset.showField; })[0]
-        : root.querySelector('[data-field="' + wrap.dataset.showField + '"]');
+      var source = Array.prototype.filter.call(row.children, function (c) { return c.dataset.col === wrap.dataset.showField; })[0];
       if (!source) return;
       var shown = JSON.parse(wrap.dataset.showValues || "[]");
-      var value = row ? readCell(source) : readField(source);
+      var value = readCell(source);
       wrap.hidden = !shown.some(function (x) { return String(x) === String(value); });
     });
   }

@@ -415,14 +415,15 @@ class RescuePublishedRound(models.Model):
         return f"{self.stage}: {self.round.name}"
 
 
-# Technical Challenge feature — model physically lives in
-# rescue/technical_challenge.py (alongside its view), per the migration
-# plan's file layout. The bare import registers it for migration autodetection.
 from rescue.rules.models import (  # noqa: E402
     RescueRuleSet,
     RescueRuleSetVersion,
     RescueStageRules,
 )
+
+# Technical Challenge feature — model physically lives in
+# rescue/technical_challenge.py (alongside its view), per the migration
+# plan's file layout. The bare import registers it for migration autodetection.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
 for _model, _path, _options in (
