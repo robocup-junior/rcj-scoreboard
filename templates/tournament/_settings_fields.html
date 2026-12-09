@@ -11,7 +11,7 @@
 <div class="settings-cards">
 {% for title, fields in form.sections %}
   {% with sid="settings-"|add:title|slugify %}
-  {% card title=title id=sid %}
+  {% card title=title id=sid heading=2 %}
     {% if title == "Setup options" %}
       <div data-setup-options>
       <p class="form-text mt-0">The choices people make when setting up a tournament. Each shows the state it starts in.</p>

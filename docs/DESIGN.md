@@ -292,6 +292,7 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 | `remember` | With `collapsible` and an `id`: the user's open/collapsed choice is kept in `localStorage` per page path, `?sport=` and card `id` (`static/js/cards_remember.js`, loaded by the base template, re-applied after a `tab_swap` swap). Untouched cards keep the server's `collapsed`; give each card a stable `id` (a league's pk, not its position) |
 | `flush` | No body padding: for a table or `.card-intro` that runs edge to edge |
 | `muted` | A quiet card (a one-line summary such as the leagues without a ranking) |
+| `heading` | `2`, `3` or `4`: the title is that heading (`<h2 class="panel-title">`) instead of a `<div>`; give every card a page lists a heading, so the page has an outline |
 
 - `{% card_pills %}` (status pills next to the title) and `{% card_actions %}` (buttons at the right of the head) may sit anywhere in the body, also inside `{% if %}`. On a collapsible card the actions show in a bar under the head while it is open, so a button never sits in the clickable summary.
 - `{% card_empty "text" %}` is the empty state inside a card; a variable is escaped like anywhere else.

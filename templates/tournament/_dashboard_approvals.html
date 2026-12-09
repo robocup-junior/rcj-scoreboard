@@ -5,7 +5,7 @@
   count (the staff dashboard's applications notice) and decides on the Volunteer applications page.
 {% endcomment %}
 {% if decidable_requests %}
-  {% card title="Waiting for approval" count=decidable_requests|length id="decide" flush=True %}
+  {% card title="Waiting for approval" count=decidable_requests|length id="decide" heading=2 flush=True %}
     {% for req in decidable_requests %}
       {% url 'tournament:application_decide' slug=tournament.slug pk=req.pk as decide_action %}
       <div class="dash-request">
@@ -23,7 +23,7 @@
   {% endcard %}
 {% endif %}
 {% if peer_rows and peer_columns %}
-  {% card title="Approved volunteers" count=peer_rows|length id="approved" collapsible=True collapsed=True remember=True %}
+  {% card title="Approved volunteers" count=peer_rows|length id="approved" heading=2 collapsible=True collapsed=True remember=True %}
     {% include "tournament/_volunteer_panel.html" %}
   {% endcard %}
 {% endif %}

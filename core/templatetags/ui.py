@@ -77,6 +77,7 @@ class _CardNode(template.Node):
                 "remember": bool(options.get("remember", False)) and bool(options.get("id")),
                 "flush": bool(options.get("flush", False)),
                 "muted": bool(options.get("muted", False)),
+                "heading": options.get("heading") if options.get("heading") in (2, 3, 4) else "",
                 "pills": mark_safe(slots.get("pills", "")),
                 "actions": mark_safe(slots.get("actions", "")),
                 "body": body,
@@ -94,6 +95,7 @@ _CARD_OPTIONS = (
     "remember",
     "flush",
     "muted",
+    "heading",
 )
 
 

@@ -336,6 +336,7 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 /* {% card %}: the .panel look with a title, a count, pills and actions in the head. */
 .card-block { padding-left: 0; padding-right: 0; }  /* the phone rule gives every .panel a gutter */
 .card-block > .panel-head { flex-wrap: wrap; }
+h2.panel-title, h3.panel-title, h4.panel-title { margin: 0; line-height: inherit; }
 .card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1; min-width: 0; }
 .card-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }

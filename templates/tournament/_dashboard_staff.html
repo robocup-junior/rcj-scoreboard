@@ -30,7 +30,7 @@
 
     {% include "tournament/_dashboard_todo.html" %}
 
-    {% card title="Next calendar items" count=events_total id="next-events" flush=True %}
+    {% card title="Next calendar items" count=next_events|length|add:events_more id="next-events" heading=2 flush=True %}
       {% card_actions %}{% if "schedule.view" in caps %}<a class="btn btn-sm" href="{% url 'tournament:calendar' slug=tournament.slug %}">Open calendar</a>{% endif %}{% endcard_actions %}
       {% if next_events %}
         <ul class="event-list" aria-label="Next calendar items">
@@ -49,7 +49,7 @@
             </li>
           {% endfor %}
         </ul>
-        {% if events_total > next_events|length %}<p class="dash-more muted">{{ events_total|add:"-5" }} more on the calendar.</p>{% endif %}
+        {% if events_more %}<p class="dash-more muted">{{ events_more }} more on the calendar.</p>{% endif %}
       {% else %}
         {% card_empty "Nothing ahead. Open the calendar for earlier items." %}
       {% endif %}
@@ -57,7 +57,7 @@
   </div>
 
   <aside class="dash-side" aria-label="The tournament">
-    {% card title="Tournament" id="tournament-facts" flush=True %}
+    {% card title="Tournament" id="tournament-facts" heading=2 flush=True %}
       {% card_actions %}{% if "tournament.settings" in caps %}<a class="btn btn-sm" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit settings</a>{% endif %}{% endcard_actions %}
       <dl class="kv dash-kv">
         <dt>Hours</dt>
@@ -88,7 +88,7 @@
         {% endif %}
       </dl>
       {% if "tournament.settings" in caps %}
-        <div class="dash-card-foot dash-public-link">
+        <div class="dash-public-link">
           <label class="form-label" for="public-link">Public link</label>
           <div class="join-url-row">
             <input id="public-link" class="form-control form-control-sm mono" type="text" readonly data-public-link value="{{ request.scheme }}://{{ request.get_host }}{% url 'tournament:dashboard' slug=tournament.slug %}" onfocus="this.select()">
@@ -120,7 +120,7 @@
       {% endif %}
     {% endcard %}
 
-    {% card title="Leagues" count=leagues|length id="leagues-card" flush=True %}
+    {% card title="Leagues" count=leagues|length id="leagues-card" heading=2 flush=True %}
       {% card_actions %}{% if "tournament.leagues.manage" in caps %}<a class="btn btn-sm" href="{% url 'tournament:league_create' slug=tournament.slug %}?next={{ request.path|urlencode }}">Add league</a>{% endif %}{% endcard_actions %}
       {% if leagues %}
         <div class="leagues-list">
@@ -133,22 +133,11 @@
           {% endfor %}
         </div>
       {% else %}
-        {% card_empty "No leagues yet. Add one to pick a standard RoboCupJunior league or start an own one." %}
+        {% if "tournament.leagues.manage" in caps %}{% card_empty "No leagues yet. Add one to pick a standard RoboCupJunior league or start an own one." %}{% else %}{% card_empty "No leagues yet." %}{% endif %}
       {% endif %}
     {% endcard %}
 
-    {% if join_links %}
-      {% card title="Invite people" id="invite" collapsible=True collapsed=True remember=True %}
-        <p class="mb-2">Share a link or QR code with volunteers who want to help. They sign in and send a request, and the people who may decide requests approve it.</p>
-        {% for entry in join_links %}{% include "join/_join_link.html" %}{% endfor %}
-      {% endcard %}
-    {% endif %}
-
-    {% if notify %}
-      {% card title="Email reminders" id="notify" muted=True %}
-        {% include "notifications/_toggle.html" %}
-      {% endcard %}
-    {% endif %}
+    {% include "tournament/_dashboard_invite_notify.html" %}
   </aside>
 </div>
 <script src="{% static 'js/join_link.js' %}" defer></script>

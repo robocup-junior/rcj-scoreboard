@@ -672,13 +672,13 @@ class TestTournamentDeleteView:
         assert b'aria-invalid="true"' in response.content
         assert b'aria-describedby="delete_error"' in response.content
 
-    def test_protected_cascade_redirects_to_dashboard_with_message(
+    def test_protected_cascade_redirects_to_settings_with_message(
         self, host_client, tournament, stage, url
     ):
         # Tournament -> League -> Team cascade hits StageEntry.team PROTECT.
         StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
         response = host_client.post(url, {"confirm_slug": tournament.slug}, follow=True)
-        assert response.redirect_chain == [(f"/t/{tournament.slug}/", 302)]
+        assert response.redirect_chain == [(f"/t/{tournament.slug}/edit/", 302)]
         assert Tournament.objects.filter(pk=tournament.pk).exists()
         assert b"cannot be deleted" in response.content
 

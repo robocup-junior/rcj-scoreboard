@@ -8,10 +8,11 @@
 .dash-main .alert { margin-bottom: 16px; }
 /* .panel carries its own page gutter; inside the columns .page's padding already gives one. */
 .dash-grid .panel { margin-left: 0; margin-right: 0; }
-.dash-kv { grid-template-columns: 92px minmax(0, 1fr); }
+/* dl.kv (rcj-elements.css) sets the key column; the doubled class wins over it and its phone rule. */
+dl.kv.dash-kv { grid-template-columns: 108px minmax(0, 1fr); }
 .dash-kv dd .form-text { margin: 4px 0 0; }
+.dash-public-link { padding: 10px 14px; border-top: 1px solid var(--line); }
 .dash-public-link .form-label { margin-bottom: 4px; }
-.dash-public-link { display: block; }
 .dash-public-link .form-text { margin: 4px 0 0; }
 .dash-card-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
 .dash-card-foot form { margin: 0; }
@@ -30,4 +31,6 @@
 @media (max-width: 760px) {
   .dash-grid .btn, .dash-request .btn, .alert .btn { min-height: 44px; }
   .dash-request summary { display: flex; align-items: center; min-height: 44px; }
+  /* The rule that sizes a button beside an input (rcj-elements.css) is more specific than .btn. */
+  .dash-grid div.join-url-row > .btn.btn { min-height: 44px; }
 }

@@ -74,6 +74,9 @@ from core.web.landing import (
 )
 from core.web.nav import NextUrlMixin
 
+#: How many upcoming calendar items the staff dashboard lists.
+NEXT_EVENTS = 5
+
 
 class HomeView(TemplateView):
     """``/``: the caller's tasks, then the visible tournaments as cards in two groups.
@@ -191,8 +194,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
         if not public_view:
-            ctx["next_events"], ctx["events_total"] = self._next_events()
-            ctx["team_total"] = Team.objects.filter(league__tournament=self.tournament).count()
+            ctx["next_events"], ctx["events_more"] = self._next_events()
+            ctx["team_total"] = sum(league.team_count for league in ctx["leagues"])
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -227,12 +230,13 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return ctx
 
     def _next_events(self):
-        """The next five published calendar items that have not ended, and how many there are."""
+        """The next published calendar items that have not ended (``NEXT_EVENTS`` of them), and
+        how many more there are."""
         from core.team_events.display import public_events
 
         now = timezone.now()
         coming = [event for event in public_events(self.tournament) if event.ends_at > now]
-        return coming[:5], len(coming)
+        return coming[:NEXT_EVENTS], max(len(coming) - NEXT_EVENTS, 0)
 
     def _public_context(self):
         """The hero's status and sport chips, and the league cards with their public page."""
@@ -571,7 +575,8 @@ class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, C
         )
 
     def get_cancel_url(self):
-        return self.url("tournament:dashboard")
+        # Delete is started from Settings.
+        return self.url("tournament:edit")
 
     def on_protected(self):
         messages.error(self.request, self.protected_message)

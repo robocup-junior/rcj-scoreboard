@@ -10,10 +10,10 @@
       {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">Change the dates</a> to plan a new one.{% else %}Ask an organizer to change the dates to plan a new one.{% endif %}
     </p>
   {% endif %}
-  <div id="todo-dashboard" data-todo-tournament="{{ tournament.slug }}">
+  <div id="todo-dashboard">
     {% for group in todo_groups %}
       <div data-todo-league="{{ group.key }}">
-        {% card title=group.label id=group.card_id collapsible=True collapsed=group.collapsed remember=True %}
+        {% card title=group.label id=group.card_id heading=2 collapsible=True collapsed=group.collapsed remember=True %}
           {% card_pills %}
             {% if group.panel.needed_count %}<span class="pill warn">{{ group.panel.needed_count }} needed</span>{% endif %}
             <span class="pill mute">{{ group.panel.open_count }} open</span>
