@@ -170,13 +170,14 @@ def test_the_settings_page_has_no_reset_for_the_setup_options(host_client, tourn
     assert "Reset all setup options" not in html and "data-opt-reset" not in html
 
 
-def test_the_calendar_card_counts_what_is_left_beyond_the_five(host_client, tournament):
+def test_the_calendar_card_shows_the_first_five_events_in_published_order(host_client, tournament):
     import datetime as dt
 
+    from core.publish.state import set_published
     from core.tests.factories import make_event_block
 
     day = (timezone.now() + dt.timedelta(days=2)).date()
-    for hour in range(8, 15):
+    events = [
         make_event_block(
             tournament=tournament,
             kind="ceremony",
@@ -185,8 +186,17 @@ def test_the_calendar_card_counts_what_is_left_beyond_the_five(host_client, tour
             starts_at=dt.time(hour, 0),
             ends_at=dt.time(hour, 30),
         )
+        for hour in range(8, 15)
+    ]
+    set_published(events, "publish")
+    first = events[0]
+    first.starts_at += dt.timedelta(hours=8)
+    first.ends_at += dt.timedelta(hours=8)
+    first.save(update_fields=["starts_at", "ends_at"])
+
     html = _dashboard(host_client, tournament)
-    assert html.count('class="event-item"') == 5
+    names = re.findall(r'<div class="event-name">([^<]+) <span', html)
+    assert names == [f"Item {hour}" for hour in range(8, 13)]
     assert "2 more on the calendar." in html
 
 

@@ -240,6 +240,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
         now = timezone.now()
         coming = [event for event in public_events(self.tournament) if event.ends_at > now]
+        # The published times replace the draft times used to order the query.
+        coming.sort(key=lambda event: (event.starts_at, event.pk))
         return coming[:NEXT_EVENTS], max(len(coming) - NEXT_EVENTS, 0)
 
     def _public_context(self):
