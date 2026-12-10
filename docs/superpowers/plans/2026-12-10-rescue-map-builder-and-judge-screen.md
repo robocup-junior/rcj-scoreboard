@@ -14,7 +14,7 @@ Every slice is one PR, stacked on #595 (`feat/rescue-rules-graph`) and on the sl
       │                                                        └─► S5 run list + start ─► S6 scoring ─► S7 summary + server check ─► S8 offline ─► S12 cutover
       ├─ R1 rule change re-scores every run (audit trail)   (independent)
       └─ P1 public designers (Line, Maze)   (independent of S*, needs M1 for Maze)
-      └─ P2a worlds on a Simulation stage ─► P2b Erebus bundle + bridge (only if option B is chosen)
+      └─ P2a worlds on a Simulation stage ─► P2b Erebus bundle + bridge
 ```
 
 M1, R1 and P1 only need #595 and can start at once. S3 and S4 can be built in parallel after S2. S5 needs S2 only. Until S12 the three old judge screens keep working (S2 adds the new path next to the old one; parity tests prove both score alike).
@@ -101,7 +101,7 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 
 ### S4a. Pages (the designer)
 
-**Adds.** `templates/rescue/judge_layout_pages.html`, `static/js/rescue_judge_designer.js` (+ modules under 1,000 lines each): the page switcher Start / Scoring / Summary and signing; the **live preview** that renders the real page components in a device frame (Tablet landscape / portrait / Phone) with sample data, using the same renderer as the judge screens (S6) in design mode; hover outlines, focusable regions, the **non-modal popover** per region (beside the region, never over Not placed / Checks, moves when another region is clicked) with the settings of the spec (limits and the input Advance sets are read only, D32) (labels, which input it fills, limits, show points per try, what one round is per, ask on No, evacuation zone in the last round, map elements, victims limits, summary groups and order, the captain's agreement text); the Not placed to-do and "Add to…"; checks; Undo / Redo (the button names what it undoes); two outline styles (editable / fixed) on by default, one Tab stop with arrow keys between regions, `beforeunload` with unsaved changes; `Fit | Actual size` and a State pick list; one count function shared with the map builder; "Preview as the judge…". `rescue/rules/layout/edit.py`: the operations as pure functions on the layout.
+**Adds.** `templates/rescue/judge_layout_pages.html`, `static/js/rescue_judge_designer.js` (+ modules under 1,000 lines each): the page switcher Start / Scoring / Summary and signing; the **live preview** that renders the real page components in a device frame (Tablet landscape / portrait / Phone) with sample data, using the same renderer as the judge screens (S6) in design mode; hover outlines, focusable regions, the **docked inspector panel** at the side (D34: selecting a region, by clicking it in the preview or from Checks / Not placed, shows its settings there; the Not placed and Checks cards stay visible) with the settings of the spec (limits, the Time limit (D35) and the input Advance sets are read only, D32) (labels, which input it fills, limits, show points per try, what one round is per, ask on No, evacuation zone in the last round, map elements, victims limits, summary groups and order, the captain's agreement text); the Not placed to-do and "Add to…"; checks; Undo / Redo (the button names what it undoes); two outline styles (editable / fixed) on by default, one Tab stop with arrow keys between regions, `beforeunload` with unsaved changes; `Fit | Actual size` and a State pick list; one count function shared with the map builder; "Preview as the judge…". `rescue/rules/layout/edit.py`: the operations as pure functions on the layout.
 
 **Tests.** Unit: the operations; browser: click a region, change a label, see it in the preview; move an element type from the map to the panel; add a Not placed input to a page; keyboard (Tab through regions, Enter, Esc); Undo.
 
@@ -173,7 +173,7 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 
 **Goal.** The old CMS's `/service`: map designers reachable without login, as the committee asked.
 
-**Adds.** `core` public route group `service/` (`rescue/public/views.py`, `templates/rescue/public/service_home.html`): the landing page, **our Line and Maze builders first**, then the Simulation world editor (by link, or served by us if option B is chosen). The Line and Maze builders get a **public mode** (the main point of this slice): Geometry and the Elements palette of the committee's standard element types, read only (no rule set, so no custom types or inputs), the map kept in the browser (`localStorage`), import / export JSON (CMS compatible), PNG, scoresheet PDF where it exists (`map_render.py`); the Maze overlay shows the computed linear / floating (M1). The editors' JS reads and writes the definition through a small adapter (`form hidden field` in a tournament, `localStorage` in public mode). Nothing is stored on the server for anonymous use.
+**Adds.** `core` public route group `service/` (`rescue/public/views.py`, `templates/rescue/public/service_home.html`): the landing page, **our Line and Maze builders first**, then the Simulation world editor (served by us, P2b; a link to the committee's site until it is built). The Line and Maze builders get a **public mode** (the main point of this slice): Geometry and the Elements palette of the committee's standard element types, read only (no rule set, so no custom types or inputs), the map kept in the browser (`localStorage`), import / export JSON (CMS compatible), PNG, scoresheet PDF where it exists (`map_render.py`); the Maze overlay shows the computed linear / floating (M1). The editors' JS reads and writes the definition through a small adapter (`form hidden field` in a tournament, `localStorage` in public mode). Nothing is stored on the server for anonymous use.
 
 **Tests.** The public pages render without login; import a CMS JSON and export it unchanged for the built-in kinds; a refresh keeps the map; no write endpoint is reachable anonymously.
 
@@ -181,23 +181,23 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 
 ## P2. Simulation worlds
 
-**Goal.** A Simulation stage owns worlds; a run may name one (optional); the judge screen stays panel only and shows the world's name. How the editor is offered is **not decided** (spec, "Public map designers"): P2a works with either option; P2b is only built if option B is chosen.
+**Goal.** A Simulation stage owns worlds; a run may name one (optional); the judge screen stays panel only and shows the world's name. The editor is **served by us, unmodified** (spec D33): P2a does not need it; P2b serves it and waits for the maintainers to settle the repository licence.
 
 ### P2a. Worlds on a Simulation stage
 
-**Adds.** The Simulation stage type owns worlds (`MAP_STAGE_TYPES` includes it; `RescueMap.definition` holds the Erebus map JSON with its `rules` year); a Worlds list and a World page: name, rules year, `Download JSON`, "Used by N runs", locked once runs are judged, **Upload world** (JSON exported from the Erebus editor; server-side validation of shape and size only); runs of a Simulation stage may name a world (optional); the judge screen shows its name. `/service/` links to https://world.erebus.rcj.cloud/ (option A needs nothing else).
+**Adds.** The Simulation stage type owns worlds (`MAP_STAGE_TYPES` includes it; `RescueMap.definition` holds the Erebus map JSON with its `rules` year); a Worlds list and a World page: name, rules year, `Download JSON`, "Used by N runs", locked once runs are judged, **Upload world** (JSON exported from the Erebus editor; server-side validation of shape and size only); runs of a Simulation stage may name a world (optional); the judge screen shows its name. Until P2b, `/service/` links to https://world.erebus.rcj.cloud/.
 
 **Tests.** Upload a world and name it on a run; a locked world refuses changes; a Simulation run keeps working without a world; an invalid file is refused with a message.
 
 **Size.** Medium. **Depends on** #595.
 
-### P2b. (only if option B is chosen) Serve and embed the Erebus editor
+### P2b. Serve and embed the Erebus editor
 
 **Adds.** 1. **Upstream first**: a *host mode* pull request to robocup-junior/erebus-world-editor (`?host=1`: `erebus:ready`, `erebus:load`, `erebus:changed`, `erebus:export`); until it merges the bundle is built from a fork pinned by commit. 2. `scripts/build_erebus.sh` builds the editor (`npm ci && npx vite build --base ./`) into `static/erebus/` (not committed; built in the Docker image and CI), served under `/service/simulation/` with the editor's cache headers; a visible "Source and licence" link (AGPL-3.0-or-later) and the pinned source commit. 3. The public page embeds the bundle; the World page embeds it with `Save to this stage`, `Duplicate`, `Download .wbt`. 4. Licence note in the repository docs and the About page; this repository's own licence is settled with the committee before any code is combined.
 
 **Tests.** Browser: open the bundle, load a world through the bridge, change it, `Save to this stage` stores JSON, reopen shows it; locked world; the `.wbt` download comes from the editor.
 
-**Size.** Large (integration and build). **Depends on** P2a and the owner's decision.
+**Size.** Large (integration and build). **Depends on** P2a and the maintainers settling the repository licence (spec, Licence of the served Erebus bundle).
 
 ## S12. Cutover and cleanup
 
@@ -217,7 +217,7 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 | The maze algorithm is ported with a subtle difference | The CMS test cases become fixtures in Python and JavaScript; both must agree |
 | Service worker and IndexedDB behave differently on the judges' tablets | The offline tests run in Chromium; one manual checklist for iPad Safari and Android Chrome in the PR |
 | Re-scoring signed runs surprises captains | The run shows the audit line, signatures stay untouched, the save dialog says how many scores change before saving |
-| AGPL and the Erebus bundle (only if option B is chosen) | Unmodified separate bundle, source link, upstream host-mode PR; the repository's own licence confirmed first; option A avoids it |
+| AGPL and the Erebus bundle | Unmodified separate bundle, source link and licence file served with it, upstream host-mode PR; the repository's own licence settled by the maintainers before P2b merges |
 | The map editor JS files are at the size limit | New modules for elements and linear; the editors do not grow |
 | A layout that cannot score | The check refuses on save; unplaced inputs fall back to "Other inputs" so judging never 500s |
 | Stretch rows differ between maps of one stage | The designer check lists rows per map; the judge's sequence reads the map's own rows |
