@@ -20,8 +20,8 @@ def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
     return f"{start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
 
 
-def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
-    """Raise ``ValidationError`` unless the window overlaps the tournament's dates."""
+def _tournament_date_bounds(tournament) -> tuple[datetime.datetime, datetime.datetime]:
+    """The first midnight and the midnight after the last day, on the tournament clock."""
     t = tournament
     try:
         tz = zoneinfo.ZoneInfo(t.timezone)
@@ -30,10 +30,17 @@ def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
             f"Tournament timezone {t.timezone!r} is not a valid "
             "IANA zone; cannot evaluate availability window."
         ) from exc
-    window_start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
-    window_end = datetime.datetime.combine(
+    start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
+    end = datetime.datetime.combine(
         t.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
     )
+    return start, end
+
+
+def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
+    """Raise ``ValidationError`` unless the window overlaps the tournament's dates."""
+    t = tournament
+    window_start, window_end = _tournament_date_bounds(t)
     if ends_at <= window_start or starts_at >= window_end:
         raise ValidationError(
             {
@@ -177,6 +184,14 @@ def _day_edits(person, picks, days):
     if adjoining:
         wanted -= adjoining
         remnants = set(merge(remnants | adjoining))
+    # An edit at either end of the tournament can leave a piece entirely outside its dates.
+    if remnants:
+        tournament_start, tournament_end = _tournament_date_bounds(tournament)
+        remnants = {
+            (start, end)
+            for start, end in remnants
+            if start < tournament_end and end > tournament_start
+        }
     return kept, remove, sorted((wanted | remnants) - set(kept))
 
 

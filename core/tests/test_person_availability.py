@@ -537,6 +537,50 @@ def test_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window(
     assert _local(person) == [f"{_day(t, offset):%d} {hours}" for offset, hours in expected]
 
 
+@pytest.mark.parametrize("at_start", [True, False], ids=["first-day", "last-day"])
+def test_editing_the_tournament_edge_discards_the_outside_fragment(
+    host_client, public_tournament, at_start
+):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    day = t.start_date if at_start else t.end_date
+    overnight_start = day - datetime.timedelta(days=1) if at_start else day
+    _past_midnight(person, overnight_start).full_clean()
+    iso = day.isoformat()
+
+    response = _person_page(
+        host_client,
+        t,
+        person,
+        available_days=[iso],
+        **{f"from_{iso}": "09:00", f"to_{iso}": "10:00"},
+    )
+
+    assert response.status_code == 302
+    assert _local(person) == [f"{day:%d} 09:00-10:00"]
+
+
+def test_a_rejoined_overnight_window_can_still_start_before_the_tournament(
+    host_client, public_tournament
+):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    previous_day = t.start_date - datetime.timedelta(days=1)
+    _past_midnight(person, previous_day)
+    iso = t.start_date.isoformat()
+
+    response = _person_page(
+        host_client,
+        t,
+        person,
+        available_days=[iso],
+        **{f"from_{iso}": "00:00", f"to_{iso}": "03:00"},
+    )
+
+    assert response.status_code == 302
+    assert _local(person) == [f"{previous_day:%d} 20:00-03:00"]
+
+
 def test_extending_overnight_hours_keeps_an_assigned_match_covered(host_client, assigned):
     t, person, match = assigned.tournament, assigned.person, assigned.match
     first_day, second_day = _day(t, 0), _day(t, 1)
