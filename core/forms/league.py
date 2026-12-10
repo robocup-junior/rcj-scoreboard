@@ -280,6 +280,14 @@ class LeagueForm(forms.ModelForm):
             "Blank uses the tournament's grid start."
         ),
     )
+    apply_grid_anchor_to_leagues = forms.BooleanField(
+        required=False,
+        label="Set this start on every soccer league now",
+        help_text=(
+            "Makes it the tournament's grid start and removes any league-specific start, so "
+            "all soccer leagues share one grid."
+        ),
+    )
 
     class Meta:
         model = League
@@ -418,9 +426,25 @@ class LeagueForm(forms.ModelForm):
         else:
             duration = None if minutes is None else datetime.timedelta(minutes=minutes)
         anchor = self.cleaned_data.get("grid_anchor")
-        stored_anchor = getattr(getattr(league, "schedule_overrides", None), "grid_anchor", None)
-        if anchor == self.inherited_anchor and anchor != stored_anchor:
+        if self.cleaned_data.get("apply_grid_anchor_to_leagues"):
+            # The tournament's start, which every soccer league then follows (the wizard's
+            # "for all leagues at once", #388).
+            template = league.tournament.schedule_template
+            if template.grid_anchor != anchor:
+                template.grid_anchor = anchor
+                template.save(update_fields=["grid_anchor"])
+            others = League.objects.filter(
+                tournament=league.tournament_id, league_type=League.Type.SOCCER
+            ).exclude(pk=league.pk)
+            for other in others:
+                set_league_overrides(other, grid_anchor=None)
             anchor = None
+        else:
+            stored_anchor = getattr(
+                getattr(league, "schedule_overrides", None), "grid_anchor", None
+            )
+            if anchor == self.inherited_anchor and anchor != stored_anchor:
+                anchor = None
         set_league_overrides(league, match_duration=duration, grid_anchor=anchor)
 
     def clean_abbrev(self):

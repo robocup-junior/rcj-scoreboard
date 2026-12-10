@@ -12,7 +12,6 @@ from core.web.widgets import PickList
 from soccer.importance import IMPORTANT_AT, MANUAL_IMPORTANT, MANUAL_NORMAL
 from soccer.models import Referee
 from soccer.schedule.changes import KEEP_SLOT
-from soccer.schedule.grid import is_five_minute_mark
 
 
 def table_label(field) -> str:
@@ -60,10 +59,7 @@ class MatchScheduleForm(forms.Form):
         self.match = match
         tournament = match.stage.league.tournament
         self.fields["scheduled_start"].tournament_timezone = zoneinfo.ZoneInfo(tournament.timezone)
-        self.fields[
-            "scheduled_start"
-        ].help_text = f"Local time in {tournament.timezone}, in steps of 5 minutes."
-        self.fields["scheduled_start"].widget.attrs["step"] = 300
+        self.fields["scheduled_start"].help_text = f"Local time in {tournament.timezone}."
         # The same rule as the Fields page and auto-place.
         # Every table of the tournament is offered (decision Q3, 2026-11-05): one that does not
         # serve this league is marked, and choosing it asks for a red confirmation, not a refusal.
@@ -97,17 +93,6 @@ class MatchScheduleForm(forms.Form):
         )
         # Prefixes make repeated quick editors accessible without duplicate input IDs.
         self.auto_id = f"id_{match.pk}_%s"
-
-    def clean_scheduled_start(self):
-        value = self.cleaned_data["scheduled_start"]
-        if value == self.match.scheduled_start:
-            return value  # existing unaligned times stay valid; only changes are checked
-        tz = zoneinfo.ZoneInfo(self.match.stage.league.tournament.timezone)
-        if not is_five_minute_mark(value.astimezone(tz)):
-            raise forms.ValidationError(
-                "Start times move in steps of 5 minutes (for example 10:05 or 10:10)."
-            )
-        return value
 
     def clean_importance(self):
         if self.add_prefix("importance") not in self.data:
