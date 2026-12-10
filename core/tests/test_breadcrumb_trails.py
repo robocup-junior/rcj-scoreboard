@@ -15,43 +15,63 @@ def _kw(league, **extra):
     return {"slug": league.tournament.slug, "abbrev": league.abbrev, **extra}
 
 
-def _trail(response):
-    assert response.status_code == 200
-    assert b'aria-label="breadcrumb"' not in response.content
-    return [c.label for c in response.context["nav_crumbs"]], response.context.get("page_crumb")
+def _check(client, url, labels, page=None):
+    """The trail after "Home / <tournament>" is exactly ``labels``; ``page`` ends it, in the topbar."""
+    response = client.get(url)
+    assert response.status_code == 200, url
+    body = response.content.decode()
+    assert 'aria-label="breadcrumb"' not in body, url
+    assert [c.label for c in response.context["nav_crumbs"]] == labels, url
+    topbar = body[body.index('class="topbar') : body.index("<main")] if "<main" in body else body
+    for label in labels:
+        assert f">{label}</" in topbar, (url, label)
+    if page:
+        assert f'<span class="cur">{page}</span>' in topbar, url
+    return response
 
 
-def test_trails_follow_tournament_sport_league_stage_page(host_client, league, stage):
+def test_soccer_trails(host_client, league, stage):
     team = TeamFactory(league=league)
     entry = StageEntryFactory(stage=stage, team=team)
-    pages = {
-        "league page": (reverse("tournament:league_detail", kwargs=_kw(league)), [league.abbrev]),
-        "new team": (reverse("tournament:team_create", kwargs=_kw(league)), [league.abbrev]),
-        "edit team": (
-            reverse("tournament:team_edit", kwargs=_kw(league, pk=team.pk)),
-            [league.abbrev],
-        ),
-        "delete team": (
-            reverse("tournament:team_delete", kwargs=_kw(league, pk=team.pk)),
-            [league.abbrev],
-        ),
-        "stage fixtures": (
-            reverse("tournament:entry_list", kwargs=_kw(league, pk=stage.pk)),
-            [league.abbrev, stage.name],
-        ),
-        "withdraw entry": (
-            reverse("tournament:entry_withdraw", kwargs=_kw(league, pk=stage.pk, eid=entry.pk)),
-            [league.abbrev, stage.name],
-        ),
-    }
-    for name, (url, tail) in pages.items():
-        labels, page = _trail(host_client.get(url))
-        assert labels[-len(tail) :] == tail, name
-        # Nothing between the sport and the league but a tool; the stage only on stage pages.
-        assert (stage.name in labels) == (len(tail) == 2), name
-        assert labels.count(league.abbrev) == 1, name
-        if name in {"new team", "edit team", "delete team", "withdraw entry"}:
-            assert page, name
+    sport, lg, st = "Soccer", league.abbrev, stage.name
+    team_kw = _kw(league, pk=team.pk)
+    _check(host_client, reverse("tournament:league_detail", kwargs=_kw(league)), [sport, lg])
+    _check(
+        host_client,
+        reverse("tournament:team_create", kwargs=_kw(league)),
+        [sport, lg],
+        f"New team in {league.name}",
+    )
+    _check(
+        host_client,
+        reverse("tournament:team_edit", kwargs=team_kw),
+        [sport, lg],
+        f"Edit team: {team.name}",
+    )
+    _check(host_client, reverse("tournament:team_delete", kwargs=team_kw), [sport, lg], "Delete")
+    _check(
+        host_client,
+        reverse("tournament:entry_list", kwargs=_kw(league, pk=stage.pk)),
+        [sport, lg, st],
+    )
+    _check(
+        host_client,
+        reverse("tournament:entry_withdraw", kwargs=_kw(league, pk=stage.pk, eid=entry.pk)),
+        [sport, lg, st],
+        "Withdraw",
+    )
+
+
+def test_rescue_trails_have_the_same_shape(host_client, tournament):
+    league = _rescue_league(tournament)
+    stage = StageFactory(league=league, league_app=RESCUE_APP_LABEL, stage_type="line")
+    sport, lg, st = "Rescue", league.abbrev, stage.name
+    _check(host_client, reverse("tournament:league_detail", kwargs=_kw(league)), [sport, lg])
+    _check(
+        host_client, reverse("rescue:stage_create", kwargs=_kw(league)), [sport, lg], "New stage"
+    )
+    for name in ("rescue:stage", "rescue:stage_runs", "rescue:stage_maps"):
+        _check(host_client, reverse(name, kwargs=_kw(league, pk=stage.pk)), [sport, lg, st])
 
 
 def test_rescue_league_page_links_no_soccer_entry_or_venue_pages(host_client, tournament):
