@@ -1,12 +1,13 @@
-"""The site checklist library (site admins only): the list, "Load the RCJ templates" and the item
-editor. A tournament copies a row from the Library card of its Checklists tab; editing a row
-never touches a copy."""
+"""The site checklist library (site admins only): the list, "Load the RCJ templates", Copy, Delete
+and the item editor. A tournament copies a row from the Library card of its Checklists tab;
+editing a row never touches a copy."""
 
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.views import View
 from django.views.generic import TemplateView
 
 from core.shorturl import SiteAdminRequiredMixin
@@ -101,6 +102,21 @@ class LibraryCopyRowView(LibraryCopyView):
 
     def copy(self, row):
         return copy_in_library(row)
+
+
+class LibraryDeleteView(SiteAdminRequiredMixin, View):
+    """Delete a library checklist. Nothing uses a library row (points and recorded inspections
+    belong to tournament checklists), so it always goes; tournament copies stay as they are and
+    only lose their "Update from library" (their ``source`` is cleared), as for the other
+    libraries."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        row = get_object_or_404(library_rows(), pk=kwargs["pk"])
+        row.delete()
+        messages.success(request, f"Deleted {row.name}.")
+        return redirect("inspection:library")
 
 
 class LibraryEditView(SiteAdminRequiredMixin, TemplateView):

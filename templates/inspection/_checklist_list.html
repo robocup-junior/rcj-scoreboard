@@ -138,6 +138,9 @@
           <td class="d-flex flex-wrap gap-2 align-items-center">
             <a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}">Edit</a>
             {% include "_library_copy_form.html" with route="inspection:library_copy" pk=entry.row.pk %}
+            <form method="post" action="{% url 'inspection:library_delete' pk=entry.row.pk %}" class="d-inline" data-confirm="Delete {{ entry.row.name }}? Tournament copies made from it stay as they are; they only lose their Update from library. This cannot be undone." data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
           </td>
         </tr>
         {% endfor %}

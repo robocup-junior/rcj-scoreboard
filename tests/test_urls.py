@@ -501,6 +501,7 @@ EXPECTED_GATES = {
         "inspection:library",
         "inspection:library_edit",
         "inspection:library_copy",
+        "inspection:library_delete",
         "interviews:library",
         "interviews:library_new",
         "interviews:library_edit",

@@ -234,3 +234,49 @@ def test_a_copy_and_an_update_carry_the_slots(tournament):
     update_from_library(copy)
     copy.refresh_from_db()
     assert [s["key"] for s in copy.photo_slots] == ["robot", "side"] and copy.team_photo is False
+
+
+def _delete_url(row):
+    return reverse("inspection:library_delete", kwargs={"pk": row.pk})
+
+
+def test_deleting_a_library_checklist_leaves_tournament_copies_working(admin_client, tournament):
+    import_bundled()
+    row = site_rows().get(name="Rescue Maze")
+    [copy] = copy_to_tournament([row], tournament)
+    items = [i.as_dict() for i in copy.items.all()]
+
+    response = admin_client.post(_delete_url(row))
+
+    assert response.status_code == 302 and response.url == LIBRARY
+    assert not ChecklistTemplate.objects.filter(pk=row.pk).exists()
+    assert not ChecklistItem.objects.filter(checklist_id=row.pk).exists()
+    copy.refresh_from_db()
+    assert copy.source_id is None and not copy.archived
+    assert [i.as_dict() for i in copy.items.all()] == items
+
+
+def test_only_a_site_admin_deletes_a_library_checklist(client, host_client):
+    import_bundled()
+    row = site_rows().first()
+    assert host_client.post(_delete_url(row)).status_code == 403
+    client.logout()
+    assert client.post(_delete_url(row)).status_code == 302
+    assert ChecklistTemplate.objects.filter(pk=row.pk).exists()
+
+
+def test_delete_never_reaches_a_tournament_checklist_and_is_post_only(admin_client, tournament):
+    import_bundled()
+    [mine] = copy_to_tournament([site_rows().first()], tournament)
+    assert admin_client.post(_delete_url(mine)).status_code == 404
+    assert admin_client.get(_delete_url(mine)).status_code == 405
+    assert ChecklistTemplate.objects.filter(pk=mine.pk).exists()
+
+
+def test_the_library_page_offers_a_confirmed_delete_on_every_row(admin_client):
+    import_bundled()
+    row = site_rows().first()
+    html = admin_client.get(LIBRARY).content.decode()
+    form = html.split(f'action="{_delete_url(row)}"')[1].split("</form>")[0]
+    assert "data-confirm=" in form and "csrfmiddlewaretoken" in form
+    assert html.count("data-confirm-danger") == site_rows().count()

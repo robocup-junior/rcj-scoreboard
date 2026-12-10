@@ -774,6 +774,7 @@ GLOBAL = {
     "interviews:library_delete": G_SITE_ADMIN,
     "inspection:library_edit": G_SITE_ADMIN,
     "inspection:library_copy": G_SITE_ADMIN,
+    "inspection:library_delete": G_SITE_ADMIN,
     "documents:type_copy": G_SITE_ADMIN,
     "interviews:library_copy": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,

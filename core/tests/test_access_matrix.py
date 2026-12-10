@@ -382,6 +382,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
             "interviews:library_delete": world.site_interview_template.pk,
             "documents:type_copy": world.site_type.pk,
             "inspection:library_copy": world.site_checklist.pk,
+            "inspection:library_delete": world.site_checklist.pk,
             "interviews:library_copy": world.site_interview_template.pk,
         }.get(route.name, world.shortlink.pk),
         "code": world.tournament.join_links.get().code

@@ -52,6 +52,11 @@ site_urls = [
         name="library_edit",
     ),
     path(
+        "inspection-checklists/<int:pk>/delete/",
+        site_views.LibraryDeleteView.as_view(),
+        name="library_delete",
+    ),
+    path(
         "inspection-checklists/<int:pk>/copy/",
         site_views.LibraryCopyRowView.as_view(),
         name="library_copy",
