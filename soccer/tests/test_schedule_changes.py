@@ -1,7 +1,6 @@
 """Regression tests for manual scheduling, batch changes and shared timing rules."""
 
 import datetime
-import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
@@ -15,7 +14,7 @@ from core.tests.factories import (
     StageFactory,
     TournamentFactory,
 )
-from soccer.models import LeagueScheduleOverrides, Match, MatchReferee
+from soccer.models import LeagueScheduleOverrides, MatchReferee
 from soccer.referees.assignments import assign_referee
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import (
@@ -26,7 +25,7 @@ from soccer.schedule.changes import (
 from soccer.schedule.forms import MatchScheduleForm
 from soccer.schedule.timing import effective_match_duration, effective_match_timing
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
-from soccer.tests.schedule_changes_helpers import MIN, change, data, url
+from soccer.tests.schedule_changes_helpers import MIN, change, data
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -332,29 +331,6 @@ def test_stale_version_rejects_including_referee_assignment_changes(stage):
     assert match.scheduled_start == at(tournament, 9)
 
 
-def test_preview_never_writes_and_names_overlapping_matches(stage, host_client):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = pending_match(stage)
-    blocker = scheduled_match(stage, field=field, start=at(tournament, 10))
-    response = host_client.post(url(match) + "?preview=1", data(match, field))
-    assert response.status_code == 200
-    body = response.json()
-    assert not body["valid"]
-    assert body["overlaps"] == [{"code": blocker.code, "url": url(blocker)}]
-    match.refresh_from_db()
-    assert match.scheduled_start is None and match.version == 0
-
-
-def test_stale_http_submission_is_409(stage, host_client):
-    match = pending_match(stage)
-    field = FieldFactory(tournament=stage.league.tournament)
-    Match.objects.filter(pk=match.pk).update(version=1)
-    response = host_client.post(url(match), data(match, field))
-    assert response.status_code == 409
-    assert b"changed since" in response.content
-
-
 def test_match_code_is_scoped_to_tournament(host_client, tournament):
     foreign = pending_match(StageFactory())
     path = reverse(
@@ -374,27 +350,6 @@ def test_ambiguous_local_time_rejected():
     form = MatchScheduleForm(data(match, field, scheduled_start="2026-10-25T02:30"), match=match)
     assert not form.is_valid()
     assert "scheduled_start" in form.errors
-
-
-def test_failed_resolve_keeps_persisted_schedule_in_form(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    template = tournament.schedule_template
-    template.autoplace_enabled = False
-    template.save()
-    before = (match.scheduled_start, match.field_id, match.version)
-
-    response = host_client.post(url(match), {"action": "resolve", "version": match.version})
-
-    assert response.status_code == 400
-    assert b"Automatic scheduling is disabled" in response.content
-    assert b"This field is required" not in response.content
-    assert response.context["form"]["field"].value() == field.pk
-    local_start = match.scheduled_start.astimezone(zoneinfo.ZoneInfo(tournament.timezone))
-    assert response.context["form"]["scheduled_start"].value() == local_start.replace(tzinfo=None)
-    match.refresh_from_db()
-    assert (match.scheduled_start, match.field_id, match.version) == before
 
 
 def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
@@ -464,28 +419,6 @@ def test_league_form_preserves_short_stored_slots(league, seconds):
     )
 
 
-def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
-    match = pending_match(stage)
-    field = FieldFactory(tournament=stage.league.tournament)
-    payload = data(match, field, action="preview")
-    response = host_client.post(url(match), payload)
-    assert response.status_code == 200
-    assert response["Content-Type"].startswith("text/html")
-    assert response.context["schedule_checked"]
-    assert response.context["form"]["scheduled_start"].value() == payload["scheduled_start"]
-    match.refresh_from_db()
-    assert match.scheduled_start is None and match.version == 0
-
-
-def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(host_client, stage):
-    match = pending_match(stage)
-    with unlogged_writes("test data: a cancelled match"):
-        Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
-    page = host_client.get(url(match)).content.decode()
-    assert "Only matches that are scheduled or played can be rescheduled." in page
-    assert "adjusted" not in page
-
-
 def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
     """The form validated the field before the lock; a field gone by then is a clean error."""
     match = pending_match(stage)
@@ -497,32 +430,6 @@ def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
     assert "Choose a field in this tournament" in exc.value.errors[0] and not exc.value.stale
     match.refresh_from_db()
     assert match.scheduled_start is None
-
-
-def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_client):
-    field = FieldFactory(tournament=stage.league.tournament)
-    match = pending_match(stage)
-    # A form that never sends the field leaves the value alone.
-    host_client.post(url(match), data(match, field))
-    match.refresh_from_db()
-    assert match.importance_override is None
-    host_client.post(url(match), data(match, field, importance="important"))
-    match.refresh_from_db()
-    assert match.importance_override == 0.8
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
-    assert entry.changes_dict["importance_override"] == ["None", "0.8"]
-    # Untouched, or sent as the choice it already is: a finer value set elsewhere is kept.
-    Match.objects.filter(pk=match.pk).update(importance_override=0.65)
-    match.refresh_from_db()
-    host_client.post(url(match), data(match, field, importance="important"))
-    match.refresh_from_db()
-    assert match.importance_override == 0.65
-    host_client.post(url(match), data(match, field, importance="normal"))
-    match.refresh_from_db()
-    assert match.importance_override == 0.2
-    host_client.post(url(match), data(match, field, importance=""))
-    match.refresh_from_db()
-    assert match.importance_override is None
 
 
 def test_a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):

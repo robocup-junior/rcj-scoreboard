@@ -243,6 +243,8 @@ class CalendarData:
             "swap": self._url("tournament:calendar_swap"),
             "shift": self._url("tournament:calendar_shift"),
             "unplace": self._url("tournament:calendar_unplace"),
+            "importance": self._url("tournament:calendar_importance"),
+            "resolve": self._url("tournament:calendar_resolve"),
             "publish": self._url("tournament:calendar_publish"),
             "publishPreview": self._url("tournament:calendar_publish_preview"),
             "eventMove": self._url("tournament:calendar_event_move"),

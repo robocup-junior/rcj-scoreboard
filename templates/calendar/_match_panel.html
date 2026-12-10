@@ -1,0 +1,19 @@
+{% load picklist_tags %}
+{# The match panel (SSC-065): shown while one match is selected that the user may schedule. Its time and field change by moving it on the calendar; here are its Important value and Schedule automatically. Schedule automatically's conflicts show in the notice, with "Schedule it anyway" inside it (CA-057). calendar_app.js (wireMatchPanel) fills it. #}
+<section class="cal2-mpanel panel" data-match-panel aria-labelledby="cal2-mp-h" hidden>
+  <div class="panel-head"><h3 class="panel-title" id="cal2-mp-h" data-mp-title>Match</h3></div>
+  <div class="panel-body">
+    <p class="cal2-muted mt-0" data-mp-where></p>
+    <div class="cal2-mp-row">
+      <div data-mp-importance title="Important matches get more and more experienced referees">{% picklist "importance" importance_choices single=True popover="Important" label="Important" id="cal2-importance" %}</div>
+      <button type="button" class="btn" data-mp-auto title="Choose a time, field and referees for this match; other matches keep their slots">Schedule automatically</button>
+    </div>
+    <p class="cal2-muted">Automatic: knockout matches, and league matches that can still decide who qualifies, count as important. Drag the match to change its time and field.</p>
+    <div class="alert alert-warning cal2-mp-notice" role="alert" data-mp-notice hidden>
+      <strong data-mp-notice-title>This needs your confirmation</strong>
+      <ul class="mb-2" data-mp-lines></ul>
+      <button type="button" class="btn btn-sm btn-primary" data-mp-anyway>Schedule it anyway</button>
+      <button type="button" class="btn btn-sm" data-mp-cancel>Cancel</button>
+    </div>
+  </div>
+</section>

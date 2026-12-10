@@ -201,6 +201,7 @@
     try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; }
     return { status: r.status, json };
   }
+  const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.';
   /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. */
   async function write(url, payload) {
     let confirm = {};
@@ -228,7 +229,7 @@
         continue;
       }
       if (r.status === 423 || j.reason === 'archived') {
-        toast('This tournament has been archived, so the calendar is read-only now. Nothing was changed.', 'bad');
+        toast(ARCHIVED, 'bad');
         await reload();
         return false;
       }
@@ -980,8 +981,8 @@
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');
     const stages = new Set(ms.map((s) => s.item.stage));
     // Shift: matches of one stage (they shift together, with the preview on the grid), or runs (each on its own field); never both.
-    const okShift = ms.length > 0 && ms.every((s) => s.item.edit) && (
-      ms.every((s) => s.kind === 'run' && s.item.day) ||
+    const okShift = ms.length > 0 && ms.every((s) => s.item.edit && s.item.day) && (
+      ms.every((s) => s.kind === 'run') ||
       (ms.every((s) => s.kind === 'match') && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0])));
     const sb = $('[data-shift-btn]');
     sb.disabled = !okShift;
@@ -1583,9 +1584,12 @@
     const items = D.unplaced.filter((m) => m.edit && matchState(m) !== 'hide');
     tray.hidden = !items.length || S.view !== 'calendar';
     list.replaceChildren(...items.map((m) => {
-      const el = h('li', { class: 'cal2-tm', draggable: 'true', tabindex: '0', style: '--lh:' + hue(m), title: 'Drag onto the calendar' },
+      // A match here selects like a card (its panel then offers Schedule automatically).
+      const key = m.kind === 'match' ? mkey(m) : null;
+      const el = h('li', { class: 'cal2-tm' + (key && S.sel.has(key) ? ' sel' : ''), draggable: 'true', tabindex: '0', 'data-key': key, style: '--lh:' + hue(m), title: key ? 'Click to select; drag onto the calendar' : 'Drag onto the calendar' },
         ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', m.code] : [h('b', {}, m.code), ' ', m.home + ' - ' + m.away]),
         m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
+      if (key) wireItem(el, key, null, false);
       el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
       el.addEventListener('dragend', endDrag);
       return el;
@@ -2025,6 +2029,77 @@
     }
   })();
 
+  /* ---- the match panel (SSC-065, CA-057; calendar/_match_panel.html): one selected match's
+     Important value and Schedule automatically. Its time and field change by moving it. The
+     conflicts of Schedule automatically show in the panel's notice, "Schedule it anyway" inside. ---- */
+  (function wireMatchPanel() {
+    const box = $('[data-match-panel]');
+    if (!box || WINDOW || RO) return;
+    const notice = $('[data-mp-notice]', box), auto = $('[data-mp-auto]', box), anyway = $('[data-mp-anyway]', box);
+    let shown = null, pending = null; // the match shown; the confirmation the notice offers
+    const current = () => {
+      const s = selection();
+      return s.length === 1 && s[0].kind === 'match' && s[0].item.edit && s[0].item.importance != null ? s[0].item : null;
+    };
+    const hideNotice = () => { notice.hidden = true; pending = null; };
+    function sync() {
+      const m = current();
+      box.hidden = !m;
+      if (!m || !shown || shown.id !== m.id) hideNotice();
+      shown = m;
+      if (!m) return;
+      $('[data-mp-title]', box).textContent = m.code + ' · ' + teamsText(m);
+      const day = m.day && (D.days.find((d) => d.date === m.day) || { full: m.day }).full;
+      $('[data-mp-where]', box).textContent = m.day
+        ? day + ', ' + hhmm(m.start) + '–' + hhmm(m.start + m.dur) + ' · ' + ((TBL[m.table] || {}).name || '')
+        : 'Not on the calendar yet: drag it from Matches without a time onto a field and a time.';
+      pickSet('[data-mp-importance]', m.importance);
+      auto.hidden = !m.auto;
+    }
+    $('[data-mp-importance]', box).addEventListener('change', async (e) => {
+      const value = pickOf('[data-mp-importance]');
+      if (e.target.type !== 'radio' || !shown || value === shown.importance) return;
+      if (!(await write(D.urls.importance, { match: shown.id, version: shown.version, importance: value })) && shown) pickSet('[data-mp-importance]', shown.importance);
+    });
+    async function schedule(confirm) {
+      if (!shown) return;
+      hideNotice(); auto.disabled = true;
+      try {
+        const r = await post(D.urls.resolve, { match: shown.id, version: shown.version, confirm: confirm || {} });
+        const j = r.json;
+        if (r.status === 200 && j.ok) { toast(j.message || 'Saved', 'ok'); await reload(); return; }
+        if (r.status === 409 && j.needs_confirm) {
+          pending = { kinds: j.kinds || [], strong: !!j.strong };
+          notice.classList.toggle('alert-danger', pending.strong); notice.classList.toggle('alert-warning', !pending.strong);
+          anyway.classList.toggle('btn-danger', pending.strong); anyway.classList.toggle('btn-primary', !pending.strong);
+          $('[data-mp-notice-title]', box).textContent = pending.strong ? 'This needs a stronger confirmation' : 'This needs your confirmation';
+          $('[data-mp-lines]', box).replaceChildren(...(j.warnings || []).map((t) => h('li', {}, t)));
+          notice.hidden = false; anyway.focus();
+          return;
+        }
+        if (r.status === 423 || j.reason === 'archived') { toast(ARCHIVED, 'bad'); await reload(); return; }
+        toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+        if (j.stale) await reload();
+      } catch (err) {
+        toast('Could not reach the server. Nothing was changed; try again.', 'bad');
+      } finally { auto.disabled = false; }
+    }
+    auto.addEventListener('click', () => schedule());
+    anyway.addEventListener('click', () => { if (pending) schedule(pending); });
+    $('[data-mp-cancel]', box).addEventListener('click', hideNotice);
+    root.addEventListener('rcj-calendar-selection', sync);
+  })();
+
+  // ?select=match:<id> (a match's Schedule link, soccer.views.schedule.schedule_url): that match
+  // selected, its day shown and scrolled into view; the match panel opens with it.
+  const FOCUS = !WINDOW && !RO && STAGE == null ? new URLSearchParams(location.search).get('select') : null;
+  if (FOCUS && MATCH[FOCUS]) {
+    const m = MATCH[FOCUS];
+    S.sel.add(FOCUS); S.anchor = FOCUS;
+    if (m.day && S.day !== 'tour' && D.days.some((d) => d.date === m.day)) { S.day = m.day; syncDaySelect(); }
+    if (S.level === 'blocks') S.level = 'every';
+  }
+
   if (WINDOW) {
     let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (!S.drag) renderGrid(); }, 150); });
   } else {
@@ -2048,5 +2123,9 @@
         : !D.matches.length && !D.events.length ? 'Nothing is published yet.' : '';
       note.hidden = !note.textContent;
     });
-  } else renderAll();
+  } else {
+    renderAll();
+    const el = FOCUS && MATCH[FOCUS] && ($('[data-key="' + FOCUS + '"]') || $('[data-item="' + FOCUS + '"]'));
+    if (el) el.scrollIntoView({ block: 'center', inline: 'center' });
+  }
 })();

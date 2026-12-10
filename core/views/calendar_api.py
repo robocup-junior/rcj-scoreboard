@@ -5,8 +5,9 @@ tournament answers 423 from the dispatch check, and again from the locked row), 
 log and the per-kind confirmations:
 
 * ``calendar/move/``, ``calendar/unplace/``, ``calendar/shift/``, ``calendar/swap/``,
-  ``calendar/move-column/`` and the matches of ``calendar/publish/`` go to the mover the item's
-  app registered with ``core.calendar.feed`` (body ``kind``, default ``"match"``:
+  ``calendar/move-column/``, the match panel's ``calendar/importance/`` and
+  ``calendar/schedule-automatically/``, and the matches of ``calendar/publish/`` go to the mover
+  the item's app registered with ``core.calendar.feed`` (body ``kind``, default ``"match"``:
   ``soccer.calendar.mover``, ``rescue.calendar_moves``); this module names no sport;
 * ``calendar/event-move/`` moves an event through ``save_team_event``.
 
@@ -245,6 +246,27 @@ class CalendarUnplaceView(_Api):
     def post(self, request, *args, **kwargs):
         body = self.body()
         return self.mover(body).unplace(self, request, body)
+
+
+class CalendarImportanceView(_Api):
+    """The match panel: set one item's Important value (``schedule.edit`` in its league)."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        return self.mover(body, "importance").importance(self, request, body)
+
+
+class CalendarResolveView(_Api):
+    """The match panel's Schedule automatically, for one item (``schedule.edit`` in its league;
+    the kind's mover says what else it needs)."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        return self.mover(body, "resolve").resolve(self, request, body)
 
 
 class CalendarPublishView(_Api):

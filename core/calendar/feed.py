@@ -143,7 +143,9 @@ class Mover:
     - ``move_column(api, request, body)``: move items to another location (a location is out);
     - ``publish_rows(api, ids)``: the rows of ``ids`` the caller may publish (their tokens are
       checked), ``publish(api, rows, verb, actor)`` -> ``(changed, skipped, changed_ids)`` and
-      ``placeholders(api, rows, hide, actor)`` -> number changed.
+      ``placeholders(api, rows, hide, actor)`` -> number changed;
+    - ``importance(api, request, body)`` and ``resolve(api, request, body)``: the match panel's
+      Important value and Schedule automatically of one item.
     """
 
     move: Any
@@ -155,6 +157,8 @@ class Mover:
     publish_rows: Any = None
     publish: Any = None
     placeholders: Any = None
+    importance: Any = None
+    resolve: Any = None
 
 
 _movers: dict[str, Mover] = {}

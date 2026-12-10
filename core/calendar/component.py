@@ -19,6 +19,7 @@ from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.models import tournament_tz
 from core.web.widgets import PickGroup, league_group
+from soccer import importance as match_importance
 
 
 def list_html(context, request=None) -> str:
@@ -159,6 +160,8 @@ def app_page_context(
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
         "by": data.get("by", "location"),
         "by_choices": [("location", "Location"), ("people", "People"), ("team", "Team")],
+        # The match panel's Important pick list (calendar/_match_panel.html).
+        "importance_choices": match_importance.CHOICES,
         "league_groups": [
             (
                 PickGroup(d["label"]),

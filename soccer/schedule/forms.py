@@ -9,7 +9,7 @@ from core.forms.datetime import TournamentDateTimeField
 from core.models import Field
 from core.numbering import natural_name_key
 from core.web.widgets import PickList
-from soccer.importance import IMPORTANT_AT, MANUAL_IMPORTANT, MANUAL_NORMAL
+from soccer import importance as match_importance
 from soccer.models import Referee
 from soccer.schedule.changes import KEEP_SLOT
 from soccer.schedule.grid import is_five_minute_mark
@@ -40,7 +40,7 @@ class MatchScheduleForm(forms.Form):
     importance = forms.ChoiceField(
         required=False,
         label="Importance",
-        choices=[("", "Automatic"), ("normal", "Normal"), ("important", "Important")],
+        choices=match_importance.CHOICES,
         help_text=(
             "Automatic: knockout matches, and league matches that can still decide who "
             "qualifies, count as important. Important matches get more and more experienced "
@@ -92,7 +92,7 @@ class MatchScheduleForm(forms.Form):
             scheduled_start=match.scheduled_start,
             field=match.field_id,
             slot_minutes=_whole_minutes(match.duration),
-            importance=_importance_choice(match.importance_override),
+            importance=match_importance.choice_of(match.importance_override),
             referees=[assignment.referee_id for assignment in match.match_referees.all()],
         )
         # Prefixes make repeated quick editors accessible without duplicate input IDs.
@@ -112,11 +112,9 @@ class MatchScheduleForm(forms.Form):
     def clean_importance(self):
         if self.add_prefix("importance") not in self.data:
             return KEEP_SLOT
-        choice = self.cleaned_data["importance"]
-        current = self.match.importance_override
-        if choice == _importance_choice(current):
-            return current  # untouched: keep a finer value set elsewhere
-        return {"": None, "normal": MANUAL_NORMAL, "important": MANUAL_IMPORTANT}[choice]
+        return match_importance.chosen_value(
+            self.cleaned_data["importance"], self.match.importance_override
+        )
 
     def clean_slot_minutes(self):
         if self.add_prefix("slot_minutes") not in self.data:
@@ -129,12 +127,6 @@ class MatchScheduleForm(forms.Form):
         ):
             return self.match.duration  # untouched: keep a stored sub-minute value
         return None if minutes is None else datetime.timedelta(minutes=minutes)
-
-
-def _importance_choice(value):
-    if value is None:
-        return ""
-    return "important" if value >= IMPORTANT_AT else "normal"
 
 
 def _whole_minutes(duration):
