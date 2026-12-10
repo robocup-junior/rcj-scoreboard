@@ -167,7 +167,7 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
     ),
     ("tournament:stage_create_next", RESCUE): (
         "the 'next stage' form builds a soccer stage plan; Rescue stages are added with "
-        "'+ New Rescue stage' (templates/rescue/league.html:12)"
+        "'+ New Rescue stage' (templates/league/detail.html)"
     ),
 }
 
@@ -248,11 +248,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     "tournament:team_list_all": _TASKS_LINE_REMOVED,
     "tournament:referee_detail": _TASKS_LINE_REMOVED,
     "tournament:referee_matches": _TASKS_LINE_REMOVED,
-    "rescue:league": (
-        _LINKED_PUBLIC_VIEW,
-        "the dashboard's Results link of a Rescue league opens its ranking; the Rescue league "
-        "page link removed from the public view (user decision 2026-11-19)",
-    ),
     "rescue:stage": _STAGE_PAGES_UNLINKED,
     "rescue:stage_ranking": _STAGE_PAGES_UNLINKED,
     "soccer:stage_standings": _STAGE_PAGES_UNLINKED,
@@ -320,17 +315,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 # and the real gaps got a ledger row of their own, ``GAP-<url name>``
 # (2026-11-07/checks/gaps-rows.tsv). Those rows wait for the user's answer on where the link goes.
 KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
-    "rescue:league": (
-        (
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "onstage.committee-private",
-            "onstage.committee-public",
-        ),
-        "GAP-rescue_league",
-        "",
-        "a Rescue league's landing page (its stages) has no link: the only link is the Cancel button of the new-stage form",
-    ),
     "soccer:league_next_matches": (
         (
             "anon-public",

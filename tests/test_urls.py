@@ -458,7 +458,6 @@ EXPECTED_GATES = {
         "rescue:landing",
         "onstage:landing",
         "soccer:landing",
-        "rescue:league",
         "rescue:stage",
         "soccer:league_next_matches",
         "soccer:league_standings",
@@ -512,6 +511,7 @@ EXPECTED_GATES = {
         "core:shortlink_delete",
         "core:shortlink_edit",
         "core:shortlink_list",
+        "core:shortlink_qr",
     },
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).

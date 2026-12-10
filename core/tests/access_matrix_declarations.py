@@ -407,7 +407,6 @@ MEMBERS = frozenset(
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
-        "rescue:league",
         "rescue:stage",
         "soccer:stage_standings",
     }
@@ -764,6 +763,7 @@ GLOBAL = {
     "core:shortlink_create": G_SITE_ADMIN,
     "core:shortlink_edit": G_SITE_ADMIN,
     "core:shortlink_delete": G_SITE_ADMIN,
+    "core:shortlink_qr": G_SITE_ADMIN,
     "documents:types": G_SITE_ADMIN,  # the site template library
     "documents:types_export": G_SITE_ADMIN,
     "documents:type_edit": G_SITE_ADMIN,

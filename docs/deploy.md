@@ -148,6 +148,15 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the CMS import removal (#612)
+
+The `import_cms` command is gone, and with it the unused `RescueRun.external_ref` column. Until
+the first production deploy the change lives in rescue `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has rescue `0001` applied. That database keeps
+`rescue_rescuerun.external_ref` as a NOT NULL column with no default, and creating a run fails.
+Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE rescue_rescuerun DROP COLUMN external_ref;` once. Nothing is deployed yet.
+
 ## Notes for the referee role release (#590)
 
 Availability moves from referees to people. Until the first production deploy the change lives in

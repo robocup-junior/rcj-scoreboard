@@ -1,0 +1,8 @@
+{% load ui %}{% comment %}
+  The "Email reminders" card, the same on the staff and the public dashboard. Context: notify.
+{% endcomment %}
+{% if notify %}
+  {% card title="Email reminders" id="notify" heading=2 muted=True %}
+    {% include "notifications/_toggle.html" %}
+  {% endcard %}
+{% endif %}

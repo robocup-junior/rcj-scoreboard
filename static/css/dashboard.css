@@ -1,0 +1,35 @@
+/* The tournament dashboard (templates/tournament/_dashboard_*.html): one column at every width. */
+.dash-col .alert { margin-bottom: 16px; }
+/* .panel carries its own page gutter; inside the column .page's padding already gives one. */
+.dash-col .panel { margin-left: 0; margin-right: 0; }
+/* dl.kv (rcj-elements.css) sets the key column; the doubled class wins over it and its phone rule. */
+dl.kv.dash-kv { grid-template-columns: 108px minmax(0, 1fr); }
+.dash-kv dd .form-text { margin: 4px 0 0; }
+.dash-public-link { padding: 10px 14px; border-top: 1px solid var(--line); }
+.dash-public-link .form-label { margin-bottom: 4px; }
+.dash-public-link .form-text { margin: 4px 0 0; }
+.dash-card-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.dash-card-foot form { margin: 0; }
+/* The Invite people card: per join link its label, the QR code and the link below it. */
+.dash-invite { display: flex; flex-wrap: wrap; gap: 20px 32px; }
+.dash-invite-link { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }
+.dash-invite-link h3 { margin: 0; }
+.dash-invite-link .join-url-row { width: min(22rem, 100%); }
+.dash-more { margin: 0; padding: 8px 16px 12px; font-size: 12.5px; }
+
+/* One request waiting for approval: who, then Approve (with the roles it gives) and Decline on one line. */
+.dash-request { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.dash-request:first-child { border-top: 0; }
+.dash-request-who { flex: 1 1 14rem; min-width: 0; }
+.dash-request-who .muted { margin-left: 6px; }
+.dash-request form { margin: 0; }
+.dash-request-approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dash-request-approve details[open] { flex: 1 1 100%; order: 3; }
+.dash-request-approve summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); }
+.dash-col .lg-code { min-width: 3.2rem; text-align: center; }
+@media (max-width: 760px) {
+  .dash-col .btn, .dash-request .btn, .alert .btn { min-height: 44px; }
+  .dash-request summary { display: flex; align-items: center; min-height: 44px; }
+  /* The rule that sizes a button beside an input (rcj-elements.css) is more specific than .btn. */
+  .dash-col div.join-url-row > .btn.btn, .dash-invite div.join-url-row > .btn.btn { min-height: 44px; }
+}

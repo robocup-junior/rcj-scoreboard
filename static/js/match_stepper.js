@@ -1,6 +1,6 @@
 // Match edit form enhancers: .match-stepper +/- buttons clamp the sibling
-// .match-stepper-input at 0 and fire `change`; .match-edit-forfeit blocks
-// show only while the pick list whose id is data-depends-on has data-show-when picked.
+// .match-stepper-input at 0 and fire `change`. (The forfeit side shows only for a forfeit through
+// reveal_when.js.)
 (function () {
   function adjustStepper(button, delta) {
     var container = button.closest(".match-stepper");
@@ -31,16 +31,6 @@
         if (btn) adjustStepper(btn, btn.classList.contains("js-stepper-dec") ? -1 : 1);
       });
     }
-    document.querySelectorAll(".match-edit-forfeit").forEach(function (container) {
-      var list = document.getElementById(container.dataset.dependsOn);
-      if (!list) return;
-      function sync() {
-        var picked = list.querySelector("input:checked");
-        container.style.display = picked && picked.value === container.dataset.showWhen ? "" : "none";
-      }
-      sync();
-      list.addEventListener("change", sync);
-    });
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

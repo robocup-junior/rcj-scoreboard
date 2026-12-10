@@ -93,9 +93,10 @@ class Tournament(models.Model):
         "Show the referee join link to members",
         default=True,
         help_text=(
-            "Organizers, staff and referees of this tournament see the join link and "
-            "QR code on its main page, so they can invite other referees. Organizers "
-            "always see it on the Referees page."
+            "Organizers see every join link as a QR code in an Invite people card on the "
+            "main page. Staff and referees see the links of their own sport (and links with "
+            "no sport), and so do volunteers who may accept applications. Organizers always "
+            "find the links under People, Join links."
         ),
     )
     accept_volunteer_requests = models.BooleanField(

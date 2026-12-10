@@ -184,7 +184,6 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 .setup-opt-head { margin-top: 4px; }
 .setup-opt-chip { flex: none; display: inline-block; font-size: 11px; line-height: 1.6; padding: 0 8px; border-radius: 10px; color: var(--mute); background: var(--surface-2); border: 1px solid var(--line-2); white-space: nowrap; }
 .setup-opt-chip[data-state="changed"] { color: var(--warn); background: var(--warn-soft); border-color: rgba(138,90,0,.3); }
-.setup-opt-foot { padding-top: 8px; border-top: 1px solid var(--line); }
 .pl-row[data-chip]::after { content: attr(data-chip); margin-left: auto; font-size: 11px; padding: 0 8px; border-radius: 10px; color: var(--mute); background: var(--surface-2); border: 1px solid var(--line-2); }
 .pl-row[data-chip="changed"]::after { color: var(--warn); background: var(--warn-soft); border-color: rgba(138,90,0,.3); }
 /* Print: schedule and standings as plain tables without the app chrome. The phone
@@ -340,6 +339,7 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 /* {% card %}: the .panel look with a title, a count, pills and actions in the head. */
 .card-block { padding-left: 0; padding-right: 0; }  /* the phone rule gives every .panel a gutter */
 .card-block > .panel-head { flex-wrap: wrap; }
+h2.panel-title, h3.panel-title, h4.panel-title { margin: 0; line-height: inherit; }
 .card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1; min-width: 0; }
 .card-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }

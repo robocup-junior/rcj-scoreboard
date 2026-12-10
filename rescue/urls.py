@@ -46,11 +46,6 @@ urlpatterns = [
     # The old rescue Fields page: the Fields & rooms page showing the rescue fields.
     path("rescue/fields/", OldFieldsPageView.as_view(sport="rescue"), name="fields_old"),
     path(
-        "leagues/<str:abbrev>/rescue/",
-        setup_views.RescueLeagueLandingView.as_view(),
-        name="league",
-    ),
-    path(
         "leagues/<str:abbrev>/rescue/stages/new/",
         setup_views.RescueStageCreateView.as_view(),
         name="stage_create",

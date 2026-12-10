@@ -28,29 +28,6 @@ from rescue.views.guards import (
 )
 
 
-class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
-    """Rescue landing page scoped to one scoreboard League."""
-
-    template_name = "rescue/league.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        league = _require_rescue_league(self.league)
-        stages = list(league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "name"))
-        for stage in stages:
-            stage.rescue_type_label = RESCUE_STAGE_TYPE_LABELS.get(
-                stage.stage_type, stage.stage_type
-            )
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "league": league,
-                "stages": stages,
-            }
-        )
-        return ctx
-
-
 class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     """Rescue stage hub: a lightweight summary linking out to the Maps and Runs pages, instead
     of the single cluttered list the source CMS used (migration plan Phase 3a-C/D).

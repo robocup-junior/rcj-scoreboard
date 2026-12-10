@@ -10,8 +10,8 @@ def grid_groups(leagues, options, *, league_type="", people=()) -> list:
 
     Filtered to one league type, the other types' leagues drop out, unless a listed
     person holds one of their roles: hiding those would hide data. A sport's group (its
-    roles without a league) is hidden only when it is another sport's; one with a built-in role
-    stays whatever the filter: any role you may give can be ticked for anyone.
+    roles without a league) always has a built-in role, so it stays whatever the filter: any
+    role you may give can be ticked for anyone.
     """
     held = {token for person in people for token in person.assigned_tokens}
     hide_others = league_type in League.Type.values
@@ -21,6 +21,6 @@ def grid_groups(leagues, options, *, league_type="", people=()) -> list:
         if (group.league is None and not group.sport)
         or any(option.builtin for option in group.options)
         or not hide_others
-        or (group.league.league_type if group.league else group.sport) == league_type
+        or (group.league and group.league.league_type == league_type)
         or any(option.token in held for option in group.options)
     ]

@@ -2,8 +2,9 @@
 
 {# Destructive confirm page: breadcrumb, heading, lead, warning box, error, POST form. #}
 
+{% block topbar_crumbs_extra %}{% if page_crumb %}<span class="sep">/</span><span class="cur">{{ page_crumb }}</span>{% endif %}{% endblock %}
+
 {% block tournament_content %}
-{% block confirm_breadcrumb %}{% endblock %}
 <h2 class="h4 mb-3">{% block confirm_heading %}{% endblock %}</h2>
 
 {% block confirm_lead %}{% endblock %}

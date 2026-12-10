@@ -72,7 +72,7 @@ def test_new_team_from_an_empty_league_and_the_csv_button(host_page, smoke):
     page.locator("[data-new-team-picker]").get_by_role(
         "link", name=re.compile("EMP · Empty League")
     ).click()
-    page.wait_for_url(re.compile(r"/leagues/EMP/teams/new/$"))
+    page.wait_for_url(re.compile(r"/leagues/EMP/teams/new/(\?next=.*)?$"))
     page.get_by_label("Name", exact=True).fill("Foxes")
     page.get_by_role("button", name="Create team").click()
     assert Team.objects.filter(league=empty, name="Foxes").exists()

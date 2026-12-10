@@ -91,6 +91,13 @@ def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None
     return None
 
 
+def link_sports(link) -> frozenset[str]:
+    """The sports of the roles ``link`` names; roles of no sport add none. A link naming several
+    sports is shown (the dashboard's Invite people card) only to people who hold all of them, so
+    no volunteer who holds one sport can pass it on (:func:`join_summary`)."""
+    return frozenset(sport for role in link.roles.all() if (sport := role.decided_by_sport))
+
+
 def _committee_decides(staff, applicant) -> bool:
     sports = applicant.wished_sports()
     if not sports:
@@ -156,7 +163,7 @@ def peer_roles(user, tournament):
 
 def peer_sports(user, tournament) -> frozenset[str]:
     """The sports whose applications ``user`` decides as a fellow volunteer (Ruling AW)."""
-    return frozenset(role.sport or role.league.league_type for role in peer_roles(user, tournament))
+    return frozenset(role.decided_by_sport for role in peer_roles(user, tournament))
 
 
 def decidable_count(user, slug, staff, where=AWAITING) -> int:
@@ -234,7 +241,7 @@ def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
         return [
             role
             for role in in_role_order(peer_roles(user, tournament).distinct())
-            if not is_committee(role) and (role.sport or role.league.league_type) in sports
+            if not is_committee(role) and role.decided_by_sport in sports
         ]
     wanted = Q(pk__in=assignable_roles(user, tournament).values("pk")) | Q(
         permission__in=assignable_keys(user, tournament)
@@ -550,8 +557,14 @@ SENTENCES = {
     ),
     "links_none": "No join link is on.",
     "shown_on": (
-        "Organizers, staff, referees and volunteers see these links and QR codes on the tournament "
-        "page, so they can show them to someone who turns up."
+        "Organizers see these links as QR codes on the tournament page. Staff, referees and "
+        "volunteers who may accept applications see only the links of their own sport (and links "
+        "with no sport), so they can show them to someone who turns up."
+    ),
+    "shown_on_staff": (
+        "Organizers see these links as QR codes on the tournament page. Staff and referees see "
+        "only the links of their own sport (and links with no sport). Volunteers do not see "
+        "any: they cannot accept applications here."
     ),
     "shown_on_no_link": "Members would see the join links on the tournament page, but none is on.",
     "shown_off": "Only organizers see the join links (under People).",
@@ -621,12 +634,19 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
     if not live:
         lines.append(S["links_none"])
     if state["show_join_link_to_members"]:
-        lines.append(S["shown_on"] if live else S["shown_on_no_link"])
+        if not live:
+            lines.append(S["shown_on_no_link"])
+        elif state["volunteers_may_decide_requests"]:
+            lines.append(S["shown_on"])
+        else:
+            lines.append(S["shown_on_staff"])
     else:
         lines.append(S["shown_off"])
 
     wait_source = form_open or any(not lk.approves_at_once for lk in live)
-    direct_join = state["show_join_link_to_members"] and any(lk.approves_at_once for lk in live)
+    direct_join = state["show_join_link_to_members"] and any(
+        lk.approves_at_once and len(link_sports(lk)) <= 1 for lk in live
+    )
     warning = note = ""
     if state["volunteers_may_decide_requests"] and not wait_source and not direct_join:
         warning = S["warning"]

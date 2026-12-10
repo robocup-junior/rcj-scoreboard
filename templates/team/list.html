@@ -6,7 +6,7 @@
     <a class="btn btn-outline-secondary btn-sm me-2"
        href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
     <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">New team</a>
+       href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">New team</a>
   {% endif %}
 {% endblock %}
 
@@ -69,7 +69,7 @@
   <p class="text-muted">
     No teams yet.
     {% if "league.configure" in caps %}
-      <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">Add one manually</a>
+      <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Add one manually</a>
       or
       <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">import a CSV</a>.
     {% endif %}

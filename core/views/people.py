@@ -29,6 +29,7 @@ from django.views.generic.edit import CreateView, FormView, UpdateView
 
 from core.activity.audit import import_context
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.forms.team import CsvUploadForm
 from core.forms.volunteer import (
     VolunteerEventForm,
@@ -593,7 +594,7 @@ def assignment_stats(tournament, sport="") -> dict:
     }
 
 
-class PeopleInlineAssignView(_PeopleAccessMixin, View):
+class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View):
     """Save the per-row league type and roles from the table or the grid.
 
     The browser autosaves one row at a time and wants JSON (``X-Requested-With: fetch``);
@@ -611,7 +612,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
     def editable(self) -> set[str]:
         return {option.token for option in self.options}
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
         rows = self.tournament.people.filter(pk__in=row_pks, status=Person.Status.APPROVED)
         if not self.is_host:
@@ -661,10 +662,9 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
                 "row_count": len(people),
             },
         )
-        if len(people) == 1:
-            message = f"Saved {people[0].full_name}."
-        else:
-            message = f"Saved {len(people)} row(s)."
+        message = (
+            f"Saved {people[0].full_name}." if len(people) == 1 else f"Saved {len(people)} row(s)."
+        )
         return self.respond(request, message, ok=True)
 
     def refused(self, people, held) -> set[str]:

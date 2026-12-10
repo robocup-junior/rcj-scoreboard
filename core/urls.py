@@ -89,5 +89,8 @@ urlpatterns = [
         shorturl.ShortLinkDeleteView.as_view(),
         name="shortlink_delete",
     ),
+    path(
+        "shortlinks/<int:pk>/qr.<str:fmt>", shorturl.ShortLinkQrView.as_view(), name="shortlink_qr"
+    ),
     path("s/<slug:code>/", shorturl.ShortLinkRedirectView.as_view(), name="shortlink_redirect"),
 ]

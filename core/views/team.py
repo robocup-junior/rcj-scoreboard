@@ -253,13 +253,18 @@ class _TeamMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         return self.url("tournament:team_list")
 
 
-class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
+class _TeamFormMixin(UniqueRaceMixin, NextUrlMixin, FormPageMixin, _TeamMixin):
+    """``next`` (a safe URL, e.g. the filtered Teams list) is where Save and Cancel go back to."""
+
     form_class = TeamForm
     template_name = "team/form.html"
     integrity_error_message = (
         "A team with this name or start_number already exists in this league. "
         "Try a different value."
     )
+
+    def get_success_url(self):
+        return self.get_next_url() or super().get_success_url()
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "league": self.league}
@@ -439,10 +444,7 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
         return f"New team in {self.league.name}"
 
 
-class TeamUpdateView(TournamentLockedPostMixin, NextUrlMixin, _TeamFormMixin, UpdateView):
-    """``next`` feeds the editor's Back link and its Delete link; Save and Cancel still end on the
-    league list."""
-
+class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict.
 
