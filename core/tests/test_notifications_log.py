@@ -3,60 +3,13 @@
 import pytest
 from django.urls import reverse
 
-from core.models import NotificationSettings, OutboundEmail
+from core.models import OutboundEmail
 from core.notifications import optin as optins
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from tests.helpers import make_caller
+from core.tests.factories import TeamFactory, UserFactory
+from core.tests.notification_log_helpers import login
+from core.tests.notification_log_helpers import world as world
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def world(client):
-    tournament = TournamentFactory()
-    NotificationSettings.objects.create(tournament=tournament, enabled=True)
-    so = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
-    rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    soccer_team, rescue_team = TeamFactory(league=so), TeamFactory(league=rl)
-    soccer_team.contacts.create(email="s@example.test", kind="mentor")
-    rescue_team.contacts.create(email="r@example.test", kind="mentor")
-    for team, email in ((soccer_team, "s@example.test"), (rescue_team, "r@example.test")):
-        d = OutboundEmail.objects.create(
-            tournament=tournament,
-            to_email=email,
-            kind="reminder",
-            subject=f"for {team.name}",
-            status="sent",
-            payload={"recipient_sports": {team.league.league_type: True}},
-        )
-        d.teams.add(team)
-        d.sport, d.team_name = OutboundEmail.sport_and_name([team])
-        d.save(update_fields=["sport", "team_name"])
-    ref = OutboundEmail.objects.create(
-        tournament=tournament,
-        to_email="ref@example.test",
-        kind="change",
-        subject="ref",
-        for_referee=True,
-    )
-    follow = OutboundEmail.objects.create(
-        tournament=tournament, to_email="stranger@example.test", kind="follow_confirm", subject="f"
-    )
-
-    class W:
-        pass
-
-    w = W()
-    w.__dict__.update(
-        tournament=tournament, soccer=soccer_team, rescue=rescue_team, ref=ref, follow=follow
-    )
-    w.log = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    w.lookup = reverse("tournament:notification_lookup", kwargs={"slug": tournament.slug})
-    return w
-
-
-def login(client, kind, w):
-    client.force_login(make_caller(kind, w.tournament))
 
 
 def test_host_sees_everything_including_follower_addresses(client, world):
@@ -216,3 +169,87 @@ def test_the_log_says_when_it_is_capped_and_links_only_what_can_be_opened(client
     login(client, "soccer.committee", world)
     html = client.get(world.log).content.decode()
     assert html.count(">View</a>") == 2  # its team's row and the referee row; no follower rows
+
+
+@pytest.mark.parametrize(
+    ("active", "account_email", "reachable"),
+    [(True, None, True), (False, "ref@example.test", False), (True, "other@example.test", False)],
+)
+def test_lookup_uses_the_referees_current_delivery_address(
+    client, world, active, account_email, reachable
+):
+    from core.notifications.audience import audience
+    from core.tests.factories import UserFactory
+    from soccer.tests.factories import RefereeFactory
+
+    referee = RefereeFactory(
+        tournament=world.tournament,
+        active=active,
+        person__email="ref@example.test",
+        person__user=UserFactory(email=account_email) if account_email else None,
+    )
+    optins.record_optin(world.tournament, "ref@example.test", source="self")
+    # A disabled referee's person is still an approved volunteer, so their account's address may
+    # reach them as one: only the referee seat is checked here.
+    reach = audience(world.tournament).get("ref@example.test")
+    assert (reach is not None and referee.pk in reach.referee_ids) is reachable
+    login(client, "host", world)
+
+    response = client.get(world.lookup, {"email": "ref@example.test"})
+
+    assert response.status_code == 200
+    assert bool(response.context["referees"]) is reachable
+    if account_email == "other@example.test":
+        assert response.context["reasons"]
+    if reachable:
+        assert referee in response.context["referees"]
+
+
+@pytest.mark.parametrize("role", ["host", "soccer.committee", "rescue.committee"])
+@pytest.mark.parametrize("active", [False, True])
+def test_lookup_consent_details_stay_inside_the_committees_scope(client, world, role, active):
+    recorder = UserFactory(email="rescue-consent-recorder@example.test")
+    note = "Recorded on the Rescue registration sheet"
+    optin, _ = optins.record_optin(
+        world.tournament,
+        "r@example.test",
+        source="host",
+        recorded_by=recorder,
+        note=note,
+        reminders=False,
+        changes=True,
+    )
+    if not active:
+        optins.opt_out(optin)
+    login(client, role, world)
+
+    response = client.get(world.lookup, {"email": "r@example.test"})
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    if role == "soccer.committee":
+        assert response.context["optin"] is None
+        assert note not in html and recorder.email not in html
+        assert "They opted out" not in html and "They have not opted in" not in html
+        assert "Wants:" not in html
+    else:
+        assert response.context["optin"].pk == optin.pk
+        assert note in html and recorder.email in html
+        assert "Wants:" in html
+
+
+def test_lookup_hides_current_consent_after_role_removal_but_keeps_authorized_history(
+    client, world
+):
+    optins.record_optin(
+        world.tournament, "s@example.test", source="host", note="Private updated consent"
+    )
+    world.soccer.contacts.all().delete()
+    login(client, "soccer.committee", world)
+
+    response = client.get(world.lookup, {"email": "s@example.test"})
+
+    assert response.status_code == 200
+    assert response.context["optin"] is None
+    assert "Private updated consent" not in response.content.decode()
+    assert [mail.subject for mail in response.context["deliveries"]] == [f"for {world.soccer.name}"]

@@ -19,7 +19,7 @@ from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
-from soccer.tests.test_swiss_fixtures import _play
+from soccer.tests.swiss_fixtures_helpers import _play
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),

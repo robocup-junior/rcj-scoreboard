@@ -5,15 +5,10 @@ from django.urls import reverse
 
 from core.models import NotificationSettings, NotifierStatus
 from core.tests.factories import TournamentFactory
+from core.tests.notification_settings_helpers import VALID
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
-
-VALID = {
-    "reminders_enabled": "on",
-    "changes_enabled": "on",
-    "batch_minutes": "10",
-}
 
 
 @pytest.fixture

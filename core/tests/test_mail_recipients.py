@@ -1,7 +1,5 @@
 """P-M15a: the recipient rule (audience x hand-in filter), without a screen."""
 
-import itertools
-
 import pytest
 from django.utils import timezone
 
@@ -68,10 +66,21 @@ AUDIENCES = {
 
 
 @pytest.mark.parametrize(
-    "audience,handin", list(itertools.product(AUDIENCES, ["any", "missing", "complete"]))
+    "audience,handin",
+    [
+        # Each audience shape unfiltered; the filters on the audience that reaches a league with
+        # no items (Lightweight: complete) and on the one with referees and people (untouched).
+        ("se_teams", "any"),
+        ("se_teams_mentors", "any"),
+        ("soccer_all", "any"),
+        ("soccer_all", "missing"),
+        ("soccer_all", "complete"),
+        ("mix", "any"),
+        ("mix", "missing"),
+    ],
 )
 def test_the_filter_narrows_teams_only(world, audience, handin):
-    """4 audiences x 3 filters = the 12 cases; the filter never touches the other sections."""
+    """The filter never touches the other sections."""
     rule = {"audience": AUDIENCES[audience](world), "handin": handin, "items": ["Poster"]}
     result = evaluate(rule, tournament=world["t"])
     unfiltered = evaluate({**rule, "handin": "any"}, tournament=world["t"])

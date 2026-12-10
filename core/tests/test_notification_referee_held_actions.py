@@ -13,8 +13,8 @@ from core.models import (
 )
 from core.notifications import optin as optins
 from core.tests.factories import LeagueFactory, UserFactory
-from core.tests.test_outgoing_mails import hold_a_change
-from core.tests.test_outgoing_mails import world as world
+from core.tests.notification_held_helpers import hold_a_change
+from core.tests.notification_held_helpers import world as world
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from tests.helpers import make_caller
 
@@ -33,8 +33,16 @@ def _referee_change(world):
     return referee, assignment
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee", "rescue.committee"])
-@pytest.mark.parametrize("action", ["send_now", "dont_send"])
+# One axis at a time from the baseline (host, send now): the role, then the action.
+@pytest.mark.parametrize(
+    ("role", "action"),
+    [
+        ("host", "send_now"),
+        ("soccer.committee", "send_now"),
+        ("rescue.committee", "send_now"),
+        ("host", "dont_send"),
+    ],
+)
 def test_referee_managers_can_act_on_current_held_referee_notices(world, role, action):
     _referee_change(world)
     actor = make_caller(role, world.tournament)

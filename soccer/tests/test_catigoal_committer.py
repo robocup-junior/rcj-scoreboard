@@ -21,7 +21,6 @@ from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
-    UserFactory,
 )
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.params import ImportParams
@@ -35,37 +34,13 @@ from soccer.models import (
     RefereeLeagueEligibility,
 )
 from soccer.results import standings
+from soccer.tests.catigoal_committer_helpers import REPUBLISHED, _republish
+from soccer.tests.catigoal_committer_helpers import _import as _import
+from soccer.tests.catigoal_committer_helpers import actor as actor
 from soccer.tests.catigoal_fixtures import feed
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
-
-REPUBLISHED = "2099-01-01T10:00:00"
-
-
-@pytest.fixture
-def actor():
-    return UserFactory()
-
-
-def _import(actor, slug, fixture=None, **params):
-    """Plan ``fixture`` (default: the cached feed) against the current DB and commit it."""
-    params = ImportParams(
-        **{"region_slug": "germany", "slug": slug, "default_country": "BR", **params}
-    )
-    plan = build_plan(fixture or feed(slug), params, load_snapshot(slug))
-    return commit_plan(plan, params, actor=actor)
-
-
-def _republish(number, **fields):
-    """A matches-payload edit that re-publishes feed row ``number`` with ``fields``."""
-
-    def edit(payload):
-        for row in payload["matches"]:
-            if row["number"] == number:
-                row.update(fields, last_published=REPUBLISHED)
-
-    return edit
 
 
 def _add_stage(abbrev, name, position=None):

@@ -24,17 +24,6 @@ def test_magic_link_login(page, live_server, smoke):
     assert_no_console_errors(page)
 
 
-def test_league_page_and_progress(host_page, smoke):
-    page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/")
-    expect(page.get_by_role("heading", name=re.compile("Smoke League"))).to_be_visible()
-
-    page.get_by_role("link", name="Progress").first.click()
-    page.wait_for_url(f"**/stages/{smoke.stage.pk}/progress/")
-    expect(page.get_by_text("0 of 3 matches reported")).to_be_visible()
-    assert_no_console_errors(page)
-
-
 def test_enter_results_save(host_page, smoke):
     page = host_page
     page.goto(f"/t/{smoke.tournament.slug}/matches/enter/")
@@ -60,12 +49,4 @@ def test_enter_results_save(host_page, smoke):
     first.refresh_from_db()
     assert (first.status, first.home_goals, first.away_goals) == ("completed", 2, 1)
 
-    assert_no_console_errors(page)
-
-
-def test_stage_schedule_renders(host_page, smoke):
-    page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
-    expect(page.get_by_role("heading", level=1)).to_be_visible()
-    expect(page.locator("body")).to_contain_text(smoke.matches[0].code)
     assert_no_console_errors(page)

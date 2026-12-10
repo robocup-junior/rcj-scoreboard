@@ -26,6 +26,8 @@ from soccer.tests.factories import (
     RefereeFactory,
     SoccerStageConfigFactory,
 )
+from soccer.tests.match_edit_view_helpers import _post, _url, _write_elsewhere
+from soccer.tests.match_edit_view_helpers import match as match
 from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access, make_scorer
 
@@ -33,55 +35,12 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def match(stage):
-    return MatchFactory(stage=stage)
-
-
-@pytest.fixture
 def elim_match(league):
     return MatchFactory(stage=StageFactory(league=league, stage_type="single_elim"))
 
 
-def _url(match):
-    return reverse(
-        "soccer:match_edit",
-        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-    )
-
-
 def _dashboard(match):
     return reverse("tournament:dashboard", kwargs={"slug": match.stage.league.tournament.slug})
-
-
-def _post(client, match, **overrides):
-    data = {
-        "version": match.version,
-        "status": "completed",
-        "home_goals": "2",
-        "away_goals": "1",
-        "forfeit_side": "",
-        "comment": "",
-        **overrides,
-    }
-    return client.post(_url(match), data)
-
-
-def _write_elsewhere(match, reporter=None, **fields):
-    """Another editor's write: bumps the version under the viewer's feet."""
-    tournament = match.stage.league.tournament
-    values = {
-        "status": Match.Status.COMPLETED,
-        "home_goals": 4,
-        "away_goals": 1,
-        "home_points": tournament.points_win,
-        "away_points": tournament.points_loss,
-        "reported_by": reporter,
-        "reported_at": timezone.now(),
-        "version": F("version") + 1,
-        **fields,
-    }
-    with unlogged_writes("stands in for a concurrent writer"):
-        Match.objects.filter(pk=match.pk).update(**values)
 
 
 def _cancel_elsewhere(match):

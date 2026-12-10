@@ -19,8 +19,8 @@ from rescue.tests.factories import (
     RescueMazeMapFactory,
     RescueRunFactory,
 )
-from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
-from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _editor_post_data
+from rescue.tests.judging_simulation_helpers import _judge_url, _simulation_run, _simulation_stage
+from rescue.tests.maze_map_editor_helpers import _cms_maze_map_definition, _editor_post_data
 from rescue.tests.views_helpers import (
     _cms_map_definition,
     _edit_version,
