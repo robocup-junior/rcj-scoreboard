@@ -146,7 +146,8 @@ def test_versions_follow_edits_and_old_records_keep_theirs(host_client, tourname
         editor_data(c, add=[{"label": "Extra", "kind": "bool"}]),
     )
     team2 = TeamFactory(league=league)
-    host_client.post(robot_url(team2), FULL_PASS)
+    extra = c.items.get(label="Extra").key
+    host_client.post(robot_url(team2), {**FULL_PASS, f"crit_{extra}": "true"})
     assert Inspection.objects.get(robot__team=team2).checklist_version.number == 2
     first.refresh_from_db()
     assert first.checklist_version.number == 1
