@@ -9,6 +9,10 @@ import zoneinfo
 
 from django.core.exceptions import ValidationError
 
+from core.calendar.availability import merge
+
+_MIDNIGHT_CLIP = datetime.time(23, 59)
+
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
     """``start``-``end`` on ``tz``'s wall clock; the end date shows only when the day differs."""
@@ -18,8 +22,8 @@ def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
     return f"{start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
 
 
-def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
-    """Raise ``ValidationError`` unless the window overlaps the tournament's dates."""
+def _tournament_date_bounds(tournament) -> tuple[datetime.datetime, datetime.datetime]:
+    """The first midnight and the midnight after the last day, on the tournament clock."""
     t = tournament
     try:
         tz = zoneinfo.ZoneInfo(t.timezone)
@@ -28,10 +32,17 @@ def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
             f"Tournament timezone {t.timezone!r} is not a valid "
             "IANA zone; cannot evaluate availability window."
         ) from exc
-    window_start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
-    window_end = datetime.datetime.combine(
+    start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
+    end = datetime.datetime.combine(
         t.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
     )
+    return start, end
+
+
+def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
+    """Raise ``ValidationError`` unless the window overlaps the tournament's dates."""
+    t = tournament
+    window_start, window_end = _tournament_date_bounds(t)
     if ends_at <= window_start or starts_at >= window_end:
         raise ValidationError(
             {
@@ -88,16 +99,20 @@ def day_picks(
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     if whole is False:
         whole = whole_day_hours(tournament)
+    return _picks_for_rows(person.availability.all(), tz, whole)
+
+
+def _picks_for_rows(rows, tz, whole):
     # A window past midnight counts on each day it touches, cut at the midnights.
     by_day: dict[datetime.date, list] = {}
-    for row in person.availability.all():
+    for row in rows:
         for day, segment in _day_segments(row.starts_at, row.ends_at, tz):
             by_day.setdefault(day, []).append(segment)
     picks = {}
     for day, rows in sorted(by_day.items()):
         start = min(r[0] for r in rows)
         end = max(r[1] for r in rows)
-        times = (start.time(), end.time() if end.date() == day else datetime.time(23, 59))
+        times = (start.time(), end.time() if end.date() == day else _MIDNIGHT_CLIP)
         full_day = (
             times == whole if whole is not None else end - start >= datetime.timedelta(days=1)
         )
@@ -128,41 +143,100 @@ def _day_segments(starts_at, ends_at, tz):
         day += datetime.timedelta(days=1)
 
 
-def _picked_windows(tournament, picks, days) -> list[tuple[datetime.datetime, datetime.datetime]]:
-    """The windows of the ``picks`` that fall on ``days`` (a set)."""
+def _picked_windows(tournament, picks, bounds, rows):
+    """The edited days' picks, keeping midnight where the form displays it as 23:59."""
     whole = whole_day_hours(tournament)
-    return [
-        day_window(tournament, day, pick, whole=whole) for day, pick in picks.items() if day in days
-    ]
+    previous_picks = _picks_for_rows(rows, zoneinfo.ZoneInfo(tournament.timezone), whole)
+    for day, pick in picks.items():
+        if day not in bounds:
+            continue
+        start, end = day_window(tournament, day, pick, whole=whole)
+        _, midnight = bounds[day]
+        previous = previous_picks.get(day)
+        if (
+            pick is not None
+            and pick[1] == _MIDNIGHT_CLIP
+            and previous is not None
+            and previous[1] == _MIDNIGHT_CLIP
+            and any(row.starts_at < midnight <= row.ends_at for row in rows)
+        ):
+            end = midnight
+        yield start, end
+
+
+def _outside_days(window, day_bounds):
+    """The portions of a window outside the edited days, in order."""
+    start, end = window
+    remaining = []
+    for day_start, day_end in day_bounds:
+        if start < day_end and end > day_start:
+            if start < day_start:
+                remaining.append((start, day_start))
+            start = day_end
+    if start < end:
+        remaining.append((start, end))
+    return remaining
+
+
+def _day_edits(person, picks, days):
+    """The unchanged windows, rows to delete and windows to create for a day edit."""
+    tournament = person.tournament
+    bounds = {day: day_window(tournament, day, None) for day in sorted(set(days))}
+    rows = list(person.availability.all())
+    wanted = set(_picked_windows(tournament, picks, bounds, rows))
+    kept, remove, remnants = [], [], set()
+    for row in rows:
+        window = (row.starts_at, row.ends_at)
+        remaining = _outside_days(window, bounds.values())
+        if window in wanted or remaining == [window]:
+            kept.append(window)
+            wanted.discard(window)
+        else:
+            remove.append(row)
+            remnants.update(remaining)
+    # A match spanning midnight needs one covering row, even when both days were replaced.
+    crossed_midnights = {
+        midnight
+        for day_bounds in bounds.values()
+        for midnight in day_bounds
+        if any(row.starts_at < midnight < row.ends_at for row in remove)
+    }
+    adjoining = {window for window in wanted if crossed_midnights.intersection(window)}
+    if adjoining:
+        wanted -= adjoining
+        remnants = set(merge(remnants | adjoining))
+    # An edit at either end of the tournament can leave a piece entirely outside its dates.
+    if remnants:
+        tournament_start, tournament_end = _tournament_date_bounds(tournament)
+        remnants = {
+            (start, end)
+            for start, end in remnants
+            if start < tournament_end and end > tournament_start
+        }
+    return kept, remove, sorted((wanted | remnants) - set(kept))
 
 
 def save_days(person, picks, *, days=None) -> None:
-    """Make the person's availability on ``days`` (default: every tournament day) exactly
-    ``picks`` (``{day: None | (from, to)}``): a window that already says the same stays, the
-    others go and come. A row that starts on another day is left alone."""
+    """Replace availability on the selected days, keeping the hours on other days."""
     from core.calendar.hours import tournament_days
     from core.people.models import PersonAvailability
 
-    tournament = person.tournament
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    days = set(tournament_days(tournament) if days is None else days)
-    wanted = set(_picked_windows(tournament, picks, days))
-    for row in person.availability.all():
-        if row.starts_at.astimezone(tz).date() not in days:
-            continue
-        if (row.starts_at, row.ends_at) in wanted:
-            wanted.discard((row.starts_at, row.ends_at))
-        else:
-            row.delete()
-    for starts_at, ends_at in sorted(wanted):
+    if days is None:
+        days = tournament_days(person.tournament)
+    if not days:
+        return
+    _, remove, add = _day_edits(person, picks, days)
+    for row in remove:
+        row.delete()
+    for starts_at, ends_at in add:
         PersonAvailability.objects.create(person=person, starts_at=starts_at, ends_at=ends_at)
 
 
 def crossing_days(person, days) -> set[datetime.date]:
-    """The ``days`` that a window running past midnight touches, on either side of the midnight
-    (a whole calendar day, to midnight itself, does not run past it). :func:`save_days` rewrites
-    a day by its start date and would lose or double the hours across midnight, so a save that
-    would rewrite such a day is refused (the calendar and the CSV import can make them)."""
+    """The requested days touched by a window spanning midnight, for self-service applications.
+
+    A window ending at midnight does not touch the next day.
+    """
     tz = zoneinfo.ZoneInfo(person.tournament.timezone)
     crossing = set()
     for row in person.availability.all():
@@ -173,17 +247,9 @@ def crossing_days(person, days) -> set[datetime.date]:
 
 
 def wanted_windows(person, picks, days) -> list[tuple[datetime.datetime, datetime.datetime]]:
-    """The person's windows after :func:`save_days` of ``picks`` on ``days``: the rows that
-    start on other days stay, the ``days`` take the picks."""
-    tournament = person.tournament
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    days = set(days)
-    kept = [
-        (row.starts_at, row.ends_at)
-        for row in person.availability.all()
-        if row.starts_at.astimezone(tz).date() not in days
-    ]
-    return [*kept, *_picked_windows(tournament, picks, days)]
+    """The person's windows after saving the requested day edits."""
+    kept, _, add = _day_edits(person, picks, days)
+    return [*kept, *add]
 
 
 def availability_problems(person, picks, days) -> list[str]:
@@ -204,10 +270,11 @@ def availability_problems(person, picks, days) -> list[str]:
 
 
 def availability_blocks(person, picks, days) -> tuple[set[datetime.date], list[str]]:
-    """What stops a save of ``picks`` on ``days``, as ``(crossing, problems)``: the days that
-    hold a window past midnight (:func:`crossing_days`, never rewritten), and the
-    :func:`availability_problems` of the others, checked together (a caller that needs to know
-    which day holds a problem checks them one by one when this is not empty)."""
+    """What stops a self-service application save, as ``(crossing, problems)``.
+
+    Leave windows that run past midnight to staff and check the remaining days together
+    for changes that would leave an assigned match uncovered.
+    """
     crossing = crossing_days(person, days)
     rest = set(days) - crossing
     return crossing, availability_problems(person, picks, rest) if rest else []

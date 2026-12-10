@@ -93,7 +93,9 @@ def _form(w, **extra):
     return data | extra
 
 
-def test_the_screen_has_the_picker_the_tree_the_filter_and_the_four_buttons(world):
+def test_the_screen_has_the_picker_the_tree_the_filter_and_the_four_buttons(
+    world, system_mail_templates
+):
     MailTemplateFactory(tournament=world.t, name="Welcome desk", purpose="")
     html = world.c.get(_url(world)).content.decode()
     for text in (

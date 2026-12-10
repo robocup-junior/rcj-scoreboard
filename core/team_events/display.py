@@ -202,7 +202,7 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
     if not include_draft:
         rows = rows.filter(published_at__isnull=False)
     rows = rows.prefetch_related("fields", "leagues", "teams", "staff_referees", "staff_users")
-    rows = rows.order_by("starts_at", "pk")
+    rows = rows.order_by()
     if not wanted and user_id is None:
         return []
     directory = audience_module.Directory(tournament)
@@ -216,7 +216,8 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
             or (user_id is not None and user_id in audience_readers.user_ids(event, directory))
         )
     ]
-    return mine
+    # Published snapshots can replace the start times stored in the database.
+    return sorted(mine, key=lambda event: (event.starts_at, event.pk))
 
 
 def public_events(tournament):

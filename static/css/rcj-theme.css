@@ -13,8 +13,11 @@
   --ink-2: #5c5250;
   --mute: #9b9290;
   --dim: #b8b0ac;
-  --accent: #f26223;
-  --accent-h: #d9531a;
+  --brand-orange: #f26223;
+  --accent-rgb: 181, 66, 19;
+  --accent-h-rgb: 165, 59, 14;
+  --accent: rgb(var(--accent-rgb));
+  --accent-h: rgb(var(--accent-h-rgb));
   --accent-soft: #fdf2f0;
   /* The days between a picked first and last day: the accent faded toward the page (WZ-06). */
   --accent-range: color-mix(in srgb, var(--accent) 25%, var(--bg));
@@ -37,7 +40,7 @@
   --bs-border-radius: 6px;
   --bs-border-radius-sm: 4px;
   --bs-primary: var(--accent);
-  --bs-primary-rgb: 242, 98, 35;
+  --bs-primary-rgb: var(--accent-rgb);
   --bs-secondary: var(--ink-2);
   --bs-danger: var(--danger);
   --bs-danger-rgb: 77, 11, 24;
@@ -45,7 +48,8 @@
   --bs-warning: var(--warn);
   --bs-link-color: var(--accent);
   --bs-link-hover-color: var(--accent-h);
-  --bs-link-color-rgb: 242, 98, 35;
+  --bs-link-color-rgb: var(--accent-rgb);
+  --bs-link-hover-color-rgb: var(--accent-h-rgb);
 }
 
 /* Base */
@@ -188,7 +192,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   width: 20px;
   height: 20px;
   border-radius: 4px;
-  background: var(--accent);
+  background: var(--brand-orange);
   color: #fff;
   font-family: 'Geist Mono', monospace;
   font-weight: 700;
@@ -344,7 +348,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), #f47d47);
+  background: linear-gradient(135deg, var(--brand-orange), #f47d47);
   color: #fff;
   font-size: 11px;
   display: grid;
@@ -723,12 +727,42 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .btn-lg { padding: 9px 16px; font-size: 14px; }
 /* A submit button sitting in a row of inputs: same height as .form-control/.form-select. */
 .btn-field { justify-content: center; font-size: 13.5px; padding: 7px 10px; line-height: 1.5; }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn-primary:hover, .btn-primary:focus { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
-/* Bootstrap's .btn:disabled would paint it blue; keep the accent, faded by its opacity. */
-.btn-primary:disabled, .btn-primary.disabled { background-color: var(--accent); border-color: var(--accent); color: #fff; }
-.btn-outline-primary { color: var(--accent); border-color: rgba(242,98,35,.45); background: var(--surface); }
-.btn-outline-primary:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-h); }
+.btn-primary {
+  --bs-btn-bg: var(--accent);
+  --bs-btn-border-color: var(--accent);
+  --bs-btn-hover-bg: var(--accent-h);
+  --bs-btn-hover-border-color: var(--accent-h);
+  --bs-btn-disabled-bg: var(--accent);
+  --bs-btn-disabled-border-color: var(--accent);
+}
+.btn-outline-primary {
+  --bs-btn-color: var(--accent);
+  --bs-btn-bg: var(--surface);
+  --bs-btn-border-color: var(--accent);
+  --bs-btn-hover-color: var(--accent-h);
+  --bs-btn-hover-bg: var(--accent-soft);
+  --bs-btn-hover-border-color: var(--accent);
+  --bs-btn-disabled-color: var(--accent);
+  --bs-btn-disabled-border-color: var(--accent);
+}
+.btn-primary, .btn-outline-primary {
+  --bs-btn-active-bg: var(--accent-h);
+  --bs-btn-active-border-color: var(--accent-h);
+  --bs-btn-focus-shadow-rgb: var(--accent-rgb);
+  background-color: var(--bs-btn-bg);
+  border-color: var(--bs-btn-border-color);
+  color: var(--bs-btn-color);
+}
+.btn-primary:hover, .btn-primary:focus, .btn-outline-primary:hover {
+  background-color: var(--bs-btn-hover-bg);
+  border-color: var(--bs-btn-hover-border-color);
+  color: var(--bs-btn-hover-color);
+}
+.btn-primary:focus-visible, .btn-outline-primary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
 .btn-secondary, .btn-outline-secondary { color: var(--ink-2); background: var(--surface); border-color: var(--line-2); }
 .btn-outline-secondary:hover, .btn-secondary:hover { color: var(--ink); background: var(--surface-2); border-color: var(--ink-2); }
 .btn-danger, .btn-outline-danger { color: var(--danger); background: var(--surface); border-color: rgba(77,11,24,.4); }
@@ -737,7 +771,7 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .btn-outline-warning:hover, .btn-warning:hover { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .btn-outline-success { color: var(--ok); background: var(--surface); border-color: rgba(21,128,61,.4); }
 .btn-outline-success:hover { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
-.btn-primary .kbd { border-color: rgba(255,255,255,.3); color: rgba(255,255,255,.85); background: rgba(255,255,255,.12); }
+.btn-primary .kbd { border-color: rgba(255,255,255,.3); color: #fff; background: rgba(255,255,255,.1); }
 .btn-group .btn { border-radius: 0; }
 .btn-group .btn:first-child { border-radius: 6px 0 0 6px; }
 .btn-group .btn:last-child { border-radius: 0 6px 6px 0; }

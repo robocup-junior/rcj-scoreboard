@@ -13,12 +13,11 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
-from core.calendar.hours import day_label
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
-from core.people.availability import availability_blocks, save_days
+from core.people.availability import availability_problems, save_days
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
 from core.people.referee_loss import referee_loss_to_confirm
@@ -517,26 +516,14 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         return found
 
     def _clean_availability_change(self, cleaned) -> None:
-        """Hours cannot be taken from under an assigned match without asking, nor off a window
-        past midnight (:func:`core.people.availability.availability_blocks`): the same checks the
-        application and the referee import make."""
+        """Require permission and confirmation to leave an assigned match uncovered."""
         person = self.instance
         if self.errors or person.pk is None:
             return
         changed = self.availability_changed_days()
         if not changed:
             return
-        crossing, problems = availability_blocks(person, self.availability_picks(), changed)
-        if crossing:
-            self.add_error(
-                DAYS_FIELD,
-                ", ".join(day_label(day) for day in sorted(crossing))
-                + (" has a window" if len(crossing) == 1 else " have windows")
-                + " past midnight, which this page cannot rewrite without losing the hours "
-                "across midnight. Change it in the referee calendar (the referee must be "
-                "active) or with the referee CSV import.",
-            )
-            return
+        problems = availability_problems(person, self.availability_picks(), changed)
         if problems and not self.referee_hours:
             self.add_error(
                 DAYS_FIELD,
