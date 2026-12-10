@@ -39,5 +39,5 @@ class LibraryCopyView(SiteAdminRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         row = get_object_or_404(self.rows(), pk=kwargs["pk"])
         copy = self.copy(row)
-        messages.success(request, f"Made {copy.name}, a copy of {row.name}.")
+        messages.success(request, f"Copied {row.name} as {copy.name}.")
         return redirect(self.edit_route, pk=copy.pk)
