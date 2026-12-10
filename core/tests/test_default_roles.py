@@ -4,11 +4,15 @@ import io
 import re
 
 import pytest
+from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
+from core.people.builtin_roles import ensure_builtin_roles
 from core.people.csv_import import COLUMN_ORDER
 from core.people.default_roles import (
     SELF_ADDED,
@@ -74,6 +78,44 @@ def test_a_tournament_made_by_create_has_its_builtin_roles_and_default_list():
     assert {role.permission for role in tournament.default_roles.all()} == DEFAULTS
     tournament.save()  # only a new row gets them
     assert tournament.roles.count() == len(ROLES) + 1
+
+
+def test_creating_a_tournament_logs_one_create_entry_per_builtin_role():
+    tournament = Tournament.objects.create(
+        name="Logged",
+        slug="logged",
+        region="germany",
+        start_date="2026-01-01",
+        end_date="2026-01-02",
+    )
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(Role),
+        action=LogEntry.Action.CREATE,
+        additional_data__tournament_id=tournament.pk,
+    )
+    assert sorted(entries.values_list("object_pk", flat=True)) == sorted(
+        str(pk) for pk in tournament.roles.values_list("pk", flat=True)
+    )
+    assert entries.count() == len(ROLES) + 1
+
+
+def test_ensure_builtin_roles_creates_only_what_is_missing(tournament):
+    kept = permission_role(tournament, "soccer.inspector")
+    tournament.roles.exclude(pk=kept.pk).delete()
+
+    roles = ensure_builtin_roles(tournament)
+
+    assert set(roles) == {*ROLES, "Soccer: Referee"}
+    assert roles["soccer.inspector"] == kept
+    assert tournament.roles.count() == len(ROLES) + 1
+
+
+def test_ensure_builtin_roles_reports_a_name_taken_by_a_plain_role(tournament):
+    tournament.roles.filter(permission="soccer.inspector").delete()
+    Role.objects.create(tournament=tournament, name=ROLES["soccer.inspector"].display_label)
+
+    with pytest.raises(ValidationError, match="already exists"):
+        ensure_builtin_roles(tournament)
 
 
 def test_a_new_tournament_defaults_to_every_role_but_committees_and_referee(tournament):

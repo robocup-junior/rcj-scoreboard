@@ -16,11 +16,14 @@ from soccer.tests.catigoal_fixtures import feed
 pytestmark = pytest.mark.django_db
 
 SLUG = "RCJI25"
+#: Trimmed feed rows these tests need besides the stage samples: interviews (216 is the sample)
+#: from two leagues, friendly matches, an AIR match and an empty bracket slot.
+KEEP = (216, 217, 218, 230, 250, 182, 183, 263, 111, 154)
 
 
 def plan_for(**edits):
     params = ImportParams(region_slug="germany", slug=SLUG, default_country="BR")
-    return build_plan(feed(SLUG, **edits), params, load_snapshot(SLUG)), params
+    return build_plan(feed(SLUG, keep=KEEP, **edits), params, load_snapshot(SLUG)), params
 
 
 def run(**edits):
@@ -38,7 +41,7 @@ def republish(number, **fields):
 
 
 def interview_numbers():
-    payload = feed(SLUG)
+    payload = feed(SLUG, keep=KEEP)
     return sorted(
         m.number
         for m in payload.matches
@@ -56,7 +59,9 @@ def test_the_planner_lists_interview_entries_as_events_and_no_matches():
     assert sample.name == "Interview 1: > AIR <" and sample.place == "Interview"
     assert plan.summary()["events"]["create"] == len(numbers)
     # A friendly match is not an event, and a dropped bracket placeholder never becomes one.
-    friendly = [m.number for m in feed(SLUG).matches if "friendly" in m.league_stage.lower()]
+    friendly = [
+        m.number for m in feed(SLUG, keep=KEEP).matches if "friendly" in m.league_stage.lower()
+    ]
     assert friendly and not {e.number for e in plan.events} & set(friendly)
     assert any(w.kind == "placeholder_dropped" for w in plan.warnings)
     assert not any(e.number in {m.sequence for m in plan.matches} for e in plan.events)

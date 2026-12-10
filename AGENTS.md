@@ -15,3 +15,12 @@
 
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
 - A source file is at most 1,000 lines (`scripts/check_file_size.py`, run in CI).
+
+## Tests in a feature PR
+
+- Test each rule once, at the lowest level that can see it: pure function, then view, then browser. A browser test is only for what a view test cannot see (JS, focus, layout). Never assert the same rule at two levels.
+- Do not add: a test per role for a new route's 403/404 (add the route to `core/tests/access_matrix_declarations.py` instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
+- Parametrize near-copies, and vary one axis at a time (no full cross-product).
+- Build the world once: use the `conftest.py` fixtures (`tournament`, `league`, `stage`, `host_client`, `client_for`) and the access matrix `World`. Do not commit a big fixture per test: CatiGoal tests use the trimmed feed (`soccer/tests/catigoal_fixtures.py`; `full=True` only for a smoke import). A test slower than 0.5 s on CI says why in its docstring.
+- Review rounds extend the feature's own test file. No new `*_regressions.py` or `*_review_fixes.py`, and no importing fixtures from another test module (move them to `conftest.py` or `tests/helpers.py`).
+- A PR that adds more than 30 tests names, in its body, the existing tests it made redundant, and deletes them.

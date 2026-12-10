@@ -8,7 +8,7 @@ from core.models import Tournament
 from core.tests.factories import TournamentFactory, UserFactory
 from soccer.catigoal.client import CatigoalError
 from soccer.models import Match
-from soccer.tests.catigoal_fixtures import fake_fetch
+from soccer.tests.catigoal_fixtures import fake_fetch, raw_feed
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -34,7 +34,9 @@ def test_dry_run_prints_the_plan_and_writes_nothing():
     assert not Tournament.objects.exists()
 
 
-def test_import_commits():
+def test_import_commits(monkeypatch):
+    """The full-size smoke import: every row of the RCJE26 feed."""
+    monkeypatch.setattr(FETCH, lambda slug, **kwargs: raw_feed(slug, full=True))
     _run("RCJE26")
     assert Match.objects.filter(stage__league__tournament__slug="rcje26").count() == 140
 
