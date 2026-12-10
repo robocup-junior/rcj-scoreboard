@@ -10,7 +10,7 @@ import datetime
 
 from django.contrib import messages
 from django.db.models import Count
-from django.http import Http404
+from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
@@ -46,6 +46,12 @@ LEAGUE_TYPES = [(value, label) for value, label in RescueRuleSet.League.choices]
 SCORED_RUNS_REASON = (
     "scored runs, so it cannot be deleted. Those runs keep the rules they were scored with."
 )
+
+
+def posted_pk(request) -> int:
+    """The posted ``rule_set`` id; 0 (no such row, so a 404) for anything that is not a number."""
+    value = request.POST.get("rule_set", "")
+    return int(value) if value.isascii() and value.isdigit() else 0
 
 
 class RuleSetListMixin:
@@ -175,7 +181,7 @@ class RuleSetListMixin:
         """A posted action of the tournament's rule set list (create, copy_library, copy, update,
         delete); ``back`` is the response that shows the list again."""
         action = request.POST.get("action", "create")
-        pk = request.POST.get("rule_set")
+        pk = posted_pk(request)
         if action == "create":
             self.create_rule_set(request, self.tournament)
             return back
@@ -184,7 +190,10 @@ class RuleSetListMixin:
             copy = library.copy_to_tournament([site], self.tournament)[0]
             messages.success(request, f"Copied {site.name} as {copy.name}.")
             return back
-        row = get_object_or_404(RescueRuleSet, pk=pk, tournament=self.tournament, archived=False)
+        # Only a rule set this page lists: the stage's league type, variant and kind.
+        row = get_object_or_404(
+            RescueRuleSet, pk=pk, tournament=self.tournament, archived=False, **self.fixed
+        )
         if action == "copy":
             copy = library.copy_one(row, self.tournament, link=False)
             copy.source = row.source
@@ -193,10 +202,18 @@ class RuleSetListMixin:
         elif action == "update":
             if row.source is None:
                 raise Http404
-            library.update_from_library(row)
-            messages.success(
-                request, f"{row.name} now has the library's rules. Nothing was re-scored."
-            )
+            reason = unusable_reason(row.source.definition) if library.used_by(row) else None
+            if reason:  # a stage scores with this rule set: never swap in rules that cannot score
+                messages.error(
+                    request,
+                    f"{row.name} is used by a stage and the library's rules cannot score runs "
+                    f"yet: {reason}. It was left as it is.",
+                )
+            else:
+                library.update_from_library(row)
+                messages.success(
+                    request, f"{row.name} now has the library's rules. Nothing was re-scored."
+                )
         elif action == "delete":
             if library.used_by(row):
                 messages.error(request, f"{row.name} is used by a stage and cannot be deleted.")
@@ -216,6 +233,9 @@ class RuleSetListMixin:
             messages.error(request, "Give the new rule set a name and a league.")
             return None
         taken = RescueRuleSet.objects.filter(tournament=tournament, name=name, archived=False)
+        if tournament is None and name in library.bundled_names():
+            messages.error(request, f"{name} is a bundled rule set's name. Choose another name.")
+            return None
         if taken.exists():
             messages.error(request, f"There is already a rule set called {name}.")
             return None
@@ -255,7 +275,7 @@ class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
             written = library.load_bundled()
             messages.success(request, f"Loaded the bundled rule sets ({written} added or updated).")
         else:
-            raise Http404
+            return HttpResponseBadRequest("Unknown action.")
         return redirect("rescue_rules:library")
 
 
@@ -414,14 +434,6 @@ class StageRulesView(
                     ("templates", "Rule sets", self.page_url("templates")),
                 ],
             ),
-            stage_url=reverse(
-                "rescue:stage",
-                kwargs={
-                    "slug": self.tournament.slug,
-                    "abbrev": stage.league.abbrev,
-                    "pk": stage.pk,
-                },
-            ),
             is_site_admin=self.request.user.is_superuser,
         )
         if self.tab == "templates":
@@ -442,11 +454,10 @@ class StageRulesView(
             return self.apply_action(request, redirect(self.page_url("templates")))
         row = get_object_or_404(
             RescueRuleSet,
-            pk=request.POST.get("rule_set") or 0,
+            pk=posted_pk(request),
             tournament=self.tournament,
-            league_type=stage.stage_type,
-            kind=RescueRuleSet.Kind.STANDARD,
             archived=False,
+            **self.fixed,
         )
         if reason := unusable_reason(row.definition):
             messages.error(

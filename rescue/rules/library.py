@@ -19,6 +19,12 @@ BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
 COPY_FIELDS = ("league_type", "kind", "year", "variant", "notes", "definition")
 
 
+def bundled_names() -> list[str]:
+    """The names the bundled file gives its rule sets: ``load_bundled`` and ``default_for`` find
+    library rows by them, so a row a site admin makes must not take one."""
+    return [e["name"] for e in json.loads(BUNDLED.read_text(encoding="utf-8"))["rule_sets"]]
+
+
 def library_rows():
     return RescueRuleSet.objects.filter(tournament__isnull=True, archived=False)
 

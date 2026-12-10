@@ -18,6 +18,7 @@ from rescue.rules.service import (
     compute,
     rule_set_for,
     stored_payload,
+    unusable_reason,
 )
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, InvalidJudgeLog
 
@@ -69,6 +70,7 @@ def plan(stage) -> list[Row]:
     """What re-scoring would do, per run that was scored with other rules or cannot be re-scored."""
     rule_set = rule_set_for(stage)
     current = content_hash(rule_set.definition)
+    reason = unusable_reason(rule_set.definition)
     rows = []
     for run in _runs(stage):
         payload = stored_payload(run)
@@ -83,6 +85,9 @@ def plan(stage) -> list[Row]:
             continue
         if _corrected_by_hand(run):
             rows.append(Row(run, None, "Score corrected by hand: kept"))
+            continue
+        if reason:
+            rows.append(Row(run, None, f"The rules cannot score this run: {reason}"))
             continue
         try:
             rows.append(Row(run, compute(run, payload, rule_set.definition)))
