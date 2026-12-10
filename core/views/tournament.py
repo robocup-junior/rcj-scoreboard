@@ -500,7 +500,7 @@ class TournamentUpdateView(
         return self.tournament
 
     def get_form_title(self):
-        return "Edit tournament"
+        return "Settings"
 
     def get_success_url(self):
         if wizard.on_step(self.request, self.tournament, "basics"):
