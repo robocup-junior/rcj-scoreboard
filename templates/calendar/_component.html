@@ -1,7 +1,7 @@
 {% load static picklist_tags form_extras %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
-{# The calendar component (page and fixtures embed). Context: see core.calendar.component.app_page_context; embed_stage names the stage of an embed; venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}{% if venue %}?page=venue{% endif %}"{% endif %}>
+{# The calendar component (page and fixtures embed). Context: see core.calendar.component.app_page_context; embed_stage names the stage of an embed; embed_league the league of a league page's embed (core.views.league: that league's items only); venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
+<div class="cal2{% if embed_stage or embed_league %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if embed_league %} data-league-page="{{ embed_league }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}{% if venue %}?page=venue{% endif %}"{% endif %}>
   {# The filter card: the filters on the left, the tools on the right (wrapping below on narrow screens). #}
   <div class="cal2-filtercard">
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar filters">
@@ -19,12 +19,13 @@
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
       <button type="button" data-view-btn="list" aria-pressed="{% if view == 'list' %}true{% else %}false{% endif %}">List</button>
     </div>
-    {% if not embed_stage and not venue %}
+    {% if not embed_stage and not embed_league and not venue %}
     <div class="cal2-show" data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %} data-by-select title="One column per location, per person running something, or per team">
       {% picklist "by" by_choices selected=by single=True popover="Show by" label="Show by" id="cal2-by" %}
     </div>
     {% endif %}
-    <details class="cal2-drop cal2-leagues" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}>
+    {# A league page's embed shows its one league: the drop stays (its Clear filters too) but hidden. #}
+    <details class="cal2-drop cal2-leagues" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}{% if embed_league %} hidden{% endif %}>
       <summary data-league-summary>Leagues: all</summary>
       <div class="cal2-dropbox cal2-teambox">
         {% picklist "leagues" league_groups selected=league_picked group="all" option_attrs=league_attrs noun="leagues picked" id="cal2-leagues" rows=9 %}
@@ -55,7 +56,7 @@
     <button type="button" class="btn" data-select-area aria-pressed="false" data-calendar-only data-venue-hide>Select area</button>
     <button type="button" class="btn" data-paint-btn aria-pressed="false" data-calendar-only data-venue-hide{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a column to say when that field or person is open or closed (available or not); each stroke is saved at once">Open &amp; closed times&hellip;</button>
     {% if data.canAdd and not venue %}<a class="btn" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
-    {% if not embed_stage and not venue %}
+    {% if not embed_stage and not embed_league and not venue %}
     <a class="btn" href="{% url 'tournament:event_categories' slug=tournament.slug %}">Calendar item categories</a>
     <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
     {% endif %}

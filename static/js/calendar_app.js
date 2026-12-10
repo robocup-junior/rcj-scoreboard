@@ -18,6 +18,8 @@
   const $ = (s, r = root) => r.querySelector(s);
   const $$ = (s, r = root) => [...r.querySelectorAll(s)];
   const STAGE = root.dataset.stage ? +root.dataset.stage : null; // an embed on a stage page
+  // An embed (a stage page, a league page: data-league-page) leaves the page's URL and history alone.
+  const EMBED = STAGE != null || !!root.dataset.leaguePage;
   // The Fields & rooms page: location columns and venue-wide items only, a Show filter by group,
   // clickable column headers (the page's panel listens to "rcj-calendar-column"), and Hours painted
   // straight on the open column.
@@ -135,7 +137,7 @@
   /* The query keys the server reads for Show by (core/views/calendar.py show_by). */
   const BY_KEYS = { people: ['by', 'mode', 'league', 'experience', 'q', 'referee'], team: ['by'] };
   function syncUrl() {
-    if (STAGE != null || WINDOW || RO) return; // an embed keeps its state to itself; the page owns the URL
+    if (EMBED || WINDOW || RO) return; // an embed keeps its state to itself; the page owns the URL
     const p = new URLSearchParams();
     const current = new URLSearchParams(location.search);
     for (const key of BY_KEYS[D.by] || []) {
@@ -1693,7 +1695,7 @@
   /* Day tabs and Calendar / List are a history entry each (Back returns to the last one); the
      filters only replace the current entry. */
   function pushNav() {
-    if (STAGE == null && !RO) try { history.pushState(null, '', location.href); } catch (e) { /* ignore */ }
+    if (!EMBED && !RO) try { history.pushState(null, '', location.href); } catch (e) { /* ignore */ }
   }
   function peopleQuery(form, submitter) {
     const p = new URLSearchParams(location.search);
@@ -1757,7 +1759,7 @@
       pushNav(); S.day = day; renderAll();
     });
     // Back and Forward: the page as that entry's URL says (a full load; the entries are the page's own).
-    if (STAGE == null && !RO) addEventListener('popstate', () => { location.reload(); });
+    if (!EMBED && !RO) addEventListener('popstate', () => { location.reload(); });
     if (RO) {
       const list = $('[data-list-host]');
       const pick = (x) => { const li = x.target.closest('[data-item]'); if (li) openInfo(li.dataset.item, li); };
