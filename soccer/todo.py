@@ -33,6 +33,7 @@ from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
 from soccer.schedule.problems import team_overlaps
 from soccer.services.advance import advance_state
+from soccer.stages import series
 from soccer.stages.withdrawals import open_matches_of
 
 
@@ -243,17 +244,22 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         done=league.pk in data.inspection_leagues,
         step="inspection",
     )
+    # The plan is the setup Stages step's job (ST-001): open until the last stage plays the final.
     add(
         key=f"league:{league.pk}:plan",
         stage=None,
         phase=PHASE_SETUP + 4,
         title="Plan the stages",
-        hint="Swiss rounds, groups, knockout: add every stage the league plays.",
-        url=reverse("tournament:stage_create", kwargs=league_kw),
-        cap=Cap.LEAGUE_CONFIGURE,
+        hint=(
+            "No stage plays the final yet: add the stages up to the final."
+            if stages
+            else "Swiss rounds, groups, knockout: add every stage the league plays."
+        ),
+        url=reverse("tournament:stage_series", kwargs={"slug": slug}) + f"#series-{league.abbrev}",
+        cap=Cap.TOURNAMENT_SETTINGS,
         required=True,
         due=ctx.event_start,
-        done=bool(stages),
+        done=series.plan_complete(stages),
         step="plan",
     )
 

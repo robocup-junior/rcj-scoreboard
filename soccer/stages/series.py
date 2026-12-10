@@ -39,6 +39,7 @@ from soccer.fixtures import generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import is_planned_row, plan_single_elim
 from soccer.models import (
+    KNOCKOUT_SINGLE_ROUND,
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -597,6 +598,21 @@ def config_plays_final(config) -> bool:
     )
 
 
+def plan_complete(stages) -> bool:
+    """Whether a league's stage plan is complete: its last stage (``stages`` in order, their
+    ``soccer_config`` loaded) plays the final. That is a knockout that plays through: the Final, a
+    bracket, a page playoff. A plan without stages, or one that ends before the final (a Swiss,
+    a round robin, Semi-finals only), is not complete."""
+    last = stages[-1] if stages else None
+    config = getattr(last, "soccer_config", None)
+    return (
+        last is not None
+        and last.stage_type == STAGE_TYPE_SINGLE_ELIM
+        and config is not None
+        and config.knockout_format != KNOCKOUT_SINGLE_ROUND
+    )
+
+
 def next_row(rows: list[Row]) -> Row | None:
     """The row "Add stage" suggests after ``rows``, or ``None``: nothing is suggested after a
     stage that plays the final (no round robin, Swiss, semi-finals or quarter-finals after it).
@@ -645,6 +661,7 @@ __all__ = [
     "knockout_choices",
     "next_row",
     "parse_rows",
+    "plan_complete",
     "plays_final",
     "rows_for",
     "shows_third",
