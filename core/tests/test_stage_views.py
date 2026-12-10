@@ -206,6 +206,7 @@ def test_next_stage_form_prefills_a_four_team_bracket_and_names_the_source(host_
         "stage_type": STAGE_TYPE_SINGLE_ELIM,
         "seed_source_stage": played.pk,
         "se_bracket_size": 4,
+        "swiss_rounds": 1,  # the Swiss rounds suggested for the league's 2 teams
         "third_place_match": True,
     }
     assert "Seeding from <strong>Round 1</strong>" in response.content.decode()
@@ -335,6 +336,17 @@ def test_swiss_rounds_are_checked_against_the_teams_a_later_stage_takes(host_cli
         _url("stage_create", swiss_source.league), {**SWISS, "swiss_rounds": 4}
     )
     assert response.status_code == 400
+    assert swiss_source.league.stages.count() == 1
+
+
+def test_swiss_rounds_are_checked_at_creation_before_the_source_finishes(host_client, swiss_source):
+    with unlogged_writes("test data: reopen the source's matches"):
+        swiss_source.matches.update(status=Match.Status.SCHEDULED)
+    response = host_client.post(
+        _url("stage_create", swiss_source.league), {**SWISS, "swiss_rounds": 4}
+    )
+    assert response.status_code == 400
+    assert "4 teams admits at most 3 rounds" in response.content.decode()
     assert swiss_source.league.stages.count() == 1
 
 

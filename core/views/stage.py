@@ -134,18 +134,21 @@ class _DefaultEntriesMixin:
             return self._enter_league_teams(form)
         summary = fixture_summaries([previous], with_changes=False).get(previous.pk)
         fill = self.fills_from_source(summary)
+        stage_type = form.cleaned_data["stage_type"]
         if fill:
-            rows = standings.compute(previous)
-            stage_type = form.cleaned_data["stage_type"]
-            candidates = candidate_rows(stage_type, previous, rows)
-            first, last = form.derived_places() or (1, None)
-            wanted = SimpleNamespace(takes_from_place=first, takes_to_place=last)
-            capacity = intake_capacity(
-                stage_type, form.cleaned_data.get("se_bracket_size"), wanted, candidates
-            )
-            enough = len(candidates) >= first - 1 + capacity
-            if capacity and enough and not form.check_entry_count(capacity):
-                return self.form_invalid(form)
+            candidates = candidate_rows(stage_type, previous, standings.compute(previous))
+        else:
+            # Filled later: the source's teams are the most it can pass on, so a Swiss round
+            # count is still checked now, at creation.
+            candidates = range(previous.entries.filter(status=StageEntry.Status.ACTIVE).count())
+        first, last = form.derived_places() or (1, None)
+        wanted = SimpleNamespace(takes_from_place=first, takes_to_place=last)
+        capacity = intake_capacity(
+            stage_type, form.cleaned_data.get("se_bracket_size"), wanted, candidates
+        )
+        enough = len(candidates) >= first - 1 + capacity
+        if capacity and enough and not form.check_entry_count(capacity):
+            return self.form_invalid(form)
         response = super().form_valid(form)
         stage = self.object
         # Through save(), not update(): auditlog logs the seed source.

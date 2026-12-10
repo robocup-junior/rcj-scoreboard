@@ -6,6 +6,8 @@ stage pages use. Saving creates the new stages and edits the existing ones; it n
 second copy of a stage that is already there.
 """
 
+import json
+
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
@@ -14,6 +16,7 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive import TournamentArchived, lock_tournament
+from core.forms.stage import STAGE_NAME_HELP
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League
 from core.roles import Cap
@@ -76,8 +79,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             if rows is None:
                 rows = series.rows_for(league)
             if not rows:
-                rows = [series.Row(name="", kind=series.SWISS)]
+                rows = [series.next_row([])]
             sources = series.copy_sources(league)
+            teams = league.teams.count()
             sections.append(
                 {
                     "league": league,
@@ -89,8 +93,12 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                             "prefix": f"s.{league.abbrev}.{i}.",
                             "third": series.third_for(row),
                             "plays_final": series.shows_third(row),
+                            # The Swiss rounds suggested for the teams this stage plays with.
+                            "rounds_hint": series.suggested_rounds(n or 0),
                         }
-                        for i, row in enumerate(rows)
+                        for i, (row, n) in enumerate(
+                            zip(rows, series.team_counts(rows, teams), strict=True)
+                        )
                     ],
                     "error": (self.errors or {}).get(league.abbrev, ""),
                     "copy_sources": sources,
@@ -104,8 +112,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                         else ""
                     ),
                     "copy_preview": (self.copy_previews or {}).get(league.abbrev),
-                    "teams": league.teams.count(),
-                    "rounds_hint": series.suggested_rounds(league.teams.count()),
+                    "teams": teams,
                 }
             )
         ctx.update(
@@ -118,6 +125,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             kinds=series.KINDS,
             legs=[(1, "Single"), (2, "Double")],
             intakes=series.INTAKES,
+            name_help=STAGE_NAME_HELP,
+            # The template swaps a new stage's name with its type until the host types one.
+            name_defaults=json.dumps(series.DEFAULT_NAMES),
             knockout_sizes=series.knockout_choices(),
             other_leagues=self.tournament.leagues.exclude(league_type=League.Type.SOCCER).count(),
         )
@@ -126,10 +136,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         leagues = self.soccer_leagues()
         add = request.POST.get("add_stage")
-        posted = {
-            lg.abbrev: series.parse_rows(request.POST, lg.abbrev, keep_blank=bool(add))
-            for lg in leagues
-        }
+        posted = {lg.abbrev: series.parse_rows(request.POST, lg.abbrev) for lg in leagues}
         copy = request.POST.get("copy_preview") or request.POST.get("copy_confirm")
         if copy:
             return self._copy(request, leagues, copy, posted)
