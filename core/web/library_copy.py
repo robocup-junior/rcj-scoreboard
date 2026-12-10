@@ -1,5 +1,5 @@
 """The "Copy" row action of the site template libraries (documents Templates, inspection
-Checklists, interview Templates, Rescue rule sets): a POST that makes a new library row from an
+Checklists, interview Templates): a POST that makes a new library row from an
 existing one and opens the copy's editor. Each library says which rows it has and how one is
 copied (its own ``copy_in_library``); the name, the permission and the redirect are the same."""
 
@@ -17,7 +17,7 @@ def library_copy_name(taken, name: str, max_length: int) -> str:
     n = 1
     while True:
         suffix = "" if n == 1 else f" ({n})"
-        candidate = f"Copy of {name}"[: max_length - len(suffix)] + suffix
+        candidate = f"Copy of {name}"[: max_length - len(suffix)].rstrip() + suffix
         if candidate.lower() not in taken:
             return candidate
         n += 1
