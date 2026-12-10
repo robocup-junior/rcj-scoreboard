@@ -50,3 +50,13 @@ def test_enter_results_save(host_page, smoke):
     assert (first.status, first.home_goals, first.away_goals) == ("completed", 2, 1)
 
     assert_no_console_errors(page)
+
+
+def test_stage_fixtures_page_renders(host_page, smoke):
+    """The stage's fixtures page (where its old schedule URL lands) loads stage_fixtures.js clean."""
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
+    page.wait_for_url(f"**/stages/{smoke.stage.pk}/**")
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
+    expect(page.locator("body")).to_contain_text(smoke.matches[0].code)
+    assert_no_console_errors(page)

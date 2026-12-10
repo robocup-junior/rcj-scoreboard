@@ -7,6 +7,10 @@ clicked first.
 
 import re
 
+from django.conf import settings
+
+STATIC = settings.BASE_DIR / "static"
+
 
 def pick(scope, label=None, *, value=None):
     """Tick the row whose label is ``label`` (exact) or whose box has ``value``, in the one pick
@@ -28,3 +32,15 @@ def pick(scope, label=None, *, value=None):
             box.click()
     else:
         box.check()
+
+
+def mount(page, form):
+    """The widget markup in a bare page with the shipped CSS and script; submits are recorded."""
+    page.set_content(f"<!doctype html><html><body>{form}<p>Outside</p></body></html>")
+    page.add_style_tag(path=STATIC / "vendor" / "bootstrap" / "bootstrap.min.css")
+    page.add_style_tag(path=STATIC / "css" / "rcj-components.css")
+    page.evaluate(
+        "window.submits = []; document.addEventListener('submit', (e) => { e.preventDefault();"
+        " window.submits.push(new URLSearchParams(new FormData(e.target)).toString()); });"
+    )
+    page.add_script_tag(path=STATIC / "js" / "picklist.js")

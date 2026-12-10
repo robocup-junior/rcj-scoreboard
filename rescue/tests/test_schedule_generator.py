@@ -424,7 +424,7 @@ def test_with_fewer_fields_than_maps_a_team_keeps_its_slot_and_the_group_is_the_
     [
         (f, m, t, mc)
         for f, m, t in product(range(1, 6), range(1, 6), range(3, 13))
-        for mc in (0, 20)
+        for mc in (0, 60)
         if mc == 0 or fields_change_maps(f, m)
     ],
 )
