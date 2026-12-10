@@ -8,6 +8,8 @@ type, leagues, open and closed times, More, Save / Cancel / Delete). The toolbar
 grouped pick list (``?show=``: leagues of the soccer and rescue fields, Rooms, Other locations).
 ``?sport=soccer|rescue|onstage|rooms`` is a sport's sidebar entry: only that sport's leagues are
 in Show and only its fields, the rooms and the other locations are shown (OnStage has no fields).
+Field types (``?field_type=1v1,line``, the calendar's own filter) keeps the fields of the picked
+types, soccer and rescue alike.
 
 "+ Add fields" is its own page (``fields/add/``, ``FieldsAddView``): what to add (with the edit
 card's More options for every new field), and the venue calendar of the chosen day with the new
@@ -60,7 +62,7 @@ ADD_GROUPS = (
     (Field.Group.ROOM, "Room", "Interview room"),
 )
 #: The query keys a POST carries back to the page (its filters).
-_KEPT = ("sport", "show", "day")
+_KEPT = ("sport", "show", "field_type", "day")
 #: How many users of a location the delete refusal names before "and N more".
 _NAMED = 5
 

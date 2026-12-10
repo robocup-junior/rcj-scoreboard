@@ -14,11 +14,14 @@ from types import SimpleNamespace
 from django.template.loader import render_to_string
 
 from core.calendar.feed import minutes
-from core.calendar.filters import HIDE, SHOW, event_state, match_state, parse
+from core.calendar.filters import HIDE, SHOW, event_state, field_state, match_state, parse
 from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.models import tournament_tz
 from core.web.widgets import PickGroup, league_group
+
+#: The Field types pick list's groups (``fieldTypes`` in the calendar data).
+FIELD_TYPE_GROUPS = (("soccer", "Soccer fields"), ("rescue", "Rescue fields"))
 
 
 def list_html(context, request=None) -> str:
@@ -92,6 +95,7 @@ def app_page_context(
     leagues = {lg["id"]: lg for lg in data["leagues"]}
     teams = {t["id"]: t for t in data["teams"]}
     state = parse(get)
+    state.field_types &= {ft["code"] for ft in data["fieldTypes"]}
     if stage is None:
         # Old links: ``?league=<pk>`` meant "only this league".
         only = parse_pk(get.get("league"))
@@ -102,6 +106,7 @@ def app_page_context(
     else:
         state.chips.clear()
         state.teams.clear()
+        state.field_types.clear()
         state.hide_others = False
     state.teams &= set(teams)
     days = [d["date"] for d in data["days"]]
@@ -117,6 +122,7 @@ def app_page_context(
     view = "list" if get.get("view") == "list" else "calendar"
     level = "blocks" if get.get("detail") == "blocks" else "every"
     rows = list_days(list_data)
+    location_types = list_data["locationTypes"]
     for day_rows in rows:
         for row in day_rows["rows"]:
             if row["kind"] == "event":
@@ -125,6 +131,8 @@ def app_page_context(
                 row["state"] = match_state(state, row["data"], leagues)
                 if stage is not None and row["data"].get("stage") != stage.pk:
                     row["state"] = "grey"
+            if field_state(state, row["data"], location_types) == HIDE:
+                row["state"] = HIDE
             row["selected_scope"] = scope_badge(row.get("data", {}).get("scope"), leagues, teams)
         day_rows["shown"] = sum(1 for r in day_rows["rows"] if r["state"] != "hide")
     from core.notifications import reminders
@@ -175,6 +183,15 @@ def app_page_context(
         else [],
         "league_hide_others": any(s == HIDE for s in league_state.values()),
         "league_attrs": {"data-league": ""},
+        "field_type_groups": [
+            (
+                PickGroup(label),
+                [(ft["code"], ft["name"]) for ft in data["fieldTypes"] if ft["group"] == group],
+            )
+            for group, label in FIELD_TYPE_GROUPS
+        ],
+        "field_type_picked": sorted(state.field_types),
+        "field_type_attrs": {"data-field-type": ""},
         "team_groups": [
             (
                 league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),
