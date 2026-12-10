@@ -20,7 +20,7 @@ concurrency:
 jobs:
   sweeps:
     runs-on: [self-hosted, linux, x64, portainer, docker]
-    # ~12,900 CPU-seconds (~27 min on 8 idle workers); the nights that passed took 31-43 min, so 45
+    # ~11,500 CPU-seconds (~24 min on 8 idle workers); the nights that passed took 31-43 min, so 45
     # left no room: on 10 Dec the shared host was busy (first test 8 min after the step began,
     # usually 1) and the run was cancelled with 314 of 891 tests done.
     timeout-minutes: 90
