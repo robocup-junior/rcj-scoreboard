@@ -48,8 +48,12 @@
     var warning = "", note = "";
     if (v2v && !waitSource && !direct) {
       warning = S.warning;
-      var hidden = live.filter(function (l) { return l.at_once; }).map(function (l) { return l.label; });
-      if (hidden.length) warning += " " + fill(S.warning_hidden_link, { links: hidden.join(", ") });
+      var atOnce = live.filter(function (l) { return l.at_once; }).map(function (l) { return l.label; });
+      if (atOnce.length && show && !model.is_archived) {
+        warning = fill(S.warning_limited_links, { links: atOnce.join(", ") });
+      } else if (atOnce.length) {
+        warning += " " + fill(S.warning_hidden_link, { links: atOnce.join(", ") });
+      }
     } else if (!v2v && !waitSource && !direct) {
       note = S.note;
     }
