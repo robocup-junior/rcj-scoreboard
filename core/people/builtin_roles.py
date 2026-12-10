@@ -4,7 +4,7 @@ from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 
-from core.activity.audit import created_changes, log_bulk
+from core.activity.audit import created_changes, log_bulk, seed_context
 from core.people.models import Role
 from core.people.service import REFEREE_ROLE, permission_role, referee_role
 from core.roles import ROLES, Sport
@@ -40,7 +40,7 @@ def ensure_builtin_roles(tournament) -> dict[str, Role]:
         )
     if missing:
         try:
-            with transaction.atomic():
+            with transaction.atomic(), seed_context("builtin_roles"):
                 created = Role.objects.bulk_create(missing)
                 log_bulk(
                     created,

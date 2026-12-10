@@ -97,6 +97,9 @@ def test_creating_a_tournament_logs_one_create_entry_per_builtin_role():
         str(pk) for pk in tournament.roles.values_list("pk", flat=True)
     )
     assert entries.count() == len(ROLES) + 1
+    assert {e.additional_data["source"] for e in entries} == {
+        "system"
+    }  # a seed, like the categories
 
 
 def test_ensure_builtin_roles_creates_only_what_is_missing(tournament):
