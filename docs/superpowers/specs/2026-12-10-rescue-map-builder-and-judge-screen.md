@@ -59,7 +59,7 @@ This design makes the judge screen **data**:
 | **Element** | One placement of an element type on a map. |
 | **Page** | One of three fixed pages of the judge's screen: Start, Scoring, Summary and signing. |
 | **Round** | Inside the Scoring page, the sequence of one stretch (Line): its lack of progress and whether its checkpoint was reached. |
-| **Layout** | The document with the element types, the pages' settings and where each input appears. Stored with the rule set version. |
+| **Layout** | The document with the element types, the pages' settings and where each input appears. Element types belong to the rule-set version (D25, D31); the cosmetic rest is stored on the rule set and bumps nothing. |
 | **Template** | A layout the app ships (committee) or somebody saved. |
 
 On screen the organizer never sees "link", "mode", "row source": one question per input, **"How does the judge enter it?"** (taps it on the map as *this element type*, or enters it in the panel).
@@ -97,8 +97,11 @@ Round 1 decisions are kept unless marked "changed" or "replaced".
 | D25 | **New (organizer B, round 3: 8).** Element types are configurable in the Judge screen tab (Elements): scored types take their role from a graph input and assign its values; not-scored types carry flags. **They belong to the rule-set version; a template carries them** | Victim kinds with their values; black tiles |
 | D26 | **New (organizer C).** The designer is the three fixed pages, each a live preview with an in-place editor: click an element, a pop-up shows what can be set | Edit what you see |
 | D27 | **New (organizer 9).** Layout templates: the app ships templates from the committee, everybody can make their own | Starting point without lock-in |
-| D28 | **New (organizer 5).** "Not correct" on the start screen **blocks** the run until it is fixed (inspection, team name, robot photo, team photo). The head judge can continue with a reason, logged | The wrong robot must not be scored |
-| D29 | **New (organizer D).** Public map designers at `/service/` (Line, Maze, Simulation worlds), no login, nothing stored on our server; the same builders inside a tournament save into the stage | The old CMS offered it; the committee wants it back |
+| D28 | **New (organizer 5, 3).** "Not correct" on the start screen **blocks** the run until it is fixed (inspection, team name, robot photo, team photo). **Nobody can continue past a blocked check, not even the head judge**: it must be fixed (photo, team, inspection) before the run can start | The wrong robot must not be scored |
+| D30 | **New (review).** One rule for an input on no page: yes/no and numbers show under "Other inputs"; an input that needs an element and has no element type is 0 for every run; both are To dos with the same words everywhere | A to-do must lead to its fix; "score 0" for a penalty quietly favours teams |
+| D31 | **New (review).** The element types (which input a type fills, the values it assigns, the flags that change linear / floating) are part of the rule-set version (D25), as are the graph and its constants. The cosmetic rest of the layout (labels, order, which page an input is on) is saved with the rule set and carries no version of its own. A layout-only save bumps nothing and shows its own timestamp; a change the evaluator reads makes a rule version and re-scores (D24), after a dialog that counts the effect | "Rules changed" pills must mean something; routine saves need no dialog |
+| D32 | **New (review).** Limits, the input Advance sets and the Team name check are rules, shown read only in the designer | A screen setting must not change points |
+| D29 | **New (organizer D, 6, 7).** `/service/` serves **our own Line and Maze map builders** publicly, in the browser only (no login, nothing stored on our server), next to the Erebus Simulation world editor. Inside a tournament the same builders save into the stage, which needs a login | The old CMS offered its editors at `/service`; the committee wants them back, and ours are the ones tournaments use |
 
 ## Proposed changes to the bundled graphs
 
