@@ -99,9 +99,13 @@ def day_picks(
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     if whole is False:
         whole = whole_day_hours(tournament)
+    return _picks_for_rows(person.availability.all(), tz, whole)
+
+
+def _picks_for_rows(rows, tz, whole):
     # A window past midnight counts on each day it touches, cut at the midnights.
     by_day: dict[datetime.date, list] = {}
-    for row in person.availability.all():
+    for row in rows:
         for day, segment in _day_segments(row.starts_at, row.ends_at, tz):
             by_day.setdefault(day, []).append(segment)
     picks = {}
@@ -142,14 +146,18 @@ def _day_segments(starts_at, ends_at, tz):
 def _picked_windows(tournament, picks, bounds, rows):
     """The edited days' picks, keeping midnight where the form displays it as 23:59."""
     whole = whole_day_hours(tournament)
+    previous_picks = _picks_for_rows(rows, zoneinfo.ZoneInfo(tournament.timezone), whole)
     for day, pick in picks.items():
         if day not in bounds:
             continue
         start, end = day_window(tournament, day, pick, whole=whole)
         _, midnight = bounds[day]
+        previous = previous_picks.get(day)
         if (
             pick is not None
             and pick[1] == _MIDNIGHT_CLIP
+            and previous is not None
+            and previous[1] == _MIDNIGHT_CLIP
             and any(row.starts_at < midnight <= row.ends_at for row in rows)
         ):
             end = midnight

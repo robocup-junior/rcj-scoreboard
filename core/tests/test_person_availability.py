@@ -641,6 +641,24 @@ def test_a_literal_2359_end_on_another_day_stays_2359(host_client, public_tourna
     assert person.availability.filter(pk=overnight.pk).exists()
 
 
+def test_narrowing_a_whole_day_keeps_an_explicit_2359_end(host_client, public_tournament):
+    t = public_tournament
+    t.day_starts_at = t.day_ends_at = None
+    t.save(update_fields=["day_starts_at", "day_ends_at"])
+    person = PersonFactory(tournament=t, email="")
+    day = _day(t)
+    save_days(person, {day: None})
+    assert day_picks(person) == {day: None}
+    iso = day.isoformat()
+
+    response = _person_page(
+        host_client, t, person, **{f"from_{iso}": "19:00", f"to_{iso}": "23:59"}
+    )
+
+    assert response.status_code == 302
+    assert _local(person) == [f"{day:%d} 19:00-23:59"]
+
+
 def test_an_overnight_edit_asks_before_leaving_a_match_uncovered(host_client, assigned):
     t, person, match = assigned.tournament, assigned.person, assigned.match
     second_day = _day(t, 1)
