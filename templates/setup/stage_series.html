@@ -72,8 +72,8 @@
                 <input class="form-control form-control-sm" id="{{ prefix }}rounds" name="{{ prefix }}rounds" type="number" min="1" value="{{ row.rounds|default_if_none:'' }}" placeholder="{{ section.rounds_hint }}">
               </div>
               <div class="col-md-2" data-for="round_robin group">
-                <div class="form-label">Legs</div>
-                {% picklist prefix|add:"legs" legs selected=row.legs single=True submit=False label="Legs" id=prefix|add:"legs" %}
+                <label class="form-label" for="{{ prefix }}legs">Legs</label>
+                <input class="form-control form-control-sm" id="{{ prefix }}legs" name="{{ prefix }}legs" type="number" min="1" max="{{ max_legs }}" value="{{ row.legs }}" title="How many times each pair plays: 1 single, 2 double, 3 triple">
               </div>
               <div class="col-md-2" data-for="group">
                 <label class="form-label" for="{{ prefix }}groups">Groups</label>
