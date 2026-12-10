@@ -102,7 +102,7 @@ def test_new_team_picker_lists_every_league_and_an_empty_league_has_its_button(
         create = reverse(
             "tournament:team_create", kwargs={**_slug(tournament), "abbrev": league.abbrev}
         )
-        assert body.count(f'href="{create}"') >= 1
+        assert body.count(f'href="{create}?next=') >= 1
     # the empty league has its own panel with the button and the import
     assert "No teams in this league yet." in body
     imp = reverse("tournament:team_import", kwargs={**_slug(tournament), "abbrev": "EMP"})

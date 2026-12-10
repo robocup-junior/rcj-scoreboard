@@ -22,7 +22,6 @@ class FormPageMixin(FailedSaveStatusMixin):
 
     Subclasses set ``submit_label`` and implement ``get_form_title()`` (and
     ``get_cancel_url()`` when Cancel should not land on the success URL).
-    Optional ``get_breadcrumbs()`` returns ``[(label, url_or_None), ...]``.
     """
 
     template_name = "crud/form.html"
@@ -34,15 +33,12 @@ class FormPageMixin(FailedSaveStatusMixin):
     def get_cancel_url(self) -> str:
         return self.get_success_url()
 
-    def get_breadcrumbs(self) -> list:
-        return []
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["form_title"] = self.get_form_title()
         ctx["submit_label"] = self.submit_label
         ctx["cancel_url"] = self.get_cancel_url()
-        ctx["breadcrumbs"] = self.get_breadcrumbs()
+        ctx["page_crumb"] = ctx["form_title"]
         return ctx
 
 
@@ -80,7 +76,7 @@ class ConfirmDeleteView(DeleteView):
     ``check_deletable()`` returning a refusal message or ``None``, ``ask_first()``
     (under the same locks) to show the confirm page again instead of deleting,
     ``get_cancel_url()``, ``get_confirm_heading()`` / ``get_confirm_warning()``
-    / ``submit_label`` / ``get_breadcrumbs()`` for the page, and
+    / ``submit_label`` for the page, and
     ``on_protected()`` for the PROTECT / RESTRICT response.
     """
 
@@ -114,16 +110,13 @@ class ConfirmDeleteView(DeleteView):
     def get_confirm_warning(self) -> str:
         return ""
 
-    def get_breadcrumbs(self) -> list:
-        return []
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx.setdefault("delete_error", None)
         ctx.setdefault("confirm_heading", self.get_confirm_heading())
         ctx.setdefault("confirm_warning", self.get_confirm_warning())
         ctx.setdefault("submit_label", self.submit_label)
-        ctx.setdefault("breadcrumbs", self.get_breadcrumbs())
+        ctx.setdefault("page_crumb", self.submit_label)
         ctx["cancel_url"] = self.get_cancel_url()
         ctx["confirm_field"] = self.confirm_field
         if self.confirm_field:

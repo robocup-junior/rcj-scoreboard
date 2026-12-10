@@ -3,7 +3,7 @@
 {% block content %}
 <link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
 <div class="team-ui team-workspace team-editor">
-  {% include "crud/_breadcrumbs.html" %}{% include "_back_link.html" %}
+  {% include "_back_link.html" %}
   <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>Keep the team details and contact list up to date.{% if object %} <a href="{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk %}">See the team's public page</a>.{% endif %}</p></div>{% if object %}<div class="team-editor-primary-actions">{% team_portal_actions object %}</div>{% endif %}</header>
   {% if object %}{% team_publication_note object %}{% endif %}
   <form method="post" novalidate id="team-edit-form">

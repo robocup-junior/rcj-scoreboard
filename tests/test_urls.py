@@ -458,7 +458,6 @@ EXPECTED_GATES = {
         "rescue:landing",
         "onstage:landing",
         "soccer:landing",
-        "rescue:league",
         "rescue:stage",
         "soccer:league_next_matches",
         "soccer:league_standings",
