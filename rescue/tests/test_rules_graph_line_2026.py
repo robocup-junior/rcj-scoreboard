@@ -2,8 +2,8 @@
 
 The expected values come from reading the bundled graph (``rcj-rule-sets.json``), not from running
 it: each test says which nodes it traces and shows the arithmetic. The graph is read with fixed
-assumptions: 2 live victims and 1 dead victim per field (node ``number1`` = 2 live ones), "showed
-up" is a constant 5 (the judge screen will tick it later), and two inputs are not bound yet:
+assumptions: 2 live victims and 1 dead victim per field (node ``number1`` = 2 live ones), and two inputs
+are not bound yet:
 ``list1`` ("Stretch from last checkpoint") and ``time1`` ("Time").
 
 Trace of the graph, with the ids used in the comments:
@@ -83,11 +83,16 @@ TWO_CP = [_tile(0), _tile(1, cp=True), _tile(2), _tile(3), _tile(4, cp=True)]
 BOTH_REACHED = {"1": ["checkpoint"], "4": ["checkpoint"]}
 
 
-def test_showed_up_is_5_points_always():
-    # fx_5.out is the only term: sum_raw = 5; nothing counted, factor ^ 0 = 1; score 5.
-    assert _run([]) == (5, 5)
-    assert _run([], showedUp=False, exitBonus=False) == (5, 5)  # no tick to leave out
-    assert _run([], showedUp=True) == (5, 5)  # and ticking it adds nothing more
+def test_showed_up_gives_5_when_ticked_or_when_anything_scored():
+    # c_showed.out = If(in_showed_up or "elements + exit bonus above 0", 5, 0), as in Line Entry 2026
+    # and the source CMS (``showed_up or score > 0``). An empty run that did not show up scores 0.
+    assert _run([]) == (0, 0)
+    assert _run([], showedUp=False, exitBonus=False) == (0, 0)
+    assert _run([], showedUp=True) == (5, 5)
+    # A ticked gap (10) gives the 5 without the tick; ticking it as well adds nothing more.
+    gap = [_tile(0, gaps=1)]
+    assert _run(gap, tiles={"0": ["gap"]}) == (15, 15)
+    assert _run(gap, tiles={"0": ["gap"]}, showedUp=True) == (15, 15)
 
 
 @pytest.mark.parametrize(
@@ -129,7 +134,7 @@ def test_each_ticked_item_pays_its_points_and_a_tile_with_several_counts_each(
 
 def test_items_that_are_not_ticked_pay_nothing():
     tiles = [_tile(0, gaps=1, inter=2, obst=1, seesaw=1, ramp=True)]
-    assert _run(tiles, tiles={}) == (5, 5)
+    assert _run(tiles, tiles={}, showedUp=True) == (5, 5)
 
 
 def test_all_the_items_together():
@@ -163,15 +168,29 @@ def test_all_the_items_together():
     ],
 )
 def test_stretches_pay_per_tile_by_lack_of_progress(lops, tile_points):
-    # No exit: raw = stretch points + 5 (showed up).
-    assert _run(TWO_CP, tiles=BOTH_REACHED, LoPs=lops) == (tile_points + 5, tile_points + 5)
+    # No exit: raw = stretch points + 5 (showed up, ticked: a run with 0 tile points has no other reason).
+    assert _run(TWO_CP, tiles=BOTH_REACHED, LoPs=lops, showedUp=True) == (tile_points + 5,) * 2
 
 
-def test_a_stretch_pays_without_its_checkpoint_being_reached():
-    # The graph has no "checkpoint reached" input: every stretch pays 5 per tile (1 + 3 tiles):
-    # 4 x 5 = 20, +5 = 25, whether none, one or both checkpoints are ticked.
-    for ticked in ({}, {"4": ["checkpoint"]}, {"1": ["checkpoint"]}, BOTH_REACHED):
-        assert _run(TWO_CP, tiles=ticked, LoPs=[0, 0]) == (25, 25)
+@pytest.mark.parametrize(
+    "ticked, tile_points",
+    [
+        # Stretches of 1 tile (path index 0 -> 1) and 3 tiles (1 -> 4), lop 0: 5 per tile, but a
+        # stretch pays only when its checkpoint was reached (c_reach.out).
+        (BOTH_REACHED, 1 * 5 + 3 * 5),
+        ({"1": ["checkpoint"]}, 1 * 5),
+        ({"4": ["checkpoint"]}, 3 * 5),
+        ({}, 0),
+    ],
+)
+def test_a_stretch_pays_only_when_its_checkpoint_was_reached(ticked, tile_points):
+    # +5 showed up (the run showed up, or scored).
+    assert _run(TWO_CP, tiles=ticked, LoPs=[0, 0], showedUp=True) == (tile_points + 5,) * 2
+
+
+def test_a_checkpoint_not_reached_still_counts_its_lack_of_progress_in_the_exit_bonus():
+    # Neither checkpoint reached, 2 lops on the first stretch: stretches pay 0; exit 60 - 5 x 2 = 50.
+    assert _run(TWO_CP, tiles={}, LoPs=[2, 0], exitBonus=True) == (55, 55)
 
 
 def test_the_tiles_after_the_last_checkpoint_pay_nothing():
@@ -294,13 +313,13 @@ def test_the_factor_is_taken_to_the_power_of_the_victims_that_count():
 
 
 def test_the_final_score_is_the_product_rounded_half_up_and_raw_is_not_multiplied():
-    # No tiles, no exit: raw = 5. 1 live: 7.0; 2: 5 x 1.96 = 9.8 -> 10; 3: 5 x 2.744 = 13.72 -> 14.
+    # No tiles, no exit, showed up: raw = 5. 1 live: 7.0; 2: 5 x 1.96 = 9.8 -> 10; 3: 5 x 2.744 = 13.72 -> 14.
     for order, score in (
         (_order(LIVE), 7),
         (_order(LIVE, LIVE), 10),
         (_order(LIVE, LIVE, DEAD), 14),
     ):
-        assert _run([], rescueOrder=order) == (score, 5)
+        assert _run([], showedUp=True, rescueOrder=order) == (score, 5)
 
 
 def test_everything_together_through_the_adapter():

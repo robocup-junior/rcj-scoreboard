@@ -162,7 +162,7 @@ def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client):
     }
     tiles = {p["id"]: p for p in data["ports"]["in_stretches"]}
     assert tiles["tiles"]["shape"] == "row" and tiles["tiles"]["type"] == "number"
-    assert tiles["lop"]["type"] == "number" and "reached" not in tiles
+    assert tiles["lop"]["type"] == "number" and tiles["reached"]["type"] == "yesno"
     assert (
         data["summaries"]["pp_gap.each"] == "10" and data["summaries"]["pp_gap.out"] == "\u00d7 all"
     )

@@ -23,11 +23,11 @@ M1, R1 and P1 only need #595 and can start at once. S3 and S4 can be built in pa
 
 **Goal.** The two input additions of the spec's "Proposed changes to the bundled graphs", so the judge screen has inputs for them.
 
-**Changes.** `rescue/rules/library/rcj-rule-sets.json` (Line 2026): the `reached` tick field on `in_stretches`; nodes `c_reach.otherwise` (Number 0) and `c_reach.out` (If) between `t_stretch.points` and `t_stretch.out`; the `in_showed_up` tick and `c_showed.out` (If(showed up, 5, 0)) replacing the constant into `sum_raw`. Library version bump so "Update from library" offers it. The Time `limit` of Line and Maze is not touched: the organizer changes it in the rule builder (spec D9).
+**Changes.** `rescue/rules/library/rcj-rule-sets.json` (Line 2026): the `reached` tick field on `in_stretches`; nodes `c_reach.otherwise` (Number 0) and `c_reach.out` (If) between `t_stretch.points` and `t_stretch.out`; the `in_showed_up` tick and `c_showed.out` (If(showed up or the score so far is above 0, 5, 0), as in Line Entry 2026) replacing the constant into `sum_raw`. The bundled file has no version of its own that "Update from library" reads: a tournament copy takes the new graph only when its organizer presses Update, and a copy made by hand is never changed. The Time `limit` of Line and Maze is not touched: the organizer changes it in the rule builder (spec D9).
 
-**Tests.** `rescue/tests/test_rules_graph_line_2026.py`: a stretch whose checkpoint was not reached pays 0; the same stretch reached pays tiles × points; without Showed up the score is 5 lower; the graph check has no error (notes only). Hand-computed values.
+**Tests.** `rescue/tests/test_rules_graph_line_2026.py`: a stretch whose checkpoint was not reached pays 0; the same stretch reached pays tiles × points; an empty run without Showed up scores 0, with it 5, and any scored point gives the 5 without the tick; the graph check has no error (notes only). The old judge screens already send both values (`reached` is the checkpoint ticked, `showedUp` the check box), so no adapter changes and `rescue/tests/test_judging_line.py` only changes where a run left a checkpoint unticked. Hand-computed values.
 
-**Acceptance.** Re-scoring a stored run (which has no value for the new inputs) uses the `legacy` values from S1; until S1 lands the defaults make the stretches pay 0, so S0 and S1 merge together or S0's PR says so.
+**Acceptance.** The new inputs are bound to values the old adapters already produce, so S0 stands alone: a stored run re-scores with the checkpoints it ticked and its Showed up box. The `legacy` values of S1 matter only for runs of the new judge screen. A run that left a checkpoint unticked now pays 0 for that stretch (the intended rule change; R1 re-scores it on request).
 
 **Size.** Small. **Depends on** #595.
 

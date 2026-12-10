@@ -223,9 +223,9 @@ def test_judge_line_unscored_checkpoint_still_advances_segment(client):
 
     _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [0, 0]})
     run.refresh_from_db()
-    # Rescue Line 2026 pays every stretch, reached or not: stretch 1 = 1 tile * 5,
-    # stretch 2 = (4-1) = 3 tiles * 5 -> 20; showed up +5 -> 25.
-    assert run.raw_score == 25
+    # Rescue Line 2026 pays a stretch only when its checkpoint was reached: stretch 1 (CP1 not
+    # reached) pays 0, stretch 2 = (4-1) = 3 tiles * 5 = 15; showed up +5 -> 20.
+    assert run.raw_score == 20
 
 
 def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
@@ -250,13 +250,15 @@ def test_judge_line_tile_crossed_twice_scores_per_visit(client):
     )
     tournament, stage, run = _scored_setup(client, definition)
 
-    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"], "3": ["intersection"]}})
+    reached = ["checkpoint"]
+    tiles = {"1": ["intersection"], "3": ["intersection"], "4": reached}
+    _post(client, tournament, stage, run, {"tiles": tiles})
     run.refresh_from_db()
     # 2 intersections x 10 = 20; the one stretch (path index 4, 0 -> 4 = 4 tiles) pays 4 * 5 = 20
-    # although its checkpoint is not ticked; showed up +5 -> 45.
+    # as its checkpoint is reached; showed up +5 -> 45.
     assert run.raw_score == 45
 
-    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"]}})
+    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"], "4": reached}})
     run.refresh_from_db()
     assert run.raw_score == 35  # 1 x 10 + 20 + 5
 
@@ -286,7 +288,8 @@ def test_judge_line_rejects_items_not_on_the_map(client, tiles):
 def test_judge_line_malformed_lops_do_not_error(client):
     tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
 
-    resp = _post(client, tournament, stage, run, {"tiles": {"1": ["checkpoint"]}, "LoPs": {"0": 1}})
+    reached = {"1": ["checkpoint"], "4": ["checkpoint"]}
+    resp = _post(client, tournament, stage, run, {"tiles": reached, "LoPs": {"0": 1}})
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
     # No usable LoPs read as 0: stretches 1 * 5 + 3 * 5 = 20, showed up +5.
@@ -304,7 +307,7 @@ def test_judge_line_caps_rescues_at_map_victim_counts(client):
         stage,
         run,
         {
-            "tiles": {},
+            "tiles": {"1": ["checkpoint"], "4": ["checkpoint"]},
             "LoPs": [0, 0, 0],
             "showedUp": True,
             "rescueOrder": [{"victimType": "LIVE", "zoneType": "GREEN"}] * 3
