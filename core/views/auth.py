@@ -174,7 +174,8 @@ def login_view(request):
                 logger.warning("login account not created: new-account hourly ceiling reached")
             else:
                 user = _create_user(email)
-        if user is not None and _send_login_link(request, user, email):
+        # A deactivated account gets no mail, the same as an unknown address.
+        if user is not None and user.is_active and _send_login_link(request, user, email):
             _remember_next(request)
     return HttpResponseRedirect(reverse("accounts:login_sent"))
 
