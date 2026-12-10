@@ -15,6 +15,7 @@ from operator import attrgetter
 from django.db import transaction
 
 from core.richtext import sanitize_host_html
+from core.web.library_copy import library_copy_name
 from documents.library import FIELDS as TEMPLATE_FIELDS
 from documents.models import Document, DocumentType, ReviewAssignment
 from documents.rubric import sync_review_blocks
@@ -57,6 +58,18 @@ def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
 def _take_from(copy: DocumentType, site: DocumentType) -> None:
     for field in TEMPLATE_FIELDS:
         setattr(copy, field, deepcopy(getattr(site, field)))
+
+
+@transaction.atomic
+def copy_in_library(site: DocumentType) -> DocumentType:
+    """A new site library template ``Copy of <name>`` with every setting, hand-in form and rubric
+    of ``site``. Linked to nothing: no tournament copy is a copy of it."""
+    taken = DocumentType.objects.filter(tournament__isnull=True).values_list("name", flat=True)
+    copy = DocumentType()
+    _take_from(copy, site)
+    copy.name = library_copy_name(taken, site.name, DocumentType._meta.get_field("name").max_length)
+    copy.save()
+    return copy
 
 
 @transaction.atomic

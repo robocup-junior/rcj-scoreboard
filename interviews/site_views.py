@@ -10,12 +10,14 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.shorturl import SiteAdminRequiredMixin
+from core.web.library_copy import LibraryCopyView
 from documents.rubric import points_line
 from documents.scoring import payload_max_points
 from documents.tabs import SITE_BASE
 from interviews.editor_views import EditorMixin
 from interviews.forms import TemplateForm, audience_choices
 from interviews.models import InterviewTemplate
+from interviews.templates_lib import copy_in_library
 
 
 def _library():
@@ -50,6 +52,18 @@ class LibraryNewView(SiteAdminRequiredMixin, View):
         template = InterviewTemplate.objects.create(name=name[:120])
         messages.success(request, f"Created the template {template.name}.")
         return redirect("interviews:library_edit", pk=template.pk)
+
+
+class LibraryCopyRowView(LibraryCopyView):
+    """ "Copy" on the site library: a new library template, opened in its editor."""
+
+    edit_route = "interviews:library_edit"
+
+    def rows(self):
+        return _library()
+
+    def copy(self, row):
+        return copy_in_library(row)
 
 
 class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):

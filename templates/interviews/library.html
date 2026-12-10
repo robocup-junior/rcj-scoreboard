@@ -29,6 +29,7 @@
           <td>{{ t.copy_count }}</td>
           <td class="d-flex flex-wrap gap-2">
             <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+            {% include "_library_copy_form.html" with route="interviews:library_copy" pk=t.pk %}
             <form method="post" action="{% url 'interviews:library_delete' pk=t.pk %}" class="d-inline" data-confirm="Delete {{ t.name }}? Tournament copies made from it stay as they are; they only lose their Update from library." data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
               <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
             </form>

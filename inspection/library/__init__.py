@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 from django.db import transaction
+from django.db.models import Max
 
 from inspection.models import ITEM_FIELDS as MODEL_ITEM_FIELDS
 from inspection.models import ChecklistItem, ChecklistTemplate
@@ -28,6 +29,51 @@ def bundled() -> list[dict]:
     return json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"]
 
 
+def _create_row(entry: dict) -> ChecklistTemplate:
+    return ChecklistTemplate.objects.create(
+        sport=entry["sport"], name=entry["name"], **{name: entry[name] for name in ROW_FIELDS}
+    )
+
+
+def _add_items(row: ChecklistTemplate, entry: dict, start: int = 0) -> None:
+    for position, data in enumerate(entry["items"], start):
+        ChecklistItem.objects.create(
+            checklist=row,
+            key=data["key"],
+            position=position,
+            **{name: data[name] for name in ITEM_FIELDS},
+        )
+
+
+@transaction.atomic
+def load_missing(template_key: str) -> int:
+    """Make the bundled templates of the rulebook category ``template_key`` present, touching
+    nothing that is there: a bundled template with no site row is created; a site row with its
+    (sport, name) and no category (hand-made before the bundle was loaded; the name is unique) is
+    given the category and the bundled items it lacks, its own items and settings kept. A row of
+    another category is left alone. Returns how many rows were created or taken over."""
+    made = 0
+    for entry in bundled():
+        if entry["template_key"] != template_key:
+            continue
+        row = ChecklistTemplate.objects.filter(
+            tournament__isnull=True, sport=entry["sport"], name=entry["name"], archived=False
+        ).first()
+        if row is None:
+            _add_items(_create_row(entry), entry)
+        elif row.template_key == "":
+            row.template_key = template_key
+            row.save(update_fields=["template_key"])
+            have = set(row.items.values_list("key", flat=True))
+            last = row.items.aggregate(last=Max("position"))["last"]
+            lacking = {"items": [i for i in entry["items"] if i["key"] not in have]}
+            _add_items(row, lacking, 0 if last is None else last + 1)
+        else:
+            continue
+        made += 1
+    return made
+
+
 @transaction.atomic
 def import_bundled() -> tuple[int, int]:
     """Create or update the site rows from the bundled file; ``(added, updated)``. ``updated``
@@ -39,11 +85,7 @@ def import_bundled() -> tuple[int, int]:
         ).first()
         changed_row, is_new = False, row is None
         if row is None:
-            row = ChecklistTemplate.objects.create(
-                sport=entry["sport"],
-                name=entry["name"],
-                **{name: entry[name] for name in ROW_FIELDS},
-            )
+            row = _create_row(entry)
             added += 1
         else:
             wanted = {name: entry[name] for name in ROW_FIELDS}
