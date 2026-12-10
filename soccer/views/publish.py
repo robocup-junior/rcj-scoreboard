@@ -21,14 +21,19 @@ ACTION_LABELS = {
 
 
 def _row(match, published=None):
+    home, away = match.home_label, match.away_label
+    public = (match.public_home_label, match.public_away_label)
     return {
         "match": match,
         "state": match.publish_state,
         # What teams see now, for a match that differs from it.
         "published": published,
         "label": match.code.partition(":")[2] or match.code,
-        "home": match.home_label,
-        "away": match.away_label,
+        "home": home,
+        "away": away,
+        # The matchup as the public sees it once published, when it reads differently from the
+        # staff one ("Opponent to be decided" for a match that hides its placeholders, PB-018).
+        "public": " vs ".join(public) if public != (home, away) else "",
         "open_slot": match.home_team_id is None or match.away_team_id is None,
         # A cancelled match that is already published stays selectable: its cancellation is an
         # unpublished change teams must be able to hear about (P-4).

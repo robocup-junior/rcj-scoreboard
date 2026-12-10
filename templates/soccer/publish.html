@@ -74,13 +74,14 @@
             {% with m=row.match %}
             <tr>
               <td>{% if row.publishable %}<input type="checkbox" name="match_ids" value="{{ m.pk }}" class="g{{ forloop.parentloop.counter }}" data-state="{{ row.state }}" data-label="{{ row.label }}" aria-label="Select {{ row.label }}">{% endif %}</td>
-              <td><span class="mono">{{ row.label }}</span> {{ row.home }} vs {{ row.away }}</td>
+              <td><span class="mono">{{ row.label }}</span> {{ row.home }} vs {{ row.away }}{% if row.public %}
+                <div class="small text-muted" data-public-matchup>Once published, teams and the public see {{ row.public }}</div>{% endif %}</td>
               <td>{% if m.scheduled_start %}{% timezone tournament.timezone %}{{ m.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}<span class="text-muted">no time yet</span>{% endif %}</td>
               <td>{% if m.field %}{{ m.field.name }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
               <td>
                 {% if row.state == "changed" %}<span class="pill warn" data-publish-state="changed" title="Differs from what teams see: {{ m.unpublished_changes|join:', ' }}">Published, with changes not published</span>
                   <div class="small text-muted">Changed: {{ m.unpublished_changes|join:", " }}. Teams see
-                    {% with p=row.published %}{% if p.scheduled_start %}{% timezone tournament.timezone %}{{ p.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.home_label }} vs {{ p.away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
+                    {% with p=row.published %}{% if p.scheduled_start %}{% timezone tournament.timezone %}{{ p.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.public_home_label }} vs {{ p.public_away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
                 {% elif m.is_published %}<span class="pill ok" data-publish-state="published">Published</span>
                 {% else %}<span class="pill mute" data-publish-state="internal">Internal</span>{% endif %}
               </td>
