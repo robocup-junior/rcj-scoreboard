@@ -51,6 +51,11 @@ site_urls = [
         site_views.LibraryEditView.as_view(),
         name="library_edit",
     ),
+    path(
+        "inspection-checklists/<int:pk>/copy/",
+        site_views.LibraryCopyRowView.as_view(),
+        name="library_copy",
+    ),
 ]
 
 NAMESPACES = {"inspection": [path("t/<slug:slug>/", include(tournament_urls)), *site_urls]}

@@ -14,6 +14,7 @@ from core.archive import locks_tournament
 from core.ids import parse_pk
 from core.models import League
 from core.shorturl import SiteAdminRequiredMixin
+from core.web.library_copy import LibraryCopyView
 from core.web.nav import append_next, safe_next_url
 from core.web.picklists import league_filter_groups
 from core.web.saved_filters import (
@@ -38,7 +39,12 @@ from documents.nav import SITE_TYPES_LIST, TYPES_LIST
 from documents.rubric import PostedRubric, points_line
 from documents.scoring import payload_max_points
 from documents.tabs import SITE_BASE, TOURNAMENT_BASE, editor_context, save_editor
-from documents.types import blank_type_fields, copy_to_tournament, update_from_library
+from documents.types import (
+    blank_type_fields,
+    copy_in_library,
+    copy_to_tournament,
+    update_from_library,
+)
 
 
 class _TypePages:
@@ -301,6 +307,18 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
         else:
             messages.success(request, f"Imported the templates: {added} added, {updated} updated.")
         return redirect(self.list_url())
+
+
+class SiteTypeCopyView(LibraryCopyView):
+    """ "Copy" on the site library: a new library template, opened in its editor."""
+
+    edit_route = "documents:type_edit"
+
+    def rows(self):
+        return DocumentType.objects.filter(tournament__isnull=True)
+
+    def copy(self, row):
+        return copy_in_library(row)
 
 
 class SiteTypesExportView(SiteAdminRequiredMixin, View):

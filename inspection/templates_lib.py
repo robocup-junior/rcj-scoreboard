@@ -8,6 +8,7 @@ the row, and editing either side never touches the other. "Update from the libra
 
 from django.db import transaction
 
+from core.web.library_copy import library_copy_name
 from inspection.checklists import _free_name, copy_checklist, copy_name, copy_row_fields
 from inspection.models import ITEM_FIELDS, ChecklistItem, ChecklistTemplate
 
@@ -37,6 +38,14 @@ def copy_to_tournament(site_rows, tournament) -> list[ChecklistTemplate]:
             name = copy_name(tournament, site)
         copies.append(copy_one(site, tournament, name))
     return copies
+
+
+def copy_in_library(site: ChecklistTemplate) -> ChecklistTemplate:
+    """A new library row ``Copy of <name>`` (unique in its sport) with the items, team photo and
+    robot photo slots of ``site``. Linked to nothing: no tournament copy is a copy of it."""
+    taken = library_rows().filter(sport=site.sport).values_list("name", flat=True)
+    name = library_copy_name(taken, site.name, ChecklistTemplate._meta.get_field("name").max_length)
+    return copy_checklist(site, None, name)
 
 
 @transaction.atomic

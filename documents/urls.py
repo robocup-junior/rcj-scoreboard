@@ -187,6 +187,7 @@ site_urls = [
     path("document-types/", type_views.SiteTypesView.as_view(), name="types"),
     path("document-types/export/", type_views.SiteTypesExportView.as_view(), name="types_export"),
     path("document-types/<int:pk>/", type_views.SiteTypeEditView.as_view(), name="type_edit"),
+    path("document-types/<int:pk>/copy/", type_views.SiteTypeCopyView.as_view(), name="type_copy"),
 ]
 
 #: Namespace -> patterns, mounted at the site root (``rcj_scoreboard.urls``): the tournament

@@ -380,6 +380,9 @@ def _global_kwargs(route: Route, world: World) -> dict:
             "inspection:library_edit": world.site_checklist.pk,
             "interviews:library_edit": world.site_interview_template.pk,
             "interviews:library_delete": world.site_interview_template.pk,
+            "documents:type_copy": world.site_type.pk,
+            "inspection:library_copy": world.site_checklist.pk,
+            "interviews:library_copy": world.site_interview_template.pk,
         }.get(route.name, world.shortlink.pk),
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern

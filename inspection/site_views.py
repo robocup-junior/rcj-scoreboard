@@ -10,12 +10,13 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.shorturl import SiteAdminRequiredMixin
+from core.web.library_copy import LibraryCopyView
 from core.web.saved_filters import FilterSpec, clean_text, filter_bar_context, resolve_filters
 from inspection import checklists as lists
 from inspection.editor import ChecklistEditor
 from inspection.library import import_bundled
 from inspection.nav import HUB_SPORTS, SITE_CHECKLISTS_LIST
-from inspection.templates_lib import library_rows
+from inspection.templates_lib import copy_in_library, library_rows
 
 
 class LibraryView(SiteAdminRequiredMixin, TemplateView):
@@ -88,6 +89,18 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
             return redirect("inspection:library")
         messages.success(request, f"Created the template {row.name}.")
         return redirect("inspection:library_edit", pk=row.pk)
+
+
+class LibraryCopyRowView(LibraryCopyView):
+    """ "Copy" on the site library: a new library checklist, opened in its editor."""
+
+    edit_route = "inspection:library_edit"
+
+    def rows(self):
+        return library_rows()
+
+    def copy(self, row):
+        return copy_in_library(row)
 
 
 class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
