@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory
-from inspection.models import Inspection, InspectionCondition
+from inspection.models import Inspection, InspectionCondition, InspectionResult
 from inspection.sports import hooks_for
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from rescue.inspection_gate import KIND
@@ -218,6 +218,40 @@ def test_deleting_a_run_marks_its_inspections_removed_with_run():
         content_type__model="inspection", object_pk=str(pk), action=LogEntry.Action.DELETE
     ).get()
     assert entry.additional_data["removed_with"] == "run"
+
+
+# clause: IN-04.q48-1
+# clause: IN-04.q58-3
+def test_deleting_a_run_marks_the_lines_of_its_inspections_removed_with_run(client):
+    from auditlog.models import LogEntry
+
+    tournament, _stage, team, run = _setup()
+    robot = RobotFactory(team=team, number=1)
+    inspection = InspectionFactory(robot=robot, occasion=KIND.key(run), result="conditional")
+    result = InspectionResult.objects.create(
+        inspection=inspection, criterion_key="weight_g", value_number=1200, passed=True
+    )
+    condition = InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
+    rows = [("inspection", inspection.pk), ("inspectionresult", result.pk)]
+    rows.append(("inspectioncondition", condition.pk))
+    run.delete()
+    for model, pk in rows:
+        entry = LogEntry.objects.filter(
+            content_type__model=model, object_pk=str(pk), action=LogEntry.Action.DELETE
+        ).get()
+        assert entry.additional_data["removed_with"] == "run"
+
+    _host(client, tournament)
+    page = client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
+    assert page.status_code == 200
+    shown = {
+        (row["entry"].content_type.model, int(row["entry"].object_pk)): row["removed_with"]
+        for row in page.context["rows"]
+        if row["entry"].action == LogEntry.Action.DELETE
+    }
+    assert {key: shown[key] for key in rows} == dict.fromkeys(rows, "removed with the run")
+    html = page.content.decode()
+    assert html.count('<span class="small text-muted text-nowrap">removed with the run</span>') == 3
 
 
 def test_a_pre_run_inspection_is_gameplay_and_names_its_run_in_the_log():
