@@ -78,15 +78,6 @@ def held_permissions(*q, **where):
     ).exclude(role__permission="")
 
 
-def permission_keys(user, tournament) -> frozenset[str]:
-    """The permission keys ``user`` holds in ``tournament`` through their roles."""
-    return frozenset(
-        held_permissions(person__user=user, person__tournament=tournament).values_list(
-            "role__permission", flat=True
-        )
-    )
-
-
 # -- people -------------------------------------------------------------------------
 
 

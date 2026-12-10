@@ -80,8 +80,6 @@ ACCESS_EVENTS = frozenset(
 #: The keys of ``involves``. Id lists are sorted and never empty; an empty one is left out.
 ID_KEYS = ("league_ids", "team_ids", "referee_ids", "field_ids")
 MATCH_ID, MATCH_CODE = "match_id", "match_code"
-#: Who submitted a result: the account, or the referee-app link (its id, never its secret).
-SUBMITTER_KEYS = ("user_ids", "link_ids")
 #: Events that are result lines; they carry their submitter.
 RESULT_EVENTS = frozenset({"result_entered", "result_corrected"})
 
