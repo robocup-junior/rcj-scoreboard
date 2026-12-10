@@ -70,6 +70,8 @@
 .cal2-chip { border: 1px solid var(--line-2); border-radius: 99px; padding: .1rem .7rem; font-size: .85rem; background: var(--emphasis); color: #fff; border-color: var(--emphasis); }
 .cal2-chip[data-state="grey"] { background: var(--surface); color: var(--ink); opacity: .6; border-style: dashed; }
 .cal2-chip[data-state="hide"] { background: var(--danger-soft); color: var(--danger); text-decoration: line-through; opacity: .75; }
+/* The published chips (on / off): off is dashed, like a greyed chip. */
+.cal2-chip[aria-pressed="false"] { background: var(--surface); color: var(--ink); border-color: var(--line-2); border-style: dashed; }
 .cal2-chip:focus-visible, .cal2 button:focus-visible, .cal2 [role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cal2-teambox { width: 20rem; display: block; }
 .cal2-teambox input[type="search"] { width: 100%; margin-bottom: .3rem; }
@@ -149,8 +151,10 @@
 .cal2-lh.narrow > span { overflow-wrap: anywhere; }
 .cal2 .cal2-card .cal2-q { display: inline; }
 /* The selection bar: every button the same size, one badge style for every count. */
-.cal2-selbar > .btn, .cal2-bulk > .btn, .cal2-pub > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
+.cal2-selbar > .btn, .cal2-bulk > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
+/* Publish sits in the tools beside Select all, always there; its count says how many are selected. */
 .cal2-pub { position: relative; display: inline-flex; }
+.cal2-pub > .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: .35rem; }
 .cal2-pubmenu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; min-width: 16rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; padding: .3rem; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
 .cal2-pubmenu[hidden] { display: none; }
 .cal2-pubmenu > button, .cal2-pubmenu > a { text-align: left; background: none; border: 0; border-radius: 5px; padding: .35rem .6rem; font-size: .88rem; color: var(--ink); text-decoration: none; }
@@ -162,7 +166,6 @@
    the page runs on below. Nothing selected: no band at all. */
 .cal2-selbar { position: sticky; bottom: 0; z-index: 20; margin-top: .5rem; padding: .4rem .6rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
 .cal2-selbar.cal2-idle { display: none; }
-.cal2-selbar .cal2-pubmenu { top: auto; bottom: calc(100% + 4px); } /* the bar sits low: its menu opens upwards */
 .cal2-badge { display: inline-block; min-width: 1.4em; padding: .1em .45em; border-radius: 99px; background: var(--ink); color: var(--surface); font-size: .78em; font-weight: 700; line-height: 1.3; text-align: center; }
 .btn-primary .cal2-badge { background: #fff; color: var(--bs-primary, #6b0f1a); }
 .cal2-band.draft { border-style: dashed; }
@@ -198,6 +201,9 @@
 .cal2-m.k-item { background: hsl(var(--eh) var(--es) 90%); border-color: hsl(var(--eh) var(--es) 60%); border-left-color: hsl(var(--eh) var(--es) 40%); cursor: pointer; }
 .cal2-m.done { filter: saturate(.5); }
 .cal2-m.sel, .cal2-ev.sel, .cal2-gb.sel { outline: 3px solid var(--accent); outline-offset: 1px; }
+/* "Review on the calendar": the items waiting for Publish blink a few times as the page opens. */
+.cal2-m.flash, .cal2-ev.flash, .cal2-row.flash { animation: cal2-flash .7s ease-in-out 4; }
+@keyframes cal2-flash { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 55%, transparent); } }
 .cal2-m.src, .cal2-ev.src, .cal2-gb.src { opacity: .35; }
 .cal2-gb { position: absolute; z-index: 3; border-radius: 6px; padding: 3px 6px; cursor: zoom-in; font-size: .66rem; line-height: 1.25; overflow: hidden;
   background: hsl(var(--lh) 70% 90% / .85); border: 2px solid hsl(var(--lh) 55% 45%); }

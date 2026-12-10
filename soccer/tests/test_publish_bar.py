@@ -7,7 +7,6 @@ from django.test import Client
 from django.urls import reverse
 
 from core.publish import bar as publish_bar
-from core.publish import items as publish_items
 from core.setup.todo import tournament_todo
 from soccer.tests import test_publish_changes as _base
 
@@ -52,16 +51,62 @@ def test_the_bar_is_for_people_who_may_publish_only(host_client, client_for, wor
     assert "data-publish-bar" not in _page(client_for("soccer.inspector"), world, "dashboard")
 
 
-def test_the_most_urgent_change_names_the_match_starting_within_the_warning_time(world):
+def test_the_most_urgent_change_is_the_one_starting_soonest_with_its_minutes_when_close(world):
+    late = _moved_published(world)  # 01, now at 16:00
+    soon = world.match(2, home_team=world.mine, away_team=world.third)  # 02 at 15:00
+    publish(world, soon)
+    resave(soon, field=world.t5)
+    soon.refresh_from_db()
+    late.refresh_from_db()
+
+    def bar(now):
+        return publish_bar.build(world.t, [world.league.pk], now=now)
+
+    close = bar(soon.scheduled_start - dt.timedelta(minutes=15))
+    assert close.changes_by_stage == {world.stage.pk: 2}
+    assert close.urgent.key == f"match:{soon.pk}" and close.urgent_minutes == 15
+    assert close.urgent_text == "02, Thu 15:00 (starts in 15 min)"
+    # Outside the short-notice warning time it is still named, without the countdown.
+    early = bar(soon.scheduled_start - dt.timedelta(hours=3))
+    assert early.urgent.key == f"match:{soon.pk}" and early.urgent_minutes is None
+    assert early.urgent_text == "02, Thu 15:00"
+    # Once both started, the one that started last.
+    assert bar(late.scheduled_start + dt.timedelta(minutes=5)).urgent.key == f"match:{late.pk}"
+
+
+def test_the_bar_says_when_the_newest_change_came_in(world):
+    first = _moved_published(world)
+    second = world.match(2, home_team=world.mine, away_team=world.third)
+    publish(world, second)
+    resave(second, field=world.t5)
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert second.updated_at > first.updated_at
+    now = second.updated_at + dt.timedelta(minutes=9)
+    bar = publish_bar.build(world.t, [world.league.pk], now=now)
+    assert bar.newest == second.updated_at
+    assert bar.newest_text == f"newest came in 9 min ago ({second.updated_at:%a %H:%M})"
+    assert [publish_bar.ago(dt.timedelta(minutes=m)) for m in (0, 59, 61, 60 * 49)] == [
+        "just now",
+        "59 min ago",
+        "1 h ago",
+        "2 days ago",
+    ]
+
+
+def test_the_bar_links_the_most_urgent_item_and_review_to_the_calendar_and_goes_away(
+    host_client, world
+):
     m = _moved_published(world)
-    m.refresh_from_db()
-    now = m.scheduled_start - dt.timedelta(minutes=15)
-    by_stage, urgent = publish_bar.match_changes(world.t, [world.league.pk], now=now)
-    assert by_stage == {world.stage.pk: 1} and urgent == (15, "01")
-    _, none = publish_bar.match_changes(
-        world.t, [world.league.pk], now=m.scheduled_start - dt.timedelta(minutes=31)
-    )
-    assert none is None
+    html = _page(host_client, world, "dashboard")
+    calendar = reverse("tournament:calendar", kwargs={"slug": world.t.slug})
+    review = f"{calendar}?review=1&amp;focus=match%3A{m.pk}"
+    assert "data-publish-bar-newest" in html and "newest came in" in html
+    urgent = html.split("data-publish-bar-urgent>")[1].split("</span>")[0]
+    assert f'<a href="{review}">01, Thu 16:00</a>' in urgent
+    assert f'href="{review}">Review on the calendar</a>' in html
+    publish(world, m)
+    assert "data-publish-bar" not in _page(host_client, world, "dashboard")
 
 
 def test_the_stage_to_do_says_how_many_and_clears_after_publishing(world, host):
@@ -99,11 +144,18 @@ def test_events_count_with_the_real_publish_state(world):
         row.fields.set([room(world.t, "Room B")])
         return row
 
-    event("Draft")
+    draft = event("Draft")
     event("Called off", status=TeamEvent.Status.CANCELLED)
     moved, kept = event("Moved"), event("Kept")
     publish_events(world.t, [moved, kept])
     moved.refresh_from_db()
     moved.fields.set([room(world.t, "Room C")])
+    moved.starts_at = dt.datetime(2030, 3, 14, 11, tzinfo=dt.UTC)
     moved.save()
-    assert publish_items.event_counts(world.t) == (1, 1)
+    bar = publish_bar.build(world.t, [world.league.pk], events_ok=True)
+    assert (bar.draft_events, bar.changed_events) == (1, 1)
+    assert bar.parts == ["1 change not published", "1 draft calendar item"]
+    # Calendar items are urgent items too: the changed one starts first.
+    assert bar.urgent.key == f"event:{moved.pk}" and bar.urgent_text == "Moved, Thu 11:00"
+    draft.refresh_from_db()
+    assert bar.newest == max(draft.updated_at, moved.updated_at)

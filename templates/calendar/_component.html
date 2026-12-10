@@ -40,21 +40,36 @@
         <label class="cal2-small"><input type="checkbox" data-hide-others{% if filters.hide_others %} checked{% endif %}> Hide the others (otherwise they are greyed)</label>
       </div>
     </details>
+    {% if not embed_stage and not venue %}
+    <div class="cal2-chips" role="group" aria-label="Published" data-pub-chips title="Switch a state on to grey everything else; none on shows every item as it is">
+      {% for key, label, on in pub_chips %}<button type="button" class="cal2-chip" data-pub-chip="{{ key }}" aria-pressed="{% if on %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}
+    </div>
+    {% endif %}
     {% if slice.toggle %}<button type="button" class="btn cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every field, the Calendar items lane and all the toolbars">Full calendar</button>{% endif %}
   </div>
 
   <div class="cal2-bar cal2-tools" role="toolbar" aria-label="Calendar tools">
     {% if venue and can_types %}<a class="btn" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
     {% if not venue %}<button type="button" class="btn cal2-toolsbtn" data-tools-btn aria-expanded="false" aria-controls="cal2-toolset">Tools <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>{% endif %}
+    {# The selection controls stay out of the fold: Publish is always one click away. #}
+    <button type="button" class="btn" data-select-all data-venue-hide>Select all</button>
+    {% if can_publish and not venue %}<span class="cal2-pub" data-calendar-publish>
+      <button type="button" class="btn btn-primary" data-pub-open aria-haspopup="menu" aria-expanded="false">Publish <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>
+      <span class="cal2-pubmenu" role="menu" aria-label="Publish" data-pub-menu hidden>
+        <button type="button" role="menuitem" data-pub-pending title="Select the items not published yet and the published ones changed since, then publish them from this menu">Select what waits to be published</button>
+        <button type="button" role="menuitem" data-pub-verb="publish">Publish the selected</button>
+        <button type="button" role="menuitem" data-pub-verb="unpublish">Make the selected internal</button>
+        <button type="button" role="menuitem" data-pub-verb="hide_placeholders" data-pub-open-side hidden title="Teams and the public see 'Opponent to be decided' where a side is still open">Public: show 'Opponent to be decided'</button>
+        <button type="button" role="menuitem" data-pub-verb="show_placeholders" data-pub-open-side hidden title="Teams and the public see where the open side comes from, such as 'Winner of SF1'">Public: show 'Winner of &hellip;'</button>
+      </span>
+    </span>{% endif %}
     <div class="cal2-toolset" id="cal2-toolset">
     <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only data-venue-hide>
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
     </div>
-    <button type="button" class="btn" data-select-all data-venue-hide>Select all</button>
     <button type="button" class="btn" data-select-area aria-pressed="false" data-calendar-only data-venue-hide>Select area</button>
     <button type="button" class="btn" data-paint-btn aria-pressed="false" data-calendar-only data-venue-hide{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a column to say when that field or person is open or closed (available or not); each stroke is saved at once">Open &amp; closed times&hellip;</button>
-    {% if data.canAdd and not venue %}<a class="btn" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
     {% if not embed_stage and not venue %}
     <a class="btn" href="{% url 'tournament:event_categories' slug=tournament.slug %}">Calendar item categories</a>
     <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
@@ -132,15 +147,6 @@
   <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar data-venue-hide>
     <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
     <span class="cal2-bulk" data-bulk-actions>
-      {% if can_publish %}<span class="cal2-pub" data-calendar-publish>
-        <button type="button" class="btn btn-sm btn-primary" data-pub-open aria-haspopup="menu" aria-expanded="false">Publish <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>
-        <span class="cal2-pubmenu" role="menu" aria-label="Publish" data-pub-menu hidden>
-          <button type="button" role="menuitem" data-pub-verb="publish">Publish the selected</button>
-          <button type="button" role="menuitem" data-pub-verb="unpublish">Make the selected internal</button>
-          <button type="button" role="menuitem" data-pub-verb="hide_placeholders" data-pub-open-side hidden title="Teams and the public see 'Opponent to be decided' where a side is still open">Public: show 'Opponent to be decided'</button>
-          <button type="button" role="menuitem" data-pub-verb="show_placeholders" data-pub-open-side hidden title="Teams and the public see where the open side comes from, such as 'Winner of SF1'">Public: show 'Winner of &hellip;'</button>
-        </span>
-      </span>{% endif %}
       <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches or runs earlier or later; the preview draws them on the calendar first">Shift&hellip;</button>
     </span>
     {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
