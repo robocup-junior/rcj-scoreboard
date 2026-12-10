@@ -371,12 +371,9 @@ class Match(models.Model):
     @property
     def capped_goals(self):
         """Counted ``(home, away)`` when the league's goal-difference cap cut the game down."""
-        from soccer.results.scoring import match_counted_goals
+        from soccer.results.scoring import capped_goals
 
-        counted = match_counted_goals(self, self.stage.league.goal_diff_cap)
-        if counted is None or counted == (self.home_goals, self.away_goals):
-            return None
-        return counted
+        return capped_goals(self, self.stage.league.goal_diff_cap)
 
     @property
     def is_reopenable(self) -> bool:
