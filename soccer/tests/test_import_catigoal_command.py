@@ -79,15 +79,20 @@ def test_every_audit_entry_names_the_importer():
     )
     assert entries.exists()
     assert set(entries.values_list("actor__email", flat=True)) == {"importer@example.test"}
+
     # #399: an import is a source of its own, for the Activity filters. A command-line run is
     # source cli, with its import kind; the categories every new tournament starts with are a
-    # seed of source system (the import's kind still names where they came from).
+    # seed of source system (the import's kind still names where they came from). The built-in
+    # roles are marked a seed only for the audit guard: they keep the run's source, as ever.
+    def system_seed(entry):
+        return entry.additional_data.get("seed") not in (None, "builtin_roles")
+
     assert {
         (e.additional_data.get("source"), e.additional_data.get("import"))
         for e in entries
-        if not e.additional_data.get("seed")
+        if not system_seed(e)
     } == {("cli", "catigoal")}
-    seeds = [e for e in entries if e.additional_data.get("seed")]
+    seeds = [e for e in entries if system_seed(e)]
     assert seeds and {e.additional_data["source"] for e in seeds} == {"system"}
 
 
