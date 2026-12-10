@@ -149,8 +149,20 @@
   </div>
 
   <section class="cal2-tray panel" data-tray aria-label="Matches without a time" hidden>
-    <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
-    <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar.</p>
+    <div class="panel-head">
+      <div class="panel-title">Matches without a time</div>
+      {% if round_groups %}
+      <details class="cal2-drop cal2-rounds" data-drop>
+        <summary data-round-summary>Rounds: all</summary>
+        <div class="cal2-dropbox cal2-teambox">
+          {% picklist "rounds" round_groups group="all" noun="rounds picked" id="cal2-rounds" rows=9 %}
+          <p class="cal2-muted">None picked shows every round.</p>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+    <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar. The Leagues and Teams filters of the calendar apply here too.</p>
+    <p class="cal2-muted px-3" data-tray-none hidden>No match of the picked rounds is waiting for a time.</p>
     <ul data-tray-list></ul>
   </section>
 
