@@ -135,7 +135,6 @@ def test_maze_victim_rows_carry_type_state_kits_and_tile_type():
         "tiles": {
             "1,1,0": {"scored_checkpoint": True},
             "3,1,0": {
-                "is_linear": True,
                 "scored_victims": {"top": True},
                 "rescue_kits": {"top": 2},
             },

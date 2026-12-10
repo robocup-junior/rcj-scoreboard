@@ -24,6 +24,7 @@ from rescue.constants import (
     RESCUE_MAZE_VICTIM_TYPES,
     RESCUE_STAGE_TYPE_CHOICES,
 )
+from rescue.maps.maze_linear import recalculate as recalculate_maze_linear
 from rescue.models import (
     MAP_STAGE_TYPES,
     ROUND_MINUTES,
@@ -568,6 +569,8 @@ def normalize_maze_map_definition(data, *, instance=None):
                 "halfWall": int(raw_cell.get("halfWall") or 0),
             }
 
+    # Linear / floating is the walls' answer, never the client's: a sent ``isLinear`` was dropped above.
+    recalculate_maze_linear(definition)
     return definition
 
 

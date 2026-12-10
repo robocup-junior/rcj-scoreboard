@@ -126,7 +126,6 @@ def test_judge_maze_post_victim_rescue_with_kit_scores_correctly(client):
     payload = {
         "tiles": {
             "3,1,0": {
-                "is_linear": False,
                 "scored_victims": {"top": True},
                 "rescue_kits": {"top": 1},
             }
@@ -142,11 +141,11 @@ def test_judge_maze_post_victim_rescue_with_kit_scores_correctly(client):
     assert resp.status_code in (302, 303)
 
     run.refresh_from_db()
-    # PHI, floating (is_linear=False) -> +15 victim score; 1 kit -> +10
+    # PHI on a tile next to the outer wall: the map makes it linear -> +5 victim score; 1 kit -> +10
     # kit score; reliability bonus = 1*10 + min(1,8)*10 + 0 - 0 = 20.
-    # Total: 15 + 10 + 20 = 45.
-    assert run.score == 45
-    assert run.raw_score == 45
+    # Total: 5 + 10 + 20 = 35 (a judge cannot change it any more).
+    assert run.score == 35
+    assert run.raw_score == 35
 
 
 @pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])

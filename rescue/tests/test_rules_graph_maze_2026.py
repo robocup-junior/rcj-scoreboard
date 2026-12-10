@@ -34,8 +34,9 @@ MAZE_2026 = BUNDLED["Rescue Maze 2026"]
 HARMED, STABLE, UNHARMED, DUMMY = "BYYYY", "GYYYY", "YYYYY", "KYYYY"  # 2, 1, 0, -2
 
 
-def _tile(**tile):
-    """A map tile; ``top`` is the one victim edge: a letter (PHI, PSI, OMEGA) or rings."""
+def _tile(*, linear=True, **tile):
+    """A map tile; ``top`` is the one victim edge: a letter (PHI, PSI, OMEGA) or rings. ``linear``
+    says where ``_map`` puts it: next to the outer wall (linear) or in the middle (floating)."""
     top = tile.pop("top", None)
     if top:
         letter = top in ("PHI", "PSI", "OMEGA")
@@ -43,16 +44,31 @@ def _tile(**tile):
         if not letter:
             rings = {f"ring{i}": c for i, c in enumerate(top, 1)}
             tile["cognitiveTargets"] = {"top": {"rings": rings}}
-    return {"tile": tile}
+    return {"tile": tile, "linear": linear}
+
+
+def _key(i, linear=True):
+    """The i-th tile of a map: in the top row, along the outer wall, or in the middle row. From
+    x = 5 on, as the start tile's walls also make the tiles at its diagonal linear."""
+    return f"{5 + 2 * i},{1 if linear else 3},0"
 
 
 def _map(*tiles):
-    cells = {f"{2 * i + 1},1,0": t for i, t in enumerate(tiles)}
+    """A 3-row maze with its outer wall and the start tile in a corner. A tile in the top row is
+    linear (next to the outer wall, which the start tile's walls join), one in the middle row is
+    floating (no wall near it): the walls decide, as in the real map."""
+    width = len(tiles) + 4
+    cells = {"1,1,0": {"tile": {}}}
+    for x in range(1, 2 * width, 2):
+        cells[f"{x},0,0"] = cells[f"{x},6,0"] = {"isWall": True}
+    for y in (1, 3, 5):
+        cells[f"0,{y},0"] = cells[f"{2 * width},{y},0"] = {"isWall": True}
+    cells.update({_key(i, t["linear"]): {"tile": t["tile"]} for i, t in enumerate(tiles)})
     return SimpleNamespace(
         definition={
             "name": "M",
-            "width": max(len(tiles), 1),
-            "length": 1,
+            "width": width,
+            "length": 3,
             "height": 1,
             "leagueType": "standard",
             "startTile": {"x": 1, "y": 1, "z": 0},
@@ -61,27 +77,19 @@ def _map(*tiles):
     )
 
 
-def _key(i):
-    return f"{2 * i + 1},1,0"
-
-
 def _score(tiles, events=None, **payload):
     """The final score of a run on the map of ``tiles``; ``events`` is the judge's per-tile marks."""
-    payload["tiles"] = {_key(i): e for i, e in (events or {}).items()}
+    payload["tiles"] = {_key(i, tiles[i]["linear"]): e for i, e in (events or {}).items()}
     return score_with_graph(maze, _map(*tiles), payload, MAZE_2026)[0]
 
 
-def _victim(top, *, linear=True, kits=0, scored=True):
-    return {
-        "is_linear": linear,
-        "scored_victims": {"top": scored},
-        "rescue_kits": {"top": kits},
-    }
+def _victim(top, *, kits=0, scored=True):
+    return {"scored_victims": {"top": scored}, "rescue_kits": {"top": kits}}
 
 
-def _one(top, LoPs=0, **marks):
+def _one(top, LoPs=0, linear=True, **marks):
     """Score of one victim tile with the victim marked as given."""
-    return _score([_tile(top=top)], {0: _victim(top, **marks)}, LoPs=LoPs)
+    return _score([_tile(top=top, linear=linear)], {0: _victim(top, **marks)}, LoPs=LoPs)
 
 
 @pytest.mark.parametrize(
@@ -137,8 +145,8 @@ def test_several_victims_add_up():
     # Smiley linear 5, smiley floating 15, cognitive linear 10, cognitive floating 30 = 60;
     # reliability 4 x 10 = 40.
     tops = ["PHI", "PHI", UNHARMED, UNHARMED]
-    tiles = [_tile(top=t) for t in tops]
-    events = {i: _victim(t, linear=i in (0, 2)) for i, t in enumerate(tops)}
+    tiles = [_tile(top=t, linear=i in (0, 2)) for i, t in enumerate(tops)]
+    events = {i: _victim(t) for i, t in enumerate(tops)}
     assert _score(tiles, events) == 100
 
 

@@ -71,7 +71,7 @@
     return parts.join(" ") || '<span class="muted">&mdash;</span>';
   }
 
-  function victimControls(key, tile) {
+  function victimControls(key, tile, linear) {
     const events = savedTiles[key] || {};
     const scoredVictims = events.scored_victims || {};
     const rescueKits = events.rescue_kits || {};
@@ -97,10 +97,7 @@
           Kits
           <input type="number" min="0" max="${maxKits}" class="form-control form-control-sm" style="width:3.5rem" data-victim-kits data-tile-key="${key}" data-edge="${edge}" value="${kits}">
         </label>
-        <label class="form-check form-check-inline">
-          <input type="checkbox" class="form-check-input" data-tile-linear data-tile-key="${key}" ${events.is_linear ? "checked" : ""}>
-          <span class="form-check-label">Linear (vs. floating)</span>
-        </label>
+        <span class="pill mute" data-tile-type>${linear ? "Linear tile" : "Floating tile"}</span>
       </div>`);
     }
     return parts.join("") || '<span class="muted">&mdash;</span>';
@@ -110,7 +107,7 @@
   cells.forEach(([key, cell]) => {
     const tile = cell.tile;
     const row = document.createElement("tr");
-    row.innerHTML = `<td>${key}</td><td>${terrainToggles(key, tile)}</td><td>${victimControls(key, tile)}</td>`;
+    row.innerHTML = `<td>${key}</td><td>${terrainToggles(key, tile)}</td><td>${victimControls(key, tile, cell.isLinear)}</td>`;
     tbody.appendChild(row);
   });
 
@@ -129,9 +126,6 @@
     root.querySelectorAll("[data-blue-visits]").forEach((input) => {
       const v = parseInt(input.value, 10) || 0;
       if (v > 0) ensure(input.dataset.tileKey).blue_visits = v;
-    });
-    root.querySelectorAll("[data-tile-linear]").forEach((cb) => {
-      if (cb.checked) ensure(cb.dataset.tileKey).is_linear = true;
     });
     root.querySelectorAll("[data-victim-rescued]").forEach((cb) => {
       if (!cb.checked) return;

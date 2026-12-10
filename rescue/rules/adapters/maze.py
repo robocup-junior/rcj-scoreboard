@@ -1,7 +1,8 @@
 """Rescue Maze: the map and the judge's payload as values for the graph's binds.
 
 Canonical order: tiles by cell key (as text), victims by edge top, right, bottom, left. The
-rescue kit limit of the whole run is applied in this order.
+rescue kit limit of the whole run is applied in this order. A victim is on a linear or a floating
+tile as the map's walls say (``rescue.maps.maze_linear``), never as the judge marks.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ def observe(run_map, payload):
                 items[flag].append({"done": bool(events.get(f"scored_{flag}"))})
         if tile.get("blue"):
             blue.append({"visits": map_count(events.get("blue_visits"))})
+        linear = definition["cells"][key].get("isLinear")
         victims = tile.get("victims") or {}
         targets = tile.get("cognitiveTargets") or {}
         scored = _as_dict(events.get("scored_victims"))
@@ -71,7 +73,7 @@ def observe(run_map, payload):
                     "type": "smiley" if victim_type in _LETTER_VICTIMS else "other",
                     "state": _state(victim_type, rings),
                     "scored": bool(scored.get(edge)),
-                    "tile": "linear" if events.get("is_linear") else "floating",
+                    "tile": "linear" if linear else "floating",
                     "kits": map_count(kits.get(edge)),
                 }
             )
