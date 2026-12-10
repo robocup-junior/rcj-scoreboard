@@ -31,7 +31,7 @@ from soccer.models import (
 )
 from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
-from soccer.schedule.problems import team_overlaps
+from soccer.schedule.problems import outside_hours, team_overlaps
 from soccer.services.advance import advance_state
 from soccer.stages.withdrawals import open_matches_of
 
@@ -45,6 +45,8 @@ class SoccerData:
     inspection_leagues: frozenset[int]
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
+    #: ``(match, notice)``: a match still to play in its table's closed hours (red, SSC-038).
+    closed_hours: list = field(default_factory=list)
     #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
     next_rounds: dict = field(default_factory=dict)
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
@@ -166,6 +168,7 @@ def load(ctx: TodoContext) -> SoccerData:
             for league in leagues
         },
         double_booked=team_overlaps(ctx.tournament),
+        closed_hours=outside_hours(ctx.tournament),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
         # Only people with a role read the unpublished-changes count (V8-20).
@@ -266,6 +269,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     for index, stage in enumerate(stages):
         out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
     out.extend(_double_booked_items(league, stages, ctx, data))
+    out.extend(_closed_hours_items(league, stages, ctx, data))
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
     out.extend(_referee_conflict_items(league, stages, ctx, data))
@@ -469,6 +473,40 @@ def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:
                 cap=Cap.SCHEDULE_EDIT,
                 required=True,
                 due=first.scheduled_start,
+                done=False,
+            )
+        )
+    return out
+
+
+def _closed_hours_items(league, stages, ctx, data) -> list[TodoItem]:
+    """ "M12 is outside its field's hours": open until the match is back inside them (SSC-038).
+
+    A match left in hours that closed later (a ceremony cut them) or moved there with the red
+    confirmation stays on the list until someone moves it, like a double booking.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for match, notice in data.closed_hours:
+        if match.stage.league_id != league.pk or match.stage_id not in stage_index:
+            continue
+        stage = stages[stage_index[match.stage_id]]
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:outside_hours:{match.pk}",
+                league=league,
+                stage=stage,
+                phase=PHASE_STAGES + stage_index[stage.pk] * PHASE_STAGE_STEP + 8,
+                step="outside_hours",
+                title=f"{match.code} is outside its field's hours",
+                hint=f"{notice} Move it into the field's hours.",
+                url=reverse(
+                    "soccer:match_schedule",
+                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
+                ),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=match.scheduled_start,
                 done=False,
             )
         )

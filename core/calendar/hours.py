@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime
 from collections import defaultdict
+from functools import cached_property
 from typing import NamedTuple
 
 from core.calendar.availability import Window, digest, intersect_windows, merge
@@ -147,6 +148,23 @@ class TournamentHours:
             _Row(day, start, end) for day in sorted(days) for start, end in self.windows(field, day)
         ]
         return digest(rows)
+
+    @cached_property
+    def cuts(self):
+        """``{day: [HoursCut]}``: the ceremonies that cut the tables' hours (one query, read
+        when first asked)."""
+        from core.setup.breaks import hours_cuts
+
+        return hours_cuts(self.tournament)
+
+    def cut_reasons(self, day, opens: datetime.time, closes: datetime.time) -> str:
+        """Why hours on ``day`` that open at ``opens`` and close at ``closes`` open late or close
+        early: the ceremony that cut them there, as sentences (SSC-039); ``""`` when none did."""
+        return " ".join(
+            cut.reason
+            for cut in self.cuts.get(day, ())
+            if cut.at == (opens if cut.after else closes)
+        )
 
 
 class _Row(NamedTuple):
