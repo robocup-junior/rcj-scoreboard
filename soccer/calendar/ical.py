@@ -52,17 +52,18 @@ def public_side_name(match, side: str) -> str:
 def _referee_items(referee) -> list[ExportItem]:
     """A referee's own assignments: role, field and the two sides. No co-referee names.
 
-    The feed is a link, so like the notifications it carries published matches only (the pages
-    show a referee every assigned match; see ``docs/visibility-matrix.md``)."""
-    from core.referees.schedule import published_assignments, referee_assignments_qs
+    The feed is a link, so like the notifications it carries published matches only, as last
+    published: the snapshot's referees and roles and "hide placeholders" included, so it
+    changes only when a schedule is published (PB-045). The pages also show a referee their
+    internal matches; see ``docs/visibility-matrix.md``."""
+    from core.referees.schedule import published_assignments
 
     items = []
     # One batch for the snapshot's teams and fields, not two queries per assignment (V8-7).
     assignments = published_assignments(
-        referee_assignments_qs([referee.pk]).select_related(
-            "match__stage__league__schedule_overrides",
-            "match__stage__league__tournament__schedule_template",
-        )
+        [referee.pk],
+        "stage__league__schedule_overrides",
+        "stage__league__tournament__schedule_template",
     )
     for assignment in assignments:
         match = assignment.match
