@@ -45,16 +45,6 @@ def _add_items(row: ChecklistTemplate, entry: dict, start: int = 0) -> None:
         )
 
 
-def is_bundled(row: ChecklistTemplate) -> bool:
-    """Whether ``row`` is a template that ships with the app: the (sport, name) and the rulebook
-    category of a bundled entry. A copy renamed to a bundled name keeps another category, or is
-    not it."""
-    return any(
-        t["sport"] == row.sport and t["name"] == row.name and t["template_key"] == row.template_key
-        for t in bundled()
-    )
-
-
 @transaction.atomic
 def load_missing(template_key: str) -> int:
     """Make the bundled templates of the rulebook category ``template_key`` present, touching

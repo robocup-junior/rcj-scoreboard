@@ -65,7 +65,7 @@ def _checklist_make():
 
 def _checklist_snapshot(row):
     return {
-        **copy_row_fields(row),
+        **{k: v for k, v in copy_row_fields(row).items() if k != "template_key"},
         "sport": row.sport,
         "items": [item.as_dict() for item in row.items.order_by("position")],
     }

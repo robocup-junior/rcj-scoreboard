@@ -291,33 +291,34 @@ def _soccer_vision():
     return site_rows().get(name="Soccer Vision")
 
 
-def test_a_library_copy_never_takes_over_the_rulebook_category(admin_client, tournament):
+def test_a_library_copy_has_no_rulebook_category(admin_client, tournament):
     import_bundled()
     original = _soccer_vision()
     key = original.template_key
     admin_client.post(reverse("inspection:library_copy", kwargs={"pk": original.pk}))
     copy = site_rows().get(name="Copy of Soccer Vision")
-    assert copy.template_key == key and copy.pk > original.pk
+    assert copy.template_key == "" and copy.items.count() == original.items.count()
     assert lists.library_row(key) == original
-    assert lists.rulebook_criteria(key) == [
-        c for c in (i.criterion() for i in original.items.all() if i.active) if c
-    ]
-    [seeded] = [lists.seed_checklist(tournament, key)]
-    assert seeded.source == original
+    assert lists.seed_checklist(tournament, key).source == original
 
 
-def test_without_the_original_the_copy_stands_in_until_the_bundle_is_loaded_again(admin_client):
+def test_with_the_original_deleted_the_category_is_rebuilt_from_the_bundle(
+    admin_client, tournament
+):
     import_bundled()
     original = _soccer_vision()
     key = original.template_key
     admin_client.post(reverse("inspection:library_copy", kwargs={"pk": original.pk}))
     copy = site_rows().get(name="Copy of Soccer Vision")
     admin_client.post(reverse("inspection:library_delete", kwargs={"pk": original.pk}))
-    assert lists.library_row(key) == copy
-    assert lists.ensure_library_row(key) == copy
-    assert not site_rows().filter(name="Soccer Vision").exists()
-    import_bundled()
-    assert lists.library_row(key) == site_rows().get(name="Soccer Vision")
+    assert lists.library_row(key) is None
+
+    seeded = lists.seed_checklist(tournament, key)
+
+    restored = site_rows().get(name="Soccer Vision")
+    assert restored.template_key == key and seeded.source == restored
+    assert lists.library_row(key) == restored
+    assert copy.template_key == "" and site_rows().filter(pk=copy.pk).exists()
 
 
 def test_a_deleted_rulebook_row_comes_back_alone_and_edited_rows_keep_their_edits(
@@ -385,14 +386,3 @@ def test_the_rulebook_checks_survive_deleting_every_row_of_the_category(admin_cl
     count = ChecklistTemplate.objects.count()
     assert lists.rulebook_criteria(key) == expected
     assert ChecklistTemplate.objects.count() == count
-
-
-def test_a_copy_renamed_to_another_bundled_name_does_not_take_over_its_category(admin_client):
-    import_bundled()
-    original = _soccer_vision()
-    admin_client.post(reverse("inspection:library_copy", kwargs={"pk": original.pk}))
-    copy = site_rows().get(name="Copy of Soccer Vision")
-    site_rows().get(name="Soccer Entry Infrared").delete()
-    copy.name = "Soccer Entry Infrared"
-    copy.save()
-    assert lists.library_row(original.template_key) == original

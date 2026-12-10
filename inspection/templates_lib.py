@@ -42,10 +42,11 @@ def copy_to_tournament(site_rows, tournament) -> list[ChecklistTemplate]:
 
 def copy_in_library(site: ChecklistTemplate) -> ChecklistTemplate:
     """A new library row ``Copy of <name>`` (unique in its sport) with the items, team photo and
-    robot photo slots of ``site``. Linked to nothing: no tournament copy is a copy of it."""
+    robot photo slots of ``site``. Linked to nothing: no tournament copy is a copy of it. It has no
+    rulebook category (``template_key``), so it never becomes what a category resolves to."""
     taken = library_rows().filter(sport=site.sport).values_list("name", flat=True)
     name = library_copy_name(taken, site.name, ChecklistTemplate._meta.get_field("name").max_length)
-    return copy_checklist(site, None, name)
+    return copy_checklist(site, None, name, template_key="")
 
 
 @transaction.atomic

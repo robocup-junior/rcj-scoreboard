@@ -36,18 +36,17 @@ def default_name(template_key: str) -> str:
 
 
 def library_row(template_key: str) -> ChecklistTemplate | None:
-    """The site library row of the rulebook category ``template_key``: the bundled template (the
-    first by name when a category has several), else the oldest row with the key, so a "Copy of"
-    row an admin made never takes the category over. Reads only; ``ensure_library_row`` loads
-    what is missing. ``None`` for a category without one."""
-    from inspection.library import is_bundled
-
-    rows = list(
+    """The site library row of the rulebook category ``template_key`` (the oldest when several
+    carry it). Only the bundled templates and the rows of a category loaded from them carry a
+    key: a library Copy has none. Reads only; ``ensure_library_row`` loads what is missing.
+    ``None`` for a category without one."""
+    return (
         ChecklistTemplate.objects.filter(
             tournament__isnull=True, archived=False, template_key=template_key
-        ).order_by("name")
+        )
+        .order_by("pk")
+        .first()
     )
-    return next((r for r in rows if is_bundled(r)), min(rows, key=lambda r: r.pk, default=None))
 
 
 def ensure_library_row(template_key: str) -> ChecklistTemplate | None:
@@ -179,18 +178,22 @@ def copy_row_fields(source: ChecklistTemplate) -> dict:
 
 @transaction.atomic
 def copy_checklist(
-    source, tournament, name, *, link=None, archived=False, sport=None
+    source, tournament, name, *, link=None, archived=False, sport=None, template_key=None
 ) -> ChecklistTemplate:
     """A copy of ``source`` in ``tournament`` called ``name`` (the caller made sure it is free),
     with its items, in ``sport`` (the source's by default); ``link`` is the library row it counts
-    as copied from. One row at a time, so each reaches the audit log."""
+    as copied from; ``template_key`` replaces the source's rulebook category when given. One row
+    at a time, so each reaches the audit log."""
     copy = ChecklistTemplate.objects.create(
         tournament=tournament,
         source=link,
         name=name,
         sport=sport or source.sport,
         archived=archived,
-        **copy_row_fields(source),
+        **{
+            **copy_row_fields(source),
+            **({} if template_key is None else {"template_key": template_key}),
+        },
     )
     for item in source.items.all():
         ChecklistItem.objects.create(checklist=copy, **item.as_dict())
