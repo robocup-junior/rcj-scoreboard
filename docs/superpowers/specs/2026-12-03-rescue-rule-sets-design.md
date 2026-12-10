@@ -1,5 +1,7 @@
 # Rescue rule sets: editable scoring rules (design)
 
+> **Superseded in part (tests):** the whole-rule-set parity tests, the legacy oracle (`rescue/tests/oracle/`), `rule_parity.json` and the per-set scoring tests were removed afterwards: the bundled rule sets are the rules' own data, and the tests keep only a load / check / dry-run smoke test for them (`rescue/tests/test_rules_graph_library.py`).
+
 Status: approved for phase 1 by the main session, 2026-12-03. Issue: see the PR.
 
 The definition format, the engine and the editor are superseded by [2026-12-05-rescue-rule-graph-design.md](2026-12-05-rescue-rule-graph-design.md); the data model, library, versions, stage links and re-scoring stay.

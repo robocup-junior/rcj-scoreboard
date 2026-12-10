@@ -1,5 +1,7 @@
 # Rescue rule graph Implementation Plan
 
+> **Superseded in part (tests):** the whole-rule-set parity tests, the legacy oracle (`rescue/tests/oracle/`), `rule_parity.json` and the per-set scoring tests were removed afterwards: the bundled rule sets are the rules' own data, and the tests keep only a load / check / dry-run smoke test for them (`rescue/tests/test_rules_graph_library.py`).
+
 > **Rule graphs are not migrated (format version 4):** the format is at version 4 (Ticks has no settings), `rescue/rules/graph/upgrade.py` was deleted, only the current version is read and a rule set of another version is rebuilt in the rule builder. The Rescue Line, Maze and Simulation 2024 sets and `perRun` / `countAs` mentioned below are gone; Line Entry's one ramp per run comes from the league.
 
 > **Superseded in part (format version 3):** the node catalogue the tasks below build (`pointsPer`, `table`, `factorList`, `condition`... with their points/count/factor/list/time wire types) was replaced by generic math nodes (Number, Add, Round, Compare, If, Sum, Look up...) and two wire types, number and yes/no. The package layout, the server-owned editor and the browser tests still follow this plan, with the new nodes. See `docs/superpowers/specs/2026-12-08-rescue-rule-graph-math-nodes.md` and the format doc's "Version 4".
