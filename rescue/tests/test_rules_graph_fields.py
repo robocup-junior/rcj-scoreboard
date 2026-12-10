@@ -1,8 +1,11 @@
 import pytest
 
+from rescue.rules.graph import fields as graph_fields
+from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.graph.fields import current_values, fields_for, link_fields, read_settings
-from rescue.tests.graph_builder import new_node
+from rescue.rules.graph.units import INT_MAX
+from rescue.tests.graph_builder import new_node, one_list
 
 
 def _read(node, values):
@@ -184,3 +187,28 @@ def test_garbled_stored_settings_never_raise(settings):
         current_values(node)
         read_settings(node, {"label": "y"})
         read_settings(node, {"values": [{"value": "1"}], "fields": [], "value": "2", "op": "gt"})
+
+
+def _int_field():
+    return type("F", (), {"nullable": False, "kind": "int"})()
+
+
+def test_a_whole_number_padded_with_thousands_of_zeros_is_read_by_its_digits():
+    assert graph_fields._read_int("0" * 5000 + "5", _int_field()) == 5
+    assert graph_fields._read_int("-" + "0" * 5000 + "5", _int_field()) == -5
+    assert graph_fields._read_int("0" * 5000, _int_field()) == 0
+
+
+def test_a_long_number_behind_thousands_of_zeros_is_refused_with_the_size_sentence():
+    with pytest.raises(ValueError, match=str(INT_MAX)):
+        graph_fields._read_int("0" * 5000 + "9" * 400, _int_field())
+
+
+HUGE = 10**400
+
+
+def test_a_list_field_row_refuses_a_bound_above_int_max_at_the_rows():
+    b = one_list({"key": "f", "kind": "count"})
+    row = {"key": "f", "label": "F", "kind": "count", "min": None, "max": str(HUGE), "options": []}
+    _item, errors = read_settings(model.node(b.graph, "l"), {"fields": [row]})
+    assert "Row 1" in errors["fields"] and str(INT_MAX) in errors["fields"]

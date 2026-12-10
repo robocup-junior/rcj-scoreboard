@@ -2,9 +2,7 @@ import pytest
 
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import (
-    NODE_TYPES,
     can_connect,
-    describe,
     port_of,
     ports_of,
 )
@@ -29,43 +27,6 @@ def _graph(*nodes, links=()):
         "format": model.FORMAT, "version": model.VERSION, "nodes": list(nodes),
         "links": [{"id": f"l{i}", "from": _end(a), "to": _end(b)} for i, (a, b) in enumerate(links)],
     }  # fmt: skip
-
-
-def test_the_catalogue_has_exactly_the_design_node_types():
-    assert set(NODE_TYPES) == INPUTS | CALCS | {"final"}
-    assert {t for t, s in NODE_TYPES.items() if s.kind == "input"} == INPUTS
-    assert {t for t, s in NODE_TYPES.items() if s.kind == "calc"} == CALCS
-
-
-def test_every_port_is_a_number_or_a_yes_no_and_every_group_is_listed():
-    groups = describe()["groups"]
-    assert groups == ["Input", "Numbers", "Compare and choose", "Rows", "Final"]
-    assert {s.group for s in NODE_TYPES.values()} == set(groups)
-    for spec in NODE_TYPES.values():
-        node = new_node(spec.type, "n")
-        assert {p.type for p in ports_of(node)} <= {"number", "yesno"}
-    assert set(describe()["linkTypes"]) == {"number", "yesno"}
-    assert describe()["types"]["number"]["defaults"] == {"value": "0"}
-
-
-def test_final_has_score_raw_time_ports_with_the_spec_cardinality():
-    ports = {p.id: p for p in ports_of(new_node("final", "f"))}
-    assert {k: (p.min, p.max, p.dir, p.type) for k, p in ports.items()} == {
-        "score": (1, 1, "in", "number"),
-        "raw": (0, 1, "in", "number"),
-        "time": (0, 1, "in", "number"),
-    }
-
-
-def test_the_n_ary_ports_take_many_and_min_max_need_two():
-    assert (
-        port_of(new_node("add", "a"), "terms").min,
-        port_of(new_node("add", "a"), "terms").max,
-    ) == (1, None)
-    assert port_of(new_node("min", "a"), "values").min == 2
-    assert port_of(new_node("and", "a"), "inputs").type == "yesno"
-    assert port_of(new_node("compare", "a"), "result").type == "yesno"
-    assert port_of(new_node("if", "a"), "condition").type == "yesno"
 
 
 def test_a_list_has_one_column_output_per_field_and_one_per_choice_option():

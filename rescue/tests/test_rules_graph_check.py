@@ -1,10 +1,12 @@
 import random
+from unittest import mock
 
 import pytest
 
 from rescue.rules.graph import model
 from rescue.rules.graph.check import check, errors
-from rescue.tests.graph_builder import GraphBuilder
+from rescue.rules.graph.units import INT_MAX, MAX_ROWS
+from rescue.tests.graph_builder import GraphBuilder, one_list
 
 
 def valid():
@@ -511,3 +513,86 @@ def test_the_exponent_may_not_be_a_fraction():
     p = one(power("2.5"), "exponent-fraction")
     assert (p.nodes, p.field) == (["p"], "port:exponent")
     assert "Growth" in p.message
+
+
+HUGE = 10**400
+
+
+def _huge_node(kind, key, value):
+    b = GraphBuilder("line", "Forged")
+    b.add("n", kind, **{key: value})
+    return b.graph
+
+
+CASES = [("count", "max"), ("count", "min"), ("capped", "max"), ("time", "limit")]
+
+
+@pytest.mark.parametrize("bound", [{"field": "allowed"}, 2.5, "3", [3], True])
+@pytest.mark.parametrize("which", ["min", "max"])
+def test_the_check_refuses_a_field_bound_that_is_not_a_whole_number(bound, which):
+    graph = one_list({"key": "f", "kind": "count", which: bound}).graph
+    found = [p for p in check(graph) if p.code == "setting-type" and p.nodes == ["l"]]
+    assert len(found) == 1 and found[0].field == "fields"
+    assert "“List”" in found[0].message or "field “f”" in found[0].message
+    assert "must be a whole number" in found[0].message
+
+
+@pytest.mark.parametrize(("kind", "key"), CASES)
+def test_the_check_names_the_node_and_the_setting_of_a_number_above_int_max(kind, key):
+    graph = _huge_node(kind, key, HUGE)
+    problems = [p for p in check(graph) if p.code == "setting-type" and p.nodes == ["n"]]
+    assert len(problems) == 1 and problems[0].field == key
+    assert f"must be between -{INT_MAX} and {INT_MAX}" in problems[0].message
+    assert "“" in problems[0].message  # names the node and the setting
+
+
+def test_the_check_refuses_a_list_field_bound_above_int_max():
+    graph = one_list({"key": "f", "kind": "count", "max": HUGE}).graph
+    messages = [p.message for p in check(graph) if p.code == "setting-type"]
+    assert any("field “f”" in m and "Highest" in m for m in messages)
+
+
+def test_int_max_itself_is_fine():
+    assert not [p for p in check(_huge_node("count", "max", INT_MAX)) if p.code == "setting-type"]
+
+
+def test_a_graph_holding_infinity_that_got_past_the_parser_names_the_node_or_is_a_format_problem():
+    b = GraphBuilder("line", "Inf")
+    b.add("c", "count", unknown=float("inf"))
+    b.add("d", "count", pos={"x": float("-inf"), "y": 0})
+    named = [p for p in check(b.graph) if "not finite" in p.message]
+    assert sorted(p.nodes[0] for p in named) == ["c", "d"]
+    b.link("c.count", "final.score", weight=float("nan"))
+    assert [p.code for p in check(b.graph)] == ["format"]
+
+
+def _wide(fields, links):
+    node = {
+        "id": "L",
+        "type": "list",
+        "label": "L",
+        "settings": {"fields": [{"key": f"f{i}", "kind": "number"} for i in range(fields)]},
+    }
+    final = {"id": "final", "type": "final", "label": "F", "settings": {}}
+    wires = [
+        {"id": f"w{i}", "type": "number", "from": {"node": "L", "port": f"f{i}"},
+         "to": {"node": "final", "port": "score"}}
+        for i in range(links)
+    ]  # fmt: skip
+    return {"format": model.FORMAT, "version": model.VERSION, "name": "w", "league": "line",
+            "nodes": [node, final], "links": wires}  # fmt: skip
+
+
+@pytest.mark.parametrize("fields, links", [(4000, 400), (30000, 1199)])
+def test_the_check_computes_each_nodes_ports_once_and_refuses_a_huge_list(fields, links):
+    graph = _wide(fields, links)
+    with mock.patch(
+        "rescue.rules.graph.check.ports_of", wraps=check.__globals__["ports_of"]
+    ) as spy:
+        found = check(graph)
+    assert spy.call_count <= 2 * len(graph["nodes"])
+    assert any(p.code == "too-many-fields" for p in found)
+
+
+def test_a_list_of_the_largest_size_has_no_too_many_fields_problem():
+    assert not any(p.code == "too-many-fields" for p in check(_wide(MAX_ROWS, 3)))

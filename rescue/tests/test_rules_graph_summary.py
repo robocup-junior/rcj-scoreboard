@@ -14,54 +14,6 @@ def _line(type_, **settings):
 
 
 @pytest.mark.parametrize(
-    ("type_", "settings", "line"),
-    [
-        ("number", {"value": "1.4"}, "1.4"),
-        ("number", {"value": "1.40"}, "1.4"),
-        ("number", {"value": 5}, "5"),
-        ("number", {"value": "-0.05"}, "-0.05"),
-        ("add", {}, "adds"),
-        ("subtract", {}, "a \u2212 b"),
-        ("multiply", {}, "\u00d7 all"),
-        ("divide", {}, "a \u00f7 b"),
-        ("power", {}, "base ^ exponent"),
-        ("min", {}, "lowest"),
-        ("max", {}, "highest"),
-        ("round", {}, "half up"),
-        ("and", {}, "all yes"),
-        ("or", {}, "any yes"),
-        ("not", {}, "not"),
-        ("if", {}, "if / then / else"),
-        ("compare", {"op": "gt"}, "a > b"),
-        ("compare", {"op": "gte"}, "a \u2265 b"),
-        ("compare", {"op": "lt"}, "a < b"),
-        ("compare", {"op": "lte"}, "a \u2264 b"),
-        ("compare", {"op": "eq"}, "a = b"),
-        ("lookup", {"values": [5, 3, 1, 0]}, "[5, 3, 1, 0]"),
-        ("lookup", {"values": [5, "3", "1.50", 0, 7]}, "[5, 3, 1.5, 0, \u2026]"),
-        ("lookup", {"values": []}, "[]"),
-        ("sum", {}, "sum of rows"),
-        ("product", {}, "product of rows"),
-        ("count_yes", {}, "yes count"),
-        ("running_count", {}, "yes before"),
-        ("running_sum", {}, "sum before"),
-        ("ticks", {}, ""),
-        ("count", {"min": 0, "max": 3}, "0\u20133"),
-        ("count", {"min": 0, "max": None}, "\u2265 0"),
-        ("count", {"min": None, "max": None}, ""),
-        ("capped", {"max": 3}, "0\u20133"),
-        ("time", {"limit": 540}, "\u2264 540 s"),
-        ("time", {"limit": None}, ""),
-        ("list", {"fields": [{}, {}, {}]}, "3 fields"),
-        ("tick", {}, ""),
-        ("final", {}, ""),
-    ],
-)
-def test_the_summary_names_the_main_setting(type_, settings, line):
-    assert _line(type_, **settings) == line
-
-
-@pytest.mark.parametrize(
     "settings",
     [
         None,

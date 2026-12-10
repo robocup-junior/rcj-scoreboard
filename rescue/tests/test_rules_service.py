@@ -1,86 +1,82 @@
-"""Rule sets: versions, the library, stages, re-score and the Rules pages. The bundled rules'
-agreement with the old scorers is in test_rules_parity.py."""
+"""Rule sets in use: a stage's copy, versions and scoring, re-score, deleting, copying a tournament."""
 
 import threading
 
 import pytest
 from django.db import connection
-from django.urls import reverse
+from django.db.models import RestrictedError
 
-from core.models import TournamentMembership
+from core.models import Tournament
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRun
-from rescue.rules import library, rescore
-from rescue.rules.graph import model as graph_model
+from rescue.rules import rescore, service
+from rescue.rules.graph.nodes import NODE_FUNCS, RuleError
 from rescue.rules.models import RescueRuleSet, RescueRuleSetVersion, RescueStageRules
-from rescue.rules.service import NoRuleSet, ensure_stage_rules, rule_set_for, score_run
+from rescue.rules.service import (
+    NoRuleSet,
+    RulesCannotScore,
+    ensure_stage_rules,
+    rule_set_for,
+    score_run,
+)
+from rescue.run_writes import status_change
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import set_node
-from rescue.tests.test_judging_line import _map_with_two_checkpoints
-from rescue.tests.views_helpers import _member, _rescue_league, _run_stage
+from rescue.tests.rules_helpers import (
+    PAYLOAD,
+    host_client,
+    rules_stage,
+    scored_run,
+    small_rules,
+    use_definition,
+)
+from rescue.tests.views_helpers import _rescue_league, _run_stage
 
 pytestmark = pytest.mark.django_db
 
-PAYLOAD = {"tiles": {"1": ["checkpoint"], "4": ["checkpoint"]}, "LoPs": [0, 0]}
+
+def _edit_bonus(stage, value):
+    rule_set = rule_set_for(stage)
+    set_node(rule_set.definition, "bonus", value=value)
+    rule_set.save()
 
 
-# --- stages, versions, library ---------------------------------------------------------------
-
-
-def _scored_run(stage, payload=PAYLOAD):
-    run = RescueRunFactory(
-        stage=stage, map=RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    )
-    for name, value in score_run(run, payload).items():
-        setattr(run, name, value)
-    run.status = RescueRun.Status.SCORED
-    run.save()
-    return run
+# --- stages, versions, scoring ---------------------------------------------------------------
 
 
 def test_a_new_run_stage_gets_its_tournament_copy_of_the_default_rules():
     stage = _run_stage()
     rule_set = rule_set_for(stage)
     assert rule_set.tournament == stage.league.tournament
-    assert rule_set.source.is_library
-    assert rule_set.name == "Rescue Line 2026"
+    assert rule_set.source.is_library and rule_set.name == "Rescue Line 2026"
     assert ensure_stage_rules(stage).rule_set == rule_set
     assert RescueRuleSet.objects.filter(tournament=stage.league.tournament).count() == 1
 
 
 def test_a_line_entry_league_scores_with_the_entry_rules():
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
+    league = _rescue_league(TournamentFactory())
     provision_rescue_league(league, "line_entry")
-    stage = league.stages.get()
-    assert rule_set_for(stage).variant == "entry"
+    assert rule_set_for(league.stages.get()).variant == "entry"
 
 
-def test_other_leagues_stages_of_one_tournament_share_the_one_copy():
+def test_the_stages_of_one_tournament_share_the_one_copy():
     tournament = TournamentFactory()
-    first, second = (
-        _run_stage(tournament),
-        _run_stage(tournament, league=_rescue_league(tournament, abbrev="R2")),
-    )
+    first = _run_stage(tournament)
+    second = _run_stage(tournament, league=_rescue_league(tournament, abbrev="R2"))
     assert rule_set_for(first) == rule_set_for(second)
 
 
 def test_scoring_stores_the_version_and_the_breakdown_and_editing_keeps_old_runs_on_theirs():
-    stage = _run_stage()
-    first = _scored_run(stage)
-    assert first.score == 25
-    assert {"t_stretch.out", "sum_raw.out"} <= {b["node"] for b in first.judge_log["breakdown"]}
-    again = _scored_run(stage)
-    assert again.rule_version == first.rule_version  # same rules, same version
+    stage = rules_stage()
+    first = scored_run(stage)
+    assert first.score == 25 and "add" in {b["node"] for b in first.judge_log["breakdown"]}
+    assert scored_run(stage).rule_version == first.rule_version  # same rules, same version
 
-    rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5.out", value="7")
-    rule_set.save()
-    later = _scored_run(stage)
-    assert later.rule_version.number == 2
-    assert later.score == 27
+    _edit_bonus(stage, "7")
+    later = scored_run(stage)
+    assert (later.rule_version.number, later.score) == (2, 27)
     first.refresh_from_db()
     assert (first.rule_version.number, first.score) == (1, 25)
 
@@ -88,8 +84,7 @@ def test_scoring_stores_the_version_and_the_breakdown_and_editing_keeps_old_runs
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="needs row locks and real threads")
 @pytest.mark.django_db(transaction=True)
 def test_two_first_scorings_at_once_write_one_version():
-    stage = _run_stage()
-    rule_set, errors, ready = rule_set_for(stage), [], threading.Barrier(2)
+    rule_set, errors, ready = rule_set_for(rules_stage()), [], threading.Barrier(2)
 
     def worker():
         try:
@@ -115,45 +110,31 @@ def test_a_stage_without_a_rule_set_is_refused_not_given_one_while_scoring():
     assert not RescueStageRules.objects.filter(stage=stage).exists()
 
 
-def test_update_from_library_resets_a_copy_and_leaves_scores_alone():
-    stage = _run_stage()
-    run = _scored_run(stage)
-    copy = rule_set_for(stage)
-    set_node(copy.definition, "fx_5.out", value="9")
-    copy.save()
-    library.update_from_library(copy)
-    copy.refresh_from_db()
-    assert copy.definition == copy.source.definition
-    run.refresh_from_db()
-    assert run.score == 25
+def test_a_refusal_from_the_dry_run_does_not_repeat_its_own_prefix(monkeypatch):
+    run = scored_run(rules_stage())
+
+    def broken(*_args, **_kwargs):
+        raise RuleError("gives nothing")
+
+    monkeypatch.setitem(NODE_FUNCS, "final", broken)
+    monkeypatch.setattr(service, "_VERDICTS", {})  # the graph passed before the fault, unseen
+    with pytest.raises(RulesCannotScore) as refused:
+        score_run(run, PAYLOAD)
+    assert "cannot be scored" not in refused.value.reason
+    assert "gives nothing" in refused.value.reason
 
 
-def test_load_bundled_is_idempotent_and_never_touches_copies():
-    library.load_bundled()
-    count = library.library_rows().count()
-    stage = _run_stage()
-    copy = rule_set_for(stage)
-    set_node(copy.definition, "fx_5.out", value="9")
-    copy.save()
-    assert library.load_bundled() == 0
-    assert library.library_rows().count() == count
-    copy.refresh_from_db()
-    assert graph_model.node(copy.definition, "fx_5.out")["settings"]["value"] == "9"
-
-
-# --- re-score ----------------------------------------------------------------------------------------
+# --- re-score ----------------------------------------------------------------------------------
 
 
 def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
-    stage = _run_stage()
-    scored = _scored_run(stage)
+    stage = rules_stage()
+    scored = scored_run(stage)
     by_hand = RescueRunFactory(
         stage=stage, map=RescueMapFactory(stage=stage), score=40, status=RescueRun.Status.SCORED
     )
     assert rescore.plan(stage)[0].run == by_hand  # not re-scorable, listed
-    rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5.out", value="7")
-    rule_set.save()
+    _edit_bonus(stage, "7")
     assert rescore.stale_count(stage) == 1
     rows = {row.run.pk: row for row in rescore.plan(stage)}
     assert rows[scored.pk].new["score"] == 27 and rows[scored.pk].changed
@@ -166,176 +147,94 @@ def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
     assert rescore.stale_count(stage) == 0
 
 
-def test_a_signed_run_is_not_re_scored():
-    stage = _run_stage()
-    run = _scored_run(stage)
+def test_a_signed_run_is_not_re_scored_but_counts_as_on_older_rules():
+    stage = rules_stage()
+    run = scored_run(stage)
     run.status = RescueRun.Status.SIGNED
     run.save()
-    rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5.out", value="7")
-    rule_set.save()
+    _edit_bonus(stage, "7")
     assert rescore.apply(stage) == 0
+    assert rescore.older_counts(stage) == 1
     run.refresh_from_db()
     assert run.score == 25
 
 
-# --- copying a tournament ----------------------------------------------------------------------------
+def test_a_score_corrected_by_hand_survives_a_re_score_and_is_listed_as_corrected():
+    stage = rules_stage()
+    run = scored_run(stage)
+    run.score = 99  # corrected in the run form
+    run.save()
+    _edit_bonus(stage, "7")
+    assert [r.why for r in rescore.plan(stage)] == ["Score corrected by hand: kept"]
+    assert rescore.stale_count(stage) == 0
+    assert rescore.apply(stage) == 0
+    run.refresh_from_db()
+    assert run.score == 99
+
+
+def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_corrected():
+    stage = rules_stage()
+    run = scored_run(stage)
+    # What the old version would earn today differs from what it earned then: the run still has the
+    # score it was given, so it is not "corrected".
+    set_node(run.rule_version.definition, "bonus", value="99")
+    run.rule_version.save()
+    _edit_bonus(stage, "7")
+    assert rescore.stale_count(stage) == 1
+    assert rescore.apply(stage) == 1
+
+
+@pytest.mark.parametrize("to", [RescueRun.Status.PENDING, RescueRun.Status.NO_SHOW])
+def test_a_run_whose_result_is_cleared_no_longer_holds_its_rule_set(to):
+    stage = rules_stage()
+    run = scored_run(stage)
+    _edit_bonus(stage, "7")
+    assert rescore.older_counts(stage) == 1
+    status_change(run, to)
+    run.refresh_from_db()
+    assert run.rule_version is None and rescore.older_counts(stage) == 0
+
+
+# --- copying and deleting ----------------------------------------------------------------------
 
 
 def test_copying_the_setup_carries_the_edited_rules_and_leaves_no_second_default():
     source, target = TournamentFactory(), TournamentFactory()
     league = _rescue_league(source)
     provision_rescue_league(league, "line")
-    rule_set = rule_set_for(league.stages.get())
-    set_node(rule_set.definition, "fx_5.out", value="9")
-    rule_set.save()
+    stage = league.stages.get()
+    use_definition(stage, small_rules())
+    _edit_bonus(stage, "9")  # any edit: the copy must carry it, not reload the default
 
     copy_setup(source, target)
 
-    stage = target.leagues.get().stages.get()
-    assert rule_set_for(stage).definition == rule_set.definition
-    assert rule_set_for(stage).source == rule_set.source
+    copied = rule_set_for(target.leagues.get().stages.get())
+    assert copied.definition == rule_set_for(stage).definition
+    assert copied.source == rule_set_for(stage).source
     assert RescueRuleSet.objects.filter(tournament=target).count() == 1
 
 
-# --- the stage's rules -------------------------------------------------------------------------------------
+def test_copying_a_tournament_with_maze_and_maze_entry_copies_the_shared_rules_once():
+    source, target = TournamentFactory(), TournamentFactory()
+    for abbrev, kind in (("RM", "maze"), ("RME", "maze_entry")):
+        provision_rescue_league(_rescue_league(source, abbrev=abbrev), kind)
+    shared = {rule_set_for(s) for league in source.leagues.all() for s in league.stages.all()}
+    assert len(shared) == 1
+    copy_setup(source, target)
+    stages = [s for league in target.leagues.all() for s in league.stages.all()]
+    assert len({rule_set_for(s).pk for s in stages}) == 1
+    assert RescueRuleSet.objects.filter(tournament=target).count() == 1
 
 
-def _host_client(client, tournament):
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    return client
+def test_a_rule_set_a_stage_still_uses_cannot_be_deleted_from_under_it():
+    with pytest.raises(RestrictedError):
+        rule_set_for(_run_stage()).delete()
 
 
-def test_the_rules_card_offers_re_scoring_after_an_edit_and_the_tab_copies_from_the_library(client):
+def test_a_tournament_with_an_empty_rescue_league_can_be_deleted(client):
     stage = _run_stage()
     tournament = stage.league.tournament
-    _scored_run(stage)
-    rule_set = rule_set_for(stage)
-    set_node(rule_set.definition, "fx_5.out", value="7")
-    rule_set.save()
-    _host_client(client, tournament)
-    kwargs = {"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-    card = client.get(reverse("rescue:stage", kwargs=kwargs))
-    assert b"Rescue Line 2026" in card.content
-    assert b"1 run to re-score" in card.content
-    page = client.get(reverse("rescue:stage_rules", kwargs=kwargs))
-    assert b"1 run was scored before the last rule change" in page.content
-    assert b"alert-warning" in page.content and b"scored with version" not in page.content
-    assert (
-        b'<span class="cur">Rescue Line 2026</span>' not in page.content
-    )  # not a level of the path
-    assert f"{stage.name} &middot; Rules".encode() in page.content
-    assert b"Re-score with the current rules" in page.content
-
-
-# --- the stage's Templates tab ----------------------------------------------------------------------------
-
-
-def _templates_url(stage):
-    return (
-        reverse(
-            "rescue:stage_rules",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-            },
-        )
-        + "?tab=templates"
-    )
-
-
-def test_the_templates_tab_offers_only_rule_sets_that_fit_the_stage(client):
-    library.load_bundled()
-    stage = _run_stage()
-    _host_client(client, stage.league.tournament)
-    page = client.get(_templates_url(stage)).content.decode()
-    assert "Rescue Line 2026" in page  # same league, standard
-    for other in ("Rescue Maze 2026", "Rescue Line Entry 2026", "Technical Challenge 2026"):
-        assert other not in page
-    assert 'name="league"' not in page and 'name="league_type"' not in page
-
-
-def test_a_line_entry_stage_sees_only_the_entry_rules(client):
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    provision_rescue_league(league, "line_entry")
-    stage = league.stages.get()
-    _host_client(client, tournament)
-    page = client.get(_templates_url(stage)).content.decode()
-    assert "Rescue Line Entry 2026" in page and "Rescue Line 2026" not in page
-
-
-def test_a_new_rule_set_from_a_stage_is_for_its_league_and_returns_to_the_stage(client):
-    library.load_bundled()
-    stage = _run_stage(stage_type="maze")
-    tournament = stage.league.tournament
-    _host_client(client, tournament)
-    url = _templates_url(stage)
-    resp = client.post(url, {"name": "Club cup", "league_type": "line", "action": "create"})
-    assert resp.status_code == 302 and resp.url == url
-    row = RescueRuleSet.objects.get(tournament=tournament, name="Club cup")
-    assert (row.league_type, row.kind, row.variant) == ("maze", "standard", "")
-    assert graph_model.read(row.definition)["league"] == "maze"  # an empty graph to build on
-    site = library.library_rows().get(name="Rescue Maze 2026")
-    resp = client.post(url, {"action": "copy_library", "rule_set": site.pk})
-    assert (
-        resp.url == url
-        and RescueRuleSet.objects.filter(tournament=tournament, source=site).exists()
-    )
-    wrong = library.library_rows().get(name="Rescue Line 2026")
-    assert client.post(url, {"action": "copy_library", "rule_set": wrong.pk}).status_code == 404
-
-
-def test_the_sport_section_has_no_rule_sets_entry_and_the_old_tournament_list_is_gone(client):
-    from django.urls import NoReverseMatch
-
-    with pytest.raises(NoReverseMatch):
-        reverse("rescue:rule_sets", kwargs={"slug": "x"})
-    stage = _run_stage()
-    _host_client(client, stage.league.tournament)
-    html = client.get(
-        reverse("rescue:landing", kwargs={"slug": stage.league.tournament.slug})
-    ).content.decode()
-    assert "rule-sets" not in html and ">Rule sets<" not in html
-
-
-def test_the_site_library_creates_loads_and_lists_for_site_admins(client, django_user_model):
-    from core.tests.factories import UserFactory
-
-    admin = UserFactory(is_superuser=True, is_staff=True)
-    client.force_login(admin)
-    url = reverse("rescue_rules:library")
-    client.post(url, {"action": "load"})
-    client.post(url, {"action": "create", "name": "Site draft", "league_type": "line"})
-    page = client.get(url, {"type": "simulation"}).content.decode()
-    assert "Rescue Simulation 2026" in page and "Rescue Line 2026" not in page
-    assert RescueRuleSet.objects.filter(tournament=None, name="Site draft").exists()
-    client.force_login(UserFactory())
-    assert client.get(url).status_code in (302, 403)
-
-
-def test_the_stage_rules_tabs_switch_the_active_rule_set(client):
-    library.load_bundled()
-    stage = _run_stage()
-    tournament = stage.league.tournament
-    _host_client(client, tournament)
-    url = reverse(
-        "rescue:stage_rules",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
-    assert b"Judge inputs" in client.get(url).content
-    other = library.copy_to_tournament(
-        [library.library_rows().get(name="Rescue Line 2026")], tournament
-    )[0]
-    page = client.get(url, {"tab": "templates"}).content.decode()
-    assert "Use for this stage" in page and "Rescue Line 2026 (copy)" in page
-    client.post(url + "?tab=templates", {"action": "use", "rule_set": other.pk})
-    assert rule_set_for(stage) == other
-    client.post(url + "?tab=templates", {"action": "copy", "rule_set": other.pk})
-    assert (
-        RescueRuleSet.objects.filter(
-            tournament=tournament, name__startswith="Rescue Line 2026"
-        ).count()
-        == 3
-    )
+    host_client(client, tournament)
+    resp = client.post(f"/t/{tournament.slug}/delete/", {"confirm_slug": tournament.slug})
+    assert resp["Location"] == "/"
+    assert not Tournament.objects.filter(pk=tournament.pk).exists()

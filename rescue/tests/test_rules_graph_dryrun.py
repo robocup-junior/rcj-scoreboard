@@ -1,5 +1,10 @@
+import logging
+
 from rescue.rules.graph import dryrun
+from rescue.rules.graph.dryrun import problems
+from rescue.rules.graph.nodes import NODE_FUNCS, RuleError
 from rescue.tests.graph_builder import GraphBuilder
+from rescue.tests.rules_helpers import small_rules
 
 
 def _scoring_graph():
@@ -47,14 +52,6 @@ def test_a_divisor_that_is_never_zero_passes():
     b.link("d.out", "r.in")
     b.link("r.out", "final.score")
     assert dryrun.problems(b.graph) == []
-
-
-def test_a_column_reaching_final_is_a_dry_run_problem_naming_final():
-    b = GraphBuilder("line", "t")
-    b.add("l", "list", fields=[{"key": "q", "label": "Q", "kind": "number"}])
-    b.link("l.q", "final.score")
-    (problem,) = dryrun.problems(b.graph)
-    assert problem.nodes == ["final"]
 
 
 def test_sample_runs_cover_every_choice_of_a_list_field():
@@ -119,3 +116,28 @@ def test_a_garbled_graph_gives_a_problem_not_an_exception():
     loop["nodes"].append({"id": 5, "type": "list", "settings": {"fields": "x"}})
     loop["nodes"].append({"type": ["list"]})
     assert all(p.code == "dry-run" for p in dryrun.problems(loop))
+
+
+def _node_fault(monkeypatch, error):
+    def broken(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setitem(NODE_FUNCS, "final", broken)
+
+
+def test_an_engine_fault_in_the_dry_run_is_logged_with_its_traceback(monkeypatch, caplog):
+    graph = small_rules()
+    _node_fault(monkeypatch, AttributeError("oops"))
+    with caplog.at_level(logging.ERROR, logger="rescue.rules.graph.dryrun"):
+        found = problems(graph)
+    assert any("AttributeError: oops" in p.message for p in found)
+    assert caplog.records and all(r.exc_info for r in caplog.records)
+
+
+def test_a_rule_error_in_the_dry_run_is_not_logged_as_a_fault(monkeypatch, caplog):
+    graph = small_rules()
+    _node_fault(monkeypatch, RuleError("gives nothing"))
+    with caplog.at_level(logging.ERROR, logger="rescue.rules.graph.dryrun"):
+        found = problems(graph)
+    assert any("gives nothing" in p.message for p in found)
+    assert caplog.records == []

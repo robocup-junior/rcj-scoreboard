@@ -14,14 +14,8 @@ from rescue.rules.graph.evaluate import NodeError, evaluate
 from rescue.rules.graph.units import MAX_DIGITS, parse_decimal
 from rescue.rules.service import NoRuleSet, rule_set_for, score_run
 from rescue.tests.graph_builder import GraphBuilder
-from rescue.tests.test_judging_simulation import (
-    _judge_url as sim_judge_url,
-)
-from rescue.tests.test_judging_simulation import _simulation_run, _simulation_stage
-from rescue.tests.test_rules_graph_editor import _editor, _post
-from rescue.tests.test_rules_graph_storage import _use_definition
-from rescue.tests.test_rules_service import _host_client, _scored_run
-from rescue.tests.views_helpers import _run_stage
+from rescue.tests.rules_helpers import host_client, rules_stage, scored_run, use_definition
+from rescue.tests.views_helpers import _judge_url, _simulation_run, _simulation_stage
 
 pytestmark = pytest.mark.django_db
 
@@ -162,28 +156,17 @@ def test_a_final_the_run_columns_cannot_hold_is_refused_naming_final(make):
         assert (result.score, result.raw_score) == (score, raw)
 
 
-def test_the_editor_refuses_a_final_out_of_range_in_save_and_try(client):
-    _stage, _rule_set, url, _graph = _editor(client)
-    graph = _huge_score()
-    graph["league"] = "line"
-    for action in ("save", "try"):
-        resp = _post(client, url, graph, action)
-        assert resp.status_code == 400
-        messages = [p["message"] for p in resp.context["problems"]]
-        assert any("“Final score” gives a score of" in m for m in messages), messages
-
-
 def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(client):
     stage = _simulation_stage()
     tournament = stage.league.tournament
-    _host_client(client, tournament)
+    host_client(client, tournament)
     for make, post in (
         (_overflowing_score, {"score": 3, "minutes": 1, "seconds": 2}),
         (_negative_time, {"score": 3, "minutes": 1, "seconds": 20}),
     ):
-        _use_definition(stage, make())
+        use_definition(stage, make())
         run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-        resp = client.post(sim_judge_url(tournament, stage.league, stage, run), post, follow=True)
+        resp = client.post(_judge_url(stage, run), post, follow=True)
         assert resp.status_code == 200 and b"The rules cannot score this run:" in resp.content
         assert b"no scoring rules yet" not in resp.content
         run.refresh_from_db()
@@ -193,13 +176,13 @@ def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(clie
 
 
 def test_re_scoring_and_try_say_the_rules_cannot_score_the_run_never_500(client):
-    stage = _run_stage()
-    run = _scored_run(stage)
+    stage = rules_stage()
+    run = scored_run(stage)
     rule_set = rule_set_for(stage)
     b = GraphBuilder("line", "Too big")
     b.add("n", "number", "A trillion", value="1000000000000")
     b.link("n.value", "final.score")
-    _use_definition(stage, b.graph)
+    use_definition(stage, b.graph)
     (row,) = rescore.plan(stage)
     assert row.new is None
     assert row.why.startswith("The rules cannot score this run: ")

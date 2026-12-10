@@ -1,8 +1,5 @@
 """View-layer tests for the Rescue Simulation judge scoring page
-(rescue/judging_simulation.py). Scoring-formula correctness is covered by the rule graph tests
-(rescue/tests/test_rules_graph_parity.py, test_rules_graph_adapters.py);
-test_judging.py checks the test oracle. These tests only
-exercise the view's HTTP contract.
+(rescue/judging_simulation.py). These tests only exercise the view's HTTP contract.
 
 Simulation has no shared RUN_STAGE_TYPES wiring (see
 judging_simulation.py's module docstring) -- stages/maps/runs are built
@@ -15,27 +12,17 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import StageFactory, TournamentFactory
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
+from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
-from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.views_helpers import _member, _rescue_league, _staff
+from rescue.tests.factories import RescueRunFactory
+from rescue.tests.views_helpers import (
+    _member,
+    _simulation_run,
+    _simulation_stage,
+    _staff,
+)
 
 pytestmark = pytest.mark.django_db
-
-
-def _simulation_stage(tournament=None):
-    tournament = tournament or TournamentFactory()
-    league = _rescue_league(tournament)
-    return StageFactory(
-        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_SIMULATION
-    )
-
-
-def _simulation_run(stage, **overrides):
-    """Simulation runs never carry a map (MAP_STAGE_TYPES is Line/Maze only)."""
-    field = RescueFieldFactory(tournament=stage.league.tournament)
-    return RescueRunFactory(stage=stage, map=None, field=field, **overrides)
 
 
 def _judge_url(tournament, league, stage, run):
