@@ -22,7 +22,7 @@ from rescue.publishing import (
     set_overall_published,
     stage_rounds,
 )
-from rescue.ranking import compute_ranking
+from rescue.ranking import compute_ranking, ranking_config
 from rescue.ranking_overall import compute_overall, parts_of, save_weights, stage_key, stages_of
 
 TABS = (
@@ -91,8 +91,8 @@ class RunsView(_RescueRanking):
             for stage in stages_of(league):
                 if stage.stage_type not in RUN_STAGE_TYPES:
                     continue
-                config = RescueRankingConfig.objects.filter(stage=stage).first()
-                rows, _mode, best_n = compute_ranking(stage, config=config)
+                config = ranking_config(stage)
+                rows, mode, best_n = compute_ranking(stage, config=config)
                 published = set(
                     RescuePublishedRound.objects.filter(stage=stage).values_list(
                         "round_id", flat=True
@@ -102,13 +102,12 @@ class RunsView(_RescueRanking):
                     {
                         "stage": stage,
                         "form": RescueRankingConfigForm(
-                            instance=config or RescueRankingConfig(stage=stage),
+                            instance=config,
                             prefix=stage_key(stage).replace(":", "-"),
                         ),
                         "rounds": [(r, r.pk in published) for r in stage_rounds(stage)],
                         "rows": rows,
-                        "mean": getattr(config, "count_mode", None)
-                        == RescueRankingConfig.Counting.MEAN,
+                        "mean": mode == RescueRankingConfig.Counting.MEAN,
                         "best_n": best_n,
                     }
                 )
@@ -145,9 +144,7 @@ class RunsView(_RescueRanking):
         )
         if stage is None:
             raise Http404
-        config = RescueRankingConfig.objects.filter(stage=stage).first() or RescueRankingConfig(
-            stage=stage
-        )
+        config = ranking_config(stage)
         form = RescueRankingConfigForm(
             request.POST, instance=config, prefix=stage_key(stage).replace(":", "-")
         )
