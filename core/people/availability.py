@@ -136,33 +136,60 @@ def _picked_windows(tournament, picks, days) -> list[tuple[datetime.datetime, da
     ]
 
 
+def _outside_days(window, day_bounds):
+    """The portions of a window outside the edited days, in order."""
+    start, end = window
+    remaining = []
+    for day_start, day_end in day_bounds:
+        if start < day_end and end > day_start:
+            if start < day_start:
+                remaining.append((start, day_start))
+            start = day_end
+    if start < end:
+        remaining.append((start, end))
+    return remaining
+
+
+def _day_edits(person, picks, days):
+    """The unchanged windows, rows to delete and windows to create for a day edit."""
+    tournament = person.tournament
+    days = set(days)
+    bounds = [day_window(tournament, day, None) for day in sorted(days)]
+    wanted = set(_picked_windows(tournament, picks, days))
+    kept, remove, remnants = [], [], set()
+    for row in person.availability.all():
+        window = (row.starts_at, row.ends_at)
+        remaining = _outside_days(window, bounds)
+        if window in wanted or remaining == [window]:
+            kept.append(window)
+            wanted.discard(window)
+        else:
+            remove.append(row)
+            remnants.update(remaining)
+    return kept, remove, sorted((wanted | remnants) - set(kept))
+
+
 def save_days(person, picks, *, days=None) -> None:
-    """Make the person's availability on ``days`` (default: every tournament day) exactly
-    ``picks`` (``{day: None | (from, to)}``): a window that already says the same stays, the
-    others go and come. A row that starts on another day is left alone."""
+    """Replace availability on the selected days, keeping the hours on other days."""
     from core.calendar.hours import tournament_days
     from core.people.models import PersonAvailability
 
-    tournament = person.tournament
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    days = set(tournament_days(tournament) if days is None else days)
-    wanted = set(_picked_windows(tournament, picks, days))
-    for row in person.availability.all():
-        if row.starts_at.astimezone(tz).date() not in days:
-            continue
-        if (row.starts_at, row.ends_at) in wanted:
-            wanted.discard((row.starts_at, row.ends_at))
-        else:
-            row.delete()
-    for starts_at, ends_at in sorted(wanted):
+    if days is None:
+        days = tournament_days(person.tournament)
+    if not days:
+        return
+    _, remove, add = _day_edits(person, picks, days)
+    for row in remove:
+        row.delete()
+    for starts_at, ends_at in add:
         PersonAvailability.objects.create(person=person, starts_at=starts_at, ends_at=ends_at)
 
 
 def crossing_days(person, days) -> set[datetime.date]:
-    """The ``days`` that a window running past midnight touches, on either side of the midnight
-    (a whole calendar day, to midnight itself, does not run past it). :func:`save_days` rewrites
-    a day by its start date and would lose or double the hours across midnight, so a save that
-    would rewrite such a day is refused (the calendar and the CSV import can make them)."""
+    """The requested days touched by a window spanning midnight, for self-service applications.
+
+    A window ending at midnight does not touch the next day.
+    """
     tz = zoneinfo.ZoneInfo(person.tournament.timezone)
     crossing = set()
     for row in person.availability.all():
@@ -173,17 +200,9 @@ def crossing_days(person, days) -> set[datetime.date]:
 
 
 def wanted_windows(person, picks, days) -> list[tuple[datetime.datetime, datetime.datetime]]:
-    """The person's windows after :func:`save_days` of ``picks`` on ``days``: the rows that
-    start on other days stay, the ``days`` take the picks."""
-    tournament = person.tournament
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    days = set(days)
-    kept = [
-        (row.starts_at, row.ends_at)
-        for row in person.availability.all()
-        if row.starts_at.astimezone(tz).date() not in days
-    ]
-    return [*kept, *_picked_windows(tournament, picks, days)]
+    """The person's windows after saving the requested day edits."""
+    kept, _, add = _day_edits(person, picks, days)
+    return [*kept, *add]
 
 
 def availability_problems(person, picks, days) -> list[str]:
@@ -204,10 +223,11 @@ def availability_problems(person, picks, days) -> list[str]:
 
 
 def availability_blocks(person, picks, days) -> tuple[set[datetime.date], list[str]]:
-    """What stops a save of ``picks`` on ``days``, as ``(crossing, problems)``: the days that
-    hold a window past midnight (:func:`crossing_days`, never rewritten), and the
-    :func:`availability_problems` of the others, checked together (a caller that needs to know
-    which day holds a problem checks them one by one when this is not empty)."""
+    """What stops a self-service application save, as ``(crossing, problems)``.
+
+    Leave windows that run past midnight to staff and check the remaining days together
+    for changes that would leave an assigned match uncovered.
+    """
     crossing = crossing_days(person, days)
     rest = set(days) - crossing
     return crossing, availability_problems(person, picks, rest) if rest else []
