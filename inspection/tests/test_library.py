@@ -3,6 +3,7 @@
 import pytest
 from django.urls import reverse
 
+from inspection import checklists as lists
 from inspection.library import bundled, import_bundled
 from inspection.models import ChecklistItem, ChecklistTemplate
 from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
@@ -280,3 +281,67 @@ def test_the_library_page_offers_a_confirmed_delete_on_every_row(admin_client):
     form = html.split(f'action="{_delete_url(row)}"')[1].split("</form>")[0]
     assert "data-confirm=" in form and "csrfmiddlewaretoken" in form
     assert html.count("data-confirm-danger") == site_rows().count()
+
+
+def _soccer_vision():
+    return site_rows().get(name="Soccer Vision")
+
+
+def test_a_library_copy_never_takes_over_the_rulebook_category(admin_client, tournament):
+    import_bundled()
+    original = _soccer_vision()
+    key = original.template_key
+    admin_client.post(reverse("inspection:library_copy", kwargs={"pk": original.pk}))
+    copy = site_rows().get(name="Copy of Soccer Vision")
+    assert copy.template_key == key and copy.pk > original.pk
+    assert lists.library_row(key) == original
+    assert lists.rulebook_criteria(key) == [
+        c for c in (i.criterion() for i in original.items.all() if i.active) if c
+    ]
+    [seeded] = [lists.seed_checklist(tournament, key)]
+    assert seeded.source == original
+
+
+def test_without_the_original_the_copy_stands_in_until_the_bundle_is_loaded_again(admin_client):
+    import_bundled()
+    original = _soccer_vision()
+    key = original.template_key
+    admin_client.post(reverse("inspection:library_copy", kwargs={"pk": original.pk}))
+    copy = site_rows().get(name="Copy of Soccer Vision")
+    admin_client.post(reverse("inspection:library_delete", kwargs={"pk": original.pk}))
+    assert lists.library_row(key) == copy
+    assert lists.ensure_library_row(key) == copy
+    assert not site_rows().filter(name="Soccer Vision").exists()
+    import_bundled()
+    assert lists.library_row(key) == site_rows().get(name="Soccer Vision")
+
+
+def test_a_deleted_rulebook_row_comes_back_alone_and_edited_rows_keep_their_edits(
+    admin_client, tournament
+):
+    import_bundled()
+    original = _soccer_vision()
+    key = original.template_key
+    others = site_rows().exclude(template_key=key).exclude(pk=original.pk)
+    edited = others.first()
+    item = edited.items.first()
+    item.label = "An admin's own wording"
+    item.save()
+    for row in site_rows().filter(template_key=key):
+        admin_client.post(reverse("inspection:library_delete", kwargs={"pk": row.pk}))
+    assert lists.library_row(key) is None
+    before = ChecklistTemplate.objects.count()
+
+    seeded = lists.seed_checklist(tournament, key)
+
+    assert seeded.source is not None and seeded.source.template_key == key
+    assert site_rows().filter(template_key=key).exists()
+    item.refresh_from_db()
+    assert item.label == "An admin's own wording"
+    assert {r.name for r in site_rows().exclude(template_key=key)} == {
+        r.name for r in others.all()
+    } | {edited.name}
+    assert (
+        ChecklistTemplate.objects.count()
+        == before + len([t for t in bundled() if t["template_key"] == key]) + 1
+    )

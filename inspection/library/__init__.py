@@ -28,6 +28,45 @@ def bundled() -> list[dict]:
     return json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"]
 
 
+def _create_row(entry: dict) -> ChecklistTemplate:
+    return ChecklistTemplate.objects.create(
+        sport=entry["sport"], name=entry["name"], **{name: entry[name] for name in ROW_FIELDS}
+    )
+
+
+def _add_items(row: ChecklistTemplate, entry: dict) -> None:
+    for position, data in enumerate(entry["items"]):
+        ChecklistItem.objects.create(
+            checklist=row,
+            key=data["key"],
+            position=position,
+            **{name: data[name] for name in ITEM_FIELDS},
+        )
+
+
+def is_bundled(row: ChecklistTemplate) -> bool:
+    """Whether ``row`` has the (sport, name) of a template that ships with the app."""
+    return any(t["sport"] == row.sport and t["name"] == row.name for t in bundled())
+
+
+@transaction.atomic
+def load_missing(template_key: str) -> int:
+    """Create the bundled templates of the rulebook category ``template_key`` that have no live
+    site row (by sport and name), and touch nothing else: a row an admin edited keeps its edits.
+    Returns how many were created."""
+    made = 0
+    for entry in bundled():
+        if entry["template_key"] != template_key:
+            continue
+        taken = ChecklistTemplate.objects.filter(
+            tournament__isnull=True, sport=entry["sport"], name=entry["name"], archived=False
+        )
+        if not taken.exists():
+            _add_items(_create_row(entry), entry)
+            made += 1
+    return made
+
+
 @transaction.atomic
 def import_bundled() -> tuple[int, int]:
     """Create or update the site rows from the bundled file; ``(added, updated)``. ``updated``
@@ -39,11 +78,7 @@ def import_bundled() -> tuple[int, int]:
         ).first()
         changed_row, is_new = False, row is None
         if row is None:
-            row = ChecklistTemplate.objects.create(
-                sport=entry["sport"],
-                name=entry["name"],
-                **{name: entry[name] for name in ROW_FIELDS},
-            )
+            row = _create_row(entry)
             added += 1
         else:
             wanted = {name: entry[name] for name in ROW_FIELDS}

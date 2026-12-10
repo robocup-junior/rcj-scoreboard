@@ -36,26 +36,27 @@ def default_name(template_key: str) -> str:
 
 
 def library_row(template_key: str) -> ChecklistTemplate | None:
-    """The site library row of the rulebook category ``template_key`` (the first by name when a
-    category has several). Reads only; ``ensure_library_row`` loads what is missing. ``None``
-    for a category without one."""
-    return (
+    """The site library row of the rulebook category ``template_key``: the bundled template (the
+    first by name when a category has several), else the oldest row with the key, so a "Copy of"
+    row an admin made never takes the category over. Reads only; ``ensure_library_row`` loads
+    what is missing. ``None`` for a category without one."""
+    from inspection.library import is_bundled
+
+    rows = list(
         ChecklistTemplate.objects.filter(
             tournament__isnull=True, archived=False, template_key=template_key
-        )
-        .order_by("name")
-        .first()
+        ).order_by("name")
     )
+    return next((r for r in rows if is_bundled(r)), min(rows, key=lambda r: r.pk, default=None))
 
 
 def ensure_library_row(template_key: str) -> ChecklistTemplate | None:
-    """``library_row``, loading the bundled library first when no row has that key and the
-    bundle has it (an admin's own templates do not stop the rulebook ones from loading)."""
-    from inspection.library import bundled, import_bundled
+    """``library_row``, loading the bundled templates of that category that are missing (and only
+    those: no other row is touched) when no row has the key."""
+    from inspection.library import load_missing
 
     row = library_row(template_key)
-    if row is None and any(t["template_key"] == template_key for t in bundled()):
-        import_bundled()
+    if row is None and load_missing(template_key):
         row = library_row(template_key)
     return row
 
