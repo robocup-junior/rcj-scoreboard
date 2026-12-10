@@ -1,6 +1,6 @@
 """The "Copy" row action of the site template libraries (documents Templates, inspection
-Checklists, interview Templates): a new library row "Copy of <name>" with everything the original
-has, linked to nothing, independent of it, and only for site admins."""
+Checklists, interview Templates, Rescue rule sets): a new library row "Copy of <name>" with
+everything the original has, linked to nothing, independent of it, and only for site admins."""
 
 from collections.abc import Callable
 from dataclasses import dataclass

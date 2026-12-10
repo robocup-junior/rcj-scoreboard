@@ -212,7 +212,7 @@ Every input also has a `label` and `binds`.
 | simulation | `sim.score` | `count` |
 | simulation | `sim.time` | `time` |
 
-Rows of the Line item inputs: a map tile with n of an intersection, ramp, obstacle or seesaw gives n rows that share the judge's one done mark; a gap or a speed bump gives one row per tile whatever n. Maze items are one row per element. A Ticks node only counts the done rows. In Line Entry (decided from the league, `wanted_variant(stage) == "entry"`, not from the graph) consecutive ramp tiles are one ramp: `observe(run_map, payload, graph, entry=True)`.
+Rows of the Line item inputs: a map tile with n of an intersection, ramp, obstacle or seesaw gives n rows that share the judge's one done mark; a gap or a speed bump gives one row per tile whatever n. Maze items are one row per element. A Ticks node only counts the done rows. In Line Entry (decided from the league, `wanted_variant(stage) == "entry"`, not from the graph) consecutive ramp tiles are one ramp: `observe(run_map, payload, entry=True)`.
 
 ## Line: evacuation lack of progress
 
