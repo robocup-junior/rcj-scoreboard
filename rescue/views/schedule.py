@@ -30,6 +30,7 @@ from core.calendar.component import plan_calendar
 from core.concurrency import Stale
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.models import Field, User, tournament_tz
+from core.numbering import natural_name_key
 from core.people import service as people
 from core.roles import Cap
 from core.teams.csv_import import ParsedImport, decode_upload
@@ -108,10 +109,12 @@ class RescueRunsView(
     def field_names(self) -> dict[int, str]:
         """The fields this league plays on, as the generator's Fields list (no test field)."""
         return dict(
-            Field.usable_by(self.run_stage.league)
-            .filter(is_test=False)
-            .order_by("name")
-            .values_list("pk", "name")
+            sorted(
+                Field.usable_by(self.run_stage.league)
+                .filter(is_test=False)
+                .values_list("pk", "name"),
+                key=lambda row: natural_name_key(row[1]),
+            )
         )
 
     @cached_property
@@ -131,7 +134,9 @@ class RescueRunsView(
             has_maps=_is_map_stage(stage),
             can_edit=Cap.SCHEDULE_EDIT in self.staff.caps(stage.league)
             and not self.tournament.is_archived,
-            rounds=stage.rescue_rounds.annotate(run_count=Count("runs")).order_by("name"),
+            rounds=sorted(
+                stage.rescue_rounds.annotate(run_count=Count("runs")), key=natural_name_key
+            ),
             rounds_form=kwargs.get("rounds_form") or RescueRoundsForm(),
             round_attrs={
                 name: field.widget.attrs for name, field in RescueRoundForm().fields.items()
@@ -190,7 +195,12 @@ class RescueRunsView(
             run.wipes = " ".join(
                 to for to, _label in BULK_STATUS_CHOICES if plan_bulk_status(run, to)[1]
             )
-        rounds = dict(stage.rescue_rounds.values_list("pk", "name"))
+        rounds = dict(
+            sorted(
+                stage.rescue_rounds.values_list("pk", "name"),
+                key=lambda row: natural_name_key(row[1]),
+            )
+        )
         fields, teams = self.field_names, self.team_names
         query = self.request.GET.copy()
         query.pop("page", None)
@@ -223,7 +233,7 @@ class RescueRunsView(
         }
 
     def preview_context(self, planned, source) -> dict:
-        planned.sort(key=lambda p: (p.start, p.field.name, p.field.pk))
+        planned.sort(key=lambda p: (p.start, natural_name_key(p.field), p.field.pk))
         items = plan.to_json(self.tournament, planned)
         calendar = plan_calendar(
             self.tournament,
@@ -300,13 +310,18 @@ class RescueRunsView(
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(generator_form=form), status=400)
         data = form.cleaned_data
-        rounds, fields, teams = list(data["rounds"]), list(data["fields_"]), list(data["teams"])
+        # In natural order (R2 before R10): the rounds follow each other in it, and the fields
+        # and maps are dealt in it.
+        rounds = sorted(data["rounds"], key=natural_name_key)
+        fields = sorted(data["fields_"], key=natural_name_key)
+        maps = sorted(data["maps"], key=natural_name_key)
+        teams = list(data["teams"])
         try:
             generated = generate_schedule(
                 teams=[t.name for t in teams],
                 rounds=[r.name for r in rounds],
                 fields=[f.name for f in fields],
-                maps=[m.name for m in data["maps"]],
+                maps=[m.name for m in maps],
                 slot_minutes=[r.slot_minutes for r in rounds],
                 break_minutes=data["break_minutes"],
                 start_time=data["start_time"],
