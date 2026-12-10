@@ -11,6 +11,8 @@ from django.core.exceptions import ValidationError
 
 from core.calendar.availability import merge
 
+_MIDNIGHT_CLIP = datetime.time(23, 59)
+
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
     """``start``-``end`` on ``tz``'s wall clock; the end date shows only when the day differs."""
@@ -106,7 +108,7 @@ def day_picks(
     for day, rows in sorted(by_day.items()):
         start = min(r[0] for r in rows)
         end = max(r[1] for r in rows)
-        times = (start.time(), end.time() if end.date() == day else datetime.time(23, 59))
+        times = (start.time(), end.time() if end.date() == day else _MIDNIGHT_CLIP)
         full_day = (
             times == whole if whole is not None else end - start >= datetime.timedelta(days=1)
         )
@@ -137,12 +139,21 @@ def _day_segments(starts_at, ends_at, tz):
         day += datetime.timedelta(days=1)
 
 
-def _picked_windows(tournament, picks, days) -> list[tuple[datetime.datetime, datetime.datetime]]:
-    """The windows of the ``picks`` that fall on ``days`` (a set)."""
+def _picked_windows(tournament, picks, bounds, rows):
+    """The edited days' picks, keeping midnight where the form displays it as 23:59."""
     whole = whole_day_hours(tournament)
-    return [
-        day_window(tournament, day, pick, whole=whole) for day, pick in picks.items() if day in days
-    ]
+    for day, pick in picks.items():
+        if day not in bounds:
+            continue
+        start, end = day_window(tournament, day, pick, whole=whole)
+        _, midnight = bounds[day]
+        if (
+            pick is not None
+            and pick[1] == _MIDNIGHT_CLIP
+            and any(row.starts_at < midnight <= row.ends_at for row in rows)
+        ):
+            end = midnight
+        yield start, end
 
 
 def _outside_days(window, day_bounds):
@@ -162,25 +173,27 @@ def _outside_days(window, day_bounds):
 def _day_edits(person, picks, days):
     """The unchanged windows, rows to delete and windows to create for a day edit."""
     tournament = person.tournament
-    days = set(days)
-    bounds = [day_window(tournament, day, None) for day in sorted(days)]
-    wanted = set(_picked_windows(tournament, picks, days))
+    bounds = {day: day_window(tournament, day, None) for day in sorted(set(days))}
+    rows = list(person.availability.all())
+    wanted = set(_picked_windows(tournament, picks, bounds, rows))
     kept, remove, remnants = [], [], set()
-    for row in person.availability.all():
+    for row in rows:
         window = (row.starts_at, row.ends_at)
-        remaining = _outside_days(window, bounds)
+        remaining = _outside_days(window, bounds.values())
         if window in wanted or remaining == [window]:
             kept.append(window)
             wanted.discard(window)
         else:
             remove.append(row)
             remnants.update(remaining)
-    # A match spanning midnight needs one covering row. Rejoin hours that meet at the cut.
-    remnant_starts = {start for start, _ in remnants}
-    remnant_ends = {end for _, end in remnants}
-    adjoining = {
-        window for window in wanted if window[0] in remnant_ends or window[1] in remnant_starts
+    # A match spanning midnight needs one covering row, even when both days were replaced.
+    crossed_midnights = {
+        midnight
+        for day_bounds in bounds.values()
+        for midnight in day_bounds
+        if any(row.starts_at < midnight < row.ends_at for row in remove)
     }
+    adjoining = {window for window in wanted if crossed_midnights.intersection(window)}
     if adjoining:
         wanted -= adjoining
         remnants = set(merge(remnants | adjoining))
