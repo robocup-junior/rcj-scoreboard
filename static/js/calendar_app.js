@@ -796,9 +796,10 @@
       if (S.area) return;
       if (x.shiftKey && S.anchor && S.anchor !== key) { selectRange(S.anchor, key); refreshSel(); return; } // never clears
       if (x.ctrlKey || x.metaKey || x.shiftKey) { S.anchor = key; toggleSel(key); return; }
-      // A plain click selects just this one (CAL-12 a); Enter or a double click opens it.
-      if (S.sel.size === 1 && S.sel.has(key)) return;
-      S.anchor = key; S.sel.clear(); S.sel.add(key); refreshSel();
+      // A plain click selects just this one, or unselects it when it is the only one (CAL-12 a);
+      // Enter or a double click opens it.
+      const only = S.sel.size === 1 && S.sel.has(key);
+      S.anchor = only ? null : key; S.sel.clear(); if (!only) S.sel.add(key); refreshSel();
     });
     el.addEventListener('dblclick', (x) => { if (!S.area && openable) { x.preventDefault(); open(); } });
     el.addEventListener('keydown', (x) => {
@@ -956,6 +957,10 @@
     for (const e of realEvents()) if (e.edit && eventState(e) === 'show') keys.push('event:' + e.id);
     return keys;
   }
+  function allSelected() {
+    const keys = selectable();
+    return keys.length > 0 && keys.every((k) => S.sel.has(k));
+  }
   function refreshSel() {
     for (const el of $$('[data-key]')) {
       const k = el.dataset.key;
@@ -974,6 +979,8 @@
     const n = S.sel.size;
     // One badge style for every count in the bar: "[57] selected", "Publish [49]".
     $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' selected'] : ['Nothing selected']));
+    // One button for both: Unselect all once everything that can be selected is.
+    $('[data-select-all]').textContent = allSelected() ? 'Unselect all' : 'Select all';
     // The selection's actions show only with a selection; without one the bar takes no room.
     $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
     $('[data-unplace-btn]').disabled = !unplaceable().length;
@@ -1776,7 +1783,10 @@
     });
     $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; filtered(); });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
-    $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
+    $('[data-select-all]').addEventListener('click', () => {
+      if (allSelected()) S.sel.clear(); else selectable().forEach((k) => S.sel.add(k));
+      refreshSel();
+    });
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
     const paintBtn = $('[data-paint-btn]');
     if (paintBtn) { // shown while the columns may be painted (renderAll): Show by changes that in place
@@ -1794,7 +1804,6 @@
     $('[data-shift-cancel]').addEventListener('click', endShiftPreview);
     $('[data-shift-pull]').addEventListener('click', pullColliding);
     $('[data-unplace-btn]').addEventListener('click', unplaceSelected);
-    $('[data-sel-clear]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
     const bySelect = $('[data-by-select]');
     if (bySelect) bySelect.addEventListener('change', (e) => {
       const by = pickOf('[data-by-select]');
