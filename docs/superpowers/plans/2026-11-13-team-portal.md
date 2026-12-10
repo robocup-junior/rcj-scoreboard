@@ -33,7 +33,7 @@
 
 ### Task 1: Remove surveys
 
-**Files:** delete `documents/surveys.py`, `documents/templatetags/survey_tags.py`, `templates/surveys/`, `templates/portal/survey.html`, `templates/portal/_survey_card.html`, survey tests; modify `documents/models.py` (drop `Survey`, `SurveyAnswer`, `SurveyFileAnswer`, their audit registration), new migration `documents/00NN_drop_surveys.py`, `documents/urls.py`, `documents/forms.py`, `documents/portal.py`, `core/sports.py`, `core/nav_sections.py`, `core/context_processors.py`, `core/roles.py` (wording), `core/mail_models.py` (survey mentions), `rescue/management/commands/import_cms.py` (drop survey import if any), `templates/_sidebar.html`, route matrices, `docs/DESIGN.md` mentions.
+**Files:** delete `documents/surveys.py`, `documents/templatetags/survey_tags.py`, `templates/surveys/`, `templates/portal/survey.html`, `templates/portal/_survey_card.html`, survey tests; modify `documents/models.py` (drop `Survey`, `SurveyAnswer`, `SurveyFileAnswer`, their audit registration), new migration `documents/00NN_drop_surveys.py`, `documents/urls.py`, `documents/forms.py`, `documents/portal.py`, `core/sports.py`, `core/nav_sections.py`, `core/context_processors.py`, `core/roles.py` (wording), `core/mail_models.py` (survey mentions), `templates/_sidebar.html`, route matrices, `docs/DESIGN.md` mentions.
 
 - [ ] Step 1: Test `documents/tests/test_no_surveys.py::test_survey_routes_are_gone` (`NoReverseMatch` for `surveys:list`, `portal:survey`) and `test_sidebar_has_no_surveys` (no "Surveys" in a host's sidebar).
 - [ ] Step 2: Run → FAIL. Step 3: Delete/modify as listed; `makemigrations documents`. Step 4: Run new tests + `documents/tests`, matrices `-k "survey or portal or documents"` → PASS; `makemigrations --check` clean.

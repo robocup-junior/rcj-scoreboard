@@ -36,7 +36,7 @@
 **Files:**
 - Modify: `core/models.py` (Field ~1187-1260), new migration in `core/migrations/`
 - Modify: `rescue/models.py` (delete `RescueField`, `RescueRun.field` -> `core.Field`), new `rescue/migrations/` (data move + FK swap)
-- Modify callers: `rescue/forms.py`, `rescue/views.py`, `rescue/urls.py`, `templates/rescue/fields.html`, `rescue/calendar.py`, `rescue/todo.py`, `rescue/management/commands/import_cms.py`, `core/calendar_page.py:194,352`, `core/setup_copy.py`, `core/activity_tags.py`, `core/team_schedule.py`, `core/notifications/items.py`, `rescue/tests/factories.py` and every test listed by `rg -l "RescueField|rescue_fields"`
+- Modify callers: `rescue/forms.py`, `rescue/views.py`, `rescue/urls.py`, `templates/rescue/fields.html`, `rescue/calendar.py`, `rescue/todo.py`, `core/calendar_page.py:194,352`, `core/setup_copy.py`, `core/activity_tags.py`, `core/team_schedule.py`, `core/notifications/items.py`, `rescue/tests/factories.py` and every test listed by `rg -l "RescueField|rescue_fields"`
 - Modify soccer-only `Field` readers to filter `group="soccer"`: `core/hours.py`, `soccer/scheduling.py`, field setup views, `core/event_plan.py` (no: items may use any location), `core/views/calendar_api.py` move-column
 - Test: `core/tests/test_locations.py` (new)
 
