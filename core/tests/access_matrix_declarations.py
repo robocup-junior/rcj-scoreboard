@@ -774,6 +774,7 @@ GLOBAL = {
     "interviews:library": G_SITE_ADMIN,  # the site interview template library
     "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
     "rescue_rules:library_edit": G_SITE_ADMIN,
+    "rescue_rules:library_copy": G_SITE_ADMIN,
     "interviews:library_new": G_SITE_ADMIN,
     "interviews:library_edit": G_SITE_ADMIN,
     "interviews:library_delete": G_SITE_ADMIN,

@@ -437,6 +437,7 @@ ROOT = {
     "inspection:library_edit": R_NONE,
     "rescue_rules:library": R_NONE,  # the site Rescue rule set library, not tournament rows
     "rescue_rules:library_edit": R_NONE,
+    "rescue_rules:library_copy": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,

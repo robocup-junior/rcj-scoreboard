@@ -19,6 +19,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.shorturl import SiteAdminRequiredMixin
+from core.web.library_copy import LibraryCopyView
 from core.web.nav import append_next
 from core.web.saved_filters import (
     FilterSpec,
@@ -310,6 +311,16 @@ class RuleSetEditView(
             base_template="tournament/_base_tournament.html",
         )
         return ctx
+
+
+class LibraryCopyRuleSetView(LibraryCopyView):
+    edit_route = "rescue_rules:library_edit"
+
+    def rows(self):
+        return library_rows()
+
+    def copy(self, row):
+        return library.copy_in_library(row)
 
 
 class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
