@@ -73,6 +73,20 @@ def test_a_bad_season_shows_the_error_with_the_field_open(host_client, tournamen
     assert tournament.slot_manager_season is None
 
 
+@pytest.mark.parametrize("source_fields", [{}, {"people_source": ""}], ids=["omitted", "blank"])
+def test_a_bad_season_keeps_the_stored_source_selected(host_client, tournament, source_fields):
+    _set(tournament, SLOT, 2027)
+    response = _post(host_client, tournament, slot_manager_season="1999", **source_fields)
+
+    assert response.status_code == 400
+    form = response.context["form"]
+    assert "slot_manager_season" in form.errors
+    assert form["people_source"].value() == SLOT
+    html = response.content.decode()
+    assert " hidden" not in _season_box(html)
+    assert 'href="#id_slot_manager_season"' in html
+
+
 def test_entered_here_ignores_the_season_and_keeps_the_stored_one(host_client, tournament):
     _set(tournament, HERE, 2026)
     # Sent by a script or an old form: a new value, and one that would not validate.

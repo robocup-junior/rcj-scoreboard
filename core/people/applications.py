@@ -578,6 +578,12 @@ SENTENCES = {
         "A link that adds people at once exists ({links}) but is not shown to members, so "
         "volunteers cannot pass it on; if you distribute it yourself, mark this as done."
     ),
+    "warning_limited_links": (
+        "Volunteer-to-volunteer approval is on, but nobody can join the wait list. "
+        "Volunteers can share these links ({links}) only if they belong to every sport "
+        "listed on the link. Switch on the application form or show a join link with one "
+        "sport or no sport. If you distribute the links yourself, mark this as done."
+    ),
     "note": "Nobody can apply or join by link right now; organizers add people by hand.",
 }
 
@@ -650,9 +656,11 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
     warning = note = ""
     if state["volunteers_may_decide_requests"] and not wait_source and not direct_join:
         warning = S["warning"]
-        hidden = [lk.label for lk in live if lk.approves_at_once]
-        if hidden:  # VOL-3: the link exists but members are not shown it
-            warning += " " + S["warning_hidden_link"].format(links=", ".join(hidden))
+        at_once = [lk.label for lk in live if lk.approves_at_once]
+        if at_once and state["show_join_link_to_members"] and not state["is_archived"]:
+            warning = S["warning_limited_links"].format(links=", ".join(at_once))
+        elif at_once:
+            warning += " " + S["warning_hidden_link"].format(links=", ".join(at_once))
     elif not state["volunteers_may_decide_requests"] and not wait_source and not direct_join:
         note = S["note"]
     fingerprint = repr(

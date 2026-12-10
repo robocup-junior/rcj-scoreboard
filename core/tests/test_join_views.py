@@ -757,7 +757,7 @@ class TestRefereePagePointsToJoinLinks:
         assert "People \u203a Join links" in html
         assert QR_MARKER not in html and code not in html
         assert 'value="create"' not in html and 'name="label"' not in html
-        assert "js/join_link.js" not in html
+        assert "data-copy-target" not in html
 
 
 class TestDashboardInvite:
@@ -895,7 +895,7 @@ class TestDashboardInvite:
         assert "Helpers" in card and "Switched off" not in card
         assert second.code in card and code in card  # the link is in the field below its QR
         assert card.count(" hidden>Copy</button>") == 2  # the script shows Copy
-        assert "js/join_link.js" in html
+        assert html.count("js/copy_link.js") == 1
         # nothing but the links: no code line, roles or settings
         assert "Or enter the code" not in card and "Roles" not in card
 

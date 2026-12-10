@@ -155,7 +155,15 @@ def test_an_at_once_link_of_several_sports_does_not_count_as_passed_on(tournamen
     soccer = roles(tournament, "soccer.inspector")
     rescue = roles(tournament, "rescue.judge")
     both = JoinLink.create_for(tournament, label="Both", auto_approve=True, roles=soccer + rescue)
-    assert join_summary(tournament, [both])["warning"].startswith(SENTENCES["warning"])
+    warning = join_summary(tournament, [both])["warning"]
+    assert "these links (Both) only if they belong to every sport" in warning
+    assert "mark this as done" in warning
+    tournament.show_join_link_to_members = False
+    hidden_warning = join_summary(tournament, [both])["warning"]
+    assert "Both) but is not shown to members" in hidden_warning
+    tournament.show_join_link_to_members = True
+    archived_warning = join_summary(tournament, [both], overrides={"is_archived": True})["warning"]
+    assert archived_warning == hidden_warning
     one = JoinLink.create_for(tournament, label="One", auto_approve=True, roles=soccer)
     assert not join_summary(tournament, [both, one])["warning"]
     general = Role.objects.create(tournament=tournament, name="Desk")

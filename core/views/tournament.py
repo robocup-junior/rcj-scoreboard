@@ -240,6 +240,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
         now = timezone.now()
         coming = [event for event in public_events(self.tournament) if event.ends_at > now]
+        # The published times replace the draft times used to order the query.
+        coming.sort(key=lambda event: (event.starts_at, event.pk))
         return coming[:NEXT_EVENTS], max(len(coming) - NEXT_EVENTS, 0)
 
     def _public_context(self):
@@ -498,7 +500,7 @@ class TournamentUpdateView(
         return self.tournament
 
     def get_form_title(self):
-        return "Edit tournament"
+        return "Settings"
 
     def get_success_url(self):
         if wizard.on_step(self.request, self.tournament, "basics"):

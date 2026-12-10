@@ -41,10 +41,12 @@ def test_choosing_a_day_from_the_drop_down_changes_the_grid_in_place(host_page, 
     page.evaluate("window.__noReload = 1")
     expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_have_count(0)
 
-    pick(page.locator("[data-day-select]"), value=second.isoformat())
+    day_picker = page.locator("[data-day-select]")
+    pick(day_picker, value=second.isoformat())
     expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_be_visible()
     expect(page.locator(".cal2-dtitle")).to_have_count(1)
-    pick(page.locator("[data-day-select]"), value="tour")
+    expect(day_picker.locator("[data-pl-pop-btn]")).to_have_attribute("aria-expanded", "false")
+    pick(day_picker, value="tour")
     expect(page.locator(".cal2-dtitle")).to_have_count(2)  # both days side by side
     assert page.evaluate("window.__noReload") == 1
 

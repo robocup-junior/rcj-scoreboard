@@ -25,8 +25,9 @@ inventing anything.
 | `--ink-2`          | `#5c5250`      | Secondary text                                 |
 | `--mute`           | `#9b9290`      | Tertiary / label text                          |
 | `--dim`            | `#b8b0ac`      | Placeholder, disabled                          |
-| `--accent`         | `#f26223`      | **RoboCup orange** — primary action            |
-| `--accent-h`       | `#d9531a`      | Primary hover                                  |
+| `--brand-orange`   | `#f26223`      | **RoboCup orange** for the brand mark and avatar |
+| `--accent`         | `#b54213`      | Links and primary actions                      |
+| `--accent-h`       | `#a53b0e`      | Primary hover and active states                |
 | `--accent-soft`    | `#fdf2f0`      | Accent tint for pills/rows                     |
 | `--emphasis`       | `#4d0b18`      | **RoboCup burgundy** — danger, strong emphasis |
 | `--emphasis-soft`  | `#f5e8e8`      | Emphasis tint                                  |

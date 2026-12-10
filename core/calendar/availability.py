@@ -1,13 +1,14 @@
 """Painting playing times (#370): pure interval helpers for one table on one day.
 
-A window is a ``(starts_at, ends_at)`` pair of naive wall-clock ``datetime.time`` values in
-the tournament's time zone, like ``FieldAvailability``. Nothing here touches the database.
+Table windows use naive wall-clock ``datetime.time`` values. The merge helper also joins
+windows with absolute datetime bounds. Nothing here touches the database.
 """
 
 from __future__ import annotations
 
 import datetime
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 AVAILABLE = "available"
@@ -17,9 +18,11 @@ MODES = (AVAILABLE, UNAVAILABLE)
 Window = tuple[datetime.time, datetime.time]
 
 
-def merge(windows) -> list[Window]:
+def merge[Point: (datetime.time, datetime.datetime)](
+    windows: Iterable[tuple[Point, Point]],
+) -> list[tuple[Point, Point]]:
     """Sorted windows with overlapping or touching ones joined."""
-    merged: list[Window] = []
+    merged: list[tuple[Point, Point]] = []
     for start, end in sorted(windows):
         if merged and start <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))

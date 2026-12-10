@@ -159,12 +159,12 @@ class TournamentSettingsForm(forms.ModelForm):
         if self.instance.pk and "default_roles" in self.fields:
             # Each role by the name it has here (organizers may rename the built-in ones).
             self.fields["default_roles"].choices = _default_role_choices(role_names(self.instance))
-        if "people_source" in self.fields:
-            # A form that does not send it (an older form, a script) keeps the stored source.
-            self.fields["people_source"].required = False
-
-    def clean_people_source(self):
-        return self.cleaned_data.get("people_source") or self.instance.people_source
+        if self.is_bound and "people_source" in self.fields:
+            source = self["people_source"]
+            if source.data in source.field.empty_values:
+                # Older posts keep the stored source in the picker as well as when saving.
+                self.data = self.data.copy()
+                self.data[source.html_name] = self.instance.people_source
 
     def clean(self):
         cleaned = super().clean()
