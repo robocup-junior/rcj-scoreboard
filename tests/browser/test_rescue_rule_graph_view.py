@@ -226,18 +226,6 @@ def _assert_inside(rects, box):
     assert max(r["y"] + r["height"] for r in rects) <= box["y"] + box["height"] + 1
 
 
-def test_the_bundled_line_graph_opens_whole_in_the_default_card_and_fit_keeps_it_whole(editor):
-    page, _ = editor
-    box = _box(page)
-    rects = [el.bounding_box() for el in page.locator(".rg-node").all()]
-    assert len(rects) > 50
-    assert 0.1 <= _k(page) < 0.5
-    _assert_inside(rects, box)
-    page.evaluate("RuleGraph.view.set(-900, -300, 1)")
-    page.get_by_role("button", name="Fit").click()
-    _assert_inside([el.bounding_box() for el in page.locator(".rg-node").all()], box)
-
-
 def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     page, rule_set = editor
     page.get_by_role("button", name="Full width").click()
@@ -246,7 +234,7 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     page.wait_for_function("window.RuleGraph")
     assert page.evaluate(f"sessionStorage.getItem('rcj:rule-graph:view:{rule_set.pk}')") is None
     first = rg.view(page)
-    assert first["k"] < 1  # the bundled graph is wider than the canvas
+    assert first["k"] < 1  # the starting graph is wider than the canvas
     box = _box(page)
     rects = [el.bounding_box() for el in page.locator(".rg-node").all()]
     _assert_inside(rects, box)

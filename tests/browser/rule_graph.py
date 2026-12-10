@@ -7,13 +7,31 @@ from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory
 from rescue.rules.service import rule_set_for
+from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.views_helpers import _run_stage
+
+
+def wide_rules() -> dict:
+    """A valid graph far wider than the canvas: a chain of Add nodes laid out left to right."""
+    b = GraphBuilder("line", "Wide")
+    b.add("c0", "number", value="1")
+    previous = "c0.value"
+    for i in range(1, 30):
+        b.add(f"s{i}", "add")
+        b.link(previous, f"s{i}.terms")
+        previous = f"s{i}.out"
+    b.add("whole", "round")
+    b.link(previous, "whole.in")
+    b.link("whole.out", "final.score")
+    return b.layout().graph
 
 
 def open_editor(page, smoke):
     league = LeagueFactory(tournament=smoke.tournament, league_type="rescue", abbrev="RSC")
     stage = _run_stage(league=league)
     rule_set = rule_set_for(stage)
+    rule_set.definition = wide_rules()
+    rule_set.save()
     url = reverse(
         "rescue:rule_set_edit",
         kwargs={
@@ -41,7 +59,7 @@ def stripped(draft: dict) -> dict:
 
 
 def node(node_id: str):
-    """A node's element; bundled ids may hold a dot, which a #id selector cannot."""
+    """A node's element; ids may hold a dot, which a #id selector cannot."""
     return f'[id="rg-node-{node_id}"]'
 
 
