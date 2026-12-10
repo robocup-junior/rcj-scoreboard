@@ -174,7 +174,7 @@ When  Checkpoint reached  is  No    →  Add 1 to  Lack of progress
                                        [+ Add a rule]   [+ Add an action to this rule]
 ```
 
-Each rule is *when <control> is <value>* followed by one or more actions. The three actions:
+Each rule is *when <control> is <value>* followed by an action (stored as `{is, do: [actions]}`; the inspector lists one action per row, and rows with the same value stack). The three actions:
 
 | Action | What it does | Applies to |
 |---|---|---|
