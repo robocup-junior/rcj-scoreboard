@@ -18,10 +18,13 @@ def load_payload(slug, resource):
 
 
 def trim_matches(payload, keep=()):
-    """Cut the matches payload to a dozen rows that still show every row shape: the first row of
-    each stage family (``SwissR3`` and ``SwissR1`` are one; so are ``Interview 2`` and
-    ``Interview 1``), match 1, the first bye, and the numbers in ``keep``. A full-size import
-    costs hundreds of rows per test; only the smoke tests need that."""
+    """Cut the matches payload to about a dozen rows: the first row of each stage family
+    (``SwissR3`` and ``SwissR1`` are one; so are ``Interview 2`` and ``Interview 1``), match 1,
+    the first bye, and the numbers in ``keep``. What it drops: every later round of a stage, so a
+    Swiss stage keeps one round, and every other row of a group or interview block, so rows of
+    one shape that need a special case (a jury-only interview, a second group, an empty bracket
+    slot) must be named in ``keep``. A full-size import costs hundreds of rows per test; only
+    the smoke and counting tests need that."""
     chosen, seen = set(keep) | {1}, set()
     for row in payload["matches"]:
         family = (row["league"], re.sub(r"[\s\d]+$", "", row["league_stage"]))

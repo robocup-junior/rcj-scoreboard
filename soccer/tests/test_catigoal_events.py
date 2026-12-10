@@ -17,8 +17,8 @@ pytestmark = pytest.mark.django_db
 
 SLUG = "RCJI25"
 #: Trimmed feed rows these tests need besides the stage samples: interviews (216 is the sample)
-#: from two leagues, friendly matches, an AIR match and an empty bracket slot.
-KEEP = (216, 217, 218, 230, 250, 182, 183, 263, 111, 154)
+#: from two leagues (222 is a jury-only slot, no team), friendly matches, an AIR match and an empty bracket slot.
+KEEP = (216, 217, 218, 222, 230, 250, 182, 183, 263, 111, 154)
 
 
 def plan_for(**edits):
@@ -55,6 +55,8 @@ def test_the_planner_lists_interview_entries_as_events_and_no_matches():
     assert numbers and sorted(e.number for e in plan.events) == numbers
     assert all(e.action == Action.CREATE for e in plan.events)
     assert not {m.sequence for m in plan.matches} & set(numbers)
+    jury_only = next(e for e in plan.events if e.number == 222)
+    assert (jury_only.name, jury_only.team_cids) == ("Interview 3", ())
     sample = next(e for e in plan.events if e.number == 216)
     assert sample.name == "Interview 1: > AIR <" and sample.place == "Interview"
     assert plan.summary()["events"]["create"] == len(numbers)
@@ -80,6 +82,8 @@ def test_import_creates_team_less_or_linked_drafts_in_a_room_and_no_notice():
     assert all(e.is_draft for e in events)
     sample = events.get(external_ref__catigoal__number=216)
     assert sample.place_label == "Interview" and sample.name == "Interview 1: > AIR <"
+    jury_only = events.get(external_ref__catigoal__number=222)
+    assert jury_only.name == "Interview 3" and not jury_only.teams.exists()
     # The interview "league" is not a competitive league: no league; its pitch is a room.
     assert not sample.leagues.exists()
     assert not League.objects.filter(name__icontains="interview").exists()
@@ -159,6 +163,10 @@ def test_an_interview_whose_team_is_not_found_is_listed_and_left_without_one():
                 row["team1"] = {**row["team1"], "name": "Nobody Known"}
 
     plan, _ = plan_for(edit_matches=rename)
-    assert any(w.kind == "event_team_unmatched" for w in plan.warnings)
+    # Other interviews are unmatched too (the trimmed feed lacks their teams); ours is reported.
+    [warning] = [
+        w for w in plan.warnings if w.kind == "event_team_unmatched" and "Entry 216" in w.message
+    ]
+    assert "Nobody Known" in warning.message
     event = next(e for e in plan.events if e.number == 216)
     assert event.team_cids == ()

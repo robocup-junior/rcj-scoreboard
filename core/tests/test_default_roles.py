@@ -97,9 +97,37 @@ def test_creating_a_tournament_logs_one_create_entry_per_builtin_role():
         str(pk) for pk in tournament.roles.values_list("pk", flat=True)
     )
     assert entries.count() == len(ROLES) + 1
+    # No request here, so the system wrote them.
     assert {e.additional_data["source"] for e in entries} == {
         "system"
     }  # a seed, like the categories
+
+
+def test_a_tournament_created_in_a_request_logs_its_roles_to_the_creator(
+    region_admin_client, region_admin, tournament
+):
+    """Same trail as saving each role in the request: the creator is the actor, the source ``web``."""
+    region_admin_client.post(
+        reverse("core:tournament_create"),
+        {
+            "name": "Made",
+            "slug": "made",
+            "region": tournament.region,
+            "start_date": "2026-06-01",
+            "end_date": "2026-06-03",
+            "timezone": "Europe/Bratislava",
+        },
+    )
+    tournament = Tournament.objects.get(slug="made")
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(Role),
+        action=LogEntry.Action.CREATE,
+        additional_data__tournament_id=tournament.pk,
+    )
+    assert entries.count() == len(ROLES) + 1
+    assert {(e.actor_id, e.actor_email, e.additional_data["source"]) for e in entries} == {
+        (region_admin.pk, region_admin.email, "web")
+    }
 
 
 def test_ensure_builtin_roles_creates_only_what_is_missing(tournament):
