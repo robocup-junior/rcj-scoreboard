@@ -2,22 +2,41 @@
 
 import time
 
+import pytest
 
-def test_the_in_flight_counter_sees_a_request_the_closed_context_abandoned(
+# What the database flush saw: the test arms it, the wrapper below records the live server's
+# in-flight count at the moment the flush (TransactionTestCase._fixture_teardown) runs.
+_flush = {"inflight": None, "counts": []}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _record_in_flight_at_flush():
+    # Module scope: a function-scoped monkeypatch is undone before transactional_db's teardown.
+    from django.test import TransactionTestCase
+
+    original = TransactionTestCase._fixture_teardown
+
+    def recording(self):
+        if _flush["inflight"] is not None:
+            _flush["counts"].append(_flush["inflight"].count)
+            _flush["inflight"] = None
+        return original(self)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(TransactionTestCase, "_fixture_teardown", recording)
+        yield
+
+
+def test_a_request_the_closed_context_abandoned_is_done_before_the_flush(
     browser, live_server, server_inflight, monkeypatch
 ):
     from django.core.handlers.wsgi import WSGIHandler
-    from django.db import transaction
-
-    from core.models import Tournament
 
     original = WSGIHandler.get_response
 
     def slow(self, request):
         if request.path == "/slow-probe/":
-            with transaction.atomic():
-                Tournament.objects.update(name="held")  # row locks, like a session write
-                time.sleep(2)
+            time.sleep(2)
         return original(self, request)
 
     monkeypatch.setattr(WSGIHandler, "get_response", slow)
@@ -29,11 +48,14 @@ def test_the_in_flight_counter_sees_a_request_the_closed_context_abandoned(
     while not server_inflight.count and time.monotonic() < deadline:
         time.sleep(0.02)
     ctx.close()
-    # Closing the context aborts the browser side only; this is the state in which the old
-    # teardown went on to flush the database under the running request.
+    # Closing the context aborts the browser side only. The test ends here with the request
+    # still running; the fixture teardown has to wait it out before the database is flushed.
     assert server_inflight.count == 1
-    server_inflight.wait_idle()
-    assert server_inflight.count == 0
+    _flush["inflight"] = server_inflight
+
+
+def test_the_flush_found_the_live_server_idle():
+    assert _flush["counts"] == [0]
 
 
 def test_a_connection_reset_while_the_body_is_read_still_counts_down(live_server, server_inflight):
