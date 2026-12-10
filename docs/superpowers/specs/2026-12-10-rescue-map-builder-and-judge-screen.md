@@ -4,6 +4,8 @@ Design only. Builds on the rule graph of #595 (`feat/rescue-rules-graph`: [graph
 
 **Status.** Round 1 was written while the organizer was away (decisions marked as calls). Round 2 folded in the organizer's answers to the ten open questions and four new directions: computed linear/floating maze tiles, configurable element types, a designer built as fixed pages with a live preview and an in-place editor, and public map designers including the Simulation (Erebus) world editor. Round 3 folds in the organizer's answers to the eight questions of round 2 (End of game is the only early end; hand-corrected scores are overwritten; no override of a blocked start check; the run limit is changed in the rule builder, not here; worlds on a stage; our Line and Maze builders served under `/service/`; nothing stored for anonymous users) and the UX review of the round-2 screens ("Critiques and what changed"). Decisions are D1, D2, …; round 5 settled the rest ("Open questions"). The rules quoted are the Rescue Line 2026 rules (`line2026.pdf`, last updated 2026-03-29).
 
+**Round 6 (after the first two slices).** The organizer wants **no change to the rules or the bundled graphs**: slice S0 (two inputs added to Line 2026) is dropped and its PR closed. *Checkpoint reached* becomes a judge-screen control that scores nothing; *Showed up* follows from the flow (the judge advancing); and controls can carry **"When … is … → action" rules** kept in the layout (D36, D37).
+
 **Round 5.** The organizer decided the last three open questions: (1) **the Erebus world editor is served by us, unmodified, under `/service/simulation/`** with a source link (option B, D33); the host-mode bridge goes to the upstream project as a pull request; the AGPL duties and the open licence question are written under "Licence of the served Erebus bundle"; (2) **the in-place editor is a docked inspector panel at the side, not a pop-up** (D34); (3) **the Judge screen tab shows the rule graph's Time limit read only** (D35). Slices that do not serve the Erebus bundle do not wait for the licence question.
 
 ## Intent
@@ -29,7 +31,7 @@ This design makes the judge screen **data**:
 ## Non-goals
 
 - Free-form screen design (colours, arbitrary positions, own widgets). The designer edits what the pages show; the app draws them.
-- Changing the rule graph editor, except the two input additions in "Proposed changes to the bundled graphs".
+- Changing the rule graph editor or any bundled graph. The judge screen only reads the rules (D37).
 - Soccer, Technical Challenge (keeps its own form).
 - A native app. The judge screen stays a web page that can be installed to the home screen.
 
@@ -89,7 +91,7 @@ Round 1 decisions are kept unless marked "changed" or "replaced".
 | D15 | Maps with judged runs stay locked (geometry and elements). Duplicate the map to change it | Same rule as today |
 | D16 | **Replaced (organizer A).** Linear and floating tiles are **computed**, never set by hand (see "Maze: linear and floating tiles") | Same as the old CMS; fewer wrong answers |
 | D17 | Judge-mode styling: 16 px text, 48 px targets with 56 px for the main controls, a darker orange for filled orange (`#c24814`, 5.0:1 with white) until #596 changes `--accent` | #596 |
-| D18 | Checkpoint not reached does not end the run: *Robot moved on* / *The run ended here* (only the second closes later stretches). No designer setting for it | Rule 5.5.5 |
+| D18 | Checkpoint not reached does not end the run: *Robot moved on* / *The run ended here* (only the second closes later stretches). *Checkpoint reached* is a judge-screen control (D36), not a rule input: the graph pays every stretch by its lack of progress as it does today. The question and its two answers are fixed; what the answers do is a rule of the control (D36) | Rule 5.5.5 |
 | D19 | The evacuation zone is part of the last stretch's round: that round also shows the victims and the exit; lack of progress there lowers the multiplier by 0.05 each | Rule 5.6.8 |
 | D20 | End of game is the primary button while the game runs; Check and sign becomes primary after it | Avoid an early finish |
 | D21 | **Replaced (organizer 6, correction).** The server's number is the official one and is shown to the judge **before** anyone signs (see "The signed number and the server's number") | A signature on a number nobody stands behind is worthless |
@@ -102,20 +104,20 @@ Round 1 decisions are kept unless marked "changed" or "replaced".
 | D28 | **New (organizer 5, 3).** "Not correct" on the start screen **blocks** the run until it is fixed (inspection, team name, robot photo, team photo). **Nobody can continue past a blocked check, not even the head judge**: it must be fixed (photo, team, inspection) before the run can start | The wrong robot must not be scored |
 | D30 | **New (review).** One rule for an input on no page: yes/no and numbers show under "Other inputs"; an input that needs an element and has no element type is 0 for every run; both are To dos with the same words everywhere | A to-do must lead to its fix; "score 0" for a penalty quietly favours teams |
 | D31 | **New (review).** The element types (which input a type fills, the values it assigns, the flags that change linear / floating) are part of the rule-set version (D25), as are the graph and its constants. The cosmetic rest of the layout (labels, order, which page an input is on) is saved with the rule set and carries no version of its own. A layout-only save bumps nothing and shows its own timestamp; a change the evaluator reads makes a rule version and re-scores (D24), after a dialog that counts the effect | "Rules changed" pills must mean something; routine saves need no dialog |
-| D32 | **New (review).** Limits, the input Advance sets and the Team name check are rules, shown read only in the designer | A screen setting must not change points |
+| D32 | **New (review).** Limits and the Team name check are rules, shown read only in the designer | A screen setting must not change points |
 | D29 | **New (organizer D, 6, 7).** `/service/` serves **our own Line and Maze map builders** publicly, in the browser only (no login, nothing stored on our server), next to the Erebus Simulation world editor. Inside a tournament the same builders save into the stage, which needs a login | The old CMS offered its editors at `/service`; the committee wants them back, and ours are the ones tournaments use |
 | D33 | **New (round 5, organizer).** The Erebus Simulation world editor is **served by us, unmodified, under `/service/simulation/`** (option B), with a visible "Source and licence" link and the pinned upstream commit. The host-mode bridge (`?host=1`, postMessage) is an upstream pull request; no editor code is copied into this repository | The committee's editor is what organizers expect; the stage page can embed it; keeping it an unmodified separate program keeps the AGPL duties small (see the Licence section) |
 | D34 | **New (round 5, organizer).** The in-place editor is a **docked inspector panel** beside the preview (never a pop-up): clicking an element in the preview selects it in the panel, and so does a Check or a Not placed entry; Esc clears the selection. The Not placed and Checks cards stay visible | A pop-up covers what you edit and moves around; a docked panel is stable and keyboard friendly |
 | D35 | **New (round 5, organizer).** The Judge screen tab shows the **rule graph's Time input limit, read only** (e.g. "Run limit 08:00 · from the rules · change it in the rule builder"), on the Start page's clock card and the Scoring page's clock block, so the organizer sees what the judge's clock will do. It is never edited here (D9, D32) | One place decides the limit; the designer shows what the rules say |
+| D36 | **New (round 6, organizer).** **Controls and conditions.** A *control* is something the judge taps that is not a graph input: *Checkpoint reached* (✓ Yes / ✕ No) is the first. It is created and placed in the designer, stored in the layout, and **scores nothing by itself**. A control can carry a small list of rules, **"When <control> is <value> → <action>"**, with three actions: **advance** (go on to the next round), **add N to an input** (for example one Lack of progress), **set an input to a value** (for example 3). They are applied in the browser and **recalculated by the server from the judge log** (the log holds the control values, never the effects). Rules that touch a score are rule-version data (D31) | The organizer wants "not reached → one more lack of progress" without touching the graph |
+| D37 | **New (round 6, organizer).** **Showed up follows from the flow; no graph input is added.** The Start page's clock may be started although the team did not come. As long as the judge does not go on, the run has no scored result: it is a no show and scores 0 (the existing No show, locked). Advancing to the next page makes the run count as showed up. Line 2026 adds its 5 points to every run that is scored, as it does today (constant `fx_5.out` into `sum_raw`, no input), so the 5 points arrive when the judge advances and the run is scored. A graph that has a *Showed up* input of its own (Line Entry 2026, `in_showed`) gets it set to yes by Advance | The user does not want the rules changed; the flow already carries the meaning |
 
-## Proposed changes to the bundled graphs
+## The bundled graphs are not changed
 
-Both are small and were checked: with them the Line 2026 graph passes the graph check (only the note that a new input has no entry) and the Python and the JavaScript evaluators give the same score on a sample run.
+Round 5 proposed two input additions to Line 2026 (*Checkpoint reached* as a stretch field with an If, *Showed up* as a tick with an If). The organizer decided against any change to the rules, so slice S0 and its PR are dropped. What they were for is done on the judge screen:
 
-1. **Checkpoint reached.** Add a `tick` field `reached` ("Checkpoint reached") to the list input *Stretches between checkpoints* (`in_stretches`), and insert one **If** node: `t_stretch.points → If(then)`, `If(else) ← Number 0`, `If(condition) ← in_stretches.reached`, `If → t_stretch.out` (the Sum). The If lifts over the column like every other node. A stretch then pays its tiles × points per try only when its checkpoint was reached; today every stretch pays whether the robot reached its checkpoint or not. The last stretch (`list1`) has no checkpoint and needs no field. 3 new nodes, 4 links changed or added.
-2. **Showed up.** Add a `tick` input "Showed up" and replace the constant `fx_5` (5) into `sum_raw` with `If(showed up, 5, 0)`. Placed on the Start page: advancing sets it to yes.
-
-Both are rule-set changes, so saving them re-scores the stage (D24); the layout carries a `legacy` value per added input ("for runs judged before this input existed: yes") so a re-score does not zero stretches.
+1. **Checkpoint reached** is a **control** (D36). Line 2026's `in_stretches` has the fields *Tiles* and *Lack of progress* only, and the graph pays every stretch by its lack of progress (5, 3, 1, 0 points a tile), whether the checkpoint was reached or not; that stays. The control is kept in the judge log per round (`controls.reached["cp:1"] = true | false`) and does what its rules say (see "Controls and conditions"). A graph that does have the field (Line Entry 2026 has `in_stretches.reached`) lets the control **fill** it: the layout's `fills` maps *Yes* to the tick.
+2. **Showed up** is **the flow** (D37): no input. What was found: Line 2026 has no *Showed up* input and no judge-settable path to the 5 points. The 5 points are the Number `fx_5.out` ("Showed up: 5") added into `sum_raw.out` unconditionally. The score is therefore 5 or more for every run that is scored, and 0 for a run that is never scored. The judge screen makes that the rule: not advanced → no show, 0; advanced → scored, 5 included. (The old screens' *Showed up* check box is read by `adapters/line.py` as `line.showed_up`, but Line 2026 has no input bound to it, so the box scores nothing there.)
 
 **The run limit is not a screen setting.** The screens read the rule graph's Time input `limit`; the organizer changes it in the rule builder when needed (the bundled graphs stay as they are). Saving such a change re-scores the stage like any rule change (D24).
 
@@ -156,8 +158,40 @@ Three fixed pages as a segmented control: **Start**, **Scoring**, **Summary and 
 - **Checks**: Must fix / To do / Note pills, folded passes, each a button that selects the region in the preview.
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), "Unsaved changes", **Save judge screen**, "Preview as the judge…", `⋯` menu with "Start again from a template…".
 - **Save** (D31): a layout-only save (labels, order, pages) saves directly with "Saved. No score changes.", shows "Judge screen saved 14:32" and does not bump the rules version. A change the evaluator reads (element values, score-affecting flags) opens a dialog titled "Save and re-score 31 runs?" in warn styling: what changed; the effect ("16 scores change: 9 signed, 2 corrected by hand (the correction is overwritten). Rankings of Round 1 and Round 2 change for 3 teams."); "Old scores stay in each run's history."; buttons "Show the 16 runs", "Cancel", "Re-score 31 runs".
-- **What is a rule, not a screen setting (D32)**: limits (Lack of progress, the run limit), which input Advance sets (Showed up) and the Team name check are not editable here; they are shown read only with a link to the graph. The photo checks follow the tournament (shown when it has inspection photos). Element-type values that change points carry a "Changes scores" pill.
+- **What is a rule, not a screen setting (D32)**: limits (Lack of progress, the run limit), the **Time limit** (D35) and the Team name check are not editable here; they are shown read only with a link to the graph. The photo checks follow the tournament (shown when it has inspection photos). Element-type values that change points carry a "Changes scores" pill.
 - States: an input removed from the rules (a Note), a save conflict ("Someone saved after you opened it. Reload.").
+
+### Controls and conditions (D36)
+
+**Controls.** *Add a control* in the Pages designer makes a yes/no control (name, which page and region it appears in, per round or once). The Line starter layout has *Checkpoint reached* in every round. A control scores nothing: it has no graph input behind it unless the graph has a matching field and the layout says `fills` (Line Entry).
+
+**Rules, in the docked inspector (D34).** Selecting a control shows, under its label and place, a list of rules:
+
+```text
+When  Checkpoint reached  is  Yes   →  Advance to the next round
+When  Checkpoint reached  is  No    →  Add 1 to  Lack of progress
+                                       Set  ▾  Lack of progress  to  3
+                                       [+ Add a rule]   [+ Add an action to this rule]
+```
+
+Each rule is *when <control> is <value>* followed by one or more actions. The three actions:
+
+| Action | What it does | Applies to |
+|---|---|---|
+| **Advance** | Goes on to the next round (or the next page after the last round). The judge can still go back. A screen movement: no score effect and not recomputed by the server | the control's round |
+| **Add N to an input** | The input's value is the judge's own entry plus N, for the control's own row (the stretch the control is on) when the input is a list field, or the whole input when it is a count | Count, Capped count, a List's number or count field |
+| **Set an input to a value** | The input's value is that value, whatever the judge entered; the judge's stepper shows the value locked, with the reason | the same |
+
+**Semantics (so browser and server agree).**
+- The judge log holds the **control values** (`controls.<id>.<row>` = `true`/`false`/unset), and the **events** that changed them. It never holds the effect.
+- The effect is **derived**: for each input, start from the judge's own entry; apply every rule whose control is currently at its value, in layout order: *add* adds (they sum), *set* replaces (a later set beats an earlier one; set beats add). So tapping No then Yes again removes the effect, **Undo** takes it back, and a re-score or a server check gets the same number from the same log.
+- The browser derives it with `static/js/judge/controls.js`, the server with `rescue/judge/controls.py`, both before the graph is evaluated; a parity test runs the same fixtures through both (`rescue/tests/fixtures/judge_controls.json`).
+- A derived value is clamped to the input's limits like a typed one; an action that cannot produce a legal value is a **Must fix** at save.
+- *Advance* is a screen action: when the control is set from another device or a re-score, nothing moves.
+
+**Where it is stored and how it is versioned.** In the layout under `controls` (not in the graph). The rules that touch a score (*add*, *set*) are part of the score-affecting layout (D31): saving them bumps the rule version, shows a "Changes scores" pill on the control, and opens the "Save and re-score N runs?" dialog. A control's label, place and an *advance*-only rule are cosmetic.
+
+**Checks** (Must fix / To do / Note): the input of an action is not in the graph (Must fix); the value is outside the input's limits or not whole (Must fix); a control's rule targets a list field of a row source the control is not on (Must fix); two controls *set* the same input (Note: the later wins); an *advance*-only rule on the last round (Note). A control with no rules is fine.
 
 ### Elements (element types)
 
@@ -178,7 +212,7 @@ Built-in types can be edited (and reset to the committee's values) but not delet
 
 | League | Scoring page |
 |---|---|
-| Line | One sequence, one round per checkpoint stretch (Lack of progress, Checkpoint reached) plus the last round from *Stretch from last checkpoint*, which also shows *Victims in the order rescued* and *Exit bonus reached* (D19). On the map: Gap, Speed bump, Intersection, Ramp, Obstacle, Seesaw. Start page: Showed up. Clock: Time. |
+| Line | One sequence, one round per checkpoint stretch (Lack of progress, Checkpoint reached) plus the last round from *Stretch from last checkpoint*, which also shows *Victims in the order rescued* and *Exit bonus reached* (D19). On the map: Gap, Speed bump, Intersection, Ramp, Obstacle, Seesaw. Start page: no input (Advance makes the run count as showed up, D37). Control: *Checkpoint reached* with its rules (D36). Clock: Time. |
 | Maze | Panel: *Lack of progress*, *Misidentified victims*, *Exit bonus reached*. The selected-tile card: blue-tile visits, the selected victim's kits (capped by its state), the computed Linear / Floating. On the map: Checkpoint, Speed bump, Ramp, Stair, Blue tiles (a ×n chip), Victims (Identified). Clock: Time. |
 | Simulation | Panel: Score, Time, both typed from the simulator (the clock is a reference). No map. |
 
@@ -193,14 +227,14 @@ The judge account sees **its** runs (the seats on `RunPerson`), by time. A runni
 - **Four checks**: *Inspection approved* (only when the tournament has inspections; read only from the existing gate), *Team name*, *Robot photo*, *Team photo*, each with **That's correct** (→ *Confirmed ✓*, Undo) and **Not correct…** (reason, note). **Not correct blocks the run** (D28): the card turns red with what to do ("Blocked: wrong robot photo. Ask the inspection desk to correct it.") and **Check again** reloads it from the server. **There is no override: nobody, not even the head judge, can start the run until the check is fixed** (photo, team name, inspection). The server refuses Advance too. "Another team is here" opens that team's run instead. **Confirm all** confirms the checks that are not blocked.
 - **Run clock** (D9): status flag, elapsed time, time left, scheduled time and lateness, **Start clock** (confirm pop-up), **Correct the start time…** (minutes earlier, required reason). The limit is "from the rules' Time input".
 - **No show** (confirm; score 0, locked, next run offered). If the team is absent the judge starts the clock; at the limit it stops, a banner says so and No show becomes the solid primary action.
-- **Advance** ("Team is here · start scoring →"): enabled when every shown check is confirmed and none is blocked; it sets *Showed up* (the 5 points), sets the run to `running`, and opens the Scoring page with the clock still running.
+- **Advance** ("Team is here · start scoring →"): enabled when every shown check is confirmed and none is blocked; it makes the run count as showed up (D37: until then the run is a no show and scores 0; where the graph has a *Showed up* input, Advance sets it to yes), sets the run to `running`, and opens the Scoring page with the clock still running.
 - Portrait and phone: the clock card comes first.
 
 ### 3. Scoring page
 
 - **Header**: breadcrumb, clock block (flag, elapsed, left, Start clock), the sync pill.
 - **Map** (Line `line-score.html`, Maze `maze-score.html`): elements are chips with a check box and a full word, 52 px tall; tapping toggles. Tiles outside the current stretch stay tappable with a toast that names the stretch. The current stretch has a 4 px frame. **No side list repeats these elements** (D8).
-- **Panel, Line**: *Stretch 2 of 4* heading with a status pill, round dots with ✓ / ✕, the stretch label and tiles, **Lack of progress** (− n + full width, 56 px) with "Try 2 · 3 points per tile", **Checkpoint n reached** (✓ Yes / ✕ No), previous / next. **No** asks "Robot moved on to the next checkpoint" or "The run ended here" (D18). The last round adds *Victims in the order rescued* (+ Live / + Dead with "counts / does not count yet") and *Exit bonus reached* (D19).
+- **Panel, Line**: *Stretch 2 of 4* heading with a status pill, round dots with ✓ / ✕, the stretch label and tiles, **Lack of progress** (− n + full width, 56 px) with "Try 2 · 3 points per tile", **Checkpoint n reached** (a control: ✓ Yes / ✕ No; its rules apply at once, D36), previous / next. **No** asks "Robot moved on to the next checkpoint" or "The run ended here" (D18). The last round adds *Victims in the order rescued* (+ Live / + Dead with "counts / does not count yet") and *Exit bonus reached* (D19).
 - **Panel, Maze**: the **selected tile** card (blue-tile visits − / +; the selected victim's kits with their cap; computed Linear / Floating and the points a victim there pays), run totals, progress. Black tiles show "Black tile · no entry" and cannot be scored.
 - **Phone**: the panel first, the map under it as an overview; tapping a tile opens a bottom sheet with its elements.
 - **Simulation** (`sim-score.html`): panel only; clock as a reference; Score (keypad); Time typed from the simulator; a clamp note.
@@ -244,13 +278,18 @@ The cases that are left, and what happens:
     { "id": "black", "name": "Black tile", "place": "tile", "builtin": true,
       "scored_by": null, "no_entry": true, "virtual_wall": true }    // not scored
   ],
+  "controls": {                               // D36: taps that are not graph inputs; kept in the layout
+    "reached": { "label": "Checkpoint reached", "kind": "yesno", "per": "round",
+                 "fills": null,                                          // Line Entry: { "input": "in_stretches", "field": "reached" }
+                 "when": [ { "is": true,  "do": [ { "op": "advance" } ] },
+                           { "is": false, "do": [ { "op": "add", "input": "in_stretches", "field": "lop", "n": 1 } ] } ] }
+  },
   "inputs": {                                 // how the judge enters each graph input
     "in_exit":      { "enter": "panel" },
-    "in_showed_up": { "enter": "start", "legacy": true },             // set when the run starts
     "time1":        { "enter": "clock" },
     "in_stretches": { "rows": "stretches",
                       "fields": { "tiles": "map",
-                                  "lop": "judge", "reached": { "by": "judge", "legacy": true } } },
+                                  "lop": "judge" } },
     "list1":        { "rows": "last_stretch", "fields": { "tiles": "map", "lop": "judge" } },
     "in_order":     { "rows": "added", "limit": { "kind": { "live": "map.live_victims", "dead": "map.dead_victims" } } },
     "in_victims":   { "rows": "element:victim",                      // Maze
@@ -258,9 +297,9 @@ The cases that are left, and what happens:
                                   "scored": "judge-on-map", "kits": "judge" } }
   },
   "pages": {
-    "start":   { "checks": ["inspection", "team", "robot_photo", "team_photo"], "advance_sets": ["in_showed_up"] },
+    "start":   { "checks": ["inspection", "team", "robot_photo", "team_photo"], "advance_sets": [] },   // inputs Advance sets to yes: only a graph with its own Showed up input (Line Entry: ["in_showed"])
     "scoring": { "rounds": { "over": ["in_stretches", { "input": "list1", "as": "last", "also": ["in_order", "in_exit"] }],
-                             "fields": ["lop", "reached"], "highlight": true, "ask_on_no": true },
+                             "fields": ["lop"], "controls": ["reached"], "highlight": true, "ask_on_no": true },
                  "labels": { "lop": "Lack of progress" }, "show_points_per_try": true },
     "summary": { "groups": [ { "title": "On the map", "inputs": ["in_gap", "…"] } ] }
   }
@@ -279,8 +318,9 @@ A scored element type's `scored_by.input` is the graph input it feeds and `value
               "blocked": [], "advanced_at": "…" },
   "clock":  { "started_at": "…", "start_correction": { "minutes": 3, "reason": "…" }, "ended_at": "…", "seconds": 287 },
   "inputs": { "in_gap": { "gap@1,0,0#0": true },
-              "in_stretches": { "cp:1": { "lop": 0, "reached": true }, "cp:2": { "lop": 1, "reached": false } },
+              "in_stretches": { "cp:1": { "lop": 0 }, "cp:2": { "lop": 1 } },
               "list1": { "last": { "lop": 2 } }, "in_order": [ { "kind": "live" } ], "in_exit": false },
+  "controls": { "reached": { "cp:1": true, "cp:2": false } },        // D36: values only; effects are derived
   "events": [ { "seq": 17, "t": "…", "op": "set", "input": "in_gap", "row": "gap@1,0,0#0", "value": true } ],
   "signatures": { "judge": { … }, "captain": { … },
                   "signed": { "score": 420, "rule_version": 3, "at": "…" } },   // audit only
@@ -290,9 +330,9 @@ A scored element type's `scored_by.input` is the graph input it feeds and `value
 
 `RescueRun.score` is always the **current** rules' result (D24). `signatures.signed` and `score_history` are the audit trail, read by the run page and the summary ("Signed with 420 under rules version 3 · now 435 under version 4"). The `layout` pin of round 1 is gone.
 
-**From judge input to `run_value`** (`rescue/judge/values.py`, replacing the league adapters): for each graph input, take its layout entry: a `ticks` input becomes one `{done}` row per placed element of its element type in path or key order (weighted items repeat); a `tick`/`count`/`capped` takes the entered value; `time` takes the clock's seconds; a `list` takes its rows from the row source (checkpoints cut the path; placed victims; judge-added) and merges, per field, the value **from the map** (tiles in the stretch, victim type and state from the element type, tile type from the computed linear flag) with the value **from the judge** (by row id). The result is `{input node id: value}`, which is what `evaluate()` reads. Unknown element ids, missing rows and out-of-limit values are `InvalidJudgeLog`. The league adapters shrink to the **row builders**.
+**From judge input to `run_value`** (`rescue/judge/values.py`, replacing the league adapters): for each graph input, take its layout entry: a `ticks` input becomes one `{done}` row per placed element of its element type in path or key order (weighted items repeat); a `tick`/`count`/`capped` takes the entered value; `time` takes the clock's seconds; a `list` takes its rows from the row source (checkpoints cut the path; placed victims; judge-added) and merges, per field, the value **from the map** (tiles in the stretch, victim type and state from the element type, tile type from the computed linear flag) with the value **from the judge** (by row id). The layout's control rules are then applied (`rescue/judge/controls.py`: add, set; see "Controls and conditions") and the result is `{input node id: value}`, which is what `evaluate()` reads. Unknown element ids, missing rows and out-of-limit values are `InvalidJudgeLog`. The league adapters shrink to the **row builders**.
 
-**Run state and signatures.** `RunSignature(run, role, name, image, signed_at)` (role `judge` or `captain`; the captain's row may instead hold `reason`, and holds `agrees` and `comment`). Run status: `pending` → `running` (Advance) → `scored` (Submit) → `signed` (both signatures); `no_show`. **Re-scoring**: `rules/rescore.py` today leaves signed runs, hand-corrected runs and runs without a judge log alone and re-scores only when asked. Under D24 it runs when a rule version is saved and re-scores **signed runs and hand-corrected runs too**: the new value **overwrites** a hand correction and `score_history` keeps the old value (marked "corrected by hand"); runs without a judge log (imported, typed in by hand) cannot be re-scored and stay as they are, listed.
+**Run state and signatures.** `RunSignature(run, role, name, image, signed_at)` (role `judge` or `captain`; the captain's row may instead hold `reason`, and holds `agrees` and `comment`). Run status: `pending` (no show if never advanced: score 0) → `running` (Advance: the run counts as showed up) → `scored` (Submit) → `signed` (both signatures); `no_show`. **Re-scoring**: `rules/rescore.py` today leaves signed runs, hand-corrected runs and runs without a judge log alone and re-scores only when asked. Under D24 it runs when a rule version is saved and re-scores **signed runs and hand-corrected runs too**: the new value **overwrites** a hand correction and `score_history` keeps the old value (marked "corrected by hand"); runs without a judge log (imported, typed in by hand) cannot be re-scored and stay as they are, listed.
 
 **Sync API** (judge pages only): `GET judge/runs/` (list and fresh bundles); `GET judge/runs/<id>/bundle` (run, team, photos, layout, graph, map rows, the draft); `PUT judge/runs/<id>/draft` (events from sequence number n; idempotent; `409` when another device changed the run); `POST judge/runs/<id>/check` (inputs → the server's score and breakdown, nothing stored as final); `POST judge/runs/<id>/submit` (inputs and signatures; the server recomputes and answers the authoritative score).
 
