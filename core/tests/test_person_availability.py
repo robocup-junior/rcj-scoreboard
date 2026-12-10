@@ -25,6 +25,7 @@ from core.tests.person_page_helpers import person_page_data
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
+from soccer.models.referee import has_covering_availability
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
@@ -534,6 +535,25 @@ def test_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window(
     )
     assert response.status_code == 302
     assert _local(person) == [f"{_day(t, offset):%d} {hours}" for offset, hours in expected]
+
+
+def test_extending_overnight_hours_keeps_an_assigned_match_covered(host_client, assigned):
+    t, person, match = assigned.tournament, assigned.person, assigned.match
+    first_day, second_day = _day(t, 0), _day(t, 1)
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    person.availability.all().delete()
+    _past_midnight(person, first_day)
+    match.scheduled_start = datetime.datetime.combine(first_day, datetime.time(23, 50), tzinfo=tz)
+    match.save(update_fields=["scheduled_start"])
+    assert has_covering_availability(assigned.referee, match)
+
+    iso = second_day.isoformat()
+    edit = {f"from_{iso}": "00:00", f"to_{iso}": "03:00"}
+    response = _person_page(host_client, t, person, **edit)
+
+    assert response.status_code == 302
+    assert _local(person) == [f"{first_day:%d} 20:00-03:00"]
+    assert has_covering_availability(assigned.referee, match)
 
 
 def test_an_overnight_edit_asks_before_leaving_a_match_uncovered(host_client, assigned):

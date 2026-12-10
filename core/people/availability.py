@@ -9,6 +9,8 @@ import zoneinfo
 
 from django.core.exceptions import ValidationError
 
+from core.calendar.availability import merge
+
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
     """``start``-``end`` on ``tz``'s wall clock; the end date shows only when the day differs."""
@@ -166,6 +168,15 @@ def _day_edits(person, picks, days):
         else:
             remove.append(row)
             remnants.update(remaining)
+    # A match spanning midnight needs one covering row. Rejoin hours that meet at the cut.
+    remnant_starts = {start for start, _ in remnants}
+    remnant_ends = {end for _, end in remnants}
+    adjoining = {
+        window for window in wanted if window[0] in remnant_ends or window[1] in remnant_starts
+    }
+    if adjoining:
+        wanted -= adjoining
+        remnants = set(merge(remnants | adjoining))
     return kept, remove, sorted((wanted | remnants) - set(kept))
 
 
