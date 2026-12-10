@@ -18,7 +18,7 @@ from core.tests.factories import (
 )
 from core.tests.test_auth_views import LOGIN_URL, _challenge, _verify
 from core.web.landing import post_login_url
-from tests.helpers import give_permission
+from tests.helpers import get_home, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -69,16 +69,16 @@ def test_next_wins_over_the_active_tournament(client):
     assert _verify(client, user, _challenge(client))["Location"] == "/accounts/settings/"
 
 
-def test_sign_in_lands_in_the_tournament_and_counts_as_the_landing(client):
+def test_sign_in_lands_in_the_tournament_and_home_stays_reachable(client):
     cache.clear()  # the login rate limit
     tournament = _live()
     user = UserFactory()
     client.post(LOGIN_URL, {"email": user.email})
     assert _verify(client, user, _challenge(client))["Location"] == _dashboard(tournament)
-    assert client.get(HOME).status_code == 200
+    assert get_home(client).status_code == 200
 
 
-def test_reviewer_sign_in_counts_as_the_active_tournament_landing(client):
+def test_reviewer_sign_in_lands_in_my_reviews_and_home_stays_reachable(client):
     from core.tests.test_landing import _my_reviews, _reviewer
 
     cache.clear()
@@ -86,7 +86,7 @@ def test_reviewer_sign_in_counts_as_the_active_tournament_landing(client):
     user, _, _ = _reviewer(tournament)
     client.post(LOGIN_URL, {"email": user.email})
     assert _verify(client, user, _challenge(client))["Location"] == _my_reviews(tournament)
-    assert client.get(HOME).status_code == 200
+    assert get_home(client).status_code == 200
 
 
 @pytest.mark.parametrize("next_url", ["/", "/?view=all", "http://testserver/"])
@@ -96,12 +96,16 @@ def test_next_home_is_not_overridden_by_the_active_tournament(client, next_url):
     user = UserFactory()
     client.post(LOGIN_URL, {"email": user.email, "next": next_url})
     assert _verify(client, user, _challenge(client))["Location"] == next_url
-    assert client.get(next_url).status_code == 200
+    # The browser follows the redirect with the sign-in page as referer (a page of this site).
+    assert (
+        client.get(next_url, headers={"referer": "http://testserver/accounts/login/"}).status_code
+        == 200
+    )
 
 
 def test_a_private_tournament_is_only_used_for_its_members(client):
     tournament = _live(is_public=False)
-    assert client.get(HOME).status_code == 200
+    assert get_home(client).status_code == 200
     assert post_login_url(UserFactory()) == settings.LOGIN_REDIRECT_URL
     assert post_login_url(UserFactory(is_superuser=True)) == settings.LOGIN_REDIRECT_URL
     member = _member(tournament)
@@ -132,7 +136,7 @@ def test_one_own_tournament_is_the_landing_even_when_not_active(client):
     _live()  # an unrelated one running now doesn't change it
     client.post(LOGIN_URL, {"email": host.email})
     assert _verify(client, host, _challenge(client))["Location"] == _dashboard(own)
-    assert client.get(HOME).status_code == 200
+    assert get_home(client).status_code == 200
 
 
 def test_next_wins_over_the_own_tournament(client):
@@ -142,11 +146,11 @@ def test_next_wins_over_the_own_tournament(client):
     assert _verify(client, host, _challenge(client))["Location"] == "/accounts/settings/"
 
 
-def test_one_own_tournament_is_where_root_lands_once(client):
+def test_one_own_tournament_is_where_root_lands(client):
     own = TournamentFactory()
     client.force_login(_member(own))
     assert client.get(HOME)["Location"] == _dashboard(own)
-    assert client.get(HOME).status_code == 200
+    assert get_home(client).status_code == 200
 
 
 def test_two_own_tournaments_fall_back_to_the_active_one():
@@ -190,7 +194,7 @@ def test_a_host_of_two_lands_in_the_active_one(client):
     assert post_login_url(host) == _dashboard(running)
     client.force_login(host)
     assert client.get(HOME)["Location"] == _dashboard(running)
-    assert client.get(HOME).status_code == 200
+    assert get_home(client).status_code == 200
 
 
 def test_a_host_with_none_active_lands_in_the_upcoming_one_else_the_last_past_one():
@@ -242,31 +246,43 @@ def test_the_day_boundary_is_the_tournaments_own():
 
 
 @pytest.mark.parametrize("signed_in", [False, True])
-def test_root_lands_in_the_tournament_once_then_home_stays_reachable(client, signed_in):
+def test_root_lands_in_the_tournament_every_time_and_home_stays_reachable(client, signed_in):
     tournament = _live()
     if signed_in:
         client.force_login(UserFactory())
     response = client.get(HOME)
     assert response.status_code == 302
     assert response["Location"] == _dashboard(tournament)
-    assert client.get(HOME).status_code == 200
+    assert get_home(client).status_code == 200
 
 
-def test_a_head_request_does_not_use_up_the_landing(client):
+def test_a_second_visit_from_outside_in_the_same_session_lands_again(client):
+    # A phone that never closes its browser: the bookmark at 13:00 lands like the one at 09:00.
     tournament = _live()
-    assert client.head(HOME)["Location"] == _dashboard(tournament)
+    for _ in range(3):
+        assert client.get(HOME)["Location"] == _dashboard(tournament)
+        assert client.get(HOME, headers={"referer": "https://example.com/"})["Location"] == (
+            _dashboard(tournament)
+        )
+    assert "landed" not in client.cookies
+
+
+def test_the_logo_and_home_link_from_inside_the_site_do_not_redirect(client):
+    tournament = _live()
     assert client.get(HOME)["Location"] == _dashboard(tournament)
-    assert client.get(HOME).status_code == 200
+    inside = f"http://testserver{_dashboard(tournament)}"
+    for _ in range(2):
+        assert client.get(HOME, headers={"referer": inside}).status_code == 200
 
 
-def test_the_next_active_tournament_lands_once_more(client):
+def test_the_next_active_tournament_is_where_root_lands_next(client):
     first = _live()
     assert client.get(HOME)["Location"] == _dashboard(first)
     first.is_archived = True
     first.save()
     second = _live()
     assert client.get(HOME)["Location"] == _dashboard(second)
-    assert client.get(HOME).status_code == 200
+    assert get_home(client).status_code == 200
 
 
 def test_a_home_link_inside_the_site_never_redirects(client):
