@@ -31,7 +31,7 @@ from soccer.models import (
 )
 from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
-from soccer.schedule.problems import team_overlaps
+from soccer.schedule.clash_notices import clash_notices
 from soccer.services.advance import advance_state
 from soccer.stages.withdrawals import open_matches_of
 
@@ -43,8 +43,9 @@ class SoccerData:
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
-    #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
-    double_booked: list = field(default_factory=list)
+    #: The shared clash notices: a team in two places at once (red, M-C4b) or dangerously
+    #: close to its other schedule items (amber, SSC-024).
+    clash_notices: list = field(default_factory=list)
     #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
     next_rounds: dict = field(default_factory=dict)
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
@@ -165,7 +166,7 @@ def load(ctx: TodoContext) -> SoccerData:
             league.pk: final_ranking_published(league) and league.pk not in changed_places
             for league in leagues
         },
-        double_booked=team_overlaps(ctx.tournament),
+        clash_notices=clash_notices(ctx.tournament),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
         # Only people with a role read the unpublished-changes count (V8-20).
@@ -265,7 +266,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     follower = dict(pairwise(stages))
     for index, stage in enumerate(stages):
         out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
-    out.extend(_double_booked_items(league, stages, ctx, data))
+    out.extend(_clash_items(league, stages, ctx, data))
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
     out.extend(_referee_conflict_items(league, stages, ctx, data))
@@ -440,36 +441,33 @@ def _withdrawn_items(league, stages, ctx, data) -> list[TodoItem]:
     return out
 
 
-def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:
-    """ "Team X has two matches at the same time": open until the matches no longer overlap.
-
-    Placing a team twice at once is allowed with the red confirmation (M-C4b); this keeps it
-    on the list until someone moves one of the matches. The item disappears when resolved.
+def _clash_items(league, stages, ctx, data) -> list[TodoItem]:
+    """The shared clash notice as a to-do (SSC-024, Q6-5): "Resolve 3 matches of SIR Swiss that
+    are dangerously close to a team's other schedule items", and the same for a team in two
+    places at once. Confirmed clashes stay in the schedule, so the item stays open until the
+    matches are moved; dismissing it covers these matches only.
     """
     stage_index = {stage.pk: index for index, stage in enumerate(stages)}
     out = []
-    for team_id, first, second in data.double_booked:
-        if first.stage.league_id != league.pk or first.stage_id not in stage_index:
+    for notice in data.clash_notices:
+        stage = notice.stage
+        if stage.league_id != league.pk or stage.pk not in stage_index:
             continue
-        team = first.home_team if first.home_team_id == team_id else first.away_team
-        stage = next(s for s in stages if s.pk == first.stage_id)
         out.append(
             ctx.item(
-                key=f"league:{league.pk}:team_overlap:{team_id}:{first.pk}:{second.pk}",
+                key=notice.key,
                 league=league,
                 stage=stage,
                 phase=PHASE_STAGES + stage_index[stage.pk] * PHASE_STAGE_STEP + 8,
-                step="team_overlap",
-                title=f"{team.name} has two matches at the same time",
-                hint=f"{first.code} and {second.code} overlap. Move one of them.",
-                url=reverse(
-                    "soccer:match_schedule",
-                    kwargs={"slug": ctx.tournament.slug, "number": first.number},
-                ),
+                step=notice.kind,
+                title=notice.todo_title,
+                hint="",
+                url=notice.url,
                 cap=Cap.SCHEDULE_EDIT,
                 required=True,
-                due=first.scheduled_start,
+                due=notice.due,
                 done=False,
+                notice=notice,
             )
         )
     return out

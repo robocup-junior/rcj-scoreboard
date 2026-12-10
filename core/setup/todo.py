@@ -84,6 +84,8 @@ class TodoItem:
     during_event: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
+    #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
+    notice: object | None = field(default=None, compare=False, repr=False)
 
     @property
     def state(self) -> str:
