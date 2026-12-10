@@ -13,7 +13,8 @@ Every slice is one PR, stacked on #595 (`feat/rescue-rules-graph`) and on the sl
       ├─ S1 layout + element types ─┘                          ├─► S4 Judge screen tab (4a pages, 4b elements, 4c templates)
       │                                                        └─► S5 run list + start ─► S6 scoring ─► S7 summary + server check ─► S8 offline ─► S12 cutover
       ├─ R1 rule change re-scores every run (audit trail)   (independent)
-      └─ P1 public designers (Line, Maze) ─► P2 Simulation worlds + Erebus bridge   (independent of S*, needs M1 for Maze)
+      └─ P1 public designers (Line, Maze)   (independent of S*, needs M1 for Maze)
+      └─ P2a worlds on a Simulation stage ─► P2b Erebus bundle + bridge (only if option B is chosen)
 ```
 
 M1, R1 and P1 only need #595 and can start at once. S3 and S4 can be built in parallel after S2. S5 needs S2 only. Until S12 the three old judge screens keep working (S2 adds the new path next to the old one; parity tests prove both score alike).
@@ -22,7 +23,7 @@ M1, R1 and P1 only need #595 and can start at once. S3 and S4 can be built in pa
 
 **Goal.** The two input additions of the spec's "Proposed changes to the bundled graphs", so the judge screen has inputs for them.
 
-**Changes.** `rescue/rules/library/rcj-rule-sets.json` (Line 2026): the `reached` tick field on `in_stretches`; nodes `c_reach.otherwise` (Number 0) and `c_reach.out` (If) between `t_stretch.points` and `t_stretch.out`; the `in_showed_up` tick and `c_showed.out` (If(showed up, 5, 0)) replacing the constant into `sum_raw`. Library version bump so "Update from library" offers it. The Time `limit` of Line and Maze stays as the rules decide it (spec Open question 4: 300 s or 480 s is a separate rule-set change in the same file).
+**Changes.** `rescue/rules/library/rcj-rule-sets.json` (Line 2026): the `reached` tick field on `in_stretches`; nodes `c_reach.otherwise` (Number 0) and `c_reach.out` (If) between `t_stretch.points` and `t_stretch.out`; the `in_showed_up` tick and `c_showed.out` (If(showed up, 5, 0)) replacing the constant into `sum_raw`. Library version bump so "Update from library" offers it. The Time `limit` of Line and Maze is not touched: the organizer changes it in the rule builder (spec D9).
 
 **Tests.** `rescue/tests/test_rules_graph_line_2026.py`: a stretch whose checkpoint was not reached pays 0; the same stretch reached pays tiles × points; without Showed up the score is 5 lower; the graph check has no error (notes only). Hand-computed values.
 
@@ -44,9 +45,9 @@ M1, R1 and P1 only need #595 and can start at once. S3 and S4 can be built in pa
 
 ## S1. Layout format, element types, starter generator
 
-**Goal.** The layout document of the spec (element types, input placement, pages), stored with the rule set version, validated, and generated for any graph.
+**Goal.** The layout document of the spec (element types, input placement, pages), stored on the rule set (its score-affecting part hashed into the rule version, spec D31), validated, and generated for any graph.
 
-**Adds.** `rescue/rules/layout/model.py` (read and canonicalize `{format: "rcj-judge-layout", version: 2, graph_hash, element_types, inputs, pages}`; refuses a higher version like the graph model), `check.py` (problems: an input on no page and not on the map; an entry for a removed input; how-entered not allowed for the input type; a list input with no row source; a scored element type whose input is missing or of the wrong kind; values for a field the input does not have; a sequence whose list has no row source; levels Must fix / To do / Note), `starter.py` (generate a valid layout from a graph: from `binds` for the bundled sets, from input types otherwise: `ticks` → a custom marker element type placed on the map, tick → panel, count/capped → panel, time → clock, list → row source `added` with judge fields), `catalogue.py` (the built-in element types per league with their CMS tile fields and which are placeable: Line gap / intersection / seesaw from the tile, speed bump, obstacle, ramp, checkpoint; Maze checkpoint, speed bump, ramp, stair, blue tile, the four victim kinds, black tile, start, exit, wall). `rescue/rules/models.py`: `RescueRuleSetVersion.layout` JSONField (default `{}` = generate the starter), folded into `0001_initial.py`. `library.py` carries a layout beside each bundled definition (`rcj-rule-sets.json` key `layout`); copy-to-tournament and "Update from library" copy it. The content hash covers graph and layout. `RescueLayoutTemplate(tournament null = committee, name, league_type, description, layout)` for the Templates section (S4c).
+**Adds.** `rescue/rules/layout/model.py` (read and canonicalize `{format: "rcj-judge-layout", version: 2, graph_hash, element_types, inputs, pages}`; refuses a higher version like the graph model), `check.py` (problems: an input on no page and not on the map; an entry for a removed input; how-entered not allowed for the input type; a list input with no row source; a scored element type whose input is missing or of the wrong kind; values for a field the input does not have; a sequence whose list has no row source; levels Must fix / To do / Note), `starter.py` (generate a valid layout from a graph: from `binds` for the bundled sets, from input types otherwise: `ticks` → a custom marker element type placed on the map, tick → panel, count/capped → panel, time → clock, list → row source `added` with judge fields), `catalogue.py` (the built-in element types per league with their CMS tile fields and which are placeable: Line gap / intersection / seesaw from the tile, speed bump, obstacle, ramp, checkpoint; Maze checkpoint, speed bump, ramp, stair, blue tile, the four victim kinds, black tile, start, exit, wall). `rescue/rules/models.py`: `RescueRuleSet.layout` JSONField (default `{}` = generate the starter), folded into `0001_initial.py`; the version's content hash covers the graph and the score-affecting part of the layout only (element-type values and flags), so a label change creates no version. `library.py` carries a layout beside each bundled definition (`rcj-rule-sets.json` key `layout`); copy-to-tournament and "Update from library" copy it. `RescueLayoutTemplate(tournament null = committee, name, league_type, description, layout)` for the Templates section (S4c).
 
 **Tests.** `rescue/tests/test_layout_*.py`: read/canonicalize round trip; one test per check problem; the starter is valid for all seven bundled graphs and for a graph with a duplicated input (the duplicate is a to-do, not an error); `legacy` values; a built-in element type reset.
 
@@ -58,9 +59,9 @@ M1, R1 and P1 only need #595 and can start at once. S3 and S4 can be built in pa
 
 **Goal.** Spec D24: saving a new rule version re-scores every run of the stage, played and signed ones included; the re-scored value is official and rankings use it; the run keeps the history.
 
-**Changes.** `rescue/rules/rescore.py`: `plan()` no longer skips signed runs; it keeps skipping runs without a judge log (listed) and, per Open question 2, shows hand-corrected runs as "corrected by hand to X · the rules now give Y" (kept until the head judge reapplies or confirms). `apply()` runs when a rule version is saved for a stage (today the Re-score page does it on request: it stays as the preview with the list of changing runs), writes `score`, `raw_score`, `rule_version`, appends `{rule_version, score, at}` to `judge_log["score_history"]`, and records `signatures.signed = {score, rule_version, at}` once at signing (S7 writes it). The run page and run list read `score_history`: a "Rules changed" pill and "Signed with 420 under rules version 3 · now 435 under version 4". The rule set save dialog (graph editor now, Judge screen tab in S4) says how many scores change. Rankings read `score` as today. Signatures and status are never touched.
+**Changes.** `rescue/rules/rescore.py`: `plan()` no longer skips signed runs or hand-corrected runs: the new value overwrites a hand correction and `score_history` keeps the old value, marked "corrected by hand"; it keeps skipping runs without a judge log (listed). `apply()` runs when a rule version is saved for a stage (today the Re-score page does it on request: it stays as the preview with the list of changing runs), writes `score`, `raw_score`, `rule_version`, appends `{rule_version, score, at}` to `judge_log["score_history"]`, and records `signatures.signed = {score, rule_version, at}` once at signing (S7 writes it). The run page and run list read `score_history`: a "Rules changed" pill and "Signed with 420 under rules version 3 · now 435 under version 4". The rule set save dialog (graph editor now, Judge screen tab in S4) says how many scores change. Rankings read `score` as today. Signatures and status are never touched.
 
-**Tests.** A signed run is re-scored and keeps `signed`; the history has both entries; rankings use the new score; a run with no judge log stays and is listed; the dialog counts match.
+**Tests.** A signed run is re-scored and keeps `signed`; a hand-corrected run is overwritten and its history has the corrected value; the history has both entries; rankings use the new score; a run with no judge log stays and is listed; the dialog counts match.
 
 **Acceptance.** Changing a constant in the graph and saving updates every run of the stage; the run page shows the audit line.
 
@@ -96,11 +97,11 @@ M1, R1 and P1 only need #595 and can start at once. S3 and S4 can be built in pa
 
 ## S4. Judge screen tab
 
-The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages | Elements | Templates`. Shared: `rescue/rules/layout/views.py` (save a new `RescueRuleSetVersion` layout, refused when someone else saved first like the graph editor; the save dialog says what changes: layout only changes no score; a rule change re-scores, R1), `templates/rescue/judge_layout.html`.
+The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages | Elements | Templates`. Shared: `rescue/rules/layout/views.py` (save the layout, refused when someone else saved first like the graph editor; D31: a layout-only save saves directly and bumps nothing, "Saved. No score changes."; a change the evaluator reads opens "Save and re-score N runs?" with the effect counted (R1)), `templates/rescue/judge_layout.html`.
 
 ### S4a. Pages (the designer)
 
-**Adds.** `templates/rescue/judge_layout_pages.html`, `static/js/rescue_judge_designer.js` (+ modules under 1,000 lines each): the page switcher Start / Scoring / Summary and signing; the **live preview** that renders the real page components in a device frame (Tablet landscape / portrait / Phone) with sample data, using the same renderer as the judge screens (S6) in design mode; hover outlines, focusable regions, the **popover** per region with the settings of the spec (labels, which input it fills, limits, show points per try, what one round is per, ask on No, evacuation zone in the last round, map elements, victims limits, summary groups and order, the captain's agreement text); the Not placed to-do and "Add to…"; checks; Undo / Redo; "Preview as the judge…". `rescue/rules/layout/edit.py`: the operations as pure functions on the layout.
+**Adds.** `templates/rescue/judge_layout_pages.html`, `static/js/rescue_judge_designer.js` (+ modules under 1,000 lines each): the page switcher Start / Scoring / Summary and signing; the **live preview** that renders the real page components in a device frame (Tablet landscape / portrait / Phone) with sample data, using the same renderer as the judge screens (S6) in design mode; hover outlines, focusable regions, the **non-modal popover** per region (beside the region, never over Not placed / Checks, moves when another region is clicked) with the settings of the spec (limits and the input Advance sets are read only, D32) (labels, which input it fills, limits, show points per try, what one round is per, ask on No, evacuation zone in the last round, map elements, victims limits, summary groups and order, the captain's agreement text); the Not placed to-do and "Add to…"; checks; Undo / Redo (the button names what it undoes); two outline styles (editable / fixed) on by default, one Tab stop with arrow keys between regions, `beforeunload` with unsaved changes; `Fit | Actual size` and a State pick list; one count function shared with the map builder; "Preview as the judge…". `rescue/rules/layout/edit.py`: the operations as pure functions on the layout.
 
 **Tests.** Unit: the operations; browser: click a region, change a label, see it in the preview; move an element type from the map to the panel; add a Not placed input to a page; keyboard (Tab through regions, Enter, Esc); Undo.
 
@@ -116,7 +117,7 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 
 ### S4c. Templates
 
-**Adds.** The Templates section: list (committee and own), description and structure sketch, "Use this template" (confirm; unknown inputs become Not placed), "Save the current judge screen as my template", rename, delete; the committee templates ship in `rescue/rules/library/rcj-layout-templates.json` and load with the library (`library.py`), like the rule sets.
+**Adds.** The Templates section: list (this league's committee templates and own), description and structure sketch, "Preview" (the template in the Pages preview, nothing written) and "Replace the judge screen" (the confirm lists what changes; never removes an element type placed on a map; toast with Undo; origin shown under the title and "Update available · See what changed · Update" when the committee changes it), "Save the current judge screen as my template", rename, delete; the committee templates ship in `rescue/rules/library/rcj-layout-templates.json` and load with the library (`library.py`), like the rule sets.
 
 **Tests.** Use a template on a graph with a duplicated input (it stays Not placed); save and reuse one's own; a committee template is not deletable.
 
@@ -126,9 +127,9 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 
 **Goal.** The judge's entry: their runs, the Start page with confirmations that block, the clock with its confirm pop-up, and No show. Online first.
 
-**Adds.** `rescue/judge/views.py` (`MyRunsView`, `StartView`), routes under `.../rescue/judge/`, templates `rescue/judge/run_list.html`, `start.html`, the judge shell template (`nav_hide_sidebar`, the slimmer bar, judge-mode CSS `static/css/rescue-judge.css` with the darker orange token), `static/js/judge_clock.js`, `judge_start.js`. Confirmations and **blocks** are written into `judge_log.start` (D28: Not correct blocks; Check again reloads; the head judge's Continue anyway with a reason, `Cap.RESULTS_ENTER`, logged); the clock into `judge_log.clock` (D9: Start with a confirm pop-up, no pause and no reset, End of game, a logged start-time correction; the limit is read from the graph's Time input). Advance sets `running` and *Showed up*; No show reuses `run_writes.set_no_show`. The inspection gate and photos come from `inspection_gate.KIND` and `inspection/photos.py`. A seated judge reaches only their runs (`JudgeRunViewBase.has_required_role`).
+**Adds.** `rescue/judge/views.py` (`MyRunsView`, `StartView`), routes under `.../rescue/judge/`, templates `rescue/judge/run_list.html`, `start.html`, the judge shell template (`nav_hide_sidebar`, the slimmer bar, judge-mode CSS `static/css/rescue-judge.css` with the darker orange token), `static/js/judge_clock.js`, `judge_start.js`. Confirmations and **blocks** are written into `judge_log.start` (D28: Not correct blocks; Check again reloads; **no override for anyone**, the server refuses Advance while a check is blocked); the clock into `judge_log.clock` (D9: Start with a confirm pop-up, no pause and no reset, End of game, a logged start-time correction; the limit is read from the graph's Time input). Advance sets `running` and *Showed up*; No show reuses `run_writes.set_no_show`. The inspection gate and photos come from `inspection_gate.KIND` and `inspection/photos.py`. A seated judge reaches only their runs (`JudgeRunViewBase.has_required_role`).
 
-**Tests.** Unit: list order and filter, a judge sees only theirs, result staff see all; a blocked check refuses Advance on the server too; the override needs the cap and a reason; End of game records the time; No show locks. Browser: Start pop-up, the clock reaches the limit and offers No show, Not correct blocks and Check again clears it.
+**Tests.** Unit: list order and filter, a judge sees only theirs, result staff see all; a blocked check refuses Advance on the server too, for every user including result staff; End of game records the time; No show locks. Browser: Start pop-up, the clock reaches the limit and offers No show, Not correct blocks and Check again clears it.
 
 **Acceptance.** The prototype's run list and Start page; the old judge screens still reachable from the Runs page.
 
@@ -172,26 +173,31 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 
 **Goal.** The old CMS's `/service`: map designers reachable without login, as the committee asked.
 
-**Adds.** `core` public route group `service/` (`rescue/public/views.py`, `templates/rescue/public/service_home.html`): the landing page with the Line, Maze and Simulation designers. The Line and Maze builders get a **public mode**: Geometry only (no rule set, so no scored element types), the map kept in the browser (`localStorage`), import / export JSON (CMS compatible), PNG, scoresheet PDF where it exists (`map_render.py`); the Maze overlay shows the computed linear / floating (M1). The editors' JS reads and writes the definition through a small adapter (`form hidden field` in a tournament, `localStorage` in public mode). Nothing is stored on the server for anonymous use.
+**Adds.** `core` public route group `service/` (`rescue/public/views.py`, `templates/rescue/public/service_home.html`): the landing page, **our Line and Maze builders first**, then the Simulation world editor (by link, or served by us if option B is chosen). The Line and Maze builders get a **public mode** (the main point of this slice): Geometry and the Elements palette of the committee's standard element types, read only (no rule set, so no custom types or inputs), the map kept in the browser (`localStorage`), import / export JSON (CMS compatible), PNG, scoresheet PDF where it exists (`map_render.py`); the Maze overlay shows the computed linear / floating (M1). The editors' JS reads and writes the definition through a small adapter (`form hidden field` in a tournament, `localStorage` in public mode). Nothing is stored on the server for anonymous use.
 
 **Tests.** The public pages render without login; import a CMS JSON and export it unchanged for the built-in kinds; a refresh keeps the map; no write endpoint is reachable anonymously.
 
 **Size.** Medium. **Depends on** #595 (M1 for the Maze overlay).
 
-## P2. Simulation worlds and the Erebus world editor
+## P2. Simulation worlds
 
-**Goal.** The new Simulation world designer, public and inside a tournament (spec "Public map designers and the Simulation world designer", option b).
+**Goal.** A Simulation stage owns worlds; a run may name one (optional); the judge screen stays panel only and shows the world's name. How the editor is offered is **not decided** (spec, "Public map designers"): P2a works with either option; P2b is only built if option B is chosen.
 
-**Adds.**
-1. **Upstream first**: a *host mode* pull request to robocup-junior/erebus-world-editor (`?host=1`: the editor posts `{type: "erebus:ready"}`, loads `{type: "erebus:load", map}`, reports `{type: "erebus:changed", map, checks}` and `{type: "erebus:export", filename, data}`); until it merges the bundle is built from a fork pinned by commit.
-2. **Static bundle**: `scripts/build_erebus.sh` builds the editor (`npm ci && npx vite build --base ./`) into `static/erebus/` (not committed; built in the Docker image and CI), served under `/service/simulation/` with the editor's cache headers; a visible "Source and licence" link (AGPL-3.0-or-later) and the pinned source commit.
-3. **Public page**: `/service/simulation/` embeds the bundle full height (`sim-designer.html?mode=public`): nothing stored on our server.
-4. **Stage Worlds page**: the Simulation stage type may own maps (`MAP_STAGE_TYPES` includes it; `RescueMap.definition` holds the Erebus map JSON with its `rules` year); a Worlds list and a World page (`?mode=stage`) with the embedded editor, the host bar (`Save to this stage`, `Duplicate`, `Download .wbt`, `Download JSON`, "Used by N runs", saved status, locked when runs are judged); runs of a Simulation stage may name a world (optional); the judge screen stays panel only and shows its name. Server-side validation of a saved world: JSON shape and size only (the editor's own checks stay in the editor).
-5. Licence note in the repository docs and the About page; the question of this repository's own licence is raised with the committee before any code is combined (spec Open question 6).
+### P2a. Worlds on a Simulation stage
 
-**Tests.** Browser: open the bundle, load a world through the bridge, change it, `Save to this stage` stores JSON, reopen shows it; locked world; the `.wbt` download comes from the editor. Unit: the stage may own worlds; a Simulation run keeps working without a world.
+**Adds.** The Simulation stage type owns worlds (`MAP_STAGE_TYPES` includes it; `RescueMap.definition` holds the Erebus map JSON with its `rules` year); a Worlds list and a World page: name, rules year, `Download JSON`, "Used by N runs", locked once runs are judged, **Upload world** (JSON exported from the Erebus editor; server-side validation of shape and size only); runs of a Simulation stage may name a world (optional); the judge screen shows its name. `/service/` links to https://world.erebus.rcj.cloud/ (option A needs nothing else).
 
-**Size.** Large (mostly integration and build); split P2a public bundle, P2b stage Worlds. **Depends on** #595; the upstream PR can run in parallel.
+**Tests.** Upload a world and name it on a run; a locked world refuses changes; a Simulation run keeps working without a world; an invalid file is refused with a message.
+
+**Size.** Medium. **Depends on** #595.
+
+### P2b. (only if option B is chosen) Serve and embed the Erebus editor
+
+**Adds.** 1. **Upstream first**: a *host mode* pull request to robocup-junior/erebus-world-editor (`?host=1`: `erebus:ready`, `erebus:load`, `erebus:changed`, `erebus:export`); until it merges the bundle is built from a fork pinned by commit. 2. `scripts/build_erebus.sh` builds the editor (`npm ci && npx vite build --base ./`) into `static/erebus/` (not committed; built in the Docker image and CI), served under `/service/simulation/` with the editor's cache headers; a visible "Source and licence" link (AGPL-3.0-or-later) and the pinned source commit. 3. The public page embeds the bundle; the World page embeds it with `Save to this stage`, `Duplicate`, `Download .wbt`. 4. Licence note in the repository docs and the About page; this repository's own licence is settled with the committee before any code is combined.
+
+**Tests.** Browser: open the bundle, load a world through the bridge, change it, `Save to this stage` stores JSON, reopen shows it; locked world; the `.wbt` download comes from the editor.
+
+**Size.** Large (integration and build). **Depends on** P2a and the owner's decision.
 
 ## S12. Cutover and cleanup
 
@@ -211,7 +217,7 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 | The maze algorithm is ported with a subtle difference | The CMS test cases become fixtures in Python and JavaScript; both must agree |
 | Service worker and IndexedDB behave differently on the judges' tablets | The offline tests run in Chromium; one manual checklist for iPad Safari and Android Chrome in the PR |
 | Re-scoring signed runs surprises captains | The run shows the audit line, signatures stay untouched, the save dialog says how many scores change before saving |
-| AGPL and the Erebus bundle | Unmodified separate bundle, source link, upstream host-mode PR; the repository's own licence confirmed first |
+| AGPL and the Erebus bundle (only if option B is chosen) | Unmodified separate bundle, source link, upstream host-mode PR; the repository's own licence confirmed first; option A avoids it |
 | The map editor JS files are at the size limit | New modules for elements and linear; the editors do not grow |
 | A layout that cannot score | The check refuses on save; unplaced inputs fall back to "Other inputs" so judging never 500s |
 | Stretch rows differ between maps of one stage | The designer check lists rows per map; the judge's sequence reads the map's own rows |

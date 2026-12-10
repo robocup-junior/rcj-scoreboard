@@ -2,7 +2,7 @@
 
 Design only. Builds on the rule graph of #595 (`feat/rescue-rules-graph`: [graph design](2026-12-05-rescue-rule-graph-design.md), [format v4](2026-12-05-rescue-rule-graph-format.md), [math nodes](2026-12-08-rescue-rule-graph-math-nodes.md)). Plan: [../plans/2026-12-10-rescue-map-builder-and-judge-screen.md](../plans/2026-12-10-rescue-map-builder-and-judge-screen.md). Prototypes (outside the repo): `project-map/judge-screen-prototype/index.html`, screenshots in its `shots/` folder, the two UX reviews in `critique-judge-flow.md` and `critique-builder-designer.md`, research notes in `erebus-notes.md`, the organizer's answers in `round2-brief.md`.
 
-**Status.** Round 1 was written while the organizer was away (decisions marked as calls). Round 2 (this version) folds in the organizer's answers to the ten open questions and four new directions: computed linear/floating maze tiles, configurable element types, a designer built as fixed pages with a live preview and an in-place editor, and public map designers including the Simulation (Erebus) world editor. Decisions are D1, D2, …; what is still open is under "Open questions". The rules quoted are the Rescue Line 2026 rules (`line2026.pdf`, last updated 2026-03-29).
+**Status.** Round 1 was written while the organizer was away (decisions marked as calls). Round 2 folded in the organizer's answers to the ten open questions and four new directions: computed linear/floating maze tiles, configurable element types, a designer built as fixed pages with a live preview and an in-place editor, and public map designers including the Simulation (Erebus) world editor. Round 3 (this version) folds in the organizer's answers to the eight questions of round 2 (End of game is the only early end; hand-corrected scores are overwritten; no override of a blocked start check; the run limit is changed in the rule builder, not here; worlds on a stage; our Line and Maze builders served under `/service/`; nothing stored for anonymous users) and the UX review of the round-2 screens ("Critiques and what changed"). Decisions are D1, D2, …; what is still open is under "Open questions". The rules quoted are the Rescue Line 2026 rules (`line2026.pdf`, last updated 2026-03-29).
 
 ## Intent
 
@@ -78,7 +78,7 @@ Round 1 decisions are kept unless marked "changed" or "replaced".
 | D6 | **Changed.** The flow frame is fixed: run list → **Start** page → **Scoring** page → **Summary and signing** page. The designer edits what each page shows, never removes a page | Every judge learns one flow; signing cannot be removed |
 | D7 | Scoring page: map + side panel (Simulation: panel only). Landscape tablet: map left, panel right 380 px. Portrait tablet: map on top and fixed, the panel scrolls under it. Phone: the panel first, the map under it as an overview | Judges use tablets |
 | D8 | **Changed (organizer 10).** Elements that can be tapped on the map are **not repeated in a side list**. The panel holds only what cannot be tapped on the map. On a phone the tiles are too small to hold chips: tapping a tile opens a bottom sheet with that tile's elements (a sheet, not a standing list). Blue-tile visits keep a − / + stepper on the selected-tile card because a count cannot be un-tapped | The map is the input; no double controls |
-| D9 | **Changed (organizer 2, 3).** One run clock for the run's slot. **The judge starts it; pressing Start opens a confirm pop-up ("Once started it cannot be paused or reset").** After that there is no Pause and no Reset; it runs to the limit or until the judge presses End of game (the game ends and the game time is recorded: rule 5.7; it is not a pause). The start screen shows the scheduled time and how late it is; a start-time correction needs a reason and is logged. **The limit is the rule graph's Time input `limit`**: the screens read it, no screen sets it. Auto-start at the scheduled time is a later setting | Rules decide the time; a reset could wipe a running run |
+| D9 | **Changed (organizer 2, 3; round 3: 1).** One run clock for the run's slot. **The judge starts it; pressing Start opens a confirm pop-up ("Once started it cannot be paused or reset").** After that there is no Pause and no Reset; it runs to the limit or until the judge presses End of game, **the only way to end early** (the game ends and the game time is recorded: rule 5.7; it is not a pause). The start screen shows the scheduled time and how late it is; a start-time correction needs a reason and is logged. **The limit is the rule graph's Time input `limit`**: the screens read it, no screen sets it. Auto-start at the scheduled time is a later setting | Rules decide the time; a reset could wipe a running run |
 | D10 | Undo is an event log: every change is an event with a sequence number; the Undo button names the last one; History lists the saved events | Undo is also the audit trail and the sync unit |
 | D11 | Local first: every change is written to the tablet at once and sent in the background; the header says where it is saved (six states) | Flaky wifi must not cost a run |
 | D12 | The browser pre-calculates with a JavaScript port of the graph evaluator, proved equal to the Python one by shared fixtures; **the browser uses the same graph version as the server** (the bundle carries it) | The judge sees a number offline |
@@ -94,7 +94,7 @@ Round 1 decisions are kept unless marked "changed" or "replaced".
 | D22 | **Replaced (organizer 1).** One tool decides: the rule set's **Judge screen** tab. The map builder only places elements and draws geometry; it has no inputs list, no links, no modes | One "done" state |
 | D23 | Plain wording on screen: no `tick`, link, mode, row source | Organizers think in what the judge does |
 | D24 | **Replaced (organizer 8, correction).** A rule change re-scores every run of the stage with the new rules, played and signed ones too; **the re-scored value is the official score of every run, rankings included**. The score at signing is kept only as an audit trail on the run | A clarification applies to everybody |
-| D25 | **New (organizer B).** Element types are configurable in the Judge screen tab (Elements): scored types take their role from a graph input and assign its values; not-scored types carry flags | Victim kinds with their values; black tiles |
+| D25 | **New (organizer B, round 3: 8).** Element types are configurable in the Judge screen tab (Elements): scored types take their role from a graph input and assign its values; not-scored types carry flags. **They belong to the rule-set version; a template carries them** | Victim kinds with their values; black tiles |
 | D26 | **New (organizer C).** The designer is the three fixed pages, each a live preview with an in-place editor: click an element, a pop-up shows what can be set | Edit what you see |
 | D27 | **New (organizer 9).** Layout templates: the app ships templates from the committee, everybody can make their own | Starting point without lock-in |
 | D28 | **New (organizer 5).** "Not correct" on the start screen **blocks** the run until it is fixed (inspection, team name, robot photo, team photo). The head judge can continue with a reason, logged | The wrong robot must not be scored |
@@ -109,7 +109,7 @@ Both are small and were checked: with them the Line 2026 graph passes the graph 
 
 Both are rule-set changes, so saving them re-scores the stage (D24); the layout carries a `legacy` value per added input ("for runs judged before this input existed: yes") so a re-score does not zero stretches.
 
-**The run limit is a rule-set question, not a screen setting** (organizer 2): the bundled Line and Maze graphs say `limit: 300` for the Time input while the 2026 rules say 8 minutes (480 s); Simulation says 600. If 480 is right it is a change of those two graphs (Open question 4), not of the judge screen.
+**The run limit is not a screen setting.** The screens read the rule graph's Time input `limit`; the organizer changes it in the rule builder when needed (the bundled graphs stay as they are). Saving such a change re-scores the stage like any rule change (D24).
 
 ## Maze: linear and floating tiles (computed)
 
@@ -141,12 +141,14 @@ The existing editors get a second mode: **Geometry | Elements**. Geometry is tod
 
 ### Pages (the designer)
 
-Three fixed pages as a segmented control: **Start**, **Scoring**, **Summary and signing**. The centre is a **live preview of the real page** in a device frame (Tablet landscape / Tablet portrait / Phone). In design mode regions are outlined on hover and are keyboard focusable buttons; **clicking a region opens a pop-up with what can be set**: the Lack-of-progress stepper (label, which input it fills, minimum and maximum, show points per try), the round dots (what one round is per, ask what happened when a checkpoint is not reached, also show the evacuation zone in the last round), the map (which element types are tapped here, highlight the current stretch), the victims block (which input, limits from the map), the summary groups (order, which inputs), the captain's agreement text. Fixed things (the footer's End of game, the server-checked number, signing) open an explanation only. The preview updates live.
+Three fixed pages as a segmented control: **Start**, **Scoring**, **Summary and signing**. The centre is a **live preview of the real page** in a device frame (Tablet landscape / Tablet portrait / Phone). In design mode regions are outlined on hover and are keyboard focusable buttons; **clicking a region opens a non-modal pop-up beside it with what can be set** (clicking another region moves it; it never covers the Not placed and Checks cards; Esc closes): the Lack-of-progress stepper (label, which input it fills read only, whether to show the points per try; its limit is read only, "from the rules" with a link to the graph), the round dots (what one round is per, ask what happened when a checkpoint is not reached, also show the evacuation zone in the last round), the map (which element types are tapped here, highlight the current stretch), the victims block (which input, limits from the map), the summary groups (order, which inputs), the captain's agreement text. Fixed things (the footer's End of game, the server-checked number, signing) open an explanation only. The preview updates live.
 
-- **Not placed** inputs (on no page) are a to-do card beside the preview with "Add to…" choosing a page and region; unplaced inputs never block judging: they show under "Other inputs" at the end of the panel.
+- **Not placed** inputs (on no page) are a to-do card beside the preview with "Add to…" choosing a page and region. **One rule (D30)**: a yes/no or a number not on a page shows under "Other inputs" at the end of the panel (a To do, judging never blocks); an input that needs an element (one per element) with no element type fills nothing, so it is 0 for every run (a To do with the action "Make an element type “Tunnel”").
+- **Regions**: editable regions are outlined in accent dashes with a tag ("Lack of progress · change"), fixed ones in grey dots ("Fixed"), regions changed from the template carry a dot; the outlines are on by default. Fixed regions open plain text, no disabled controls. The preview is one Tab stop with arrow keys between regions; names carry the current value; the Undo button names what it undoes. `Fit | Actual size` and a `State` pick list (Normal, Offline, Blocked check, Run ended here, Server differs) test labels in the states that matter.
 - **Checks**: Must fix / To do / Note pills, folded passes, each a button that selects the region in the preview.
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), "Unsaved changes", **Save judge screen**, "Preview as the judge…", `⋯` menu with "Start again from a template…".
-- **Save** names the consequence (D24): if the *rules* changed: "This applies to every round, including rounds already played. Saving re-scores 31 runs; the score of 16 changes, played and signed ones too. Their old scores stay in each run's history. [Show the runs]"; if only the layout changed: "Layout changes do not change any score."
+- **Save** (D31): a layout-only save (labels, order, pages) saves directly with "Saved. No score changes.", shows "Judge screen saved 14:32" and does not bump the rules version. A change the evaluator reads (element values, score-affecting flags) opens a dialog titled "Save and re-score 31 runs?" in warn styling: what changed; the effect ("16 scores change: 9 signed, 2 corrected by hand (the correction is overwritten). Rankings of Round 1 and Round 2 change for 3 teams."); "Old scores stay in each run's history."; buttons "Show the 16 runs", "Cancel", "Re-score 31 runs".
+- **What is a rule, not a screen setting (D32)**: limits (Lack of progress, the run limit), which input Advance sets (Showed up) and the Team name check are not editable here; they are shown read only with a link to the graph. The photo checks follow the tournament (shown when it has inspection photos). Element-type values that change points carry a "Changes scores" pill.
 - States: an input removed from the rules (a Note), a save conflict ("Someone saved after you opened it. Reload.").
 
 ### Elements (element types)
@@ -162,7 +164,7 @@ Built-in types can be edited (and reset to the committee's values) but not delet
 
 ### Templates
 
-"Start from a template" lists the templates (`Rescue Line 2026 · Rescue committee`, a variant with the victims on a separate page, Maze, Simulation, `Our Line layout · Your tournament`), each with a one-line description and a small structure sketch, "Use this template" (confirm: "Replaces the current judge screen. Inputs the template does not know stay Not placed.") and, for your own, Rename / Delete; **Save the current judge screen as my template**. Committee templates come with the app and are updated with it (like the rule set library); yours stay yours.
+"Start from a template" lists the templates (`Rescue Line 2026 · Rescue committee`, a variant with the victims on a separate page, Maze, Simulation, `Our Line layout · Your tournament`), each with a one-line description and a small structure sketch, "Use this template" (confirm: "Replaces the current judge screen. Inputs the template does not know stay Not placed.") and, for your own, Rename / Delete; **Save the current judge screen as my template**. Committee templates come with the app (like the rule set library); **a screen made from one never changes by itself**: it shows "Started from Rescue Line 2026 (committee) · 3 changes" and, when the committee updates it, "Update available · See what changed · Update". Only this league's templates are listed. **A template never removes an element type that is placed on a map**; the confirm lists what changes ("Replaces: pages and labels. Keeps: your 2 element types (Bridge is on 1 map). Changes scores: Lack of progress limit 3 → none."), the button reads "Replace the judge screen", the toast offers Undo, and "Preview" loads a template into the Pages preview behind a banner before anything is written.
 
 ### Default flows (starter layouts of the bundled sets)
 
@@ -180,7 +182,7 @@ The judge account sees **its** runs (the seats on `RunPerson`), by time. A runni
 
 ### 2. Start page (`start.html`)
 
-- **Four checks**: *Inspection approved* (only when the tournament has inspections; read only from the existing gate), *Team name*, *Robot photo*, *Team photo*, each with **That's correct** (→ *Confirmed ✓*, Undo) and **Not correct…** (reason, note). **Not correct blocks the run** (D28): the card turns red with what to do ("Blocked: wrong robot photo. Ask the inspection desk to correct it."), **Check again** reloads it from the server, and the head judge (a result-staff user, `Cap.RESULTS_ENTER`) can **Continue anyway** with a required reason, which is logged on the run. "Another team is here" opens that team's run instead. **Confirm all** confirms the checks that are not blocked.
+- **Four checks**: *Inspection approved* (only when the tournament has inspections; read only from the existing gate), *Team name*, *Robot photo*, *Team photo*, each with **That's correct** (→ *Confirmed ✓*, Undo) and **Not correct…** (reason, note). **Not correct blocks the run** (D28): the card turns red with what to do ("Blocked: wrong robot photo. Ask the inspection desk to correct it.") and **Check again** reloads it from the server. **There is no override: nobody, not even the head judge, can start the run until the check is fixed** (photo, team name, inspection). The server refuses Advance too. "Another team is here" opens that team's run instead. **Confirm all** confirms the checks that are not blocked.
 - **Run clock** (D9): status flag, elapsed time, time left, scheduled time and lateness, **Start clock** (confirm pop-up), **Correct the start time…** (minutes earlier, required reason). The limit is "from the rules' Time input".
 - **No show** (confirm; score 0, locked, next run offered). If the team is absent the judge starts the clock; at the limit it stops, a banner says so and No show becomes the solid primary action.
 - **Advance** ("Team is here · start scoring →"): enabled when every shown check is confirmed and none is blocked; it sets *Showed up* (the 5 points), sets the run to `running`, and opens the Scoring page with the clock still running.
@@ -218,7 +220,7 @@ The cases that are left, and what happens:
 
 ## Data model (a sketch; migration-free, see the end)
 
-**Layout** (`RescueRuleSetVersion.layout`, JSON, `{"format": "rcj-judge-layout", "version": 2}`):
+**Layout** (`RescueRuleSet.layout`, JSON; its score-affecting part (`element_types[].scored_by`, flags that alter linear/floating) is hashed into the rule version, the rest is cosmetic and bumps nothing; `{"format": "rcj-judge-layout", "version": 2}`):
 
 ```jsonc
 {
@@ -266,7 +268,7 @@ A scored element type's `scored_by.input` is the graph input it feeds and `value
 ```jsonc
 { "v": 2,
   "start":  { "checks": { "team": true, "robot_photo": true, "team_photo": true },
-              "blocked": [], "override": { "by": "…", "reason": "…" }, "advanced_at": "…" },
+              "blocked": [], "advanced_at": "…" },
   "clock":  { "started_at": "…", "start_correction": { "minutes": 3, "reason": "…" }, "ended_at": "…", "seconds": 287 },
   "inputs": { "in_gap": { "gap@1,0,0#0": true },
               "in_stretches": { "cp:1": { "lop": 0, "reached": true }, "cp:2": { "lop": 1, "reached": false } },
@@ -282,7 +284,7 @@ A scored element type's `scored_by.input` is the graph input it feeds and `value
 
 **From judge input to `run_value`** (`rescue/judge/values.py`, replacing the league adapters): for each graph input, take its layout entry: a `ticks` input becomes one `{done}` row per placed element of its element type in path or key order (weighted items repeat); a `tick`/`count`/`capped` takes the entered value; `time` takes the clock's seconds; a `list` takes its rows from the row source (checkpoints cut the path; placed victims; judge-added) and merges, per field, the value **from the map** (tiles in the stretch, victim type and state from the element type, tile type from the computed linear flag) with the value **from the judge** (by row id). The result is `{input node id: value}`, which is what `evaluate()` reads. Unknown element ids, missing rows and out-of-limit values are `InvalidJudgeLog`. The league adapters shrink to the **row builders**.
 
-**Run state and signatures.** `RunSignature(run, role, name, image, signed_at)` (role `judge` or `captain`; the captain's row may instead hold `reason`, and holds `agrees` and `comment`). Run status: `pending` → `running` (Advance) → `scored` (Submit) → `signed` (both signatures); `no_show`. **Re-scoring**: `rules/rescore.py` today leaves signed runs, hand-corrected runs and runs without a judge log alone and re-scores only when asked. Under D24 it runs when a rule version is saved and re-scores **signed runs too**; runs without a judge log (imported, typed in by hand) cannot be and stay as they are, listed; Open question 2 asks about hand-corrected scores.
+**Run state and signatures.** `RunSignature(run, role, name, image, signed_at)` (role `judge` or `captain`; the captain's row may instead hold `reason`, and holds `agrees` and `comment`). Run status: `pending` → `running` (Advance) → `scored` (Submit) → `signed` (both signatures); `no_show`. **Re-scoring**: `rules/rescore.py` today leaves signed runs, hand-corrected runs and runs without a judge log alone and re-scores only when asked. Under D24 it runs when a rule version is saved and re-scores **signed runs and hand-corrected runs too**: the new value **overwrites** a hand correction and `score_history` keeps the old value (marked "corrected by hand"); runs without a judge log (imported, typed in by hand) cannot be re-scored and stay as they are, listed.
 
 **Sync API** (judge pages only): `GET judge/runs/` (list and fresh bundles); `GET judge/runs/<id>/bundle` (run, team, photos, layout, graph, map rows, the draft); `PUT judge/runs/<id>/draft` (events from sequence number n; idempotent; `409` when another device changed the run); `POST judge/runs/<id>/check` (inputs → the server's score and breakdown, nothing stored as final); `POST judge/runs/<id>/submit` (inputs and signatures; the server recomputes and answers the authoritative score).
 
@@ -305,7 +307,7 @@ A scored element type's `scored_by.input` is the graph input it feeds and `value
 
 ## When the rules or the map change after runs were judged
 
-- **Rules change (graph, constants, element values)** → **D24**: saving a new rule version re-scores every run of the stage with it, played and signed ones included. The save dialog says how many scores change and lists them (the existing Re-score page). The re-scored value is official and rankings use it. Each run keeps `score_history` and the signing record, shown on the run and on the summary. Signatures are not touched. Runs without a judge log stay as they are (listed).
+- **Rules change (graph, constants, element values)** → **D24**: saving a new rule version re-scores every run of the stage with it, played and signed ones included. The save dialog says how many scores change, that hand-corrected ones are overwritten too, and lists them (the existing Re-score page). The re-scored value is official and rankings use it. Each run keeps `score_history` and the signing record, shown on the run and on the summary. Signatures are not touched. Runs without a judge log stay as they are (listed).
 - **Layout only** (moving an input between pages, labels): no score changes, no re-score; "Layout changes do not change any score."
 - **Judges mid-run**: see the table above.
 - **Maps**: a map with judged runs is locked (D15); duplicate it to change it. Element ids are never reused for another type on one map. The linear / floating overlay recomputes on every edit of an unlocked map.
@@ -317,17 +319,22 @@ A scored element type's `scored_by.input` is the graph input it feeds and `value
 
 **Erebus World Editor** (robocup-junior/erebus-world-editor, https://world.erebus.rcj.cloud/): a **static** Vue 3 + TypeScript + Vite site, no server, AGPL-3.0-or-later, made by the Rescue Simulation committee. It keeps maps in the classic editor's JSON (`cells` keyed `"x,y,z"` with tiles at odd coordinates, `roomTiles`, `startTile`, `area4Room`, `"rules": 2026`), has rules by year (2026, a 2027 draft), room checks (reachability, victim placement), 12 languages, and **exports Erebus world files** (`.wbt`) for Erebus 26 and 27. Details, sizes and format samples are in `erebus-notes.md`. The map JSON shares its lattice with the Maze map editor's `cells`, so a single map model underlies Maze and Simulation.
 
-**Proposal.**
+**What is decided and what is not.**
 
-| Option | What | Cost | Verdict |
+- **Decided (D29):** `/service/` serves **our own Line and Maze map builders** publicly, browser only; nothing stored on our server for anonymous use.
+- **Not decided:** how the Simulation world editor is offered. The organizer has not chosen between serving the AGPL Erebus editor ourselves and only linking to the committee's own site. The prototypes show both (`service-home.html` and `sim-designer.html`, `?erebus=link|embed`; default link) and **no plan slice assumes bundling**.
+
+| Option | What | Licence consequence | Cost |
 |---|---|---|---|
-| a | Link to world.erebus.rcj.cloud only | none; no saving to a tournament, no integration | the fallback |
-| **b** | **Serve the unmodified built editor under `/service/simulation/` and embed it in a stage's Worlds page through a small host-mode bridge** (postMessage: the editor announces itself, the host sends the map to load, the editor reports changes and offers the `.wbt` export) | a small upstream change (host mode) in the Erebus editor, a static-files route and a stage "Worlds" page | **recommended** |
-| c | Port the editor into this repo | a large TypeScript app (6,000+ lines of model code, OpenCV room-4 reading), tracked against upstream | rejected |
+| **A. Link out** | `/service/` links to https://world.erebus.rcj.cloud/ (the committee's own site). A stage's **Worlds** page stores the world JSON (and optionally the `.wbt`) the organizer exports there and uploads here | none for us: we ship no Erebus code | smallest; no live editor inside a stage |
+| **B. Serve the editor ourselves** | Serve the **unmodified built editor** under `/service/simulation/` and embed it in a stage's Worlds page through a small host-mode bridge (postMessage: the editor announces itself, the host sends the map to load, the editor reports changes and offers the `.wbt` export) | **AGPL-3.0-or-later**: the served build must offer its source and keep its notice (a visible "Source and licence" link, the pinned commit); the host-mode change is a modification, so it goes upstream as a pull request; no editor code is copied into this repository; this repository has no `LICENSE` file at its root, which must be settled before any code is combined | a small upstream change, a static-files route, a build step in the image, a stage Worlds page with the bridge |
+| C. Port the editor into this repo | a large TypeScript app (6,000+ lines of model code, OpenCV room-4 reading), tracked against upstream | would make this repository's code subject to AGPL | rejected |
 
-- **Public access**: `/service/` lists "Map designers" (Line, Maze, Simulation) with no login; each is stateless (the map lives in the browser, import / export JSON, PNG, scoresheet PDF where the editor has it). Nothing is stored on our server for anonymous use, so there is nothing to moderate.
-- **In a tournament**: a Simulation stage gets a **Worlds** page (like Maps): the same embedded editor with `Save to this stage`, `Duplicate`, `Download .wbt`, `Download JSON`, "Used by N runs" and the locked state (judged runs). Worlds are stored as `RescueMap`-like rows (the Simulation stage type is allowed to own maps; its judge screen stays panel only and shows the world's name; the run's map is optional). Line and Maze: the same builders in public mode have Geometry only (no rule set, so no element types), export JSON (CMS compatible) and PNG.
-- **Licence**: AGPL means the served editor must offer its source and keep its notice; serving the **unmodified build as a separate static bundle with a visible "Source and licence" link** is the clean way, and the host-mode change goes upstream as a pull request. This repository has no `LICENSE` file at its root, so combining code is a question for the committee (Open question 6); the CMS maze algorithm is MIT (notice kept).
+Both A and B need the same stage side: a Simulation stage **owns worlds** (an uploaded or saved JSON per world, a run may name one, optional; the judge screen stays panel only and shows its name). Recommended order: A first (it unblocks worlds on stages), B later if the organizer wants the editor inside the app.
+
+- **Public access (D29)**: `/service/` lists "Map designers": **our own Line and Maze map builders come first** (the same builders tournaments use, in public mode), then the Erebus Simulation editor. No login; each is stateless: the map lives in the browser, import / export JSON (CMS compatible), PNG, scoresheet PDF. Nothing is stored on our server for anonymous use, so there is nothing to moderate. Saving into a stage needs a tournament login, on the stage's Maps page.
+- **In a tournament**: a Simulation stage gets a **Worlds** page (like Maps) with the world's name, rules year, `Download JSON`, "Used by N runs" and the locked state (judged runs); with option A an **Upload world** button (JSON exported from the committee's editor); with option B the embedded editor with `Save to this stage`, `Duplicate` and `Download .wbt`. Worlds are stored as `RescueMap`-like rows (the Simulation stage type is allowed to own maps; its judge screen stays panel only and shows the world's name; the run's map is optional). Line and Maze in public mode have the Geometry mode and the Elements palette of the committee's standard element types (read only: there is no rule set, so no custom types and no inputs), so a public map can be exported with its elements; export JSON (CMS compatible), PNG, scoresheet PDF.
+- **Licence**: see the table above (option B only). The CMS maze algorithm is MIT (notice kept).
 - Prototypes: `service-home.html`, `sim-designer.html` (`?mode=public|stage`, `?locked=1`), `service-line-maze.html`.
 
 ## Accessibility
@@ -352,14 +359,13 @@ A scored element type's `scored_by.input` is the graph input it feeds and `value
 
 ## Assumptions
 
-- A1. The clock limit is the Time input's `limit`; the bundled 300 s for Line and Maze against the rules' 480 s is a rule-set question (Open question 4).
+- A1. The clock limit is the Time input's `limit`; the organizer changes it in the rule builder (the bundled Line and Maze graphs say 300 s, the rules say 480 s; they stay as they are).
 - A2. Every judge account sits on its runs through `RunPerson` as today.
 - A3. Tournaments with inspections show the existing gate; a blocked robot blocks advancing, as `inspection_gate` does.
 - A4. Robot and team photos come from the inspection record (`inspection.Photo`); a missing one shows "No photo" and is blocked until the inspection desk adds it. A tournament with no inspections shows only the team-name check.
 - A5. A run is judged on one device.
 - A6. No production data: layouts, map `elements` and computed `isLinear` are folded into the initial migrations / written on save; no data migration (AGENTS.md; no production yet, Portainer and local demos are wiped).
 - A7. The 2026 Line rules apply as written; a regional tournament's local rules may differ, which is why 5.5.5, the evacuation round and the exit bonus come from the graph and the map.
-- A8. The head judge is a user with `Cap.RESULTS_ENTER` on the league.
 
 ## Critiques and what changed
 
@@ -378,17 +384,39 @@ Two reviews by the ui-ux-designer agent (full texts next to the prototypes). Rou
 
 Not taken in round 1 and since decided by the organizer: starting the clock automatically (the judge starts it, auto-start later); dropping the judge's drawn signature (both sign); one identity check instead of three (kept).
 
-Round 2 reviews are listed with the prototypes; new screens (designer, element types, public designers) were not reviewed again and should be.
+**Round 2 review** (`critique-round2.md`: Judge screen tab, element types, builders' palette, public designers). Verdict: set up from a template in about 5 minutes; a rule set with a new input was a dead end; the biggest risk was screen settings that change scores. Taken:
+
+| Finding | Change |
+|---|---|
+| MUST 1 Settings that change scores look like screen settings (Lack of progress limits, the input Advance sets, hideable start checks) | D32; "Changes scores" pill on element values |
+| MUST 2 One fact, three answers (limit, to-do count) | One count function for both tools; the map field is "Slot length (s)" with a hint (it is the schedule fallback, not the clock) |
+| MUST 3 Not placed: wrong consequence, a dead end for a new input | D30; the Scored by list offers every tick / ticks input; "Make an element type" |
+| MUST 4 A template silently replaced element types | Template rules in section B |
+| MUST 5 A dialog for every save; a version for every typo | D31 |
+| MUST 6 A browser-only public builder loses maps | "Your maps in this browser", honest status ("In this browser only · not exported yet"), persistent storage requested, import asks first, "Sign in to save it to a tournament" keeps the map |
+| SHOULD 7 Erebus embed: four year controls, two sets of file buttons, no source link in stage mode | One year control (the editor's), host mode hides the editor's New / Open / Save / .wbt, one Duplicate, the frame is inert when locked, source link everywhere; only matters if option B is chosen |
+| SHOULD 9, 10 Editable regions invisible until hover; nested buttons in regions; no leave warning | Outlines on by default, two styles, regions as one Tab stop with names and values, `beforeunload` |
+| SHOULD 11 Element form shows options that do not apply; five words for one link | Flags only where they apply; one verb ("Fills: Victims"); Custom marker removed; Reset and Delete explain |
+| SHOULD 12, 13 Palette types go missing without a reason; overlay hard to read | "Not in this palette" line; floating tiles labelled and hatched darker, unreachable tiles crossed out, "Floating: no wall around it is joined to the outer wall" |
+| SHOULD 14 The public builder does not look like the tournament builder | Same markers and pills, one placement word, "Standard set" |
+| COULD 15, 16 Preview sizes and states; landing page wording | Fit / Actual size and a State pick list; a line for strangers, cards say what they build, sentence case |
+
+**Not taken, and why:**
+- *A docked inspector instead of pop-ups (SHOULD 8).* The organizer asked for "click an element in the preview, a pop-up with what can be set". The pop-up is now non-modal, anchored beside the region, never covers Not placed or Checks, and moves when another region is clicked, which removes the modal's cost. Open question 2.
+- *Remove Duration from the map data (MUST 2).* It is the schedule's fallback slot length (`RescueRun.length`); it is relabelled, not removed.
+- *Show the graph's 05:00 in the preview and add a To do about 08:00 (MUST 2).* The organizer changes the limit himself in the rule builder and the bundled graphs stay as they are; the prototypes show 08:00 as a stand-in for whatever the Time input says.
+- *Colour wall chains and orange wall islands on the Maze map (SHOULD 13).* Larger; the tile text says why a tile is floating. Kept as a later improvement.
+- *`showSaveFilePicker` for Ctrl+S in the public builder (MUST 6).* Chromium only; export stays a download, with the status line telling the truth.
+
+**Look (round 4).** All prototypes were rebuilt on the app's real CSS (origin/main, the new `--accent` of #596 / #619), its topbar, sidebar and footer (`skeleton.html`, `appshell.js`), cards, tabs, filter bar, tables, pick lists, dialogs and the `page-actions` bar; judge pages keep judge sizing on the same tokens (`look-brief.md`).
 
 ## Open questions
 
-Each has the call made in this design and my recommended answer.
+Answered by the organizer in rounds 3 and 4 and written into the decisions above: End of game is the only early end (D9); hand-corrected scores are overwritten on a rule change (D24); no override of a blocked start check (D28); the limit is changed in the rule builder (D9); a Simulation stage owns worlds, a run may name one, the judge screen shows its name; `/service/` serves our Line and Maze builders (D29); nothing is stored for anonymous use (D29); element types belong to the rule-set version and templates carry them (D25).
 
-1. **"The clock cannot be stopped" vs End of game.** Rule 5.7 lets the team captain end the game early and the referee stops the time. *Recommended:* keep **End of game** as the one way to end before the limit (it records the game time; it is not a pause and cannot be undone), with the confirm pop-up at Start saying so.
-2. **Hand-corrected scores when the rules change.** D24 makes the re-scored value official for every run. A score a person corrected by hand is an explicit decision. *Recommended:* the rule change re-scores it too, but the run shows "corrected by hand to 410 · the rules now give 435" and the head judge confirms or reapplies the correction, so a deliberate correction is never lost silently. Runs without a judge log (imported, typed) cannot be re-scored and are listed.
-3. **Who may continue past a blocked start check?** *Recommended:* users with `Cap.RESULTS_ENTER` (the head judge), with a required reason logged on the run.
-4. **Run limit 300 s vs 480 s.** *Recommended:* correct the bundled Line and Maze graphs to 480 (a rule-set change, which re-scores under D24); the screens only read it.
-5. **Simulation worlds on runs.** *Recommended:* a Simulation stage owns worlds, a run may name one (optional), the judge screen shows its name; no map on the judge screen.
-6. **Licence and hosting of the Erebus editor.** *Recommended:* option b with the unmodified bundle, a visible source link, and a host-mode pull request to the committee's repository; confirm this repository's own licence before any code is combined.
-7. **Public designers: what is stored?** *Recommended:* nothing on our server for anonymous use (browser only, import / export); saving requires a tournament login.
-8. **Element types per tournament or per rule set?** *Recommended:* per rule-set version (they carry input roles); a template carries them, so a tournament picks them up by choosing the template.
+Still open:
+
+
+1. **Offer the Simulation world editor by link only (option A) or serve the AGPL editor ourselves (option B)?** *Recommended:* A first; B only if the organizer wants the editor inside a stage and accepts the licence work (source link, upstream host-mode pull request, settling this repository's licence).
+2. **Pop-up or docked inspector for the in-place editor?** You asked for a pop-up; the review recommends a docked inspector. The prototype uses a non-modal pop-up beside the region. *Recommended:* keep the non-modal pop-up; switch only if the larger regions (the map, Lack of progress) prove awkward in use.
+3. **Should the Judge screen tab show the graph's run limit even when it differs from the rules (300 s against 480 s)?** *Recommended:* yes, show what the Time input says and let the organizer change it in the rule builder (nothing here judges it); the prototypes use 08:00 as a stand-in.
