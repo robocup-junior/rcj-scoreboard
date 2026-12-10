@@ -1,4 +1,4 @@
-{% load static ui picklist_tags %}{% comment %}
+{% load ui picklist_tags %}{% comment %}
   The dashboard of visitors and of people below the committee (referees, judges, volunteers, team
   mentors): the hero is in dashboard.html; here first what is theirs (tasks, requests they may decide),
   then Invite people (only for those who may hand the join links out), the finder, calendar and
@@ -102,7 +102,3 @@
 {% endif %}
 
 {% include "tournament/_dashboard_notify.html" %}
-
-{% if join_links or volunteer_link and show_help %}
-  <script src="{% static 'js/join_link.js' %}" defer></script>
-{% endif %}

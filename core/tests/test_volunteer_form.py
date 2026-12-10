@@ -566,7 +566,7 @@ class TestTournamentPage:
         assert f'href="{link}"' in html
         assert 'class="join-qr-svg"' in html
         assert 'data-copy-target="volunteer-url"' in html
-        assert html.count("js/join_link.js") == 1
+        assert html.count("js/copy_link.js") == 1
 
     def test_it_comes_after_the_leagues(self, client_for, public_tournament):
         """Signed-out spectators have no sidebar; the league cards are their way to standings."""
@@ -593,7 +593,7 @@ class TestTournamentPage:
             assert 'id="volunteer-title"' not in html, field
             assert volunteer_url(public_tournament) not in html, field
             assert 'class="join-qr-svg"' not in html, field
-            assert "js/join_link.js" not in html, field
+            assert 'data-copy-target="volunteer-url"' not in html, field
             setattr(public_tournament, field, was)
             public_tournament.save()
 
@@ -602,7 +602,7 @@ class TestTournamentPage:
         html = self._html(client_for("referee"), public_tournament)
         assert "Invite people" in html and 'id="volunteer-title"' not in html
         assert html.count('class="join-qr-svg"') == 1
-        assert html.count("js/join_link.js") == 1
+        assert html.count("js/copy_link.js") == 1
 
 
 class TestAcceptingMakesAVolunteer:

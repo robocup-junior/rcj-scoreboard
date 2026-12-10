@@ -1,4 +1,4 @@
-{% load static tz ui %}{% comment %}
+{% load tz ui %}{% comment %}
   The workspace dashboard of a committee member or host: one column, top to bottom. First the
   tournament's facts (with Edit settings, visibility and the public link), then its leagues; then what
   is waiting (setup banner, applications, requests, to-dos per league), then the Invite people card
@@ -138,4 +138,3 @@
   {% endcard %}
   {% include "tournament/_dashboard_notify.html" %}
 </div>
-<script src="{% static 'js/join_link.js' %}" defer></script>
