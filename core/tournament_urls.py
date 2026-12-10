@@ -147,6 +147,7 @@ league_patterns = [
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
+    path("teams/<int:pk>/withdraw/", team.TeamWithdrawView.as_view(), name="team_withdraw"),
     path("teams/<int:pk>/reminders/", team.TeamRemindersView.as_view(), name="team_reminders"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
     path(

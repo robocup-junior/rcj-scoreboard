@@ -74,7 +74,7 @@
                           title="This status was set by fixture standings; change it through the Django admin if you need to override.">managed by fixtures</span>
                   {% else %}
                     {% if entry.status == "active" and fx_page %}
-                      <a class="btn btn-sm btn-outline-warning" href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=entry.team.pk %}" title="Opens the team page">Withdraw&hellip;</a>
+                      {% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as fixtures_url %}<a class="btn btn-sm btn-outline-warning" href="{% url 'tournament:team_withdraw' slug=tournament.slug abbrev=league.abbrev pk=entry.team.pk %}?next={{ fixtures_url|urlencode }}" title="Withdraw the team from the tournament">Withdraw&hellip;</a>
                     {% elif entry.status == "active" %}
                       <a class="btn btn-sm btn-outline-warning"
                          href="{% url 'tournament:entry_withdraw' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}">Withdraw&hellip;</a>

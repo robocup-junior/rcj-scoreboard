@@ -4,9 +4,11 @@ before Continue."""
 
 import datetime
 import re
+from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
+from django.utils.html import escape
 
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
@@ -103,16 +105,19 @@ def test_a_team_of_the_league_that_is_not_in_the_stage_is_listed_unticked(host_c
     assert 'data-state="outside"' in row and "checked" not in row and "not in this stage" in row
 
 
-def test_withdrawal_is_a_link_to_the_team_page_never_a_checkbox_or_form(host_client, rr):
+def test_withdrawal_is_a_link_to_the_tournament_withdrawal_never_a_checkbox_or_form(
+    host_client, rr
+):
     _r, body = get(host_client, rr)
     team = rr.teams[0]
-    team_page = reverse(
-        "tournament:team_edit",
+    withdraw_team = reverse(
+        "tournament:team_withdraw",
         kwargs={"slug": rr.league.tournament.slug, "abbrev": rr.league.abbrev, "pk": team.pk},
     )
+    href = f"{withdraw_team}?{urlencode({'next': page_url(rr)})}"
     assert (
-        f'<a class="fx2-link" href="{team_page}" title="Opens the team page">Withdraw&hellip;</a>'
-        in body
+        f'<a class="fx2-link" href="{escape(href)}" title="Withdraw the team from the tournament">'
+        "Withdraw&hellip;</a>" in body
     )
     entry = rr.entries.get(team=team)
     withdraw = reverse("tournament:entry_withdraw", kwargs={**_kw(rr), "eid": entry.pk})
