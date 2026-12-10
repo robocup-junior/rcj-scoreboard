@@ -134,7 +134,7 @@ def test_entry_of_another_stage_404s(host_client, league, entry, name, method):
 
 @pytest.mark.parametrize("name", ["entry_create", "entry_bulk_update"])
 def test_form_views_reject_non_post_mutations(host_client, entry, name):
-    # ProcessFormView.put delegates to post, which would skip the freeze gate.
+    # Only POST writes; ProcessFormView.put would delegate to post.
     url = _url(name, entry.stage)
     team = TeamFactory(league=entry.stage.league)
     for method in ("put", "patch", "delete"):

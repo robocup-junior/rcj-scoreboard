@@ -1,7 +1,7 @@
 """StageEntry list / inline group+seed / CRUD / withdraw / reset-to-source / unfreeze views.
 
-Every mutation takes the per-stage write lock (``_lock_stage_for_write``) and
-re-checks the freeze under it; the pre-lock freeze redirects are UX only. That lock
+Every mutation takes the per-stage write lock (``_lock_stage_for_write``); one the freeze
+forbids re-checks it under the lock, so the pre-lock freeze redirects are UX only. That lock
 takes the tournament row first and re-checks the archive on it (#213), so an archive
 that commits after dispatch's check still answers 423 (``refusing_late_archive``).
 Lock order is always Tournament -> Stage -> StageEntry.
@@ -320,55 +320,29 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
         )
 
 
-class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
-    # No PUT/PATCH: ProcessFormView.put delegates to post and would skip the freeze gate.
+class StageEntryCreateView(_EntryPageMixin, FormPageMixin, UniqueRaceMixin, CreateView):
+    """Adds a team to the stage, also once its team list is locked (ST-033).
+
+    Fixtures already generated stay as they are; a late team in a Swiss stage joins the next
+    round at the bottom of the standings, so it may get that round's bye.
+    """
+
+    # GET shows the form, POST adds; ProcessFormView.put would delegate to post.
     http_method_names = ["get", "post", "head", "options"]
     form_class = StageEntryForm
-    frozen_outcome = ""
-
-    def frozen_redirect(self):
-        if not _stage_has_frozen_entries(self.stage):
-            return None
-        messages.error(
-            self.request,
-            "This stage's team list is locked. Withdraw teams instead, or use 'Unlock the team list' on the "
-            "league page if you intend to regenerate fixtures.",
-        )
-        return redirect(self.list_url())
-
-    def get(self, request, *args, **kwargs):
-        return self.frozen_redirect() or super().get(request, *args, **kwargs)
-
-    def post(self, request, *args, **kwargs):
-        return self.frozen_redirect() or super().post(request, *args, **kwargs)
+    submit_label = "Add"
+    integrity_error_message = "This team is already entered in this stage."
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "stage": self.stage}
-
-    def frozen_refusal(self, form):
-        """Take the stage lock (inside the caller's transaction) and re-check the freeze."""
-        _lock_stage_for_write(self.stage)
-        if not _stage_has_frozen_entries(self.stage):
-            return None
-        form.add_error(
-            None,
-            "This stage was locked while you were editing. "
-            f"Reload the page; {self.frozen_outcome}.",
-        )
-        return self.form_invalid(form)
-
-
-class StageEntryCreateView(_EntryFormMixin, UniqueRaceMixin, CreateView):
-    submit_label = "Add"
-    frozen_outcome = "the entry was not created"
-    integrity_error_message = "This team is already entered in this stage."
 
     def get_form_title(self):
         return f"Add team to {self.stage.name}"
 
     def form_valid(self, form):
         with transaction.atomic():
-            return self.frozen_refusal(form) or super().form_valid(form)
+            _lock_stage_for_write(self.stage)
+            return super().form_valid(form)
 
 
 class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):

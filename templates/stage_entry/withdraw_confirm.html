@@ -4,8 +4,10 @@
 
 {% block confirm_warning %}
   <p class="mb-2">
-    Withdrawing marks the team as withdrawn in this stage. <strong>Nothing else changes:</strong>
-    no match is forfeited, moved or cancelled for you.
+    Withdraw takes {{ entry.team.name }} out of {{ stage.name }}; <em>Re-activate</em> on the team
+    list undoes it. A withdrawn team gets no new fixtures in this stage, and its results so far stay
+    in the standings. <strong>Nothing else changes:</strong> no match is forfeited, moved or
+    cancelled for you.
   </p>
   {% if open_matches %}
     <p class="mb-1">
