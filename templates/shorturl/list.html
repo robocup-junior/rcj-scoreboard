@@ -46,7 +46,15 @@
                 <td><code>/s/{{ link.code }}/</code></td>
                 <td>{{ link.target_url }}</td>
                 <td class="text-end">{{ link.click_count }}</td>
-                <td class="stack-actions" style="text-align:right">
+                <td class="stack-actions shortlink-actions" style="text-align:right">
+                  <button type="button" class="btn btn-sm btn-outline-secondary"
+                          data-copy-text="{{ link.short_url }}">Copy</button>
+                  <a class="btn btn-sm btn-outline-secondary"
+                     href="{% url 'core:shortlink_qr' pk=link.pk fmt='png' %}"
+                     aria-label="Download QR code of {{ link.name }} as PNG">QR PNG</a>
+                  <a class="btn btn-sm btn-outline-secondary"
+                     href="{% url 'core:shortlink_qr' pk=link.pk fmt='svg' %}"
+                     aria-label="Download QR code of {{ link.name }} as SVG">QR SVG</a>
                   <a class="btn btn-sm btn-outline-secondary"
                      href="{% url 'core:shortlink_edit' pk=link.pk %}">Edit</a>
                   <form method="post"

@@ -112,7 +112,6 @@ READ_ONLY = frozenset(
         "inspection:photo_image",
         "rescue:landing",
         "onstage:landing",
-        "rescue:league",
         "rescue:stage",
         "rescue:stage_ranking",
         "rescue:stage_ranking_print",

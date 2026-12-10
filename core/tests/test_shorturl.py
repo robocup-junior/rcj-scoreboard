@@ -219,3 +219,37 @@ def test_redirect_increments_click_count(client):
     client.get(_redirect_url("ctr"))
     link.refresh_from_db()
     assert link.click_count == 2
+
+
+# ---------------------------------------------------------------------------
+# Copy button and QR download
+# ---------------------------------------------------------------------------
+
+
+def test_list_has_copy_button_with_absolute_short_url(client):
+    link = ShortLinkFactory(code="docs")
+    client.force_login(_superuser())
+    html = client.get(_list_url()).content.decode()
+    assert f'data-copy-text="http://testserver/s/{link.code}/"' in html
+
+
+@pytest.mark.parametrize(
+    ("fmt", "content_type", "magic"),
+    [("png", "image/png", b"\x89PNG"), ("svg", "image/svg+xml", b"<?xml")],
+)
+def test_qr_download(client, fmt, content_type, magic):
+    link = ShortLinkFactory(code="docs")
+    client.force_login(_superuser())
+    resp = client.get(reverse("core:shortlink_qr", kwargs={"pk": link.pk, "fmt": fmt}))
+    assert resp["Content-Type"] == content_type
+    assert resp["Content-Disposition"] == f'attachment; filename="short-link-docs.{fmt}"'
+    assert resp.content.startswith(magic)
+
+
+def test_qr_unknown_format_404_and_non_superuser_forbidden(client):
+    link = ShortLinkFactory()
+    url = reverse("core:shortlink_qr", kwargs={"pk": link.pk, "fmt": "gif"})
+    client.force_login(UserFactory())
+    assert client.get(url).status_code == 403
+    client.force_login(_superuser())
+    assert client.get(url).status_code == 404

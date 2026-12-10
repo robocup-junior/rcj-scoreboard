@@ -10,6 +10,7 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import JoinLink, Role
+from core.people.applications import SENTENCES
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.people.service import give_role, permission_role, referee_role
@@ -186,6 +187,53 @@ def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_
     page.reload()
     page.get_by_role("link", name="Grid", exact=True).click()
     expect(page.get_by_label(f"{inspector.label} for Ada Lovelace", exact=True)).to_be_checked()
+
+
+def test_the_live_summary_names_who_sees_the_invite_card_as_the_server_does(host_page, smoke):
+    """With volunteers not deciding applications, the sentence after a switch is changed (the
+    script's own text, not the server's) says volunteers see no link."""
+    tournament = smoke.tournament
+    tournament.volunteers_may_decide_requests = False
+    tournament.save()
+    JoinLink.create_for(tournament, label="Saturday helpers", roles=[referee_role(tournament)])
+    page = host_page
+    page.goto(_url("join_links", tournament))
+    shown = page.locator("[data-join-lines] li").last  # the "who sees the links" line
+    expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the server's, before any change
+
+    page.get_by_label("Show the join links to members", exact=True).uncheck()
+    expect(shown).to_have_text(SENTENCES["shown_off"])
+    page.get_by_label("Show the join links to members", exact=True).check()
+    expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the script's, after a change
+
+
+def test_the_live_warning_ignores_an_at_once_link_of_several_sports(host_page, smoke):
+    """Such a link shows only to people who hold every sport, so no deciding volunteer can hand
+    it out: with the form off, the warning stays after a switch is changed, as on the server."""
+    tournament = smoke.tournament
+    tournament.accept_volunteer_requests = False
+    tournament.volunteers_may_decide_requests = True
+    tournament.save()
+    ensure_default_join_links(tournament)
+    for link in tournament.join_links.all():  # only the link below is live
+        link.deactivate()
+    JoinLink.create_for(
+        tournament,
+        label="Both sports",
+        auto_approve=True,
+        roles=[
+            permission_role(tournament, "soccer.inspector"),
+            permission_role(tournament, "rescue.judge"),
+        ],
+    )
+    page = host_page
+    page.goto(_url("join_links", tournament))
+    warning = page.locator("[data-join-warning]")
+    expect(warning).to_be_visible()  # the server's
+    show = page.get_by_label("Show the join links to members", exact=True)
+    show.uncheck()
+    show.check()
+    expect(warning).to_be_visible()  # the script's, after a change
 
 
 @pytest.mark.console_errors_ok("each refused save answers 400, which the browser logs")

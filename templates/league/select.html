@@ -6,15 +6,9 @@
   page showed and which of them the host could untick.
 {% endcomment %}
 
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Choose leagues</span>{% endblock %}
+
 {% block tournament_content %}
-<nav aria-label="breadcrumb" class="mb-2">
-  <ol class="breadcrumb mb-0 small">
-    <li class="breadcrumb-item">
-      <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
-    </li>
-    <li class="breadcrumb-item active" aria-current="page">Choose leagues</li>
-  </ol>
-</nav>
 
 <h2 class="h4 mb-2">Choose leagues</h2>
 <p class="small text-muted mb-2">

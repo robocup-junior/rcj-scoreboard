@@ -15,7 +15,7 @@
 
   <div class="d-flex gap-2">
     <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
-    <a class="btn btn-outline-secondary" href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
   </div>
 </form>
 {% endblock %}

@@ -197,7 +197,6 @@ These move the `rule_no_http` tests of scoring and ranking to what users see.
 | `soccer/tests/test_autoplace.py` | implementation 7 | rule_no_http 45 |
 | `soccer/tests/test_publishing_review_fixes.py` | implementation 4, code_text 3 | input_output 3, rule_no_http 4, page_display 1 |
 | `soccer/tests/test_referee_models.py` | implementation 7 | rule_no_http 6 |
-| `rescue/tests/test_import_cms.py` | implementation 7 | rule_no_http 14 |
 | `inspection/tests/test_photos.py` | implementation 7 | rule_no_http 8 |
 | `core/tests/test_archive_lock.py` | implementation 3, access_route 3, code_text 1 | rule_no_http 1 |
 | `core/tests/test_audience_tree.py` | implementation 4, access_route 1, code_text 2 | rule_no_http 16, input_output 1, page_display 1 |

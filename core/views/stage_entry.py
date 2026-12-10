@@ -94,14 +94,6 @@ class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
     def get_success_url(self):
         return self.list_url()
 
-    def entry_breadcrumbs(self, label):
-        league_kwargs = {"slug": self.tournament.slug, "abbrev": self.league.abbrev}
-        return [
-            (self.league.abbrev, reverse("tournament:league_detail", kwargs=league_kwargs)),
-            (self.stage.name, self.list_url()),
-            (label, None),
-        ]
-
 
 class _FixturesPageMixin:
     """Context of the Fixtures page; the list GET and a failed bulk save render the same page."""
@@ -353,9 +345,6 @@ class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "stage": self.stage}
 
-    def get_breadcrumbs(self):
-        return self.entry_breadcrumbs(self.get_form_title())
-
     def frozen_refusal(self, form):
         """Take the stage lock (inside the caller's transaction) and re-check the freeze."""
         _lock_stage_for_write(self.stage)
@@ -442,9 +431,6 @@ class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
             warning += f" Its {' and '.join(extras)} in this stage is dropped too."
         return warning
 
-    def get_breadcrumbs(self):
-        return self.entry_breadcrumbs("Remove entry")
-
 
 class _EntryStatusView(_EntryPageMixin, View):
     """POST-only status flip; works pre- and post-freeze (withdraw is the escape hatch)."""
@@ -513,7 +499,7 @@ class StageEntryWithdrawView(_EntryStatusView):
             self.template_name,
             {
                 **self.scope_context(),
-                "breadcrumbs": self.entry_breadcrumbs("Withdraw"),
+                "page_crumb": "Withdraw",
                 "entry": entry,
                 "open_matches": rows,
                 "calendar_url": reverse(
@@ -577,7 +563,7 @@ class _ResetToSourceBase(_EntryPageMixin, View):
             self.template_name,
             {
                 **self.scope_context(),
-                "breadcrumbs": self.entry_breadcrumbs(action_label),
+                "page_crumb": action_label,
                 "action_label": action_label,
                 "source": source,
                 "league_source": source is None,
@@ -700,7 +686,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
             self.template_name,
             {
                 **self.scope_context(),
-                "breadcrumbs": self.entry_breadcrumbs("Unlock the team list"),
+                "page_crumb": "Unlock the team list",
                 "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
                 "match_count": Match.objects.filter(stage=stage).count(),
             },

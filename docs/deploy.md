@@ -151,7 +151,7 @@ House style matches `rcj-slot-manager`.
 ## Notes for the rescue rule set release (#595)
 
 Rescue scoring runs on rule sets stored as graphs. Until the first production deploy the change
-lives in rescue `0001_initial`, not in a new migration: it creates `RescueRuleSet`,
+lives in rescue `0001_initial` (the same one the CMS import removal above edits), not in a new migration: it creates `RescueRuleSet`,
 `RescueRuleSetVersion` and `RescueStageRules` and adds `RescueRun.rule_version`. `migrate` does
 nothing on a database that already has rescue `0001` applied, and the app then fails on
 `rescue_rescuerun.rule_version_id`, and its existing stages have no rule set link. Such a database
@@ -163,6 +163,15 @@ is unreadable (the Rules page says so) and is rebuilt in the rule builder. The b
 sets (`rescue/rules/library/rcj-rule-sets.json`) are not loaded by `migrate`: the site tool's
 Rule sets library page loads them (button Load, which adds or updates them by name), and
 the first stage of a league type that finds its default set missing loads that one itself.
+
+## Notes for the CMS import removal (#612)
+
+The `import_cms` command is gone, and with it the unused `RescueRun.external_ref` column. Until
+the first production deploy the change lives in rescue `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has rescue `0001` applied. That database keeps
+`rescue_rescuerun.external_ref` as a NOT NULL column with no default, and creating a run fails.
+Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE rescue_rescuerun DROP COLUMN external_ref;` once. Nothing is deployed yet.
 
 ## Notes for the referee role release (#590)
 

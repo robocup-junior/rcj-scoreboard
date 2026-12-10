@@ -497,7 +497,7 @@ def test_the_host_team_page_says_when_matches_are_not_published(host_client, wor
         kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.mine.pk},
     )
     html = host_client.get(edit).content.decode()
-    assert "Public team schedule" in html
+    assert "See the team's public page" in html
     assert "Not published yet" in html and "teams can" in html
     publishing.set_visibility(world.t, list(Match.objects.values_list("pk", flat=True)), "publish")
     assert "Not published yet" not in host_client.get(edit).content.decode()

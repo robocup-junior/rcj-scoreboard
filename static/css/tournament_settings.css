@@ -1,0 +1,20 @@
+/* The tournament settings page (templates/tournament/_settings_fields.html, edit.html): cards of a
+   readable width, two short fields side by side, a danger card at the bottom. */
+.settings-cards { max-width: 760px; }
+.settings-cards > .panel, .settings-danger > .panel { margin-left: 0; margin-right: 0; }
+.settings-cards .field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.settings-cards .field-row .form-control { min-width: 0; }
+.settings-cards textarea.form-control { min-height: 5.5rem; }
+.settings-cards .hours-note { margin-bottom: .75rem; }
+.settings-cards .setup-opt .form-check-label { font-weight: 500; }
+.settings-danger { max-width: 760px; }
+.settings-danger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.settings-danger-row:first-child { border-top: 0; padding-top: 0; }
+.settings-danger-row:last-child { padding-bottom: 0; }
+.settings-danger-text { flex: 1 1 18rem; min-width: 0; }
+.settings-danger-text strong { display: block; }
+.settings-danger-text span { color: var(--ink-2); font-size: 13px; }
+@media (max-width: 760px) {
+  .settings-danger-row .btn { min-height: 44px; }
+}
+#slot-manager-season-field .form-control { max-width: 10rem; }

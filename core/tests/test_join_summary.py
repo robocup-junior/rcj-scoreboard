@@ -120,3 +120,46 @@ def test_a_stale_key_marks_nothing(client, tournament):
     done = reverse("tournament:join_warning_done", kwargs={"slug": tournament.slug})
     client.post(done, {"key": "volunteers:direct_join:nope"})
     assert not TodoDismissal.objects.exists()
+
+
+def test_the_shown_sentence_names_who_sees_the_card(tournament):
+    link = _at_once(tournament)
+    on = join_summary(tournament, [link])["lines"][3]
+    assert on == SENTENCES["shown_on"] and "volunteers who may accept applications" in on
+    tournament.volunteers_may_decide_requests = False
+    off = join_summary(tournament, [link])["lines"][3]
+    assert off == SENTENCES["shown_on_staff"]
+    assert "Staff and referees see only the links of their own sport" in off
+    assert "Volunteers do not" in off
+
+
+def test_a_link_shown_in_the_card_counts_as_passed_on_for_the_warning_and_the_note(tournament):
+    """Members see an at-once link in the Invite people card: nobody has to wait, so neither the
+    volunteers' warning nor the "nobody can join" note applies; hide it and they do."""
+    tournament.accept_volunteer_requests = False
+    link = _at_once(tournament)
+    assert not join_summary(tournament, [link])["warning"]
+    tournament.volunteers_may_decide_requests = False
+    assert not join_summary(tournament, [link])["note"]
+    tournament.show_join_link_to_members = False
+    assert join_summary(tournament, [link])["note"] == SENTENCES["note"]
+
+
+def test_an_at_once_link_of_several_sports_does_not_count_as_passed_on(tournament):
+    """A link naming two sports shows only to people who hold both: no deciding volunteer of one
+    sport can hand it out, so with the form off the volunteers' warning stays; a one-sport or
+    a sport-free link still counts."""
+    from core.people.models import Role
+
+    tournament.accept_volunteer_requests = False
+    soccer = roles(tournament, "soccer.inspector")
+    rescue = roles(tournament, "rescue.judge")
+    both = JoinLink.create_for(tournament, label="Both", auto_approve=True, roles=soccer + rescue)
+    assert join_summary(tournament, [both])["warning"].startswith(SENTENCES["warning"])
+    one = JoinLink.create_for(tournament, label="One", auto_approve=True, roles=soccer)
+    assert not join_summary(tournament, [both, one])["warning"]
+    general = Role.objects.create(tournament=tournament, name="Desk")
+    free = JoinLink.create_for(tournament, label="Free", auto_approve=True, roles=[general])
+    assert not join_summary(tournament, [both, free])["warning"]
+    tournament.volunteers_may_decide_requests = False
+    assert join_summary(tournament, [both])["note"] == SENTENCES["note"]

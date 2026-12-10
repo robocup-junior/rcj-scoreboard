@@ -233,18 +233,6 @@ textarea.form-control { line-height: 1.5; }
   align-self: flex-end;
 }
 
-/* Breadcrumbs */
-.breadcrumb {
-  font-family: 'Geist Mono', monospace;
-  font-size: 12px;
-  color: var(--mute);
-  margin-bottom: 10px;
-}
-.breadcrumb-item a { color: var(--mute); }
-.breadcrumb-item a:hover { color: var(--ink); text-decoration: underline; }
-.breadcrumb-item.active { color: var(--ink); }
-.breadcrumb-item + .breadcrumb-item::before { color: var(--line-2); content: "/"; }
-
 /* Reorder grip */
 .bi-grip-vertical { color: var(--dim); cursor: grab; }
 .bi-grip-vertical:hover { color: var(--ink-2); }

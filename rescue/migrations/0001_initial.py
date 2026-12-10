@@ -90,7 +90,6 @@ class Migration(migrations.Migration):
                 ('adjustment', models.SmallIntegerField(default=0, help_text='Percentage adjustment applied to the raw score.', validators=[django.core.validators.MinValueValidator(-100), django.core.validators.MaxValueValidator(100)])),
                 ('comment', models.TextField(blank=True)),
                 ('judge_log', models.JSONField(blank=True, default=dict, help_text="Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/exitBonus/showedUp/misidentification) driving score/raw_score via the stage's rule set (rescue.rules). Empty when scored the plain manual way instead. Source: rcj-rescue-cms-1's persistent per-run tiles/LoPs/rescueOrder fields, consumed by helper/scoreCalculatorRules/2026.js.")),
-                ('external_ref', models.JSONField(blank=True, default=dict, help_text="Source-system identifiers, e.g. {'cms_run_id': ...} for CMS-imported runs.")),
                 ('version', models.PositiveIntegerField(default=0)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),

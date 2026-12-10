@@ -1,7 +1,7 @@
 """Browser checks for W3-D1, the setup wizard and settings fixes (checklist SETUP3.md):
 the duration box (WZ-01), one Award / closing ceremony (WZ-02, TP-13), the paused bar (WZ-04),
-no setup checklist (SETUP-6, WZ-05), the day-range colour (WZ-06), default / changed markers with
-Reset (SW3-1), the pre-filled hours (LF-03), the tie-break layout (LF-04), Reset to the type's
+no setup checklist (SETUP-6, WZ-05), the day-range colour (WZ-06), default / changed markers
+(SW3-1), the pre-filled hours (LF-03), the tie-break layout (LF-04), Reset to the type's
 leagues on Field Edit (LF-05) and Grid start next to Hours (LF-06)."""
 
 import datetime
@@ -91,33 +91,25 @@ def test_ck_setup3_91_finishing_the_last_step_leads_to_the_to_do_list(host_page,
 
 
 @pytest.mark.ledger("WZ-06", "SW3-1")
-def test_ck_setup3_16_to_22_markers_and_reset_on_setup_options(host_page, smoke, screenshot):
+def test_ck_setup3_16_to_22_markers_on_setup_options(host_page, smoke, screenshot):
     host_page.goto(f"/t/{smoke.tournament.slug}/edit/")
     section = host_page.locator("[data-setup-options]")
-    foot = section.locator("[data-opt-foot]")
     public = section.locator("[data-opt]").filter(has_text="Public")
-    expect(foot).to_have_text("Everything is at its default.")
     expect(public.locator("[data-opt-chip]")).to_have_text("default: off")
     public.locator('input[type="checkbox"]').check()
     expect(public.locator("[data-opt-chip]")).to_contain_text("changed")
-    expect(foot).to_have_text("1 setting differs from the defaults.")
-    # a role: unticking one marks it changed and raises the count
+    # a role: unticking one marks it changed
     roles = section.locator("[data-opt-group]")
     open_picklist(roles)
     first_role = roles.locator("[data-pl-row]").first
     first_role.locator('input[type="checkbox"]').uncheck()
     expect(first_role).to_have_attribute("data-chip", "changed")
-    expect(foot).to_have_text("2 settings differ from the defaults.")
     screenshot("CK-SETUP3-19", section)
-    # Reset: everything back, a toast, no dialog, other fields untouched
-    host_page.get_by_label("Name", exact=True).fill("Typed name stays")
-    section.get_by_role("button", name="Reset all setup options to their defaults").click()
-    expect(host_page.locator("dialog[open]")).to_have_count(0)
-    expect(foot).to_have_text("Everything is at its default.")
-    expect(public.locator("[data-opt-chip]")).to_have_text("default: off")
+    # and back: ticking the role again marks it default, unticking Public likewise
+    first_role.locator('input[type="checkbox"]').check()
     expect(first_role).to_have_attribute("data-chip", "default")
-    expect(host_page.get_by_text("All setup options are back to their defaults")).to_be_visible()
-    expect(host_page.get_by_label("Name", exact=True)).to_have_value("Typed name stays")
+    public.locator('input[type="checkbox"]').uncheck()
+    expect(public.locator("[data-opt-chip]")).to_have_text("default: off")
 
 
 @pytest.mark.ledger("WZ-08", "VA-05")
