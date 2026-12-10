@@ -44,18 +44,23 @@ def _loss_sentence(person, referee, action) -> str:
     )
 
 
+def _check_referee_roles_free(person) -> None:
+    """``ValidationError`` when a match or calendar-item seat keeps ``person``'s referee roles."""
+    from core.people.service import check_referee_role_free
+
+    taken = person.assignments.filter(role__is_referee=True).select_related("role")
+    check_referee_role_free(person, [assignment.role for assignment in taken])
+
+
 def referee_loss_to_confirm(person, tokens, *, shown, scope=None) -> str | None:
     """:func:`referee_loss` for a page that asks first; None when the save refuses anyway (a
     referee with a match or a calendar-item seat keeps the role:
     :func:`core.people.service.check_referee_role_free`), so the refusal comes unhidden."""
-    from core.people.service import check_referee_role_free
-
     loss = referee_loss(person, tokens, shown=shown, scope=scope)
     if loss is None:
         return None
-    taken = person.assignments.filter(role__is_referee=True).select_related("role")
     try:
-        check_referee_role_free(person, [assignment.role for assignment in taken])
+        _check_referee_roles_free(person)
     except ValidationError:
         return None
     return loss
@@ -64,11 +69,8 @@ def referee_loss_to_confirm(person, tokens, *, shown, scope=None) -> str | None:
 def refuse_referee_loss(person, tokens, *, shown) -> None:
     """The people grid: no taking away the last referee role here (``ValidationError``). A
     referee with a match or a calendar-item seat gets that refusal first, as before."""
-    from core.people.service import check_referee_role_free
-
     if loss := referee_loss(person, tokens, shown=shown):
-        taken = person.assignments.filter(role__is_referee=True).select_related("role")
-        check_referee_role_free(person, [assignment.role for assignment in taken])
+        _check_referee_roles_free(person)
         raise ValidationError(
             f"{loss} Do it on {person.full_name}'s page, which asks you to confirm."
         )
