@@ -1179,7 +1179,8 @@
     if (d.multi) {
       const anchor = d.obj.table; // dropped on another table's column: move them there, keeping their times
       if (d.obj.kind !== 'run' && t.col && anchor != null && t.col.id !== anchor) { await moveMatches({ matches: d.multi.map((m) => m.id), target: t.col.id }, null); return; }
-      if (t.delta) await shiftSelection(d.multi, t.delta);
+      // A drop of matches previews the ripple first, like the Shift dialog: nothing moves before Apply.
+      if (t.delta) { if (d.obj.kind === 'run') await shiftSelection(d.multi, t.delta); else previewShiftOnGrid(d.multi, t.delta); }
       return;
     }
     if (d.kind === 'event') {
@@ -1446,8 +1447,9 @@
     previewShiftOnGrid(all, delta);
   }
 
-  /* The selection drag's write: the first answer is the pop-up on top of the calendar ("Move 12
-     matches: Sat 14:00 -> 14:20 - 2 warnings"), then the confirmed request writes it. */
+  /* The shift's write (Apply on the shift preview, a drag of selected runs): the first answer is the
+     pop-up on top of the calendar ("Move 12 matches: Sat 14:00 -> 14:20 - 2 warnings"), then the
+     confirmed request writes exactly that plan; a plan changed or older than 10 minutes asks again. */
   async function shiftSelection(ms, minutes) {
     const rows = ms.map((m) => ({ id: m.id, version: m.version }));
     const what = ms[0].kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows };
@@ -1458,8 +1460,8 @@
       if (r.status === 200 && j.ok) { toast(j.message, 'ok'); await reload(); return true; }
       if (r.status === 409 && j.needs_confirm) {
         const res = await ask([j.head].concat(j.warnings), {
-          title: j.strong ? 'Needs confirmation' : 'Move the selection?', semi: true, strong: j.strong,
-          button: 'Move them anyway',
+          title: j.strong ? 'Needs confirmation' : 'Apply the shift?', semi: true, strong: j.strong,
+          button: j.warnings.length ? 'Apply anyway' : 'Apply',
           published: j.published || 0,
         });
         if (!res.ok) return false;
@@ -1473,11 +1475,13 @@
     return false;
   }
 
-  /* ---- the Shift dialog and round-block drags: the preview draws the shifted items on the grid;
-     "Move the colliding matches too" pulls the matches it collides with into the shift (the ripple's
-     expand, again and again until nothing new); Apply writes it (the same request as a drag of the
-     selection, which asks before warnings); Cancel leaves everything where it was ---- */
-  let SHIFT = null; // the preview on the grid: {ms, minutes, levels, pullable, warnings}
+  /* ---- the Shift dialog and drags of a selection or a round block: the preview draws the shifted
+     items on the grid and lists the ripple per kind and match. "Shift X too" pulls the match in the
+     way into the shift, "Shift these too" every one of a kind, "Move the colliding matches too" all
+     of them (the ripple's expand, again and again until nothing new); the rest stays flagged, and a
+     match shifted too can be left flagged again. Apply writes it (asking before warnings); Cancel
+     leaves everything where it was ---- */
+  let SHIFT = null; // the preview on the grid: {ms, base, minutes, levels, pullable, warnings, collisions}
   function openShift() {
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run').map((s) => s.item);
     const runs = ms.length && ms[0].kind === 'run';
@@ -1495,7 +1499,7 @@
     $('[data-shift-no]').onclick = () => dlg.close();
     dlg.showModal();
   }
-  async function previewShiftOnGrid(ms, minutes, expand = false) {
+  async function previewShiftOnGrid(ms, minutes, expand = false, base = null) {
     const rows = ms.map((m) => ({ id: m.id, version: m.version }));
     const runs = ms[0].kind === 'run';
     const r = await post(D.urls.shift, Object.assign(runs ? { kind: 'run', runs: rows } : { matches: rows }, { minutes, preview: true, expand }));
@@ -1506,27 +1510,65 @@
       return;
     }
     // The shift as the server previewed it: "expand" adds the pulled matches.
-    const shifted = runs || !j.matches ? ms : j.matches.map((x) => MATCH['match:' + x.id] || { id: x.id, version: x.version, kind: 'match' });
-    SHIFT = { ms: shifted, minutes, levels: j.levels || {}, pullable: j.pullable || [], warnings: j.warnings || [] };
+    const shifted = runs || !j.matches ? ms : j.matches.map((x) => MATCH['match:' + x.id] || { id: x.id, version: x.version, code: x.code, kind: 'match' });
+    SHIFT = {
+      ms: shifted, base: base || new Set(ms.map((m) => m.id)), minutes, levels: j.levels || {},
+      pullable: j.pullable || [], warnings: j.warnings || [], collisions: j.collisions || null,
+    };
     renderShiftBar();
     if (S.view !== 'calendar') { S.view = 'calendar'; renderAll(); } else drawShiftGhosts();
     const first = $('.cal2-shiftghost');
     if (first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function renderShiftBar() {
-    const { ms, minutes, levels, pullable, warnings } = SHIFT, runs = ms[0].kind === 'run';
+    const { ms, minutes, levels, pullable, warnings, collisions } = SHIFT, runs = ms[0].kind === 'run';
     const lv = Object.values(levels), red = lv.filter((x) => x === 'red').length, amber = lv.filter((x) => x === 'amber').length;
     $('[data-shift-text]').textContent = (minutes > 0 ? '+' : '') + minutes + ' min: ' + ms.length + (runs ? ' run' + (ms.length === 1 ? '' : 's') : ' match' + (ms.length === 1 ? '' : 'es'))
       + (red ? ', ' + red + ' need' + (red === 1 ? 's' : '') + ' confirmation' : '') + (amber ? ', ' + amber + ' with warnings' : '');
-    $('[data-shift-warnings]').replaceChildren(...warnings.map((w) => h('li', {}, w)));
-    $('[data-shift-warnings]').hidden = !warnings.length;
+    const box = $('[data-shift-warnings]');
+    box.replaceChildren(...(collisions ? rippleRows() : warnings.length ? [h('ul', {}, warnings.map((w) => h('li', {}, w)))] : []));
+    box.hidden = !box.childElementCount;
     const pull = $('[data-shift-pull]');
     pull.hidden = !pullable.length;
     pull.textContent = 'Move the colliding matches too (' + pullable.length + ')';
     $('[data-shift-bar]').hidden = false;
   }
+  /* The ripple per kind (table, team, referee, ...), each collision per moved match: what it hits,
+     "left flagged" unless the match in the way is shifted too; then the matches shifted too. */
+  function rippleRows() {
+    const { ms, base, collisions } = SHIFT, out = [];
+    const byKind = new Map();
+    for (const c of collisions) { if (!byKind.has(c.kind)) byKind.set(c.kind, []); byKind.get(c.kind).push(c); }
+    const btn = (attrs, text, onclick) => h('button', Object.assign({ type: 'button', class: 'btn btn-sm', onclick }, attrs), text);
+    for (const [kind, rows] of byKind) {
+      const pull = [...new Map(rows.filter((c) => c.pull).map((c) => [c.other.id, c.other])).values()];
+      out.push(h('div', { class: 'cal2-ripple', 'data-ripple-kind': kind },
+        h('strong', {}, rows[0].name + ' · ' + rows.length), ' ',
+        pull.length ? btn({ 'data-ripple-kind-pull': '' }, 'Shift these too (' + pull.length + ')', () => shiftToo(pull)) : null,
+        h('ul', {}, rows.map((c) => h('li', { 'data-ripple-row': c.match },
+          c.code + ': ' + c.message + ' ', h('em', { class: 'cal2-muted' }, 'left flagged'), ' ',
+          c.pull ? btn({ 'data-ripple-pull': c.other.id }, 'Shift ' + c.other.code + ' too', () => shiftToo([c.other])) : null)))));
+    }
+    const pulled = ms.filter((m) => !base.has(m.id));
+    if (pulled.length) {
+      out.push(h('div', { class: 'cal2-ripple', 'data-ripple-pulled': '' },
+        h('strong', {}, 'Shifted too · ' + pulled.length), ' ',
+        pulled.length > 1 ? btn({}, 'Leave them all flagged', () => leaveFlagged(pulled)) : null,
+        h('ul', {}, pulled.map((m) => h('li', {}, (m.code || '') + ' ', btn({ 'data-ripple-leave': m.id }, 'Leave flagged', () => leaveFlagged([m])))))));
+    }
+    return out;
+  }
+  function shiftToo(others) {
+    const have = new Set(SHIFT.ms.map((m) => m.id));
+    const add = others.filter((o) => !have.has(o.id)).map((o) => MATCH['match:' + o.id] || { id: o.id, version: o.version, code: o.code, kind: 'match' });
+    previewShiftOnGrid(SHIFT.ms.concat(add), SHIFT.minutes, false, SHIFT.base);
+  }
+  function leaveFlagged(ms) {
+    const drop = new Set(ms.map((m) => m.id));
+    previewShiftOnGrid(SHIFT.ms.filter((m) => !drop.has(m.id)), SHIFT.minutes, false, SHIFT.base);
+  }
   function pullColliding() {
-    if (SHIFT) previewShiftOnGrid(SHIFT.ms, SHIFT.minutes, true);
+    if (SHIFT) previewShiftOnGrid(SHIFT.ms, SHIFT.minutes, true, SHIFT.base);
   }
   function drawShiftGhosts() {
     $$('.cal2-shiftghost').forEach((x) => x.remove());

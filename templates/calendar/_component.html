@@ -106,7 +106,7 @@
     <button type="button" class="btn btn-sm" data-shift-pull hidden title="Add the matches this shift collides with to it, until it collides with no other match">Move the colliding matches too</button>
     <button type="button" class="btn btn-sm btn-primary" data-shift-apply>Apply</button>
     <button type="button" class="btn btn-sm" data-shift-cancel>Cancel</button>
-    <ul class="cal2-small cal2-shiftwarn" data-shift-warnings hidden></ul>
+    <div class="cal2-small cal2-shiftwarn" data-shift-warnings hidden></div>
   </div>
 
   <div class="cal2-host{% if grid_size is not None %} cal2-resizable{% endif %}" data-calendar-host{% if view != "calendar" %} hidden{% endif %}{% if grid_size %} style="{% if grid_size.w %}width:{{ grid_size.w }}px;{% endif %}{% if grid_size.h %}height:{{ grid_size.h }}px;{% endif %}"{% endif %}></div>
