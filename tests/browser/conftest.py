@@ -69,7 +69,7 @@ def browser(playwright):
 
 
 class _InFlight:
-    """Counts the requests the live server is still handling (response closed = done)."""
+    """Counts the requests the live server is still handling."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -81,49 +81,44 @@ class _InFlight:
 
     def wait_idle(self, timeout=15):
         deadline = time.monotonic() + timeout
-        while self.count:
+        quiet = 0
+        # Idle twice in a row: a request the server accepted but has not parsed yet is not
+        # counted, and shows up within a few milliseconds.
+        while quiet < 2:
             if time.monotonic() > deadline:
                 raise AssertionError(f"{self.count} live-server request(s) still running")
+            quiet = quiet + 1 if not self.count else 0
             time.sleep(0.02)
-
-
-class _Counted:
-    def __init__(self, body, inflight):
-        self._body, self._inflight, self._done = body, inflight, False
-
-    def __iter__(self):
-        return iter(self._body)
-
-    def close(self):
-        try:
-            if hasattr(self._body, "close"):
-                self._body.close()
-        finally:
-            if not self._done:
-                self._done = True
-                self._inflight.add(-1)
 
 
 @pytest.fixture
 def server_inflight(live_server, monkeypatch):
     """The live server's in-flight request counter. A request the browser abandons (page or
     context closed) keeps running on the server and would collide with the database flush that
-    follows the test, so ``context`` waits for this to reach zero before the database goes."""
-    from django.core.handlers.wsgi import WSGIHandler
+    follows the test, so ``context`` waits for this to reach zero before the database goes.
+    Counted around ``ServerHandler.run``: its ``finally`` also covers a connection that resets
+    while the handler reads the request body, where the response's ``close`` never runs."""
+    from django.core.servers.basehttp import ServerHandler
 
     inflight = _InFlight()
-    original = WSGIHandler.__call__
+    original = ServerHandler.run
 
-    def counted(self, environ, start_response):
+    def counted(self, application):
         inflight.add(1)
         try:
-            return _Counted(original(self, environ, start_response), inflight)
-        except BaseException:
+            return original(self, application)
+        finally:
             inflight.add(-1)
-            raise
 
-    monkeypatch.setattr(WSGIHandler, "__call__", counted)
+    monkeypatch.setattr(ServerHandler, "run", counted)
     return inflight
+
+
+@pytest.fixture(autouse=True)
+def _server_idle_at_end(server_inflight):
+    """Also covers tests that open their own browser contexts instead of using ``context``."""
+    yield
+    server_inflight.wait_idle()
 
 
 @pytest.fixture
@@ -160,9 +155,9 @@ def page(context):
     )
     page.on("pageerror", lambda e: page.console_errors.append(f"uncaught: {e}"))
     yield page
-    # A test can end with a request still running on the live server (a calendar reload after a
-    # command, a page's own fetches after a redirect). Its transaction would deadlock with the
-    # TRUNCATE that flushes the test database, so let every page go quiet before that happens.
+    # Let each page finish its own requests; `context` then closes it and waits until the live
+    # server is idle (`server_inflight`), which is what keeps a late request off the TRUNCATE
+    # that flushes the test database.
     for open_page in context.pages:
         open_page.wait_for_load_state("networkidle")
 
