@@ -5,6 +5,7 @@ import re
 from urllib.parse import quote
 
 import pytest
+from django.db import connection
 from django.urls import reverse
 
 from core.models import Team, TeamContact
@@ -128,6 +129,51 @@ def test_list_all_gates_members_and_chrome_per_league(client, public_tournament,
     assert "Rescue Mentor" not in body
     assert _url("team_create", league) in body
     assert _url("team_create", rescue) not in body
+
+
+@pytest.mark.parametrize(
+    ("view", "role", "visible_sports"),
+    [
+        ("team_list", "referee", ()),
+        ("team_list_all", "referee", ()),
+        ("team_list", "host", ("soccer",)),
+        ("team_list_all", "soccer.committee", ("soccer",)),
+        ("team_list_all", "host", ("soccer", "rescue")),
+    ],
+)
+def test_roster_loads_contact_details_only_for_visible_leagues(
+    client_for, public_tournament, league, team, view, role, visible_sports
+):
+    rescue = LeagueFactory(tournament=public_tournament, league_type="rescue")
+    teams = {"soccer": team, "rescue": TeamFactory(league=rescue)}
+    for sport, roster_team in teams.items():
+        TeamContact.objects.create(
+            team=roster_team, name=f"{sport} contact", email=f"{sport}@example.test"
+        )
+    kwargs = {"slug": public_tournament.slug}
+    if view == "team_list":
+        kwargs["abbrev"] = league.abbrev
+    client = client_for(role)
+    contact_team_ids, kind_queries = [], []
+
+    def record_roster_queries(execute, sql, params, many, context):
+        if sql.startswith('SELECT "core_teamcontact"."id"'):
+            contact_team_ids.append(set(params))
+        if sql.startswith('SELECT "core_contactkind"."id"'):
+            kind_queries.append(sql)
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(record_roster_queries):
+        response = client.get(reverse(f"tournament:{view}", kwargs=kwargs))
+
+    assert response.status_code == 200
+    expected_contact_queries = (
+        [{teams[sport].pk for sport in visible_sports}] if visible_sports else []
+    )
+    assert contact_team_ids == expected_contact_queries
+    assert len(kind_queries) == len(expected_contact_queries)
+    for sport in teams:
+        assert (f"{sport} contact".encode() in response.content) is (sport in visible_sports)
 
 
 def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament, league, team):

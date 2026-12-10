@@ -25,6 +25,7 @@ from core.tests.person_page_helpers import person_page_data
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
+from soccer.models.referee import has_covering_availability
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
@@ -494,31 +495,6 @@ def test_the_person_page_does_not_ask_when_the_match_stays_covered(host_client, 
     assert response.status_code == 302
 
 
-def test_the_person_page_refuses_to_rewrite_a_window_past_midnight(host_client, public_tournament):
-    t = public_tournament
-    person = PersonFactory(tournament=t, email="")
-    tz = zoneinfo.ZoneInfo(t.timezone)
-    day = _day(t, 0)
-    PersonAvailability.objects.create(
-        person=person,
-        starts_at=datetime.datetime.combine(day, datetime.time(20), tzinfo=tz),
-        ends_at=datetime.datetime.combine(
-            day + datetime.timedelta(days=1), datetime.time(2), tzinfo=tz
-        ),
-    )
-    iso = day.isoformat()
-    response = _person_page(
-        host_client,
-        t,
-        person,
-        available_days=[iso],
-        **{f"from_{iso}": "09:00", f"to_{iso}": "12:00"},
-    )
-    assert response.status_code == 400
-    assert "past midnight" in str(response.context["form"].errors["available_days"])
-    assert _local(person) == [f"{day:%d} 20:00-02:00"]
-
-
 def _past_midnight(person, day):
     tz = zoneinfo.ZoneInfo(person.tournament.timezone)
     return PersonAvailability.objects.create(
@@ -540,43 +516,170 @@ def test_a_window_past_midnight_shows_on_both_days_it_touches(public_tournament)
     assert crossing_days(person, {_day(t, 0), _day(t, 1), _day(t, 2)}) == {_day(t, 0), _day(t, 1)}
 
 
-def test_the_person_page_will_not_edit_the_later_day_of_a_window_past_midnight(
-    host_client, public_tournament
+@pytest.mark.parametrize(
+    ("changed_day", "expected"),
+    [
+        (0, [(0, "09:00-10:00"), (1, "00:00-02:00")]),
+        (1, [(0, "20:00-00:00"), (1, "09:00-10:00")]),
+    ],
+)
+def test_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window(
+    host_client, public_tournament, changed_day, expected
 ):
     t = public_tournament
     person = PersonFactory(tournament=t, email="")
     _past_midnight(person, _day(t, 0))
-    isos = [_day(t, 0).isoformat(), _day(t, 1).isoformat()]
+    iso = _day(t, changed_day).isoformat()
+    response = _person_page(
+        host_client, t, person, **{f"from_{iso}": "09:00", f"to_{iso}": "10:00"}
+    )
+    assert response.status_code == 302
+    assert _local(person) == [f"{_day(t, offset):%d} {hours}" for offset, hours in expected]
+
+
+@pytest.mark.parametrize("at_start", [True, False], ids=["first-day", "last-day"])
+def test_editing_the_tournament_edge_discards_the_outside_fragment(
+    host_client, public_tournament, at_start
+):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    day = t.start_date if at_start else t.end_date
+    overnight_start = day - datetime.timedelta(days=1) if at_start else day
+    _past_midnight(person, overnight_start).full_clean()
+    iso = day.isoformat()
+
     response = _person_page(
         host_client,
         t,
         person,
-        available_days=isos,
-        # Day one as the form shows it (20:00 to the end of the day): only day two changes.
-        **{f"from_{isos[0]}": "20:00", f"to_{isos[0]}": "23:59"},
-        **{f"from_{isos[1]}": "09:00", f"to_{isos[1]}": "10:00"},
+        available_days=[iso],
+        **{f"from_{iso}": "09:00", f"to_{iso}": "10:00"},
     )
-    assert response.status_code == 400
-    assert _local(person) == [f"{_day(t, 0):%d} 20:00-02:00"]
+
+    assert response.status_code == 302
+    assert _local(person) == [f"{day:%d} 09:00-10:00"]
 
 
-def test_the_past_midnight_error_shows_at_the_days_and_the_summary_link_has_a_target(
+def test_a_rejoined_overnight_window_can_still_start_before_the_tournament(
     host_client, public_tournament
 ):
     t = public_tournament
     person = PersonFactory(tournament=t, email="")
-    _past_midnight(person, _day(t, 0))
-    iso = _day(t, 0).isoformat()
-    html = _person_page(
+    previous_day = t.start_date - datetime.timedelta(days=1)
+    _past_midnight(person, previous_day)
+    iso = t.start_date.isoformat()
+
+    response = _person_page(
         host_client,
         t,
         person,
         available_days=[iso],
-        **{f"from_{iso}": "09:00", f"to_{iso}": "12:00"},
-    ).content.decode()
-    assert 'id="id_available_days"' in html  # what the summary's "Days they can help" links to
-    assert 'id="id_available_days_errors"' in html
-    assert "(the referee must be active)" in html
+        **{f"from_{iso}": "00:00", f"to_{iso}": "03:00"},
+    )
+
+    assert response.status_code == 302
+    assert _local(person) == [f"{previous_day:%d} 20:00-03:00"]
+
+
+@pytest.mark.parametrize(
+    ("edits", "start", "end"),
+    [
+        ([(1, "00:00", "03:00")], (0, "20:00"), (1, "03:00")),
+        ([(0, "19:00", "23:59")], (0, "19:00"), (1, "02:00")),
+        ([(0, "", ""), (1, "", "")], (0, "00:00"), (2, "00:00")),
+    ],
+    ids=["later-end", "earlier-start", "both-whole-days"],
+)
+def test_extending_overnight_hours_keeps_an_assigned_match_covered(
+    host_client, assigned, edits, start, end
+):
+    t, person, match = assigned.tournament, assigned.person, assigned.match
+    t.day_starts_at = t.day_ends_at = None
+    t.save(update_fields=["day_starts_at", "day_ends_at"])
+    first_day = _day(t)
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    person.availability.all().delete()
+    _past_midnight(person, first_day)
+    match.scheduled_start = datetime.datetime.combine(first_day, datetime.time(23, 50), tzinfo=tz)
+    match.save(update_fields=["scheduled_start"])
+    assert has_covering_availability(assigned.referee, match)
+
+    edit = {}
+    for offset, from_time, to_time in edits:
+        iso = _day(t, offset).isoformat()
+        edit.update({f"from_{iso}": from_time, f"to_{iso}": to_time})
+    response = _person_page(host_client, t, person, **edit)
+
+    assert response.status_code == 302
+    row = person.availability.get()
+    assert row.starts_at == datetime.datetime.combine(
+        _day(t, start[0]), datetime.time.fromisoformat(start[1]), tzinfo=tz
+    )
+    assert row.ends_at == datetime.datetime.combine(
+        _day(t, end[0]), datetime.time.fromisoformat(end[1]), tzinfo=tz
+    )
+    assert has_covering_availability(assigned.referee, match)
+
+
+def test_a_literal_2359_end_on_another_day_stays_2359(host_client, public_tournament):
+    t = public_tournament
+    person = PersonFactory(tournament=t, email="")
+    overnight = _past_midnight(person, _day(t))
+    day = _day(t, 2)
+    iso = day.isoformat()
+
+    response = _person_page(
+        host_client,
+        t,
+        person,
+        available_days=[_day(t).isoformat(), _day(t, 1).isoformat(), iso],
+        **{f"from_{iso}": "19:00", f"to_{iso}": "23:59"},
+    )
+
+    assert response.status_code == 302
+    assert _local(person) == [f"{_day(t):%d} 20:00-02:00", f"{day:%d} 19:00-23:59"]
+    assert person.availability.filter(pk=overnight.pk).exists()
+
+
+def test_narrowing_a_whole_day_keeps_an_explicit_2359_end(host_client, public_tournament):
+    t = public_tournament
+    t.day_starts_at = t.day_ends_at = None
+    t.save(update_fields=["day_starts_at", "day_ends_at"])
+    person = PersonFactory(tournament=t, email="")
+    day = _day(t)
+    save_days(person, {day: None})
+    assert day_picks(person) == {day: None}
+    iso = day.isoformat()
+
+    response = _person_page(
+        host_client, t, person, **{f"from_{iso}": "19:00", f"to_{iso}": "23:59"}
+    )
+
+    assert response.status_code == 302
+    assert _local(person) == [f"{day:%d} 19:00-23:59"]
+
+
+def test_an_overnight_edit_asks_before_leaving_a_match_uncovered(host_client, assigned):
+    t, person, match = assigned.tournament, assigned.person, assigned.match
+    second_day = _day(t, 1)
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    person.availability.all().delete()
+    overnight = _past_midnight(person, _day(t, 0))
+    overnight.ends_at = datetime.datetime.combine(second_day, datetime.time(12), tzinfo=tz)
+    overnight.save(update_fields=["ends_at"])
+    match.scheduled_start = datetime.datetime.combine(second_day, datetime.time(10), tzinfo=tz)
+    match.save(update_fields=["scheduled_start"])
+
+    iso = second_day.isoformat()
+    edit = {f"from_{iso}": "08:00", f"to_{iso}": "09:00"}
+    response = _person_page(host_client, t, person, **edit)
+    assert response.status_code == 400
+    assert match.code in str(response.context["form"].errors["confirm_availability"])
+    assert _local(person) == [f"{_day(t, 0):%d} 20:00-12:00"]
+
+    response = _person_page(host_client, t, person, confirm_availability="on", **edit)
+    assert response.status_code == 302
+    assert _local(person) == [f"{_day(t, 0):%d} 20:00-00:00", f"{second_day:%d} 08:00-09:00"]
 
 
 def test_an_approved_referee_joining_through_an_approve_at_once_link_is_told_what_was_kept(

@@ -150,6 +150,34 @@ def test_linked_account_sees_events_it_runs(client, tournament, team):
     assert "Award desk" in html and referee
 
 
+def test_referee_schedule_orders_events_by_published_time_for_other_viewers(
+    client, tournament, team
+):
+    user = UserFactory()
+    referee = RefereeFactory(tournament=tournament, person__user=user)
+    early = make(tournament, teams=[team], name="Opening briefing", hour=9)
+    late = make(tournament, teams=[team], name="Closing briefing", hour=11)
+    for event in (early, late):
+        event.staff_referees.add(referee)
+    publish_events(tournament, [early, late])
+
+    early.starts_at += datetime.timedelta(hours=3)
+    early.ends_at += datetime.timedelta(hours=3)
+    early.save(update_fields=["starts_at", "ends_at"])
+
+    client.force_login(make_caller("host", tournament))
+    listing = reverse(
+        "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk}
+    )
+    published = client.get(listing).content.decode()
+    assert published.index("Opening briefing") < published.index("Closing briefing")
+
+    client.force_login(user)
+    mine = reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+    working = client.get(mine).content.decode()
+    assert working.index("Closing briefing") < working.index("Opening briefing")
+
+
 def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(
     client, tournament, league, team
 ):

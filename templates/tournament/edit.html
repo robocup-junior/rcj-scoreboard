@@ -6,8 +6,8 @@
   Context from core.web.crud.FormPageMixin: form, submit_label, cancel_url.
 {% endcomment %}
 
-{% block page_title %}Settings · {% endblock %}
-{% block tournament_heading %}Settings{% endblock %}
+{% block page_title %}{{ form_title }} · {% endblock %}
+{% block tournament_heading %}{{ form_title }}{% endblock %}
 
 {% block tournament_content %}
 <form method="post" id="tournament-form" novalidate>

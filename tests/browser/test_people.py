@@ -207,9 +207,8 @@ def test_the_live_summary_names_who_sees_the_invite_card_as_the_server_does(host
     expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the script's, after a change
 
 
-def test_the_live_warning_ignores_an_at_once_link_of_several_sports(host_page, smoke):
-    """Such a link shows only to people who hold every sport, so no deciding volunteer can hand
-    it out: with the form off, the warning stays after a switch is changed, as on the server."""
+def test_the_live_warning_distinguishes_limited_and_hidden_join_links(host_page, smoke):
+    """Show who can share a multi-sport link in the saved and live warning."""
     tournament = smoke.tournament
     tournament.accept_volunteer_requests = False
     tournament.volunteers_may_decide_requests = True
@@ -229,11 +228,19 @@ def test_the_live_warning_ignores_an_at_once_link_of_several_sports(host_page, s
     page = host_page
     page.goto(_url("join_links", tournament))
     warning = page.locator("[data-join-warning]")
-    expect(warning).to_be_visible()  # the server's
+    expect(warning).to_be_visible()
+    warning_text = warning.locator("[data-join-warning-text]")
+    expect(warning_text).to_contain_text(
+        "these links (Both sports) only if they belong to every sport"
+    )
+    expect(warning.get_by_role("button", name="Mark as done")).to_be_visible()
+    limited = warning_text.inner_text()
+
     show = page.get_by_label("Show the join links to members", exact=True)
     show.uncheck()
+    expect(warning_text).to_contain_text("Both sports) but is not shown to members")
     show.check()
-    expect(warning).to_be_visible()  # the script's, after a change
+    expect(warning_text).to_have_text(limited)
 
 
 @pytest.mark.console_errors_ok("each refused save answers 400, which the browser logs")

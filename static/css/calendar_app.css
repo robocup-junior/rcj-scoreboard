@@ -38,8 +38,7 @@
 .cal2-dropbox.cal2-help.to-right { left: 0; right: auto; }
 .cal2-help .cal2-legend { gap: .3rem .8rem; }
 .cal2-seglabel { align-self: center; padding: 0 .55rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); border-right: 1px solid var(--line); }
-.cal2-add { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.cal2-add:hover, .cal2-add:focus { background: var(--accent); border-color: var(--accent); color: #fff; filter: brightness(.93); }
+.cal2-add { font-weight: 600; }
 .cal2-drop { position: relative; }
 .cal2-drop > summary { cursor: pointer; list-style: none; border: 1px solid var(--line-2); border-radius: var(--bs-border-radius); padding: .28rem .7rem; background: var(--surface); white-space: nowrap; font-size: .9rem; }
 .cal2-drop > summary::-webkit-details-marker { display: none; }
