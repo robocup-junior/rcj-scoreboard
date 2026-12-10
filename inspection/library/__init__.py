@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 from django.db import transaction
+from django.db.models import Max
 
 from inspection.models import ITEM_FIELDS as MODEL_ITEM_FIELDS
 from inspection.models import ChecklistItem, ChecklistTemplate
@@ -34,8 +35,8 @@ def _create_row(entry: dict) -> ChecklistTemplate:
     )
 
 
-def _add_items(row: ChecklistTemplate, entry: dict) -> None:
-    for position, data in enumerate(entry["items"]):
+def _add_items(row: ChecklistTemplate, entry: dict, start: int = 0) -> None:
+    for position, data in enumerate(entry["items"], start):
         ChecklistItem.objects.create(
             checklist=row,
             key=data["key"],
@@ -45,25 +46,41 @@ def _add_items(row: ChecklistTemplate, entry: dict) -> None:
 
 
 def is_bundled(row: ChecklistTemplate) -> bool:
-    """Whether ``row`` has the (sport, name) of a template that ships with the app."""
-    return any(t["sport"] == row.sport and t["name"] == row.name for t in bundled())
+    """Whether ``row`` is a template that ships with the app: the (sport, name) and the rulebook
+    category of a bundled entry. A copy renamed to a bundled name keeps another category, or is
+    not it."""
+    return any(
+        t["sport"] == row.sport and t["name"] == row.name and t["template_key"] == row.template_key
+        for t in bundled()
+    )
 
 
 @transaction.atomic
 def load_missing(template_key: str) -> int:
-    """Create the bundled templates of the rulebook category ``template_key`` that have no live
-    site row (by sport and name), and touch nothing else: a row an admin edited keeps its edits.
-    Returns how many were created."""
+    """Make the bundled templates of the rulebook category ``template_key`` present, touching
+    nothing that is there: a bundled template with no site row is created; a site row with its
+    (sport, name) and no category (hand-made before the bundle was loaded; the name is unique) is
+    given the category and the bundled items it lacks, its own items and settings kept. A row of
+    another category is left alone. Returns how many rows were created or taken over."""
     made = 0
     for entry in bundled():
         if entry["template_key"] != template_key:
             continue
-        taken = ChecklistTemplate.objects.filter(
+        row = ChecklistTemplate.objects.filter(
             tournament__isnull=True, sport=entry["sport"], name=entry["name"], archived=False
-        )
-        if not taken.exists():
+        ).first()
+        if row is None:
             _add_items(_create_row(entry), entry)
-            made += 1
+        elif row.template_key == "":
+            row.template_key = template_key
+            row.save(update_fields=["template_key"])
+            have = set(row.items.values_list("key", flat=True))
+            last = row.items.aggregate(last=Max("position"))["last"]
+            lacking = {"items": [i for i in entry["items"] if i["key"] not in have]}
+            _add_items(row, lacking, 0 if last is None else last + 1)
+        else:
+            continue
+        made += 1
     return made
 
 

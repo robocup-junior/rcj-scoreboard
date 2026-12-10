@@ -105,10 +105,12 @@ class LibraryCopyRowView(LibraryCopyView):
 
 
 class LibraryDeleteView(SiteAdminRequiredMixin, View):
-    """Delete a library checklist. Nothing uses a library row (points and recorded inspections
-    belong to tournament checklists), so it always goes; tournament copies stay as they are and
-    only lose their "Update from library" (their ``source`` is cleared), as for the other
-    libraries."""
+    """Delete a library checklist. No point or recorded inspection belongs to a library row, so it
+    always goes; tournament copies stay as they are and only lose their "Update from library"
+    (their ``source`` is cleared), as for the other libraries. A rulebook category resolves to
+    its bundled row (``checklists.library_row``): once every row of a category is gone, the
+    checks are read from the bundled file and the next league of that category loads only the
+    missing bundled template."""
 
     http_method_names = ["post", "options"]
 

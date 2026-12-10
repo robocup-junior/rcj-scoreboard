@@ -63,11 +63,24 @@ def ensure_library_row(template_key: str) -> ChecklistTemplate | None:
 
 def rulebook_criteria(category: str) -> list:
     """The checks of the library row of ``category``: what an inspection without a checklist of
-    its own is read against. Empty when the category has no row."""
+    its own is read against. With every row of the category deleted, the checks of its bundled
+    template, read from the file (nothing is written); empty for a category with neither."""
     row = library_row(category)
-    if row is None:
-        return []
-    return [c for c in (item.criterion() for item in row.items.all() if item.active) if c]
+    if row is not None:
+        items = list(row.items.all())
+    else:
+        from inspection.library import ITEM_FIELDS, bundled
+
+        entry = min(
+            (t for t in bundled() if t["template_key"] == category),
+            key=lambda t: t["name"],
+            default=None,
+        )
+        items = [
+            ChecklistItem(key=d["key"], **{f: d[f] for f in ITEM_FIELDS})
+            for d in (entry["items"] if entry else [])
+        ]
+    return [c for c in (item.criterion() for item in items if item.active) if c]
 
 
 @transaction.atomic

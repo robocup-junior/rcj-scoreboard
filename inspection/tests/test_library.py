@@ -283,6 +283,10 @@ def test_the_library_page_offers_a_confirmed_delete_on_every_row(admin_client):
     assert html.count("data-confirm-danger") == site_rows().count()
 
 
+def _vision_entry():
+    return next(t for t in bundled() if t["name"] == "Soccer Vision")
+
+
 def _soccer_vision():
     return site_rows().get(name="Soccer Vision")
 
@@ -322,8 +326,8 @@ def test_a_deleted_rulebook_row_comes_back_alone_and_edited_rows_keep_their_edit
     import_bundled()
     original = _soccer_vision()
     key = original.template_key
-    others = site_rows().exclude(template_key=key).exclude(pk=original.pk)
-    edited = others.first()
+    others_before = set(site_rows().exclude(template_key=key).values_list("pk", flat=True))
+    edited = site_rows().exclude(template_key=key).first()
     item = edited.items.first()
     item.label = "An admin's own wording"
     item.save()
@@ -338,10 +342,57 @@ def test_a_deleted_rulebook_row_comes_back_alone_and_edited_rows_keep_their_edit
     assert site_rows().filter(template_key=key).exists()
     item.refresh_from_db()
     assert item.label == "An admin's own wording"
-    assert {r.name for r in site_rows().exclude(template_key=key)} == {
-        r.name for r in others.all()
-    } | {edited.name}
+    assert set(site_rows().exclude(template_key=key).values_list("pk", flat=True)) == others_before
     assert (
         ChecklistTemplate.objects.count()
         == before + len([t for t in bundled() if t["template_key"] == key]) + 1
     )
+
+
+def test_a_hand_made_row_with_a_bundled_name_does_not_leave_the_category_empty(tournament):
+    original_items = _vision_entry()["items"]
+    key = _vision_entry()["template_key"]
+    lists.create_checklist(None, name="Soccer Vision", sport="soccer")
+    assert lists.library_row(key) is None
+
+    seeded = lists.seed_checklist(tournament, key)
+
+    row = site_rows().get(name="Soccer Vision")
+    assert row.template_key == key and seeded.source == row
+    assert seeded.items.count() == len(original_items) == row.items.count()
+    assert site_rows().filter(name="Soccer Vision").count() == 1
+
+
+def test_taking_over_a_hand_made_row_keeps_its_own_items(tournament):
+    key = _vision_entry()["template_key"]
+    mine = lists.create_checklist(None, name="Soccer Vision", sport="soccer")
+    lists.add_item(mine, label="My own check", kind="bool")
+    lists.ensure_library_row(key)
+    mine.refresh_from_db()
+    labels = list(mine.items.order_by("position").values_list("label", flat=True))
+    assert labels[0] == "My own check" and len(labels) > 1
+    assert len(set(mine.items.values_list("position", flat=True))) == len(labels)
+
+
+def test_the_rulebook_checks_survive_deleting_every_row_of_the_category(admin_client):
+    import_bundled()
+    original = _soccer_vision()
+    key = original.template_key
+    expected = lists.rulebook_criteria(key)
+    assert expected
+    for row in site_rows().filter(template_key=key):
+        admin_client.post(reverse("inspection:library_delete", kwargs={"pk": row.pk}))
+    count = ChecklistTemplate.objects.count()
+    assert lists.rulebook_criteria(key) == expected
+    assert ChecklistTemplate.objects.count() == count
+
+
+def test_a_copy_renamed_to_another_bundled_name_does_not_take_over_its_category(admin_client):
+    import_bundled()
+    original = _soccer_vision()
+    admin_client.post(reverse("inspection:library_copy", kwargs={"pk": original.pk}))
+    copy = site_rows().get(name="Copy of Soccer Vision")
+    site_rows().get(name="Soccer Entry Infrared").delete()
+    copy.name = "Soccer Entry Infrared"
+    copy.save()
+    assert lists.library_row(original.template_key) == original
