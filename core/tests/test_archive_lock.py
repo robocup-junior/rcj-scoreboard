@@ -298,6 +298,7 @@ LOCKED = frozenset(
         "soccer:module_edit",
         "soccer:module_delete",
         "rescue:stage_create",
+        "rescue:stage_status",
         "rescue:stage_maps",
         "rescue:stage_map_editor",
         "rescue:stage_map_delete",

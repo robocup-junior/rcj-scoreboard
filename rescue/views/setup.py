@@ -1,9 +1,10 @@
-"""Rescue setup views: league and stage landings and stage creation."""
+"""Rescue setup views: league and stage landings, stage creation and stage status."""
 
+from django.contrib import messages
 from django.db import transaction
 from django.db.models import Max
 from django.shortcuts import redirect
-from django.views.generic import TemplateView
+from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
 from core.archive import lock_tournament
@@ -17,7 +18,7 @@ from core.models import Field, League
 from core.roles import Cap
 from core.web.crud import FailedSaveStatusMixin
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LABELS
-from rescue.forms import RescueStageForm
+from rescue.forms import RescueStageForm, RescueStageStatusForm
 from rescue.models import RescueRun
 from rescue.views.guards import (
     _is_map_stage,
@@ -53,6 +54,7 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
                 "is_run_stage": is_run_stage,
                 "has_maps": has_maps,
                 "is_technical_challenge_stage": is_technical_challenge_stage,
+                "status_form": RescueStageStatusForm(instance=stage),
             }
         )
         if is_run_stage:
@@ -66,6 +68,28 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
         return ctx
+
+
+class RescueStageStatusView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """Set a Rescue stage's status (Draft, Open, Complete) from its stage page (hosts and the
+    rescue committee). The change is audited like any other ``Stage`` save."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def post(self, request, *args, **kwargs):
+        stage = _require_rescue_stage(self.stage)
+        form = RescueStageStatusForm(request.POST, instance=stage)
+        if form.is_valid():
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
+                if form.has_changed():
+                    stage.save(update_fields=["status"])
+            messages.success(request, f"Status: {stage.get_status_display()}.")
+        else:
+            messages.error(request, "Pick Draft, Open or Complete.")
+        return redirect(
+            "rescue:stage", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
+        )
 
 
 class RescueStageCreateView(
