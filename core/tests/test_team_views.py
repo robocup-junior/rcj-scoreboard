@@ -106,7 +106,7 @@ def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournamen
     assert all(f'href="{target}' in body for target in targets)
     assert (f'href="{create_league}"' in body) is not bool(abbrevs)
     scorer_body = client_for("referee").get(url).content.decode()
-    assert not any(f'href="{target}"' in scorer_body for target in targets)
+    assert not any(f'href="{target}' in scorer_body for target in targets)
 
 
 def test_list_all_low_role_hides_member_fields(client_for, public_tournament, league, team):

@@ -7,8 +7,9 @@
   would replace, and its button then submits with confirm_replace=1. Override {% block form_fields %} to lay fields out by hand.
 {% endcomment %}
 
-{% block tournament_content %}
 {% block topbar_crumbs_extra %}{% if page_crumb %}<span class="sep">/</span><span class="cur">{{ page_crumb }}</span>{% endif %}{% endblock %}
+
+{% block tournament_content %}
 {% block form_top %}{% endblock %}
 {% block back_link %}{% include "_back_link.html" %}{% endblock %}
 <h2 class="h4 mb-3">{{ form_title }}</h2>

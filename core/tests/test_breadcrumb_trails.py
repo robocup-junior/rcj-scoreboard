@@ -83,3 +83,21 @@ def test_rescue_league_page_links_no_soccer_entry_or_venue_pages(host_client, to
     assert reverse("tournament:entry_list", kwargs=_kw(league, pk=stage.pk)) not in page
     # Only the rescue-scoped Fields & rooms link, never the soccer venues page.
     assert f'href="{reverse("tournament:locations", kwargs={"slug": tournament.slug})}"' not in page
+
+
+def test_a_form_page_shows_its_crumb_once_in_the_topbar(host_client, tournament, league, stage):
+    slug = {"slug": tournament.slug}
+    urls = [
+        reverse("tournament:edit", kwargs=slug),
+        reverse("tournament:schedule_settings", kwargs=slug),
+        reverse("tournament:league_edit", kwargs=_kw(league)),
+        reverse("tournament:stage_edit", kwargs=_kw(league, pk=stage.pk)),
+        reverse("tournament:entry_create", kwargs=_kw(league, pk=stage.pk)),
+    ]
+    for url in urls:
+        response = host_client.get(url)
+        assert response.status_code == 200, url
+        body = response.content.decode()
+        crumb = response.context["page_crumb"]
+        assert body.count(f'<span class="cur">{crumb}</span>') == 1, url
+        assert body.index(f'<span class="cur">{crumb}</span>') < body.index("<main"), url
