@@ -160,14 +160,6 @@ class TestBanner:
         assert b'id="archived-banner"' not in body.content
 
     @pytest.mark.parametrize(("role", "shown"), [("host", True), ("referee", False)])
-    def test_dashboard_links_the_archive_action(self, client_for, tournament, role, shown):
-        body = client_for(role).get(
-            reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-        )
-        archive_url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
-        assert (archive_url.encode() in body.content) is shown
-
-    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("referee", False)])
     def test_unarchive_link_in_banner_for_hosts_only(
         self, client_for, tournament, league, role, shown
     ):

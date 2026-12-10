@@ -3,7 +3,7 @@
 <details class="panel card-block{% if muted %} card-muted{% endif %}"{% if id %} id="{{ id }}" aria-labelledby="{{ id }}-title"{% endif %}{% if remember %} data-remember-key="{{ id }}"{% endif %}{% if not collapsed %} open{% endif %}>
   <summary class="panel-head">
     <div class="card-heading">
-      <div class="panel-title"{% if id %} id="{{ id }}-title"{% endif %}>{{ title }}{% if subtitle %} <span class="muted">{{ subtitle }}</span>{% endif %}{% if count is not None %} <span class="muted">&middot; <span data-card-count>{{ count }}</span></span>{% endif %}</div>
+      <{% if heading %}h{{ heading }}{% else %}div{% endif %} class="panel-title"{% if id %} id="{{ id }}-title"{% endif %}>{{ title }}{% if subtitle %} <span class="muted">{{ subtitle }}</span>{% endif %}{% if count is not None %} <span class="muted">&middot; <span data-card-count>{{ count }}</span></span>{% endif %}</{% if heading %}h{{ heading }}{% else %}div{% endif %}>
       {% if pills %}<div class="card-pills">{{ pills }}</div>{% endif %}
     </div>
   </summary>
@@ -14,7 +14,7 @@
 <section class="panel card-block{% if muted %} card-muted{% endif %}"{% if id %} id="{{ id }}" aria-labelledby="{{ id }}-title"{% endif %}>
   <div class="panel-head">
     <div class="card-heading">
-      <div class="panel-title"{% if id %} id="{{ id }}-title"{% endif %}>{{ title }}{% if subtitle %} <span class="muted">{{ subtitle }}</span>{% endif %}{% if count is not None %} <span class="muted">&middot; <span data-card-count>{{ count }}</span></span>{% endif %}</div>
+      <{% if heading %}h{{ heading }}{% else %}div{% endif %} class="panel-title"{% if id %} id="{{ id }}-title"{% endif %}>{{ title }}{% if subtitle %} <span class="muted">{{ subtitle }}</span>{% endif %}{% if count is not None %} <span class="muted">&middot; <span data-card-count>{{ count }}</span></span>{% endif %}</{% if heading %}h{{ heading }}{% else %}div{% endif %}>
       {% if pills %}<div class="card-pills">{{ pills }}</div>{% endif %}
     </div>
     {% if actions %}<div class="card-actions">{{ actions }}</div>{% endif %}

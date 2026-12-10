@@ -113,8 +113,9 @@ class Role(models.Model):
 
     @property
     def decided_by_sport(self) -> str:
-        """The sport whose committee decides on this role, ``""`` for a role of no sport."""
-        return self.sport or ""
+        """The sport whose committee decides on this role (its own, else its league's), ``""``
+        for a role of no sport."""
+        return self.sport or (self.league.league_type if self.league_id else "")
 
     def clean(self):
         super().clean()

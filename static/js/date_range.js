@@ -50,7 +50,8 @@
   box.className = 'date-range';
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'Pick the first and the last day');
-  var anchor = endInput.closest('.mb-3') || endInput.parentNode;
+  // The two dates may sit side by side in a .field-row: the calendar goes under the row.
+  var anchor = endInput.closest('.field-row') || endInput.closest('.mb-3') || endInput.parentNode;
   anchor.parentNode.insertBefore(box, anchor.nextSibling);
 
   function setValues(a, b) {

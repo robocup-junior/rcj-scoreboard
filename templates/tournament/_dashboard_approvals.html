@@ -1,0 +1,29 @@
+{% load ui %}{% comment %}
+  Requests waiting for the viewer's decision, then the approved volunteers they may give roles to
+  (collapsed: it is a management table, not a summary). Context: decidable_requests, peer_rows,
+  peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
+  count (the staff dashboard's applications notice) and decides on the Volunteer applications page.
+{% endcomment %}
+{% if decidable_requests %}
+  {% card title="Waiting for approval" count=decidable_requests|length id="decide" heading=2 flush=True %}
+    {% for req in decidable_requests %}
+      {% url 'tournament:application_decide' slug=tournament.slug pk=req.pk as decide_action %}
+      <div class="dash-request">
+        <div class="dash-request-who">
+          <strong>{{ req.full_name }}</strong>
+          <span class="muted">{% if req.offers_to_referee %}referee{% endif %}{% for league in req.wish_leagues %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.application_note %} · {{ req.application_note|truncatechars:80 }}{% endif %}</span>
+        </div>
+        <form method="post" action="{{ decide_action }}" class="dash-request-approve">{% csrf_token %}
+          <details><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}</details>
+          <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve</button>
+        </form>
+        <form method="post" action="{{ decide_action }}" data-confirm-label="Decline the application" data-confirm="Decline the application from {{ req.full_name }}? They get an email and can apply again later.">{% csrf_token %}<button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button></form>
+      </div>
+    {% endfor %}
+  {% endcard %}
+{% endif %}
+{% if peer_rows and peer_columns %}
+  {% card title="Approved volunteers" count=peer_rows|length id="approved" heading=2 collapsible=True collapsed=True remember=True %}
+    {% include "tournament/_volunteer_panel.html" %}
+  {% endcard %}
+{% endif %}
