@@ -13,6 +13,7 @@ from django.db import connection, transaction
 from django.db.models import Q
 from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.defaultfilters import date as date_filter
 from django.template.defaultfilters import pluralize
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -469,6 +470,8 @@ class StageEntryWithdrawView(_EntryStatusView):
 
     Withdrawing forfeits, moves and cancels nothing: the page says what the organizer may do
     about each open match, and an urgent to-do stays until none is left (ISS-6, ISS-7).
+    The Fixtures page asks the same question in the shared dialog: its GET (``X-Requested-With:
+    fetch``) gets the question as JSON, and the dialog's Withdraw posts here like the page does.
     """
 
     target_status = StageEntry.Status.WITHDRAWN
@@ -477,10 +480,12 @@ class StageEntryWithdrawView(_EntryStatusView):
 
     def get(self, request, *args, **kwargs):
         entry = get_object_or_404(self.stage.entries.select_related("team"), pk=kwargs["eid"])
+        popup = request.headers.get("X-Requested-With") == "fetch"
         if entry.status != StageEntry.Status.ACTIVE:
-            messages.info(
-                request, f"{entry.team.name} is already {entry.get_status_display().lower()}."
-            )
+            message = f"{entry.team.name} is already {entry.get_status_display().lower()}."
+            if popup:  # the pop-up opens this page instead, which says so
+                return JsonResponse({"ok": False, "error": message}, status=409)
+            messages.info(request, message)
             return redirect(self.list_url())
         tz = tournament_tz(self.tournament)
         rows = [
@@ -494,6 +499,8 @@ class StageEntryWithdrawView(_EntryStatusView):
             }
             for match in open_matches_of(entry.team_id, self.stage)
         ]
+        if popup:
+            return JsonResponse(self._question(entry, rows))
         return render(
             request,
             self.template_name,
@@ -508,6 +515,35 @@ class StageEntryWithdrawView(_EntryStatusView):
                 "cancel_url": self.list_url(),
             },
         )
+
+    def _question(self, entry, rows) -> dict:
+        """The confirmation page's question for ``rcj.dialog.confirm``."""
+        team = entry.team.name
+        body = [
+            "Withdrawing marks the team as withdrawn in this stage. Nothing else changes: "
+            "no match is forfeited, moved or cancelled for you."
+        ]
+        if rows:
+            body += [
+                "After withdrawing, forfeit each open match if the team might come back, or "
+                "reschedule the rounds if it will not. A to-do stays on the dashboard until none "
+                "of these matches is open.",
+                f"{team} has {len(rows)} open match{pluralize(len(rows), 'es')}:",
+            ]
+        else:
+            body.append(f"{team} has no open matches in {self.stage.name}.")
+        lines = [
+            f"#{row['match'].number} "
+            f"{date_filter(row['when'], 'D H:i') if row['when'] else 'not scheduled'}: "
+            f"{row['match'].home_label} vs {row['match'].away_label}"
+            for row in rows
+        ]
+        return {
+            "title": f"Withdraw {team} from {self.stage.name}?",
+            "body": body,
+            "lines": lines,
+            "action": f"Yes, withdraw {team}",
+        }
 
 
 class StageEntryActivateView(_EntryStatusView):

@@ -40,7 +40,7 @@
                      {% if not fx.editable %}disabled{% endif %} aria-label="{{ t.team.name }} plays in this stage">
               <label for="fx-team-{{ t.team.pk }}">{{ t.team.name }}</label>
               <span class="fx2-note">{{ t.note }}</span>
-              {% if t.withdraw_url and t.state != "withdrawn" and t.state != "outside" %}<a class="fx2-link" href="{{ t.withdraw_url }}" title="Opens the team page">Withdraw&hellip;</a>{% endif %}
+              {% if t.withdraw_url and t.state != "withdrawn" and t.state != "outside" %}<a class="fx2-link" href="{{ t.withdraw_url }}" data-withdraw-popup>Withdraw&hellip;</a>{% endif %}
             </div>
           {% endfor %}
         </div>
