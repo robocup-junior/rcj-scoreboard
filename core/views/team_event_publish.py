@@ -1,7 +1,8 @@
 """The old calendar-item publish page: a redirect to the calendar's publish pop-up, and its
-no-JavaScript fallback (#435, P-P4)."""
+no-JavaScript fallback (#435, P-P4); "Take back" on the calendar item page."""
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import redirect, render
 from django.views import View
@@ -12,12 +13,12 @@ from core.roles import Cap
 from core.team_events.display import scope_q
 from core.team_events.service import (
     TeamEventError,
-    event_league_ids,
 )
 from core.team_events.writes import (
     event_can_publish,
+    publish_events,
 )
-from core.views.team_event import _archived, _EventAccessMixin
+from core.views.team_event import _archived, _EventAccessMixin, _EventObjectMixin
 
 
 class TeamEventPublishView(_EventAccessMixin, View):
@@ -40,17 +41,14 @@ class TeamEventPublishView(_EventAccessMixin, View):
         league_row = self.tournament.leagues.filter(pk=league).first() if league else None
         if league_row is not None:
             events = events.filter(scope_q(league=league_row)).distinct()
-        # Publishing in bulk stays with the caller's own leagues, even though one event at a
-        # time may be edited across leagues (with a confirmation): a host publishes any draft,
-        # anyone else the drafts that touch a league they schedule.
-        mine = {league.pk for league in self.editable_leagues}
+        # Publishing in bulk stays with the caller's own leagues (``may_publish``).
         return [
             e
             for e in events.order_by("starts_at", "pk")
             if e.publish_state != "published"
             and event_can_publish(e)
             and self.can_edit(e)
-            and (self.is_host or event_league_ids(e) & mine)
+            and self.may_publish(e)
         ]
 
     def plain_scope(self, request):
@@ -150,3 +148,27 @@ class TeamEventPublishView(_EventAccessMixin, View):
             text += " Skipped: " + "; ".join(match_result.skipped[:6]) + "."
         messages.success(request, text)
         return redirect(self.url("tournament:calendar"))
+
+
+class TeamEventTakeBackView(_EventObjectMixin, _EventAccessMixin, View):
+    """ "Take back" on the calendar item page: a published item becomes not published again;
+    teams and the public no longer see it and its published version is dropped (the calendar's
+    "Make the selected internal" for one item). POST only; tells nobody."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        if not self.may_publish(self.event):
+            raise PermissionDenied("Only the organizers of its leagues can take it back.")
+        try:
+            done = publish_events(self.tournament, [self.event], "unpublish")
+        except TournamentArchived as exc:
+            return _archived(request, exc)
+        if done:
+            messages.success(
+                request,
+                f"Took back {self.event.name}: teams and the public no longer see it.",
+            )
+        else:
+            messages.info(request, f"{self.event.name} was not published.")
+        return redirect(self.url("tournament:team_event_edit", pk=self.event.pk))

@@ -4,7 +4,8 @@ An item has *working* values (what staff edit) and, once published, a *published
 what teams, referees and the public see, and what the notifications are built from. Only
 Publish moves values from "saved" to "seen". States:
 
-* ``draft``: never published (``published_at`` empty); nobody outside the organizers sees it;
+* ``draft`` (shown as "Not published"): never published (``published_at`` empty); nobody
+  outside the organizers sees it;
 * ``published``: the snapshot equals the working values;
 * ``published, changed since`` (``changed``): they differ.
 
@@ -25,10 +26,25 @@ DRAFT = "draft"
 PUBLISHED = "published"
 CHANGED = "changed"
 STATE_LABELS = {
-    DRAFT: "Draft",
+    DRAFT: "Not published",
     PUBLISHED: "Published",
     CHANGED: "Published, changed since",
 }
+#: The pill colour of each state (``{% publish_pill %}``).
+STATE_TONES = {DRAFT: "mute", PUBLISHED: "ok", CHANGED: "warn"}
+#: A match calls its never-published state ``internal`` (``soccer.publish.snapshot``); it reads
+#: the same as a calendar item's.
+_SAME_AS = {"internal": DRAFT}
+
+
+def label(state: str) -> str:
+    """The words of a match's or calendar item's publish state."""
+    return STATE_LABELS[_SAME_AS.get(state, state)]
+
+
+def tone(state: str) -> str:
+    return STATE_TONES[_SAME_AS.get(state, state)]
+
 
 PUBLISH = "publish"
 REPUBLISH = "republish"

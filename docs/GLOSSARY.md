@@ -63,7 +63,7 @@ How to write a Banned cell:
 | Checklist / checklist version | An inspection checklist. Each recorded inspection points to the frozen version it was checked against. | - | INS-3 |
 | Inspection point | A moment at which a league's robots are inspected (check-in, every tournament day, before each match or run) and the checklist used then. A league with no point is not inspected. | - | INS-3 |
 | Occasion | The match (Soccer) or run (Rescue) an inspection is done right before. | - | INS-3 |
-| Publish state | Draft, Published, Published and changed since. One meaning for every calendar item. Only Publish moves saved values to what teams and the public see. | - | VIS-1 |
+| Publish state | Not published, Published, Published, changed since (one pill, `{% publish_pill %}`). One meaning for every match and calendar item. Only Publish moves saved values to what teams and the public see; Take back makes a published item not published again. | - | VIS-1, FE-12b |
 | Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |
 | Scheduling (Normal, Try to avoid, Avoid) | One three-state value on every calendar item: the scheduler places matches over "Try to avoid" only with a warning and never over "Avoid"; dropping by hand asks "anyway". | - | AUD-3, E |
 | Message type | What sort of message a row in Outgoing messages is (document link, reminder, schedule change e-mail, composed ...); several per message, as tags. | `Mail kind` | C2 1.7, MISC-2 |

@@ -1,4 +1,5 @@
-"""Page layout components: ``{% page_tabs %}``, ``{% card %}`` and ``{% card_empty %}``.
+"""Page layout components: ``{% page_tabs %}``, ``{% card %}``, ``{% card_empty %}`` and
+``{% publish_pill %}``.
 
 Usage and examples: docs/DESIGN.md, "Page layout components".
 """
@@ -21,6 +22,16 @@ def page_tabs(tabs, label="Sections", mode="pages"):
     page (``tab_swap.js`` swaps it in place); ``mode="panels"``: every tab shows one panel of the
     same page (``editor_tabs.js``)."""
     return {"tabs": tabs, "label": label, "mode": mode}
+
+
+@register.inclusion_tag("components/publish_pill.html")
+def publish_pill(state, title=""):
+    """The publish state of a match or calendar item as a pill: "Not published", "Published" or
+    "Published, changed since". ``state``: ``publish_state`` of either (``draft``/``internal``,
+    ``published``, ``changed``); ``title``: an optional tooltip."""
+    from core.publish.state import label, tone
+
+    return {"state": state, "label": label(state), "tone": tone(state), "title": title}
 
 
 class _SlotNode(template.Node):

@@ -637,7 +637,7 @@
     }
     drawProposed(body, day, cols, side);
     const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
-    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
+    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + pubNote(e, ' · ') + peopleTitle(e.people);
     function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
       const ed = e.edit && e.segments.length === 1 && !WINDOW;
       wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
@@ -701,9 +701,9 @@
         const px = (seg.end - seg.start) * PXM - 1;
         body.append(wireEvent(h('div', { class: 'cal2-ev cal2-card' + (px < 30 ? ' tight' : '') + (missingSeats(e) ? ' short' : '') + (e.edit && e.segments.length === 1 ? '' : ' fixed') + evClass(e),
           role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
-          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + peopleTitle(e.people),
+          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + pubNote(e, ', ') + peopleTitle(e.people),
           title: evTitle(e, seg), style: eventStyle(e) + ';' + box },
-        e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, D.by === 'location' ? t : null));
+        e.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, D.by === 'location' ? t : null));
       }
     }
     const lane = events.filter(({ e }) => inLane(e, ids));
@@ -712,10 +712,10 @@
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
       const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + evClass(e),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
-        'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
+        'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + pubNote(e, ', '),
         title: e.kind === 'count' ? e.kindLabel : evTitle(e, seg),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
-      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
+      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
       wireEvent(el, e, seg);
       if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
         el.addEventListener('click', () => { location.href = e.url; });
@@ -735,7 +735,7 @@
         'aria-label': m.code + (m.cancelled ? ' (cancelled)' : '') + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
         title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
         style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1 + L.i * w) + 'px;width:' + (w - 1) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
-      m.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(m, m.start, m.code, px, w));
+      m.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : null, ...cardBody(m, m.start, m.code, px, w));
       wireItem(el, key, m.url, !!m.url);
       if (m.edit && !WINDOW) {
         el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key }, el));
@@ -827,8 +827,10 @@
     window.rcj.dialog.info({ title: it.scope ? it.name : teamsText(it), lines, anchor, action: 'Close' });
   }
 
-  /* The publish state in words (V8-16): the colour or pattern alone is not enough. */
-  const PUB_WORDS = { internal: 'internal, not published', changed: 'published, with changes not published' };
+  /* The publish state in words (V8-16): the colour or pattern alone is not enough. The words of
+     core.publish.state.STATE_LABELS (a match's never-published state is 'internal'); published
+     and unchanged, what every read-only calendar shows, goes without saying. */
+  const PUB_WORDS = { draft: 'not published', internal: 'not published', changed: 'published, changed since' };
   function pubNote(m, sep) { return PUB_WORDS[m.pub] ? sep + PUB_WORDS[m.pub] : ''; }
 
   /* ---- selection ---- */
@@ -1959,7 +1961,7 @@
       if (!info.items.length) { toast('Nothing to publish: the selected items are published and unchanged.', 'ok'); return; }
       const dlg = $('#cal2-publish');
       const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
-      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'change' : 'changes');
+      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'item' : 'items');
       $('[data-pub-warning]').hidden = !urgent.length;
       $('[data-pub-urgent]').replaceChildren(...urgent.map((i) => h('li', {},
         i.code + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));

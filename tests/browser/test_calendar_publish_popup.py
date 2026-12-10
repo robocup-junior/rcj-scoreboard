@@ -46,7 +46,7 @@ def test_reopening_the_popup_after_changing_the_selection_publishes_the_new_one(
     page.get_by_role("menuitem", name="Publish the selected").click()
     popup = page.locator("#cal2-publish")
     expect(popup).to_be_visible()
-    expect(popup).to_contain_text("Publish 1 change")
+    expect(popup).to_contain_text("Publish 1 item")
     expect(popup).to_contain_text("Briefing A")
 
     # Cancel, pick B instead, open the pop-up again: it lists B, and confirming publishes only B.
@@ -82,3 +82,36 @@ def test_a_publish_link_opens_the_popup_for_a_cancelled_item(host_page, smoke):
     popup = page.locator("#cal2-publish")
     expect(popup).to_be_visible()
     expect(popup).to_contain_text("Cancelled walk")
+
+
+def test_the_item_page_publishes_one_item_in_the_popup_and_takes_it_back(host_page, smoke):
+    """PB-038: Publish on the calendar item page opens the 'Publish 1 item' pop-up; once
+    published, Take back asks in the shared dialog and makes it not published again."""
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    ev = item(smoke, "Walk-in", 10)
+    edit = reverse(
+        "tournament:team_event_edit", kwargs={"slug": smoke.tournament.slug, "pk": ev.pk}
+    )
+    page.goto(edit)
+    expect(page.locator("[data-state-badge]")).to_have_text("Not published")
+    expect(page.locator("[data-item-take-back]")).to_be_hidden()
+    page.locator("[data-item-publish]").click()
+    popup = page.locator("#cal2-publish")
+    expect(popup).to_be_visible()
+    expect(popup.locator("[data-pub-title]")).to_have_text("Publish 1 item")
+    popup.locator('[data-pub-notice="none"]').click()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and TeamEvent.objects.get(pk=ev.pk).is_draft:
+        page.wait_for_timeout(200)
+    assert not TeamEvent.objects.get(pk=ev.pk).is_draft
+
+    page.goto(edit)
+    page.wait_for_function("window.rcj && rcj.dialog")
+    expect(page.locator("[data-state-badge]")).to_have_text("Published")
+    page.locator("[data-item-take-back]").click()
+    dialog = page.locator(".rcj-dialog")
+    expect(dialog).to_contain_text("Take back Walk-in?")
+    dialog.locator('[data-rcj="action"]').click()
+    expect(page.locator("[data-state-badge]")).to_have_text("Not published")
+    assert TeamEvent.objects.get(pk=ev.pk).is_draft

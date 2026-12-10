@@ -242,7 +242,7 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
             kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
         )
     ).content.decode()
-    assert "Published, with changes not published" in table and "Publish all" not in table
+    assert "Published, changed since" in table and "Publish all" not in table
     assert "start time, field, home team" in table
 
 

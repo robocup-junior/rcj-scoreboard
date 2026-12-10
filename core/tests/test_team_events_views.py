@@ -216,7 +216,7 @@ def test_the_calendar_list_shows_the_conflicts(host_client, tournament, team):
     event(tournament, teams=[team], name="A")
     event(tournament, teams=[team], name="B")
     html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
-    assert "cal2-pill warn" in html and "conflict" in html
+    assert '<span class="pill warn">2 conflicts</span>' in html
 
 
 # --- series and publish ----------------------------------------------------------------

@@ -141,6 +141,7 @@ CAPABILITIES = {
     "tournament:team_event_cancel": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_reinstate": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_discard": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_take_back": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -480,6 +481,7 @@ NEEDS_SCHEDULABLE_LEAGUE = frozenset(
         "tournament:team_event_cancel",
         "tournament:team_event_reinstate",
         "tournament:team_event_discard",
+        "tournament:team_event_take_back",
         "tournament:team_event_delete",
     }
 )
