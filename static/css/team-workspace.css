@@ -1,12 +1,9 @@
 /* Team workflows: a compact roster for hosts and a personal event agenda. */
-.team-ui { --team-action: #c24814; color: var(--ink); font-size: 14px; line-height: 1.5; min-width: 0; }
+.team-ui { color: var(--ink); font-size: 14px; line-height: 1.5; min-width: 0; }
 .team-ui [hidden] { display: none !important; }
 .team-ui :is(h1,h2,h3,p) { margin: 0; }
-.team-ui :is(a,button,input,select,summary):focus-visible { outline: 3px solid var(--team-action); outline-offset: 3px; box-shadow: none; }
+.team-ui :is(a,button,input,select,summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; box-shadow: none; }
 .team-ui .btn { min-height: 40px; display: inline-flex; justify-content: center; align-items: center; font-size: 13px; white-space: normal; }
-.team-ui .btn-primary { color: #fff; background: var(--team-action); border-color: var(--team-action); }
-.team-ui .btn-primary:hover { background: #a83d10; border-color: #a83d10; }
-.team-ui a:not(.btn), .team-ui .team-text-button { color: var(--team-action); }
 .team-ui h1 { font-size: 28px; font-weight: 650; line-height: 1.2; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .team-ui h2 { font-size: 20px; font-weight: 650; line-height: 1.3; letter-spacing: -.015em; }
 .team-ui h3 { font-size: 14px; font-weight: 600; line-height: 1.4; }
@@ -28,7 +25,7 @@
 .team-appointment-time time { display: flex; flex-direction: column; gap: 2px; }
 .team-appointment-time strong { color: var(--ink); font-size: 24px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .team-appointment-time time > span { font-size: 12px; color: var(--ink-2); }
-.team-next-label { display: block; color: var(--team-action); font-size: 11px; font-weight: 600; margin-bottom: 6px; }
+.team-next-label { display: block; color: var(--accent); font-size: 11px; font-weight: 600; margin-bottom: 6px; }
 .team-appointment-content { min-width: 0; align-self: center; }
 .team-appointment-content h3 { font-size: 15px; overflow-wrap: anywhere; }
 .team-appointment-venue { margin-top: 4px !important; font-size: 14px; }
@@ -51,7 +48,7 @@
 .team-task p { margin-top: 5px; font-size: 12px; }
 .team-task-action { font-size: 12px; font-weight: 600; min-width: 88px; text-align: right; flex: 0 0 95px; }
 .team-task-state { display: inline-block; padding: 2px 7px; margin-top: 9px; border: 1px solid var(--line); background: var(--bg); border-radius: 4px; font-size: 11px; color: var(--ink-2); }
-.team-task-state.is-open { color: var(--team-action); background: #fff4e9; border-color: #eac5ad; }
+.team-task-state.is-open { color: var(--accent); background: #fff4e9; border-color: #eac5ad; }
 .team-task-state.is-complete { color: #236140; background: #eff8f0; border-color: #bdd7c5; }
 .team-task.is-unavailable { background: var(--bg); }
 .team-task.is-unavailable > .team-task-state { flex: none; }
@@ -73,7 +70,7 @@
 .team-contact-messaging[hidden] { display: none; }
 .team-contact-field-consent, .team-contact-field-keep { grid-column: 1 / -1; }
 .team-contact-field-consent label, .team-contact-field-keep label { display: flex; gap: 8px; align-items: center; font-weight: normal; }
-.team-contact-field-consent input[type=checkbox], .team-contact-field-keep input[type=checkbox] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--team-action); }
+.team-contact-field-consent input[type=checkbox], .team-contact-field-keep input[type=checkbox] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
 @media (max-width: 640px) { .team-contact-messaging { grid-template-columns: minmax(0,1fr); } }
 .team-contact-fields { display: grid; grid-template-columns: minmax(160px,1.65fr) minmax(110px,1fr) 100px 66px; gap: 12px; align-items: start; }
 .team-contact-field { min-width: 0; }
@@ -86,7 +83,7 @@
 .team-field-error { display: block; font-size: 12px; color: var(--danger); margin-top: 6px; }
 .team-contact-remove { align-self: start; padding-top: 21px; }
 .team-contact-native-delete { font-size: 12px; display: flex; align-items: center; gap: 5px; min-height: 40px; }
-.team-text-button { appearance: none; background: none; border: 0; padding: 8px 0; min-height: 44px; min-width: 44px; font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.team-text-button { appearance: none; background: none; border: 0; padding: 8px 0; min-height: 44px; min-width: 44px; color: var(--accent); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 .team-contact-new { display: inline-block; font-size: 10px; color: var(--ink-2); margin-top: 5px; }
 .team-contact-removed { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .team-contact-removed strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
@@ -238,8 +235,8 @@
 .portal-url .form-control { flex: 1; min-width: 0; }
 .portal-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .portal-chip { min-height: 40px; min-width: 44px; padding: 6px 16px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
-.portal-chip:hover { border-color: var(--team-action); }
-.portal-chip.is-on { background: var(--team-action); border-color: var(--team-action); color: #fff; }
+.portal-chip:hover { border-color: var(--accent); }
+.portal-chip.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .portal-picker { max-width: 480px; }
 .portal-picker .picklist .pl-row { min-height: 44px; }  /* a team votes on a phone: finger-sized rows */
 .portal-upload { max-width: 640px; }
