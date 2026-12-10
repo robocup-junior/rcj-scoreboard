@@ -1,6 +1,6 @@
 """Calendar -> Referees (P-C9, REF-1 b): the calendar's Show by People (``?by=people``) took
 its place; the old address redirects there. The paint endpoint here writes
-``RefereeAvailability`` for the referee columns of that view."""
+``PersonAvailability`` for the referee columns of that view."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         referees = list(
             Referee.objects.filter(tournament=self.tournament, pk__in=data["fields"])
             .select_related("person")
-            .prefetch_related("availability")
+            .prefetch_related("person__availability")
             .order_by("person__last_name", "person__first_name")
         )
         if len(referees) != len(set(data["fields"])):
@@ -124,16 +124,16 @@ class RefereePaintView(CapabilityRequiredMixin, View):
             else:
                 for r in referees:
                     for day in data["dates"]:
-                        current = rc.day_windows(r.availability.all(), day, tz)
+                        current = rc.day_windows(r.person.availability.all(), day, tz)
                         rc.write_day(r, day, rc.paint_day(current, start, end, mode), tz)
                 message = self._message(referees, data, mode)
             if request.POST.get("unassign") and clashes:
                 MatchReferee.objects.filter(pk__in=[c["pk"] for c in clashes]).delete()
         fresh = {
             r.pk: r
-            for r in Referee.objects.filter(pk__in=[r.pk for r in referees]).prefetch_related(
-                "availability"
-            )
+            for r in Referee.objects.filter(pk__in=[r.pk for r in referees])
+            .select_related("person")
+            .prefetch_related("person__availability")
         }
         digests = {str(pk): rc.digest(r) for pk, r in fresh.items()}
         undo = None
@@ -161,7 +161,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
     @staticmethod
     def _by_day(referee, tz):
         out = {}
-        for row in referee.availability.all():
+        for row in referee.person.availability.all():
             day = row.starts_at.astimezone(tz).date()
             while day <= row.ends_at.astimezone(tz).date():
                 w = rc.clip(row, day, tz)

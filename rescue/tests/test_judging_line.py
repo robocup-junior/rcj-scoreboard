@@ -1,7 +1,8 @@
 """View-layer tests for the Rescue Line tile-by-tile judge scoring page
-(rescue/judging_line.py). Scoring-formula correctness is covered
-separately in rescue/tests/test_judging.py (pure-function, no DB);
-these tests exercise the view's HTTP contract (permission gating,
+(rescue/judging_line.py). Scoring-formula correctness is covered by the
+rule graph tests (rescue/tests/test_rules_graph_parity.py,
+test_rules_graph_line_2026.py); test_judging.py checks the test oracle.
+These tests exercise the view's HTTP contract (permission gating,
 locked-run rejection, persisted score/raw_score/judge_log/status) and the
 server-side rebuild of the scorable path from the stored map.
 """

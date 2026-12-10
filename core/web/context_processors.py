@@ -23,6 +23,7 @@ from core.models import (
     TournamentMembership,
 )
 from core.people.applications import decidable_count
+from core.people.models import Person
 from core.people.service import role_names
 from core.roles import Cap
 from core.scopes import (
@@ -75,6 +76,7 @@ _EMPTY_NAV = {
     "nav_my_reviews_url": None,
     "nav_my_inspections_url": None,
     "nav_my_interviews_url": None,
+    "nav_my_application_url": None,
     "nav_filtered_lists": frozenset(),
     # Which sidebar section the current page belongs to (core.web.nav_sections).
     "nav_section_key": None,
@@ -216,6 +218,19 @@ def people_links(snapshot, slug, view_name, application_count, *, slot_manager=F
     ]
 
 
+def has_application_page(user, slug, is_referee) -> bool:
+    """Whether ``/volunteer/`` shows ``user`` more than a closed notice: a referee, an applied or
+    approved person always, a declined one only while requests are open."""
+    if is_referee:
+        return True
+    person = (
+        Person.objects.filter(tournament__slug=slug, user=user).select_related("tournament").first()
+    )
+    if person is None:
+        return False
+    return person.status != Person.Status.DECLINED or person.tournament.accepts_volunteer_requests
+
+
 def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
@@ -324,6 +339,13 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         ),
         "nav_my_inspections_url": my_inspections_url(snapshot, slug),
         "nav_my_interviews_url": my_interviews_url(snapshot, slug),
+        # Whoever has an application page here: applied or approved (and so its retraction), or
+        # declined while new requests are open.
+        "nav_my_application_url": (
+            reverse("tournament:volunteer_form", kwargs={"slug": slug})
+            if has_application_page(user, slug, is_referee)
+            else None
+        ),
         "nav_filtered_lists": filtered_lists,
         "nav_draft_count": draft_count(user, slug, snapshot),
     }

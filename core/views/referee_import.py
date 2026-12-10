@@ -27,8 +27,9 @@ from core.archive import TournamentArchived, lock_tournament
 from core.csv_safe import csv_safe
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import League, Person, Team
+from core.models import League, Person, PersonAvailability, Team
 from core.notifications import optin
+from core.people.availability import check_window_in_tournament, format_window
 from core.people.default_roles import (
     chosen_roles,
     grant_default_roles,
@@ -38,7 +39,7 @@ from core.people.default_roles import (
 )
 from core.people.service import (
     give_referee_role,
-    person_without_referee,
+    new_referee_joins,
     referee_email_holder,
     review_drop_warning,
     set_account,
@@ -58,10 +59,8 @@ from core.roles import Cap, Sport
 from core.web.crud import FormPageMixin
 from soccer.models import (
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
 )
-from soccer.models.referee import check_window_in_tournament, format_window
 from soccer.referees.assignments import (
     ImportNeedsConfirmation,
     UnassignNeedsConfirmation,
@@ -104,6 +103,7 @@ _ERROR_LABELS = {
     "name": "Name",
     "assignments": "Match assignments",
     "unassign": "Unassigned",
+    "replaced_windows": "Availability replaced",
     "__all__": "Row",
 }
 # ``ParsedRow.data`` key -> the file column that supplies it.
@@ -545,41 +545,32 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     f"{person.full_name} holds roles you cannot give, so only an organizer can "
                     "change their sign-in email."
                 )
-            if relink and email:
-                kind, other = referee_email_holder(
-                    self.tournament,
-                    email,
-                    account,
-                    person_id=person.pk if person else None,
-                    new=is_new,
+            by_name = False
+            if is_new:
+                # A new referee joins the person with their e-mail or, when that matched
+                # nobody, the person of their name, who keeps their name (and, without a file
+                # e-mail, their e-mail and account; with one, only an e-mail-less person matches).
+                kind, person, by_name = new_referee_joins(
+                    self.tournament, email, account, data["first_name"], data["last_name"]
                 )
-                if kind == "join":
-                    person = other
-                elif kind:
-                    raise _ImportAborted(
-                        f"{email} was given to someone else here after the preview. "
-                        "Please re-upload."
-                    )
-            by_name = None
-            if person is None:
-                # Like the referee form: a new referee whose e-mail matched nobody joins the
-                # person of their name, who keeps their name (and, without a file e-mail, their
-                # e-mail and account; with one, only an e-mail-less person matches).
-                person = by_name = person_without_referee(
-                    self.tournament, data["first_name"], data["last_name"], email_less=bool(email)
+            elif relink and email:
+                kind, _other = referee_email_holder(
+                    self.tournament, email, account, person_id=person.pk
                 )
-                if (
-                    by_name is not None
-                    and email
-                    and not may_move_account(self.request.user, by_name)
-                ):
-                    # They would get this e-mail's account: the same gate as moving one.
-                    raise _ImportAborted(
-                        f"{by_name.full_name} holds roles you cannot give, so only an organizer "
-                        "can give them a sign-in email."
-                    )
+            else:
+                kind = ""
+            if kind:
+                raise _ImportAborted(
+                    f"{email} was given to someone else here after the preview. Please re-upload."
+                )
+            if by_name and email and not may_move_account(self.request.user, person):
+                # They would get this e-mail's account: the same gate as moving one.
+                raise _ImportAborted(
+                    f"{person.full_name} holds roles you cannot give, so only an organizer "
+                    "can give them a sign-in email."
+                )
             if is_new and person is not None and not may_move_account(self.request.user, person):
-                # Like the referee form: joining someone makes them a referee.
+                # Joining someone makes them a referee: the same gate as moving their account.
                 raise _ImportAborted(
                     f"{person.full_name} holds roles you cannot give, so only an organizer "
                     "can make them a referee."
@@ -590,7 +581,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     status=Person.Status.APPROVED,
                     league_type=League.Type.SOCCER,
                 )
-            if by_name is None:
+            if not by_name:
                 person.first_name, person.last_name = data["first_name"], data["last_name"]
             # Unlinking drops their review assignments: the referee form asks first.
             if relink and account is None and review_drop_warning(person):
@@ -600,8 +591,8 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     "form instead."
                 )
             if relink:
-                # Like the referee form: an existing account is linked now, otherwise the
-                # person is linked at their first sign-in; clearing it unlinks.
+                # An existing account is linked now, otherwise the person is linked at their
+                # first sign-in; clearing it unlinks.
                 person.email = email
             person.save()
             if relink:
@@ -669,10 +660,10 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
     @staticmethod
     def check_windows(tournament, rows, columns):
         """Windows were checked against the dates at preview; ``objects.create()`` skips
-        ``RefereeAvailability.clean()``, so check them again against the locked dates."""
+        ``PersonAvailability.clean()``, so check them again against the locked dates."""
+        if "available_windows" not in columns:
+            return
         for row in rows:
-            if row["action"] != "create" and "available_windows" not in columns:
-                continue
             for start, end in windows_from_iso(row["data"]["windows"]):
                 try:
                     check_window_in_tournament(tournament, start, end)
@@ -703,13 +694,15 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     referee=referee, league_id=league_id
                 ),
             )
-        if is_new or "available_windows" in columns:
+        # Only a file with the column supplies availability: a create row of a file without it
+        # may join a person who already gave windows (their application), and keeps them.
+        if "available_windows" in columns:
             _sync(
-                referee.availability.all(),
+                referee.person.availability.all(),
                 key=lambda row: (row.starts_at, row.ends_at),
                 wanted=windows_from_iso(data["windows"]),
-                create=lambda window: RefereeAvailability.objects.create(
-                    referee=referee, starts_at=window[0], ends_at=window[1]
+                create=lambda window: PersonAvailability.objects.create(
+                    person=referee.person, starts_at=window[0], ends_at=window[1]
                 ),
             )
         if is_new or "cannot_host" in columns:

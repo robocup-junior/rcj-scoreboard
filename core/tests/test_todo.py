@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import TodoDismissal
+from core.roles import Cap
 from core.scopes import StaffSnapshot
 from core.setup.todo import (
     NOW_WINDOW,
@@ -38,7 +39,7 @@ from soccer.fixtures import generate_single_elim, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     ScheduleTemplateFactory,
     SoccerStageConfigFactory,
@@ -74,7 +75,7 @@ def _setup_done(league):
     field = FieldFactory(tournament=league.tournament)
     FieldAvailabilityFactory(field=field)
     referee = RefereeFactory(tournament=league.tournament)
-    RefereeAvailabilityFactory(referee=referee)
+    PersonAvailabilityFactory(referee=referee)
     TeamFactory(league=league)
 
 
@@ -767,3 +768,37 @@ def test_reviewable_documents_without_reviewers_are_a_todo(rescue):
     )
     ReviewerFactory(league=rescue)
     assert _doc_items(rescue, "item_reviewers") == []
+
+
+# -- needed first, and the count a folded dashboard card shows ------------------------------------
+
+
+def _row(key, *, required, cap=None, done=False, dismissed=False):
+    return TodoItem(
+        key=key, league=None, stage=None, phase=0, title=key, hint="", url=None, cap=cap,
+        required=required, due=None, done=done, dismissed=dismissed,
+    )  # fmt: skip
+
+
+def test_a_group_lists_needed_rows_before_optional_ones_and_counts_only_what_you_can_do():
+    committee = StaffSnapshot(grants=frozenset({"soccer.committee"}))
+    items = [
+        _row("optional-a", required=False),
+        _row("needed-b", required=True),
+        _row("optional-c", required=False),
+        _row("needed-d", required=True),
+        # shown to a committee (it coordinates) but only a host can do it: not "needed" for them
+        _row("host-only", required=True, cap=Cap.TOURNAMENT_SETTINGS),
+        _row("needed-but-done", required=True, done=True),
+        _row("needed-but-dismissed", required=True, dismissed=True),
+    ]
+    now = datetime.datetime.now(UTC)
+    panel = build_panel(items, staff=committee, now=now)
+    [(_urgency, _label, rows)] = panel.groups
+    titles = [row.item.key for row in rows]
+    assert titles[:3] == ["needed-b", "needed-d", "host-only"]  # stable inside each kind
+    assert titles[3:] == ["optional-a", "optional-c"]
+    assert panel.needed_count == 2
+    assert build_panel(items, staff=HOST, now=now).needed_count == 3
+    optional_only = build_panel([_row("o", required=False)], staff=HOST, now=now)
+    assert optional_only.needed_count == 0 and optional_only.open_count == 1

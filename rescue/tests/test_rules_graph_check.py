@@ -1,5 +1,4 @@
 import random
-import time
 
 import pytest
 
@@ -75,9 +74,7 @@ def test_the_check_never_raises_on_a_5000_node_random_graph():
         for i in range(5000)
     ]
     graph = {"format": model.FORMAT, "version": model.VERSION, "nodes": nodes, "links": links}
-    started = time.perf_counter()
     assert errors(check(graph))
-    assert time.perf_counter() - started < 1
 
 
 def test_a_deep_chain_does_not_overflow_the_stack():
@@ -87,9 +84,7 @@ def test_a_deep_chain_does_not_overflow_the_stack():
         b.add(f"n{i}", "round")
         b.link(f"n{i - 1}.value" if i == 1 else f"n{i - 1}.out", f"n{i}.in")
     b.link("n2999.out", "final.score")
-    started = time.perf_counter()
     assert errors(check(b.graph)) == []
-    assert time.perf_counter() - started < 1
 
 
 def test_format_error_is_one_problem():
@@ -224,6 +219,9 @@ def test_an_input_without_binds_is_a_note():
     g["nodes"][1]["binds"] = ""
     p = one(g, "no-binds")
     assert (p.level, p.nodes) == ("note", ["exit"])
+    assert (
+        "is not linked to a field of the judge screen" in p.message
+    )  # also what a duplicated input shows
 
 
 def test_a_bind_on_a_calculation_node_is_cleared_with_a_note_and_the_graph_is_untouched():

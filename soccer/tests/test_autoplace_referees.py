@@ -23,7 +23,7 @@ from soccer.schedule import autoplace as scheduling
 from soccer.schedule.timing import effective_match_duration, referees_per_match_for
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
@@ -58,13 +58,13 @@ def _other_league_only(ref, match):
 
 
 def _no_window(ref, match):
-    ref.availability.all().delete()
+    ref.person.availability.all().delete()
 
 
 def _window_ends_mid_match(ref, match):
     tournament = match.stage.league.tournament
-    ref.availability.all().delete()
-    RefereeAvailabilityFactory(
+    ref.person.availability.all().delete()
+    PersonAvailabilityFactory(
         referee=ref, starts_at=at(tournament, 8), ends_at=at(tournament, 9, 20)
     )
 
@@ -72,12 +72,12 @@ def _window_ends_mid_match(ref, match):
 def _two_adjacent_windows_neither_long_enough(ref, match):
     """09:00-09:20 and 09:20-09:40 cover a 25-minute match only together."""
     tournament = match.stage.league.tournament
-    ref.availability.all().delete()
+    ref.person.availability.all().delete()
     for start, end in (
         (at(tournament, 9), at(tournament, 9, 20)),
         (at(tournament, 9, 20), at(tournament, 9, 40)),
     ):
-        RefereeAvailabilityFactory(referee=ref, starts_at=start, ends_at=end)
+        PersonAvailabilityFactory(referee=ref, starts_at=start, ends_at=end)
 
 
 def _home_conflict(ref, match):
@@ -137,7 +137,7 @@ def test_match_moves_to_the_window_that_holds_it_whole(tournament, league, stage
     slot_25(tournament)
     open_field(tournament)
     ref = eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 9, 15))
-    RefereeAvailabilityFactory(
+    PersonAvailabilityFactory(
         referee=ref, starts_at=at(tournament, 9, 15), ends_at=at(tournament, 10)
     )
     match = pending_match(stage)

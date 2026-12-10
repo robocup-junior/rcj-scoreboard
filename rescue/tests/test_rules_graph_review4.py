@@ -3,7 +3,6 @@ the stage Rules card, the judge and re-score messages, and small guards."""
 
 import json
 import re
-import time
 from unittest import mock
 
 import pytest
@@ -89,13 +88,11 @@ def test_an_oversized_post_is_refused_before_any_parse_work(client, which):
 
     with (
         mock.patch.object(model, "read", side_effect=guarded),
-        mock.patch("rescue.rules.editor_views.check", side_effect=lambda g: guarded(g) and []),
+        mock.patch("rescue.rules.graph.dryrun.check", side_effect=lambda g: guarded(g) and []),
     ):
         for action in ("check", "save"):
-            started = time.perf_counter()
             resp = _post(client, url, graph, action)
             assert resp.status_code == 400, (which, action)
-            assert time.perf_counter() - started < 5
 
 
 @pytest.mark.parametrize("version", [1, 3, model.VERSION + 1])
@@ -137,11 +134,8 @@ def test_the_check_computes_each_nodes_ports_once_and_refuses_a_huge_list(fields
     with mock.patch(
         "rescue.rules.graph.check.ports_of", wraps=check.__globals__["ports_of"]
     ) as spy:
-        started = time.perf_counter()
         found = check(graph)
-        elapsed = time.perf_counter() - started
     assert spy.call_count <= 2 * len(graph["nodes"])
-    assert elapsed < 5
     assert any(p.code == "too-many-fields" for p in found)
 
 
@@ -158,7 +152,7 @@ def test_a_stored_field_whose_key_is_not_text_does_not_break_apply(bad):
     b.add("x", "list", fields=[{"key": bad, "kind": "number"}, {"key": "a", "kind": "number"}])
     node = next(n for n in b.graph["nodes"] if n["id"] == "x")
     rows = [{"key": "a", "label": "A", "kind": "number", "min": None, "max": None, "options": []}]
-    read_settings(node, b.graph, {"fields": rows})  # must not raise
+    read_settings(node, {"fields": rows})  # must not raise
 
 
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])

@@ -73,7 +73,7 @@
         {% for role in volunteer_roles %}
         <tr>
           <td>{{ role.label }}</td>
-          <td>{% if role.league %}{{ role.league.name }}{% else %}General{% endif %}</td>
+          <td>{% if role.league %}{{ role.league.name }}{% elif role.sport %}{{ role.get_sport_display }}{% else %}General{% endif %}</td>
           <td>{{ role.position }}</td>
           <td class="text-end stack-actions" data-label="">
             <span class="row-actions">

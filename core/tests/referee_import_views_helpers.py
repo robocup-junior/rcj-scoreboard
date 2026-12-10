@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.referees.csv_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.tests.factories import (
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
@@ -69,7 +69,7 @@ def _existing_mia(tournament, league, vis):
     )
     RefereeLeagueEligibilityFactory(referee=mia, league=league)
     RefereeLeagueEligibilityFactory(referee=mia, league=vis)
-    RefereeAvailabilityFactory(referee=mia)
+    PersonAvailabilityFactory(referee=mia)
     RefereeTeamConflictFactory(referee=mia, team=TeamFactory(league=league, name="Kickbots"))
     return mia
 

@@ -1,5 +1,4 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
 
 {% block page_title %}Example Team File — {{ league.abbrev }} · {% endblock %}
 {% block tournament_heading %}Example team file — {{ league.abbrev }}{% endblock %}
@@ -39,5 +38,4 @@
   &middot;
   <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Upload a team file</a>
 </p>
-<script src="{% static 'js/join_link.js' %}" defer></script>
 {% endblock %}

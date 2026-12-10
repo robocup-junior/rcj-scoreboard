@@ -168,6 +168,15 @@ def can_view_as_team(user, team, tournament=None) -> bool:
     return any(can(user, tournament, cap, league=team.league) for cap in _VIEW_AS_TEAM_CAPS)
 
 
+def can_view_as_team_cached(request, team, tournament=None) -> bool:
+    """``can_view_as_team``, worked out once per league and request: a page that asks for the
+    view's Actions column and for every row's View as team shares the answer."""
+    cache = request.__dict__.setdefault("_view_as_team_cache", {})
+    if team.league_id not in cache:
+        cache[team.league_id] = can_view_as_team(request.user, team, tournament)
+    return cache[team.league_id]
+
+
 # What the View as team banner's back link is called, by the view it leads to.
 _BACK_LABELS = (
     ("documents:teams", "Team access"),

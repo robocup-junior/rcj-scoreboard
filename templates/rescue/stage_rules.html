@@ -17,7 +17,7 @@
 </div>
 {% endif %}
 {% card title=active_rule_set.name %}
-  <p>{{ inputs|length }} judge input{{ inputs|length|pluralize }}.{% if kept > 0 %} <span class="muted">{{ kept }} scored run{{ kept|pluralize }} still {{ kept|pluralize:"uses,use" }} older rules and {{ kept|pluralize:"is,are" }} kept as {{ kept|pluralize:"it is,they are" }} (signed, cancelled or corrected by hand).</span>{% elif not stale %} <span class="muted">Every scored run used the current rules.</span>{% endif %}</p>
+  <p>{{ inputs|length }} judge input{{ inputs|length|pluralize }}.{% if kept > 0 %} <span class="muted">{{ kept }} scored run{{ kept|pluralize }} still {{ kept|pluralize:"uses,use" }} older rules and {{ kept|pluralize:"is,are" }} kept as {{ kept|pluralize:"it is,they are" }} (signed or no show, or corrected by hand).</span>{% elif not stale %} <span class="muted">Every scored run used the current rules.</span>{% endif %}</p>
   <div class="d-flex flex-wrap gap-2">
     <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit the rules</a>
     <a class="btn btn-outline-secondary" href="?tab=templates">Choose another rule set</a>
@@ -27,7 +27,7 @@
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Judge inputs">
       <thead><tr><th>Name</th><th>Kind</th></tr></thead>
-      <tbody>{% for n in inputs %}<tr><td>{{ n.label }}</td><td>{{ n.type }}</td></tr>{% endfor %}</tbody>
+      <tbody>{% for n in inputs %}<tr><td>{{ n.label }}</td><td>{{ n.kind }}</td></tr>{% endfor %}</tbody>
     </table>
   </div>
 {% endcard %}

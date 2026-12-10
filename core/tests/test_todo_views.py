@@ -44,7 +44,9 @@ def test_league_page_lists_what_is_left_with_text_labels(host_client, soccer):
     assert 'id="todo-panel"' in body
     assert "Add the teams" in body
     # Needed vs optional and the state are words, not only colours.
-    assert ">Needed<" in body and ">Optional<" in body and ">To do<" in body
+    assert ">Needed<" in body and ">Optional<" in body
+    # An open row says Needed or Optional only; its state is the list it sits in.
+    assert ">To do<" not in body
     assert "Before the tournament" in body
 
 

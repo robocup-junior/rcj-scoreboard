@@ -1,4 +1,4 @@
-"""Differential test: the bundled 2026 rule graphs score exactly like the frozen legacy scorers.
+"""Differential test: the Line Entry 2026 and Simulation 2026 rule graphs score exactly like the frozen legacy scorers (the Technical Challenge sets have no adapter, so no oracle and no parity test).
 
 The oracle is ``rescue/tests/oracle/legacy_scoring.py`` (today's judge-view logic and formulas,
 untouched). Every case feeds the same map and payload to both and compares score, raw score and

@@ -50,22 +50,12 @@ def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
     assert ">Teams<" in body and ">Fields &amp; rooms<" in body
 
 
-_HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
-
-
 @pytest.mark.parametrize("role", ["anon", "soccer.inspector"])
 def test_below_committee_dashboard_has_no_fields_link(client_for, public_t, role):
-    """The calendar card replaces the hero's Full schedule; Fields & rooms is a committee button."""
+    """The calendar card replaces the hero's Full schedule; Fields & rooms is a committee page."""
     body = _dash(client_for(role), public_t)
     assert 'id="tournament-calendar"' in body
     assert reverse("tournament:locations", kwargs={"slug": public_t.slug}) not in body
-
-
-@pytest.mark.parametrize("role", ["host", "soccer.committee"])
-def test_committee_dashboard_links_the_fields(client_for, public_t, role):
-    block = re.search(_HEAD_ACTIONS, _dash(client_for(role), public_t), re.S)
-    fields_url = reverse("tournament:locations", kwargs={"slug": public_t.slug})
-    assert f'href="{fields_url}">Fields &amp; rooms</a>' in block.group(1)
 
 
 def test_sidebar_team_count_includes_every_league(client_for, public_t):
@@ -121,9 +111,9 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
     user = make_caller("viewer", public_t)
     client.force_login(user)
     page = client.get(reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}))
-    assert page.status_code == 200 and "Can referee" not in page.content.decode()
+    assert page.status_code == 200 and "Leagues you can referee" not in page.content.decode()
     soccer = client.get(reverse("core:join_code", kwargs={"code": links["Soccer volunteers"].code}))
-    assert "Can referee" in soccer.content.decode()
+    assert "Leagues you can referee" in soccer.content.decode()
     response = client.post(
         reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}),
         {"first_name": "Rex", "last_name": "Rescue"},
@@ -201,18 +191,26 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
 # --- VA-03: the request page for someone who already holds a role -----------------------------
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.inspector"])
-def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, public_t, role):
-    client = client_for(role)
+def test_a_host_without_a_person_is_sent_back_from_the_request_page(client_for, public_t):
+    client = client_for("host")
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_t.slug})
     url = reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
     got = client.get(url)
     assert got.status_code == 302 and got["Location"] == dashboard
-    # The form posts the same way: no application appears. A permission holder already is an
-    # approved person (Ruling P); that row stays exactly as it was.
-    people = list(Person.objects.filter(tournament=public_t).values())
+    # The form posts the same way: no application appears.
     assert client.post(url, {"first_name": "A", "last_name": "B"}).status_code == 302
-    assert list(Person.objects.filter(tournament=public_t).values()) == people
+    assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
+
+
+def test_a_permission_holder_is_an_approved_volunteer_who_may_send_the_form_again(
+    client_for, public_t
+):
+    """A permission holder already is an approved person (Ruling P): the page shows the form to
+    change what is stored, and sending it makes no application."""
+    client = client_for("soccer.inspector")
+    url = reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
+    got = client.get(url)
+    assert got.status_code == 200 and b'name="first_name"' in got.content
     assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
 
 

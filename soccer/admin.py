@@ -13,7 +13,6 @@ from soccer.models import (
     MatchReferee,
     Module,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
     ScheduleTemplate,
@@ -147,16 +146,6 @@ class RefereeAdmin(admin.ModelAdmin):
         "person__first_name",
         "id",
     )
-
-
-@admin.register(RefereeAvailability)
-class RefereeAvailabilityAdmin(admin.ModelAdmin):
-    list_display = ("referee", "starts_at", "ends_at")
-    list_filter = ("referee__tournament",)
-    list_select_related = ("referee__tournament",)
-    search_fields = ("referee__person__last_name", "referee__person__first_name")
-    autocomplete_fields = ("referee",)
-    readonly_fields = ("created_at",)
 
 
 @admin.register(RefereeLeagueEligibility)

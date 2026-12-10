@@ -181,6 +181,15 @@ class TestListAndEdit:
         assert not tournament.join_links.exists()
 
 
+def test_the_soccer_columns_of_the_link_form_drop_the_sport_prefix(host, tournament):
+    from core.views.join import link_role_groups
+
+    soccer = dict(link_role_groups(tournament, host))["Soccer"]
+    labels = [label for label, _tick in soccer]
+    assert labels[-1] == "Referee"
+    assert not any(label.startswith("Soccer") for label in labels)
+
+
 class TestAutoApproveReferee:
     """Ruling AT: an auto-approve link makes a referee only when Soccer: Referee is ticked."""
 

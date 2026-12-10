@@ -1,22 +1,12 @@
 import pytest
 
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES, new_node
+from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.graph.fields import current_values, fields_for, link_fields, read_settings
-
-
-def _graph(*nodes, links=()):
-    return {
-        "format": model.FORMAT,
-        "version": model.VERSION,
-        "league": "line",
-        "nodes": list(nodes),
-        "links": list(links),
-    }
+from rescue.tests.graph_builder import new_node
 
 
 def _read(node, values):
-    return read_settings(node, _graph(node), values)
+    return read_settings(node, values)
 
 
 @pytest.mark.parametrize(
@@ -48,7 +38,7 @@ def test_a_bad_number_is_refused_at_its_own_field(typed, sentence):
 
 def test_the_compare_op_is_one_of_the_five_choices():
     node = new_node("compare", "c")
-    op = next(f for f in fields_for(node, _graph(node)) if f.key == "op")
+    op = next(f for f in fields_for(node) if f.key == "op")
     assert [c[0] for c in op.choices] == ["gt", "gte", "lt", "lte", "eq"]
     assert _read(node, {"op": "lte"})[0]["settings"]["op"] == "lte"
     assert "op" in _read(node, {"op": "above"})[1]
@@ -58,30 +48,25 @@ def test_the_compare_op_is_one_of_the_five_choices():
 def test_lookup_rows_are_numbers_added_and_removed_with_at_least_one():
     node = new_node("lookup", "lk")
     node["settings"]["values"] = [5, "3", "1.5"]
-    graph = _graph(node)
-    assert current_values(node, graph)["values"] == [
+    assert current_values(node)["values"] == [
         {"value": "5"},
         {"value": "3"},
         {"value": "1.5"},
     ]
     item, errors = read_settings(
-        node, graph, {"values": [{"value": "5"}, {"value": "2.50"}, {"value": "0"}]}
+        node, {"values": [{"value": "5"}, {"value": "2.50"}, {"value": "0"}]}
     )
     assert errors == {} and item["settings"]["values"] == [5, "2.5", 0]
-    item, errors = read_settings(node, graph, {"values": [{"value": "9"}]})
+    item, errors = read_settings(node, {"values": [{"value": "9"}]})
     assert errors == {} and item["settings"]["values"] == [9]
     for rows in ([], [{"value": "x"}], [{"value": ""}]):
-        assert "values" in read_settings(node, graph, {"values": rows})[1]
-    assert "at least one" in read_settings(node, graph, {"values": []})[1]["values"]
-    assert (
-        "Row 2"
-        in read_settings(node, graph, {"values": [{"value": "1"}, {"value": "y"}]})[1]["values"]
-    )
+        assert "values" in read_settings(node, {"values": rows})[1]
+    assert "at least one" in read_settings(node, {"values": []})[1]["values"]
+    assert "Row 2" in read_settings(node, {"values": [{"value": "1"}, {"value": "y"}]})[1]["values"]
 
 
 def test_a_list_field_rows_with_choice_options_become_stored_fields():
     node = new_node("list", "l")
-    graph = _graph(node)
     rows = [
         {"key": "tiles", "label": "Tiles", "kind": "number", "min": "", "max": ""},
         {"key": "lop", "label": "", "kind": "count", "min": "0", "max": "3"},
@@ -92,7 +77,7 @@ def test_a_list_field_rows_with_choice_options_become_stored_fields():
             "options": [{"key": "green", "label": "Green zone"}, {"key": "red", "label": ""}],
         },
     ]
-    item, errors = read_settings(node, graph, {"fields": rows})
+    item, errors = read_settings(node, {"fields": rows})
     assert errors == {}
     assert item["settings"]["fields"] == [
         {"key": "tiles", "label": "Tiles", "kind": "number"},
@@ -105,11 +90,11 @@ def test_a_list_field_rows_with_choice_options_become_stored_fields():
         },
     ]
     node["settings"] = item["settings"]
-    assert [r["key"] for r in current_values(node, graph)["fields"]] == ["tiles", "lop", "zone"]
-    assert current_values(node, graph)["fields"][2]["options"][1] == {"key": "red", "label": ""}
+    assert [r["key"] for r in current_values(node)["fields"]] == ["tiles", "lop", "zone"]
+    assert current_values(node)["fields"][2]["options"][1] == {"key": "red", "label": ""}
     # options of a field that is not a choice are neither asked for nor kept
     stray = [{"key": "a", "kind": "tick", "options": [{"key": "", "label": ""}]}]
-    assert read_settings(node, graph, {"fields": stray})[0]["settings"]["fields"] == [
+    assert read_settings(node, {"fields": stray})[0]["settings"]["fields"] == [
         {"key": "a", "kind": "tick"}
     ]
 
@@ -161,7 +146,7 @@ def test_the_rest_have_only_a_name_and_no_field_edits_binds():
     }  # fmt: skip
     for type_ in NODE_TYPES:
         node = new_node(type_, "n")
-        keys = [f.key for f in fields_for(node, _graph(node))]
+        keys = [f.key for f in fields_for(node)]
         assert keys[0] == "label" and "binds" not in keys
         assert (keys == ["label"]) == (type_ in named_only)
     node = new_node("tick", "t")
@@ -173,15 +158,12 @@ def test_the_rest_have_only_a_name_and_no_field_edits_binds():
 
 def test_a_link_has_only_a_name_and_an_old_cap_survives_an_edit():
     link = {"id": "l", "type": "number", "from": {}, "to": {}, "settings": {"cap": 8}}
-    graph = _graph()
-    assert [f.key for f in link_fields(link, graph)] == ["label"]
-    item, errors = read_settings(link, graph, {"label": "m"})
+    assert [f.key for f in link_fields(link)] == ["label"]
+    item, errors = read_settings(link, {"label": "m"})
     assert errors == {} and item["settings"] == {"label": "m", "cap": 8}
     assert (
         "label"
-        not in read_settings({**link, "settings": {"label": "m"}}, graph, {"label": ""})[0][
-            "settings"
-        ]
+        not in read_settings({**link, "settings": {"label": "m"}}, {"label": ""})[0]["settings"]
     )
 
 
@@ -199,9 +181,6 @@ def test_a_link_has_only_a_name_and_an_old_cap_survives_an_edit():
 def test_garbled_stored_settings_never_raise(settings):
     for type_ in ("number", "lookup", "list", "compare", "count"):
         node = {"id": "n", "type": type_, "label": "x", "settings": settings}
-        graph = _graph(node)
-        current_values(node, graph)
-        read_settings(node, graph, {"label": "y"})
-        read_settings(
-            node, graph, {"values": [{"value": "1"}], "fields": [], "value": "2", "op": "gt"}
-        )
+        current_values(node)
+        read_settings(node, {"label": "y"})
+        read_settings(node, {"values": [{"value": "1"}], "fields": [], "value": "2", "op": "gt"})

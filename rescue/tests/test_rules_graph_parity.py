@@ -1,5 +1,7 @@
-"""The bundled rule graphs score like the schema-1 engine did (fixtures) and like the legacy judge
-code (``test_rules_parity.py``), apart from a few exact-half cases the old float product missed."""
+"""The Line Entry and Simulation rule graphs score like the schema-1 engine did (fixtures) and like the
+legacy judge code (``test_rules_parity.py``), apart from a few exact-half cases the old float product
+missed. Line 2026 and Maze 2026 are hand-computed, and the Technical Challenge sets have no adapter, so
+no parity test."""
 
 import json
 from functools import cache
@@ -28,7 +30,7 @@ def score_with_graph(adapter, run_map, payload, graph, **options):
     """``(score, raw score, time)`` of one run, or ``InvalidJudgeLog`` when the payload is refused.
     ``options`` are the adapter's own (Line: ``entry``, from the league)."""
     try:
-        values, _log = adapter.observe(run_map, payload, graph, **options)
+        values, _log = adapter.observe(run_map, payload, **options)
     except InvalidJudgeLog:
         return InvalidJudgeLog
     result = evaluate(graph, inputs_by_binds(graph, values))

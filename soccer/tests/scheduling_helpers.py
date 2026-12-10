@@ -7,7 +7,7 @@ from core.tests.factories import FieldFactory
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
-    RefereeAvailabilityFactory,
+    PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
@@ -40,7 +40,7 @@ def eligible_referee(league, *, starts_at=None, ends_at=None, **kwargs):
     tournament = league.tournament
     ref = RefereeFactory(tournament=tournament, **kwargs)
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
-    RefereeAvailabilityFactory(
+    PersonAvailabilityFactory(
         referee=ref,
         starts_at=starts_at or at(tournament, 8),
         ends_at=ends_at or at(tournament, 14),

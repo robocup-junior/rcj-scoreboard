@@ -7,6 +7,7 @@ The templates (``_graph_node_form.html``, ``_graph_link_form.html``) only draw w
 from __future__ import annotations
 
 import json
+from collections import Counter
 
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES, port_of, ports_of
@@ -127,6 +128,32 @@ def _field_views(fields, values, found, node_id) -> tuple[list[dict], list[Probl
     return [_field_view(f, values, by_field.get(f.key, [])) for f in fields], general
 
 
+MAX_PORT_ROWS = 200  # ports without a wire or a problem that the Connections list shows
+MAX_BLOCKS = 50  # ports that get a Connect pick list
+MAX_CHOICES = 1000  # entries of one Connect pick list (a graph has at most 400 nodes)
+
+
+class PortIndex:
+    """The ports of each node, built once per request: a List can have tens of thousands, and every
+    lookup of a port would otherwise rebuild all of them."""
+
+    def __init__(self):
+        self._ports: dict[object, list] = {}
+        self._by_id: dict[object, dict] = {}
+
+    def ports(self, node: dict) -> list:
+        key = node["id"]
+        if key not in self._ports:
+            self._ports[key] = ports_of(node)
+        return self._ports[key]
+
+    def port(self, node: dict, port_id):
+        key = node["id"]
+        if key not in self._by_id:
+            self._by_id[key] = {p.id: p for p in self.ports(node)}
+        return self._by_id[key].get(port_id)
+
+
 def _range(port) -> str:
     return f"{port.min}..{'∞' if port.max is None else port.max}"
 
@@ -135,38 +162,51 @@ def _ends(link: dict) -> tuple[dict, dict]:
     return link["from"], link["to"]
 
 
-def _connections(node: dict, graph: dict, found: list[Problem]) -> list[dict]:
-    """One row per port: its wires (each with the node at the other end) and its problems."""
+def _connections(
+    node: dict, graph: dict, found: list[Problem], index: PortIndex
+) -> tuple[list[dict], int]:
+    """One row per port: its wires (each with the node at the other end) and its problems.
+
+    Every port with a wire or a problem gets its row, and the first ``MAX_PORT_ROWS`` others; the
+    count of the rest comes back too (a List can have tens of thousands of ports)."""
     node_id = node["id"]
-    rows = []
-    for port in ports_of(node):
-        wires = []
-        for link in graph["links"]:
-            a, b = _ends(link)
-            mine, other = (b, a) if port.dir == "in" else (a, b)
-            if mine["node"] != node_id or mine["port"] != port.id:
+    wires: dict[tuple[str, str], list[dict]] = {}
+    for link in graph["links"]:
+        a, b = _ends(link)
+        for mine, other, direction in ((a, b, "out"), (b, a, "in")):
+            if mine["node"] != node_id:
                 continue
             far = model.node(graph, other["node"])
-            far_port = port_of(far, other["port"]) if far else None
-            wires.append(
+            far_port = index.port(far, other["port"]) if far else None
+            wires.setdefault((direction, mine["port"]), []).append(
                 {
                     "id": link["id"],
                     "node": label_of(far),
                     "port": far_port.label if far_port else other["port"],
                 }
             )
-        problems = [p.message for p in found if p.field == f"port:{port.id}" and _mine(p, node_id)]
+    problems: dict[str, list[str]] = {}
+    for p in found:
+        if p.field.startswith("port:") and _mine(p, node_id):
+            problems.setdefault(p.field[len("port:") :], []).append(p.message)
+    rows, hidden = [], 0
+    for port in index.ports(node):
+        mine = wires.get((port.dir, port.id), [])
+        said = problems.get(port.id, [])
+        if not mine and not said and len(rows) >= MAX_PORT_ROWS:
+            hidden += 1
+            continue
         rows.append(
             {
                 "port": port,
                 "range": _range(port) if port.dir == "in" else "",
                 "type": TYPE_WORDS.get(port.type, port.type),
                 "shape": SHAPE_WORDS.get(port.shape, ""),
-                "wires": wires,
-                "problems": problems,
+                "wires": mine,
+                "problems": said,
             }
         )
-    return rows
+    return rows, hidden
 
 
 def _closure(graph: dict, start: str, forward: bool) -> set[str]:
@@ -184,46 +224,91 @@ def _closure(graph: dict, start: str, forward: bool) -> set[str]:
     return seen
 
 
-def _targets(node: dict, graph: dict) -> list[dict]:
-    """The wires this node may still be given, one pick list per port that has any.
+class Targets(list):
+    """The Connect pick lists of a node; ``more_ports`` counts the ports that got none (see ``MAX_BLOCKS``)."""
 
-    The same answer ``can_connect`` gives for every pair of ports, worked out once: the nodes that
-    feed this one and the nodes it feeds are found a single time, so a big graph stays fast.
-    """
-    node_id = node["id"]
-    upstream, downstream = _closure(graph, node_id, False), _closure(graph, node_id, True)
-    wired = {(link["from"]["node"], link["from"]["port"], link["to"]["node"], link["to"]["port"])
-             for link in graph["links"]}  # fmt: skip
+    more_ports = 0
+
+
+def _candidates(
+    graph: dict, node_id: str, index: PortIndex, upstream, downstream
+) -> tuple[dict, dict]:
+    """The ports a wire of this node could end at, by type and sorted by name, each worked out once:
+    ``to_in[type]`` the inputs of other nodes with room left (for this node's outputs), ``from_out[type]``
+    the outputs of other nodes (for this node's inputs). A List has no inputs, so it is no ``to_in``."""
     taken: dict[tuple[str, str], int] = {}
     for link in graph["links"]:
         end = (link["to"]["node"], link["to"]["port"])
         taken[end] = taken.get(end, 0) + 1
-    blocks = []
-    for port in ports_of(node):
+    to_in: dict[str, list] = {}
+    from_out: dict[str, list] = {}
+    for other in graph["nodes"]:
+        if other["id"] == node_id:
+            continue
+        for far in index.ports(other):
+            shape = SHAPE_WORDS.get(far.shape)
+            name = f"“{label_of(other)}” · {far.label}" + (f" ({shape})" if shape else "")
+            entry = (other["id"], far.id, f"{other['id']}/{far.id}", name)
+            if far.dir == "in":
+                full = far.max is not None and taken.get((other["id"], far.id), 0) >= far.max
+                if other["id"] not in upstream and not full:
+                    to_in.setdefault(far.type, []).append(entry)
+            elif other["id"] not in downstream:
+                from_out.setdefault(far.type, []).append(entry)
+    for entries in (*to_in.values(), *from_out.values()):
+        entries.sort(key=lambda e: e[3].lower())
+    return to_in, from_out
+
+
+def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets:
+    """The wires this node may still be given, one pick list per port that has any.
+
+    The same answer ``can_connect`` gives for every pair of ports, worked out once: the nodes that
+    feed this one and the nodes it feeds are found a single time, and so is every other node's list of
+    ports. A huge List stays bounded: at most ``MAX_BLOCKS`` ports get a pick list, each with at most
+    ``MAX_CHOICES`` entries (the rest is counted, and dragging on the canvas still reaches it).
+    """
+    index = index or PortIndex()
+    node_id = node["id"]
+    upstream, downstream = _closure(graph, node_id, False), _closure(graph, node_id, True)
+    to_in, from_out = _candidates(graph, node_id, index, upstream, downstream)
+    wired = {(link["from"]["node"], link["from"]["port"], link["to"]["node"], link["to"]["port"])
+             for link in graph["links"]}  # fmt: skip
+    mine_taken = Counter(
+        link["to"]["port"] for link in graph["links"] if link["to"]["node"] == node_id
+    )
+    blocks = Targets()
+    for port in index.ports(node):
         out = port.dir == "out"
-        choices = []
-        for other in graph["nodes"]:
-            if other["id"] == node_id or other["id"] in (upstream if out else downstream):
-                continue  # itself, or a node the wire would loop through
-            for far in ports_of(other):
-                if far.dir == port.dir or far.type != port.type:
-                    continue
-                pair = (node_id, port.id, other["id"], far.id) if out else (
-                    other["id"], far.id, node_id, port.id)  # fmt: skip
-                target = pair[2:]
-                limit = far.max if out else port.max
-                if pair in wired or (limit is not None and taken.get(target, 0) >= limit):
-                    continue
-                shape = SHAPE_WORDS.get(far.shape)
-                choices.append(
-                    (
-                        f"{other['id']}/{far.id}",
-                        f"“{label_of(other)}” · {far.label}" + (f" ({shape})" if shape else ""),
-                    )
-                )
+        entries = (to_in if out else from_out).get(port.type, ())
+        if not out and port.max is not None and mine_taken[port.id] >= port.max:
+            continue
+        if not entries:
+            continue
+
+        def pair_of(entry, port=port, out=out):
+            return (
+                (node_id, port.id, entry[0], entry[1])
+                if out
+                else (entry[0], entry[1], node_id, port.id)
+            )
+
+        if (
+            len(blocks) >= MAX_BLOCKS
+        ):  # counted only if something is left to connect (stops at the first)
+            blocks.more_ports += any(pair_of(e) not in wired for e in entries)
+            continue
+        choices, more = [], 0
+        for entry in entries:
+            if pair_of(entry) in wired:
+                continue
+            _other_id, _far_id, value, name = entry
+            if len(choices) < MAX_CHOICES:
+                choices.append((value, name))
+            else:
+                more += 1
         if not choices:
             continue
-        choices.sort(key=lambda c: c[1].lower())
         blocks.append(
             {
                 "port": port,
@@ -231,6 +316,7 @@ def _targets(node: dict, graph: dict) -> list[dict]:
                 "name": f"connect-{port.dir}-{port.id}",
                 "label": f"Connect {port.label} to…" if out else f"Connect to {port.label} from…",
                 "choices": choices,
+                "more": more,
             }
         )
     return blocks
@@ -238,8 +324,11 @@ def _targets(node: dict, graph: dict) -> list[dict]:
 
 def node_popup(node: dict, graph: dict, found: list[Problem]) -> dict:
     spec = NODE_TYPES.get(node["type"])
-    fields = fields_for(node, graph)
-    fields_view, general = _field_views(fields, current_values(node, graph), found, node["id"])
+    fields = fields_for(node)
+    fields_view, general = _field_views(fields, current_values(node), found, node["id"])
+    index = PortIndex()
+    connections, hidden_ports = _connections(node, graph, found, index)
+    targets = _targets(node, graph, index)
     return {
         "node": node,
         "type_label": spec.label if spec else node["type"],
@@ -247,8 +336,10 @@ def node_popup(node: dict, graph: dict, found: list[Problem]) -> dict:
         "fields": fields_view,
         "errors": [p for p in general if p.level == "error"],
         "notes": [p for p in general if p.level == "note"],
-        "connections": _connections(node, graph, found),
-        "targets": _targets(node, graph),
+        "connections": connections,
+        "hidden_ports": hidden_ports,
+        "targets": targets,
+        "more_target_ports": targets.more_ports,
         "can_remove": node["type"] != "final",
     }
 
@@ -261,7 +352,7 @@ def link_popup(link: dict, graph: dict, found: list[Problem]) -> dict:
         port_of(b_node, b["port"]) if b_node else None,
     )
     settings = link.get("settings") if isinstance(link.get("settings"), dict) else {}
-    fields = link_fields(link, graph)
+    fields = link_fields(link)
     values = {"label": settings.get("label", "")}
     mine = [p for p in found if link["id"] in p.links]
     return {

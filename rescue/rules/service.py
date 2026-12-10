@@ -7,6 +7,8 @@ fields to store on the run; ``rescore`` does the same from the stored judge log.
 
 from __future__ import annotations
 
+import logging
+
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -17,8 +19,13 @@ from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph import model
+from rescue.rules.graph.check import errors
+from rescue.rules.graph.dryrun import graph_problems
 from rescue.rules.graph.evaluate import NodeError, evaluate
-from rescue.rules.models import RescueRuleSet, RescueStageRules
+from rescue.rules.graph.nodes import RuleError, TooLarge
+from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
+
+logger = logging.getLogger(__name__)
 
 ADAPTERS = {
     RESCUE_STAGE_TYPE_LINE: line.observe,
@@ -37,6 +44,23 @@ class RulesCannotScore(NoRuleSet):
     def __init__(self, stage, reason):
         super().__init__(f"{stage}: the rules cannot score this run ({reason}).")
         self.reason = str(reason)
+
+
+_VERDICTS: dict[str, str | None] = {}
+
+
+def unusable_reason(definition) -> str | None:
+    """Why ``definition`` cannot score runs (its first check error or dry-run problem, as a
+    sentence without the final full stop), or None when it can; notes never count. A rule set made
+    with New has no links yet and scores every run 0, so nothing may link or score with it before
+    the editor's own checks pass. Remembered by content hash: the dry run is bounded, not free."""
+    digest = content_hash(definition)
+    if digest not in _VERDICTS:
+        if len(_VERDICTS) >= 64:
+            _VERDICTS.clear()
+        found = errors(graph_problems(definition))
+        _VERDICTS[digest] = found[0].message.rstrip(".") if found else None
+    return _VERDICTS[digest]
 
 
 def wanted_variant(stage) -> str:
@@ -90,17 +114,23 @@ def compute(run, payload: dict, graph: dict) -> dict:
     """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
     earns ``run`` under the rule ``graph``. Raises ``InvalidJudgeLog`` for a payload that does not
     fit the map. Writes nothing."""
+    if reason := unusable_reason(graph):
+        raise RulesCannotScore(run.stage, reason)
     options = (
         {"entry": wanted_variant(run.stage) == "entry"}
         if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
         else {}
     )
-    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, graph, **options)
+    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
     try:
         result = evaluate(graph, inputs_by_binds(graph, values))
     except NodeError as error:
         # Judging must never 500 on a saved rule set: a node that cannot score this run is
         # reported like a stage without usable rules.
+        if not isinstance(error.__cause__, (RuleError, TooLarge, type(None))):
+            # An engine fault, not a rule the judge or editor can fix: the judge sees the same
+            # sentence, the log keeps the traceback.
+            logger.exception("Scoring run %s of stage %s failed in a node", run.pk, run.stage.pk)
         raise RulesCannotScore(run.stage, error) from error
     fields = {
         "score": result.score,
@@ -121,11 +151,10 @@ def compute(run, payload: dict, graph: dict) -> dict:
 def score_run(run, payload: dict) -> dict:
     """:func:`compute` with the stage's rule set, plus the ``rule_version`` to store. Raises
     :class:`NoRuleSet` for a stage without rules; writes nothing but the rule version."""
-    version = rule_set_for(run.stage).current_version()
-    try:
-        model.read(version.definition)
-    except model.GraphFormatError as error:
-        raise NoRuleSet(f"{run.stage}: {error}") from error
+    rule_set = rule_set_for(run.stage)
+    if reason := unusable_reason(rule_set.definition):  # before a version is written for it
+        raise RulesCannotScore(run.stage, reason)
+    version = rule_set.current_version()
     return {**compute(run, payload, version.definition), "rule_version": version}
 
 

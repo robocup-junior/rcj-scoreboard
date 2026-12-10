@@ -10,9 +10,10 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import JoinLink, Role
+from core.people.applications import SENTENCES
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
-from core.people.service import permission_role, referee_role
+from core.people.service import give_role, permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -20,6 +21,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from soccer.tests.factories import RefereeFactory
 from tests.browser.conftest import open_picklist
 from tests.browser.picklist import pick
 
@@ -76,8 +78,12 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     page.get_by_label("First name", exact=True).fill("Vera")
     page.get_by_label("Last name", exact=True).fill("Newcomer")
     page.get_by_role("button", name="Add Runner", exact=True).click()
-    page.get_by_role("button", name=f"Add {referee.label}", exact=True).click()
-    page.get_by_role("button", name=f"Move {referee.label} up", exact=True).click()
+    page.get_by_role("button", name="Add Soccer: Referee", exact=True).click()
+    page.get_by_role("button", name="Move Soccer: Referee up", exact=True).click()
+    # The referee card asks for a league (a closed pick list).
+    open_picklist(page, 'input[name="leagues"]')
+    page.locator('input[name="leagues"]').check()
+    page.keyboard.press("Escape")
     open_picklist(page, page.get_by_label("English", exact=True))
     page.get_by_label("English", exact=True).check()
     page.get_by_label("German", exact=True).check()
@@ -89,7 +95,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     _sign_in(context, live_server, smoke.host)
     page.goto(_url("applications", tournament))
     row = page.get_by_role("row").filter(has_text="Vera Newcomer")
-    expect(row.locator("ol li")).to_have_text(["Referee", "Runner"])
+    expect(row.locator("ol li")).to_have_text(["Soccer: Referee", "Runner"])
     expect(row.get_by_text("English, German", exact=True)).to_be_visible()
     # A Referee wish pre-ticks the referee role; a committee role never is.
     expect(row.get_by_label(referee.label, exact=True)).to_be_checked()
@@ -181,6 +187,96 @@ def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_
     page.reload()
     page.get_by_role("link", name="Grid", exact=True).click()
     expect(page.get_by_label(f"{inspector.label} for Ada Lovelace", exact=True)).to_be_checked()
+
+
+def test_the_live_summary_names_who_sees_the_invite_card_as_the_server_does(host_page, smoke):
+    """With volunteers not deciding applications, the sentence after a switch is changed (the
+    script's own text, not the server's) says volunteers see no link."""
+    tournament = smoke.tournament
+    tournament.volunteers_may_decide_requests = False
+    tournament.save()
+    JoinLink.create_for(tournament, label="Saturday helpers", roles=[referee_role(tournament)])
+    page = host_page
+    page.goto(_url("join_links", tournament))
+    shown = page.locator("[data-join-lines] li").last  # the "who sees the links" line
+    expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the server's, before any change
+
+    page.get_by_label("Show the join links to members", exact=True).uncheck()
+    expect(shown).to_have_text(SENTENCES["shown_off"])
+    page.get_by_label("Show the join links to members", exact=True).check()
+    expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the script's, after a change
+
+
+def test_the_live_warning_distinguishes_limited_and_hidden_join_links(host_page, smoke):
+    """Show who can share a multi-sport link in the saved and live warning."""
+    tournament = smoke.tournament
+    tournament.accept_volunteer_requests = False
+    tournament.volunteers_may_decide_requests = True
+    tournament.save()
+    ensure_default_join_links(tournament)
+    for link in tournament.join_links.all():  # only the link below is live
+        link.deactivate()
+    JoinLink.create_for(
+        tournament,
+        label="Both sports",
+        auto_approve=True,
+        roles=[
+            permission_role(tournament, "soccer.inspector"),
+            permission_role(tournament, "rescue.judge"),
+        ],
+    )
+    page = host_page
+    page.goto(_url("join_links", tournament))
+    warning = page.locator("[data-join-warning]")
+    expect(warning).to_be_visible()
+    warning_text = warning.locator("[data-join-warning-text]")
+    expect(warning_text).to_contain_text(
+        "these links (Both sports) only if they belong to every sport"
+    )
+    expect(warning.get_by_role("button", name="Mark as done")).to_be_visible()
+    limited = warning_text.inner_text()
+
+    show = page.get_by_label("Show the join links to members", exact=True)
+    show.uncheck()
+    expect(warning_text).to_contain_text("Both sports) but is not shown to members")
+    show.check()
+    expect(warning_text).to_have_text(limited)
+
+
+@pytest.mark.console_errors_ok("each refused save answers 400, which the browser logs")
+def test_a_refused_referee_role_stays_ticked_without_a_reload_line(host_page, smoke):
+    """Everyone refuses to take the last referee role (it deletes the referee record; the
+    person's page asks first): the row goes back to its saved state, in both layouts."""
+    tournament = smoke.tournament
+    role = referee_role(tournament)
+    referee = RefereeFactory(
+        tournament=tournament,
+        person__first_name="Rita",
+        person__last_name="Whistle",
+        person__league_type="soccer",
+        person__status=Person.Status.APPROVED,
+    )
+    give_role(referee.person, role)
+    page = host_page
+    dialog = page.locator(".rcj-dialog")  # an error opens the info dialog, never a toast
+
+    def refused(box):
+        with page.expect_response(lambda r: "inline" in r.url and r.request.method == "POST") as r:
+            box.click()
+        assert r.value.status == 400
+        expect(box).to_be_checked()
+        expect(dialog).to_contain_text("which asks you to confirm")
+        expect(dialog).not_to_contain_text("Reload the page")
+        _confirm_dialog(page)
+
+    page.goto(_url("people", tournament))
+    row = page.get_by_role("row").filter(has_text="Rita Whistle")
+    row.get_by_role("button", name="Roles of Rita Whistle").click()
+    refused(row.get_by_role("checkbox", name=role.label))
+    expect(row.locator("[data-role-summary]")).to_have_text(role.label)
+
+    page.get_by_role("link", name="Grid", exact=True).click()
+    refused(page.get_by_label(f"{role.label} for Rita Whistle", exact=True))
 
 
 def test_join_link_created_edited_and_auto_approved_gives_its_roles(
@@ -301,7 +397,7 @@ def test_ck_vol_54_non_soccer_link_does_not_make_a_referee(host_page, smoke, spo
     link = JoinLink.objects.get(tournament=smoke.tournament, label=label)
     page = host_page
     page.goto(f"/join/{link.code}/")
-    expect(page.get_by_text("Can referee", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Leagues you can referee", exact=True)).to_have_count(0)
     page.get_by_label("First name", exact=True).fill("Nora")
     page.get_by_label("Last name", exact=True).fill("Volunteer")
     page.get_by_role(
@@ -324,3 +420,36 @@ def test_ck_vol_53_request_button_hidden_for_permissions(host_page, smoke):
     smoke.tournament.save()
     host_page.goto(f"/t/{smoke.tournament.slug}/")
     expect(host_page.get_by_role("link", name="Request to volunteer", exact=True)).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1600, 1000, 390])
+def test_the_new_wish_pill_sits_inside_its_line_and_clear_of_the_text_below(
+    host_page, smoke, width
+):
+    """The "New" pill after a wish never overlaps the line under the wishes (it once sat on the
+    edge of a box pulled up under the list)."""
+    from django.utils import timezone
+
+    first = {"role_name": "Referee", "league": None, "rank": 1}
+    second = {"role_name": "Soccer: Document reviewer", "league": None, "rank": 2}
+    person = PersonFactory(
+        tournament=smoke.tournament,
+        status="approved",
+        applied_at=timezone.now(),
+        decided_at=timezone.now(),
+        preferred_roles=[first, second],
+        application_decided={"wishes": [first], "note": ""},
+        wishes_changed_at=timezone.now(),
+    )
+    page = host_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(_url("person_edit", smoke.tournament, pk=person.pk))
+
+    pill = page.locator(".person-wishes .pill")
+    expect(pill).to_have_count(1)
+    expect(page.locator(".person-wishes li").first).to_contain_text("Soccer: Referee")
+    line = pill.locator("xpath=ancestor::li").bounding_box()
+    mark = pill.bounding_box()
+    below = page.locator("#upd-wishes").bounding_box()
+    assert line["y"] <= mark["y"] and mark["y"] + mark["height"] <= line["y"] + line["height"] + 0.5
+    assert mark["y"] + mark["height"] <= below["y"] + 0.5, (mark, below)

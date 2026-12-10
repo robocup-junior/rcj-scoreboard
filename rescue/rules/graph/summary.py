@@ -5,15 +5,11 @@ Total: a garbled setting gives no line instead of an error.
 """
 
 from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.units import decimal_text, parse_decimal
+from rescue.rules.graph.units import decimal_text, parse_decimal, whole
 
 MINUS, DASH, TIMES, DIVIDE = "\u2212", "\u2013", "\u00d7", "\u00f7"  # typographic
 SHOWN_VALUES = 4
 OPS = {"gt": ">", "gte": "≥", "lt": "<", "lte": "≤", "eq": "="}
-
-
-def _int(value):
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _decimal(value) -> str:
@@ -27,7 +23,7 @@ def _decimal(value) -> str:
 
 
 def _range(s) -> str:
-    low, high = _int(s.get("min")), _int(s.get("max"))
+    low, high = whole(s.get("min")), whole(s.get("max"))
     if low is not None and high is not None:
         return f"{low}{DASH}{high}"
     if low is not None:
@@ -54,9 +50,9 @@ def _text(line):
 
 _SUMMARIES = {
     "count": _range,
-    "capped": lambda s: f"0{DASH}{m}" if (m := _int(s.get("max"))) is not None else "",
+    "capped": lambda s: f"0{DASH}{m}" if (m := whole(s.get("max"))) is not None else "",
     "list": lambda s: f"{len(f)} fields" if isinstance(f := s.get("fields"), list) else "",
-    "time": lambda s: f"≤ {t} s" if (t := _int(s.get("limit"))) is not None else "",
+    "time": lambda s: f"≤ {t} s" if (t := whole(s.get("limit"))) is not None else "",
     "number": lambda s: _decimal(s.get("value")),
     "add": _text("adds"),
     "subtract": _text(f"a {MINUS} b"),

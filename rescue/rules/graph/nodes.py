@@ -19,14 +19,13 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from rescue.rules.graph import catalogue
-from rescue.rules.graph.units import MAX_DIGITS, parse_decimal
+from rescue.rules.graph.units import INT_MAX, MAX_DIGITS, parse_decimal, whole
 
 NODE_FUNCS: dict[str, Callable] = {}
 ELEMENTWISE: dict[str, Callable] = {}
 STRICT: dict[str, Callable] = {}
 
 MAX_EXPONENT = 1000
-INT_MAX = 2**31 - 1  # what the score and time columns hold
 _LIMIT = 10**MAX_DIGITS
 _LIMIT_BITS = _LIMIT.bit_length()  # a number of this many bits is certainly over the limit
 _HALF = Fraction(1, 2)
@@ -129,19 +128,29 @@ def _ticks(settings, ins, run_value):
     return {"ticked": Fraction(sum(1 for r in _rows(run_value) if r.get("done")))}
 
 
+def _clamp(bound):
+    """A stored bound held to what the columns hold, so a number written around the model cannot overflow."""
+    return max(-INT_MAX, min(INT_MAX, bound))
+
+
 @register("count")
 def _count(settings, ins, run_value):
     v = to_int(run_value)
     if (low := settings.get("min", 0)) is not None:  # an empty Lowest is no lowest
-        v = max(v, low)
+        v = max(v, _clamp(low))
     if settings.get("max") is not None:
-        v = min(v, settings["max"])
+        v = min(v, _clamp(settings["max"]))
     return {"count": Fraction(v)}
 
 
 @register("capped")
 def _capped(settings, ins, run_value):
-    return {"count": Fraction(min(max(to_int(run_value), 0), settings.get("max") or 0))}
+    return {"count": Fraction(min(max(to_int(run_value), 0), _clamp(settings.get("max") or 0)))}
+
+
+def _field_bound(bound):
+    """A List field's Lowest or Highest: a whole number, else ``None`` (open; a forged bound is open too)."""
+    return _clamp(bound) if whole(bound) is not None else None
 
 
 def _field_value(f, row):
@@ -149,11 +158,11 @@ def _field_value(f, row):
     if f["kind"] == "tick":
         return bool(raw)
     v = to_int(raw)
-    if f["kind"] == "capped":
-        v = max(v, 0)
-        if isinstance(f.get("max"), int) and not isinstance(f["max"], bool):
-            v = min(v, f["max"])
-    return Fraction(v)
+    if (low := _field_bound(f.get("min"))) is not None:
+        v = max(v, low)
+    if (high := _field_bound(f.get("max"))) is not None:
+        v = min(v, high)
+    return Fraction(max(v, 0) if f["kind"] == "capped" else v)  # a capped field never goes below 0
 
 
 def list_columns(node: dict, run_value) -> dict:
@@ -180,7 +189,7 @@ def _time(settings, ins, run_value):
         return {"time": None}
     t = max(to_int(run_value), 0)
     if settings.get("limit") is not None:
-        t = min(t, settings["limit"])
+        t = min(t, _clamp(settings["limit"]))
     return {"time": Fraction(t)}
 
 

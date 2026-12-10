@@ -12,6 +12,7 @@
 //                              the view where it is, "page" also scrolls the page to the canvas
 //   RuleGraph.open(kind, id, field)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
+//   RuleGraph.findNode(graph, id)  the node with that id, or null;  RuleGraph.plural(n, word)  "3 nodes";  RuleGraph.DRAG_AFTER
 //   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
 // DOM it finds: #rule-editor-form[data-rg-editor], #rg-graph, #rg-data, [data-rg-problems],
 // #rg-problem-count, [data-rg-changes], and canvas elements #rg-node-<id> / #rg-link-<id>.
@@ -45,6 +46,14 @@
       summaries: data.summaries || {},
     },
     palette: data.palette || { groups: [], types: {}, linkTypes: {} },
+    DRAG_AFTER: 4, // px a pointer moves before a press becomes a drag
+    findNode: function (graph, id) {
+      for (var i = 0; i < graph.nodes.length; i += 1) if (graph.nodes[i].id === id) return graph.nodes[i];
+      return null;
+    },
+    plural: function (n, word) {
+      return n + " " + word + (n === 1 ? "" : "s");
+    },
   };
   window.RuleGraph = RG;
 

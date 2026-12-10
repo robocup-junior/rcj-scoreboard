@@ -1,31 +1,19 @@
-"""Decimal text to thousandths and back (factors and fractions are stored as integers)."""
+"""Numbers in a rule graph: decimal text to an exact fraction and back, and the limits on size."""
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from fractions import Fraction
 
 MAX_DECIMALS = 6
 MAX_DIGITS = 40  # digits of any number in a rule graph (numerator and denominator each)
 MAX_ROWS = 1000
+INT_MAX = 2**31 - 1  # what the score and time columns hold; a whole number setting is at most this
 _DECIMAL = re.compile(r"[+-]?(\d+(\.(\d*))?|\.(\d+))")
 
 
-def to_milli(text) -> int:
-    """``"1.25"`` as 1250. More than three decimals is refused, never rounded."""
-    try:
-        value = Decimal(str(text).strip().replace(",", ".")) * 1000
-    except InvalidOperation:
-        raise ValueError(f"'{text}' is not a number.") from None
-    if not value.is_finite():
-        raise ValueError(f"'{text}' is not a number.")
-    if value != value.to_integral_value():
-        raise ValueError(f"'{text}' has more than 3 decimals.")
-    return int(value)
-
-
-def from_milli(milli: int) -> str:
-    text = format(Decimal(milli) / 1000, "f")
-    return text.rstrip("0").rstrip(".") if "." in text else text
+def whole(value, default=None):
+    """``value`` when it is a whole number (not a bool), else ``default``."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
 
 
 def parse_decimal(text) -> Fraction:

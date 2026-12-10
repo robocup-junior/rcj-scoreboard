@@ -1,5 +1,9 @@
 """Browser checks for the rule graph canvas as a viewport: zoom, pan, multi-select, duplicate, palette."""
 
+import json
+import math
+import time
+
 import pytest
 from playwright.sync_api import expect
 
@@ -62,6 +66,22 @@ def _ids(page) -> list[str]:
     return page.evaluate("RuleGraph.state.selected.map((s) => s.id)")
 
 
+def _slow_scripts(page, seconds: float = 0.15):
+    """Serve the editor's scripts one by one with a pause between them: the browser paints (and measures the
+    canvas) in between, as it does when a busy runner is slow to answer."""
+
+    def pause(route):
+        time.sleep(seconds)
+        route.continue_()
+
+    page.route("**/static/js/rule_graph_*.js", pause)
+
+
+def _settled(page):
+    """Two frames on: every ResizeObserver callback for the layout so far has run."""
+    page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+
 # ---- zoom --------------------------------------------------------------------------------------------
 
 
@@ -92,6 +112,32 @@ def test_the_wheel_zooms_around_the_pointer_and_the_page_stays_put(editor):
     assert page.evaluate("[scrollX, scrollY]") == scroll
 
 
+def test_a_ctrl_wheel_notch_zooms_one_plain_step_and_a_small_pinch_zooms_finely(editor):
+    page, _ = editor
+    _three(page)
+    x, y = rg.canvas_centre(page)
+    _wheel(page, x, y, 100)  # one mouse wheel notch
+    plain = _k(page)
+    assert (
+        0.5 < plain < 0.95
+    )  # a plain notch is a modest step (0.0015 a pixel, not the 0.01 of a pinch)
+    page.evaluate("RuleGraph.view.zoomTo(1)")
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, 100)
+    page.keyboard.up("Control")
+    _near(_k(page), plain, 0.001)  # the same step with Ctrl held
+    page.evaluate("RuleGraph.view.zoomTo(1)")
+    page.evaluate(
+        "document.getElementById('rg-canvas').addEventListener('wheel', (e) => { window.__dy = e.deltaY; }, true)"
+    )
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, 20)  # a pinch: small deltas zoom 0.01 a pixel
+    page.keyboard.up("Control")
+    delta = page.evaluate("window.__dy")  # the browser may scale what was sent
+    assert 0 < delta < 50
+    _near(_k(page), math.exp(-0.01 * delta), 0.001)
+
+
 def test_a_wheel_outside_the_canvas_scrolls_the_page(editor):
     page, _ = editor
     page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
@@ -103,7 +149,7 @@ def test_a_wheel_outside_the_canvas_scrolls_the_page(editor):
     assert _k(page) == k
 
 
-def test_zoom_stops_at_25_and_200_percent(editor):
+def test_zoom_stops_at_10_and_200_percent(editor):
     page, _ = editor
     _three(page)
     x, y = rg.canvas_centre(page)
@@ -112,8 +158,8 @@ def test_zoom_stops_at_25_and_200_percent(editor):
     expect(page.get_by_role("button", name="Zoom 200%. Reset to 100%")).to_have_text("200%")
     expect(page.get_by_role("button", name="Zoom in")).to_be_disabled()
     _wheel(page, x, y, 9000)
-    assert _k(page) == 0.25
-    expect(page.get_by_role("button", name="Zoom 25%. Reset to 100%")).to_have_text("25%")
+    assert _k(page) == 0.1
+    expect(page.get_by_role("button", name="Zoom 10%. Reset to 100%")).to_have_text("10%")
     expect(page.get_by_role("button", name="Zoom out")).to_be_disabled()
 
 
@@ -151,7 +197,7 @@ def test_the_zoom_buttons_and_fit(editor):
     assert _k(page) == 1
     page.get_by_role("button", name="Fit").click()
     k = _k(page)
-    assert 0.25 <= k < 1
+    assert 0.1 <= k < 1
     box = _box(page)
     for el in page.locator(".rg-node").all():
         n = el.bounding_box()
@@ -173,6 +219,25 @@ def test_a_small_graph_fits_at_100_percent_and_stays_centred(editor):
     _near(left, right, 2)
 
 
+def _assert_inside(rects, box):
+    assert min(r["x"] for r in rects) >= box["x"] - 1
+    assert min(r["y"] for r in rects) >= box["y"] - 1
+    assert max(r["x"] + r["width"] for r in rects) <= box["x"] + box["width"] + 1
+    assert max(r["y"] + r["height"] for r in rects) <= box["y"] + box["height"] + 1
+
+
+def test_the_bundled_line_graph_opens_whole_in_the_default_card_and_fit_keeps_it_whole(editor):
+    page, _ = editor
+    box = _box(page)
+    rects = [el.bounding_box() for el in page.locator(".rg-node").all()]
+    assert len(rects) > 50
+    assert 0.1 <= _k(page) < 0.5
+    _assert_inside(rects, box)
+    page.evaluate("RuleGraph.view.set(-900, -300, 1)")
+    page.get_by_role("button", name="Fit").click()
+    _assert_inside([el.bounding_box() for el in page.locator(".rg-node").all()], box)
+
+
 def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     page, rule_set = editor
     page.get_by_role("button", name="Full width").click()
@@ -184,10 +249,7 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     assert first["k"] < 1  # the bundled graph is wider than the canvas
     box = _box(page)
     rects = [el.bounding_box() for el in page.locator(".rg-node").all()]
-    # The bundled graph is wider than even 25% shows in this canvas: it starts at its left edge, and all of it is within the height.
-    assert min(r["x"] for r in rects) >= box["x"] - 1
-    assert min(r["y"] for r in rects) >= box["y"] - 1
-    assert max(r["y"] + r["height"] for r in rects) <= box["y"] + box["height"] + 1
+    _assert_inside(rects, box)
     # Zoom and pan; they are stored for this rule set only and come back after a reload.
     graph_before = rg.graph(page)
     x, y = rg.canvas_centre(page)
@@ -201,11 +263,16 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
         "Object.keys(sessionStorage).filter((k) => k.startsWith('rcj:rule-graph:view:'))"
     )
     assert keys == [f"rcj:rule-graph:view:{rule_set.pk}"]
-    page.reload()
-    page.wait_for_function("window.RuleGraph")
-    back = rg.view(page)
+    stored = json.loads(
+        page.evaluate(f"sessionStorage.getItem('rcj:rule-graph:view:{rule_set.pk}')")
+    )
     for name in ("x", "y", "k"):
-        _near(back[name], mine[name], 0.2)
+        _near(stored[name], mine[name], 0.2)  # stored rounded to 0.1 px and 0.001
+    _slow_scripts(page)
+    page.reload()
+    _settled(page)
+    # Exactly what was stored: not refitted, and not moved when the canvas then took its saved size.
+    assert rg.view(page) == stored
 
 
 def test_full_width_keeps_the_middle_of_the_view_in_the_middle(editor):
@@ -227,11 +294,32 @@ def test_full_width_keeps_the_middle_of_the_view_in_the_middle(editor):
 # ---- pan ---------------------------------------------------------------------------------------------
 
 
+def _scroll_settled(page, frames=10):
+    """Wait until the page's scroll position has not changed for ``frames`` animation frames: the
+    browser's smooth scroll after a focus is over (a condition, not a fixed pause)."""
+    page.evaluate(
+        """(frames) => new Promise((resolve) => {
+            let last = [scrollX, scrollY], still = 0;
+            const tick = () => {
+                const now = [scrollX, scrollY];
+                still = now[0] === last[0] && now[1] === last[1] ? still + 1 : 0;
+                last = now;
+                if (still >= frames) resolve(); else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+        })""",
+        frames,
+    )
+
+
 def test_the_arrow_keys_pan_the_focused_canvas_and_the_page_stays_put(editor):
     page, _ = editor
     _three(page)
+    page.locator(
+        "#rg-canvas"
+    ).focus()  # may scroll the canvas into view (smoothly); the arrow keys must not
+    _scroll_settled(page)
     scroll = page.evaluate("[scrollX, scrollY]")
-    page.locator("#rg-canvas").focus()
     start = rg.view(page)
     page.keyboard.press("ArrowRight")
     _near(rg.view(page)["x"], start["x"] - 60, 0.01)
@@ -257,21 +345,42 @@ def test_focusing_a_node_by_keyboard_pans_it_into_view(editor):
         " return r.right < c.right && r.bottom < c.bottom; }"
     )
     page.keyboard.press("Tab")  # the next node in the tab order
+    # The browser scrolls the page smoothly after the focus: wait until it is over.
+    _scroll_settled(page)
     assert page.evaluate("document.activeElement.id") == "rg-node-far"
     box = _box(page)
     n = page.locator("#rg-node-far").bounding_box()
     assert box["x"] <= n["x"] and n["x"] + n["width"] <= box["x"] + box["width"]
     assert box["y"] <= n["y"] and n["y"] + n["height"] <= box["y"] + box["height"]
-    # The browser may nudge the page when it focuses a node that is out of view (it aims at the canvas's edge),
-    # but never sideways, and the canvas itself never scrolls.
-    assert page.evaluate("scrollX") == scroll[0]
-    assert abs(page.evaluate("scrollY") - scroll[1]) < 40
+    # Neither the page nor the canvas scrolled: the view panned instead.
+    assert page.evaluate("[scrollX, scrollY]") == scroll
     assert (
         page.evaluate(
             "(() => { const c = document.getElementById('rg-canvas'); return c.scrollLeft + c.scrollTop; })()"
         )
         == 0
     )
+
+
+def test_the_page_follows_a_focused_node_only_as_far_as_the_node_needs(editor):
+    page, _ = editor
+    rg.bare_canvas(
+        page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("far", "number", 1700, 1100)]
+    )
+    page.locator("#rg-node-b").focus()
+    # The canvas's lower edge 150 px below the window's: the node the view pans to sits below it too.
+    page.evaluate(
+        "window.scrollTo({top: scrollY + document.getElementById('rg-canvas').getBoundingClientRect().bottom"
+        " - innerHeight - 150, behavior: 'instant'})"
+    )
+    scroll = page.evaluate("scrollY")
+    page.keyboard.press("Tab")
+    _scroll_settled(page)
+    assert page.evaluate("document.activeElement.id") == "rg-node-far"
+    n = page.locator("#rg-node-far").bounding_box()
+    assert n["y"] >= 0 and n["y"] + n["height"] <= page.evaluate("innerHeight")
+    # Not to the bottom of the page, where the browser aims (it does not know the view panned).
+    assert 100 < page.evaluate("scrollY") - scroll < 300
 
 
 def test_a_selected_problem_pans_to_a_node_that_is_out_of_view(editor):
@@ -482,6 +591,57 @@ def test_arrow_keys_never_push_a_node_out_of_the_graphs_corner(editor):
     assert _positions(page)["a"][0] == 0
 
 
+def test_shift_space_adds_the_focused_node_to_the_selection_and_plain_space_does_not(
+    editor,
+):
+    page, _ = editor
+    _three(page)
+    page.locator("#rg-node-a").focus()  # a focused node is selected, alone
+    assert _ids(page) == ["a"]
+    page.keyboard.press(" ")  # plain Space on a node does nothing
+    page.keyboard.press("Tab")
+    assert _ids(page) == ["b"]
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Shift+Space")  # starts adding: a stays selected
+    assert _ids(page) == ["a"]
+    page.keyboard.press("Tab")  # b is focused, the selection is kept
+    assert _ids(page) == ["a"]
+    page.keyboard.press("Shift+Space")
+    assert _ids(page) == ["a", "b"]
+    page.keyboard.press("Tab")
+    page.keyboard.press("Control+Space")  # Ctrl+Space is not a selection key (macOS keeps it)
+    assert _ids(page) == ["a", "b"]
+    page.keyboard.press("Shift+Space")
+    assert _ids(page) == ["a", "b", "c"]
+    page.keyboard.press("Shift+Space")  # takes it out again ...
+    assert _ids(page) == ["a", "b"]
+    assert page.evaluate("document.activeElement.id") == "rg-node-c"  # ... and focus stays on c
+    expect(page.locator("#rg-node-a")).to_have_attribute("aria-current", "true")
+    expect(page.locator("#rg-node-b")).to_have_attribute("aria-current", "true")
+    page.locator("#rg-node-c .rg-node-head").click()  # a click ends adding: c alone
+    assert _ids(page) == ["c"]
+
+
+def test_adding_ends_when_focus_leaves_the_canvas_and_ctrl_d_copies_what_is_selected(editor):
+    page, _ = editor
+    _three(page)
+    page.locator("#rg-node-a").focus()
+    page.keyboard.press("Shift+Space")
+    page.keyboard.press("Tab")  # Tab between nodes keeps adding
+    page.keyboard.press("Shift+Space")
+    assert _ids(page) == ["a", "b"]
+    page.keyboard.press("Control+d")  # the selection the user sees: both copied
+    assert len(rg.graph(page)["nodes"]) == 3 + 1 + 2  # three, the Final score, two copies
+    page.keyboard.press("Control+z")
+    page.locator("#rg-node-a").focus()
+    page.keyboard.press("Shift+Space")
+    page.get_by_role("button", name="Number", exact=True).focus()  # focus leaves the canvas
+    page.locator("#rg-node-b").focus()
+    assert _ids(page) == ["b"]  # focusing b selects it alone again
+    page.keyboard.press("Control+d")
+    assert len(rg.graph(page)["nodes"]) == 3 + 1 + 1
+
+
 # ---- duplicate -------------------------------------------------------------------------------------
 
 
@@ -520,7 +680,14 @@ def test_ctrl_d_duplicates_the_selection_with_settings_and_inner_links(editor):
     assert copy_a["pos"] == {"x": 60, "y": 80} and copy_b["pos"] == {"x": 370, "y": 80}
     originals = {n["id"]: n for n in before["nodes"]}
     assert graph["nodes"][: len(before["nodes"])] == before["nodes"]  # the originals did not change
-    assert copy_a["settings"] is not originals["a"]["settings"]
+    # Change the copy's setting in the page: the original keeps its own.
+    page.evaluate(
+        "(id) => RuleGraph.update((g) => { g.nodes.find((n) => n.id === id).settings.value = '9'; })",
+        copy_a["id"],
+    )
+    changed = {n["id"]: n for n in rg.graph(page)["nodes"]}
+    assert changed[copy_a["id"]]["settings"] == {"value": "9"}
+    assert changed["a"]["settings"] == originals["a"]["settings"] == {"value": "7"}
     # a -> b was copied between the copies; x -> b (x was not selected) was not.
     added = [link for link in graph["links"] if link["id"] not in {"l1", "l2"}]
     assert [(link["from"]["node"], link["to"]["node"]) for link in added] == [
@@ -570,32 +737,30 @@ def test_the_final_score_cannot_be_duplicated(editor):
     assert [n["type"] for n in nodes].count("final") == 1
 
 
-def test_a_copy_keeps_the_input_bind_and_the_check_accepts_both(editor):
+def test_a_copy_loses_the_input_bind_and_gets_the_no_binds_note(editor):
     page, _ = editor
-    # Two nodes on one judge field are allowed: the check only clears a bind that does not fit the node.
     rg.bare_canvas(page, [("a", "count", 20, 40)])
     page.evaluate(
         "RuleGraph.update((g) => { g.nodes.find((n) => n.id === 'a').binds = 'line.lops_evac'; })"
     )
     page.locator("#rg-node-a .rg-node-head").click()
 
-    def two_binds(r):
-        body = r.request.post_data or ""
-        return (
-            r.request.method == "POST"
-            and "action=check" in body
-            and body.count("line.lops_evac") == 2
-        )
+    def checked_copy(r):
+        if r.request.method != "POST" or "action=check" not in (r.request.post_data or ""):
+            return False
+        return any(p["code"] == "no-binds" and p["nodes"] != ["a"] for p in r.json()["problems"])
 
-    with page.expect_response(two_binds) as answer:
+    with page.expect_response(checked_copy) as answer:
         page.keyboard.press("Control+d")
-    copy = rg.graph(page)["nodes"][-1]
-    assert copy["id"] != "a" and copy["binds"] == "line.lops_evac"
-    problems = answer.value.json()["problems"]  # the check's answer for the two nodes
-    assert all(p["code"] != "bind-cleared" for p in problems)
-    assert not [
-        p for p in problems if p["code"] == "no-binds" and {"a", copy["id"]} & set(p["nodes"])
-    ]
+    nodes = rg.graph(page)["nodes"]
+    copy = nodes[-1]
+    assert copy["id"] != "a" and copy["binds"] == ""
+    assert (
+        next(n for n in nodes if n["id"] == "a")["binds"] == "line.lops_evac"
+    )  # the original keeps it
+    notes = [p for p in answer.value.json()["problems"] if p["code"] == "no-binds"]
+    assert [p["nodes"] for p in notes] == [[copy["id"]]]
+    assert "is not linked to a field of the judge screen" in notes[0]["message"]
 
 
 # ---- palette -----------------------------------------------------------------------------------------

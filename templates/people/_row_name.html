@@ -3,5 +3,5 @@
 {# shown_<pk>: the permission roles this row shows ticked; a save only changes against these (people.js keeps them current). #}
 <input type="hidden" name="row" value="{{ person.pk }}">
 {% for key in person.shown_staff %}<input type="hidden" name="shown_{{ person.pk }}" value="{{ key }}" data-shown-staff>{% endfor %}
-{# Only organizers may open a person's page (the one edit page); a sport's committee sees the name. #}
-{% if is_host %}<a href="{% url_back_here 'tournament:person_edit' slug=tournament.slug pk=person.pk %}">{{ person.first_name }} {{ person.last_name }}</a>{% else %}{{ person.first_name }} {{ person.last_name }}{% endif %}
+{# The name opens the person's page (the one page of a person): organizers any, a sport's committee its sport's people; "Updated" marks an application changed since the last decision. #}
+{% include "people/_person_link.html" %}

@@ -19,6 +19,7 @@ from core.activity.audit import audit_context, created_changes, log_bulk
 from core.models import (
     Field,
     League,
+    PersonAvailability,
     Stage,
     StageEntry,
     Team,
@@ -36,7 +37,6 @@ from soccer.models import (
     Match,
     MatchReferee,
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
     SoccerStageConfig,
@@ -334,8 +334,8 @@ class Command(BaseCommand):
             for day in days:
                 starts = datetime.datetime.combine(self._day(day), DAY_START, tzinfo=tz)
                 ends = datetime.datetime.combine(self._day(day), DAY_END, tzinfo=tz)
-                RefereeAvailability.objects.get_or_create(
-                    referee=ref, starts_at=starts, ends_at=ends
+                PersonAvailability.objects.get_or_create(
+                    person=ref.person, starts_at=starts, ends_at=ends
                 )
         for last, team_name, reason in CONFLICTS:
             ref = Referee.objects.get(tournament=self.tournament, person__last_name=last)

@@ -11,16 +11,16 @@
  *    that fills the minutes/seconds inputs while running and can be
  *    stopped/reset. This port omits the source's audio cues
  *    (window.AudioContext/playSound) and its 10-minute auto-stop --
- *    the clamp on save is enforced server-side in
- *    rescue.judging.calculate_simulation_score instead, and the
- *    live preview below mirrors that same clamp so the judge sees it
- *    coming.
+ *    the clamp on save is enforced server-side by the stage's rule set
+ *    (rescue.rules) instead, and the live preview below mirrors that
+ *    same clamp so the judge sees it coming.
  *  - A live score display (simulation_2026.pug:30, `{{score}}`). The
  *    source recomputes nothing (score is whatever the judge typed) --
  *    this port adds a real "live preview" that mirrors
- *    calculate_simulation_score's two clamps (score floor at -1000,
- *    time capped at the source's fixed 600 s) so the number the judge
- *    sees while typing matches what "Finish & Save" will actually persist.
+ *    the rule set's two clamps (score floor and ceiling, time limit; they
+ *    come from the rule set, see rescue.rules.adapters.simulation.limits)
+ *    so the number the judge sees while typing matches what "Finish &
+ *    Save" will actually persist.
  *
  * Deliberately out of scope (see the task's assignment): audio
  * feedback, the pre-start checkTeam/checkRound/checkMember checklist
@@ -117,7 +117,7 @@
   });
 
   // ---- Live preview ----------------------------------------------------
-  // Client-side mirror of rescue.judging.calculate_simulation_score, kept
+  // Client-side mirror of the rule set's clamps (rescue.rules), kept
   // deliberately tiny (two clamps) and re-verified server-side on every
   // save -- this is a *display* convenience only, never trusted as the
   // authoritative score.

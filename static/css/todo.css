@@ -16,10 +16,7 @@
 .todo-fold { margin-top: 10px; }
 .todo-fold > summary { cursor: pointer; font-size: 13px; color: var(--mute, #6b6b6b); padding: 6px 12px; }
 .todo-clear { margin: 10px 12px; color: var(--mute, #6b6b6b); }
-.todo-league-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
-.todo-collapsed .todo-body { display: none; }
 @media (max-width: 760px) {
   .todo-row { flex-direction: column; gap: 4px; }
+  .todo-act .btn { min-height: 44px; }
 }
-.todo-league[hidden], .todo-filter[hidden] { display: none; }
-.todo-filter { margin-left: auto; font-size: 13px; }

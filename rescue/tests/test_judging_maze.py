@@ -1,9 +1,10 @@
 """View-layer tests for the Rescue Maze tile-by-tile judge scoring page
-(rescue/judging_maze.py). Scoring-formula correctness is covered
-separately in rescue/tests/test_judging.py (pure-function, no DB); these
-tests only exercise the view's HTTP contract: permission gating,
+(rescue/judging_maze.py). Scoring-formula correctness is covered by the
+rule graph tests (rescue/tests/test_rules_graph_parity.py,
+test_rules_graph_maze_2026.py); test_judging.py checks the test oracle.
+These tests only exercise the view's HTTP contract: permission gating,
 locked-run rejection, and that a valid POST recomputes and persists
-score/raw_score/judge_log via rescue.judging.calculate_maze_score.
+score/raw_score/judge_log via the stage's rule set (rescue.rules).
 
 Reuses test_maze_map_editor.py's _cms_maze_map_definition fixture (a
 real, already-verified 2x2 maze: checkpoint at 1,1,0; a PHI victim on

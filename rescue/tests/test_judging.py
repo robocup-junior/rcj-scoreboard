@@ -18,7 +18,7 @@ from rescue.tests.oracle.legacy_scoring import (
 # Rescue Simulation (calculate_simulation_score)
 #
 # Unlike Line/Maze, the source CMS has no event-driven formula for
-# Simulation -- see calculate_simulation_score's docstring in judging.py for
+# Simulation -- see calculate_simulation_score's docstring in oracle/legacy_scoring.py for
 # the full finding. These scenarios hand-verify the two numeric rules the
 # source *does* enforce around the judge's raw score/time entry.
 # ---------------------------------------------------------------------------
@@ -271,7 +271,7 @@ def test_line_final_score_rounds_halves_up_like_js_math_round(checkpoint_index, 
 #
 # Source: rcj-rescue-cms-1/helper/scoreCalculatorRules/2026.js:102-294
 # (calculateMazeScore). Each `tiles[]` element is a merged static-tile +
-# judge-event record -- see calculate_maze_score's docstring in judging.py
+# judge-event record -- see calculate_maze_score's docstring in oracle/legacy_scoring.py
 # for the exact per-key contract. Expected scores are hand-derived by
 # walking the same arithmetic the source performs, documented inline.
 # ---------------------------------------------------------------------------

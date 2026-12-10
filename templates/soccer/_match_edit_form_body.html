@@ -12,7 +12,7 @@
   {% if form.status.errors %}<div class="invalid-feedback d-block">{{ form.status.errors.0 }}</div>{% endif %}
 </div>
 
-<div class="mt-3 match-edit-forfeit" data-depends-on="id_status" data-show-when="forfeited">
+<div class="mt-3" data-reveal-when="status" data-reveal-value="forfeited">
   <label class="form-label fw-semibold">Forfeit side</label>
   {{ form.forfeit_side }}
   {% if form.forfeit_side.errors %}<div class="invalid-feedback d-block">{{ form.forfeit_side.errors.0 }}</div>{% endif %}

@@ -154,7 +154,7 @@ def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
     rule_set = rule_set_for(stage)
     set_node(rule_set.definition, "fx_5.out", value="7")
     rule_set.save()
-    assert rescore.stale_counts(stage) == {1: 1}
+    assert rescore.stale_count(stage) == 1
     rows = {row.run.pk: row for row in rescore.plan(stage)}
     assert rows[scored.pk].new["score"] == 27 and rows[scored.pk].changed
     assert rows[by_hand.pk].new is None and "No judge log" in rows[by_hand.pk].why
@@ -163,7 +163,7 @@ def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
     scored.refresh_from_db()
     by_hand.refresh_from_db()
     assert (scored.score, scored.rule_version.number, by_hand.score) == (27, 2, 40)
-    assert rescore.stale_counts(stage) == {}
+    assert rescore.stale_count(stage) == 0
 
 
 def test_a_signed_run_is_not_re_scored():

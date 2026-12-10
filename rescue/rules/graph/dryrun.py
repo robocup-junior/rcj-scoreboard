@@ -8,15 +8,12 @@ from itertools import islice, product
 
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.check import Problem
+from rescue.rules.graph.check import Problem, check, errors
 from rescue.rules.graph.evaluate import NodeError, evaluate
+from rescue.rules.graph.units import whole
 
 MAX_ROWS = 12
 _FALLBACK_MAX = 3
-
-
-def _int(value, default):
-    return value if isinstance(value, int) and not isinstance(value, bool) else default
 
 
 def _inputs(graph) -> list[dict]:
@@ -58,7 +55,7 @@ def _rows(node, *, full: bool) -> list[dict]:
             if kind == "tick":
                 row[f.get("key")] = full
             elif kind in ("count", "capped"):
-                row[f.get("key")] = _int(f.get("max"), _FALLBACK_MAX) if full else 1
+                row[f.get("key")] = whole(f.get("max"), _FALLBACK_MAX) if full else 1
             elif kind == "number":
                 row[f.get("key")] = 2 if full else 0
         rows.append(row)
@@ -73,7 +70,7 @@ def _fill(node, *, full: bool, index: int):
     if kind == "ticks":
         return [{"done": True}, {"done": full}]
     if kind in ("count", "capped"):
-        return _int(settings.get("max"), _FALLBACK_MAX) if full else 1
+        return whole(settings.get("max"), _FALLBACK_MAX) if full else 1
     if kind == "list":
         return _rows(node, full=full)
     return 1  # time
@@ -107,3 +104,9 @@ def problems(graph) -> list[Problem]:
         Problem("error", "dry-run", message, [] if node_id is None else [node_id])
         for node_id, message in found.items()
     ]
+
+
+def graph_problems(graph: dict) -> list[Problem]:
+    """The graph check, then the dry run when the check found no error."""
+    found = check(graph)
+    return found if errors(found) else [*found, *problems(graph)]

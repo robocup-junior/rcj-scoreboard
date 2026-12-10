@@ -401,6 +401,16 @@ class TodoPanel:
     held_back: list[tuple[str, list[TodoRow]]] = field(default_factory=list)
 
     @property
+    def needed_count(self) -> int:
+        """Open required rows the viewer can act on: the count a collapsed dashboard card shows."""
+        return sum(
+            1
+            for _urgency, _label, rows in self.groups
+            for row in rows
+            if row.item.required and row.actionable
+        )
+
+    @property
     def held_count(self) -> int:
         return sum(len(rows) for _, rows in self.held_back)
 
@@ -463,7 +473,12 @@ def build_panel(
             held[item.waits_for].append(item)
     listed = [item for item in parts[State.OPEN] if item.ready]
     groups = [
-        (urgency, URGENCY_LABELS[urgency], [row(i) for i in rows])
+        # Needed before optional inside a group (the sort is stable: the order otherwise stays).
+        (
+            urgency,
+            URGENCY_LABELS[urgency],
+            [row(i) for i in sorted(rows, key=lambda i: not i.required)],
+        )
         for urgency, rows in group_by_urgency(listed, now)
     ]
     return TodoPanel(

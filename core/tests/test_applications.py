@@ -13,12 +13,13 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import JoinLink, PendingToast, RoleAssignment
+from core.models import JoinLink, PendingToast, PersonAvailability, RoleAssignment
 from core.people import applications
 from core.people.applications import record_application
+from core.people.availability import save_days
 from core.people.default_roles import default_roles_for
 from core.people.models import REFEREE_WISH, Person
-from core.people.service import permission_role, referee_role, set_status, take_referee_roles
+from core.people.service import permission_role, referee_role, set_status, take_role
 from core.scopes import staff_snapshot
 from core.tests.factories import (
     LeagueFactory,
@@ -363,8 +364,7 @@ def test_saved_filter_never_hides_status(host_client, tournament):
         tournament=tournament, first_name="Ada", last_name="Declined", status="declined"
     )
     make_applicant(tournament=tournament, first_name="Bob", last_name="Declined", status="declined")
-    declined.days_available = [day]
-    declined.save(update_fields=["days_available"])
+    save_days(declined, {tournament.start_date: None})
 
     filtered = host_client.get(_url("applications", tournament), {"q": "Ada", "sport": "rescue"})
     assert _names(filtered) == {"Ada Waiting"}
@@ -433,23 +433,23 @@ class TestWishesChanged:
     ):
         page = host_client.get(_url("applications_approved", tournament))
         [row] = page.context["people"]
-        assert row.wishes_changed
-        inspector = permission_role(tournament, "soccer.inspector")
-        picks = {tick.key: tick for tick in row.role_picks}
-        assert picks[str(inspector.pk)].checked
+        assert row.wishes_changed and not row.awaits_decision
+        assert not hasattr(row, "role_picks")  # nothing to decide here: the person's page does
         html = page.content.decode()
-        assert "Wishes changed" in html and "Inspectors" in html
+        assert "Updated</span>" in html and "Inspectors" in html
         assert page.context["nav_application_count"] == 1
         assert changed.status == "approved"
 
-    def test_saving_gives_the_roles_once_and_clears_the_marker(
+    def test_saving_the_persons_page_gives_the_roles_once_and_clears_the_marker(
         self, host_client, host, tournament, changed
     ):
+        from core.tests.person_page_helpers import post_person_page
+
         inspector = permission_role(tournament, "soccer.inspector")
-        response = _decide(
-            host_client, changed, decision="approve", roles_shown="1", roles=[inspector.pk]
+        response = post_person_page(
+            host_client, tournament, changed, assigned_roles=[inspector.permission]
         )
-        assert response["Location"] == _url("applications_approved", tournament)
+        assert response.status_code == 302
         changed.refresh_from_db()
         assert changed.status == "approved"
         assert RoleAssignment.objects.filter(person=changed, role=inspector).exists()
@@ -476,6 +476,23 @@ class TestWishesChanged:
         person = tournament.people.get(user=user)
         assert person.status == "approved"
         assert person.wishes_changed_at is None  # nothing waits on the Approved tab
+
+    def test_an_auto_approve_link_keeps_an_earlier_unread_resend_marked(self, rf, tournament, host):
+        from core.views.volunteer_form import approve_without_decider
+
+        user = UserFactory()
+        marked = timezone.now() - datetime.timedelta(days=1)
+        make_applicant(
+            tournament=tournament, user=user, status="approved", wishes_changed_at=marked
+        )
+        link = JoinLink.objects.create(
+            tournament=tournament, label="Now", code="AUTO2346", created_by=host, auto_approve=True
+        )
+        link.roles.set([permission_role(tournament, "soccer.inspector")])
+        request = rf.post("/")
+        request.user = user
+        approve_without_decider(request, link, "Ada", "Lovelace", [], [], referee=False)
+        assert tournament.people.get(user=user).wishes_changed_at is not None
 
     def test_an_organizer_added_person_following_a_waiting_link_is_a_change(
         self, client_for, public_tournament, host
@@ -504,27 +521,12 @@ class TestWishesChanged:
         host_client = client_for("host")
         waiting = host_client.get(_url("applications", public_tournament))
         assert waiting.context["people"] == []
-        assert "1 approved person changed their wishes" in waiting.content.decode()
+        assert "1 approved person updated their application" in waiting.content.decode()
         approved = host_client.get(_url("applications_approved", public_tournament))
         [row] = approved.context["people"]
         assert row.pk == added.pk and row.wishes_changed
         labels = [tab["label"] for tab in approved.context["tabs"]]
-        assert labels[1] == "Approved (1 changed)"
-
-    def test_a_forged_post_on_changed_wishes_gives_only_what_was_offered(self, tournament, changed):
-        peer = make_caller("soccer.inspector", tournament)  # an approved person: a peer
-        inspector = permission_role(tournament, "soccer.inspector")
-        forged = [
-            inspector.pk,
-            permission_role(tournament, "soccer.committee").pk,
-            referee_role(tournament).pk,
-        ]
-        _decide(_client(peer), changed, decision="approve", roles_shown="1", roles=forged)
-        given = set(RoleAssignment.objects.filter(person=changed).values_list("role", flat=True))
-        # Only the role the peer holds: no committee role, nor the referee role they cannot give.
-        assert given == {inspector.pk}
-        changed.refresh_from_db()
-        assert changed.wishes_changed_at is None
+        assert labels[1] == "Approved (1 updated)"
 
     def test_an_unchanged_approved_person_is_not_decided_again(self, host_client, tournament):
         person = make_applicant(tournament=tournament, status="approved")
@@ -580,22 +582,23 @@ class TestDecide:
         req.refresh_from_db()
         assert req.status == "applied"
 
-    def test_approve_gives_availability_only_on_the_days_they_can_help(
+    def test_approval_keeps_the_availability_the_person_gave_and_copies_nothing(
         self, host_client, tournament, req
     ):
         tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
         tournament.save(update_fields=["day_starts_at", "day_ends_at"])
         ir = LeagueFactory(tournament=tournament, abbrev="IR")
         req.set_referee_wishes([ir])
-        req.days_available = [tournament.start_date.isoformat()]
         req.save()
+        save_days(req, {tournament.start_date: None})
 
         host_client.post(_decide_url(req), {"decision": "approve"})
 
         referee = Referee.objects.get(tournament=tournament, person__user=req.user)
         tz = zoneinfo.ZoneInfo(tournament.timezone)
-        days = [w.starts_at.astimezone(tz).date() for w in referee.availability.all()]
+        days = [w.starts_at.astimezone(tz).date() for w in referee.person.availability.all()]
         assert days == [tournament.start_date]
+        assert PersonAvailability.objects.filter(person__tournament=tournament).count() == 1
 
     def test_approve_enlists_the_requester(self, host_client, host, tournament, req):
         tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
@@ -616,11 +619,7 @@ class TestDecide:
         person = referee.person
         assert (person.first_name, person.last_name, referee.active) == ("Grace", "Hopper", True)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
-        windows = referee.availability.order_by("starts_at")
-        assert [
-            (w.starts_at.astimezone(tz).hour, w.ends_at.astimezone(tz).hour) for w in windows
-        ] == [(9, 17)] * 3
+        assert not person.availability.exists()  # hours are the person's own, never copied
 
         toast = PendingToast.objects.get(recipient=req.user)
         assert toast.level == "success"
@@ -671,10 +670,10 @@ class TestDecide:
         assert not Referee.objects.exists()
 
     def test_approval_is_one_transaction(self, host_client, tournament, req, monkeypatch):
-        def fail(referee, leagues, **kwargs):
+        def fail(referee):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", fail)
+        monkeypatch.setattr("soccer.referees.experience.fill_level_if_blank", fail)
         with pytest.raises(RuntimeError):
             host_client.post(_decide_url(req), {"decision": "approve"})
         req.refresh_from_db()
@@ -970,15 +969,15 @@ class TestWhoMayDecide:
 
     def test_approved_without_refereeing_sees_the_approval(self, tournament, pending):
         """A peer who is no referee approves someone who offered to referee: no referee seat,
-        and their status page says they are approved (not the form again)."""
+        and their page says they are approved, above the form to change anything."""
         tournament.is_public = True
         tournament.save(update_fields=["is_public"])
         self._as(tournament, "soccer.inspector").post(_decide_url(pending), {"decision": "approve"})
         assert not Referee.objects.filter(person=pending).exists()
         response = _client(pending.user).get(_form_url(tournament))
         html = response.content.decode()
-        assert "approved your request" in html and 'name="first_name"' not in html
-        assert "You are now a volunteer" in html
+        assert "approved your request" in html and 'name="first_name"' in html
+        assert "You are a volunteer" in html
         toast = PendingToast.objects.get(recipient=pending.user)
         assert toast.delivered_at is not None
 
@@ -989,7 +988,9 @@ class TestWhoMayDecide:
         role = referee_role(tournament)
         _decide(host_client, req, decision="approve", roles_shown="1", roles=[role.pk])
         grants = [
-            m for m in mail.outbox if m.subject == f"You are now Referee at {tournament.name}"
+            m
+            for m in mail.outbox
+            if m.subject == f"You are now Soccer: Referee at {tournament.name}"
         ]
         assert len(grants) == 1
 
@@ -1086,19 +1087,22 @@ def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(
         assert "volunteer" in message.subject.lower()
         assert "now on its referee list" not in message.body
 
-    # Sending the form again makes no second request.
-    response = requester.post(path, {"first_name": "Again", "last_name": "Again"})
-    assert response.status_code == 200
-    assert response.context.get("volunteer_request") == request
-    assert Person.objects.filter(tournament=request.tournament, user=request.user).count() == 1
-    assert PendingToast.objects.get(recipient=request.user).delivered_at is not None
-
-    # The status page shows the approval, not the form again.
+    # The page says they are approved, above the form to change anything in it.
     response = requester.get(path)
     assert response.status_code == 200
-    assert response.context.get("volunteer_request") == request
+    assert response.context.get("approved_request") == request
     assert b"approved your request" in response.content
-    assert b'name="first_name"' not in response.content
+    assert b'name="first_name"' in response.content
+    assert PendingToast.objects.get(recipient=request.user).delivered_at is not None
+
+    # Sending the form again makes no second request: the same person, marked changed.
+    runner = request.tournament.roles.get(name="Runner")
+    response = requester.post(
+        path,
+        {"first_name": "Again", "last_name": "Again", f"wish_roles_{runner.pk}": "1"},
+    )
+    assert response.status_code == 302
+    assert Person.objects.filter(tournament=request.tournament, user=request.user).count() == 1
     if not referee:
         assert b"You are on the\n            referee list" not in response.content
 
@@ -1118,13 +1122,14 @@ def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(
 
 def test_a_former_referee_who_offers_again_waits_on_the_approved_tab(approve):
     requester, request, path = approve(True)
-    take_referee_roles(request)
+    take_role(request, referee_role(request.tournament))  # no matches: the record goes
     data = {
         "first_name": "Grace",
         "last_name": "Hopper",
         f"wish_roles_{referee_role(request.tournament).pk}": "1",
     }
-    assert requester.post(path, data).status_code == 302
+    response = requester.post(path, data)
+    assert response.status_code == 302, response.context["form"].errors
     request.refresh_from_db()
     assert request.status == "approved" and request.wishes_changed_at is not None
     host = Client()
@@ -1135,14 +1140,14 @@ def test_a_former_referee_who_offers_again_waits_on_the_approved_tab(approve):
     assert page.context["nav_application_count"] == 1
 
 
-def test_an_inactive_referee_who_still_holds_the_role_sees_the_approval(approve):
+def test_an_inactive_referee_who_still_holds_the_role_sees_the_approval_and_the_form(approve):
     requester, request, path = approve(True)
     referee = request.tournament.referees.get(person__user=request.user)
     referee.active = False
     referee.save(update_fields=["active"])
     response = requester.get(path)
     assert b"approved your request" in response.content
-    assert b'name="first_name"' not in response.content
+    assert b'name="first_name"' in response.content
 
 
 def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(approve):

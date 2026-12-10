@@ -12,7 +12,7 @@ from django.views.generic import TemplateView, View
 from core.archive import TournamentArchived, lock_tournament
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import TodoDismissal
-from core.people.applications import SENTENCES, _role_names, join_summary
+from core.people.applications import SENTENCES, _role_names, join_summary, link_sports
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.people.slot_manager import NoJoinLinksMixin
@@ -42,8 +42,8 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
         # First visit: one link per discipline (P-V1). Idempotent by label.
         if not tournament.is_archived:
             ensure_default_join_links(tournament, self.request.user)
-        links = join_links(self.request, tournament, only_active=False)
-        raw_links = list(tournament.join_links.prefetch_related("roles"))
+        links = join_links(self.request, tournament)
+        raw_links = list(tournament.join_links.prefetch_related("roles__league"))
         summary = join_summary(tournament, raw_links)
         dismissed = (
             bool(summary["warning"])
@@ -65,6 +65,7 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
                     "live": lk.active and not lk.is_revoked,
                     "at_once": lk.approves_at_once,
                     "has_roles": bool(lk.roles.all()),
+                    "sports": len(link_sports(lk)),
                     "roles": _role_names(lk),
                 }
                 for lk in raw_links
@@ -145,7 +146,9 @@ class JoinWarningDoneView(CapabilityRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         tournament = self.tournament
-        summary = join_summary(tournament, list(tournament.join_links.prefetch_related("roles")))
+        summary = join_summary(
+            tournament, list(tournament.join_links.prefetch_related("roles__league"))
+        )
         if request.POST.get("key") != summary["dismissed_key"] or not summary["warning"]:
             messages.info(request, "That warning has changed. Check it again.")
         else:

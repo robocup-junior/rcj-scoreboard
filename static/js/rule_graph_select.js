@@ -9,8 +9,9 @@
 // (Shift: 50); a burst of presses is one undo step, as is one drag and one duplicate. The undo stack lives in
 // memory (50 steps) and each step puts back only what it touched: positions, or the removal of the copies.
 // Duplicate (Ctrl/Cmd+D on the canvas or a node, or the toolbar button [data-rg-duplicate]) copies the selected
-// nodes with their settings, label and binds (the check allows two nodes on one judge field), 40 graph px down
-// and right, with the links between them re-pointed to the copies; links to other nodes are not copied. The Final
+// nodes with their settings and label but not their bind (a copy is wired later, in the map builder or judge
+// screen designer; until then the check gives it the no-binds note), 40 graph px down and right,
+// with the links between them re-pointed to the copies; links to other nodes are not copied. The Final
 // score is never copied. The copies become the selection. It only edits the draft.
 (function () {
   "use strict";
@@ -23,7 +24,9 @@
   var OFFSET = 40;
   var KEY_STEP = 10;
   var KEY_BIG = 50;
-  var DRAG_AFTER = 4;
+  var DRAG_AFTER = RG.DRAG_AFTER;
+  var findNode = RG.findNode;
+  var plural = RG.plural;
   var stack = [];
   var burst = null;
   var band = null;
@@ -32,15 +35,6 @@
   bandEl.className = "rg-band";
   bandEl.hidden = true;
   RG.view.clip.appendChild(bandEl);
-
-  function findNode(graph, id) {
-    for (var i = 0; i < graph.nodes.length; i += 1) if (graph.nodes[i].id === id) return graph.nodes[i];
-    return null;
-  }
-
-  function plural(n, word) {
-    return n + " " + word + (n === 1 ? "" : "s");
-  }
 
   function selectedIds() {
     return RG.state.selected.filter(function (s) { return s.kind === "node"; }).map(function (s) { return s.id; });
@@ -155,6 +149,7 @@
     var copies = originals.map(function (n) {
       var c = copyOf(n);
       c.id = RG.newId(n.type);
+      if (c.binds) c.binds = "";
       ids[n.id] = c.id;
       if (n.pos) c.pos = { x: n.pos.x + OFFSET, y: n.pos.y + OFFSET };
       RG.state.ports[c.id] = copyOf(RG.state.ports[n.id] || []); // drawn at once; the next check replaces them

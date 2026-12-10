@@ -4,7 +4,8 @@
 graph and posts it with every action; the server owns every rule (check, wiring, reading a
 pop-up's values), and nothing reaches the stored rules until ``save``. Actions, decided by the
 posted ``action``: ``check``, ``node_form``, ``link_form``, ``apply``, ``connect``, ``save``,
-``try``. A posted ``graph`` that is not today's version (3), or is oversized, or garbled is a 400 with one sentence and stores nothing. ``save`` also needs the
+``try``. A posted ``graph`` that is not today's version (``graph_model.VERSION``), or is oversized, or
+garbled is a 400 with one sentence and stores nothing. ``save`` also needs the
 ``base_hash`` the page was opened with: another editor's save in between refuses it.
 """
 
@@ -12,18 +13,20 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 
 from core.web.nav import safe_next_url
 from rescue.rules import editor_forms, library, preview
 from rescue.rules.graph import changes as graph_changes
-from rescue.rules.graph import dryrun
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, describe, ports_of
-from rescue.rules.graph.check import Problem, check, errors
+from rescue.rules.graph.check import Problem, errors
+from rescue.rules.graph.dryrun import graph_problems
 from rescue.rules.graph.fields import read_settings
 from rescue.rules.graph.summary import summaries_json
 from rescue.rules.graph.units import MAX_ROWS
@@ -63,6 +66,13 @@ def _no_constant(name):
     raise ValueError(name)  # NaN and Infinity are not JSON
 
 
+def _finite_float(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(text)  # 1e400 reads as infinity
+    return value
+
+
 def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     """The graph the browser posted, as a dict this editor can work on, or ``Garbled``."""
     if not isinstance(raw, str) or not raw.strip():
@@ -70,7 +80,7 @@ def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     if len(raw) > MAX_CHARS:
         raise Garbled("This rule graph is too large to save.")
     try:
-        data = json.loads(raw, parse_constant=_no_constant)
+        data = json.loads(raw, parse_constant=_no_constant, parse_float=_finite_float)
     except ValueError, RecursionError:
         raise Garbled("The graph could not be read. Reload the editor and try again.") from None
     if _too_deep(data):
@@ -98,12 +108,6 @@ def read_posted(raw, rule_set: RescueRuleSet) -> dict:
     if not isinstance(graph.get("name"), str):
         graph["name"] = rule_set.name
     return graph
-
-
-def graph_problems(graph: dict) -> list[Problem]:
-    """The graph check, then the dry run when the check found no error."""
-    found = check(graph)
-    return found if errors(found) else [*found, *dryrun.problems(graph)]
 
 
 def ports_json(graph: dict) -> dict:
@@ -263,7 +267,7 @@ class EditorMixin:
             item = graph_model.node(graph, request.POST.get("node"))
         if item is None:
             return JsonResponse({"error": "That item is not in the graph."}, status=400)
-        changed, found = read_settings(item, graph, values)
+        changed, found = read_settings(item, values)
         if found:
             return JsonResponse({"ok": False, "errors": found})
         return JsonResponse({"ok": True, "item": {**item, **changed}})
@@ -275,14 +279,23 @@ class EditorMixin:
 
     def do_save(self, request, rule_set, graph):
         posted = request.POST.get("base_hash", "")
-        if posted != content_hash(rule_set.definition):
-            return self.page(
-                rule_set, graph=graph, status=400, page_errors=[STALE], base_hash=posted
-            )
-        graph_model.normalize_binds(graph)
-        found = graph_problems(graph)
-        if errors(found):
-            return self.page(rule_set, graph=graph, found=found, status=400)
+        with transaction.atomic():
+            # The library editor has no tournament lock: two Saves at the same moment must not both
+            # pass the check against the row they read, so the row is locked and read again here.
+            current = RescueRuleSet.objects.select_for_update().get(pk=rule_set.pk)
+            if posted != content_hash(current.definition):
+                refusal = {"page_errors": [STALE], "base_hash": posted}
+            else:
+                graph_model.normalize_binds(graph)
+                found = graph_problems(graph)
+                refusal = {"found": found} if errors(found) else None
+            if refusal is None:
+                self.store(request, current, graph)
+        if refusal is not None:
+            return self.page(current, graph=graph, status=400, **refusal)
+        return redirect(request.get_full_path())
+
+    def store(self, request, rule_set, graph) -> None:
         stored = self.stored_graph(rule_set)
         if stored is None or graph_model.canonical(stored) != graph_model.canonical(graph):
             rule_set.definition = graph
@@ -295,7 +308,6 @@ class EditorMixin:
                 rule_set.definition = graph
                 rule_set.save(update_fields=["definition", "updated_at"])
             messages.info(request, "Nothing to save: there are no changes.")
-        return redirect(request.get_full_path())
 
     def do_try(self, request, rule_set, graph):
         graph_model.normalize_binds(graph)

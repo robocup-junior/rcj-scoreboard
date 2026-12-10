@@ -42,7 +42,7 @@
   <div class="rg-workspace">
     <div class="rg-side">
       {% card title="Add a node" id="rg-palette-card" %}
-        <p class="card-intro">Pick a kind of node, set it up in the pop-up, then wire it to the others.</p>
+        <p class="card-intro">Click a kind of node, or drag it onto the canvas, to add it. Double-click a node, or press Enter on it, to change its settings. Then wire it to the others.</p>
         <div id="rg-palette" data-rg-palette></div>
       {% endcard %}
       {% card title="Problems" id="rg-problems-card" %}
@@ -54,7 +54,7 @@
     </div>
     <div class="rg-main">
       {% card title="Rules" id="rg-canvas-card" %}
-        <p class="card-intro">Inputs on the left are what the judge records; they flow through calculations into the Final score. Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Drag the canvas's bottom-right corner to resize it; dragged wider than this card, it widens the card too, up to the window.</p>
+        <p class="card-intro">Inputs on the left are what the judge records; they flow through calculations into the Final score. Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Drag the canvas's bottom-right corner to resize it; dragged wider than this card, it widens the card too, up to the window.</p>
         <div class="mb-2 d-flex flex-wrap gap-2 align-items-center">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-full aria-pressed="false">Full width</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button>
@@ -91,17 +91,18 @@
   {% endcard %}
   {% endif %}
 
-  <div class="d-flex flex-wrap gap-2 align-items-center mt-3 rg-savebar" data-rg-savebar>
-    <button type="submit" name="action" value="save" class="btn btn-primary" data-rg-save>Save</button>
+  <div class="d-flex flex-wrap gap-2 align-items-center mt-3 rg-savebar">
+    <button type="submit" name="action" value="save" class="btn btn-primary">Save</button>
     <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
   </div>
 </form>
 <dialog id="rg-dialog" class="rg-dialog" data-rg-dialog aria-labelledby="rg-popup-title"></dialog>
 <script src="{% static 'js/rule_graph_editor.js' %}"></script>
+{# resize.js before view.js: the canvas has its stored size before the view is restored or watched; a resize after that moves the view. #}
+<script src="{% static 'js/rule_graph_resize.js' %}"></script>
 <script src="{% static 'js/rule_graph_view.js' %}"></script>
 <script src="{% static 'js/rule_graph_canvas.js' %}"></script>
 <script src="{% static 'js/rule_graph_select.js' %}"></script>
 <script src="{% static 'js/rule_graph_palette.js' %}"></script>
-<script src="{% static 'js/rule_graph_resize.js' %}"></script>
 <script src="{% static 'js/rule_graph_dialogs.js' %}"></script>
 {% endblock %}

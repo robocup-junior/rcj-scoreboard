@@ -11,7 +11,7 @@ a column may itself be ``rows``, and may show only for some value of an earlier 
 import re
 from dataclasses import dataclass
 
-from rescue.rules.graph.units import MAX_ROWS, decimal_text, parse_decimal
+from rescue.rules.graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal, whole
 
 _WHOLE = re.compile(r"-?\d+")
 
@@ -60,7 +60,7 @@ _OPTIONS = Field(
 )
 
 
-def _fields(node: dict, graph: dict) -> list[Field]:
+def _fields(node: dict) -> list[Field]:
     t = node.get("type")
     if t == "count":
         return [
@@ -106,11 +106,11 @@ def _fields(node: dict, graph: dict) -> list[Field]:
     return []  # every other node: only the name
 
 
-def fields_for(node: dict, graph: dict) -> list[Field]:
-    return [Field("label", "Name", "text"), *_fields(node, graph)]
+def fields_for(node: dict) -> list[Field]:
+    return [Field("label", "Name", "text"), *_fields(node)]
 
 
-def link_fields(link: dict, graph: dict) -> list[Field]:
+def link_fields(link: dict) -> list[Field]:
     return [Field("label", "Name", "text")]
 
 
@@ -135,12 +135,8 @@ def _field_row(f: dict) -> dict:
         "key": _text(f.get("key")),
         "label": _text(f.get("label")),
         "kind": _text(f.get("kind")),
-        "min": f["min"]
-        if isinstance(f.get("min"), int) and not isinstance(f["min"], bool)
-        else None,
-        "max": f["max"]
-        if isinstance(f.get("max"), int) and not isinstance(f["max"], bool)
-        else None,
+        "min": whole(f.get("min")),
+        "max": whole(f.get("max")),
         "options": [
             {"key": _text(o.get("key")), "label": _text(o.get("label"))}
             for o in (options if isinstance(options, list) else [])
@@ -162,11 +158,11 @@ def _load(settings: dict, key: str):
     return value
 
 
-def current_values(node: dict, graph: dict) -> dict:
+def current_values(node: dict) -> dict:
     """The form's starting values, one per field key."""
     settings = node.get("settings") if isinstance(node.get("settings"), dict) else {}
     out = {"label": node.get("label", "")}
-    for f in _fields(node, graph):
+    for f in _fields(node):
         out[f.key] = _load(settings, f.key)
     return out
 
@@ -211,15 +207,24 @@ def _read_int(raw, field: Field):
     if isinstance(raw, bool):
         raise ValueError("Enter a whole number.")
     if isinstance(raw, int):
-        return raw
-    text = "" if raw is None else str(raw).strip()
-    if text == "":
-        if field.nullable:
-            return None
-        raise ValueError("Enter a number.")
-    if not _WHOLE.fullmatch(text):
-        raise ValueError("Enter a whole number.")
-    return int(text)
+        value = raw
+    else:
+        text = "" if raw is None else str(raw).strip()
+        if text == "":
+            if field.nullable:
+                return None
+            raise ValueError("Enter a number.")
+        if not _WHOLE.fullmatch(text):
+            raise ValueError("Enter a whole number.")
+        # Judge the digits before converting, without their leading zeros: a very long number would
+        # not even convert, and 5000 zeros before a 5 is just 5.
+        digits = text.lstrip("-").lstrip("0") or "0"
+        if len(digits) > len(str(INT_MAX)):
+            raise ValueError(f"Enter a number between -{INT_MAX} and {INT_MAX}.")
+        value = int(digits) * (-1 if text.startswith("-") else 1)
+    if abs(value) > INT_MAX:
+        raise ValueError(f"Enter a number between -{INT_MAX} and {INT_MAX}.")
+    return value
 
 
 def _read_value(raw, field: Field):
@@ -274,7 +279,7 @@ def _read_rows(raw, field: Field):
     return rows
 
 
-def read_settings(item: dict, graph: dict, values: dict) -> tuple[dict, dict[str, str]]:
+def read_settings(item: dict, values: dict) -> tuple[dict, dict[str, str]]:
     """Read the pop-up's ``values`` for a node or a link.
 
     Returns ``({"label", "settings"}, errors)`` for a node and ``({"settings"}, errors)`` for a
@@ -282,7 +287,7 @@ def read_settings(item: dict, graph: dict, values: dict) -> tuple[dict, dict[str
     """
     is_link = "from" in item
     old = item.get("settings") if isinstance(item.get("settings"), dict) else {}
-    fields = link_fields(item, graph) if is_link else fields_for(item, graph)
+    fields = link_fields(item) if is_link else fields_for(item)
     errors: dict[str, str] = {}
     settings = dict(old)
     label = item.get("label", "")

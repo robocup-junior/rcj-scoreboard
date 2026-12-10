@@ -1,0 +1,27 @@
+{% load static ui %}
+{% comment %} The Refereeing card of the volunteer form (core.forms.referee_card): what a referee tells the
+  organizers about themselves. static/js/referee_card.js shows the card (``#referee-card``) only while
+  the Soccer referee role is picked in the ranked picker (always, when the join link enlists
+  referees), announces it under the wishes and ignores its fields otherwise; without the script it
+  shows with a note, and the server asks for the fields only when the wish is posted. Needs ``form``.
+  {% endcomment %}
+{% if form.has_card %}
+{% card title="Refereeing" id="referee-card" %}
+<div data-referee-card
+     data-picker="{% if "wish_roles" in form.fields %}{{ form.wish_roles.html_name }}{% endif %}"
+     data-roles="{{ form.card_role_ids|join:' ' }}"{% if form.card_always %} data-always{% endif %}
+     data-notice="Referee questions added below.">
+  <p class="form-text mt-0">{% if form.card_always %}This link signs you up as a referee.{% else %}Because you picked <strong>{{ form.card_wish_label }}</strong>.{% endif %} Only the organizers and the Soccer committee see these answers.</p>
+  <p class="form-text referee-card-nojs">Only if you picked {{ form.card_wish_label }}; otherwise leave this empty.</p>
+  {% include "tournament/_form_field.html" with field=form.leagues %}
+  {% include "tournament/_form_field.html" with field=form.wanted_leagues %}
+  {% include "tournament/_form_field.html" with field=form.organizations %}
+  {% include "tournament/_form_field.html" with field=form.home_region %}
+  {% include "tournament/_form_field.html" with field=form.other_regions %}
+  {% include "tournament/_form_field.html" with field=form.conflict_teams %}
+  {% include "tournament/_form_field.html" with field=form.conflict_note %}
+</div>
+{% endcard %}
+<script src="{% static 'js/referee_card.js' %}" defer></script>
+<script src="{% static 'js/join_leagues.js' %}" defer></script>
+{% endif %}

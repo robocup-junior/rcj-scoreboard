@@ -18,6 +18,7 @@ from core.people.service import (
     permission_role,
     referee_role,
     set_status,
+    take_role,
     unassign_role,
 )
 from core.roles import ROLES, Sport
@@ -32,6 +33,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from documents.models import Reviewer, sync_reviewer_rows
+from soccer.models import Referee
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -99,8 +101,8 @@ def test_the_referee_role_is_a_plain_role_without_permission(tournament):
     referee = Role.objects.get(tournament=tournament, is_referee=True)
 
     assert referee == referee_role(tournament)
-    assert ensure_builtin_roles(tournament)["Referee"] == referee
-    assert (referee.name, referee.sport, referee.league) == ("Referee", "soccer", None)
+    assert ensure_builtin_roles(tournament)["Soccer: Referee"] == referee
+    assert (referee.name, referee.sport, referee.league) == ("Soccer: Referee", "soccer", None)
     assert referee.permission == ""
     # Never a default role: a decider gives it by hand.
     assert referee not in tournament.default_roles.all()
@@ -120,6 +122,20 @@ def test_giving_the_referee_role_makes_a_referee_without_capabilities(tournament
     assert person.referee.active
     assert list(person.referee.league_eligibilities.values_list("league", flat=True)) == [league.pk]
     assert not staff_snapshot(user, tournament).caps(None, Sport.SOCCER)
+
+
+def test_a_referee_role_the_page_showed_and_another_tab_took_is_not_given_back(
+    tournament, host, person
+):
+    referee = referee_role(tournament)
+    assign_role(person, referee, by=host)
+    shown = {str(referee.pk)}  # the page showed it held
+    take_role(person, referee)  # another tab takes it, and the record with it
+
+    assign_roles(person, [str(referee.pk)], by=host, shown=shown)
+
+    assert not RoleAssignment.objects.filter(person=person, role=referee).exists()
+    assert not Referee.objects.filter(person=person).exists()
 
 
 def test_committee_assigns_own_sport_and_general_roles_without_permission(tournament, soccer_chair):
@@ -343,7 +359,7 @@ def test_a_role_may_not_take_a_renamed_built_in_roles_name(tournament):
 
 def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tournament, host):
     referee = _referee_role(tournament)
-    assert referee.name == "Referee"
+    assert referee.name == "Soccer: Referee"
     client.force_login(host)
     kwargs = {"slug": tournament.slug, "pk": referee.pk}
 
@@ -361,6 +377,26 @@ def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tourname
     assert client.get(delete).status_code == 404
     assert client.post(delete).status_code == 404
     assert Role.objects.filter(pk=referee.pk).exists()
+
+
+def test_the_referee_role_saves_under_its_own_name_but_no_other_role_takes_it(
+    client, tournament, host
+):
+    referee = _referee_role(tournament)
+    other = RoleFactory(tournament=tournament, name="Desk")
+    client.force_login(host)
+    url = reverse("tournament:role_edit", kwargs={"slug": tournament.slug, "pk": referee.pk})
+
+    response = client.post(url, {"name": "Soccer: Referee", "position": 5})
+    assert response.status_code == 302
+    referee.refresh_from_db()
+    assert (referee.name, referee.position) == ("Soccer: Referee", 5)
+
+    taken = client.post(
+        reverse("tournament:role_edit", kwargs={"slug": tournament.slug, "pk": other.pk}),
+        {"name": "Soccer: Referee", "position": 0},
+    )
+    assert taken.status_code == 400 and "name" in taken.context["form"].errors
 
 
 def test_permission_roles_are_renamed_but_never_deleted_on_the_role_pages(client, tournament, host):
@@ -384,7 +420,7 @@ def test_a_sport_page_shows_only_that_sports_and_general_roles(client, tournamen
 
     response = client.get(reverse("rescue:people", kwargs={"slug": tournament.slug}))
 
-    labels = {label for _token, label in response.context["role_pick"]}
+    labels = {label for _group, rows in response.context["role_pick"] for _token, label in rows}
     assert {rescue.label, general.label} <= labels
     assert soccer.label not in labels
     assert _referee_role(tournament).label not in labels

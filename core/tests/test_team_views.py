@@ -1,6 +1,11 @@
 """Team roster (per-league and tournament-wide) and CRUD views."""
 
+import html
+import re
+from urllib.parse import quote
+
 import pytest
+from django.db import connection
 from django.urls import reverse
 
 from core.models import Team, TeamContact
@@ -99,10 +104,10 @@ def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournamen
         for abbrev in abbrevs
     ] or [create_league]
     body = client_for("host").get(url).content.decode()
-    assert all(f'href="{target}"' in body for target in targets)
+    assert all(f'href="{target}' in body for target in targets)
     assert (f'href="{create_league}"' in body) is not bool(abbrevs)
     scorer_body = client_for("referee").get(url).content.decode()
-    assert not any(f'href="{target}"' in scorer_body for target in targets)
+    assert not any(f'href="{target}' in scorer_body for target in targets)
 
 
 def test_list_all_low_role_hides_member_fields(client_for, public_tournament, league, team):
@@ -126,6 +131,51 @@ def test_list_all_gates_members_and_chrome_per_league(client, public_tournament,
     assert _url("team_create", rescue) not in body
 
 
+@pytest.mark.parametrize(
+    ("view", "role", "visible_sports"),
+    [
+        ("team_list", "referee", ()),
+        ("team_list_all", "referee", ()),
+        ("team_list", "host", ("soccer",)),
+        ("team_list_all", "soccer.committee", ("soccer",)),
+        ("team_list_all", "host", ("soccer", "rescue")),
+    ],
+)
+def test_roster_loads_contact_details_only_for_visible_leagues(
+    client_for, public_tournament, league, team, view, role, visible_sports
+):
+    rescue = LeagueFactory(tournament=public_tournament, league_type="rescue")
+    teams = {"soccer": team, "rescue": TeamFactory(league=rescue)}
+    for sport, roster_team in teams.items():
+        TeamContact.objects.create(
+            team=roster_team, name=f"{sport} contact", email=f"{sport}@example.test"
+        )
+    kwargs = {"slug": public_tournament.slug}
+    if view == "team_list":
+        kwargs["abbrev"] = league.abbrev
+    client = client_for(role)
+    contact_team_ids, kind_queries = [], []
+
+    def record_roster_queries(execute, sql, params, many, context):
+        if sql.startswith('SELECT "core_teamcontact"."id"'):
+            contact_team_ids.append(set(params))
+        if sql.startswith('SELECT "core_contactkind"."id"'):
+            kind_queries.append(sql)
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(record_roster_queries):
+        response = client.get(reverse(f"tournament:{view}", kwargs=kwargs))
+
+    assert response.status_code == 200
+    expected_contact_queries = (
+        [{teams[sport].pk for sport in visible_sports}] if visible_sports else []
+    )
+    assert contact_team_ids == expected_contact_queries
+    assert len(kind_queries) == len(expected_contact_queries)
+    for sport in teams:
+        assert (f"{sport} contact".encode() in response.content) is (sport in visible_sports)
+
+
 def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament, league, team):
     url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
     body = client_for("host").get(url).content.decode()
@@ -135,7 +185,7 @@ def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament
     Team.objects.all().delete()
     # The empty league keeps its New team button, and the page-level picker lists it too
     # (see the empty-state test).
-    hint = f'href="{_url("team_create", league)}"'
+    hint = f'href="{_url("team_create", league)}?next='
     assert hint in client_for("host").get(url).content.decode()
     assert hint not in client_for("referee").get(url).content.decode()
 
@@ -218,6 +268,26 @@ def test_delete_confirms_then_deletes(host_client, league, team):
     assert not Team.objects.filter(pk=team.pk).exists()
 
 
+def test_delete_page_cancels_back_to_the_editor_and_returns_to_next(host_client, league, team):
+    url = _url("team_delete", league, pk=team.pk)
+    page = host_client.get(f"{url}?next=/t/x/teams/%3Fq%3Dab").content.decode()
+    edit = _url("team_edit", league, pk=team.pk)
+    assert f'href="{edit}?next=%2Ft%2Fx%2Fteams%2F%3Fq%3Dab">Cancel</a>' in page
+    bare = host_client.get(url).content.decode()
+    assert f'href="{edit}">Cancel</a>' in bare
+    assert host_client.post(f"{url}?next=/t/x/teams/%3Fq%3Dab").url == "/t/x/teams/?q=ab"
+    assert not Team.objects.filter(pk=team.pk).exists()
+
+
+def test_edit_links_carry_the_list_and_the_editor_passes_it_to_delete(host_client, league, team):
+    list_url = _tournament_url("team_list_all", league) + "?q=Goner"
+    edit = _url("team_edit", league, pk=team.pk)
+    nxt = quote(list_url)
+    assert f'href="{edit}?next={nxt}"' in host_client.get(list_url).content.decode()
+    page = host_client.get(f"{edit}?next={nxt}").content.decode()
+    assert f'href="{_url("team_delete", league, pk=team.pk)}?next={quote(list_url)}"' in page
+
+
 def test_delete_blocked_by_stage_entry(host_client, league, team):
     StageEntryFactory(stage=StageFactory(league=league), team=team)
     response = host_client.post(_url("team_delete", league, pk=team.pk))
@@ -262,7 +332,7 @@ def test_delete_blocked_message_names_the_blockers(
     assert not any(text in error for text in absent)
 
 
-SCHEDULE_BUTTON = b">Public team schedule</a>"
+NO_SCHEDULE_BUTTON = "Public team schedule"
 
 
 def _links_volunteer(client, tournament):
@@ -276,10 +346,10 @@ def _links_volunteer(client, tournament):
 
 @pytest.mark.parametrize("role", ["referee", "soccer.committee", "host", "linked_volunteer"])
 @pytest.mark.parametrize("name", ["team_list", "team_list_all"])
-def test_lists_link_every_team_row_to_its_schedule_for_staff(
+def test_lists_link_the_team_name_to_its_schedule_with_no_schedule_button(
     client, client_for, public_tournament, league, team, role, name
 ):
-    """Staff without ``league.configure`` get the button too: the dashboard finder is gone."""
+    """The name is the one way to the public team page; staff get no second button for it."""
     other = TeamFactory(league=league, name="Other")
     url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
     caller = (
@@ -288,36 +358,66 @@ def test_lists_link_every_team_row_to_its_schedule_for_staff(
         else client_for(role)
     )
     body = caller.get(url).content.decode()
-    assert body.count(SCHEDULE_BUTTON.decode()) == 2
+    assert NO_SCHEDULE_BUTTON not in body
+    if role in ("referee", "linked_volunteer"):  # nothing left for them to do in a row
+        assert ">Actions</th>" not in body
     for row_team in (team, other):
         schedule = _url("team_schedule", league, team_pk=row_team.pk)
-        assert f'href="{schedule}">Public team schedule</a>' in " ".join(body.split())
+        assert f'href="{schedule}">{row_team.name}</a>' in body
+
+
+def test_teams_page_actions_sit_in_the_filter_bar(host_client, tournament):
+    one = LeagueFactory(tournament=tournament, abbrev="ONE")
+    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
+    body = host_client.get(url).content.decode()
+    bar = body[body.index('class="fbar') : body.index("fbar-actions")]
+    actions = body[body.index("fbar-actions") : body.index("</form>", body.index("fbar-actions"))]
+    assert "Contact kinds" in actions and "Contact kinds" not in bar
+    # one league: a plain link; two or more: the picker
+    assert f'href="{_url("team_create", one)}?next=' in actions
+    assert "data-new-team-picker" not in actions
+    LeagueFactory(tournament=tournament, abbrev="TWO")
+    assert "data-new-team-picker" in host_client.get(url).content.decode()
+
+
+@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
+def test_team_rows_have_no_delete_button(host_client, league, team, name):
+    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
+    body = host_client.get(url).content.decode()
+    assert _url("team_edit", league, pk=team.pk) in body
+    assert _url("team_delete", league, pk=team.pk) not in body
 
 
 @pytest.mark.parametrize("name", ["team_list", "team_list_all"])
 def test_lists_keep_non_staff_on_the_team_name_link(client, public_tournament, league, team, name):
     """A linked non-staff caller (a team contact: the public gets a 404 here,
-    core.mixins.PUBLIC_PAGES) gets no Schedule button and no Actions column; the name links to
+    core.mixins.PUBLIC_PAGES) gets no Actions column; the name links to
     the schedule."""
     user = UserFactory()
     TeamContact.objects.create(team=team, email=user.email, kind="mentor")
     client.force_login(user)
     url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
     body = client.get(url).content.decode()
-    assert SCHEDULE_BUTTON.decode() not in body
+    assert NO_SCHEDULE_BUTTON not in body
     assert ">Actions</th>" not in body
     assert f'href="{_url("team_schedule", league, team_pk=team.pk)}"' in body
 
 
-def test_team_page_links_to_the_team_schedule(host_client, league, team):
+def test_team_editor_links_the_public_page_and_ends_with_delete(host_client, league, team):
     body = host_client.get(_url("team_edit", league, pk=team.pk)).content.decode()
     schedule = _url("team_schedule", league, team_pk=team.pk)
-    assert f'href="{schedule}">Public team schedule</a>' in body
+    assert f'href="{schedule}">See the team' + "'s public page</a>" in body
+    assert NO_SCHEDULE_BUTTON not in body
+    delete = _url("team_delete", league, pk=team.pk)
+    teams_page = quote(_tournament_url("team_list_all", league))
+    assert f'href="{delete}?next={teams_page}"' in body
     assert host_client.get(schedule).status_code == 200
 
 
-def test_new_team_page_has_no_schedule_link(host_client, league):
-    assert SCHEDULE_BUTTON not in host_client.get(_url("team_create", league)).content
+def test_new_team_page_has_no_schedule_link_or_delete(host_client, league):
+    body = host_client.get(_url("team_create", league)).content.decode()
+    assert NO_SCHEDULE_BUTTON not in body
+    assert ">Delete</a>" not in body
 
 
 def _tournament_url(name, league):
@@ -350,3 +450,46 @@ def test_a_volunteer_keeps_their_league_team_list_after_a_permission_role_elsewh
 
     kwargs = {"slug": tournament.slug, "abbrev": soccer.abbrev}
     assert client.get(reverse("tournament:team_list", kwargs=kwargs)).status_code == 200
+
+
+def test_list_edit_delete_cancel_delete_still_returns_to_the_filtered_list(
+    host_client, league, team
+):
+    list_url = _tournament_url("team_list_all", league) + "?q=Goner"
+    edit = _url("team_edit", league, pk=team.pk)
+    delete = _url("team_delete", league, pk=team.pk)
+    edit_page = host_client.get(f"{edit}?next={quote(list_url)}").content.decode()
+    delete_link = html.unescape(
+        re.search(rf'href="({re.escape(delete)}[^"]*)"', edit_page).group(1)
+    )
+    confirm = host_client.get(delete_link).content.decode()
+    cancel = html.unescape(re.search(r'href="([^"]+)">Cancel<', confirm).group(1))
+    assert cancel.startswith(edit)
+    again = host_client.get(cancel).content.decode()
+    delete_again = html.unescape(re.search(rf'href="({re.escape(delete)}[^"]*)"', again).group(1))
+    assert host_client.post(delete_again).url == list_url
+
+
+def test_save_and_cancel_go_back_to_a_safe_next(host_client, league, team):
+    back = _tournament_url("team_list_all", league) + "?q=Goner"
+    nxt = quote(back)
+    for page in (_url("team_create", league), _url("team_edit", league, pk=team.pk)):
+        html_ = host_client.get(f"{page}?next={nxt}").content.decode()
+        assert f'href="{back}">Cancel</a>' in html_
+        assert f'<input type="hidden" name="next" value="{back}">' in html_
+    created = host_client.post(
+        _url("team_create", league), {"name": "Robonauts", "next": back, **BLANK}
+    )
+    assert created.url == back
+    saved = host_client.post(
+        _url("team_edit", league, pk=team.pk), {"name": "Goner", "next": back, **BLANK}
+    )
+    assert saved.url == back
+
+
+def test_save_and_cancel_ignore_an_unsafe_next(host_client, league, team):
+    edit = _url("team_edit", league, pk=team.pk)
+    page = host_client.get(f"{edit}?next=https://evil.example/").content.decode()
+    assert f'href="{_url("team_list", league)}">Cancel</a>' in page
+    saved = host_client.post(edit, {"name": "Goner", "next": "https://evil.example/", **BLANK})
+    assert saved.url == _url("team_list", league)

@@ -1,3 +1,41 @@
-{% extends "crud/form.html" %}
-{% comment %}Edit tournament: the same settings as the create page (tournament/_settings_fields.html).{% endcomment %}
-{% block form_fields %}{% include "tournament/_settings_fields.html" %}{% endblock %}
+{% extends "tournament/_base_tournament.html" %}
+{% load static ui %}
+{% comment %}
+  Tournament settings: the same cards as the create page (tournament/_settings_fields.html), the
+  Save bar sticky at the bottom (_page_actions.html), and Archive / Delete last, away from Save.
+  Context from core.web.crud.FormPageMixin: form, submit_label, cancel_url.
+{% endcomment %}
+
+{% block page_title %}{{ form_title }} · {% endblock %}
+{% block tournament_heading %}{{ form_title }}{% endblock %}
+
+{% block tournament_content %}
+<form method="post" id="tournament-form" novalidate>
+  {% csrf_token %}
+  {% include "_error_summary.html" %}
+  {% include "tournament/_settings_fields.html" %}
+</form>
+
+<div class="settings-danger">
+{% card title="Archive or delete" id="settings-danger" heading=2 %}
+  <div class="settings-danger-row">
+    <div class="settings-danger-text">
+      <strong>{% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %} this tournament</strong>
+      <span>{% if tournament.is_archived %}Makes it editable again.{% else %}Keeps everything, read-only. You can unarchive it later.{% endif %}</span>
+    </div>
+    <a class="btn btn-outline-warning" href="{% url 'tournament:archive' slug=tournament.slug %}">{% if tournament.is_archived %}Unarchive…{% else %}Archive…{% endif %}</a>
+  </div>
+  <div class="settings-danger-row">
+    <div class="settings-danger-text">
+      <strong>Delete this tournament</strong>
+      <span>Removes its leagues, teams, people and results for good.</span>
+    </div>
+    <a class="btn btn-outline-danger" href="{% url 'tournament:delete' slug=tournament.slug %}">Delete…</a>
+  </div>
+{% endcard %}
+</div>
+
+{% if form.uses_date_range %}<script src="{% static 'js/date_range.js' %}" defer></script>{% endif %}
+{% endblock %}
+
+{% block page_actions %}{% include "_page_actions.html" with back_url=cancel_url primary_label=submit_label form_id="tournament-form" %}{% endblock %}

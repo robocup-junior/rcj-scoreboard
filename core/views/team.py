@@ -5,7 +5,7 @@ from functools import cached_property
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Q, prefetch_related_objects
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -24,7 +24,7 @@ from core.roles import Cap
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.web.nav import NextUrlMixin
+from core.web.nav import NextUrlMixin, append_next
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
@@ -32,6 +32,7 @@ from core.web.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
+from documents.portal import can_view_as_team_cached
 from inspection.service import team_inspection_statuses
 from soccer.models import Match
 from soccer.referees.assignments import (
@@ -41,6 +42,15 @@ from soccer.referees.assignments import (
 )
 
 
+def _load_roster_contacts(tournament, teams) -> None:
+    if not teams:
+        return
+    prefetch_related_objects(teams, "contacts")
+    contact_kinds.attach_names(
+        tournament, (contact for team in teams for contact in team.contacts.all())
+    )
+
+
 class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     """The template hides mentor / member names (minors' PII) unless ``teams.pii.view`` is held."""
 
@@ -48,15 +58,16 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     context_object_name = "teams"
 
     def get_queryset(self):
-        return self.league.teams.prefetch_related("contacts")
+        return self.league.teams.all()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
-        names = contact_kinds.name_map(self.league.tournament)
-        for team in ctx["teams"]:
-            for contact in team.contacts.all():
-                contact._kind_names = names
+        first = ctx["teams"][0] if ctx["teams"] else None
+        ctx["can_view_as"] = bool(first) and can_view_as_team_cached(
+            self.request, first, self.tournament
+        )
+        if Cap.TEAMS_PII_VIEW in ctx["caps"]:
+            _load_roster_contacts(self.tournament, ctx["teams"])
         return ctx
 
 
@@ -141,24 +152,17 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         values = state.values
         all_teams = Team.objects.filter(league__tournament=self.tournament)
-        teams = (
-            all_teams.select_related("league")
-            .prefetch_related("contacts")
-            .order_by("league__order", "league__abbrev", "name", "id")
+        teams = all_teams.select_related("league").order_by(
+            "league__order", "league__abbrev", "name", "id"
         )
         if "league" in values:
             teams = teams.filter(league__in=values["league"])
         if "q" in values:
             teams = teams.filter(name__icontains=values["q"])
         teams = list(teams)
-        names = contact_kinds.name_map(self.tournament)
-        for team in teams:
-            for contact in team.contacts.all():
-                contact._kind_names = names
         if "region" in values:
             teams = [
                 t
@@ -202,6 +206,19 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                     groups[league] = []
             groups = dict(sorted(groups.items(), key=lambda kv: (kv[0].order, kv[0].abbrev)))
 
+        teams_by_league = [
+            (league, league_teams, self.staff.caps(league))
+            for league, league_teams in groups.items()
+        ]
+        _load_roster_contacts(
+            self.tournament,
+            [
+                team
+                for _, league_teams, caps in teams_by_league
+                if Cap.TEAMS_PII_VIEW in caps
+                for team in league_teams
+            ],
+        )
         total = all_teams.count()
         region_names = {slug: REGIONS[slug].name for slug in self.region_slugs}
         ctx.update(
@@ -216,11 +233,16 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                     ("inspection", "Inspection", INSPECTION_LABELS),
                 ),
             ),
-            teams_by_league=[
-                (league, league_teams, self.staff.caps(league))
-                for league, league_teams in groups.items()
-            ],
+            teams_by_league=teams_by_league,
             total_count=total,
+            # The leagues whose rows carry View as team: the Actions column is only for them
+            # and for league.configure.
+            view_as_league_ids={
+                league.pk
+                for league, league_teams in groups.items()
+                if league_teams
+                and can_view_as_team_cached(self.request, league_teams[0], self.tournament)
+            },
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             region_choices=list(region_names.items()),
             inspection_choices=list(INSPECTION_LABELS.items()),
@@ -242,13 +264,18 @@ class _TeamMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         return self.url("tournament:team_list")
 
 
-class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
+class _TeamFormMixin(UniqueRaceMixin, NextUrlMixin, FormPageMixin, _TeamMixin):
+    """``next`` (a safe URL, e.g. the filtered Teams list) is where Save and Cancel go back to."""
+
     form_class = TeamForm
     template_name = "team/form.html"
     integrity_error_message = (
         "A team with this name or start_number already exists in this league. "
         "Try a different value."
     )
+
+    def get_success_url(self):
+        return self.get_next_url() or super().get_success_url()
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "league": self.league}
@@ -478,6 +505,10 @@ class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
     def get_success_url(self):
         # ``next``: opened from the Teams overview, the user goes back to it, filters kept.
         return self.get_next_url() or super().get_success_url()
+
+    def get_cancel_url(self):
+        # Back to the editor, which keeps ``next`` for its Back link and its Delete link.
+        return append_next(self.url("tournament:team_edit", pk=self.object.pk), self.get_next_url())
 
     def counts(self):
         matches = Match.objects.filter(Q(home_team=self.object) | Q(away_team=self.object))

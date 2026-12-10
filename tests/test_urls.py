@@ -131,10 +131,6 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(REFEREES_MANAGE; sport=soccer)": {
         "tournament:calendar_referees_paint",
-        "tournament:referee_conflict_create",
-        "tournament:referee_conflict_delete",
-        "tournament:referee_create",
-        "tournament:referee_delete",
         "tournament:referee_edit",
         "tournament:referee_past_events",
         "tournament:referee_import",
@@ -331,6 +327,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
         "tournament:applications_settings",
         "tournament:person_delete",
+        "tournament:application_delete",
         "tournament:person_edit",
         "tournament:past_event_create",
         "tournament:past_event_delete",
@@ -434,6 +431,10 @@ EXPECTED_GATES = {
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
         "tournament:volunteer_form",
+        "tournament:volunteer_retract",
+    },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
+        "tournament:person_edit",
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
         "tournament:my_notifications",
@@ -460,7 +461,6 @@ EXPECTED_GATES = {
         "rescue:landing",
         "onstage:landing",
         "soccer:landing",
-        "rescue:league",
         "rescue:stage",
         "soccer:league_next_matches",
         "soccer:league_standings",
@@ -516,6 +516,7 @@ EXPECTED_GATES = {
         "core:shortlink_delete",
         "core:shortlink_edit",
         "core:shortlink_list",
+        "core:shortlink_qr",
     },
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).

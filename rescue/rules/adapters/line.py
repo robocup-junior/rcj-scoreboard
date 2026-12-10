@@ -10,15 +10,12 @@ from __future__ import annotations
 from rescue.forms import normalize_line_map_definition
 from rescue.rules.adapters.binds import LINE_ITEMS
 from rescue.rules.adapters.common import map_count
+from rescue.rules.graph.units import whole
 from rescue.run_writes import InvalidJudgeLog
 
 
 def _tile_path_indices(tile):
-    return [
-        index
-        for index in (tile.get("index") or [])
-        if isinstance(index, int) and not isinstance(index, bool) and index >= 0
-    ]
+    return [index for index in (tile.get("index") or []) if whole(index, -1) >= 0]
 
 
 def _tile_scorable_items(tile):
@@ -138,7 +135,7 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
     return cleaned
 
 
-def observe(run_map, payload, graph, *, entry=False):
+def observe(run_map, payload, *, entry=False):
     """``(values by bind, cleaned judge log)`` of one Line run; ``entry``: Line Entry, one ramp per
     run of ramp tiles. Raises :class:`InvalidJudgeLog`."""
     definition = normalize_line_map_definition(run_map.definition or {}, instance=run_map)

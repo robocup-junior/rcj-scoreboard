@@ -3,7 +3,7 @@
 Nothing re-scores by itself: editing or switching a rule set leaves stored scores alone. The
 Rules card offers "Re-score with the current rules"; its confirm page lists old and new score per
 run, and posting it applies them. A run that has no judge log (imported, or typed in by hand) or
-is signed off or cancelled, or whose score or time was corrected by hand after judging, is
+is signed or no show, or whose score or time was corrected by hand after judging, is
 listed and left as it is."""
 
 from __future__ import annotations
@@ -12,7 +12,13 @@ from dataclasses import dataclass
 
 from rescue.models import RescueRun
 from rescue.rules.models import content_hash
-from rescue.rules.service import NoRuleSet, compute, rule_set_for, stored_payload
+from rescue.rules.service import (
+    NoRuleSet,
+    RulesCannotScore,
+    compute,
+    rule_set_for,
+    stored_payload,
+)
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, InvalidJudgeLog
 
 
@@ -34,16 +40,10 @@ def _runs(stage):
     return runs.exclude(status__in=RescueRun.UNPLAYED_STATUSES).order_by("start_time", "id")
 
 
-def stale_counts(stage) -> dict[int, int]:
-    """``{version number: runs}`` of the stage's runs that re-scoring would change: scored with
-    other rules than the current ones and free to re-score (not signed, cancelled or corrected by
-    hand)."""
-    counts: dict[int, int] = {}
-    for row in plan(stage):
-        if row.new is not None and row.run.rule_version_id:
-            number = row.run.rule_version.number
-            counts[number] = counts.get(number, 0) + 1
-    return counts
+def stale_count(stage) -> int:
+    """How many of the stage's runs re-scoring would change: scored with other rules than the
+    current ones and free to re-score (not signed or no show, and not corrected by hand)."""
+    return sum(1 for row in plan(stage) if row.new is not None and row.run.rule_version_id)
 
 
 def older_counts(stage) -> int:
@@ -79,7 +79,7 @@ def plan(stage) -> list[Row]:
         if run.rule_version_id and run.rule_version.content_hash == current:
             continue
         if run.status in LOCKED_JUDGE_RUN_STATUSES:
-            rows.append(Row(run, None, "Locked: signed or cancelled"))
+            rows.append(Row(run, None, "Locked: signed or no show"))
             continue
         if _corrected_by_hand(run):
             rows.append(Row(run, None, "Score corrected by hand: kept"))
@@ -88,6 +88,8 @@ def plan(stage) -> list[Row]:
             rows.append(Row(run, compute(run, payload, rule_set.definition)))
         except InvalidJudgeLog:
             rows.append(Row(run, None, "Its judge log no longer fits the map"))
+        except RulesCannotScore as error:
+            rows.append(Row(run, None, f"The rules cannot score this run: {error.reason}"))
         except NoRuleSet:
             rows.append(Row(run, None, "The rules cannot score this run"))
     return rows

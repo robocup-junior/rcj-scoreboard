@@ -29,6 +29,7 @@ from django.views.generic.edit import CreateView, FormView, UpdateView
 
 from core.activity.audit import import_context
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.forms.team import CsvUploadForm
 from core.forms.volunteer import (
     VolunteerEventForm,
@@ -47,7 +48,7 @@ from core.models import (
     TournamentMembership,
     VolunteerEvent,
 )
-from core.people.applications import rename_role_wishes
+from core.people.applications import rename_role_wishes, wishes_changed
 from core.people.csv_import import (
     CSV_TEMPLATE_HEADER,
     csv_template,
@@ -57,7 +58,13 @@ from core.people.csv_import import (
     spec_key,
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
+from core.people.grid import grid_groups
 from core.people.models import in_discipline
+from core.people.referee_loss import (
+    referee_delete_loss,
+    referee_delete_refusal,
+    refuse_referee_loss,
+)
 from core.people.service import (
     REFEREE_ROLE,
     REFEREE_SUMMARY,
@@ -68,6 +75,7 @@ from core.people.service import (
     grant_staff_defaults,
     grantable_keys,
     group_options,
+    guarded_tokens,
     holding,
     may_edit_roles,
     merge_into_builtin,
@@ -79,6 +87,7 @@ from core.people.service import (
     sport_options,
     without_roles,
 )
+from core.people.updates import note_unread, referee_updated_ids
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
@@ -177,6 +186,12 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
     @cached_property
     def options(self):
         return editable_options(self.tournament, self.sport, organizer=self.is_host)
+
+    @cached_property
+    def guarded_tokens(self) -> set[str]:
+        """The role tokens a save changes only against what the page showed: the permission
+        roles and the referee role (:func:`core.people.service.assign_roles`)."""
+        return guarded_tokens(self.options)
 
     @cached_property
     def list_url(self) -> str:
@@ -356,8 +371,14 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         ctx["filters"] = self.filters
         ctx["filter_league_types"] = League.Type.ordered_choices()
         discipline_pick = [*League.Type.ordered_choices(), (NOT_SET, "Not set")]
-        role_pick = [(o.token, o.label) for o in self.options]
+        role_flat = {o.token: o.label for o in self.options}
         leagues = self.tournament.leagues.order_by("order", "abbrev")
+        # Grouped like the grid and the pickers: general roles, each sport's (Referee with
+        # Soccer's), then each league's.
+        role_pick = [
+            (group.label, [(o.token, o.label) for o in group.options])
+            for group in group_options(self.options, leagues)
+        ]
         ctx["leagues"] = leagues.filter(league_type=self.sport) if self.sport else leagues
         ctx["discipline_pick"] = discipline_pick
         ctx["role_pick"] = role_pick
@@ -372,7 +393,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
                 q_label="Name or e-mail",
                 choices=(
                     ("league_type", "Sport", dict(discipline_pick)),
-                    ("role", "Role", dict(role_pick)),
+                    ("role", "Role", role_flat),
                     ("unassigned", "Without roles", {"1": "yes"}),
                 ),
             )
@@ -381,12 +402,18 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
         tokens = assigned_tokens(people)
+        # The "Updated" mark: an application changed since the last decision, or (for those who
+        # read the referee answers) answers with an open row.
+        referee_updated = referee_updated_ids(self.staff, people)
         for person in people:
+            person.updated = (
+                wishes_changed(person) or note_unread(person) or person.pk in referee_updated
+            )
             # Read off one query per source so the inline checkboxes can tick themselves.
             person.assigned_tokens = tokens[person.pk]
             # The permission roles this row is rendered with: posted back so a save only
             # changes what the page showed (see PeopleInlineAssignView).
-            person.shown_staff = sorted(person.assigned_tokens & ROLES.keys())
+            person.shown_staff = sorted(person.assigned_tokens & self.guarded_tokens)
             person.role_summary = [
                 option.label for option in self.options if option.token in person.assigned_tokens
             ]
@@ -487,24 +514,6 @@ class OnStagePeopleListView(_SportPeopleListView):
     fixed_sport = capability_sport = League.Type.ONSTAGE
 
 
-def grid_groups(leagues, options, *, league_type="", people=()) -> list:
-    """Grid column groups: built-in roles, general roles, then each league that has roles.
-
-    Filtered to one league type, the other types' leagues drop out, unless a listed
-    person holds one of their roles: hiding those would hide data.
-    """
-    held = {token for person in people for token in person.assigned_tokens}
-    hide_others = league_type in League.Type.values
-    return [
-        group
-        for group in group_options(options, leagues)
-        if group.league is None
-        or not hide_others
-        or group.league.league_type == league_type
-        or any(option.token in held for option in group.options)
-    ]
-
-
 def _given_by(people) -> dict[int, dict[str, str]]:
     """``{person pk: {role token: e-mail of who gave it}}``: a ticked box says who gave it."""
     given = {}
@@ -535,6 +544,7 @@ def grid_cells(person, groups, warnings=None) -> list[dict]:
         {
             "token": role.token,
             "label": role.label,
+            "referee": role.referee,
             "group_start": index == 0,
             **_cell(person, role.token, warnings),
         }
@@ -584,7 +594,7 @@ def assignment_stats(tournament, sport="") -> dict:
     }
 
 
-class PeopleInlineAssignView(_PeopleAccessMixin, View):
+class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View):
     """Save the per-row league type and roles from the table or the grid.
 
     The browser autosaves one row at a time and wants JSON (``X-Requested-With: fetch``);
@@ -602,7 +612,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
     def editable(self) -> set[str]:
         return {option.token for option in self.options}
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
         rows = self.tournament.people.filter(pk__in=row_pks, status=Person.Status.APPROVED)
         if not self.is_host:
@@ -636,7 +646,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
             with transaction.atomic():
                 granted = [self.save_row(p, types[p.pk], held[p.pk]) for p in people]
         except ValidationError as exc:
-            return self.respond(request, " ".join(exc.messages), ok=False)
+            return self.respond(request, " ".join(exc.messages), ok=False, revert=True)
         except IntegrityError:
             return self.respond(
                 request,
@@ -652,10 +662,9 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
                 "row_count": len(people),
             },
         )
-        if len(people) == 1:
-            message = f"Saved {people[0].full_name}."
-        else:
-            message = f"Saved {len(people)} row(s)."
+        message = (
+            f"Saved {people[0].full_name}." if len(people) == 1 else f"Saved {len(people)} row(s)."
+        )
         return self.respond(request, message, ok=True)
 
     def refused(self, people, held) -> set[str]:
@@ -672,9 +681,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
 
     def save_row(self, person, league_type: str, held: set[str]) -> tuple:
         """Write one row's league type and roles; returns ``(person, newly granted keys)``.
-
-        ``held`` is what the person holds now: roles this page doesn't show carry over.
-        """
+        ``held`` is what the person holds now: roles this page doesn't show carry over."""
         posted = self.request.POST
         if person.league_type != league_type:
             person.set_disciplines([league_type])
@@ -685,11 +692,12 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
         )
         # The permission roles this row displayed: only a change against those is meant, so a
         # stale page never takes what another tab gave since.
-        shown = {t for t in posted.getlist(f"shown_{person.pk}") if t in ROLES}
-        keys = assign_roles(person, wanted, by=self.request.user, shown=shown)
-        return person, keys
+        shown = {t for t in posted.getlist(f"shown_{person.pk}") if t in self.guarded_tokens}
+        refuse_referee_loss(person, wanted, shown=shown)  # the person's page asks first
+        return person, assign_roles(person, wanted, by=self.request.user, shown=shown)
 
-    def respond(self, request, message: str, *, ok: bool, status: int | None = None):
+    def respond(self, request, message: str, *, ok: bool, status=None, revert=False):
+        """``revert``: a refusal that saved nothing, so the row goes back as it was saved."""
         if request.headers.get("X-Requested-With") == "fetch":
             # The counts move with every save, so hand back fresh markup for them.
             stats = render_to_string(
@@ -698,7 +706,7 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
                 request=request,
             )
             return JsonResponse(
-                {"ok": ok, "message": message, "stats": stats},
+                {"ok": ok, "message": message, "stats": stats, "revert": revert},
                 status=status or (200 if ok else 400),
             )
         if status == 403:
@@ -727,6 +735,7 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
             "tournament": self.tournament,
             "actor": self.request.user,
             "sport": self.form_sport,
+            "referee_hours": Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER),
         }
 
     def form_valid(self, form):
@@ -820,11 +829,6 @@ def known_accounts(tournament) -> list:
     )
 
 
-class PersonUpdateView(_PersonFormMixin, _PersonScopedMixin, UpdateView):
-    def get_form_title(self):
-        return f"Edit person: {self.object.full_name}"
-
-
 class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
     def get_success_url(self):
         return self.url("tournament:people")
@@ -832,32 +836,28 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
     def get_confirm_heading(self):
         return f"Delete {self.object.full_name}?"
 
-    def check_deletable(self) -> str | None:
-        """A person whose referee add-on is on matches stays: the matches name them."""
-        from soccer.models import Match
+    @cached_property
+    def _refusal(self) -> str | None:  # once per request: the refusal page asks again
+        return referee_delete_refusal(self.object)
 
-        matches = Match.objects.filter(match_referees__referee__person=self.object).order_by("pk")
-        if not matches:
-            return None
-        names = ", ".join(str(match) for match in matches)
-        return (
-            f"{self.object.full_name} is the referee of {names}. Remove them from those "
-            "matches first, then delete."
-        )
+    def check_deletable(self) -> str | None:  # a referee's match or seat keeps the person
+        return self._refusal
 
     def form_valid(self, form):
-        # Their referee add-on has no matches (``check_deletable``): it goes first, as the
-        # person may not be deleted while it exists.
+        # Their referee has no match or calendar-item seat (``check_deletable``): it goes
+        # first, as the person may not be deleted while it exists.
         from soccer.models import Referee
 
         Referee.objects.filter(person=self.object).delete()
         return super().form_valid(form)
 
     def get_confirm_warning(self):
-        return (
+        warning = (
             "Their roles, preferences and ticked experience go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
+        loss = None if self._refusal else referee_delete_loss(self.object)
+        return f"{warning} {loss}" if loss else warning
 
 
 class PeopleImportTemplateView(_PeopleManagerMixin, View):

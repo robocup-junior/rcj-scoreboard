@@ -148,6 +148,42 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the rescue rule set release (#595)
+
+Rescue scoring runs on rule sets stored as graphs. Until the first production deploy the change
+lives in rescue `0001_initial` (the same one the CMS import removal above edits), not in a new migration: it creates `RescueRuleSet`,
+`RescueRuleSetVersion` and `RescueStageRules` and adds `RescueRun.rule_version`. `migrate` does
+nothing on a database that already has rescue `0001` applied, and the app then fails on
+`rescue_rescuerun.rule_version_id`, and its existing stages have no rule set link. Such a database
+(the Portainer test stack, local demos) is wiped (`down -v`) and migrated fresh, or brought over by
+a one-off script; nothing is deployed yet.
+
+Rule graphs are never converted when their format changes: a stored graph in an older format
+is unreadable (the Rules page says so) and is rebuilt in the rule builder. The bundled library rule
+sets (`rescue/rules/library/rcj-rule-sets.json`) are not loaded by `migrate`: the site tool's
+Rule sets library page loads them (button Load, which adds or updates them by name), and
+the first stage of a league type that finds its default set missing loads that one itself.
+
+## Notes for the CMS import removal (#612)
+
+The `import_cms` command is gone, and with it the unused `RescueRun.external_ref` column. Until
+the first production deploy the change lives in rescue `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has rescue `0001` applied. That database keeps
+`rescue_rescuerun.external_ref` as a NOT NULL column with no default, and creating a run fails.
+Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE rescue_rescuerun DROP COLUMN external_ref;` once. Nothing is deployed yet.
+
+## Notes for the referee role release (#590)
+
+Availability moves from referees to people. Until the first production deploy the change lives in
+the initial migrations, not in new ones: core `0001_initial` drops `Person.days_available`, adds
+`Person.application_decided` and the referee answer fields and creates `PersonAvailability`, core
+`0002_initial` adds its person link and constraint, and soccer `0001_initial` drops
+`RefereeAvailability`. `migrate` does nothing on a database that already has them applied,
+and the app then fails on the missing columns and table. Such a database (the Portainer test
+stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
+entered in it before are not carried over.
+
 ## Notes for the rounds-per-stage release (#582)
 
 Rescue rounds belong to a stage now (`RescueRound.stage`, unique per stage). Until the first

@@ -37,7 +37,7 @@ def _map(**extra):
 
 def _observe(payload, run_map=None, graph=None):
     graph = graph or _line_graph()
-    values, _ = line.observe(run_map or _map(), payload, graph)
+    values, _ = line.observe(run_map or _map(), payload)
     return values, inputs_by_binds(graph, values)
 
 
@@ -78,7 +78,7 @@ def test_unbound_and_foreign_binds_get_no_value():
     g.add("free", "tick", binds="")
     g.add("foreign", "tick", binds="maze.exit")
     g.add("mine", "tick", binds="line.exit")
-    values, _ = line.observe(_map(), {"exitBonus": True}, g.graph)
+    values, _ = line.observe(_map(), {"exitBonus": True})
     assert inputs_by_binds(g.graph, values) == {"mine": True}
 
 
@@ -100,9 +100,8 @@ def test_a_line_entry_run_collapses_ramp_tiles_into_one_ramp():
         "EvacuationAreaLoPIndex": 0,
     }
     run_map = RescueMapFactory(definition=definition)
-    graph = _line_graph()
-    assert len(line.observe(run_map, {}, graph, entry=True)[0]["line.items.ramp"]) == 1
-    assert len(line.observe(run_map, {}, graph)[0]["line.items.ramp"]) == 3
+    assert len(line.observe(run_map, {}, entry=True)[0]["line.items.ramp"]) == 1
+    assert len(line.observe(run_map, {})[0]["line.items.ramp"]) == 3
 
 
 def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a_gap_one():
@@ -115,7 +114,7 @@ def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a
     run_map = RescueMapFactory(definition=definition)
     done = {"tiles": {"0": ["intersection", "gap", "obstacle", "seesaw", "speedbump"]}}
     for payload, ticked in ((done, True), ({}, False)):
-        values, _ = line.observe(run_map, payload, _line_graph())
+        values, _ = line.observe(run_map, payload)
         for kind, rows in (("intersection", 2), ("obstacle", 2), ("seesaw", 2), ("gap", 1)):
             assert values[f"line.items.{kind}"] == [{"done": ticked}] * rows, kind
         assert values["line.items.speedbump"] == [{"done": ticked}]
@@ -123,7 +122,7 @@ def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a
 
 @pytest.mark.parametrize("junk", [-3, "x", None, 10**18, 2.7])
 def test_junk_payloads_still_clean_to_whole_numbers(junk):
-    values, _ = line.observe(_map(), {"LoPs": [junk, junk, junk]}, _line_graph())
+    values, _ = line.observe(_map(), {"LoPs": [junk, junk, junk]})
     for row in values["line.stretches"] + values["line.last_stretch"]:
         assert isinstance(row["lop"], int) and row["lop"] >= 0
     assert isinstance(values["line.lops_total"], int) and values["line.lops_total"] >= 0
@@ -143,7 +142,7 @@ def test_maze_victim_rows_carry_type_state_kits_and_tile_type():
         },
         "LoPs": 2,
     }
-    values, log = maze.observe(run_map, payload, GraphBuilder("maze", "t").graph)
+    values, log = maze.observe(run_map, payload)
     assert values["maze.victims"] == [
         {"type": "smiley", "state": "harmed", "scored": True, "tile": "linear", "kits": 2}
     ]
@@ -165,5 +164,5 @@ def test_simulation_limits_come_from_the_bound_nodes():
         "max_score": None,
         "max_time_seconds": None,
     }
-    values, log = simulation.observe(None, {"score": 5, "minutes": 2, "seconds": 3}, g.graph)
+    values, log = simulation.observe(None, {"score": 5, "minutes": 2, "seconds": 3})
     assert values == {"sim.score": 5, "sim.time": 123} and log["manual_entry"]

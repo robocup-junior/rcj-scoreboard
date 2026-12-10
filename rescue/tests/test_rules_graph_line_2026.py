@@ -181,6 +181,15 @@ def test_the_tiles_after_the_last_checkpoint_pay_nothing():
     assert _run(tiles, tiles={"2": ["checkpoint"]}, LoPs=[0, 0]) == (15, 15)
 
 
+def test_a_stretch_of_0_tiles_counts_as_1_tile_because_the_tiles_field_has_a_lowest_of_1():
+    # A checkpoint on the first tile (path index 0) and another on index 2. Stretch rows: 0 tiles
+    # (0 -> 0) and 2 tiles (0 -> 2). ``in_stretches``'s ``tiles`` field has Lowest 1, so the first row
+    # reads 1 tile: (1 + 2) tiles x 5 per tile (lop 0) = 15, + 5 showed up = 20 (not 10 + 5 = 15).
+    tiles = [_tile(0, cp=True), _tile(1), _tile(2, cp=True)]
+    both = {"0": ["checkpoint"], "2": ["checkpoint"]}
+    assert _run(tiles, tiles=both, LoPs=[0, 0, 0]) == (20, 20)
+
+
 @pytest.mark.parametrize(
     "lops, raw",
     [
@@ -313,7 +322,7 @@ def test_the_unbound_inputs_score_nothing_and_no_time():
     assert sorted(unbound) == ["list1", "time1"]
     run_map = SimpleNamespace(definition=_definition(*TWO_CP))
     payload = {"tiles": BOTH_REACHED, "LoPs": [0, 0], "exitBonus": True}
-    values, _log = line.observe(run_map, payload, LINE_2026)
+    values, _log = line.observe(run_map, payload)
     result = evaluate(LINE_2026, inputs_by_binds(LINE_2026, values))
     assert (result.score, result.raw_score, result.time_seconds) == (85, 85, None)
     # Once something fills list1 it does count: a 2-tile stretch at lop 0 adds 2 x 5 = 10.

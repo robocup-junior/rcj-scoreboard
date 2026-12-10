@@ -32,7 +32,8 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
-from core.people.applications import decidable_requests
+from core.people.applications import decidable_count, decidable_requests
+from core.people.join_links import shown_join_links
 from core.people.models import Person
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
@@ -54,7 +55,7 @@ from core.setup.todo import TodoContext, build_panel, tournament_todo
 from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
-from core.views.join import join_links
+from core.views.join import join_link_context
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
@@ -73,6 +74,9 @@ from core.web.landing import (
     tournament_status,
 )
 from core.web.nav import NextUrlMixin
+
+#: How many upcoming calendar items the staff dashboard lists.
+NEXT_EVENTS = 5
 
 
 class HomeView(TemplateView):
@@ -160,7 +164,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
+        ctx["leagues"] = self.tournament.leagues.annotate(team_count=Count("teams")).order_by(
+            "order", "name"
+        )
         user = self.request.user
         # Visitors and people below the committee get the public page (hero, team finder,
         # league cards); committee and above keep the workspace.
@@ -188,13 +194,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
-        ctx["todo_filter_choices"] = [
-            ("", "all leagues"),
-            *((g["key"], g["label"]) for g in ctx["todo_groups"] if g.get("abbrev")),
-        ]
-        from core.team_events.display import public_events
-
-        ctx["other_events"] = [] if public_view else list(public_events(self.tournament))
+        if not public_view:
+            ctx["next_events"], ctx["events_more"] = self._next_events()
+            ctx["team_total"] = sum(league.team_count for league in ctx["leagues"])
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -208,6 +210,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             # list of what is left (SETUP-6: the old getting-started checklist is gone).
             ctx["wizard_enabled"] = wizard.enabled(self.tournament)
             ctx["wizard_open"] = wizard.open_count(self.tournament)
+            # Hosts decide on the Volunteer applications page (with the roles to give); the
+            # dashboard only says how many wait.
+            ctx["applications_waiting"] = decidable_count(
+                self.request.user, self.tournament.slug, self.staff
+            )
         elif self.request.user.is_authenticated:
             # Committees and other volunteers who may decide requests see them here.
             ctx["decidable_requests"] = decidable_requests(
@@ -216,12 +223,26 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
                 ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
-        ctx["join_links"] = self._member_join_links()
+        ctx["join_links"] = [
+            join_link_context(self.request, link)
+            for link in shown_join_links(self.request.user, self.tournament, self.staff)
+        ]
         ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         # VA-03: someone who already holds a role has no use for "Request to volunteer".
         ctx["can_request_to_volunteer"] = not self.staff.has_role
         ctx["notify"] = self.staff_notify_toggle()
         return ctx
+
+    def _next_events(self):
+        """The next published calendar items that have not ended (``NEXT_EVENTS`` of them), and
+        how many more there are."""
+        from core.team_events.display import public_events
+
+        now = timezone.now()
+        coming = [event for event in public_events(self.tournament) if event.ends_at > now]
+        # The published times replace the draft times used to order the query.
+        coming.sort(key=lambda event: (event.starts_at, event.pk))
+        return coming[:NEXT_EVENTS], max(len(coming) - NEXT_EVENTS, 0)
 
     def _public_context(self):
         """The hero's status and sport chips, and the league cards with their public page."""
@@ -281,20 +302,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ).exists()
         return tasks
 
-    def _member_join_links(self):
-        """Any staff member or referee may recruit referees, if the hosts allow it; never public.
-        None when the tournament's people come from the slot manager: it serves no join links."""
-        tournament, user = self.tournament, self.request.user
-        if (
-            not tournament.show_join_link_to_members
-            or tournament.uses_slot_manager
-            or tournament.is_archived
-            or not user.is_authenticated
-            or not self.has_staff_role
-        ):
-            return []
-        return join_links(self.request, tournament)
-
     def _todo_groups(self):
         """Per league: what is left, what is done and what was dismissed (#386).
 
@@ -318,6 +325,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 groups.append(
                     {
                         "key": league.abbrev if league else "tournament",
+                        "card_id": f"todo-{league.abbrev if league else 'tournament'}",
+                        # Open while something is needed from the viewer, folded otherwise.
+                        "collapsed": not panel.needed_count,
                         "label": label,
                         "abbrev": league.abbrev if league else "",
                         "tournament_wide": league is None,
@@ -490,7 +500,7 @@ class TournamentUpdateView(
         return self.tournament
 
     def get_form_title(self):
-        return "Edit tournament"
+        return "Settings"
 
     def get_success_url(self):
         if wizard.on_step(self.request, self.tournament, "basics"):
@@ -557,7 +567,8 @@ class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, C
         )
 
     def get_cancel_url(self):
-        return self.url("tournament:dashboard")
+        # Delete is started from Settings.
+        return self.url("tournament:edit")
 
     def on_protected(self):
         messages.error(self.request, self.protected_message)

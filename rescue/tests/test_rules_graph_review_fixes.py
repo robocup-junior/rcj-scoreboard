@@ -1,5 +1,5 @@
 """Review fixes of the rule graph editor: a stored 0, wrongly typed settings, the Connect to... list,
-the lock, another editor's save and stored version 1 and 2 graphs in the editor and on the Rules page."""
+the lock, another editor's save and a stored graph in the editor and on the Rules page."""
 
 import copy
 import json
@@ -11,14 +11,14 @@ from django.urls import reverse
 from rescue.rules import library
 from rescue.rules.editor_forms import _targets
 from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, new_node, ports_of
+from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, ports_of
 from rescue.rules.graph.check import check
 from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.graph.fields import current_values, read_settings
 from rescue.rules.graph.nodes import NODE_FUNCS
 from rescue.rules.graph.summary import summaries_json
 from rescue.rules.models import content_hash
-from rescue.tests.graph_builder import GraphBuilder, bundled, set_node
+from rescue.tests.graph_builder import GraphBuilder, bundled, new_node, set_node
 from rescue.tests.test_rules_graph_editor import _editor, _post
 
 pytestmark = pytest.mark.django_db
@@ -36,7 +36,7 @@ def test_a_number_of_zero_is_zero_not_missing_and_makes_the_score_zero():
     b.link("times.out", "round.in")
     b.link("round.out", "final.score")
     assert check(b.graph) == [] and evaluate(b.graph, {}).score == 0
-    changed, found = read_settings(model.node(b.graph, "zero"), b.graph, {"value": "0.0"})
+    changed, found = read_settings(model.node(b.graph, "zero"), {"value": "0.0"})
     assert found == {} and changed["settings"]["value"] == "0"
 
 
@@ -75,9 +75,9 @@ def test_a_wrong_typed_setting_is_refused_by_the_check_and_never_raises(type_, s
     # Everything that reads a stored graph tolerates it.
     summaries_json(graph)
     node = graph["nodes"][-1]
-    current_values(node, graph)
-    read_settings(node, graph, {"label": "x"})
-    read_settings(node, graph, {"label": "x", **{k: [{"value": "1"}] for k in setting}})
+    current_values(node)
+    read_settings(node, {"label": "x"})
+    read_settings(node, {"label": "x", **{k: [{"value": "1"}] for k in setting}})
 
 
 def test_the_bundled_rule_sets_have_no_setting_type_problem():

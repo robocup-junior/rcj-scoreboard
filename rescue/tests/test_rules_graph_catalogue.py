@@ -5,11 +5,11 @@ from rescue.rules.graph.catalogue import (
     NODE_TYPES,
     can_connect,
     describe,
-    new_node,
     port_of,
     ports_of,
 )
-from rescue.rules.graph.units import from_milli, parse_decimal, to_milli
+from rescue.rules.graph.units import parse_decimal
+from rescue.tests.graph_builder import new_node
 
 INPUTS = {"tick", "ticks", "count", "capped", "list", "time"}
 CALCS = {
@@ -164,15 +164,6 @@ def test_canonical_drops_pos_only():
 def test_canonical_never_raises_on_what_is_stored(bad):
     out = model.canonical(bad)
     assert out == bad or out == {"nodes": [1, None, {}]}
-
-
-def test_to_milli_takes_three_decimals_and_refuses_four():
-    assert to_milli("1.25") == 1250 and to_milli("1,5") == 1500
-    assert from_milli(1250) == "1.25" and from_milli(2000) == "2"
-    with pytest.raises(ValueError, match="3 decimals"):
-        to_milli("1.2345")
-    with pytest.raises(ValueError):
-        to_milli("abc")
 
 
 def test_normalize_binds_clears_a_bind_on_a_calculation_node():

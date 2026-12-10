@@ -38,15 +38,22 @@
       else lines.push(fill(S.link_waits_no_roles, { link: l.label }));
     });
     if (!live.length) lines.push(S.links_none);
-    lines.push(show ? (live.length ? S.shown_on : S.shown_on_no_link) : S.shown_off);
+    if (!show) lines.push(S.shown_off);
+    else if (!live.length) lines.push(S.shown_on_no_link);
+    else lines.push(v2v ? S.shown_on : S.shown_on_staff);
 
     var waitSource = formOpen || live.some(function (l) { return !l.at_once; });
-    var direct = show && live.some(function (l) { return l.at_once; });
+    // A link naming several sports is shown only to people who hold all of them.
+    var direct = show && live.some(function (l) { return l.at_once && l.sports <= 1; });
     var warning = "", note = "";
     if (v2v && !waitSource && !direct) {
       warning = S.warning;
-      var hidden = live.filter(function (l) { return l.at_once; }).map(function (l) { return l.label; });
-      if (hidden.length) warning += " " + fill(S.warning_hidden_link, { links: hidden.join(", ") });
+      var atOnce = live.filter(function (l) { return l.at_once; }).map(function (l) { return l.label; });
+      if (atOnce.length && show && !model.is_archived) {
+        warning = fill(S.warning_limited_links, { links: atOnce.join(", ") });
+      } else if (atOnce.length) {
+        warning += " " + fill(S.warning_hidden_link, { links: atOnce.join(", ") });
+      }
     } else if (!v2v && !waitSource && !direct) {
       note = S.note;
     }
