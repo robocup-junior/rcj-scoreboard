@@ -94,6 +94,18 @@ def test_the_hours_tick_moves_the_tables_hours_too(host_client, tournament, stag
     assert FieldAvailability.objects.filter(field=spare).exists()
 
 
+def test_a_table_out_moves_every_match_or_none(host_client, tournament, stage, tables):
+    # SSC-073: one match that cannot go to the spare keeps all of them on the broken table.
+    broken, spare = tables
+    clash, fine = on(stage, broken, 10), on(stage, broken, 11)
+    on(stage, spare, 10)  # the spare is busy at 10:00
+    body = dict(source=broken.pk, target=spare.pk, since=local(tournament, 10), availability="swap")
+    data = move(host_client, tournament, **body).json()
+    assert data["ok"] and data["applied"] is False
+    assert [r["id"] for r in data["refused"]] == [clash.pk]
+    assert {Match.objects.get(pk=m.pk).field for m in (clash, fine)} == {broken}
+
+
 def test_every_status_is_listed(host_client, tournament, stage, tables):
     broken, spare = tables
     ok = on(stage, broken, 10)
