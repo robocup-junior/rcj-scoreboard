@@ -36,37 +36,50 @@ def default_name(template_key: str) -> str:
 
 
 def library_row(template_key: str) -> ChecklistTemplate | None:
-    """The site library row of the rulebook category ``template_key`` (the first by name when a
-    category has several). Reads only; ``ensure_library_row`` loads what is missing. ``None``
-    for a category without one."""
+    """The site library row of the rulebook category ``template_key`` (the oldest when several
+    carry it). Only the bundled templates and the rows of a category loaded from them carry a
+    key: a library Copy has none. Reads only; ``ensure_library_row`` loads what is missing.
+    ``None`` for a category without one."""
     return (
         ChecklistTemplate.objects.filter(
             tournament__isnull=True, archived=False, template_key=template_key
         )
-        .order_by("name")
+        .order_by("pk")
         .first()
     )
 
 
 def ensure_library_row(template_key: str) -> ChecklistTemplate | None:
-    """``library_row``, loading the bundled library first when no row has that key and the
-    bundle has it (an admin's own templates do not stop the rulebook ones from loading)."""
-    from inspection.library import bundled, import_bundled
+    """``library_row``, loading the bundled templates of that category that are missing (and only
+    those: no other row is touched) when no row has the key."""
+    from inspection.library import load_missing
 
     row = library_row(template_key)
-    if row is None and any(t["template_key"] == template_key for t in bundled()):
-        import_bundled()
+    if row is None and load_missing(template_key):
         row = library_row(template_key)
     return row
 
 
 def rulebook_criteria(category: str) -> list:
     """The checks of the library row of ``category``: what an inspection without a checklist of
-    its own is read against. Empty when the category has no row."""
+    its own is read against. With every row of the category deleted, the checks of its bundled
+    template, read from the file (nothing is written); empty for a category with neither."""
     row = library_row(category)
-    if row is None:
-        return []
-    return [c for c in (item.criterion() for item in row.items.all() if item.active) if c]
+    if row is not None:
+        items = list(row.items.all())
+    else:
+        from inspection.library import ITEM_FIELDS, bundled
+
+        entry = min(
+            (t for t in bundled() if t["template_key"] == category),
+            key=lambda t: t["name"],
+            default=None,
+        )
+        items = [
+            ChecklistItem(key=d["key"], **{f: d[f] for f in ITEM_FIELDS})
+            for d in (entry["items"] if entry else [])
+        ]
+    return [c for c in (item.criterion() for item in items if item.active) if c]
 
 
 @transaction.atomic
@@ -165,18 +178,22 @@ def copy_row_fields(source: ChecklistTemplate) -> dict:
 
 @transaction.atomic
 def copy_checklist(
-    source, tournament, name, *, link=None, archived=False, sport=None
+    source, tournament, name, *, link=None, archived=False, sport=None, template_key=None
 ) -> ChecklistTemplate:
     """A copy of ``source`` in ``tournament`` called ``name`` (the caller made sure it is free),
     with its items, in ``sport`` (the source's by default); ``link`` is the library row it counts
-    as copied from. One row at a time, so each reaches the audit log."""
+    as copied from; ``template_key`` replaces the source's rulebook category when given. One row
+    at a time, so each reaches the audit log."""
     copy = ChecklistTemplate.objects.create(
         tournament=tournament,
         source=link,
         name=name,
         sport=sport or source.sport,
         archived=archived,
-        **copy_row_fields(source),
+        **{
+            **copy_row_fields(source),
+            **({} if template_key is None else {"template_key": template_key}),
+        },
     )
     for item in source.items.all():
         ChecklistItem.objects.create(checklist=copy, **item.as_dict())

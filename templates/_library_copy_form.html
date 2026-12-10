@@ -1,0 +1,4 @@
+{# The "Copy" row action of a site template library page. Needs: route (the library's LibraryCopyView route name) and pk (the row). #}
+<form method="post" action="{% url route pk=pk %}" class="d-inline">{% csrf_token %}
+  <button type="submit" class="btn btn-sm btn-outline-secondary">Copy</button>
+</form>

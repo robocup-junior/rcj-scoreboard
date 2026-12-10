@@ -1,21 +1,23 @@
-"""The site checklist library (site admins only): the list, "Load the RCJ templates" and the item
-editor. A tournament copies a row from the Library card of its Checklists tab; editing a row
-never touches a copy."""
+"""The site checklist library (site admins only): the list, "Load the RCJ templates", Copy, Delete
+and the item editor. A tournament copies a row from the Library card of its Checklists tab;
+editing a row never touches a copy."""
 
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.views import View
 from django.views.generic import TemplateView
 
 from core.shorturl import SiteAdminRequiredMixin
+from core.web.library_copy import LibraryCopyView
 from core.web.saved_filters import FilterSpec, clean_text, filter_bar_context, resolve_filters
 from inspection import checklists as lists
 from inspection.editor import ChecklistEditor
 from inspection.library import import_bundled
 from inspection.nav import HUB_SPORTS, SITE_CHECKLISTS_LIST
-from inspection.templates_lib import library_rows
+from inspection.templates_lib import copy_in_library, library_rows
 
 
 class LibraryView(SiteAdminRequiredMixin, TemplateView):
@@ -88,6 +90,35 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
             return redirect("inspection:library")
         messages.success(request, f"Created the template {row.name}.")
         return redirect("inspection:library_edit", pk=row.pk)
+
+
+class LibraryCopyRowView(LibraryCopyView):
+    """ "Copy" on the site library: a new library checklist, opened in its editor."""
+
+    edit_route = "inspection:library_edit"
+
+    def rows(self):
+        return library_rows()
+
+    def copy(self, row):
+        return copy_in_library(row)
+
+
+class LibraryDeleteView(SiteAdminRequiredMixin, View):
+    """Delete a library checklist. No point or recorded inspection belongs to a library row, so it
+    always goes; tournament copies stay as they are and only lose their "Update from library"
+    (their ``source`` is cleared), as for the other libraries. A rulebook category resolves to
+    its bundled row (``checklists.library_row``): once every row of a category is gone, the
+    checks are read from the bundled file and the next league of that category loads only the
+    missing bundled template."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        row = get_object_or_404(library_rows(), pk=kwargs["pk"])
+        row.delete()
+        messages.success(request, f"Deleted {row.name}.")
+        return redirect("inspection:library")
 
 
 class LibraryEditView(SiteAdminRequiredMixin, TemplateView):

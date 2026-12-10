@@ -436,6 +436,10 @@ ROOT = {
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,
     "interviews:library_delete": R_NONE,
+    "interviews:library_copy": R_NONE,
+    "documents:type_copy": R_NONE,
+    "inspection:library_copy": R_NONE,
+    "inspection:library_delete": R_NONE,
     "core:shortlink_redirect": R_NONE,
     "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
