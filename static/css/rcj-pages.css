@@ -441,6 +441,7 @@
     min-height: 40px;
     padding: 9px 14px;
   }
+  .table.stack > tbody > tr > td.shortlink-actions .btn { min-height: 44px; }
 }
 
 .st-footnote { margin: 0; padding: .5rem 1rem; }
