@@ -6,8 +6,9 @@
   // Each [data-league-type-<type>-config] panel is shown+enabled only
   // when league_type equals <type>; hidden+disabled otherwise. Panels
   // for league types not present in the DOM are simply skipped. A type may have several
-  // panels (Soccer: the Hours block's Grid start and the soccer settings).
-  const panels = ["soccer", "rescue"]
+  // panels (Soccer: the Hours block's Grid start and the soccer settings; on Add league each
+  // type also has its "Start from" list). Nothing picked yet shows none of them.
+  const panels = ["soccer", "rescue", "onstage"]
     .flatMap((type) =>
       Array.from(document.querySelectorAll(`[data-league-type-${type}-config]`)).map((el) => ({ type, el })),
     );
