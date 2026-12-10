@@ -55,6 +55,9 @@ def test_a_request_the_closed_context_abandoned_is_done_before_the_flush(
 
 
 def test_the_flush_found_the_live_server_idle():
+    # Reads what the test above recorded at its flush, so it only means something after it.
+    if _flush["inflight"] is None and not _flush["counts"]:
+        pytest.skip("needs the abandoned-request test before it in the same run")
     assert _flush["counts"] == [0]
 
 
