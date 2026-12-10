@@ -167,4 +167,19 @@ class Migration(migrations.Migration):
             model_name='runperson',
             constraint=models.UniqueConstraint(fields=('run', 'user', 'role'), name='rescue_runperson_run_user_role_uniq'),
         ),
+        migrations.CreateModel(
+            name='RescueOverallOverride',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('place', models.PositiveIntegerField(validators=[django.core.validators.MinValueValidator(1)])),
+                ('reason', models.CharField(max_length=200)),
+                ('set_at', models.DateTimeField(auto_now=True)),
+                ('league', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_overall_overrides', to='core.league')),
+                ('set_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
+                ('team', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_overall_overrides', to='core.team')),
+            ],
+            options={
+                'constraints': [models.UniqueConstraint(fields=('league', 'team'), name='rescue_overall_override_league_team')],
+            },
+        ),
     ]

@@ -148,6 +148,15 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the Rescue place overrides
+
+Organizers can set a team's place in a Rescue league's Overall ranking by hand, which adds the
+table `rescue_rescueoveralloverride`. Until the first production deploy the table lives in rescue
+`0001_initial`, not in a new migration, so `migrate` does nothing on a database that already has
+rescue `0001` applied, and the Rescue Ranking page and the public standings of a Rescue league
+then fail on the missing table. Such a database (the Portainer test stack, local demos) is wiped
+(`down -v`) and migrated fresh. Nothing is deployed yet.
+
 ## Notes for the CMS import removal (#612)
 
 The `import_cms` command is gone, and with it the unused `RescueRun.external_ref` column. Until

@@ -402,6 +402,39 @@ class RescuePublishedRound(models.Model):
         return f"{self.stage}: {self.round.name}"
 
 
+class RescueOverallOverride(models.Model):
+    """An organizer's hand-set place for a team in a Rescue league's Overall ranking (RNK-021),
+    set on the Ranking page's Overall tab. A run stage's place is a ``core.PlaceOverride``.
+
+    The computed ranking is never changed; this row only changes the place shown, next to an
+    "overridden" mark. A reason is required; deleting the row is "Reset to computed". Both are
+    audit-logged (the reason is in the entry).
+    """
+
+    league = models.ForeignKey(
+        "core.League", on_delete=models.CASCADE, related_name="rescue_overall_overrides"
+    )
+    team = models.ForeignKey(
+        "core.Team", on_delete=models.CASCADE, related_name="rescue_overall_overrides"
+    )
+    place = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    reason = models.CharField(max_length=200)
+    set_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    set_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["league", "team"], name="rescue_overall_override_league_team"
+            )
+        ]
+
+    def __str__(self):
+        return f"RescueOverallOverride({self.league_id}, {self.team_id}, {self.place})"
+
+
 # Technical Challenge feature — model physically lives in
 # rescue/technical_challenge.py (alongside its view), per the migration
 # plan's file layout. The bare import registers it for migration autodetection.
@@ -415,5 +448,6 @@ for _model, _path, _options in (
     (RunPerson, "run__stage__league__tournament", {}),
     (RescuePublishing, "league__tournament", {}),
     (RescuePublishedRound, "stage__league__tournament", {}),
+    (RescueOverallOverride, "league__tournament", {}),
 ):
     audit_register(_model, tournament=_path, **_options)

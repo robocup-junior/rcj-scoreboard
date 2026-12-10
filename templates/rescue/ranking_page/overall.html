@@ -7,7 +7,7 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" overall=card.overall %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">Each part counts with its weight in percent; the weights add up to 100%. When the league's interview counts toward the ranking, the interviews are a part too (0% unless set); when it stops counting while it still has a weight, it shows as not counting and gives every team 0 until you move its weight. A team with no runs, score, scored document or interview score gets 0 for that part and is marked incomplete.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">Each part counts with its weight in percent; the weights add up to 100%. When the league's interview counts toward the ranking, the interviews are a part too (0% unless set); when it stops counting while it still has a weight, it shows as not counting and gives every team 0 until you move its weight. A team with no runs, score, scored document or interview score gets 0 for that part and is marked incomplete. <strong>Override place</strong> sets a team's place by hand, with a reason; the totals stay as computed, and the public sees the place you set with an "overridden" mark, never the reason.</p>{% endif %}
   <form method="post" id="rank-overall-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Overall weights of {{ card.league.abbrev }}">{% csrf_token %}
     <input type="hidden" name="action" value="save_overall">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
@@ -43,7 +43,7 @@
       <tbody>
       {% for row in overall.rows %}
         <tr>
-          <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}</td>
+          <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}{% include "rescue/ranking_page/_place_override.html" with league=card.league %}</td>
           <th scope="row">{{ row.team.name }}</th>
           {% for part_key, value in row.values.items %}<td class="text-end" data-sort-value="{{ value|floatformat:'4u' }}">{{ value|floatformat:2 }}</td>{% endfor %}
           <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{{ row.total|floatformat:2 }}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
