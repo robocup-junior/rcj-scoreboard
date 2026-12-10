@@ -55,6 +55,7 @@ def _kw(stage, **extra):
     [
         "tournament:stage_generate_fixtures_confirm",
         "tournament:stage_next_round_confirm",
+        "tournament:stage_regenerate_round",
         "tournament:stage_autoplace_confirm",
     ],
 )

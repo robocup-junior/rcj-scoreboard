@@ -248,6 +248,7 @@ LOCKED = frozenset(
         "tournament:stage_plan_fixtures_confirm",
         "tournament:stage_next_round",
         "tournament:stage_next_round_confirm",
+        "tournament:stage_regenerate_round",
         "tournament:stage_autoplace_confirm",
         "tournament:team_create",
         "tournament:team_edit",

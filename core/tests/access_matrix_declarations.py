@@ -187,6 +187,7 @@ CAPABILITIES = {
     "tournament:stage_plan_fixtures_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:stage_next_round": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:stage_next_round_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:stage_regenerate_round": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:stage_autoplace_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:stage_autoplace_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:team_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),

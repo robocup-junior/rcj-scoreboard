@@ -615,12 +615,14 @@ def reach_world(public: bool):
 
     The shared world (also used by the access matrix) is left alone; these are only added here:
 
-    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss; the League page
-      offers "Generate next stage now" only on the last stage)
+    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss B, Swiss; the
+      League page offers "Generate next stage now" only on the last stage)
     * a Swiss stage with round 1 generated (so its team list is locked) and reported, rounds
       left: the fixtures page offers "Next round", the League page "Generate next stage now" and
       "Unlock the team list", and the to-do list offers "Generate round 2" (``stage_next_round``,
       ``stage_next_round_confirm``, ``stage_create_next``, ``stage_unfreeze``);
+    * a Swiss stage with round 1 generated and no results yet: its fixtures page offers
+      "Regenerate round 1" (``stage_regenerate_round``);
     * a finished round-robin stage that a later stage takes teams from: the League page's
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
@@ -657,6 +659,13 @@ def reach_world(public: bool):
     generate_swiss_round(swiss)
     for match in swiss.matches.all():
         report_match(match, 1, 0)
+    unplayed = StageFactory(
+        league=league, name="Swiss B", stage_type=STAGE_TYPE_SWISS, order=base + 15
+    )
+    SoccerStageConfigFactory(stage=unplayed, swiss_rounds=3)
+    for _ in range(4):
+        StageEntryFactory(stage=unplayed)
+    generate_swiss_round(unplayed)
 
     group = StageFactory(league=league, name="Group", order=base + 10)
     SoccerStageConfigFactory(stage=group)

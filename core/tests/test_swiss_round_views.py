@@ -321,7 +321,7 @@ class TestPostRefusesFailingPreconditions:
 
 class TestPostGeneratorErrors:
     def _boom(self, monkeypatch, exc):
-        def boom(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
+        def boom(stage, *, actor=None, fingerprint=None, edits=None, **_kwargs):
             raise exc
 
         monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom)

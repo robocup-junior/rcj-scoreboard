@@ -26,6 +26,13 @@
       <li>Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).</li>
     </ul>
     <p class="mt-2 mb-0">A to-do stays on the dashboard until none of these matches is open.</p>
+    {% if regenerate_round and "schedule.edit" in caps %}
+      <p class="mt-2 mb-0" id="withdraw-regenerate">
+        Round {{ regenerate_round.index }} has no results yet, so you can also
+        <a href="{% url 'tournament:stage_regenerate_round' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}?bench={{ entry.team.pk }}">withdraw {{ entry.team.name }} and regenerate round {{ regenerate_round.index }}</a>
+        with the teams still playing. You review the new pairings before anything changes.
+      </p>
+    {% endif %}
   {% else %}
     <p class="mb-0">{{ entry.team.name }} has no open matches in {{ stage.name }}.</p>
   {% endif %}
