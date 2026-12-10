@@ -702,11 +702,20 @@ def event_can_publish(event: TeamEvent) -> bool:
     return event.status != TeamEvent.Status.CANCELLED or event.published_at is not None
 
 
+def location_warning(event: TeamEvent) -> str:
+    """What publishing warns about an event that is not a venue event and holds no location
+    (PB-01): a warning, never a refusal. ``""`` when there is nothing to warn about."""
+    if event.is_venue or event.field_ids:
+        return ""
+    return f"{event.name} does not have a location set."
+
+
 def publish_events(
     tournament, events: Iterable[TeamEvent], action: str = "publish"
 ) -> list[TeamEvent]:
-    """Publish, republish or take back events (``core.publish.state``), each checked like a
-    save: refuses the whole batch if an event that is not a venue event has no place or table."""
+    """Publish, republish or take back events (``core.publish.state``): refuses the whole batch
+    if one is a cancelled draft. An event without a location is published too; the publish
+    pop-up warns about it first (``location_warning``)."""
     from core.publish import state as publish_state
 
     with transaction.atomic():
@@ -722,8 +731,6 @@ def publish_events(
             for row in rows:
                 if not event_can_publish(row):
                     errors.append(f"{row.name}: a cancelled draft cannot be published.")
-                if not row.is_venue and not row.field_ids:
-                    errors.append(f"{row.name}: no location or field yet.")
         if errors:
             raise TeamEventError(errors)
         changed = publish_state.set_published(rows, action)

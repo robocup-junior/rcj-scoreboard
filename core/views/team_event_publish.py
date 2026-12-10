@@ -16,6 +16,7 @@ from core.team_events.service import (
 )
 from core.team_events.writes import (
     event_can_publish,
+    location_warning,
 )
 from core.views.team_event import _archived, _EventAccessMixin
 
@@ -87,6 +88,8 @@ class TeamEventPublishView(_EventAccessMixin, View):
                 "events": events,
                 "matches": matches,
                 "error": error,
+                # Published anyway; the button says so (PB-01).
+                "location_warnings": [w for e in events if (w := location_warning(e))],
                 "cancel_url": self.url("tournament:calendar"),
             },
             status=status,

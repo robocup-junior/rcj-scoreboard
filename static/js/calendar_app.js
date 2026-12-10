@@ -1957,6 +1957,9 @@
         info = r.json;
       } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; }
       if (!info.items.length) { toast('Nothing to publish: the selected items are published and unchanged.', 'ok'); return; }
+      // PB-01: an item without a location is a warning, never a refusal.
+      const noPlace = info.items.map((i) => i.no_location).filter(Boolean);
+      if (noPlace.length && !(await ask(noPlace, { button: 'Publish without location' })).ok) return;
       const dlg = $('#cal2-publish');
       const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
       $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'change' : 'changes');
