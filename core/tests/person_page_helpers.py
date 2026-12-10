@@ -53,7 +53,7 @@ def person_page_data(person, card=None, **fields) -> dict:
         "experience": list(person.experience.values_list("pk", flat=True)),
         "disciplines": person.discipline_list,
         "assigned_roles": sorted(assigned_tokens([person])[person.pk]),
-        "confirm_availability": "on",  # a day left out goes, as the box allows
+        "confirm_availability": "keep",  # a day left out goes; its matches stay assigned
         "confirm_referee": "on",  # the last referee role may go, as the box allows
         **availability_initial(day_picks(person)),
     }
