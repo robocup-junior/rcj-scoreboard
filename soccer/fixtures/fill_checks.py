@@ -118,7 +118,12 @@ def fill_problems(stage, proposal, now=None) -> list[FillProblem]:
                 )
             )
         notice = short_notice_gap(row.stage.league)
-        if notice > datetime.timedelta(0) and now <= start < now + notice:
+        if start < now:
+            # Instead of "starts less than N minutes from now" (Q53 b): confirmed the same way.
+            found.append(
+                FillProblem(registry.SHORT_NOTICE, row.code, registry.sentence(registry.PAST_START))
+            )
+        elif notice > datetime.timedelta(0) and start < now + notice:
             minutes = row.stage.league.tournament.schedule_template.short_notice_minutes
             found.append(
                 FillProblem(
