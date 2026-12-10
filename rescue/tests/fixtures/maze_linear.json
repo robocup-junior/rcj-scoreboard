@@ -1,5 +1,5 @@
 {
- "source": {"repo":"robocup-junior/rcj-rescue-cms","path":"public/javascripts/admin/mapEditor/mazeLinear.js","commit":"b36fd4ad55fa148734f1c5bb7ad2c79ca8cad66c","how":"linear and reachable are what that file computes (run with node) for each map; random cases come from a seeded generator"},
+ "source": {"repo":"robocup-junior/rcj-rescue-cms","path":"public/javascripts/admin/mapEditor/mazeLinear.js","commit":"b36fd4ad55fa148734f1c5bb7ad2c79ca8cad66c","how":"linear and reachable are what that file computes (run with node) for each map; random cases come from a seeded generator; scripts/gen_maze_linear_fixtures.js makes this file"},
  "cases": [
   {"name":"open 5x5: outer ring linear, middle floating","floors":[["+-+-+-+-+-+","|S        |","+ + + + + +","|         |","+ + + + + +","|         |","+ + + + + +","|         |","+ + + + + +","|         |","+-+-+-+-+-+"]],"elevators":{},"linear":[["LLLLL","LL..L","L...L","L...L","LLLLL"]],"reachable":[["RRRRR","RRRRR","RRRRR","RRRRR","RRRRR"]]},
   {"name":"walls joined to the outer wall make the tiles next to them linear","floors":[["+-+-+-+-+-+","|S  |     |","+ + + + + +","|   |     |","+ + +-+ + +","|         |","+ + + + + +","|         |","+ + + + + +","|         |","+-+-+-+-+-+"]],"elevators":{},"linear":[["LLLLL","LLLLL","LLLLL","L...L","LLLLL"]],"reachable":[["RRRRR","RRRRR","RRRRR","RRRRR","RRRRR"]]},

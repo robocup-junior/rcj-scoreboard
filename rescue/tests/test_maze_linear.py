@@ -5,8 +5,8 @@ character is one cell of the lattice (x = column, y = row); ``-`` and ``|`` are 
 start tile, ``B`` a black tile, ``+`` and a space are nothing. Results are read per tile row:
 ``L`` linear, ``.`` floating; ``R`` reachable. ``fixtures/maze_linear.json`` holds 78 maps (the
 CMS cases and seeded random ones, with black tiles, several floors and elevators) and what the
-CMS's own ``mazeLinear.js`` computes for each, run with node; the same file is checked against the
-JavaScript port in ``tests/browser/test_rescue_maze_linear.py``.
+CMS's own ``mazeLinear.js`` computes for each, run with node (``scripts/gen_maze_linear_fixtures.js``
+makes the file); the same file is checked against the JavaScript port in ``tests/browser/test_rescue_maze_linear.py``.
 """
 
 import json
