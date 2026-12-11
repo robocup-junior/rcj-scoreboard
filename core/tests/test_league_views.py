@@ -535,7 +535,7 @@ def test_up_next_day_heads_use_the_tournament_timezone(client, public_tournament
     public_tournament.timezone = "Australia/Sydney"
     public_tournament.save(update_fields=["timezone"])
     for hour in (13, 15):
-        start = datetime.datetime(2026, 6, 27, hour, 0, tzinfo=datetime.UTC)
+        start = datetime.datetime(2099, 6, 27, hour, 0, tzinfo=datetime.UTC)
         MatchFactory(stage=stage, scheduled_start=start)
     body = client.get(_league_url("league_detail", stage.league)).content.decode()
     assert body.count("upnext-dayhead") == 2
