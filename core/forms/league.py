@@ -390,11 +390,13 @@ class LeagueForm(forms.ModelForm):
         # Tables are a soccer notion.
         if cleaned.get("league_type") != League.Type.SOCCER:
             cleaned["table_type"] = ""
-        # Hours equal to the tournament's are the same as none: store none, so the league keeps
-        # following the tournament.
+        # An inherited window shown unchanged keeps following the tournament. Hours the league
+        # already stores stay stored, even when they match the tournament's current hours.
         window = self.tournament_window
         if (
             window is not None
+            and self.instance.day_starts_at is None
+            and self.instance.day_ends_at is None
             and cleaned.get("day_starts_at") == window.starts_at
             and cleaned.get("day_ends_at") == window.ends_at
         ):

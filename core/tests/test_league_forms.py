@@ -153,6 +153,76 @@ def test_one_grid_start_for_every_soccer_league_from_the_league_settings():
         assert league_grid_anchor(league, [datetime.time(8)]) == datetime.time(10, 30)
 
 
+def test_saving_untouched_suggested_hours_applies_them(tournament):
+    tournament.day_starts_at = tournament.day_ends_at = None
+    tournament.save()
+    shown = LeagueForm(tournament=tournament)
+    form = LeagueForm(
+        tournament=tournament,
+        data=_soccer(**{name: shown[name].value() for name in ("day_starts_at", "day_ends_at")}),
+    )
+    assert form.is_valid(), form.errors
+    form.instance.tournament = tournament
+    form.instance.order = 1
+    league = form.save()
+    league.refresh_from_db()
+    assert (league.day_starts_at, league.day_ends_at) == (datetime.time(9), datetime.time(17))
+    assert league.time_window().starts_at == datetime.time(9)
+    assert league.time_window().ends_at == datetime.time(17)
+
+
+@pytest.mark.parametrize("stored_start", [datetime.time(9), datetime.time(10)])
+def test_saving_explicit_hours_equal_to_tournament_keeps_them(stored_start):
+    tournament = _tournament_with_hours()
+    league = LeagueFactory(
+        tournament=tournament, day_starts_at=stored_start, day_ends_at=datetime.time(17)
+    )
+    form = LeagueForm(
+        instance=league,
+        tournament=tournament,
+        data=_soccer(
+            name=league.name, abbrev=league.abbrev, day_starts_at="09:00", day_ends_at="17:00"
+        ),
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    league.refresh_from_db()
+    assert (league.day_starts_at, league.day_ends_at) == (datetime.time(9), datetime.time(17))
+    tournament.day_starts_at, tournament.day_ends_at = datetime.time(8), datetime.time(18)
+    tournament.save()
+    league.refresh_from_db()
+    assert league.time_window().starts_at == datetime.time(9)
+    assert league.time_window().ends_at == datetime.time(17)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_league_hours_can_keep_or_restore_inheritance(explicit):
+    tournament = _tournament_with_hours()
+    league = LeagueFactory(
+        tournament=tournament,
+        day_starts_at=datetime.time(9) if explicit else None,
+        day_ends_at=datetime.time(17) if explicit else None,
+    )
+    shown = LeagueForm(instance=league, tournament=tournament)
+    hours = {
+        name: "" if explicit else shown[name].value() for name in ("day_starts_at", "day_ends_at")
+    }
+    form = LeagueForm(
+        instance=league,
+        tournament=tournament,
+        data=_soccer(name=league.name, abbrev=league.abbrev, **hours),
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    league.refresh_from_db()
+    assert (league.day_starts_at, league.day_ends_at) == (None, None)
+    tournament.day_starts_at, tournament.day_ends_at = datetime.time(8), datetime.time(18)
+    tournament.save()
+    league.refresh_from_db()
+    assert league.time_window().starts_at == datetime.time(8)
+    assert league.time_window().ends_at == datetime.time(18)
+
+
 # -- standings defaults (P-S6) ------------------------------------------------------------------
 
 
