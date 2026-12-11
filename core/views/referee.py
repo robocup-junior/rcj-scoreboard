@@ -218,9 +218,10 @@ class _ScheduleMixin:
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         referee = self.get_referee()
-        assignments = list(referee_assignments_qs([referee.pk]))
-        if not self.sees_working_values():
-            assignments = published_assignments(assignments)
+        if self.sees_working_values():
+            assignments = list(referee_assignments_qs([referee.pk]))
+        else:
+            assignments = published_assignments([referee.pk])
         upcoming, unscheduled, past = partition_assignments(assignments)
         ctx.update(
             referee=referee,
@@ -284,7 +285,9 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["conflict_notices"] = referee_notices(ctx["referee"])
+        # Only for the matches the list shows: an assignment not published yet has no notice.
+        shown = {a.match_id for key in ("upcoming", "unscheduled", "past") for a in ctx[key]}
+        ctx["conflict_notices"] = referee_notices(ctx["referee"], shown)
         ctx["notify"] = own_toggle(self.request.user, self.tournament)
         ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
         ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
