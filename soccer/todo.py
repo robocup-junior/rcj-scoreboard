@@ -175,7 +175,8 @@ def load(ctx: TodoContext) -> SoccerData:
         },
         clash_notices=clash_notices(ctx.tournament),
         closed_hours=outside_hours(ctx.tournament),
-        rest_predictions=predicted_rest_problems(ctx.tournament, stages),
+        # Optional items only: never a next step, so pages that only pick one skip it.
+        rest_predictions=predicted_rest_problems(ctx.tournament, stages) if setup else [],
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
         # Only people with a role read the unpublished-changes count (V8-20).

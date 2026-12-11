@@ -38,7 +38,9 @@ def open_hours_hint(hours, pitch, windows, start) -> str:
     day = start.astimezone(tz).date()
     same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
     if not same_day:
-        return f" {pitch.name} has no hours on {day:%a %d %b}."
+        reasons = hours.cut_reasons(day, None, None)
+        hint = f" {pitch.name} has no hours on {day:%a %d %b}."
+        return f"{hint} {reasons}" if reasons else hint
     spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
     reasons = hours.cut_reasons(
         day, same_day[0][0].astimezone(tz).time(), same_day[-1][1].astimezone(tz).time()

@@ -114,7 +114,11 @@ class SoccerFeed:
         locked = ctx.tournament.is_archived
         referees_needed = _referees_needed(ctx)
         # A match in closed hours is outlined red for those who can move it (SSC-038).
-        closed = dict(outside_hours(ctx.tournament, [m for m in rows if edit[m.stage.league_id]]))
+        closed = (
+            {}
+            if locked
+            else dict(outside_hours(ctx.tournament, [m for m in rows if edit[m.stage.league_id]]))
+        )
         for match in rows:
             league = match.stage.league
             group_key, group = group_label(match)

@@ -124,3 +124,40 @@ def test_hours_painted_by_hand_give_no_reason(stage):
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([change(match, table, at(tournament, 9))])
     assert "10:30-12:00" in str(caught.value) and "because" not in str(caught.value)
+
+
+def test_a_ceremony_moved_after_the_cut_gives_no_stale_reason(host_client, cut):
+    tournament, _table, match = cut
+    ceremony = tournament.team_events.get(name__icontains="opening")
+    ceremony.starts_at += datetime.timedelta(hours=5)
+    ceremony.ends_at += datetime.timedelta(hours=5)
+    ceremony.save()
+    problem = _calendar_match(host_client, match)["problem"]
+    assert "does not fit inside one of the field's Hours" in problem
+    assert "because" not in problem
+
+
+def test_a_cut_that_closes_the_whole_day_names_the_ceremony(stage):
+    from soccer.models import FieldAvailability
+
+    tournament = stage.league.tournament
+    table = FieldFactory(tournament=tournament, name="Table 1")
+    last = tournament.end_date
+    FieldAvailability.objects.create(
+        field=table, date=last, starts_at=datetime.time(16), ends_at=datetime.time(17)
+    )
+    created, errors = breaks_setup.create(tournament, {"award": "15:00"})
+    assert not errors and len(created) == 1
+    match = pending_match(stage)
+    late = datetime.datetime.combine(last, datetime.time(16), at(tournament, 9).tzinfo)
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([change(match, table, late)])
+    assert "has no hours on" in str(caught.value)
+    assert "It closes early because the Award / closing ceremony starts at 15:00." in str(
+        caught.value
+    )
+
+
+def test_people_who_only_view_the_schedule_get_no_flag(schedule_viewer_for, cut):
+    tournament, _table, match = cut
+    assert "problem" not in _calendar_match(schedule_viewer_for(tournament), match)

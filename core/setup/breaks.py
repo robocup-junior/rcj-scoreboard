@@ -353,15 +353,20 @@ class HoursCut:
 
 def hours_cuts(tournament) -> dict[datetime.date, list[HoursCut]]:
     """``{day: [HoursCut]}``: the calendar items that cut the tables' hours, under their current
-    name. An item deleted since gives no reason."""
+    name. An item deleted since gives no reason, and so does one moved since: it no longer ends
+    (opening) or starts (award) at the cut on that day, so its time would be wrong."""
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
     out = defaultdict(list)
     events = TeamEvent.objects.filter(
         tournament=tournament, **{f"external_ref__{TAG}__has_key": CUT}
-    ).only("name", "external_ref")
+    ).only("name", "external_ref", "starts_at", "ends_at")
     for event in events:
         tag = event.external_ref[TAG]
         cut = tag[CUT]
-        out[datetime.date.fromisoformat(tag["day"])].append(
-            HoursCut(event.name, datetime.time.fromisoformat(cut["at"]), cut["after"])
-        )
+        day = datetime.date.fromisoformat(tag["day"])
+        at = datetime.time.fromisoformat(cut["at"])
+        edge = (event.ends_at if cut["after"] else event.starts_at).astimezone(tz)
+        if edge.date() != day or edge.time().replace(second=0, microsecond=0) != at:
+            continue
+        out[day].append(HoursCut(event.name, at, cut["after"]))
     return dict(out)

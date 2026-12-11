@@ -157,13 +157,14 @@ class TournamentHours:
 
         return hours_cuts(self.tournament)
 
-    def cut_reasons(self, day, opens: datetime.time, closes: datetime.time) -> str:
+    def cut_reasons(self, day, opens: datetime.time | None, closes: datetime.time | None) -> str:
         """Why hours on ``day`` that open at ``opens`` and close at ``closes`` open late or close
-        early: the ceremony that cut them there, as sentences (SSC-039); ``""`` when none did."""
+        early: the ceremony that cut them there, as sentences (SSC-039); ``""`` when none did.
+        With no hours left that day (``None``), every ceremony that cut them is the reason."""
         return " ".join(
             cut.reason
             for cut in self.cuts.get(day, ())
-            if cut.at == (opens if cut.after else closes)
+            if opens is None or cut.at == (opens if cut.after else closes)
         )
 
 
