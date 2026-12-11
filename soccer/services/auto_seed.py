@@ -278,6 +278,8 @@ class SelectionPlan:
     choices: list[QualifierChoice] = field(default_factory=list)
     snapshot: ConfirmedCutSnapshot | None = None
     tied_run: list[Team] = field(default_factory=list)
+    #: Names of group-phase teams left out of the ranking because they have no group (Q54 a).
+    no_group: list[str] = field(default_factory=list)
 
     @property
     def seeded_rows(self) -> list[standings.Row]:
@@ -306,6 +308,12 @@ class SelectionPlan:
             )
         return ""
 
+    @property
+    def no_group_note(self) -> str:
+        if not self.no_group:
+            return ""
+        return f"Not placed, no group: {', '.join(self.no_group)}."
+
 
 def _withdrawn_ids(source: Stage) -> set[int]:
     return set(
@@ -323,7 +331,11 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         source = config.seed_source_stage
     _assert_source_invariants(target, source)
     rows = source_ranking(source, target)
-    withdrawn = _withdrawn_ids(source)
+    # One read of the entries for the withdrawn teams and the teams without a group.
+    entries = list(source.entries.values_list("team_id", "status", "group", "team__name"))
+    withdrawn = {
+        team_id for team_id, status, _g, _n in entries if status == StageEntry.Status.WITHDRAWN
+    }
     first, last = places(config)
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
         capacity = capacity_for(target.stage_type, config.se_bracket_size, config, rows)
@@ -367,8 +379,15 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
             tied_ids=frozenset(t.pk for t in tied),
             qualifying_ids=frozenset(ticked),
         )
+    no_group = []
+    in_groups = source.stage_type == STAGE_TYPE_ROUND_ROBIN and any(
+        g is not None for _t, _s, g, _n in entries
+    )
+    if in_groups and _group_first(target):
+        # ``_grouped_ranking`` leaves these out; named in the pick list's order (by name).
+        no_group = [name for name, _id in sorted((n, t) for t, _s, g, n in entries if g is None)]
     return SelectionPlan(
-        target, source, config, rows, capacity, suggested, lost, choices, snapshot, tied
+        target, source, config, rows, capacity, suggested, lost, choices, snapshot, tied, no_group
     )
 
 
