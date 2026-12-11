@@ -392,6 +392,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
         else world.shortlink.code,
         "token": world.email.tracking_token,
         "link_key": "none",
+        "fmt": "png",  # shortlink_qr: png or svg
         "object_id": 1,
         "content_type_id": 1,
         "id": 1,

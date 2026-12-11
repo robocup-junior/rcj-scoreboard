@@ -347,6 +347,7 @@ LOCKED = frozenset(
         "tournament:person_create",
         "tournament:person_edit",
         "tournament:person_delete",
+        "tournament:application_delete",
         "tournament:people_import",
         "tournament:people_import_confirm",
         "tournament:people_inline_assign",
@@ -430,6 +431,7 @@ ROOT = {
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
+    "core:shortlink_qr": R_NONE,
     "documents:types": R_NONE,  # the site template library, not tournament rows
     "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,
