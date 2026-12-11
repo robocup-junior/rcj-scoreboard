@@ -142,6 +142,26 @@ def test_a_knockout_after_three_groups_takes_the_winners_and_the_best_runner_up(
     assert sorted(semis.entries.values_list("team__seed", flat=True)) == [1, 2, 3, 4]
 
 
+def test_level_runners_up_of_different_groups_are_a_tie_at_the_cut(soccer_league):
+    # 3 groups into a knockout of 4: the best runner-up goes on. Every match is won 1-0, so
+    # the three runners-up have the same record and only the team id would order them.
+    _teams(soccer_league, 9)
+    series.apply_series(
+        soccer_league,
+        [
+            series.Row(name="Groups", kind=series.GROUPS, groups=3),
+            series.Row(name="Semi-finals", kind=series.KNOCKOUT, size="4"),
+        ],
+    )
+    groups_stage, semis = soccer_league.stages.order_by("order")
+    for match in Match.objects.filter(stage=groups_stage).select_related("home_team", "away_team"):
+        home_wins = match.home_team.seed < match.away_team.seed
+        report_match(match, *((1, 0) if home_wins else (0, 1)))
+    plan = auto_seed.selection_plan(semis)
+    assert [row.team.seed for row in plan.suggested[:3]] == [1, 2, 3]
+    assert sorted(team.seed for team in plan.tied_run) == [4, 5, 6]
+
+
 def test_best_n_of_a_plain_stage_is_unchanged(soccer_league):
     teams = _teams(soccer_league, 4)
     rows = [

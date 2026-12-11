@@ -74,10 +74,6 @@ class ConfirmedCutSnapshot(NamedTuple):
     qualifying_ids: frozenset[int]
 
 
-def _sporting_key(row):
-    return (row.points, row.goal_diff, row.h2h_points, row.h2h_goal_diff)
-
-
 def _is_grouped(source: Stage) -> bool:
     """A round-robin stage whose entries sit in groups (the wizard's group phase)."""
     return (
@@ -139,9 +135,10 @@ def source_ranking(source: Stage, target: Stage | None = None):
 def _grouped_ranking(source: Stage):
     """The rows of a group phase: every group ranked on its own, then the groups' firsts,
     seconds and so on one after the other, so "places 1..K x groups" are exactly the top K of
-    each group. Within one place, the better record goes first. Rows are level (marked
-    ``resolved_by_fallback``) when they share a place in their group and a record, and the
-    fallback ordered some of them; the group's own flag stays in ``group_fallback`` (the tie
+    each group. Within one place, the better record (points, goal difference, goals scored)
+    goes first. Two rows of one place come from different groups, so nothing else compares
+    them: rows with an equal place and record are level (marked ``resolved_by_fallback``), as
+    only the team id orders them. The group's own flag stays in ``group_fallback`` (the tie
     inside a group is read from it, see ``_detect_group_cut_ties``)."""
     groups = sorted(
         set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
@@ -157,32 +154,16 @@ def _grouped_ranking(source: Stage):
             place_in_group[row.team.pk] = row.rank
             row.group_fallback = row.resolved_by_fallback
             rows.append(row)
-    rows.sort(
-        key=lambda r: (
-            place_in_group[r.team.pk],
-            -r.points,
-            -r.goal_diff,
-            -r.goals_for,
-            r.team.pk,
-        )
-    )
+
+    def record(r):
+        return (place_in_group[r.team.pk], -r.points, -r.goal_diff, -r.goals_for)
+
+    rows.sort(key=lambda r: (*record(r), r.team.pk))
     previous = None
     for index, row in enumerate(rows, start=1):
         row.rank = index
-    # Rows with an equal place and record are contiguous; they are level when the fallback
-    # ordered any of them.
-    runs: list[list] = []
-    for row in rows:
-        key = (place_in_group[row.team.pk], *_sporting_key(row))
-        if runs and key == previous:
-            runs[-1].append(row)
-        else:
-            runs.append([row])
-        previous = key
-    for run in runs:
-        level = any(r.group_fallback for r in run)
-        for position, row in enumerate(run):
-            row.resolved_by_fallback = level and position > 0
+        row.resolved_by_fallback = record(row) == previous
+        previous = record(row)
     return rows
 
 
