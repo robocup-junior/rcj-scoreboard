@@ -351,15 +351,6 @@ def referee_role(tournament) -> Role:
     return role
 
 
-def ensure_builtin_roles(tournament) -> dict[str, Role]:
-    """The tournament's built-in roles, created where missing: the role carrying each permission
-    set (keyed by its key, :func:`permission_role`) and the soccer referee role (keyed
-    :data:`REFEREE_ROLE`, :func:`referee_role`)."""
-    roles = {key: permission_role(tournament, key) for key in ROLES}
-    roles[REFEREE_ROLE] = referee_role(tournament)
-    return roles
-
-
 # -- the referee add-on ---------------------------------------------------------------
 
 

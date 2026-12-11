@@ -2,7 +2,7 @@
 tournament's one role list, past events, and the roles people were assigned.
 
 Roles belong to the tournament's own ``core.League`` rows (or to none: general roles). Every
-tournament has the built-in roles (``core.people.service.ensure_builtin_roles``): one carrying each
+tournament has the built-in roles (``core.people.builtin_roles.ensure_builtin_roles``): one carrying each
 permission set of ``core.roles.ROLES`` and the soccer "Referee" role; hosts add their own. A
 role whose ``permission`` names a permission set gives its approved holders that set
 (``core.people.service``); the assignments are the only place permissions come from.

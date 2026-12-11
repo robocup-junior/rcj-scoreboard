@@ -26,7 +26,7 @@ SLUG = "RCJI25"
 
 def _import(**edits):
     params = ImportParams(region_slug="germany", slug=SLUG, default_country="BR")
-    plan = build_plan(feed(SLUG, **edits), params, load_snapshot(SLUG))
+    plan = build_plan(feed(SLUG, keep=(216,), **edits), params, load_snapshot(SLUG))
     return commit_plan(plan, params, actor=UserFactory())
 
 

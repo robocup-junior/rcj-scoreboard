@@ -15,10 +15,10 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 
 from core.activity.audit import audit_context
+from core.people.builtin_roles import ensure_builtin_roles
 from core.people.models import Role
 from core.people.service import (
     assignable_roles,
-    ensure_builtin_roles,
     give_role,
     grantable_keys,
     notify_grant,
