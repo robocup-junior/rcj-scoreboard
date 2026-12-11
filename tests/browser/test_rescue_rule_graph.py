@@ -16,10 +16,10 @@ def test_the_problem_list_follows_the_draft(host_page, smoke):
     problems = page.get_by_role("list", name="Problems")
     # Nothing feeds the Final score.
     expect(problems.get_by_role("button", name="Final score", exact=False).first).to_be_visible()
-    # An input nobody linked to a judge field is a note, listed after the errors.
+    # An input nobody linked to a judge field is a note, listed after the errors (added first, so the server lists it first).
     page.evaluate(
         """() => RuleGraph.update((g) => {
-            g.nodes.push({id: RuleGraph.newId("n"), type: "tick", label: "Loose tick",
+            g.nodes.unshift({id: RuleGraph.newId("n"), type: "tick", label: "Loose tick",
                           settings: {}, pos: {x: 10, y: 10}});
         })"""
     )
