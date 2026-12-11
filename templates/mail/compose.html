@@ -27,6 +27,15 @@
       data-save-text-url="{% url 'tournament:mail_template_save_text' slug=tournament.slug %}">
   {% csrf_token %}
   {% include "_error_summary.html" %}
+  {% if localhost_links %}
+  <div class="alert alert-danger" role="alert">
+    <p class="mb-1"><strong>This message links to localhost.</strong> Such a link only opens on the computer that runs the scoreboard; nobody who gets the message can open it:</p>
+    <ul class="mb-2">{% for link in localhost_links %}<li><code>{{ link }}</code></li>{% endfor %}</ul>
+    <input type="hidden" name="{{ localhost_field }}" value="{{ localhost_agreed }}">
+    <button type="submit" name="action" value="{{ localhost_action }}" class="btn btn-outline-danger">{{ localhost_verb }} with the localhost link{{ localhost_links|length|pluralize }}</button>
+    <span class="muted ms-2">or change the link{{ localhost_links|length|pluralize }} below.</span>
+  </div>
+  {% endif %}
   {{ form.purpose }}
   <input type="hidden" name="teams_shown" value="1">
   {% if review_scope %}{% for league in review_scope.leagues %}<input type="hidden" name="review_league" value="{{ league }}">{% endfor %}{% if review_scope.item %}<input type="hidden" name="review_item" value="{{ review_scope.item }}">{% endif %}{% endif %}
@@ -92,13 +101,13 @@
           <p><button type="submit" name="action" value="send_now" class="btn btn-primary">Send now</button></p>
           <div class="mb-2">
             <label class="form-label" for="send-at-fixed">At</label>
-            <input class="form-control mb-1" type="datetime-local" id="send-at-fixed" name="send_at_fixed">
+            <input class="form-control mb-1" type="datetime-local" id="send-at-fixed" name="send_at_fixed" value="{{ send_at_fixed }}">
             <button type="submit" name="action" value="send_fixed" class="btn btn-outline-secondary">Send to these recipients at…</button>
             <div class="muted">The list is fixed now. A team that hands in later still gets it.</div>
           </div>
           <div class="mb-2">
             <label class="form-label" for="send-at-rule">At</label>
-            <input class="form-control mb-1" type="datetime-local" id="send-at-rule" name="send_at_rule">
+            <input class="form-control mb-1" type="datetime-local" id="send-at-rule" name="send_at_rule" value="{{ send_at_rule }}">
             <button type="submit" name="action" value="send_rule" class="btn btn-outline-secondary">Send to everyone who matches at…</button>
             <div class="muted">The list is worked out again at that time, so teams that hand in before then are left out.</div>
           </div>

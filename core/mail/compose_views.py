@@ -1,6 +1,8 @@
 """Mail compose views: compose/send to teams, the live recipients block and
 one sent email's detail page."""
 
+import html
+import re
 import secrets
 import time
 
@@ -10,7 +12,7 @@ from django.core.mail import get_connection
 from django.shortcuts import redirect, render
 from django.views.generic import DetailView, View
 
-from core.forms.mail import MailComposeForm
+from core.forms.mail import MailComposeForm, MailDirectory
 from core.ids import parse_pk
 from core.mail.html_text import html_to_text
 from core.mail.texts import ensure_mail_texts, render_preview
@@ -31,6 +33,27 @@ from core.models import Mailing, MailTemplate, OutboundEmail
 from core.richtext import sanitize_host_html
 
 CONFIRM_FIELD = "confirm_recipients"
+#: Carries the localhost links the sender agreed to keep (see ``localhost_links``).
+LOCALHOST_FIELD = "confirm_localhost"
+
+_LOCALHOST_URL = re.compile(
+    r"https?://(?:[^\s/?#@\"'<>]*@)?"
+    r"(?:localhost|[\w.-]+\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\])"
+    r"(?![\w.-])(?::\d+)?(?:[/?#][^\s\"'<>]*)?",
+    re.IGNORECASE,
+)
+
+
+def localhost_links(*texts) -> list[str]:
+    """The links in ``texts`` (HTML or plain) that point at this computer (``localhost``,
+    ``127.x.x.x``, ``0.0.0.0``, ``[::1]``): nobody who gets the mail can open them."""
+    found = (
+        m.group(0).rstrip(".,;:!?)")  # sentence punctuation after a link in running text
+        for text in texts
+        if text
+        for m in _LOCALHOST_URL.finditer(html.unescape(text))
+    )
+    return list(dict.fromkeys(found))
 
 
 def _recipients(teams, *, mentors_only) -> tuple[dict, int]:
@@ -288,10 +311,34 @@ class MailComposeView(_MailScopeMixin, View):
             ),
             "tz_name": self.tournament.timezone,
             "actions": self.ACTIONS,
+            "send_at_fixed": initial.get("send_at_fixed") or "",
+            "send_at_rule": initial.get("send_at_rule") or "",
         }
+
+    def _all_teams(self) -> dict:
+        """A new message's audience: every team the caller may mail, one whole teams heading
+        per discipline, so one message reaches all teams across leagues; the tree's league rows
+        untick a league group."""
+        from core import audience as aud
+
+        audience = aud.empty()
+        audience["sections"] = [
+            {
+                "kind": "teams",
+                "discipline": discipline,
+                "all": True,
+                "leagues": [],
+                "teams": [],
+                "contacts": list(aud.DEFAULT_CONTACTS),
+            }
+            for discipline in sorted(MailDirectory(self.tournament, self._scope()).by_discipline)
+        ]
+        return audience
 
     def get(self, request, *args, **kwargs):
         initial = self._initial(request)
+        if "audience" not in initial:  # a new message (also one started from a template)
+            initial["audience"] = self._all_teams()
         form = MailComposeForm(
             teams=self.mail_teams(),
             tournament=self.tournament,
@@ -402,23 +449,52 @@ class MailComposeView(_MailScopeMixin, View):
             return when if when > timezone.now() else None
         return None
 
-    def _rerender(self, request, form, status=400):
+    def _rerender(self, request, form, status=400, **extra):
         from core.mail.recipients import rule_from_post
 
+        excluded = []
+        if request.POST.get("teams_shown"):
+            # The teams unticked in the recipients block stay unticked.
+            ticked = {pk for v in request.POST.getlist("teams") if (pk := parse_pk(v)) is not None}
+            excluded = [
+                pk for pk in self.mail_teams().values_list("pk", flat=True) if pk not in ticked
+            ]
         return render(
             request,
             self.template_name,
-            self._context(
-                form,
-                initial={
-                    "audience": rule_from_post(request.POST, self.tournament)["audience"],
-                    "handin": request.POST.get("handin") or "any",
-                    "items": request.POST.getlist("items"),
-                    "reviews": rule_from_post(request.POST).get("reviews"),
-                },
-                draft=self._draft(request),
-            ),
+            {
+                **self._context(
+                    form,
+                    initial={
+                        "audience": rule_from_post(request.POST, self.tournament)["audience"],
+                        "handin": request.POST.get("handin") or "any",
+                        "items": request.POST.getlist("items"),
+                        "excluded": excluded,
+                        "reviews": rule_from_post(request.POST).get("reviews"),
+                        "send_at_fixed": request.POST.get("send_at_fixed", "").strip(),
+                        "send_at_rule": request.POST.get("send_at_rule", "").strip(),
+                    },
+                    draft=self._draft(request),
+                ),
+                **extra,
+            },
             status=status,
+        )
+
+    def _localhost_question(self, request, form, action, links):
+        """The compose screen again with the red question about ``links``, unless the post
+        already agreed to exactly these links (a changed text asks again)."""
+        if not links or request.POST.get(LOCALHOST_FIELD) == " ".join(links):
+            return None
+        return self._rerender(
+            request,
+            form,
+            status=200,
+            localhost_links=links,
+            localhost_agreed=" ".join(links),
+            localhost_field=LOCALHOST_FIELD,
+            localhost_action=action,
+            localhost_verb="Save" if action == "save_draft" else "Send",
         )
 
     def post(self, request, *args, **kwargs):
@@ -436,14 +512,20 @@ class MailComposeView(_MailScopeMixin, View):
 
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
-        plain_raw = form.cleaned_data["plain_body"] or html_to_text(html_raw)
+        plain_override = form.cleaned_data["plain_body"]
+        plain_raw = plain_override or html_to_text(html_raw)
         rule, found = self._resolve(request, form)
         draft = self._draft(request)
         user = request.user if request.user.is_authenticated else None
+        links = localhost_links(html_raw, plain_override)
 
         if action == "save_draft":
+            if asked := self._localhost_question(request, form, action, links):
+                return asked
+            # A draft keeps the override as typed: blank stays blank, so the plain text is
+            # derived again from whatever the HTML says when it is sent.
             return self._save_draft(
-                request, draft, rule, found, subject_raw, html_raw, plain_raw, form
+                request, draft, rule, found, subject_raw, html_raw, plain_override, form
             )
 
         if not found["rows"]:
@@ -455,6 +537,8 @@ class MailComposeView(_MailScopeMixin, View):
             if when is None:
                 form.add_error(None, "Give a time in the future for the scheduled send.")
                 return self._rerender(request, form)
+        if asked := self._localhost_question(request, form, action, links):
+            return asked
 
         # Mass mail: more than one team's worth of recipients, any scheduled send, or anyone
         # who is not a team needs an explicit confirm. The count is recomputed here and must
