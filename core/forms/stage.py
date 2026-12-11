@@ -195,13 +195,25 @@ class StageForm(forms.ModelForm):
             third.help_text = "Fixtures exist; unlock the team list to change."
 
     def _suggest_swiss_rounds(self, league):
-        """A new stage's Swiss rounds start at the count suggested for the league's teams (5
-        without teams), as the wizard's Stages step suggests it."""
+        """A new stage's Swiss rounds start at the count suggested for the teams it plays with,
+        as the wizard's Stages step suggests it: the active entries of the stage it takes its
+        teams from ("Add a stage after this…"), else the league's teams (5 without teams).
+        The create view checks the rounds against the same source entries."""
         from soccer.stages.series import suggested_rounds
 
         league = league or getattr(self.instance, "league", None)
-        teams = league.teams.count() if league is not None and league.pk else 0
-        self.initial.setdefault("swiss_rounds", suggested_rounds(teams))
+        if league is None or not league.pk:
+            self.initial.setdefault("swiss_rounds", suggested_rounds(0))
+            return
+        source = self.initial.get("seed_source_stage")
+        teams = 0
+        if source is not None:
+            teams = StageEntry.objects.filter(
+                stage_id=getattr(source, "pk", source),
+                stage__league=league,
+                status=StageEntry.Status.ACTIVE,
+            ).count()
+        self.initial.setdefault("swiss_rounds", suggested_rounds(teams or league.teams.count()))
 
     def _set_up_feeds(self):
         """The stages that take their teams from this one, and the cut they take (read-only).

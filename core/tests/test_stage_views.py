@@ -287,6 +287,15 @@ def test_next_stage_after_swiss_suggests_the_finals_for_its_teams(
     assert (initial["se_bracket_size"], initial["third_place_match"]) == expected
 
 
+def test_next_stage_suggests_swiss_rounds_for_the_teams_of_its_source(host_client, swiss_source):
+    # 16 league teams would suggest 5 rounds; the source's 4 teams admit at most 3, and the
+    # create view checks the rounds against those 4.
+    for i in range(12):
+        TeamFactory(league=swiss_source.league, name=f"X{i}", start_number=10 + i)
+    initial = host_client.get(_next_url(swiss_source)).context["form"].initial
+    assert initial["swiss_rounds"] == 3
+
+
 def test_a_swiss_stage_created_after_the_first_finishes_starts_with_its_teams_by_ranking(
     host_client, swiss_source
 ):

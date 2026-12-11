@@ -638,8 +638,10 @@ def copy_preview(source, target) -> CopyPreview:
 
 
 def copy_series(source, target, *, actor=None) -> Result:
-    """Replace ``target``'s stages with copies of ``source``'s (never refuses: the page warned
-    when fixtures exist). The caller holds the tournament lock inside a transaction."""
+    """Replace ``target``'s stages with copies of ``source``'s. Existing fixtures do not stop it
+    (the page warned about them); ``apply_series`` refuses a copy that does not fit the target,
+    such as a Swiss with more rounds than its teams allow, and the caller's transaction then
+    rolls the deletes back. The caller holds the tournament lock inside a transaction."""
     if source.pk == target.pk or source.league_type != target.league_type:
         raise SeriesError("A series can only be copied from another league of the same type.")
     rows = [dataclasses.replace(row, stage_id=None, locked=False) for row in rows_for(source)]
