@@ -227,6 +227,9 @@
 .cal2-pill.warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
 @media (max-width: 800px) { .cal2-row { grid-template-columns: 1.4rem 1fr; } .cal2-row > :nth-child(n+3) { grid-column: 2; } }
 .cal2-tray ul { list-style: none; margin: 0; padding: 0 .8rem .6rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+/* The tray's Rounds drop-down hangs left from its button; the panel must not clip it. */
+.cal2-tray { overflow: visible; position: relative; }
+@media (min-width: 601px) { .cal2-tray .cal2-dropbox { left: auto; right: 0; } }
 .cal2-tm { cursor: grab; border-left: 4px solid hsl(var(--lh) 55% 45%); background: hsl(var(--lh) 70% 92%); padding: .1rem .5rem; border-radius: 4px; font-size: .8rem; }
 .cal2-tm.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* the match panel (calendar/_match_panel.html) */

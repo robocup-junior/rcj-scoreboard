@@ -18,8 +18,27 @@ from core.calendar.filters import HIDE, SHOW, event_state, match_state, parse
 from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.models import tournament_tz
+from core.numbering import natural_name_key
 from core.web.widgets import PickGroup, league_group
 from soccer import importance as match_importance
+
+
+def round_groups(data: dict) -> list:
+    """The Rounds pick list of the tray (Matches without a time): per league, the rounds of the
+    matches and runs the caller may move. Placed ones count too: dropped on the tray, they wait
+    there."""
+    rounds: dict[int, dict[str, str]] = {}
+    for item in [*data["matches"], *data["unplaced"]]:
+        if item.get("edit") and item.get("groupKey"):
+            rounds.setdefault(item["league"], {})[item["groupKey"]] = item["group"]
+    return [
+        (
+            league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),
+            sorted(rounds[lg["id"]].items(), key=lambda kv: natural_name_key(kv[1])),
+        )
+        for lg in data["leagues"]
+        if lg["id"] in rounds
+    ]
 
 
 def list_html(context, request=None) -> str:
@@ -191,6 +210,8 @@ def app_page_context(
         ],
         "team_picked": sorted(state.teams),
         "team_attrs": {"data-team": ""},
+        # The tray's own Rounds pick list (the Leagues and Teams lists above apply to it too).
+        "round_groups": round_groups(list_data),
         "return_to": return_to,
         "total_rows": sum(len(d["rows"]) for d in rows),
     }

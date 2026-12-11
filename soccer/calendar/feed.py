@@ -12,6 +12,7 @@ from core.calendar.feed import FeedContext, minutes, register
 from core.models import League, Stage
 from core.people import service as people
 from core.roles import Cap
+from soccer.fixtures.labels import humanize_placeholder
 from soccer.importance import choice_of as importance_choice
 from soccer.models import Match, ScheduleTemplate, SoccerStageConfig
 from soccer.publish.snapshot import only_what_the_caller_may_see
@@ -32,10 +33,12 @@ def group_label(match) -> tuple[str, str]:
 
 
 def _side(match, side: str) -> str:
+    """The team's name, else its readable placeholder ("Winner SF1"), else "To be decided"."""
     team = match.home_team if side == "home" else match.away_team
     if team is not None:
         return team.name
-    return getattr(match, f"{side}_placeholder") or "To be decided"
+    placeholder = getattr(match, f"{side}_placeholder")
+    return humanize_placeholder(placeholder) if placeholder else "To be decided"
 
 
 def _referees_needed(ctx: FeedContext):

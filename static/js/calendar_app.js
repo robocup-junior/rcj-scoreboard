@@ -49,6 +49,7 @@
     // "rooms", "other". Empty: every location. newCols: the add page's new columns ({group, tables}).
     picks: new Set(INIT.showPicks || []), // checked by the server (core.views.locations.show_list)
     newCols: null,
+    rounds: new Set(), // the tray's Rounds pick list: the groupKeys picked (none: every round)
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
   const bulk = [];
@@ -1581,14 +1582,22 @@
         if (d && d.kind === 'match' && d.obj.day) unplace(d.obj);
       });
     }
-    const items = D.unplaced.filter((m) => m.edit && matchState(m) !== 'hide');
-    tray.hidden = !items.length || S.view !== 'calendar';
+    const waiting = D.unplaced.filter((m) => m.edit && matchState(m) !== 'hide');
+    const items = S.rounds.size ? waiting.filter((m) => S.rounds.has(m.groupKey)) : waiting;
+    // The tray stays while its Rounds filter hides all: the list says so and the filter can be changed.
+    tray.hidden = !waiting.length || S.view !== 'calendar';
+    $('[data-tray-none]').hidden = items.length > 0;
+    const next = '?next=' + encodeURIComponent(location.pathname + location.search);
+    // The match code (a run's code) is the link to its page; dragging from it drags the item.
+    const code = (m, bold) => {
+      const text = bold ? h('b', {}, m.code) : m.code;
+      return m.url ? h('a', { href: m.url + next, draggable: 'false', title: 'Open ' + m.code }, text) : text;
+    };
     list.replaceChildren(...items.map((m) => {
       // A match here selects like a card (its panel then offers Schedule automatically).
       const key = m.kind === 'match' ? mkey(m) : null;
       const el = h('li', { class: 'cal2-tm' + (key && S.sel.has(key) ? ' sel' : ''), draggable: 'true', tabindex: '0', 'data-key': key, style: '--lh:' + hue(m), title: key ? 'Click to select; drag onto the calendar' : 'Drag onto the calendar' },
-        ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', m.code] : [h('b', {}, m.code), ' ', m.home + ' - ' + m.away]),
-        m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
+        ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', code(m, false)] : [code(m, true), ' ', m.home + ' - ' + m.away]));
       if (key) wireItem(el, key, null, false);
       el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
       el.addEventListener('dragend', endDrag);
@@ -1605,7 +1614,14 @@
       lc.textContent = 'Leagues: ' + (shown.length === D.leagues.length ? 'all'
         : shown.length <= 2 && shown.length ? shown.map((l) => l.abbrev).join(', ') : shown.length + ' of ' + D.leagues.length);
     }
-    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size);
+    const rc = $('[data-round-summary]');
+    if (rc) rc.textContent = 'Rounds: ' + (S.rounds.size ? S.rounds.size + ' picked' : 'all');
+    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size || S.rounds.size);
+  }
+  const roundList = () => $('.cal2-rounds [data-picklist]');
+  function roundsFromList() {
+    S.rounds = new Set(roundList().picklist.values());
+    renderChips(); renderTray();
   }
   /* The Leagues pick list: the ticked leagues are shown, the others greyed (or hidden with "Hide
      the other leagues"); none ticked is every league. In the URL as before: grey= / hide= l:<id>. */
@@ -1684,6 +1700,9 @@
     $$('[data-team], [data-league]').forEach((b) => { b.checked = false; });
     $('[data-hide-others]').checked = false; $('[data-league-others]').checked = false;
     for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
+    S.rounds.clear();
+    const rounds = roundList();
+    if (rounds && rounds.picklist) rounds.picklist.clear();
     filtered();
   }
   /* Show by and the People filters: a new history entry once the data arrived; a failure falls
@@ -1778,6 +1797,8 @@
       S.teams.clear(); e.detail.values.forEach((v) => S.teams.add(+v));
       filtered();
     });
+    const rounds = roundList();
+    if (rounds) rounds.addEventListener('picklist:change', roundsFromList);
     $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; filtered(); });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
     $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
