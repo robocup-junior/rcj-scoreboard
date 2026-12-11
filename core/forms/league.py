@@ -308,9 +308,15 @@ class LeagueForm(forms.ModelForm):
         labels = _DAY_WINDOW_LABELS
         widgets = _DAY_WINDOW_WIDGETS
 
-    def __init__(self, *args, tournament=None, sport=None, **kwargs):
-        """``sport``: a new league opened from that sport's overview plays it, no other."""
+    def __init__(self, *args, tournament=None, sport=None, may_set_tournament_grid=True, **kwargs):
+        """``sport``: a new league opened from that sport's overview plays it, no other.
+
+        ``may_set_tournament_grid``: whether the user may change the tournament's grid start
+        (``Cap.TOURNAMENT_SETTINGS``, as on Schedule settings); without it the "every soccer
+        league" option is gone."""
         super().__init__(*args, **kwargs)
+        if not may_set_tournament_grid:
+            del self.fields["apply_grid_anchor_to_leagues"]
         if sport and not self.instance.pk:
             field = self.fields["league_type"]
             field.choices = [(key, label) for key, label in field.choices if key == sport]

@@ -108,6 +108,30 @@ def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, l
     assert delete not in detail
 
 
+def test_committee_cannot_set_the_tournament_grid_start_from_a_league(
+    client, public_tournament, league
+):
+    """The "every soccer league" start is the tournament's setting (Schedule settings needs
+    tournament settings), so a league editor without it neither sees nor uses it."""
+    template = public_tournament.schedule_template
+    template.grid_anchor = datetime.time(9)
+    template.save(update_fields=["grid_anchor"])
+    committee = UserFactory()
+    give_permission(committee, public_tournament, "soccer.committee")
+    client.force_login(committee)
+    edit = _league_url("league_edit", league)
+    assert "apply_grid_anchor_to_leagues" not in client.get(edit).content.decode()
+    data = _soccer(
+        name=league.name,
+        abbrev=league.abbrev,
+        grid_anchor="10:30",
+        apply_grid_anchor_to_leagues="on",
+    )
+    assert client.post(edit, data).status_code == 302
+    template.refresh_from_db()
+    assert template.grid_anchor == datetime.time(9)
+
+
 # --- create / edit ---------------------------------------------------------
 
 

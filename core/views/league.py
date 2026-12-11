@@ -133,7 +133,11 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
     )
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "may_set_tournament_grid": Cap.TOURNAMENT_SETTINGS in self.staff.caps(),
+        }
 
     def get_success_url(self):
         return self.url("tournament:league_detail", abbrev=self.object.abbrev)

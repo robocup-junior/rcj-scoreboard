@@ -50,7 +50,7 @@
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
       </div>
-      {% include "soccer/_setup_field.html" with field=form.apply_grid_anchor_to_leagues %}
+      {% if form.apply_grid_anchor_to_leagues %}{% include "soccer/_setup_field.html" with field=form.apply_grid_anchor_to_leagues %}{% endif %}
     </div>
   </fieldset>
   <div data-league-type-soccer-config>
