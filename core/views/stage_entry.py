@@ -330,7 +330,9 @@ class StageEntryCreateView(_EntryPageMixin, FormPageMixin, UniqueRaceMixin, Crea
     """Adds a team to the stage, also once its team list is locked (ST-033).
 
     Fixtures already generated stay as they are; a late team in a Swiss stage joins the next
-    round at the bottom of the standings, so it may get that round's bye.
+    round with no points and no goals, ranked by the usual tiebreaks (above teams with a
+    negative goal difference), and gets that round's bye when it is the lowest-ranked team
+    without one.
     """
 
     # GET shows the form, POST adds; ProcessFormView.put would delegate to post.
