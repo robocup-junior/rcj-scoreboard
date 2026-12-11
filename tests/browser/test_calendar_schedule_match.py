@@ -185,6 +185,10 @@ def test_the_panel_sets_the_match_length_and_an_empty_box_goes_back_to_the_leagu
     expect(page.locator("[data-toast]")).to_contain_text("takes 60 min")
     match.refresh_from_db()
     assert match.duration == dt.timedelta(minutes=60)
+    # The calendar reloads after the save; the box shows the match's own length once it has.
+    page.wait_for_function(
+        f"RCJCalendar.data().matches.some((m) => m.id === {match.pk} && m.ownLength)"
+    )
     expect(box).to_have_value("60")
 
     box.fill("")
