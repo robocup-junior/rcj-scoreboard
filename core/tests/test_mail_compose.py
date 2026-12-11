@@ -436,6 +436,15 @@ def test_a_refused_post_keeps_the_unticked_teams_unticked(world):
     assert world.done.pk in excluded and world.gap.pk not in excluded
 
 
+def test_a_refused_post_does_not_untick_teams_the_filter_left_out(world):
+    """Done handed in its Poster, so the "still has to hand in" filter never showed it: it was
+    not unticked and comes back ticked when the filter widens."""
+    data = _form(world, action="send_fixed", send_at_fixed="", teams=[world.gap.pk])
+    page = world.c.post(_url(world), data)
+    assert page.status_code == 400
+    assert json.loads(page.context["rule_json"])["excluded"] == []
+
+
 def test_localhost_links_finds_only_links_to_this_computer():
     from core.mail.compose_views import localhost_links
 

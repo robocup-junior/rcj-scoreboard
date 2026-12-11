@@ -454,11 +454,13 @@ class MailComposeView(_MailScopeMixin, View):
 
         excluded = []
         if request.POST.get("teams_shown"):
-            # The teams unticked in the recipients block stay unticked.
+            # The teams unticked in the recipients block stay unticked. Only the teams the posted
+            # rule matched were shown there: one the filter left out was not unticked, so it
+            # comes back ticked when the filter widens.
             ticked = {pk for v in request.POST.getlist("teams") if (pk := parse_pk(v)) is not None}
-            excluded = [
-                pk for pk in self.mail_teams().values_list("pk", flat=True) if pk not in ticked
-            ]
+            rule = rule_from_post(request.POST, self.tournament)
+            _limit_reviews(self, rule)
+            excluded = [h.team.pk for h in self._evaluate(rule).teams if h.team.pk not in ticked]
         return render(
             request,
             self.template_name,
