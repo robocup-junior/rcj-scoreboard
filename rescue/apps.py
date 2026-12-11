@@ -5,12 +5,17 @@ class RescueConfig(AppConfig):
     name = "rescue"
 
     def ready(self):
+        from django.db.models.signals import post_save
+
+        from core.models import Stage
         from inspection.sports import register
         from rescue import (
             calendar_feed,  # noqa: F401  (registers the runs provider)
             calendar_moves,  # noqa: F401  (registers the runs' calendar mover)
             inspection_gate,
         )
+        from rescue.rules.service import stage_saved
 
+        post_save.connect(stage_saved, sender=Stage, dispatch_uid="rescue_stage_rules")
         register("rescue", inspection_gate.KIND)
         inspection_gate.KIND.connect_signals()

@@ -297,6 +297,9 @@ LOCKED = frozenset(
         "tournament:setup_modules",
         "soccer:module_edit",
         "soccer:module_delete",
+        "rescue:rule_set_edit",
+        "rescue:stage_rules",
+        "rescue:stage_rescore",
         "rescue:stage_create",
         "rescue:stage_maps",
         "rescue:stage_map_editor",
@@ -432,6 +435,9 @@ ROOT = {
     "documents:type_edit": R_NONE,
     "inspection:library": R_NONE,  # the site checklist library, not tournament rows
     "inspection:library_edit": R_NONE,
+    "rescue_rules:library": R_NONE,  # the site Rescue rule set library, not tournament rows
+    "rescue_rules:library_edit": R_NONE,
+    "rescue_rules:library_copy": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,

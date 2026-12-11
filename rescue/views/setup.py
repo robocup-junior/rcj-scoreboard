@@ -19,6 +19,7 @@ from core.web.crud import FailedSaveStatusMixin
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LABELS
 from rescue.forms import RescueStageForm
 from rescue.models import RescueRun
+from rescue.rules.views import rules_card
 from rescue.views.guards import (
     _is_map_stage,
     _is_run_stage,
@@ -63,6 +64,7 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
             ctx["round_count"] = stage.rescue_rounds.count()
             if has_maps:
                 ctx["map_count"] = stage.rescue_maps.count()
+            ctx["rules"] = rules_card(stage, self.staff.caps(league))
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
         return ctx
