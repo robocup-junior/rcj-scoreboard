@@ -386,6 +386,28 @@ class TestStatus:
         person.refresh_from_db()
         assert person.first_name == "Ada" and person.application_note != "Changed"
 
+    @pytest.mark.parametrize("field, closed", [("is_public", False), ("is_archived", True)])
+    def test_an_approved_volunteer_gets_the_closed_404_on_a_private_or_archived_tournament(
+        self, client, volunteer, public_tournament, field, closed
+    ):
+        """M01: someone who already has a role on a private or archived tournament gets the
+        closed 404 like every other signed-in caller, and the sidebar does not link to it."""
+        person = make_applicant(
+            tournament=public_tournament, user=volunteer, status="approved", referee=False
+        )
+        setattr(public_tournament, field, closed)
+        public_tournament.save()
+
+        response = client.get(volunteer_url(public_tournament))
+        assert response.status_code == 404
+        assert "<textarea" not in response.content.decode()
+        assert response.context["nav_my_application_url"] is None
+
+        posted = client.post(volunteer_url(public_tournament), _payload(application_note="Changed"))
+        assert posted.status_code == 404
+        person.refresh_from_db()
+        assert person.application_note != "Changed"
+
     def test_approved_person_keeps_status_and_roles(
         self, client, volunteer, public_tournament, runner
     ):
