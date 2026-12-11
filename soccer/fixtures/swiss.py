@@ -49,9 +49,7 @@ KEPT_ROW_COUNT_ATTR = "_kept_row_count"
 _DFS_PAIR_CALL_LIMIT = 100_000
 
 
-def plan_swiss_round(
-    stage, config, roster=None, *, keep_planned=False, regenerate=False
-) -> FixtureProposal:
+def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> FixtureProposal:
     """The next Swiss round of ``stage``, without writing anything.
 
     One seat per match side plus a bye seat. ``roster`` defaults to the active entries; a
@@ -59,23 +57,10 @@ def plan_swiss_round(
 
     ``keep_planned`` (the automatic pairing, which nobody previews): planned rows the pairings
     do not need are kept (cancelled) instead of deleted, and referees on planned rows stay.
-
-    ``regenerate``: pair the latest paired round again, while it has no results (a team
-    withdrew after pairing). Its rows take the new pairings like planned rows, and its own
-    pairings and bye do not count as played (``generate_swiss_round`` replaces the bye row).
     """
     if roster is None:
         roster = load_roster(stage)
-    if regenerate:
-        latest = regenerable_round(stage)
-        if latest is None:
-            raise FixtureGenerationError(
-                f"Stage {stage.name!r}: the latest round has results (or no round is paired "
-                f"yet), so it cannot be regenerated."
-            )
-        next_index = latest.index
-    else:
-        next_index = _next_round_index(stage, config)
+    next_index = _next_round_index(stage, config)
     _assert_previous_round_complete(stage, next_index)
     if len(roster) < 2:
         raise FixtureGenerationError(
@@ -83,12 +68,10 @@ def plan_swiss_round(
         )
     where = f"Swiss round {next_index} for stage {stage.name!r}"
 
-    ranked = _rank_roster(stage, roster, first_round=next_index == 1, before_round=next_index)
+    ranked = _rank_roster(stage, roster, first_round=next_index == 1)
     bye_team = None
     if len(ranked) % 2 == 1:
-        bye_team = select_bye(
-            ranked, prior_bye_team_ids=prior_bye_team_ids(stage, before_round=next_index)
-        )
+        bye_team = select_bye(ranked, prior_bye_team_ids=prior_bye_team_ids(stage))
         if bye_team is None:
             raise FixtureGenerationError(
                 f"{where}: all remaining active teams have already received a bye; "
@@ -96,7 +79,7 @@ def plan_swiss_round(
             )
 
     to_pair = [team for team in ranked if team is not bye_team]
-    played_pairs = _played_pairs(stage, before_round=next_index)
+    played_pairs = _played_pairs(stage)
     try:
         pairing = _dfs_pair(to_pair, played_pairs)
     except _DfsBudgetExceeded as exc:
@@ -198,39 +181,21 @@ def plan_swiss_round(
 
 
 def generate_swiss_round(
-    stage,
-    *,
-    actor=None,
-    fingerprint=None,
-    edits=None,
-    keep_planned=False,
-    confirmed_kinds=None,
-    regenerate=False,
+    stage, *, actor=None, fingerprint=None, edits=None, keep_planned=False, confirmed_kinds=None
 ) -> StageRound:
     """Generate the next Swiss round for ``stage`` inside one locked transaction.
 
     A round planned ahead (#378) is filled instead of created: its pending rows take the
     pairings and keep their times, tables and referees. ``keep_planned`` is for the automatic
     pairing: planned rows left over are cancelled, not deleted, and no referee is unassigned.
-    ``regenerate`` pairs the latest round again (see ``plan_swiss_round``).
     """
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
 
         def planner(stage, config, roster):
-            return plan_swiss_round(
-                stage, config, roster, keep_planned=keep_planned, regenerate=regenerate
-            )
+            return plan_swiss_round(stage, config, roster, keep_planned=keep_planned)
 
         result = review(stage, config, planner, load_roster(stage, for_update=True), edits)
-        if regenerate:
-            # The round's old bye goes (one audit entry each); the commit writes the new one.
-            # A refused commit raises, which rolls this back too.
-            old_byes = Match.objects.filter(
-                stage=stage, stage_round__index=result.proposal.round_index, is_bye=True
-            ).order_by("pk")
-            for bye in old_byes:
-                bye.delete()
         written = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
         proposal = result.proposal
         round_ = proposal.written_round
@@ -333,17 +298,10 @@ def discard_unpaired_rounds(stage, *, above=None) -> int:
     return deleted
 
 
-def _rank_roster(stage, roster, *, first_round, before_round=None):
-    """Roster teams ordered by standings; round 1 (all level) follows the entries' seeds.
-
-    ``before_round``: rank on the results of the rounds before it only.
-    """
+def _rank_roster(stage, roster, *, first_round):
+    """Roster teams ordered by standings; round 1 (all level) follows the entries' seeds."""
     by_id = {row.team.pk: row for row in roster}
-    ranked = [
-        row.team
-        for row in standings.compute(stage, before_round=before_round)
-        if row.team.pk in by_id
-    ]
+    ranked = [row.team for row in standings.compute(stage) if row.team.pk in by_id]
     ranked_ids = {team.pk for team in ranked}
     if len(ranked_ids) != len(ranked):
         raise FixtureGenerationError(
@@ -367,29 +325,10 @@ def _rank_roster(stage, roster, *, first_round, before_round=None):
     return ranked
 
 
-def prior_bye_team_ids(stage, *, before_round=None):
-    """Teams that had a bye (in a round before ``before_round``, when given)."""
-    byes = Match.objects.filter(stage=stage, is_bye=True)
-    if before_round is not None:
-        byes = byes.exclude(stage_round__index__gte=before_round)
-    return set(byes.values_list("home_team_id", flat=True))
-
-
-def regenerable_round(stage):
-    """The latest paired round while none of its matches has a result (byes aside), else None.
-
-    Such a round can be paired again with the teams still playing, without unlocking the
-    team list.
-    """
-    latest = (
-        StageRound.objects.filter(stage=stage, paired_at__isnull=False).order_by("-index").first()
+def prior_bye_team_ids(stage):
+    return set(
+        Match.objects.filter(stage=stage, is_bye=True).values_list("home_team_id", flat=True)
     )
-    if (
-        latest is None
-        or latest.matches.filter(is_bye=False, status__in=Match.REPORTED_STATUSES).exists()
-    ):
-        return None
-    return latest
 
 
 @dataclass(frozen=True, slots=True)
@@ -431,14 +370,11 @@ def previous_round_status(stage, target_round_index: int) -> PreviousRoundStatus
     )
 
 
-def _played_pairs(stage, *, before_round=None):
-    """Team-id pairs with a non-cancelled Swiss-round match (byes and stray rows excluded),
-    in the rounds before ``before_round`` when given."""
+def _played_pairs(stage):
+    """Team-id pairs with a non-cancelled Swiss-round match (byes and stray rows excluded)."""
     qs = Match.objects.filter(
         stage=stage, stage_round__isnull=False, home_team__isnull=False, away_team__isnull=False
     ).exclude(status=Match.Status.CANCELLED)
-    if before_round is not None:
-        qs = qs.filter(stage_round__index__lt=before_round)
     return {frozenset(pair) for pair in qs.values_list("home_team_id", "away_team_id")}
 
 

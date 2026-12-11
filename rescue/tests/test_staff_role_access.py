@@ -53,8 +53,6 @@ def _editor_url(stage, map_):
         ("tournament:stage_next_round", "get"),
         ("tournament:stage_next_round", "post"),
         ("tournament:stage_next_round_confirm", "get"),
-        ("tournament:stage_regenerate_round", "get"),
-        ("tournament:stage_regenerate_round", "post"),
     ],
 )
 def test_soccer_only_stage_pages_404_on_rescue_stage(client, stage, url_name, method):

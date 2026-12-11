@@ -29,7 +29,6 @@ from soccer.fixtures import (
     generate_swiss_round,
     previous_round_status,
     prior_bye_team_ids,
-    regenerable_round,
     select_bye,
 )
 from soccer.fixtures.edits import FixtureEdits
@@ -49,7 +48,7 @@ from soccer.views.fixtures import generated_match_count
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["StageNextRoundView", "StageRegenerateRoundView", "build_next_round_plan"]
+__all__ = ["StageNextRoundView", "build_next_round_plan"]
 
 
 class _StandingsLine(NamedTuple):
@@ -130,16 +129,15 @@ def _previous_round_check(stage, target_round_index, checks):
         checks.ok(label)
 
 
-def build_next_round_plan(stage, edits=None, edit_error="", *, regenerate=False) -> NextRoundPlan:
-    """Pure read: the canonical "can the next Swiss round be generated now?" predicate.
-
-    ``regenerate``: "can the latest round be paired again?" (it has no results yet).
-    """
+def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
+    """Pure read: the canonical "can the next Swiss round be generated now?" predicate."""
     config = getattr(stage, "soccer_config", None)
     rounds_max = config.swiss_rounds if config is not None else None
 
     roster, roster_error = roster_for_checks(stage, edits or FixtureEdits())
     active_ids = {row.team.pk for row in roster}
+    # Withdrawn teams won't be paired, so hide them; ranks stay absolute (gaps are intended).
+    active_rows = [row for row in standings.compute(stage) if row.team.pk in active_ids]
     active = len(roster)
     # Rounds planned ahead (pairing pending) are not generated yet.
     current = (
@@ -148,18 +146,13 @@ def build_next_round_plan(stage, edits=None, edit_error="", *, regenerate=False)
         .values_list("index", flat=True)
         .first()
     ) or 0
-    target = current if regenerate else current + 1
-    # Withdrawn teams won't be paired, so hide them; ranks stay absolute (gaps are intended).
-    # Only the rounds before the target count: a regenerated round's own bye does not.
-    active_rows = [
-        row for row in standings.compute(stage, before_round=target) if row.team.pk in active_ids
-    ]
+    target = current + 1
     needs_bye = active >= 2 and active % 2 == 1
     bye = None
     if needs_bye:
         bye = select_bye(
-            _rank_roster(stage, roster, first_round=target == 1, before_round=target),
-            prior_bye_team_ids=prior_bye_team_ids(stage, before_round=target),
+            _rank_roster(stage, roster, first_round=current == 0),
+            prior_bye_team_ids=prior_bye_team_ids(stage),
         )
 
     checks = Checklist()
@@ -184,25 +177,14 @@ def build_next_round_plan(stage, edits=None, edit_error="", *, regenerate=False)
         "Swiss needs 2+ active teams.",
         **manage_teams_fix(stage),
     )
-    if regenerate:
-        checks.check(
-            current >= 1 and regenerable_round(stage) is not None,
-            f"Round {current or 1} has no results",
-            fail_detail=(
-                f"Round {current} already has results, so it can no longer be regenerated."
-                if current
-                else "No round is paired yet."
-            ),
-        )
-    else:
-        checks.check(
-            current >= 1,
-            "Round 1 has been generated",
-            fail_detail="Generate round 1 from Fixtures first.",
-            **fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate round 1"),
-        )
+    checks.check(
+        current >= 1,
+        "Round 1 has been generated",
+        fail_detail="Generate round 1 from Fixtures first.",
+        **fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate round 1"),
+    )
     _previous_round_check(stage, target, checks)
-    if rounds_max is not None and not regenerate:
+    if rounds_max is not None:
         # The stage form rejects swiss_rounds above max_rounds_for(active), so the edit
         # link only helps below that cap (and the cap needs 2+ active teams to exist).
         can_raise = active >= 2 and rounds_max < max_rounds_for(active)
@@ -228,11 +210,7 @@ def build_next_round_plan(stage, edits=None, edit_error="", *, regenerate=False)
             **manage_teams_fix(stage),
         )
 
-    preview = (
-        build_preview(stage, edits or FixtureEdits(), checks, regenerate=regenerate)
-        if checks.passes
-        else None
-    )
+    preview = build_preview(stage, edits or FixtureEdits(), checks) if checks.passes else None
 
     return NextRoundPlan(
         preview=preview,
@@ -257,8 +235,6 @@ class StageNextRoundView(StageActionView):
     cancel_url_name = "soccer:stage_progress"
     post_url_name = "tournament:stage_next_round"
     page_url_name = "tournament:stage_next_round_confirm"
-    # Pair the latest round again instead of the next one (StageRegenerateRoundView).
-    regenerate = False
 
     def request_edits(self):
         params = self.request.POST if self.request.method == "POST" else self.request.GET
@@ -266,11 +242,10 @@ class StageNextRoundView(StageActionView):
 
     def build_plan(self):
         edits, error = self.request_edits()
-        return build_next_round_plan(self.stage, edits, error, regenerate=self.regenerate)
+        return build_next_round_plan(self.stage, edits, error)
 
     def get_submit_label(self, plan):
-        verb = "Regenerate" if self.regenerate else "Generate"
-        return f"{verb} round {plan.target_round_index}"
+        return f"Generate round {plan.target_round_index}"
 
     def post(self, request, *args, **kwargs):
         stage = self.stage
@@ -288,7 +263,6 @@ class StageNextRoundView(StageActionView):
                 fingerprint=require_fingerprint(request.POST.get("fingerprint")),
                 edits=edits,
                 confirmed_kinds=confirmed_kinds(request.POST),
-                regenerate=self.regenerate,
             )
         except FillNeedsConfirmation as exc:
             return self.render_error(
@@ -323,13 +297,11 @@ class StageNextRoundView(StageActionView):
         # The written rows include the bye row; the host counts the matches in the table.
         byes = round_.matches.filter(is_bye=True).count()
         played = max(0, generated_match_count(round_) - byes)
-        verb = "Regenerated" if self.regenerate else "Generated"
-        message = f"{verb} round {round_.index} with {match_count(played)}"
+        message = f"Generated round {round_.index} with {match_count(played)}"
         message += f" and {byes} bye{pluralize(byes)}." if byes else "."
         if deleted := getattr(round_, DELETED_ROW_COUNT_ATTR, 0):
             message += (
-                f" {deleted} {'' if self.regenerate else 'planned '}"
-                f"match{pluralize(deleted, 'es')} no longer needed "
+                f" {deleted} planned match{pluralize(deleted, 'es')} no longer needed "
                 f"{pluralize(deleted, 'was,were')} deleted."
             )
         if unassigned := getattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, 0):
@@ -345,14 +317,3 @@ class StageNextRoundView(StageActionView):
             )
         self.flash_autoplace_link(message, "Schedule these matches.")
         return redirect(self.url("soccer:stage_progress"))
-
-
-class StageRegenerateRoundView(StageNextRoundView):
-    """Pair the latest Swiss round again with the teams still playing, while it has no
-    results (a team withdrew after pairing): no Unfreeze needed. Its rows keep their times,
-    tables and referees; rows no longer needed are deleted."""
-
-    title = "Regenerate round"
-    post_url_name = "tournament:stage_regenerate_round"
-    page_url_name = "tournament:stage_regenerate_round"
-    regenerate = True

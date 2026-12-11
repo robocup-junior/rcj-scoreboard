@@ -331,9 +331,6 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
                         (m.away_placeholder, m.away_seat),
                     )
                 )
-            # Teams the row already had (a regenerated round's row) keep their referees: those
-            # conflicts were confirmed on assignment.
-            before = {match.home_team_id, match.away_team_id}
             match.home_team, match.away_team = home, away
             match.home_placeholder = m.home_placeholder
             match.away_placeholder = m.away_placeholder
@@ -343,7 +340,7 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
                     f"(was {planned_as[0]} vs {planned_as[1]})"
                 )
             # A referee on a planned row may have a conflict against a team just placed there.
-            team_ids = {t.pk for t in (home, away) if t} - before
+            team_ids = {t.pk for t in (home, away) if t}
             if not proposal.keep_planned:
                 result.unassigned += len(unassign_conflicted_referees(match, team_ids))
         match.home_team, match.away_team = home, away

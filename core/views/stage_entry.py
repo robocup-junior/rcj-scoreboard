@@ -36,8 +36,7 @@ from core.models import Stage, StageEntry, StageRound, tournament_tz
 from core.roles import Cap
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from soccer.fixtures.single_elim import is_planned_row
-from soccer.fixtures.swiss import regenerable_round
-from soccer.models import STAGE_TYPE_SWISS, Match
+from soccer.models import Match
 from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
@@ -156,10 +155,6 @@ class _FixturesPageMixin:
         if self.can_edit_inline():
             ctx["source_status"] = source_status(self.stage)
         ctx["fx"] = self.fixtures_page()
-        if ctx["fx"] is not None and not public and self.stage.stage_type == STAGE_TYPE_SWISS:
-            # A team withdrew after pairing: the latest round, still without results, can be
-            # paired again with the teams still playing (no Unfreeze needed).
-            ctx["regenerate_round"] = regenerable_round(self.stage)
         if ctx["fx"] is not None and not public:
             # The stage schedule page now redirects here (P-C11): its "unpublished changes"
             # banner with the publish link comes along.
@@ -469,7 +464,6 @@ class StageEntryWithdrawView(_EntryStatusView):
             messages.info(request, message)
             return redirect(self.list_url())
         tz = tournament_tz(self.tournament)
-        matches = open_matches_of(entry.team_id, self.stage)
         rows = [
             {
                 "match": match,
@@ -479,20 +473,9 @@ class StageEntryWithdrawView(_EntryStatusView):
                     kwargs={"slug": self.tournament.slug, "number": match.number},
                 ),
             }
-            for match in matches
+            for match in open_matches_of(entry.team_id, self.stage)
         ]
-        # Swiss: the team plays in the latest round, which has no results yet, so that round
-        # can be paired again without it instead (the team is withdrawn on that page's commit).
-        regenerate = None
-        if self.stage.stage_type == STAGE_TYPE_SWISS:
-            latest = regenerable_round(self.stage)
-            if latest is not None and any(m.stage_round_id == latest.pk for m in matches):
-                regenerate = latest
         if popup:
-            if regenerate is not None and Cap.SCHEDULE_EDIT in self.staff.caps(self.league):
-                # The text-only dialog cannot link "withdraw and regenerate round N"; without
-                # an ``action`` the pop-up opens this page, which offers it.
-                return JsonResponse({"ok": False, "page": "regenerate"})
             return JsonResponse(self._question(entry, rows))
         return render(
             request,
@@ -502,7 +485,6 @@ class StageEntryWithdrawView(_EntryStatusView):
                 "page_crumb": "Withdraw",
                 "entry": entry,
                 "open_matches": rows,
-                "regenerate_round": regenerate,
                 "calendar_url": reverse(
                     "tournament:calendar", kwargs={"slug": self.tournament.slug}
                 ),

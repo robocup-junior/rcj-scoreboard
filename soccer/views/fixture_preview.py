@@ -75,14 +75,11 @@ def parse_edits(params):
         return FixtureEdits(), first_message_of(exc)
 
 
-def build_preview(stage, edits, checks, *, regenerate=False) -> PreviewData | None:
-    """Plan ``stage`` with ``edits``; failures and warnings land on ``checks``.
-
-    ``regenerate``: the latest Swiss round paired again instead of the next one.
-    """
+def build_preview(stage, edits, checks) -> PreviewData | None:
+    """Plan ``stage`` with ``edits``; failures and warnings land on ``checks``."""
     base_roster = load_roster(stage)
     try:
-        result = review_fixtures(stage, edits, regenerate=regenerate)
+        result = review_fixtures(stage, edits)
     except FixtureGenerationError as exc:
         checks.fail("Pairings", first_message_of(exc), **manage_teams_fix(stage))
         return None

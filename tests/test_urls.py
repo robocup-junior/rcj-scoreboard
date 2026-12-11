@@ -233,7 +233,6 @@ EXPECTED_GATES = {
         "tournament:stage_plan_fixtures_confirm",
         "tournament:stage_next_round",
         "tournament:stage_next_round_confirm",
-        "tournament:stage_regenerate_round",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
         "tournament:locations",

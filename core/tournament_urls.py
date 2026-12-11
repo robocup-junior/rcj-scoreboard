@@ -95,11 +95,6 @@ stage_patterns = [
         swiss.StageNextRoundView.as_view(),
         name="stage_next_round_confirm",
     ),
-    path(
-        "rounds/regenerate/",
-        swiss.StageRegenerateRoundView.as_view(),
-        name="stage_regenerate_round",
-    ),
     path("autoplace/new/", autoplace.StageAutoplaceView.as_view(), name="stage_autoplace_confirm"),
     path(
         "autoplace/report/",

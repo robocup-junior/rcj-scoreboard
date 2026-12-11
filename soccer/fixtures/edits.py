@@ -204,10 +204,7 @@ def warnings_for(stage, review_: EditReview) -> list[tuple[str | None, str]]:
     proposal = review_.proposal
     found = []
     if stage.stage_type == STAGE_TYPE_SWISS:
-        # The proposal's own round does not count: regenerating it re-pairs those teams.
-        before = proposal.round_index
-        played = _played_pairs(stage, before_round=before)
-        byes = prior_bye_team_ids(stage, before_round=before)
+        played, byes = _played_pairs(stage), prior_bye_team_ids(stage)
         for m in proposal.matches:
             home = proposal.team_at(m.home_seat)
             if m.is_bye:

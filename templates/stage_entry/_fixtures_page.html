@@ -67,7 +67,6 @@
         {% elif fx.can_try_generate %}
           <button type="button" class="btn btn-primary" id="fx-generate-btn" disabled aria-describedby="generate-help">Generate</button>
         {% elif fx.generated and stage.stage_type == "swiss" and "schedule.edit" in caps %}
-          {% if regenerate_round %}<a class="btn" href="{% url 'tournament:stage_regenerate_round' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" title="Round {{ regenerate_round.index }} has no results yet: pair it again with the teams still playing">Regenerate round {{ regenerate_round.index }}&hellip;</a>{% endif %}
           <a class="btn" href="{% url 'tournament:stage_next_round' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Next round&hellip;</a>
         {% endif %}
       </div>

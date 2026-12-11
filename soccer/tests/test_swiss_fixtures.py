@@ -176,9 +176,7 @@ class TestFailuresRollBack:
     def test_standings_losing_an_active_team(self, monkeypatch):
         stage, _ = _swiss(4)
         real_compute = soccer.results.standings.compute
-        monkeypatch.setattr(
-            soccer.results.standings, "compute", lambda s, **kw: real_compute(s, **kw)[:-1]
-        )
+        monkeypatch.setattr(soccer.results.standings, "compute", lambda s: real_compute(s)[:-1])
         with pytest.raises(FixtureGenerationError, match="disagrees with standings"):
             generate_swiss_round(stage)
         _assert_nothing_written(stage, rounds=0, matches=0)
