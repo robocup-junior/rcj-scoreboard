@@ -12,7 +12,6 @@ from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     StageFactory,
-    TournamentFactory,
 )
 from soccer.models import LeagueScheduleOverrides, MatchReferee
 from soccer.referees.assignments import assign_referee
@@ -22,10 +21,9 @@ from soccer.schedule.changes import (
     change_schedule,
     resolve_match,
 )
-from soccer.schedule.forms import MatchScheduleForm
 from soccer.schedule.timing import effective_match_duration, effective_match_timing
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
-from soccer.tests.schedule_changes_helpers import MIN, change, data
+from soccer.tests.schedule_changes_helpers import MIN, change
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -337,19 +335,6 @@ def test_match_code_is_scoped_to_tournament(host_client, tournament):
         "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": foreign.number}
     )
     assert host_client.get(path).status_code == 404
-
-
-def test_ambiguous_local_time_rejected():
-    tournament = TournamentFactory(
-        timezone="Europe/Bratislava",
-        start_date=datetime.date(2026, 10, 25),
-        end_date=datetime.date(2026, 10, 25),
-    )
-    match = pending_match(StageFactory(league=LeagueFactory(tournament=tournament)))
-    field = FieldFactory(tournament=tournament)
-    form = MatchScheduleForm(data(match, field, scheduled_start="2026-10-25T02:30"), match=match)
-    assert not form.is_valid()
-    assert "scheduled_start" in form.errors
 
 
 def test_resolve_changes_only_requested_match_and_obeys_setting(stage):

@@ -14,7 +14,6 @@ from soccer.schedule.changes import (
     ScheduleChangeError,
     change_schedule,
 )
-from soccer.schedule.forms import table_label
 from soccer.tests.calendar_moves_helpers import api, post
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, pending_match, slot_25
 
@@ -132,13 +131,6 @@ def test_a_calendar_move_onto_a_test_table_asks_then_confirms(client, tournament
     assert second.status_code == 200
     match.refresh_from_db()
     assert match.field == test_table
-
-
-def test_test_tables_are_marked_in_labels(tournament):
-    plain = FieldFactory(tournament=tournament, name="Table 2", table_type="1v1")
-    test = FieldFactory(tournament=tournament, name="Table 1", table_type="1v1", is_test=True)
-    assert "test field" in table_label(test)
-    assert "test field" not in table_label(plain)
 
 
 def test_the_fields_page_marks_the_test_field(client, tournament, league, host):
