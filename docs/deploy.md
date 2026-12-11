@@ -148,6 +148,20 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the round-robin legs release
+
+A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy
+the change lives in soccer `0001_initial`, not in a new migration, so `migrate` does nothing on a
+database that already has soccer `0001` applied. That database keeps the old check that allows
+only 1 or 2 legs, and saving a stage with 3 fails. Wipe it (`down -v`) and migrate fresh, or run
+once:
+
+```sql
+ALTER TABLE soccer_soccerstageconfig DROP CONSTRAINT soccer_stageconfig_rr_legs_valid;
+ALTER TABLE soccer_soccerstageconfig ADD CONSTRAINT soccer_stageconfig_rr_legs_valid
+    CHECK (rr_legs IS NULL OR rr_legs >= 1);
+```
+
 ## Notes for the CMS import removal (#612)
 
 The `import_cms` command is gone, and with it the unused `RescueRun.external_ref` column. Until

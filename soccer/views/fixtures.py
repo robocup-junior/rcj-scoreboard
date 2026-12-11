@@ -46,7 +46,6 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
-    SUPPORTED_RR_LEGS,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
     knockout_choices,
@@ -109,23 +108,17 @@ def _plan_round_robin(stage, config, group_sizes, checks):
         checks.fail(
             "Round-robin format",
             "Set how many times each pair should play — edit the stage to "
-            "choose single (1) or double (2) round-robin.",
+            "enter its number of legs (1 single, 2 double, 3 triple).",
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
-    elif legs not in SUPPORTED_RR_LEGS:
-        checks.fail(
-            "Round-robin format",
-            f"Stage has {legs} legs per pair, but only single (1) "
-            f"and double (2) round-robin are supported.",
-            **edit_stage_fix(stage, _CONFIRM_URL_NAME),
-        )
-        legs = None
     else:
         checks.ok(
             "Round-robin format",
             "Single round-robin (each pair plays once)."
             if legs == 1
-            else "Double round-robin (each pair plays twice — home and away).",
+            else "Double round-robin (each pair plays twice — home and away)."
+            if legs == 2
+            else f"{legs} legs (each pair plays {legs} times, home and away swap every leg).",
         )
 
     # Enumerate declared groups (any status): the generator rejects a group whose

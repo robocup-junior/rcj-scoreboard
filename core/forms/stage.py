@@ -13,6 +13,7 @@ from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
     KNOCKOUT_SINGLE_ROUND,
+    MAX_RR_LEGS,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -57,13 +58,13 @@ class StageForm(forms.ModelForm):
         choices=_STAGE_TYPE_CHOICES,
         widget=PickList(single=True, label="Stage type", attrs={"data-stage-type-select": ""}),
     )
-    rr_legs = forms.TypedChoiceField(
-        choices=SoccerStageConfig.RRLegs.choices,
-        coerce=int,
+    rr_legs = forms.IntegerField(
+        min_value=1,
+        max_value=MAX_RR_LEGS,
         required=False,
+        initial=1,
         label="Round-robin legs",
-        help_text="How many times each pair plays: single (1) or double (2).",
-        widget=PickList(single=True, label="Round-robin legs"),
+        help_text="How many times each pair plays: 1 single, 2 double, 3 triple, and so on.",
     )
     swiss_rounds = forms.IntegerField(
         min_value=1,

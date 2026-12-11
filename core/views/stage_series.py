@@ -21,7 +21,7 @@ from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League
 from core.roles import Cap
 from core.web.widgets import league_label
-from soccer.models import Match
+from soccer.models import MAX_RR_LEGS, Match
 from soccer.stages import series
 
 
@@ -127,7 +127,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             focus=self.focus,
             copy_source=self.copy_source,
             kinds=series.KINDS,
-            legs=[(1, "Single"), (2, "Double")],
+            max_legs=MAX_RR_LEGS,
             intakes=series.INTAKES,
             name_help=STAGE_NAME_HELP,
             # The template swaps a new stage's name with its type until the host types one.

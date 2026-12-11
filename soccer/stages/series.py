@@ -12,7 +12,7 @@ Nothing here is a new kind of stage. The services that already exist do the work
 * a stage and its ``SoccerStageConfig`` are made as ``soccer.stages.plan.create_stage_plan`` makes
   them (``seed_source_stage`` is the stage before, ``takes_to_place`` is how many it takes);
 * **a group phase is one round-robin stage whose entries carry a ``group`` number.** The
-  round-robin generator already plays a double or single round robin inside each group. The
+  round-robin generator already plays its legs (single, double, triple, ...) inside each group. The
   group count is remembered in the wizard state (``core.setup.wizard.series_meta``) until teams exist;
 * "top K of each group" is carried by ``takes_to_place = K x groups`` and receiving intake
   metadata; auto-seeding uses group-first order for it and for every knockout, and overall
@@ -47,6 +47,7 @@ from soccer.fixtures import generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import is_planned_row, plan_single_elim
 from soccer.models import (
+    MAX_RR_LEGS,
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -102,7 +103,7 @@ class Row:
     kind: str = SWISS
     stage_id: int | None = None
     rounds: int | None = None  # Swiss rounds
-    legs: int = 1  # round robin / group phase: 1 single, 2 double
+    legs: int = 1  # round robin / group phase: how many times each pair plays
     groups: int = 2  # group phase
     size: str = "4"  # knockout: a value of ``knockout_choices``
     #: Knockout: the third-place tick; ``None``: the row did not carry one (see ``third_for``).
@@ -190,7 +191,7 @@ def parse_rows(post, abbrev: str) -> list[Row]:
             kind=kind if kind in dict(KINDS) or kind == "" else SWISS,
             stage_id=stage_id,
             rounds=number("rounds"),
-            legs=2 if get("legs") == "2" else 1,
+            legs=number("legs", 1),
             groups=number("groups", 2),
             size=get("size", "4") or "4",
             # Only the last knockout row shows the tick (the page disables the others, which
@@ -229,6 +230,8 @@ def check(rows: list[Row], team_count: int = 0) -> None:
             continue
         if row.kind == SWISS and row.rounds is not None and row.rounds < 1:
             problems.append(f"{label}: Swiss needs at least 1 round.")
+        if row.kind in (ROUND_ROBIN, GROUPS) and not 1 <= row.legs <= MAX_RR_LEGS:
+            problems.append(f"{label}: a round robin has 1 to {MAX_RR_LEGS} legs.")
         if row.kind == GROUPS and not 2 <= row.groups <= MAX_GROUPS:
             problems.append(f"{label}: a group phase has 2 to {MAX_GROUPS} groups.")
         if row.kind == KNOCKOUT and row.size not in valid_sizes:
