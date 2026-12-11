@@ -99,7 +99,7 @@ def test_a_table_out_moves_every_match_or_none(host_client, tournament, stage, t
     broken, spare = tables
     clash, fine = on(stage, broken, 10), on(stage, broken, 11)
     on(stage, spare, 10)  # the spare is busy at 10:00
-    body = dict(source=broken.pk, target=spare.pk, since=local(tournament, 10), availability="swap")
+    body = dict(source=broken.pk, target=spare.pk, since=local(tournament, 10))
     data = move(host_client, tournament, **body).json()
     assert data["ok"] and data["applied"] is False
     assert [r["id"] for r in data["refused"]] == [clash.pk]

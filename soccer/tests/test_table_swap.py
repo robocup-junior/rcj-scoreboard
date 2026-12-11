@@ -5,8 +5,7 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 
-from core.calendar.hours import effective_windows
-from core.tests.factories import FieldFactory, LeagueFactory, make_event_block
+from core.tests.factories import FieldFactory, make_event_block
 from soccer.models import FieldAvailability, Match
 from soccer.schedule.table_swap import (
     MOVED,
@@ -87,7 +86,7 @@ def _windows(field_obj, day):
 
 
 def test_a_hard_conflict_on_the_new_table_moves_nothing(tournament, stage, tables):
-    # SSC-073: the swap is all or nothing, so no match is left behind on the dropped table.
+    # SSC-073: the move is all or nothing, so no match is left behind on the dropped table.
     broken, spare = tables
     clash = _on(stage, broken, 10)
     fine = _on(stage, broken, 10, 50)
@@ -99,7 +98,7 @@ def test_a_hard_conflict_on_the_new_table_moves_nothing(tournament, stage, table
     assert not plan.applied
     clash.refresh_from_db(), fine.refresh_from_db(), blocker.refresh_from_db()
     assert clash.field == broken and fine.field == broken and blocker.field == spare
-    # The hours stay as they were too, and no swap is logged.
+    # The hours stay as they were too, and no move is logged.
     day = tournament.start_date
     assert _windows(broken, day) == [(datetime.time(9), datetime.time(12))]
     entries = LogEntry.objects.filter(content_type__model="field", object_pk=str(broken.pk))
@@ -126,72 +125,6 @@ def test_an_unaccepted_warning_keeps_every_match_on_the_old_table(tournament, st
     plan = _swap(tournament, broken, spare, apply=True, confirm_pks=[warned.pk])
     assert plan.applied
     assert {m.field for m in Match.objects.filter(pk__in=[warned.pk, fine.pk])} == {spare}
-
-
-def test_a_swap_exchanges_the_hours_from_the_time_on_and_the_tables_settings(
-    tournament, stage, league
-):
-    broken = open_field(
-        tournament, name="Table 1", short_name="T1", table_type="2v2", feature_table=True
-    )
-    broken.leagues.set([league])
-    spare = open_field(
-        tournament,
-        name="Table 3",
-        short_name="T3",
-        start=datetime.time(8),
-        end=datetime.time(10, 30),
-        is_test=True,
-    )
-    earlier = _on(stage, broken, 9)
-    match = _on(stage, broken, 10)
-    # Without the swap the spare is a test field: the move asks first.
-    assert _swap(tournament, broken, spare, mode="none").rows[0].status == NEEDS_CONFIRM
-    plan = _swap(tournament, broken, spare, mode="swap", apply=True)
-    assert plan.applied and plan.availability
-    match.refresh_from_db(), earlier.refresh_from_db()
-    assert match.field == spare and earlier.field == broken
-    day = tournament.start_date
-    # Before 10:00 each keeps its own hours; from then on each has the other's.
-    assert _windows(broken, day) == [(datetime.time(9), datetime.time(10, 30))]
-    assert _windows(spare, day) == [(datetime.time(8), datetime.time(12))]
-    broken.refresh_from_db(), spare.refresh_from_db()
-    assert (spare.table_type, spare.feature_table, spare.is_test) == ("2v2", True, False)
-    assert (broken.feature_table, broken.is_test) == (False, True)
-    assert list(spare.leagues.all()) == [league] and not broken.leagues.exists()
-    updates = LogEntry.objects.filter(
-        content_type__model="field", object_pk=str(spare.pk), action=LogEntry.Action.UPDATE
-    )
-    assert any("is_test" in entry.changes for entry in updates)
-
-
-def test_a_swap_leaves_earlier_days_as_they_were(tournament, stage, league):
-    league.day_starts_at, league.day_ends_at = datetime.time(9), datetime.time(12)
-    league.save()
-    other = LeagueFactory(
-        tournament=tournament, day_starts_at=datetime.time(13), day_ends_at=datetime.time(17)
-    )
-    broken, spare = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
-    broken.leagues.set([league])
-    spare.leagues.set([other])
-    day1 = tournament.start_date
-    day2, day3 = day1 + datetime.timedelta(days=1), day1 + datetime.timedelta(days=2)
-    since = at(tournament, 10) + datetime.timedelta(days=1)
-    match = scheduled_match(stage, start=since, field=broken)
-    before = {f.pk: effective_windows(f, day1) for f in (broken, spare)}
-    plan = run_swap(tournament, broken, spare, since, mode="swap", apply=True)
-    assert plan.applied
-    match.refresh_from_db()
-    assert match.field == spare
-    # The leagues swapped, yet the day before keeps the hours it had.
-    assert {f.pk: effective_windows(f, day1) for f in (broken, spare)} == before
-    assert effective_windows(broken, day2) == [
-        (datetime.time(9), datetime.time(10)),
-        (datetime.time(13), datetime.time(17)),
-    ]
-    assert effective_windows(spare, day2) == [(datetime.time(10), datetime.time(12))]
-    assert effective_windows(broken, day3) == [(datetime.time(13), datetime.time(17))]
-    assert effective_windows(spare, day3) == [(datetime.time(9), datetime.time(12))]
 
 
 def test_a_closed_new_table_asks_unless_the_playing_times_come_along(tournament, stage):

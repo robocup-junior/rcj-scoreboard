@@ -1292,7 +1292,7 @@
     return j;
   }
   /* ---- moving matches to another table is the regular gesture (P-C12): no special mode ---- */
-  async function moveMatches(base, whole) { // whole: a table is out from a time on; every match left on it moves, or none does
+  async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on; every match left on it moves, or none does
     const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true }));
     if (pre.status !== 200 || !pre.json.ok) { toast((pre.json.errors && pre.json.errors.join(' ')) || pre.json.error || 'That did not work. Nothing was changed.', 'bad'); return; }
     const j = pre.json;
@@ -1302,11 +1302,18 @@
       j.moved.map((r) => r.code + ': moves to ' + j.target),
       j.confirm.map((r) => r.code + ': needs your confirmation: ' + r.messages.join('; ')),
       refused);
-    if (whole && refused.length) { toast('Nothing moved: ' + refused.length + ' match' + (refused.length === 1 ? '' : 'es') + ' cannot go to ' + j.target + ' · ' + refused.join(' · '), 'bad'); return; }
+    if (hours && refused.length) { toast('Nothing moved: ' + refused.length + ' match' + (refused.length === 1 ? '' : 'es') + ' cannot go to ' + j.target + ' · ' + refused.join(' · '), 'bad'); return; }
     if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
-    const a = await ask(lines, { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false });
+    // One confirmation: the hours go along only when the tick (off by default) says so.
+    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false };
+    if (hours) {
+      const src = TBL[hours.source], at = hours.since.slice(11);
+      opts.tick = { label: 'Also move ' + src.name + "'s hours from " + at + ' on to ' + j.target + ': ' + j.target + ' gets them from then on and ' + src.name + ' has none from then on.' };
+    }
+    const a = await ask(lines, opts);
     if (!a.ok) return;
-    const r = await post(D.urls.moveColumn, Object.assign({}, base, { confirm: j.confirm.map((x) => x.id) }));
+    const moveHours = !!(hours && a.tick);
+    const r = await post(D.urls.moveColumn, Object.assign({}, base, { move_hours: moveHours ? 1 : 0, confirm: j.confirm.map((x) => x.id) }));
     if (r.status === 200 && r.json.ok && r.json.applied) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
     else if (r.status === 200 && r.json.ok) toast('Nothing moved: ' + r.json.refused.concat(r.json.confirm).map((x) => x.code + ': ' + x.messages.join('; ')).join(' · '), 'bad');
     else toast((r.json.errors && r.json.errors.join(' ')) || 'That did not work.', 'bad');
@@ -1319,9 +1326,8 @@
       if (!others.length) continue;
       const at = info.since.slice(11);
       const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + at + ' on. They all move, or none does.', 'Leave them and they show a warning.'],
-        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others },
-          tick: { label: 'Also swap the two fields from ' + at + ' on: the field below takes ' + src.name + "'s hours, type, leagues, feature and test settings, and " + src.name + ' takes its. Earlier hours stay.' } });
-      if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since, availability: a.tick ? 'swap' : 'none' }, true);
+        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
+      if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
     }
   }
   async function paintHours(tables, date, s, z, skipped) {
