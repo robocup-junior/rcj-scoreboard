@@ -239,3 +239,10 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 messages.success(request, f"{league.abbrev}: {', '.join(bits)}.")
             for note in result.notes:
                 messages.info(request, f"{league.abbrev}: {note}")
+            if not result.last:
+                # Saved all the same (P05a): the host may add the remaining stages later.
+                messages.warning(
+                    request,
+                    f'{league.abbrev}: no stage is ticked "This is the last round", so the plan '
+                    "stays open. Add the remaining stages, then tick it on the last one.",
+                )

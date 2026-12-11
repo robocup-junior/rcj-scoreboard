@@ -107,7 +107,7 @@
               <p class="form-text mt-1 mb-0" data-for="knockout"{% if row.kind != "knockout" %} hidden{% endif %}>A knockout takes as many teams as its size needs, tier by tier: after a group phase the group winners first, then the runners-up, then the best teams of the next place; after any other stage the best teams overall.</p>
             {% endif %}
             {% if item.is_last %}
-              {# F04: the plan is complete once the last stage has the tick; it starts ticked for a grand final and for a lone Swiss or round robin. #}
+              {# F04: the plan is complete once the last stage has the tick; it starts ticked only for a grand final (P05a). #}
               <div class="form-check mt-2" data-last-round>
                 <input type="hidden" name="{{ prefix }}last_seen" value="1">
                 <input class="form-check-input" type="checkbox" id="{{ prefix }}last" name="{{ prefix }}last" value="1"{% if item.last_round %} checked{% endif %}{% if item.last_auto %} data-auto{% endif %}>
@@ -187,16 +187,13 @@
       var rows = Array.prototype.slice.call(row.form.querySelectorAll('[data-stage-row]'));
       return rows[rows.indexOf(row) + 1];
     }
-    // Until the host touches it, "This is the last round" follows the default: a knockout that
-    // plays the final, or a Swiss or round robin as the league's only stage.
+    // Until the host touches it, "This is the last round" follows the default: ticked only for a
+    // knockout that plays the final (P05a).
     function syncLast(row) {
       var box = row.querySelector('[data-last-round] [type=checkbox]');
       if (!box || !box.hasAttribute('data-auto')) { return; }
-      var kind = pick(row, 'kind');
       var size = pick(row, 'size');
-      var lone = row.closest('form').querySelectorAll('[data-stage-row]').length === 1;
-      box.checked = kind === 'knockout' ? size !== '' && size.indexOf('round:') !== 0
-        : lone && (kind === 'swiss' || kind === 'round_robin');
+      box.checked = pick(row, 'kind') === 'knockout' && size !== '' && size.indexOf('round:') !== 0;
     }
     function init(scope) {
     scope.querySelectorAll('[data-stage-row]').forEach(function (row) {

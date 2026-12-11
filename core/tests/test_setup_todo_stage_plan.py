@@ -1,9 +1,9 @@
 """A league's stage plan to-do (ST-001, F04) and the empty team lists of a stage (ST-022).
 
 The plan is complete once the league's last stage has the tick "This is the last round" on the
-setup Stages step. It starts ticked for a grand final and for a lone Swiss or round robin, not
-for a group phase alone. A stage without teams no longer points at the dropped "Copy all teams"
-button.
+setup Stages step. It starts ticked only for a grand final (P05a); a lone Swiss, round robin or
+group phase waits for the host, and saving a plan without the tick warns. A stage without teams
+no longer points at the dropped "Copy all teams" button.
 """
 
 import dataclasses
@@ -68,8 +68,12 @@ def test_no_plan_links_to_the_setup_stages_step(soccer):
 
 
 @pytest.mark.parametrize("stage_type", [STAGE_TYPE_SWISS, STAGE_TYPE_ROUND_ROBIN])
-def test_a_lone_swiss_or_round_robin_is_the_last_round_by_default(soccer, stage_type):
-    _stage(soccer, stage_type, 1)
+def test_a_lone_swiss_or_round_robin_waits_for_the_tick(soccer, stage_type):
+    stage = _stage(soccer, stage_type, 1)
+    item = _plan_item(soccer)
+    assert not item.done
+    assert "This is the last round" in item.hint
+    _tick(stage, True)
     assert _plan_item(soccer).done
 
 
@@ -156,22 +160,22 @@ def test_the_page_shows_the_tick_on_the_last_stage_only(host_client, soccer):
     assert _last_box(html, "SO", 1) + ">" in html
 
 
-def test_the_page_ticks_a_lone_swiss_and_not_a_lone_group_phase(host_client, soccer):
+def test_the_page_leaves_a_lone_swiss_and_a_lone_group_phase_unticked(host_client, soccer):
     html = host_client.get(_series_url(soccer)).content.decode()
-    # The empty league's first row is a Swiss, not saved yet: ticked by default.
-    assert _last_box(html, "SO", 0) + " checked data-auto>" in html
+    # The empty league's first row is a Swiss, not saved yet: unticked, following the default.
+    assert _last_box(html, "SO", 0) + " data-auto>" in html
     series.apply_series(soccer, [series.Row(name="Groups", kind=series.GROUPS, groups=2)])
     html = host_client.get(_series_url(soccer)).content.decode()
     assert _last_box(html, "SO", 0) + ">" in html
 
 
-def _post(client, league, rows, **extra):
+def _post(client, league, rows, follow=False, **extra):
     data = {"save_league": league.abbrev, **extra}
     for i, (name, kind, more) in enumerate(rows):
         data[f"s.{league.abbrev}.{i}.name"] = name
         data[f"s.{league.abbrev}.{i}.kind"] = kind
         data.update({f"s.{league.abbrev}.{i}.{k}": v for k, v in more.items()})
-    return client.post(_series_url(league), data)
+    return client.post(_series_url(league), data, follow=follow)
 
 
 def test_saving_the_page_stores_the_tick_and_completes_the_plan(host_client, soccer):
@@ -189,13 +193,21 @@ def test_saving_the_page_stores_the_tick_and_completes_the_plan(host_client, soc
     assert wizard.series_meta(soccer.tournament)[str(stages[1].pk)][series.LAST] is True
 
 
-def test_saving_a_lone_swiss_unticked_keeps_the_plan_open(host_client, soccer):
-    _post(host_client, soccer, [("Swiss", "swiss", {"last_seen": "1"})])
+def test_saving_a_lone_swiss_unticked_keeps_the_plan_open_and_warns(host_client, soccer):
+    response = _post(host_client, soccer, [("Swiss", "swiss", {"last_seen": "1"})], follow=True)
     assert not _plan_item(soccer).done
+    assert "SO: no stage is ticked" in response.content.decode()
+
+
+def test_saving_a_ticked_plan_does_not_warn(host_client, soccer):
+    ticked = {"last_seen": "1", "last": "1"}
+    response = _post(host_client, soccer, [("Swiss", "swiss", ticked)], follow=True)
+    assert _plan_item(soccer).done
+    assert "no stage is ticked" not in response.content.decode()
 
 
 def test_adding_a_stage_moves_the_tick_to_it(soccer):
-    series.apply_series(soccer, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)])
+    series.apply_series(soccer, [series.Row(name="Swiss", kind=series.SWISS, rounds=3, last=True)])
     swiss = soccer.stages.get()
     assert _plan_item(soccer).done
     rows = series.rows_for(soccer)

@@ -25,9 +25,9 @@ Saving again edits: a row that names an existing stage renames it and, while it 
 changes its setup; only new rows create stages.
 
 The last stage carries the tick "This is the last round" (F04): the host says the plan is
-complete. It starts ticked for a grand final (a knockout that plays the final) and for a league
-whose only stage is a round robin or a Swiss; not for a group phase alone, which needs a knockout
-to settle the overall ranking. Saved, it is remembered in the series memory like the group count.
+complete. It starts ticked only for a grand final (a knockout that plays the final); any other
+last stage, a lone Swiss or round robin too, is ticked by hand, so nobody forgets to add the
+stages after it (P05a). Saved, it is remembered in the series memory like the group count.
 """
 
 from __future__ import annotations
@@ -338,6 +338,8 @@ class Result:
     entered: int = 0  # teams entered into the first stage
     generated: list[str] = field(default_factory=list)  # stages with fixtures now
     notes: list[str] = field(default_factory=list)
+    #: The saved plan's last stage has the tick "This is the last round".
+    last: bool = False
 
 
 def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True) -> Result:
@@ -395,7 +397,8 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
             new_meta = kept
         if i == len(rows) - 1:
             # The tick belongs to the last stage only, fixtures or not: the plan can end later.
-            new_meta = {**new_meta, LAST: last_round(rows)}
+            result.last = last_round(rows)
+            new_meta = {**new_meta, LAST: result.last}
         meta[str(stage.pk)] = new_meta
         stages.append(stage)
     wizard.save_series_meta(league.tournament, meta)
@@ -672,16 +675,10 @@ def config_plays_final(config) -> bool:
 
 
 def last_round_default(rows: list[Row]) -> bool:
-    """Whether "This is the last round" starts ticked on the last of ``rows`` (F04): a grand
-    final (a knockout that plays the final), or a league whose only stage is a round robin or a
-    Swiss. A group phase alone does not: a knockout settles the overall ranking after it. Any
-    other plan (Semi-finals last, a Swiss after a group phase, ...) is ticked by the host."""
-    if not rows:
-        return False
-    last = rows[-1]
-    if last.kind == KNOCKOUT:
-        return plays_final(last)
-    return len(rows) == 1 and last.kind in (SWISS, ROUND_ROBIN)
+    """Whether "This is the last round" starts ticked on the last of ``rows`` (F04, P05a): only
+    for a grand final (a knockout that plays the final). Any other plan (a lone Swiss or round
+    robin, Semi-finals last, a Swiss after a group phase, ...) is ticked by the host."""
+    return bool(rows) and rows[-1].kind == KNOCKOUT and plays_final(rows[-1])
 
 
 def last_round(rows: list[Row]) -> bool:

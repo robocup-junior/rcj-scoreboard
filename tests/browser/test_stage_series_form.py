@@ -53,3 +53,23 @@ def test_a_new_stage_name_follows_its_type_until_one_is_typed(host_page, smoke):
     name.fill("Opening")
     pick(block.locator('[id="s.SER.0.kind"]'), value="swiss")
     expect(name).to_have_value("Opening")
+
+
+def test_the_last_round_starts_ticked_only_for_a_knockout_that_plays_the_final(host_page, smoke):
+    LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series", order=9)
+    block = _open(host_page, smoke)
+    box = block.locator('input[name="s.SER.0.last"]')
+    kind = block.locator('[id="s.SER.0.kind"]')
+    # A lone Swiss or round robin is ticked by hand (P05a).
+    expect(box).not_to_be_checked()
+    pick(kind, value="round_robin")
+    expect(box).not_to_be_checked()
+    pick(kind, value="knockout")
+    pick(block.locator('[id="s.SER.0.size"]'), value="2")
+    expect(box).to_be_checked()
+    pick(block.locator('[id="s.SER.0.size"]'), value="round:4")
+    expect(box).not_to_be_checked()
+    # Once the host clicks it, the box keeps their choice.
+    box.check()
+    pick(kind, value="swiss")
+    expect(box).to_be_checked()
