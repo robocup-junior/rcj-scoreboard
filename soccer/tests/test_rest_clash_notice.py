@@ -167,6 +167,23 @@ def test_dismissing_the_to_do_quiets_the_notice_until_a_new_clash(
     assert "data-clash-notice" in _page(host_client, "tournament:calendar", slug=tournament.slug)
 
 
+def test_a_new_earlier_clash_on_a_dismissed_later_match_comes_back(
+    host_client, clash, tournament, stage
+):
+    _first, second = clash
+    (notice,) = clash_notices(tournament)
+    TodoDismissal.objects.create(tournament=tournament, key=notice.key)
+
+    # The same later match now also comes 10 minutes after another match of its away team.
+    scheduled_match(
+        stage, start=at(tournament, 9), field=open_field(tournament), home_team=second.away_team
+    )
+
+    (again,) = clash_notices(tournament)
+    assert again.matches == (second,)
+    assert "data-clash-notice" in _page(host_client, "tournament:calendar", slug=tournament.slug)
+
+
 def test_ripple_and_auto_place_name_an_event_overlap_the_same_way(host_client, tournament, stage):
     """Both flag a lunch overlap with the same amber pill and the registry's sentence."""
     flag = render_to_string(

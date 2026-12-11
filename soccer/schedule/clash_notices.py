@@ -33,6 +33,8 @@ class ClashNotice:
     stage: Stage
     #: The later match of each clash, in start order.
     matches: tuple[Match, ...]
+    #: ``(earlier pk, later pk)`` of every clash: the dismissal covers these pairs only.
+    pairs: frozenset[tuple[int, int]]
 
     @property
     def count(self) -> int:
@@ -56,9 +58,10 @@ class ClashNotice:
 
     @property
     def key(self) -> str:
-        """The to-do key: dismissing it covers these matches only, a new clash comes back."""
+        """The to-do key: dismissing it covers these clashes only. A new clash comes back, also
+        one with a match already in the notice (a new earlier match for the same later one)."""
         digest = hashlib.sha1(
-            ",".join(str(m.pk) for m in sorted(self.matches, key=lambda m: m.pk)).encode()
+            ",".join(f"{a}-{b}" for a, b in sorted(self.pairs)).encode()
         ).hexdigest()[:12]
         return f"league:{self.stage.league_id}:clash:{self.kind}:{self.stage.pk}:{digest}"
 
@@ -85,13 +88,16 @@ class ClashNotice:
 def clash_notices(tournament) -> list[ClashNotice]:
     """Every stage's notices, red ones first, then by league and stage order."""
     grouped: dict[tuple[str, int], dict[int, Match]] = {}
+    pairs: dict[tuple[str, int], set[tuple[int, int]]] = {}
     for problem in problems.team_clashes(tournament):
         match = problem.match
-        grouped.setdefault((problem.kind, match.stage_id), {})[match.pk] = match
+        group = (problem.kind, match.stage_id)
+        grouped.setdefault(group, {})[match.pk] = match
+        pairs.setdefault(group, set()).add((problem.other.pk, match.pk))
     notices = []
-    for (kind, _stage_id), by_pk in grouped.items():
+    for group, by_pk in grouped.items():
         matches = tuple(sorted(by_pk.values(), key=lambda m: (m.scheduled_start, m.pk)))
-        notices.append(ClashNotice(kind, matches[0].stage, matches))
+        notices.append(ClashNotice(group[0], matches[0].stage, matches, frozenset(pairs[group])))
     notices.sort(
         key=lambda n: (
             KINDS.index(n.kind),
