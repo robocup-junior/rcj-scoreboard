@@ -1,5 +1,5 @@
-"""A match's own length on the calendar (SSC-006): the drag of its bottom edge writes the usual
-move with ``length``, asks about the same clashes, and "Use the league slot length" clears it."""
+"""A match's own length on the calendar (SSC-006): the match panel's Length box writes the usual
+move with ``length``, asks about the same clashes, and ``"league"`` (an empty box) clears it."""
 
 import datetime
 
