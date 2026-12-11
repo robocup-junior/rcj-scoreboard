@@ -451,8 +451,10 @@ def test_withdraw_question_for_the_pop_up_is_the_pages_question(host_client, sta
     assert response.json() == {
         "title": f"Withdraw {home.team.name} from {stage.name}?",
         "body": [
-            "Withdrawing marks the team as withdrawn in this stage. Nothing else changes: "
-            "no match is forfeited, moved or cancelled for you.",
+            f"Withdraw takes {home.team.name} out of {stage.name}; Re-activate on the team "
+            "list undoes it. A withdrawn team gets no new fixtures in this stage, and its "
+            "results so far stay in the standings. Nothing else changes: no match is "
+            "forfeited, moved or cancelled for you.",
             "After withdrawing, forfeit each open match if the team might come back, or "
             "reschedule the rounds if it will not. A to-do stays on the dashboard until none "
             "of these matches is open.",

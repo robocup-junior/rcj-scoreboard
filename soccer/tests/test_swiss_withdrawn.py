@@ -130,6 +130,22 @@ def test_the_withdraw_page_offers_no_regenerate_once_the_round_has_a_result(host
     assert _url(stage, REGENERATE) not in page
 
 
+def test_the_withdraw_pop_up_opens_the_page_while_the_round_can_be_regenerated(host_client, league):
+    """The text-only pop-up cannot link the regenerate option, so the page has to open."""
+    stage = _swiss(league)
+    generate_swiss_round(stage)
+    match, other = _regular(stage, 1)
+    entry = stage.entries.get(team=match.home_team)
+    url = _url(stage, "tournament:entry_withdraw", eid=entry.pk)
+    fetch = {"X-Requested-With": "fetch"}
+
+    assert "action" not in host_client.get(url, headers=fetch).json()
+    report_match(other, 2, 1)
+    assert host_client.get(url, headers=fetch).json()["action"] == (
+        f"Yes, withdraw {entry.team.name}"
+    )
+
+
 def test_a_withdrawn_teams_open_match_does_not_block_the_next_round(league):
     stage, open_match, no_show = _no_show_in_round_1(league)
 

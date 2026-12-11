@@ -487,6 +487,10 @@ class StageEntryWithdrawView(_EntryStatusView):
             if latest is not None and any(m.stage_round_id == latest.pk for m in matches):
                 regenerate = latest
         if popup:
+            if regenerate is not None and Cap.SCHEDULE_EDIT in self.staff.caps(self.league):
+                # The text-only dialog cannot link "withdraw and regenerate round N"; without
+                # an ``action`` the pop-up opens this page, which offers it.
+                return JsonResponse({"ok": False, "page": "regenerate"})
             return JsonResponse(self._question(entry, rows))
         return render(
             request,
@@ -508,8 +512,10 @@ class StageEntryWithdrawView(_EntryStatusView):
         """The confirmation page's question for ``rcj.dialog.confirm``."""
         team = entry.team.name
         body = [
-            "Withdrawing marks the team as withdrawn in this stage. Nothing else changes: "
-            "no match is forfeited, moved or cancelled for you."
+            f"Withdraw takes {team} out of {self.stage.name}; Re-activate on the team list undoes "
+            "it. A withdrawn team gets no new fixtures in this stage, and its results so far stay "
+            "in the standings. Nothing else changes: no match is forfeited, moved or cancelled "
+            "for you."
         ]
         if rows:
             body += [
