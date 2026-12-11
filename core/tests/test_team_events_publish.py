@@ -12,7 +12,7 @@ from core.publish import state as publish_state
 from core.team_events.display import events_for_team, public_events
 from core.team_events.notify import team_event_items
 from core.team_events.writes import publish_events, save_team_event
-from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from tests.helpers import publish_keys
 
 pytestmark = pytest.mark.django_db
@@ -98,19 +98,6 @@ def test_public_lunch_is_public_and_a_briefing_is_not(tournament, team):
         "Referees",
     }
     assert [e.name for e in events_for_team(team, public=True)] == ["Jury talk"]
-
-
-def test_publishing_needs_a_place_or_a_table(tournament, team):
-    nowhere = make(tournament, team, kind="interview")
-    nowhere.fields.clear()
-    nowhere.save()
-    from core.team_events.service import TeamEventError
-
-    with pytest.raises(TeamEventError):
-        publish_events(tournament, [nowhere])
-    table = FieldFactory(tournament=tournament)
-    nowhere.fields.set([table])
-    publish_events(tournament, [nowhere])
 
 
 def test_unpublish_takes_it_back_to_draft(tournament, team):

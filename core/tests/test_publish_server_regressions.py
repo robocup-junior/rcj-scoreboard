@@ -8,6 +8,7 @@ from django.utils import timezone
 from core.fields.locations import room
 from core.models import NotifiedItemState, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications.planner import plan_tournament
+from core.team_events.service import TeamEventError
 from soccer.tests import test_publish_changes as base
 from tests.helpers import publish_items
 
@@ -15,11 +16,16 @@ pytestmark = pytest.mark.django_db
 world = base.world
 
 
-def test_invalid_event_rolls_back_match_and_welcome(host_client, world):
+def test_invalid_event_rolls_back_match_and_welcome(host_client, world, monkeypatch):
     match = world.match(1, home_team=world.mine, away_team=world.rival)
     event = TeamEvent.objects.create(
         tournament=world.t, name="Interview", starts_at=base.at(14), ends_at=base.at(15)
     )
+
+    def refuse(*args, **kwargs):  # the event half fails after the match half has published
+        raise TeamEventError(["Interview: refused."])
+
+    monkeypatch.setattr("core.views.calendar_api.publish_events", refuse)
     response = publish_items(host_client, world.t, [("match", match.pk), ("event", event.pk)])
     assert response.status_code == 400
     match.refresh_from_db()

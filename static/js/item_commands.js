@@ -65,6 +65,8 @@
     var item = s.data && s.data.item;
     if (!item) return;
     box.dataset.token = item.token;
+    var takeBackToken = document.querySelector("#item-take-back [data-item-token]");
+    if (takeBackToken) takeBackToken.value = item.token; // Take back posts the latest token
     show(cancelBtn, !item.cancelled);
     show(reinstateBtn, item.cancelled);
     var line = document.querySelector("[data-status-line]");

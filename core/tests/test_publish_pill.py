@@ -182,6 +182,12 @@ def test_the_item_page_offers_publish_take_back_and_the_change_buttons_by_state(
     assert " hidden" not in take_back_button(html)
 
 
+def take_back_token(client, tournament, event):
+    page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
+    html = client.get(page).content.decode()
+    return re.search(r'name="token" value="([^"]*)" data-item-token', html).group(1)
+
+
 def test_take_back_makes_a_published_item_not_published(host_client, tournament, soccer):
     event = item(tournament, soccer, "Walk-in")
     publish_events(tournament, [event])
@@ -190,11 +196,30 @@ def test_take_back_makes_a_published_item_not_published(host_client, tournament,
         "tournament:team_event_take_back", kwargs={"slug": tournament.slug, "pk": event.pk}
     )
 
-    response = host_client.post(take_back, follow=True)
+    token = take_back_token(host_client, tournament, event)
+    response = host_client.post(take_back, {"token": token}, follow=True)
     event.refresh_from_db()
     assert event.published_at is None and event.published_snapshot is None
     assert "Took back Walk-in" in response.content.decode()
     assert "<strong>Not published</strong>" in line(response.content.decode())
+
+
+def test_take_back_from_a_stale_page_keeps_the_newer_published_version(
+    host_client, tournament, soccer
+):
+    event = item(tournament, soccer, "Walk-in")
+    publish_events(tournament, [event])
+    token = take_back_token(host_client, tournament, event)
+    move(event, 15)
+    publish_events(tournament, [TeamEvent.objects.get(pk=event.pk)])  # someone else publishes
+    take_back = reverse(
+        "tournament:team_event_take_back", kwargs={"slug": tournament.slug, "pk": event.pk}
+    )
+
+    response = host_client.post(take_back, {"token": token}, follow=True)
+    event.refresh_from_db()
+    assert event.published_at is not None and event.publish_state == "published"
+    assert "Nothing was saved." in response.content.decode()
 
 
 def test_take_back_stays_with_the_callers_own_leagues(client, tournament, soccer):

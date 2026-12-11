@@ -4,11 +4,12 @@ no-JavaScript fallback (#435, P-P4); "Take back" on the calendar item page."""
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.concurrency import Stale, check_token
+from core.models import TeamEvent
 from core.roles import Cap
 from core.team_events.display import scope_q
 from core.team_events.service import (
@@ -156,22 +157,31 @@ class TeamEventPublishView(_EventAccessMixin, View):
 class TeamEventTakeBackView(_EventObjectMixin, _EventAccessMixin, View):
     """ "Take back" on the calendar item page: a published item becomes not published again;
     teams and the public no longer see it and its published version is dropped (the calendar's
-    "Make the selected internal" for one item). POST only; tells nobody."""
+    "Make the selected internal" for one item). POST only, with the item's token from the page,
+    so a stale page does not take back a version published after it loaded; tells nobody."""
 
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
         if not self.may_publish(self.event):
             raise PermissionDenied("Only the organizers of its leagues can take it back.")
+        page = redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
         try:
-            done = publish_events(self.tournament, [self.event], "unpublish")
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                event = get_object_or_404(TeamEvent, pk=self.event.pk)
+                check_token(event, request.POST.get("token"))
+                done = publish_events(self.tournament, [event], "unpublish")
+        except Stale as exc:
+            messages.error(request, str(exc))
+            return page
         except TournamentArchived as exc:
             return _archived(request, exc)
         if done:
             messages.success(
                 request,
-                f"Took back {self.event.name}: teams and the public no longer see it.",
+                f"Took back {event.name}: teams and the public no longer see it.",
             )
         else:
-            messages.info(request, f"{self.event.name} was not published.")
-        return redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
+            messages.info(request, f"{event.name} was not published.")
+        return page

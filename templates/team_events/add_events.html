@@ -167,7 +167,7 @@
 </form>
 {% if edit %}
 <form method="post" action="{{ item_box.reinstate_url }}" id="item-reinstate" hidden>{% csrf_token %}</form>
-{% if status_line.may_publish %}<form method="post" action="{{ status_line.take_back_url }}" id="item-take-back" hidden data-confirm="Take back {{ event.name }}? It is no longer published: teams and the public stop seeing it and its published version is dropped. Publish it again to show it." data-confirm-label="Take back">{% csrf_token %}</form>{% endif %}
+{% if status_line.may_publish %}<form method="post" action="{{ status_line.take_back_url }}" id="item-take-back" hidden data-confirm="Take back {{ event.name }}? It is no longer published: teams and the public stop seeing it and its published version is dropped. Publish it again to show it." data-confirm-label="Take back">{% csrf_token %}<input type="hidden" name="token" value="{{ item_box.token }}" data-item-token></form>{% endif %}
 <script src="{% static 'js/item_commands.js' %}" defer></script>
 <script src="{% static 'js/reminder_rows.js' %}" defer></script>
 {% endif %}
