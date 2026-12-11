@@ -489,6 +489,32 @@ def test_the_list_is_all_done_only_when_every_item_is_done(soccer):
     assert not all_done([])
 
 
+def test_a_played_match_without_a_time_is_an_optional_to_do_a_host_can_dismiss(soccer, host_client):
+    stage = _swiss(soccer, rounds=1)
+    match = report_match(stage.matches.filter(is_bye=False).first(), 1, 0)  # never given a time
+    items = _items(soccer)
+    item = _by_step(items, "played_untimed")
+    assert match.code in item.title and item.state == State.OPEN
+    # Low priority: optional, no date (the last bucket), never the next step.
+    assert not item.required and item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
+    assert next_step([item], HOST) is None
+
+    response = host_client.post(
+        reverse("tournament:todo_dismiss", kwargs={"slug": soccer.tournament.slug}),
+        {"key": item.key},
+    )
+    assert response.status_code == 302
+    assert _by_step(_items(soccer), "played_untimed").state == State.DISMISSED
+
+
+def test_the_played_match_to_do_goes_away_once_the_match_has_a_time(soccer):
+    stage = _swiss(soccer, rounds=1)
+    report_match(stage.matches.filter(is_bye=False).first(), 1, 0)
+    assert _by_step(_items(soccer), "played_untimed")
+    _schedule(stage)
+    assert not [i for i in _items(soccer) if i.step == "played_untimed"]
+
+
 # --- tournament ---------------------------------------------------------------------------
 
 

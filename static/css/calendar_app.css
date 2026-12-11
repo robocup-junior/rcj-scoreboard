@@ -232,6 +232,7 @@
 @media (min-width: 601px) { .cal2-tray .cal2-dropbox { left: auto; right: 0; } }
 .cal2-tm { cursor: grab; border-left: 4px solid hsl(var(--lh) 55% 45%); background: hsl(var(--lh) 70% 92%); padding: .1rem .5rem; border-radius: 4px; font-size: .8rem; }
 .cal2-tm.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal2-tray-played > summary { cursor: pointer; padding: 0 .8rem .4rem; font-size: .85rem; font-weight: 600; }
 /* the match panel (calendar/_match_panel.html) */
 .cal2-mpanel { margin-top: .5rem; }
 .cal2-mp-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }

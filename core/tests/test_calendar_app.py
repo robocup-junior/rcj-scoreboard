@@ -10,7 +10,8 @@ from django.utils import timezone
 
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
-from soccer.tests.factories import MatchFactory
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory, report_match
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -355,6 +356,34 @@ def test_v3_6_a_match_with_a_start_but_no_table_waits_in_the_tray(host_client, w
     tray = next(m for m in data["unplaced"] if m["id"] == loose.pk)
     assert (tray["table"], tray["start"], tray["day"]) == (None, None, None) and tray["edit"]
     assert w.m1.pk in {m["id"] for m in data["matches"]}
+
+
+def test_a_played_match_without_a_time_waits_in_the_tray_under_its_own_heading(
+    host_client, w, stage
+):
+    played = report_match(MatchFactory(stage=stage, home_team=w.alpha, away_team=w.beta), 2, 1)
+    forfeited = report_match(
+        MatchFactory(stage=stage, home_team=w.beta, away_team=w.alpha),
+        status=Match.Status.FORFEITED,
+        home_points=3,
+        away_points=0,
+    )
+    response = host_client.get(page(w.t))
+    data = data_of(response)
+    tray = next(m for m in data["unplaced"] if m["id"] == played.pk)
+    # Done (the tray's played section) and still draggable back onto the calendar.
+    assert tray["done"] and tray["edit"] and (tray["day"], tray["table"]) == (None, None)
+    assert forfeited.pk not in {m["id"] for m in data["unplaced"] + data["matches"]}
+    html = response.content.decode()
+    assert "data-tray-played" in html and "Played matches without a time" in html
+
+
+def test_a_played_match_without_a_time_stays_in_the_results_list(host_client, w, stage):
+    played = report_match(MatchFactory(stage=stage, home_team=w.alpha, away_team=w.beta), 2, 1)
+    html = host_client.get(
+        reverse("soccer:results_entry", kwargs={"slug": w.t.slug})
+    ).content.decode()
+    assert played.code in html
 
 
 def test_v3_23_the_grid_range_follows_the_playing_times_not_where_the_matches_are(

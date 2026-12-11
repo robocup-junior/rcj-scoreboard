@@ -119,7 +119,8 @@
       if (box) box.checked = c.isSelected(key);
       card.classList.toggle('is-sel', c.isSelected(key));
     }
-    const own = D.matches.filter((m) => m.stage === STAGE).length, free = D.unplaced.filter((m) => m.stage === STAGE).length;
+    // A played match without a time is not one still to schedule (``Match.is_unscheduled``).
+    const own = D.matches.filter((m) => m.stage === STAGE).length, free = D.unplaced.filter((m) => m.stage === STAGE && !m.done).length;
     const step = $('.fx2-step:nth-child(3)');
     if (step && own + free) {
       $('.fx2-st', step).textContent = own + ' of ' + (own + free) + ' scheduled';

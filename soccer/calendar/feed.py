@@ -2,8 +2,8 @@
 
 A match shows to a caller who holds ``Cap.SCHEDULE_VIEW`` in its league; an internal one only to
 those who edit that league's schedule (``soccer.publish.snapshot``). A scheduled match without a time
-or without a field waits in the tray (no ``day``). The tournament's schedule settings give every
-league's grid (``grid``).
+or without a field waits in the tray (no ``day``), and so does a played match without a time. The
+tournament's schedule settings give every league's grid (``grid``).
 """
 
 from __future__ import annotations
@@ -168,8 +168,9 @@ class SoccerFeed:
             if match.scheduled_start is None or (
                 match.field_id is None and match.status == Match.Status.SCHEDULED
             ):
-                # A start with no table is not on the grid either: it waits in the tray.
-                if match.status == Match.Status.SCHEDULED:
+                # A start with no table is not on the grid either: it waits in the tray. So does
+                # a played match taken off the calendar, under its own heading (``done``).
+                if match.status == Match.Status.SCHEDULED or match.is_played:
                     out.append({**item, "day": None, "start": None, "table": None})
                 continue
             start = ctx.local(match.scheduled_start)

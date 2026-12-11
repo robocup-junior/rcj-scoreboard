@@ -1570,6 +1570,7 @@
     if (m.kind === 'run') return write(D.urls.unplace, { kind: 'run', id: m.id, version: m.version });
     return write(D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
   }
+  let playedKeys = ''; // the played section's matches at the last render
   function renderTray() {
     const tray = $('[data-tray]'), list = $('[data-tray-list]');
     if (!tray.dataset.wired) {
@@ -1587,22 +1588,32 @@
     // The tray stays while its Rounds filter hides all: the list says so and the filter can be changed.
     tray.hidden = !waiting.length || S.view !== 'calendar';
     $('[data-tray-none]').hidden = items.length > 0;
+    // Played matches taken off the calendar sit at the top under their own heading.
+    const played = [], rest = [];
+    for (const m of items) (m.kind === 'match' && m.done ? played : rest).push(m);
+    list.replaceChildren(...rest.map(trayItem));
+    const box = $('[data-tray-played]'), keys = played.map(mkey).join(' ');
+    box.hidden = !played.length;
+    $('[data-tray-played-list]').replaceChildren(...played.map(trayItem));
+    if (keys !== playedKeys) box.open = true; // collapsed, it opens again when what it holds changes
+    playedKeys = keys;
+  }
+  // The match code (a run's code) is the link to its page; dragging from it drags the item.
+  function trayCode(m, bold) {
+    const text = bold ? h('b', {}, m.code) : m.code;
+    if (!m.url) return text;
     const next = '?next=' + encodeURIComponent(location.pathname + location.search);
-    // The match code (a run's code) is the link to its page; dragging from it drags the item.
-    const code = (m, bold) => {
-      const text = bold ? h('b', {}, m.code) : m.code;
-      return m.url ? h('a', { href: m.url + next, draggable: 'false', title: 'Open ' + m.code }, text) : text;
-    };
-    list.replaceChildren(...items.map((m) => {
-      // A match here selects like a card (its panel then offers Schedule automatically).
-      const key = m.kind === 'match' ? mkey(m) : null;
-      const el = h('li', { class: 'cal2-tm' + (key && S.sel.has(key) ? ' sel' : ''), draggable: 'true', tabindex: '0', 'data-key': key, style: '--lh:' + hue(m), title: key ? 'Click to select; drag onto the calendar' : 'Drag onto the calendar' },
-        ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', code(m, false)] : [code(m, true), ' ', m.home + ' - ' + m.away]));
-      if (key) wireItem(el, key, null, false);
-      el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
-      el.addEventListener('dragend', endDrag);
-      return el;
-    }));
+    return h('a', { href: m.url + next, draggable: 'false', title: 'Open ' + m.code }, text);
+  }
+  function trayItem(m) {
+    // A match here selects like a card (its panel then offers Schedule automatically).
+    const key = m.kind === 'match' ? mkey(m) : null;
+    const el = h('li', { class: 'cal2-tm' + (key && S.sel.has(key) ? ' sel' : ''), draggable: 'true', tabindex: '0', 'data-key': key, style: '--lh:' + hue(m), title: key ? 'Click to select; drag onto the calendar' : 'Drag onto the calendar' },
+      ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', trayCode(m, false)] : [trayCode(m, true), ' ', m.home + ' - ' + m.away]));
+    if (key) wireItem(el, key, null, false);
+    el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
+    el.addEventListener('dragend', endDrag);
+    return el;
   }
 
   /* ---- filters, toggles, list view ---- */
