@@ -1,0 +1,44 @@
+{% load picklist_tags %}
+{# The pop-up of one node (editor_forms.node_popup): its settings, its problems under their fields, its connections and the wires it may still be given. The script reads [data-field] values and posts them as typed "values" with action=apply. #}
+<form data-graph-form data-kind="node" data-node="{{ node.id }}" novalidate>
+  <h2 class="h5 mb-1" id="rg-popup-title" tabindex="-1">{{ type_label }}</h2>
+  <p class="muted">{{ blurb }}</p>
+  {% if errors %}<div class="alert alert-danger" role="alert"><ul class="mb-0">{% for p in errors %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if notes %}<div class="alert alert-info" role="status"><ul class="mb-0">{% for p in notes %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
+  {% for f in fields %}{% include "rescue/_graph_field.html" %}{% endfor %}
+  <section class="mb-3" data-connections aria-labelledby="rg-connections-title">
+    <h3 class="h6" id="rg-connections-title">Connections</h3>
+    <ul class="list-unstyled mb-2">
+      {% for row in connections %}
+      <li class="mb-2" data-port="{{ row.port.id }}" data-dir="{{ row.port.dir }}">
+        <strong>{{ row.port.label }}</strong> <span class="pill mute">{{ row.type }}</span>{% if row.shape %} <span class="pill mute">{{ row.shape }}</span>{% endif %}{% if row.range %} <span class="mono" title="How many links it takes">{{ row.range }}</span>{% endif %}
+        {% for w in row.wires %}
+        <div class="d-flex flex-wrap gap-2 align-items-center" data-wire="{{ w.id }}">
+          <span>{% if row.port.dir == "in" %}from{% else %}to{% endif %} “{{ w.node }}” · {{ w.port }}</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-open-link="{{ w.id }}">Open link</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-unlink="{{ w.id }}">Disconnect</button>
+        </div>
+        {% empty %}<div class="muted">Nothing connected.</div>{% endfor %}
+        {% for message in row.problems %}<div class="invalid-feedback d-block" data-field-error>{{ message }}</div>{% endfor %}
+      </li>
+      {% endfor %}
+      {% if hidden_ports %}<li class="muted">and {{ hidden_ports }} more port{{ hidden_ports|pluralize }} with nothing connected</li>{% endif %}
+    </ul>
+    {% for b in targets %}
+    <div class="mb-2" data-connect-block data-direction="{{ b.direction }}" data-port="{{ b.port.id }}">
+      <span class="form-label d-block">{{ b.label }}</span>
+      <div class="d-flex flex-wrap gap-2 align-items-end">
+        {% picklist b.name b.choices single=True label=b.label submit=False empty="Choose" id=b.name %}
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-connect="{{ b.direction }}" data-port="{{ b.port.id }}">Connect</button>
+      </div>
+      {% if b.more %}<div class="muted">and {{ b.more }} more not listed here; drag from the port on the canvas.</div>{% endif %}
+    </div>
+    {% empty %}<p class="muted mb-0">No other node can be connected to this one yet.</p>{% endfor %}
+    {% if more_target_ports %}<p class="muted mb-0">{{ more_target_ports }} more port{{ more_target_ports|pluralize }} can be connected: drag from the port on the canvas.</p>{% endif %}
+  </section>
+  <div class="d-flex flex-wrap gap-2 mt-3">
+    <button type="submit" class="btn btn-primary" data-rg-apply>Apply</button>
+    <button type="button" class="btn btn-outline-secondary" data-rg-close>Cancel</button>
+    {% if can_remove %}<button type="button" class="btn btn-outline-danger ms-auto" data-rg-remove-node="{{ node.id }}">Remove node</button>{% endif %}
+  </div>
+</form>

@@ -98,10 +98,6 @@ class OrganizationsField(forms.Field):
 
 
 MAX_REGIONS = 5
-REGIONS_HELP = (
-    "The first region is the home region, used for grouping and counting. "
-    f"At most {MAX_REGIONS}. Staff only."
-)
 
 
 def region_name(slug: str) -> str:

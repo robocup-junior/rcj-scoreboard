@@ -16,12 +16,9 @@ from core.tests.factories import TournamentFactory
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
-from rescue.tests.maze_map_editor_helpers import (
-    _cms_maze_map_definition,
-    _editor_post_data,
-    _maze_stage,
-)
+from rescue.tests.maze_map_editor_helpers import _editor_post_data, _maze_stage
 from rescue.tests.views_helpers import (
+    _cms_maze_map_definition,
     _map_editor_url,
     _map_export_url,
     _map_import_url,
