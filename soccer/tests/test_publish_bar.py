@@ -107,3 +107,6 @@ def test_events_count_with_the_real_publish_state(world):
     moved.fields.set([room(world.t, "Room C")])
     moved.save()
     assert publish_items.event_counts(world.t) == (1, 1)
+    from core.publish.bar import PublishBar
+
+    assert PublishBar(draft_events=1).parts == ["1 calendar item not published"]

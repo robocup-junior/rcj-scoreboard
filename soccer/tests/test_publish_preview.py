@@ -73,3 +73,13 @@ def test_teams_see_reads_the_published_hidden_slot_as_the_public_does(host_clien
     body = _table(host_client, world)
     assert "Mine vs Opponent to be decided." in body
     assert "Mine vs Winner SF1." not in body
+
+
+def test_the_no_javascript_publish_page_names_a_hidden_slot_as_the_public_will_see_it(
+    host_client, world
+):
+    m = _open_slot(world, hide=True)
+    u = reverse("tournament:team_event_publish", kwargs={"slug": world.t.slug})
+    body = host_client.get(u, {"plain": "1", "items": f"match:{m.pk}"}).content.decode()
+    assert "Mine vs Opponent to be decided" in body
+    assert "Winner SF1" not in body

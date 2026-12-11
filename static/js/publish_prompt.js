@@ -1,4 +1,5 @@
-// The publishing question uses the shared confirmation component and existing POST form.
+// The publishing question uses the shared confirmation component and existing POST form. The
+// page's own block (the question without JavaScript) is hidden once the dialog asks instead.
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   var prompt = document.getElementById("publish-prompt");
@@ -6,7 +7,7 @@ document.addEventListener("DOMContentLoaded", function () {
   var form = prompt.querySelector("form");
   var yes = form.querySelector('[value="prompt_yes"]');
   var no = form.querySelector('[value="prompt_no"]');
-  window.rcj.dialog.confirm({
+  var asked = window.rcj.dialog.confirm({
     title: prompt.querySelector("h2").textContent,
     body: prompt.querySelector("p").textContent,
     lines: Array.from(prompt.querySelectorAll("li"), function (li) { return li.textContent; }),
@@ -14,7 +15,9 @@ document.addEventListener("DOMContentLoaded", function () {
     cancel: no.textContent,
     modal: true,
     requiredAnswer: true
-  }).then(function (ok) {
+  });
+  prompt.hidden = true;
+  asked.then(function (ok) {
     form.requestSubmit(ok ? yes : no);
   });
 });

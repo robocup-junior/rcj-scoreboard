@@ -333,6 +333,9 @@ def test_a_match_added_to_a_fully_published_round_asks_and_yes_publishes(world, 
     assert "Everything else in this round is published." in progress
     assert "Publish this one too?" in progress and "prompt_yes" in progress
     assert "publish_prompt.js" in progress  # V8-17: asked in the shared modal dialog
+    # Without JavaScript the question and its form are on the page, not hidden.
+    assert re.search(r'<section id="publish-prompt"[^>]*>', progress)
+    assert 'id="publish-prompt" hidden' not in progress
 
     page = reverse("soccer:stage_publish", kwargs=kwargs)
     assert host_client.post(page, {"action": "prompt_yes"}).status_code == 302

@@ -279,6 +279,7 @@ def test_publishing_uses_shared_dialog_and_posts_the_answer(
     expect(dialog).to_be_visible()
     assert host_page.evaluate("rcj.dialog.current.node === document.querySelector('.rcj-dialog')")
     assert dialog.evaluate("node => node.matches(':modal')")
+    expect(host_page.locator("#publish-prompt")).to_be_hidden()  # the no-JavaScript question
     # Preserve the existing template's title, including for several pending matches.
     expect(dialog.locator('[data-rcj="title"]')).to_have_text("Publish this one too?")
     expect(dialog.locator('[data-rcj="body"]')).to_have_text(

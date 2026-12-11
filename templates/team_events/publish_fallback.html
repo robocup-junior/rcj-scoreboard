@@ -5,7 +5,7 @@
 {% if error %}<div class="alert alert-warning" role="alert">{{ error }} Review the current selection before trying again.</div>{% endif %}
 <p>Publishing makes these items visible to their teams. Schedule change notices are batched.</p>
 {% if events or matches %}
-<ul>{% for event in events %}<li>{{ event.name }} · {{ event.starts_at }}</li>{% endfor %}{% for match in matches %}<li>{{ match.code }} · {{ match.home_label }} vs {{ match.away_label }} · {{ match.scheduled_start|default:"no time" }}</li>{% endfor %}</ul>
+<ul>{% for event in events %}<li>{{ event.name }} · {{ event.starts_at }}</li>{% endfor %}{% for match in matches %}<li>{{ match.code }} · {{ match.public_home_label }} vs {{ match.public_away_label }} · {{ match.scheduled_start|default:"no time" }}</li>{% endfor %}</ul>
 {% if location_warnings %}<div class="alert alert-warning" role="alert"><ul class="mb-0">{% for warning in location_warnings %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endif %}
 <form method="post">
   {% csrf_token %}
