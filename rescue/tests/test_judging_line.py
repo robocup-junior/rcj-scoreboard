@@ -13,11 +13,12 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory
+from core.tests.factories import TournamentFactory, UserFactory
 from rescue.judging_line import build_line_path_tiles
-from rescue.models import RescueRun
+from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.views_helpers import _cms_map_definition, _member, _run_stage, _staff
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -384,3 +385,61 @@ def test_judge_line_get_locked_run_shows_readonly_notice(client):
     assert resp.status_code == 200
     assert b"no longer be scored" in resp.content
     assert b"Signed" in resp.content
+
+
+def test_judge_line_get_run_without_map_says_so_and_links_the_run_page(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    resp = client.get(_judge_url(tournament, stage.league, stage, run))
+
+    assert resp.status_code == 200
+    html = resp.content.decode()
+    assert "This run has no map yet" in html
+    run_page = reverse(
+        "rescue:stage_run",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": run.pk,
+        },
+    )
+    assert f'href="{run_page}"' in html
+    assert "This stage has no maps yet" in html
+
+
+def test_judge_line_get_run_without_map_tells_a_seated_judge_to_ask_the_organizers(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    RescueMapFactory(stage=stage)  # the stage has a map, the run has none yet
+    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
+    judge = UserFactory()
+    give_permission(judge, tournament, "rescue.judge")
+    RunPerson.objects.create(run=run, user=judge, role="rescue.judge")
+    client.force_login(judge)
+
+    resp = client.get(_judge_url(tournament, stage.league, stage, run))
+
+    assert resp.status_code == 200
+    html = resp.content.decode()
+    assert "This run has no map yet" in html
+    assert "Ask the organizers to choose its map" in html
+    assert "This stage has no maps yet" not in html
+
+
+def test_judge_line_post_on_run_without_map_is_refused_not_a_500(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = _post(client, tournament, stage, run, {"tiles": {}, "LoPs": [0], "showedUp": True})
+
+    assert resp.status_code in (302, 303)
+    errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
+    assert errors == ["This run has no map yet, so it cannot be scored."]
+    run.refresh_from_db()
+    assert (run.status, run.judge_log) == (RescueRun.Status.PENDING, {})
