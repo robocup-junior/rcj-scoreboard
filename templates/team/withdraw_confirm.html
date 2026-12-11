@@ -1,0 +1,108 @@
+{% extends "tournament/_base_confirm.html" %}
+{% comment %}
+  Withdraw a team from the whole tournament (core.views.team.TeamWithdrawView, TM-030):
+  what changes, what stays for the organizer to decide, then the typed team code.
+{% endcomment %}
+
+{% block confirm_heading %}Withdraw {{ team.name }} from {{ tournament.name }}?{% endblock %}
+
+{% block confirm_lead %}
+  {% if confirm_refused %}
+    <p id="withdraw-nothing">{{ team.name }} is not active in any stage, so there is nothing to withdraw.</p>
+  {% endif %}
+{% endblock %}
+
+{% block confirm_warning %}
+  <p class="mb-2">
+    Withdrawing marks the team as withdrawn in every stage it is active in. <strong>Nothing else changes:</strong>
+    no match is forfeited, moved or cancelled for you, and no calendar item is changed.
+  </p>
+
+  <h3 class="h6 mt-3">Stages</h3>
+  <ul class="mb-2" id="withdraw-stages">
+    {% for entry in changes.entries %}
+      <li>{{ entry.stage.name }}: becomes withdrawn.</li>
+    {% endfor %}
+    {% for entry in changes.kept_entries %}
+      <li>{{ entry.stage.name }}: stays {{ entry.get_status_display|lower }}.</li>
+    {% endfor %}
+  </ul>
+
+  <h3 class="h6 mt-3">Open matches</h3>
+  {% if matches or runs %}
+    <p class="mb-1">These stay scheduled:</p>
+    <ul class="mb-2" id="withdraw-matches">
+      {% for row in matches %}
+        <li>
+          <a href="{{ row.url }}">#{{ row.match.number }}</a>
+          {% if row.when %}{{ row.when|date:"D H:i" }}{% else %}not scheduled{% endif %}:
+          {{ row.match.home_label }} vs {{ row.match.away_label }} ({{ row.match.stage.name }})
+        </li>
+      {% endfor %}
+      {% for row in runs %}
+        <li>
+          Run {% if row.when %}{{ row.when|date:"D H:i" }}{% else %}not scheduled{% endif %}
+          on {{ row.run.field.name }} ({{ row.run.stage.name }}{% if row.run.round %}, {{ row.run.round.name }}{% endif %})
+        </li>
+      {% endfor %}
+    </ul>
+    <p class="mb-1">What you can do about them, after withdrawing:</p>
+    <ul class="mb-2">
+      <li>Forfeit each match, if the team might come back.</li>
+      <li>Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).</li>
+    </ul>
+    <p class="mb-2">A to-do stays on the dashboard until none of these matches is open.</p>
+  {% else %}
+    <p class="mb-2">{{ team.name }} has no open matches.</p>
+  {% endif %}
+
+  <h3 class="h6 mt-3">Calendar items</h3>
+  {% if events %}
+    <p class="mb-1">The team stays invited to these. Edit an item to take the team out of it, or cancel it:</p>
+    <ul class="mb-2" id="withdraw-events">
+      {% for row in events %}
+        <li>
+          {% if "schedule.edit" in caps %}<a href="{{ row.url }}">{{ row.event.name }}</a>{% else %}{{ row.event.name }}{% endif %}
+          {{ row.when|date:"D H:i" }}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="mb-2">{{ team.name }} is invited to no upcoming calendar items.</p>
+  {% endif %}
+
+  <h3 class="h6 mt-3">Reminders</h3>
+  <p class="mb-0" id="withdraw-reminders">
+    {% if not changes.contact_count %}
+      {{ team.name }} has no contacts, so no reminders go out.
+    {% elif changes.has_open_items %}
+      The team's {{ changes.contact_count }} contact{{ changes.contact_count|pluralize }} keep{{ changes.contact_count|pluralize:"s," }}
+      getting reminders for the matches and calendar items above until they are forfeited, cancelled
+      or the team is taken out of them.
+    {% else %}
+      No reminders are due: the team has no open matches or calendar items.
+    {% endif %}
+  </p>
+{% endblock %}
+
+{% block confirm_form_extra %}
+  {% if not confirm_refused %}
+  {% include "_next_field.html" %}
+  <label class="form-label" for="{{ form.team_code.id_for_label }}">
+    Type the team code <code>{{ team.name }}</code> to confirm:
+  </label>
+  <input type="text" id="{{ form.team_code.id_for_label }}" name="{{ form.team_code.html_name }}"
+         class="form-control mb-3{% if form.team_code.errors %} is-invalid{% endif %}"
+         {% if form.team_code.errors %}aria-invalid="true" aria-describedby="team_code_error"{% endif %}
+         autocomplete="off" required>
+  {% if form.team_code.errors %}
+    <div id="team_code_error" class="invalid-feedback d-block mb-3">{{ form.team_code.errors.0 }}</div>
+  {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block confirm_submit %}
+  <button type="submit" class="btn btn-warning">Withdraw from tournament</button>
+{% endblock %}
+
+{% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

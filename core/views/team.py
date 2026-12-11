@@ -14,15 +14,16 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.forms.team import TeamContactFormSet, TeamForm
+from core.forms.team import TeamContactFormSet, TeamForm, TeamWithdrawForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, ReminderRule, Team, TeamFollow
+from core.models import League, ReminderRule, Team, TeamFollow, tournament_tz
 from core.notifications import reminders
 from core.notifications.audience import follows_on
 from core.regions import REGIONS
 from core.roles import Cap
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
+from core.teams.withdrawal import consequences, withdraw_from_tournament
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.web.nav import NextUrlMixin, append_next
 from core.web.saved_filters import (
@@ -555,6 +556,78 @@ class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
             f"This team cannot be deleted because it {' and '.join(reasons)}. "
             f"{' and '.join(remedies).capitalize()} first, or delete the stage."
         )
+
+
+class TeamWithdrawView(TournamentLockedPostMixin, NextUrlMixin, _TeamMixin, TemplateView):
+    """Withdraw a team from the whole tournament (TM-030): GET lists what changes, POST
+    withdraws it from every stage once its code is typed. Like the per-stage Withdraw, nothing
+    else changes: the open matches, runs and calendar items are listed for the organizer."""
+
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "team/withdraw_confirm.html"
+
+    @cached_property
+    def team(self):
+        return get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
+
+    def back_url(self) -> str:
+        """Where Cancel and the withdrawal go back to: ``next`` (the fixtures page), else the
+        team page."""
+        return self.get_next_url() or self.url("tournament:team_edit", pk=self.team.pk)
+
+    def get_context_data(self, form=None, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        team = self.team
+        found = consequences(team)
+        tz = tournament_tz(self.tournament)
+        slug = self.tournament.slug
+        ctx.update(
+            page_crumb="Withdraw",
+            team=team,
+            form=form or TeamWithdrawForm(team=team),
+            changes=found,
+            confirm_refused=not found.entries,
+            matches=[
+                {
+                    "match": match,
+                    "when": match.scheduled_start.astimezone(tz) if match.scheduled_start else None,
+                    "url": reverse(
+                        "soccer:match_edit", kwargs={"slug": slug, "number": match.number}
+                    ),
+                }
+                for match in found.matches
+            ],
+            runs=[
+                {"run": run, "when": run.start_time.astimezone(tz) if run.start_time else None}
+                for run in found.runs
+            ],
+            events=[
+                {
+                    "event": event,
+                    "when": event.starts_at.astimezone(tz),
+                    "url": reverse(
+                        "tournament:team_event_edit", kwargs={"slug": slug, "pk": event.pk}
+                    ),
+                }
+                for event in found.events
+            ],
+            calendar_url=reverse("tournament:calendar", kwargs={"slug": slug}),
+            cancel_url=self.back_url(),
+        )
+        return ctx
+
+    def locked_post(self, request, *args, **kwargs):
+        team = self.team
+        form = TeamWithdrawForm(request.POST, team=team)
+        if not form.is_valid():
+            return self.render_to_response(self.get_context_data(form=form))
+        entries = withdraw_from_tournament(team)
+        if entries:
+            stages = ", ".join(entry.stage.name for entry in entries)
+            messages.success(request, f"{team.name} is withdrawn from {stages}.")
+        else:
+            messages.info(request, f"{team.name} is not active in any stage. Nothing changed.")
+        return redirect(self.back_url())
 
 
 class TeamScheduleView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
