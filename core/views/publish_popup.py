@@ -34,7 +34,8 @@ def _what(match, tz) -> str:
 class CalendarPublishPreviewView(_Api):
     """``GET ?items=match:1,event:2`` (or ``?matches=1,2,3``) -> the list the pop-up shows: one row
     per match or event that Publish would change, with ``urgent`` set when it starts within the
-    short-notice warning time."""
+    short-notice warning time. A match row's ``public`` is its matchup as the public will see it
+    once published ("Winner QF1 vs Opponent to be decided" when it hides its placeholders)."""
 
     required_caps = Cap.SCHEDULE_EDIT
 
@@ -45,7 +46,7 @@ class CalendarPublishPreviewView(_Api):
         now = timezone.now()
         rows = (
             Match.objects.filter(pk__in=ids, stage__league__tournament=self.tournament)
-            .select_related("stage__league", "field")
+            .select_related("stage__league", "field", "home_team", "away_team")
             .prefetch_related("match_referees")
             .order_by("scheduled_start", "pk")
         )
@@ -61,6 +62,7 @@ class CalendarPublishPreviewView(_Api):
                 {
                     "id": m.pk,
                     "code": m.code.partition(":")[2] or m.code,
+                    "public": f"{m.public_home_label} vs {m.public_away_label}",
                     "what": _what(m, tz),
                     "start": start.astimezone(tz).strftime("%a %H:%M") if start else "",
                     "minutes": minutes,

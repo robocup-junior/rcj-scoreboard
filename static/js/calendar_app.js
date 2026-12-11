@@ -1966,9 +1966,11 @@
       const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
       $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'item' : 'items');
       $('[data-pub-warning]').hidden = !urgent.length;
+      // A match is named with its matchup as the public will see it once published (PB-018).
+      const named = (i) => i.code + (i.public ? ' (' + i.public + ')' : '');
       $('[data-pub-urgent]').replaceChildren(...urgent.map((i) => h('li', {},
-        i.code + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
-      $('[data-pub-others]').replaceChildren(...others.map((i) => h('li', {}, i.code + ' ' + i.what + '.')));
+        named(i) + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
+      $('[data-pub-others]').replaceChildren(...others.map((i) => h('li', {}, named(i) + ' ' + i.what + '.')));
       $('[data-pub-note]').textContent = urgent.length
         ? 'Waiting for batching holds the notice until the end of the batching window, which may be after these start.'
         : 'Teams and followers are told in one notice per person once the batching window ends, unless you choose otherwise.';
