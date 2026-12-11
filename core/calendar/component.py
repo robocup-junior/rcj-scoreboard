@@ -14,7 +14,15 @@ from types import SimpleNamespace
 from django.template.loader import render_to_string
 
 from core.calendar.feed import minutes
-from core.calendar.filters import HIDE, PUB_LABELS, SHOW, event_state, field_state, match_state, parse
+from core.calendar.filters import (
+    HIDE,
+    PUB_LABELS,
+    SHOW,
+    event_state,
+    field_state,
+    match_state,
+    parse,
+)
 from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.models import tournament_tz
