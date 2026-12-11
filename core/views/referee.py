@@ -272,7 +272,7 @@ class RefereeMatchesView(_ScheduleMixin, PublicOrMemberMixin, _RefereeScopedMixi
 class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
     """The logged-in user's own schedule in this tournament."""
 
-    title_prefix = "My matches — "
+    title_prefix = "My schedule — "
 
     def get_referee(self):
         referee = self.tournament.referees.filter(

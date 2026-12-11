@@ -1,6 +1,7 @@
 """Tournament-scoped routes under /t/<slug>/ (namespace ``tournament``)."""
 
 from django.urls import include, path
+from django.views.generic import RedirectView
 
 from core.ical import views as ical_views
 from core.mail import compose_views as mail_compose_views
@@ -457,12 +458,20 @@ urlpatterns = [
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("people/", include(people_patterns)),
-    path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path("my-schedule/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
-        "my-matches/calendar/",
+        "my-schedule/calendar/",
         ical_views.MyMatchesCalendarView.as_view(),
         name="my_matches_calendar",
     ),
+    # The page used to be called "My matches"; old links and bookmarks keep working.
+    path(
+        "my-matches/",
+        RedirectView.as_view(
+            pattern_name="tournament:my_matches", permanent=True, query_string=True
+        ),
+    ),
+    path("my-matches/calendar/", ical_views.MyMatchesCalendarView.as_view()),
     path("activity/", activity.ActivityListView.as_view(), name="activity"),
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(

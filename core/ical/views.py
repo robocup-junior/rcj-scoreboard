@@ -57,7 +57,7 @@ def _scope_label(link) -> str:
     if link.scope == "team":
         return link.team.name
     if link.scope == "referee":
-        return "My matches"
+        return "My schedule"
     return "Whole tournament" if link.scope == "event" else link.get_scope_display()
 
 
@@ -249,7 +249,7 @@ class _ObjectAction(_LinkAction):
     """Rotate and revoke: tournament hosts only (decision D-V3-8, 2026-11-05). These links are
     public-facing (league, team and whole-event feeds): subscribers lose the old one, so it is
     never done by accident or by a schedule editor. A referee's own link is rotated from
-    their My matches page, not here."""
+    their My schedule page, not here."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
 
@@ -305,7 +305,7 @@ def referee_calendar(request, referee):
 
 
 class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, View):
-    """The same for a referee's own link, on My matches. 404 unless the caller is a referee
+    """The same for a referee's own link, on My schedule. 404 unless the caller is a referee
     of this tournament (the page's own rule)."""
 
     http_method_names = ["post"]
