@@ -1,6 +1,7 @@
 """D-V4-14: the final ranking and the awards are published by hand."""
 
 import pytest
+from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
@@ -106,6 +107,17 @@ def test_todo_items_remind_to_publish_the_final_ranking_only(public_tournament, 
     league.save(update_fields=["final_ranking_published_at"])
     assert _items(league)["publish_final_ranking"].done
     assert stage.league_id == league.pk
+
+
+def test_unpublish_says_knockout_rankings_stay_hidden(client, public_tournament, league, host):
+    stage = _finished_stage(public_tournament, league)
+    _page, publish = _urls(stage)
+    client.force_login(host)
+    client.post(publish, {"action": "publish"})
+    response = client.post(publish, {"action": "unpublish"})
+    texts = " ".join(str(m) for m in get_messages(response.wsgi_request))
+    assert "knockout rankings stay hidden" in texts
+    assert "the public sees the live standings only" not in texts
 
 
 def test_publish_next_round_todo_is_there_even_without_times(public_tournament, league):

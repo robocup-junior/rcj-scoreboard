@@ -368,3 +368,10 @@ def test_hosts_see_an_unpublished_knockout_ranking(client_for, public_tournament
     for html in (body(host, stage), *_public_pages(host, stage.league)):
         assert "Won the final" in html and "Final ranking internal" in html
         assert "once it is published" not in html
+
+
+def test_publish_hint_says_knockout_rankings_stay_hidden(client_for, public_tournament):
+    stage = _played_final(public_tournament)
+    html = body(client_for("host"), stage)
+    assert "knockout rankings stay hidden" in html
+    assert "The public sees the live standings only" not in html
