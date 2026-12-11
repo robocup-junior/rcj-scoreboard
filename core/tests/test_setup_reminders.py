@@ -74,12 +74,17 @@ def test_the_count_includes_placed_matches_that_are_not_published(host_client, s
     stage = StageFactory(league=league, status="open")
     field = FieldFactory(tournament=started)
     start = timezone.now() + dt.timedelta(hours=3)
-    for _ in range(3):
+    matches = [
         MatchFactory(stage=stage, scheduled_start=start, field=field, visibility="internal")
+        for _ in range(3)
+    ]
     MatchFactory(stage=stage, scheduled_start=None, visibility="internal")  # not placed
     data = _get(host_client, started, category="match", level=f"l:teams:{league.pk}")
     assert data["line"] == "every Match of Soccer Infrared (3)"
     assert data["count"] == 3
+    # A team's own level counts the match too, for the home team and the away team alike.
+    for team in (matches[0].home_team, matches[0].away_team):
+        assert _get(host_client, started, category="match", level=f"t:{team.pk}")["count"] == 1
 
 
 def test_saving_a_league_writes_one_league_rule_and_says_what_it_did(host_client, started):

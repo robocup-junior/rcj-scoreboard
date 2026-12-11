@@ -213,7 +213,8 @@ def category_labels(tournament) -> dict[str, str]:
 
 
 def _counted_items(tournament) -> dict:
-    """The items a level covers, one per rule key, for the "(N)" in the panel.
+    """What a level counts for the "(N)" in the panel: per rule key, one item and every team it
+    concerns (a match is one rule key, and it counts for both of its teams).
 
     Notifications only concern published matches, but a reminder rule is set up before the
     schedule is published: placed matches that are not published yet count too, so a league
@@ -222,8 +223,11 @@ def _counted_items(tournament) -> dict:
     from soccer.models import Match
 
     counted = {}
+    teams: dict[str, set] = {}
     for it in item_providers.all_items(tournament):
-        counted.setdefault(it.rule_key or it.key, it)
+        key = it.rule_key or it.key
+        counted.setdefault(key, it)
+        teams.setdefault(key, set()).add(it.team_id)
     placed = (
         Match.objects.filter(
             stage__league__tournament=tournament, is_bye=False, scheduled_start__isnull=False
@@ -247,7 +251,8 @@ def _counted_items(tournament) -> dict:
                 rule_key=rule_key,
             ),
         )
-    return counted
+        teams.setdefault(rule_key, set()).update((match.home_team_id, match.away_team_id))
+    return {key: (it, teams[key] - {None}) for key, it in counted.items()}
 
 
 def panel(tournament, keys, *, published_only=False) -> dict:
@@ -341,7 +346,7 @@ def _level_row(ident, level, categories, rules, names, labels, all_items, tz=Non
             f"{labels.get(c, c)}: {_words(eff.befores, eff.fixed_times, tz)} (from {_source(eff)})"
         )
         count += sum(
-            1 for it in all_items.values() if it.category == c and _covers(level, it, names)
+            1 for it, teams in all_items.values() if it.category == c and _covers(level, it, teams)
         )
     cats = " and ".join(f"every {labels.get(c, c)}" for c in categories)
     return {
@@ -355,10 +360,10 @@ def _level_row(ident, level, categories, rules, names, labels, all_items, tz=Non
     }
 
 
-def _covers(level, item, names) -> bool:
+def _covers(level, item, teams) -> bool:
     kind = level["type"]
     if kind == "team":
-        return item.team_id == level["team"]
+        return level["team"] in teams
     if kind == "league":
         return item.league_id == level["league"]
     if kind == "discipline":
@@ -678,7 +683,9 @@ def step_panel(tournament, level: dict, category: str) -> dict:
     eff = reminders.effective_with_source(rules, level_target(level, category, names))
     all_items = _counted_items(tournament)
     count = sum(
-        1 for it in all_items.values() if it.category == category and _covers(level, it, names)
+        1
+        for it, teams in all_items.values()
+        if it.category == category and _covers(level, it, teams)
     )
     where = _level_name(level, names)
     scope = "" if level["type"] == "tournament" else f" of {where}"

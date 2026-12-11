@@ -84,6 +84,7 @@ EXPECTED_GATES = {
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",
+        "rescue:stage_status",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",
         "rescue:stage_map_export",
@@ -438,6 +439,7 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin(has_required_role=MyMatchesCalendarView)": {
         "tournament:my_matches_calendar",
+        "tournament:my_matches_calendar_old",
     },
     "MatchEditAccessMixin": {
         "soccer:match_edit",
@@ -544,6 +546,7 @@ EXPECTED_GATES = {
         "soccer_api:match_detail",
         "soccer_api:match_result",
         "soccer_api:match_conditions",
+        "tournament:my_matches_old",  # a redirect to My schedule, which gates the page
     },
 }
 
