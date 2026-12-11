@@ -184,6 +184,10 @@ class LeagueCreateView(
     def get_initial(self):
         entry = self.template_entry()
         if entry is None:
+            # "Own league (empty)" reloads the form; it keeps the answer to what the league plays.
+            plays = self.request.GET.get("league_type")
+            if plays in League.Type.values:
+                return {**super().get_initial(), "league_type": plays}
             return super().get_initial()
         return {
             **super().get_initial(),
@@ -202,18 +206,24 @@ class LeagueCreateView(
 
     def get_context_data(self, **kwargs):
         # Only the leagues Add league may create are offered; the help text says why others are not.
+        # Each answer to "What does this league play?" offers its own standard leagues.
         rows = [row for row in self.template_rows if row.addable]
         groups = groupby(rows, key=lambda row: row.entry.league_type)
-        template_choices = [
+        template_panels = [
             (
-                League.Type(key).label,
-                [(r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs],
+                key,
+                [
+                    ("", "Own league (empty)"),
+                    *((r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs),
+                ],
             )
             for key, rs in groups
         ]
         entry = self.template_entry()
         return super().get_context_data(
-            template_choices=[("", "Own league (empty)"), *template_choices] if rows else [],
+            template_panels=template_panels,
+            # The pick lists sit inside the league form but belong to the GET form that reloads it.
+            template_option_attrs={"form": "league-template"},
             template_key=entry.key if entry else "",
             template_entry=entry,
             **kwargs,
@@ -488,6 +498,12 @@ class LeagueUpdateView(
         # The code as the page was opened: the form may change it on the instance.
         self._opened_abbrev = self.league.abbrev
         return self.league
+
+    def get_form_kwargs(self):
+        # A league in use keeps its code (LF-016): the same test that keeps the league picker
+        # (LeagueSelectView) from removing it.
+        used = _with_usage(League.objects.filter(pk=self.league.pk)).get()
+        return {**super().get_form_kwargs(), "in_use": _in_use(used)}
 
     def form_valid(self, form):
         response = super().form_valid(form)
