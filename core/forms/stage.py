@@ -37,6 +37,12 @@ _STAGE_DEFAULT_NAMES = {
     STAGE_TYPE_SINGLE_ELIM: "Knockout",
 }
 
+#: The stage name's explanation, on the stage form and the wizard's Stages step.
+STAGE_NAME_HELP = (
+    "A stage is one phase of the league, such as Swiss or knockout; "
+    "its rounds are created inside it."
+)
+
 
 class StageForm(forms.ModelForm):
     """Stage name + type, plus the type's value on the one-to-one ``SoccerStageConfig``.
@@ -141,10 +147,7 @@ class StageForm(forms.ModelForm):
         self._set_up_feeds()
         self._set_up_source(league)
         name = self.fields["name"]
-        name.help_text = (
-            "A stage is one phase of the league, such as Swiss or knockout; "
-            "its rounds are created inside it."
-        )
+        name.help_text = STAGE_NAME_HELP
         if self.instance.pk is None:
             # Suggest a name on create only; an edit keeps the stored name required.
             name.required = False
@@ -152,6 +155,7 @@ class StageForm(forms.ModelForm):
             # a re-rendered (bound) form shows the host's submitted name, so no swap.
             if not self.is_bound:
                 name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
+            self._suggest_swiss_rounds(league)
             stage_type = self.initial.get("stage_type", _STAGE_TYPE_CHOICES[0][0])
             if stage_type:
                 self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
@@ -188,6 +192,15 @@ class StageForm(forms.ModelForm):
             # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
             third.widget.attrs["data-locked"] = "true"
             third.help_text = "Fixtures exist; unlock the team list to change."
+
+    def _suggest_swiss_rounds(self, league):
+        """A new stage's Swiss rounds start at the count suggested for the league's teams (5
+        without teams), as the wizard's Stages step suggests it."""
+        from soccer.stages.series import suggested_rounds
+
+        league = league or getattr(self.instance, "league", None)
+        teams = league.teams.count() if league is not None and league.pk else 0
+        self.initial.setdefault("swiss_rounds", suggested_rounds(teams))
 
     def _set_up_feeds(self):
         """The stages that take their teams from this one, and the cut they take (read-only).

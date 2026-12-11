@@ -61,7 +61,8 @@
             <div class="row g-2">
               <div class="col-md-4">
                 <label class="form-label" for="{{ prefix }}name">Name</label>
-                <input class="form-control form-control-sm" id="{{ prefix }}name" name="{{ prefix }}name" value="{{ row.name }}" maxlength="100" placeholder="e.g. Swiss">
+                <input class="form-control form-control-sm" id="{{ prefix }}name" name="{{ prefix }}name" value="{{ row.name }}" maxlength="100" aria-describedby="{{ prefix }}name-help"{% if not row.stage_id %} data-stage-name-default{% endif %}>
+                <div class="form-text" id="{{ prefix }}name-help">{{ name_help }}</div>
               </div>
               <div class="col-md-3" data-kind-select>
                 <div class="form-label">Type</div>
@@ -69,7 +70,7 @@
               </div>
               <div class="col-md-2" data-for="swiss">
                 <label class="form-label" for="{{ prefix }}rounds">Swiss rounds</label>
-                <input class="form-control form-control-sm" id="{{ prefix }}rounds" name="{{ prefix }}rounds" type="number" min="1" value="{{ row.rounds|default_if_none:'' }}" placeholder="{{ section.rounds_hint }}">
+                <input class="form-control form-control-sm" id="{{ prefix }}rounds" name="{{ prefix }}rounds" type="number" min="1" value="{{ row.rounds|default_if_none:'' }}" placeholder="{{ item.rounds_hint }}">
               </div>
               <div class="col-md-2" data-for="round_robin group">
                 <div class="form-label">Legs</div>
@@ -100,14 +101,16 @@
                   <label class="form-label" for="{{ prefix }}n">How many teams advance</label>
                   <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="all">
                 </div>
-                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group of a group phase just before this stage. A knockout takes as many teams as its size needs, so the number is not asked for it (it is for the top K of each group).</p>
+                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group, and is offered only when a group phase comes just before this stage. A knockout takes as many teams as its size needs, so the number is not asked for it (it is for the top K of each group).</p>
               </div>
             {% endif %}
             {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
+            {# A new row leaves the page only; a saved stage is deleted on its stage page. #}
+            {% if not row.stage_id %}<button class="btn btn-sm btn-outline-danger mt-2" type="submit" name="remove_row" value="{{ section.league.abbrev }}.{{ item.index }}" aria-label="Remove {% if item.first %}the first stage{% else %}stage {{ item.index|add:1 }}{% endif %}">Remove</button>{% endif %}
           </fieldset>
           {% endwith %}
         {% endfor %}
-        <button class="btn btn-sm btn-outline-primary" type="submit" name="add_stage" value="{{ section.league.abbrev }}">Add stage</button>
+        <button class="btn btn-sm btn-outline-primary" type="submit" name="add_stage" value="{{ section.league.abbrev }}" id="add-stage-{{ section.league.abbrev }}">Add stage</button>
         <a class="btn btn-sm btn-link" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=section.league.abbrev %}">Open {{ section.league.abbrev }}</a>
       </div>
     <button class="btn btn-primary" type="submit">Save</button>
@@ -126,6 +129,8 @@
       var box = row.querySelector('[name$=".' + name + '"]:checked');
       return box ? box.value : '';
     }
+    var nameDefaults = JSON.parse("{{ name_defaults|escapejs }}");
+    var suggestions = Object.keys(nameDefaults).map(function (k) { return nameDefaults[k]; });
     function sync(row) {
       var kind = pick(row, 'kind');
       row.setAttribute('data-kind', kind);
@@ -147,18 +152,47 @@
       col.hidden = !shown;
       col.querySelectorAll('input').forEach(function (el) { el.disabled = !shown; });
     }
+    // A new stage's name follows its type until the host types one (blank or a suggestion).
+    function syncName(row) {
+      var input = row.querySelector('[data-stage-name-default]');
+      var name = nameDefaults[pick(row, 'kind')];
+      if (!input || input.dataset.typed || !name) { return; }
+      var value = input.value.trim();
+      if (value === '' || suggestions.indexOf(value) >= 0) { input.value = name; }
+    }
+    // "The top K of each group" is offered only after a group phase; otherwise "the best N".
+    function syncIntake(row) {
+      var top = row && row.querySelector('[name$=".intake"][value="group_top"]');
+      if (!top) { return; }
+      var rows = Array.prototype.slice.call(row.form.querySelectorAll('[data-stage-row]'));
+      var before = rows[rows.indexOf(row) - 1];
+      var offered = !!before && pick(before, 'kind') === 'group';
+      top.disabled = !offered;
+      top.closest('[data-pl-row]').classList.toggle('d-none', !offered);
+      if (!offered && top.checked) {
+        var best = row.querySelector('[name$=".intake"][value="best_n"]');
+        best.checked = true;
+        best.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    }
+    function nextRow(row) {
+      var rows = Array.prototype.slice.call(row.form.querySelectorAll('[data-stage-row]'));
+      return rows[rows.indexOf(row) + 1];
+    }
     function init(scope) {
     scope.querySelectorAll('[data-stage-row]').forEach(function (row) {
       if (row.dataset.rcjStageReady) return; row.dataset.rcjStageReady = '1';
       row.addEventListener('change', function (e) {
         var name = e.target.type === 'radio' ? e.target.name : '';
-        if (/\.kind$/.test(name)) { sync(row); syncThird(row); }
+        if (/\.kind$/.test(name)) { sync(row); syncThird(row); syncName(row); syncIntake(nextRow(row)); }
         else if (/\.size$/.test(name)) { syncThird(row); }
         else if (/\.intake$/.test(name)) { sync(row); }
       });
+      var nameInput = row.querySelector('[data-stage-name-default]');
+      if (nameInput) { nameInput.addEventListener('input', function () { nameInput.dataset.typed = '1'; }); }
       sync(row);
     });
-    scope.querySelectorAll('[data-stage-row]').forEach(syncThird);
+    scope.querySelectorAll('[data-stage-row]').forEach(function (row) { syncThird(row); syncIntake(row); });
     }
     init(document);
     document.addEventListener('rcj:fragment', function (e) { init(e.detail.root); });

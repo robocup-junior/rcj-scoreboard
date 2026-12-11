@@ -1,0 +1,55 @@
+"""The wizard's Stages step in the browser: a new stage's name follows its type, and "the top K of
+each group" is offered only after a group phase."""
+
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+from core.tests.factories import LeagueFactory
+from soccer.stages import series
+from tests.browser.picklist import pick
+
+
+def _open(page, smoke):
+    page.goto(f"/t/{smoke.tournament.slug}/stage-series/")
+    return page.locator('form[data-stage-series]:has([data-league="SER"])')
+
+
+@pytest.mark.ledger("ST-11")
+def test_top_k_of_each_group_is_offered_only_after_a_group_phase(host_page, smoke):
+    league = LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series", order=9)
+    series.apply_series(
+        league,
+        [
+            series.Row(name="Groups", kind=series.GROUPS, groups=2),
+            series.Row(name="Next", kind=series.ROUND_ROBIN, intake=series.GROUP_TOP, n=2),
+        ],
+    )
+    block = _open(host_page, smoke)
+    top = block.locator('input[name="s.SER.1.intake"][value="group_top"]')
+    best = block.locator('input[name="s.SER.1.intake"][value="best_n"]')
+    expect(top).to_be_checked()
+    expect(top).to_be_enabled()
+    pick(block.locator('[id="s.SER.0.kind"]'), value="swiss")
+    expect(top).to_be_disabled()
+    expect(top.locator("xpath=ancestor::*[@data-pl-row][1]")).to_have_class(
+        re.compile(r"\bd-none\b")
+    )
+    expect(best).to_be_checked()
+    pick(block.locator('[id="s.SER.0.kind"]'), value="group")
+    expect(top).to_be_enabled()
+
+
+@pytest.mark.ledger("H-N63")
+def test_a_new_stage_name_follows_its_type_until_one_is_typed(host_page, smoke):
+    LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series", order=9)
+    block = _open(host_page, smoke)
+    name = block.locator('input[name="s.SER.0.name"]')
+    expect(name).to_have_value("Swiss")
+    expect(block.locator('input[name="s.SER.0.rounds"]')).to_have_attribute("placeholder", "5")
+    pick(block.locator('[id="s.SER.0.kind"]'), value="group")
+    expect(name).to_have_value("Group stage")
+    name.fill("Opening")
+    pick(block.locator('[id="s.SER.0.kind"]'), value="swiss")
+    expect(name).to_have_value("Opening")

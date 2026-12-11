@@ -47,6 +47,7 @@ from soccer.models import (
     SoccerStageConfig,
     knockout_choice_for,
     knockout_choices,
+    max_rounds_for,
     parse_knockout_choice,
     plays_third_place,
 )
@@ -70,6 +71,13 @@ INTAKES = [
 ]
 MAX_GROUPS = 8
 DEFAULT_SWISS_ROUNDS = 5
+#: The name a new row starts with for its type, until the host types one.
+DEFAULT_NAMES = {
+    SWISS: "Swiss",
+    ROUND_ROBIN: "Round robin",
+    GROUPS: "Group stage",
+    KNOCKOUT: "Knockout",
+}
 
 
 class SeriesError(Exception):
@@ -134,11 +142,11 @@ def _group_count(stage, info) -> int:
     return max([len(set(used)), int(info.get("groups", 0) or 0)])
 
 
-def parse_rows(post, abbrev: str, *, keep_blank: bool = False) -> list[Row]:
+def parse_rows(post, abbrev: str) -> list[Row]:
     """The rows a league's section posted (``s.<abbrev>.<n>.<field>``), in row order.
 
-    A new row without a name is dropped, unless ``keep_blank``: the page is shown again with
-    "Add stage" and must keep what was typed (a Swiss round count before the name, say).
+    Every posted row is kept, a new one without a name too: Save refuses it with "give the stage
+    a name" instead of dropping it, and "Add stage" shows it again as it was typed.
     """
     pattern = re.compile(rf"^s\.{re.escape(abbrev)}\.(\d+)\.name$")
     indexes = sorted(int(m.group(1)) for key in post if (m := pattern.match(key)))
@@ -172,16 +180,18 @@ def parse_rows(post, abbrev: str, *, keep_blank: bool = False) -> list[Row]:
         if row.kind == KNOCKOUT and row.intake == BEST_N:
             # A knockout takes exactly its size, so the count is never typed (the box is hidden).
             row.n = None
-        if row.name or row.stage_id or keep_blank:
-            rows.append(row)
+        rows.append(row)
     return rows
 
 
 # -- checking the series --------------------------------------------------------------------
 
 
-def check(rows: list[Row]) -> None:
-    """Raise ``SeriesError`` for a series that does not fit together (all problems named)."""
+def check(rows: list[Row], team_count: int = 0) -> None:
+    """Raise ``SeriesError`` for a series that does not fit together (all problems named).
+
+    ``team_count`` is the league's teams: with it a new Swiss stage is checked against the teams
+    it will play with (``team_counts``)."""
     problems = []
     valid_sizes = {value for value, _ in knockout_choices()}
     for i, row in enumerate(rows):
@@ -224,8 +234,46 @@ def check(rows: list[Row]) -> None:
                 problems.append(
                     f"{label}: a knockout of this size takes {needed} teams, not {row.n}."
                 )
+    problems += _swiss_problems(rows, team_count)
     if problems:
         raise SeriesError(" ".join(problems))
+
+
+def team_counts(rows: list[Row], team_count: int) -> list[int | None]:
+    """How many teams each row plays with, as far as the series tells: the first row the league's
+    ``team_count`` teams, a later row what it takes from the stage before (never more than that
+    stage has). ``None``: not known yet (no teams and the row takes every team, or a knockout
+    whose size or count is not chosen yet)."""
+    valid_sizes = {value for value, _ in knockout_choices()}
+    counts: list[int | None] = []
+    for i, row in enumerate(rows):
+        if i == 0:
+            counts.append(team_count or None)
+            continue
+        if row.kind == KNOCKOUT and (
+            row.size not in valid_sizes or (row.intake != BEST_N and not row.n)
+        ):
+            counts.append(None)
+            continue
+        before = counts[-1]
+        taken = takes(row, rows[i - 1])
+        counts.append(before if taken is None else min(taken, before or taken))
+    return counts
+
+
+def _swiss_problems(rows: list[Row], team_count: int) -> list[str]:
+    """A new Swiss row with more rounds than its teams can play without a rematch."""
+    problems = []
+    for i, (row, n) in enumerate(zip(rows, team_counts(rows, team_count), strict=True)):
+        if row.kind != SWISS or row.stage_id is not None or row.rounds is None or not n or n < 2:
+            continue
+        most = max_rounds_for(n)
+        if row.rounds > most:
+            problems.append(
+                f"{row.name or f'Stage {i + 1}'}: a Swiss stage with {n} teams admits at most "
+                f"{most} rounds before rematches become forced."
+            )
+    return problems
 
 
 def shows_third(row: Row) -> bool:
@@ -285,7 +333,8 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
     The caller holds the tournament lock inside its transaction. Raises ``SeriesError`` before
     writing anything when the series does not fit together.
     """
-    check(rows)
+    teams_count = league.teams.count()
+    check(rows, teams_count)
     existing = {s.pk: s for s in league.stages.select_related("soccer_config")}
     for row in rows:
         if row.stage_id is not None and row.stage_id not in existing:
@@ -296,10 +345,10 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
         raise SeriesError(
             "Stages that exist stay in their order, and new stages go after them. Reload the page."
         )
-    teams_count = league.teams.count()
-    for row in rows:
+    for row, n in zip(rows, team_counts(rows, teams_count), strict=True):
         if row.kind == SWISS and row.rounds is None:
-            row.rounds = suggested_rounds(teams_count)
+            # Enough rounds for the teams this stage plays with: never a forced rematch.
+            row.rounds = suggested_rounds(n or 0)
     meta = dict(wizard.series_meta(league.tournament))
     result = Result()
     stages: list[Stage] = []
@@ -597,23 +646,45 @@ def config_plays_final(config) -> bool:
     )
 
 
-def next_row(rows: list[Row]) -> Row | None:
+def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
     """The row "Add stage" suggests after ``rows``, or ``None``: nothing is suggested after a
     stage that plays the final (no round robin, Swiss, semi-finals or quarter-finals after it).
     Only a default: every type stays on offer.
 
     After a stage that plays one round, the next round (Round of 16, then Quarter-finals, then
-    Semi-finals), and after Semi-finals the Final with the third-place tick on; after a stage
-    that is not a knockout, a knockout.
+    Semi-finals), and after Semi-finals the Final with the third-place tick on; after Swiss, the
+    knockout ``finals_for`` the teams the Swiss plays with (``team_count`` is the league's teams);
+    after another stage that is not a knockout, a knockout. The new row is named after its type
+    (``DEFAULT_NAMES``); the page swaps the name with the type until the host types one.
     """
     if rows and plays_final(rows[-1]):
         return None
+    if rows and rows[-1].kind == SWISS:
+        size, third = finals_for(team_counts(rows, team_count)[-1])
+        return new_row(KNOCKOUT, size=size, third=third)
     if not rows or rows[-1].kind != KNOCKOUT:
-        return Row(name="", kind=KNOCKOUT if rows else SWISS)
+        return new_row(KNOCKOUT if rows else SWISS)
     teams = _knockout_teams(rows[-1].size, False)
     if teams <= 4:
-        return Row(name="", kind=KNOCKOUT, size="2", third=True)
-    return Row(name="", kind=KNOCKOUT, size=f"round:{teams // 2}")
+        return new_row(KNOCKOUT, size="2", third=True)
+    return new_row(KNOCKOUT, size=f"round:{teams // 2}")
+
+
+def finals_for(team_count: int | None) -> tuple[str, bool]:
+    """The knockout suggested after a Swiss of ``team_count`` teams, as a ``knockout_choices``
+    value and its third-place tick: up to 5 teams the Final (1st v 2nd), 6 to 8 the Final with
+    the third-place match (1st v 2nd and 3rd v 4th), more a bracket of 4 (Semi-finals, Final and
+    third-place match). When the count is not known yet (no teams), the bracket of 4."""
+    if team_count and team_count <= 5:
+        return "2", False
+    if team_count and team_count <= 8:
+        return "2", True
+    return "4", True
+
+
+def new_row(kind: str, **values) -> Row:
+    """A new row of this type, named after the type."""
+    return Row(name=DEFAULT_NAMES.get(kind, ""), kind=kind, **values)
 
 
 def suggested_rounds(team_count: int) -> int:
@@ -625,6 +696,7 @@ def suggested_rounds(team_count: int) -> int:
 
 __all__ = [
     "BEST_N",
+    "DEFAULT_NAMES",
     "GROUPS",
     "GROUP_TOP",
     "INTAKES",
@@ -642,11 +714,15 @@ __all__ = [
     "copy_preview",
     "copy_series",
     "copy_sources",
+    "finals_for",
     "knockout_choices",
+    "new_row",
     "next_row",
     "parse_rows",
     "plays_final",
     "rows_for",
     "shows_third",
+    "suggested_rounds",
     "takes",
+    "team_counts",
 ]

@@ -206,6 +206,7 @@ def test_next_stage_form_prefills_a_four_team_bracket_and_names_the_source(host_
         "stage_type": STAGE_TYPE_SINGLE_ELIM,
         "seed_source_stage": played.pk,
         "se_bracket_size": 4,
+        "swiss_rounds": 1,  # the Swiss rounds suggested for the league's 2 teams
         "third_place_match": True,
     }
     assert "Seeding from <strong>Round 1</strong>" in response.content.decode()
@@ -263,6 +264,27 @@ def swiss_source(league):
             MatchFactory(stage=stage, stage_round=round_, home_team=home, away_team=away), 2, 1
         )
     return stage
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        # 4 teams play the Swiss: the Final, 1st v 2nd only.
+        (0, ("2", False)),
+        # 6 teams: the Final and the third-place match (3rd v 4th).
+        (2, ("2", True)),
+        # 9 teams: Semi-finals, Final and third-place match (a bracket of 4).
+        (5, ("4", True)),
+    ],
+)
+def test_next_stage_after_swiss_suggests_the_finals_for_its_teams(
+    host_client, swiss_source, extra, expected
+):
+    for i in range(extra):
+        team = TeamFactory(league=swiss_source.league, name=f"X{i}", start_number=10 + i)
+        StageEntryFactory(stage=swiss_source, team=team)
+    initial = host_client.get(_next_url(swiss_source)).context["form"].initial
+    assert (initial["se_bracket_size"], initial["third_place_match"]) == expected
 
 
 def test_a_swiss_stage_created_after_the_first_finishes_starts_with_its_teams_by_ranking(
@@ -335,6 +357,17 @@ def test_swiss_rounds_are_checked_against_the_teams_a_later_stage_takes(host_cli
         _url("stage_create", swiss_source.league), {**SWISS, "swiss_rounds": 4}
     )
     assert response.status_code == 400
+    assert swiss_source.league.stages.count() == 1
+
+
+def test_swiss_rounds_are_checked_at_creation_before_the_source_finishes(host_client, swiss_source):
+    with unlogged_writes("test data: reopen the source's matches"):
+        swiss_source.matches.update(status=Match.Status.SCHEDULED)
+    response = host_client.post(
+        _url("stage_create", swiss_source.league), {**SWISS, "swiss_rounds": 4}
+    )
+    assert response.status_code == 400
+    assert "4 teams admits at most 3 rounds" in response.content.decode()
     assert swiss_source.league.stages.count() == 1
 
 

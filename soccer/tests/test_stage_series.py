@@ -275,7 +275,7 @@ def test_add_stage_suggests_the_matching_next_stage_and_nothing_after_a_final(ro
 
 def test_a_blank_type_row_is_kept_and_save_asks_for_the_type():
     post = {"s.SR.0.name": "Extra", "s.SR.0.kind": ""}
-    (row,) = series.parse_rows(post, "SR", keep_blank=True)
+    (row,) = series.parse_rows(post, "SR")
     assert row.kind == ""
     with pytest.raises(series.SeriesError, match="choose the type"):
         series.check([row])
