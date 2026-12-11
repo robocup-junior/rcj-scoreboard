@@ -3,7 +3,7 @@
 import pytest
 
 from core.notifications import optin as optins
-from core.tests.factories import UserFactory
+from core.tests.factories import TeamFactory, UserFactory
 from core.tests.test_notifications_log import login
 from core.tests.test_notifications_log import world as world
 
@@ -58,3 +58,40 @@ def test_lookup_hides_current_consent_after_role_removal_but_keeps_authorized_hi
     assert response.context["optin"] is None
     assert "Private updated consent" not in response.content.decode()
     assert [mail.subject for mail in response.context["deliveries"]] == [f"for {world.soccer.name}"]
+
+
+def test_lookup_rows_only_show_items_of_the_viewers_sport(client, world):
+    import datetime as dt
+
+    from core.tests.factories import StageFactory
+    from rescue.tests.factories import RescueRunFactory
+    from soccer.tests.factories import MatchFactory
+
+    both = "both@example.test"
+    world.soccer.contacts.create(email=both, kind="mentor")
+    world.rescue.contacts.create(email=both, kind="mentor")
+    optins.record_optin(world.tournament, both, source="host")
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(hours=5)
+    MatchFactory(
+        stage=StageFactory(league=world.soccer.league, status="open"),
+        home_team=world.soccer,
+        away_team=TeamFactory(league=world.soccer.league, name="Soccer Rivals"),
+        scheduled_start=later,
+    )
+    RescueRunFactory(
+        stage=StageFactory(league=world.rescue.league, status="open"),
+        team=world.rescue,
+        start_time=later,
+    )
+
+    for role, seen, hidden in (
+        ("host", {"Soccer Rivals", "Rescue run"}, set()),
+        ("soccer.committee", {"Soccer Rivals"}, {"Rescue run"}),
+        ("rescue.committee", {"Rescue run"}, {"Soccer Rivals"}),
+    ):
+        login(client, role, world)
+        titles = " | ".join(
+            r["title"] for r in client.get(world.lookup, {"email": both}).context["rows"]
+        )
+        assert all(t in titles for t in seen), (role, titles)
+        assert not any(t in titles for t in hidden), (role, titles)

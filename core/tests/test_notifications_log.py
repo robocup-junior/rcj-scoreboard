@@ -160,7 +160,9 @@ def test_a_notification_about_teams_of_several_sports_opens_for_each_committee(c
     for kind in ("soccer.committee", "rescue.committee", "host"):
         login(client, kind, world)
         assert "both@example.test" in client.get(world.log).content.decode()
-        assert client.get(detail).status_code == 200, kind
+        response = client.get(detail)
+        assert response.status_code == 200, kind
+        assert "Soccer, Rescue" in response.content.decode()
 
     # A mail about only the other sport's team stays closed, and so does a follow confirmation.
     other = OutboundEmail.objects.get(teams=world.rescue, subject=f"for {world.rescue.name}")
