@@ -1,9 +1,11 @@
 """A league's stages as a series (setup wizard step "Stages", S13 and S28).
 
 The host picks the first stage's type (Swiss, round robin, group phase, finals/knockout), then
-adds more stages, each with its type and how it takes its teams from the stage before it
-("best N of the previous stage" or "top K of each group"). Usually the non-knockout stages come
-first and the knockouts after, but any order is accepted.
+adds more stages, each with its type. A stage that is not a knockout also says how it takes its
+teams from the stage before it ("best N of the previous stage" or "top K of each group"); a
+knockout has no such choice: it takes as many teams as its size needs, tier by tier (the groups'
+winners, then the runners-up, then the best of the next place; S04). Usually the non-knockout
+stages come first and the knockouts after, but any order is accepted.
 
 Nothing here is a new kind of stage. The services that already exist do the work:
 
@@ -13,7 +15,8 @@ Nothing here is a new kind of stage. The services that already exist do the work
   round-robin generator already plays a double or single round robin inside each group. The
   group count is remembered in the wizard state (``core.setup.wizard.series_meta``) until teams exist;
 * "top K of each group" is carried by ``takes_to_place = K x groups`` and receiving intake
-  metadata; auto-seeding uses group-first order for it and overall standings for best N;
+  metadata; auto-seeding uses group-first order for it and for every knockout, and overall
+  standings for best N;
 * fixtures: round-robin and Swiss round 1 come from ``soccer.fixtures.generate_fixtures`` for the
   league's first stage when it has teams; a knockout gets its bracket slots from
   ``plan_single_elim``. Later non-knockout stages are filled from their source once it is played.
@@ -143,12 +146,11 @@ def _row(stage, info: dict, groups: int, *, first: bool) -> Row:
     else:
         row.legs = (config.rr_legs if config else 1) or 1
         row.kind, row.groups = (GROUPS, groups) if groups >= 2 else (ROUND_ROBIN, 2)
-    if not first:
+    if not first and row.kind != KNOCKOUT:
         row.intake = info.get("intake", BEST_N)
         if row.intake == GROUP_TOP:
             row.n = info.get("k")
         elif config is not None:
-            # A knockout shows how many teams it takes too, so the typed "4" survives Save.
             row.n = config.takes_to_place
     return row
 
@@ -199,9 +201,9 @@ def parse_rows(post, abbrev: str) -> list[Row]:
             intake=get("intake", BEST_N),
             n=number("n"),
         )
-        if row.kind == KNOCKOUT and row.intake == BEST_N:
-            # A knockout takes exactly its size, so the count is never typed (the box is hidden).
-            row.n = None
+        if row.kind == KNOCKOUT:
+            # A knockout has no intake choice and takes exactly its size (the boxes are hidden).
+            row.intake, row.n = BEST_N, None
         rows.append(row)
     return rows
 
@@ -234,6 +236,8 @@ def check(rows: list[Row], team_count: int = 0) -> None:
         if i == 0:
             continue
         previous = rows[i - 1]
+        if row.kind == KNOCKOUT:
+            continue  # it takes its size, tier by tier: nothing to choose, nothing to mismatch
         if row.intake == GROUP_TOP:
             if previous.kind != GROUPS:
                 problems.append(
@@ -244,18 +248,6 @@ def check(rows: list[Row], team_count: int = 0) -> None:
                 problems.append(f"{label}: say how many of each group go on (K).")
         elif row.n is not None and row.n < 1:
             problems.append(f"{label}: best N needs a number of 1 or more.")
-        if row.kind == KNOCKOUT and row.size in valid_sizes:
-            wanted = takes(row, previous)
-            needed = _knockout_teams(row.size, third_for(row))
-            if row.intake == GROUP_TOP and wanted is not None and wanted != needed:
-                problems.append(
-                    f"{label}: {row.n} of each of {previous.groups} groups is {wanted} teams, "
-                    f"but this knockout takes {needed}."
-                )
-            elif row.intake == BEST_N and row.n not in (None, needed):
-                problems.append(
-                    f"{label}: a knockout of this size takes {needed} teams, not {row.n}."
-                )
     problems += _swiss_problems(rows, team_count)
     if problems:
         raise SeriesError(" ".join(problems))
@@ -265,16 +257,14 @@ def team_counts(rows: list[Row], team_count: int) -> list[int | None]:
     """How many teams each row plays with, as far as the series tells: the first row the league's
     ``team_count`` teams, a later row what it takes from the stage before (never more than that
     stage has). ``None``: not known yet (no teams and the row takes every team, or a knockout
-    whose size or count is not chosen yet)."""
+    whose size is not chosen yet)."""
     valid_sizes = {value for value, _ in knockout_choices()}
     counts: list[int | None] = []
     for i, row in enumerate(rows):
         if i == 0:
             counts.append(team_count or None)
             continue
-        if row.kind == KNOCKOUT and (
-            row.size not in valid_sizes or (row.intake != BEST_N and not row.n)
-        ):
+        if row.kind == KNOCKOUT and row.size not in valid_sizes:
             counts.append(None)
             continue
         before = counts[-1]
@@ -326,12 +316,10 @@ def takes(row: Row, previous: Row | None) -> int | None:
     if previous is None:
         return None
     if row.kind == KNOCKOUT:
-        if row.intake == BEST_N:
-            # What a knockout of this size takes: the one capacity rule, no places stored yet.
-            return intake_capacity(
-                STAGE_TYPE_SINGLE_ELIM, _knockout_teams(row.size, third_for(row)), None, ()
-            )
-        return row.n * previous.groups
+        # What a knockout of this size takes: the one capacity rule, no places stored yet.
+        return intake_capacity(
+            STAGE_TYPE_SINGLE_ELIM, _knockout_teams(row.size, third_for(row)), None, ()
+        )
     if row.intake == GROUP_TOP and previous.kind == GROUPS and row.n:
         return row.n * previous.groups
     return row.n
@@ -386,9 +374,14 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
         else:
             _edit(stage, row, source, takes(row, previous), result)
         new_meta = _meta(row, previous)
-        if stage.pk in existing and stage.matches.exists():
+        if (
+            stage.pk in existing
+            and stage.matches.exists()
+            and stage.stage_type != STAGE_TYPE_SINGLE_ELIM
+        ):
             # A stage with fixtures keeps its intake and group count: the page must not show
-            # a value the stage does not use (V5-5).
+            # a value the stage does not use (V5-5). A knockout has neither: it always takes
+            # its size tier by tier, whatever an older save stored.
             stored = meta.get(str(stage.pk))
             kept = new_meta if stored is None else {k: v for k, v in stored.items() if k != LAST}
             if new_meta != kept:
@@ -415,7 +408,7 @@ def _meta(row: Row, previous: Row | None) -> dict:
     data: dict = {}
     if row.kind == GROUPS:
         data["groups"] = row.groups
-    if previous is not None:
+    if previous is not None and row.kind != KNOCKOUT:
         data["intake"] = row.intake
         if row.intake == GROUP_TOP:
             data["k"] = row.n

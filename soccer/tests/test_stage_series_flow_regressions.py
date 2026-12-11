@@ -97,27 +97,39 @@ def test_advancing_to_groups_deals_receiving_entries_before_generating_fixtures(
     )
 
 
-@pytest.mark.parametrize("intake", [series.BEST_N, series.GROUP_TOP, None])
-def test_group_source_preview_seeding_and_order_follow_receiving_intake(league, intake):
+@pytest.mark.parametrize(
+    ("kind", "intake", "tiered"),
+    [
+        # S04: a knockout takes a group phase tier by tier, whatever an older save stored.
+        (series.KNOCKOUT, series.BEST_N, True),
+        (series.KNOCKOUT, series.GROUP_TOP, True),
+        (series.KNOCKOUT, None, True),
+        # Any other receiving stage still follows its intake.
+        (series.ROUND_ROBIN, series.BEST_N, False),
+        (series.ROUND_ROBIN, series.GROUP_TOP, True),
+    ],
+)
+def test_group_source_preview_seeding_and_order_follow_receiving_intake(
+    league, kind, intake, tiered
+):
     teams(league)
+    if kind == series.KNOCKOUT:
+        receiving = series.Row(name="Final", kind=kind, size="2")
+    else:
+        receiving = series.Row(
+            name="Final", kind=kind, intake=intake, n=2 if intake == series.BEST_N else 1
+        )
     series.apply_series(
-        league,
-        [
-            series.Row(name="Groups", kind=series.GROUPS, groups=2),
-            series.Row(
-                name="Final",
-                kind=series.KNOCKOUT,
-                size="2",
-                intake=intake or series.GROUP_TOP,
-                n=None if intake == series.BEST_N else 1,
-            ),
-        ],
+        league, [series.Row(name="Groups", kind=series.GROUPS, groups=2), receiving]
     )
     source, target = league.stages.order_by("order")
-    if intake is None:
+    if kind == series.KNOCKOUT:
+        # Saves before S04 stored a knockout's intake; the series no longer writes one.
         meta = wizard.series_meta(league.tournament)
-        meta[str(target.pk)].pop("intake")
-        wizard.save_series_meta(league.tournament, meta)
+        assert "intake" not in meta[str(target.pk)]
+        if intake:
+            meta[str(target.pk)] = {"intake": intake, "k": 1}
+            wizard.save_series_meta(league.tournament, meta)
     firsts = list(source.entries.filter(group=1).order_by("seed").values_list("team_id", flat=True))
     seconds = list(
         source.entries.filter(group=2).order_by("seed").values_list("team_id", flat=True)
@@ -130,8 +142,8 @@ def test_group_source_preview_seeding_and_order_follow_receiving_intake(league, 
         else:
             score = (0, 0)
         report_match(match, *score)
-    # Group1 winner9/runner-up6; group2 winner5. Overall and group-top must differ.
-    expected = firsts[:2] if intake == series.BEST_N else [firsts[0], seconds[0]]
+    # Group1 winner9/runner-up6; group2 winner5. Overall and tier by tier must differ.
+    expected = [firsts[0], seconds[0]] if tiered else firsts[:2]
     plan = auto_seed.selection_plan(target)
     assert [row.team.pk for row in plan.suggested] == expected
     assert stage_source.expected_team_ids(target)[0] == set(expected)

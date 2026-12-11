@@ -92,17 +92,19 @@
               </div>
             </div>
             {% if not item.first %}
-              <div class="row g-2 mt-1">
+              {# A knockout has no intake choice: it takes its size, tier by tier (S04). #}
+              <div class="row g-2 mt-1" data-for="swiss round_robin group" data-intake{% if row.kind == "knockout" %} hidden{% endif %}>
                 <div class="col-md-5">
                   <div class="form-label">Teams come from the stage before</div>
                   {% picklist prefix|add:"intake" intakes selected=row.intake single=True submit=False label="Teams come from the stage before" id=prefix|add:"intake" %}
                 </div>
-                <div class="col-md-3" data-n-col>
+                <div class="col-md-3">
                   <label class="form-label" for="{{ prefix }}n">How many teams advance</label>
                   <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="all">
                 </div>
-                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group, and is offered only when a group phase comes just before this stage. A knockout takes as many teams as its size needs, so the number is not asked for it (it is for the top K of each group).</p>
+                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group, and is offered only when a group phase comes just before this stage.</p>
               </div>
+              <p class="form-text mt-1 mb-0" data-for="knockout"{% if row.kind != "knockout" %} hidden{% endif %}>A knockout takes as many teams as its size needs, tier by tier: after a group phase the group winners first, then the runners-up, then the best teams of the next place; after any other stage the best teams overall.</p>
             {% endif %}
             {% if item.is_last %}
               {# F04: the plan is complete once the last stage has the tick; it starts ticked for a grand final and for a lone Swiss or round robin. #}
@@ -133,7 +135,7 @@
 
 <script>
   (function () {
-    // Type, Legs, Knockout size and intake are pick lists (radio rows): read the ticked row.
+    // Type, Legs and Knockout size are pick lists (radio rows): read the ticked row.
     function pick(row, name) {
       var box = row.querySelector('[name$=".' + name + '"]:checked');
       return box ? box.value : '';
@@ -143,9 +145,6 @@
     function sync(row) {
       var kind = pick(row, 'kind');
       row.setAttribute('data-kind', kind);
-      var nCol = row.querySelector('[data-n-col]');
-      // A knockout that takes "the best N" takes exactly its size: only one value is valid.
-      if (nCol) { nCol.hidden = kind === 'knockout' && (!row.querySelector('[name$=".intake"]') || pick(row, 'intake') === 'best_n'); }
       row.querySelectorAll('[data-for]').forEach(function (el) {
         el.hidden = el.getAttribute('data-for').split(' ').indexOf(kind) < 0;
       });
@@ -207,7 +206,6 @@
         if (/\.kind$/.test(name)) { sync(row); syncThird(row); syncName(row); syncIntake(nextRow(row)); syncLast(row); }
         else if (/\.size$/.test(name)) { syncThird(row); syncLast(row); }
         else if (/\.last$/.test(e.target.name)) { e.target.removeAttribute('data-auto'); }
-        else if (/\.intake$/.test(name)) { sync(row); }
       });
       var nameInput = row.querySelector('[data-stage-name-default]');
       if (nameInput) { nameInput.addEventListener('input', function () { nameInput.dataset.typed = '1'; }); }
