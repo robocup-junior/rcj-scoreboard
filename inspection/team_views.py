@@ -398,6 +398,14 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             return LeagueInspection(league=self.league).category
         return self.profile.category
 
+    def record_category(self, inspection) -> str:
+        """``category`` for ``inspection``; with no inspection left, its switched-off point's
+        checklist kind comes first, since the league has no active point to name one."""
+        checklist = inspection.point.checklist if inspection.point is not None else None
+        if self.records_only and checklist is not None and checklist.template_key:
+            return checklist.template_key
+        return self.category
+
     def overview(self):
         today = tournament_today(self.tournament)
         if self.records_only:  # the robots with records; none is minted
@@ -425,11 +433,13 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         """A recorded inspection, read-only, with Compare (also for ``records_only``)."""
         inspection = get_object_or_404(
             robot.inspections.select_related(
-                "point", "inspected_by", "cleared_by", "checklist_version__checklist"
+                "point__checklist", "inspected_by", "cleared_by", "checklist_version__checklist"
             ),
             pk=pk or 0,
         )
-        entry, choices = record_entry(inspection, self.tournament, self.category, self.request.GET)
+        entry, choices = record_entry(
+            inspection, self.tournament, self.record_category(inspection), self.request.GET
+        )
         entry["label"] = self.entry_label(inspection)
         entry["title"] = f"{entry['label']} · {date_format(inspection.inspection_date, 'j M Y')}"
         context = self.common_context(
