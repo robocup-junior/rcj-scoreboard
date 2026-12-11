@@ -1,0 +1,3 @@
+{% if "tournament.settings" in nav_caps %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:stage_standings_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
+{% endif %}
