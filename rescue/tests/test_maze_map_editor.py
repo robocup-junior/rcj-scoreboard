@@ -13,41 +13,20 @@ import pytest
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
-from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
+from rescue.tests.maze_map_editor_helpers import _editor_post_data, _maze_stage
 from rescue.tests.views_helpers import (
     _cms_maze_map_definition,
     _map_editor_url,
     _map_export_url,
     _map_import_url,
     _member,
-    _run_stage,
     _staff,
 )
 
 pytestmark = pytest.mark.django_db
-
-
-def _maze_stage(tournament=None):
-    return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
-
-
-def _editor_post_data(definition, **overrides):
-    data = {
-        "action": "save",
-        "name": definition["name"],
-        "width": definition["width"],
-        "length": definition["length"],
-        "height": definition["height"],
-        "duration_seconds": definition["duration"],
-        "is_finished": "on" if definition["finished"] else "",
-        "league_type": definition["leagueType"],
-        "definition_json": json.dumps(definition),
-    }
-    data.update(overrides)
-    return data
 
 
 # ---------------------------------------------------------------------------

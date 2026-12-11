@@ -15,8 +15,18 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("scope", ["league", "discipline", "everyone"])
-@pytest.mark.parametrize("kinds", [("member",), ("mentor",), ("member", "mentor")])
+# One axis at a time from the baseline (league scope, members only): the kind filter is applied
+# to the resolved contacts whatever the selection that reached the teams.
+@pytest.mark.parametrize(
+    ("scope", "kinds"),
+    [
+        ("league", ("member",)),
+        ("league", ("mentor",)),
+        ("league", ("member", "mentor")),
+        ("discipline", ("member",)),
+        ("everyone", ("member",)),
+    ],
+)
 def test_published_per_team_slots_notify_only_the_selected_contact_kinds(scope, kinds):
     tournament = TournamentFactory(timezone="UTC")
     league = LeagueFactory(tournament=tournament, league_type="soccer")

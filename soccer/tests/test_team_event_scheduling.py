@@ -9,7 +9,6 @@ from django.test.utils import CaptureQueriesContext
 
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory, make_event_block
-from soccer.models import Match
 from soccer.schedule import problems as schedule_problems
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
@@ -18,47 +17,13 @@ from soccer.schedule.report import UnplacedReason
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
-    open_field,
     pending_match,
     scheduled_match,
-    slot_25,
 )
+from soccer.tests.team_event_scheduling_helpers import event, start_of
+from soccer.tests.team_event_scheduling_helpers import setup as setup
 
 pytestmark = pytest.mark.django_db
-
-
-def event(tournament, start, end, *, teams=(), leagues=(), field=None, name="Interview", **kwargs):
-    row = TeamEvent.objects.create(
-        tournament=tournament,
-        name=name,
-        starts_at=at(tournament, *start),
-        ends_at=at(tournament, *end),
-        **kwargs,
-    )
-    if field:
-        row.fields.set([field])
-    row.teams.set(teams)
-    row.leagues.set(leagues)
-    return row
-
-
-def no_rest(tournament):
-    template = tournament.schedule_template
-    template.rest_free_slots = 0
-    template.save()
-
-
-def start_of(match):
-    return Match.objects.get(pk=match.pk).scheduled_start
-
-
-@pytest.fixture
-def setup(tournament, league, stage):
-    slot_25(tournament)
-    no_rest(tournament)
-    pitch = open_field(tournament, start=datetime.time(9), end=datetime.time(12))
-    team = TeamFactory(league=league, name="Alpha")
-    return tournament, league, stage, pitch, team
 
 
 # --- auto-place ------------------------------------------------------------------------

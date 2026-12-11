@@ -4,7 +4,7 @@ referee role."""
 from core.models import Person
 from core.people.service import referee_role
 from core.tests.factories import RoleAssignmentFactory
-from core.tests.test_people_views import _url
+from core.tests.people_views_helpers import _url
 
 
 def _delete_url(tournament, person):

@@ -10,29 +10,13 @@ from core.team_events.display import (
     public_events,
     published_view,
 )
-from core.team_events.writes import publish_events, save_team_event
+from core.team_events.writes import publish_events
+from core.tests.event_published_readers_helpers import change
 from core.tests.factories import TeamFactory
-from core.tests.test_team_events_publish import make
+from core.tests.team_events_publish_helpers import make
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
-
-
-def change(event, **values):
-    data = {
-        "name": event.name,
-        "kind": event.kind,
-        "categories": event.categories,
-        "starts_at": event.starts_at,
-        "ends_at": event.ends_at,
-        "fields": list(event.fields.all()),
-        "public": event.public,
-        "status": event.status,
-        "audience": audience_readers.effective(event),
-    }
-    save_team_event(event.tournament, {**data, **values}, event=event, confirm=True)
-    event.refresh_from_db()
-    return event
 
 
 @pytest.mark.parametrize("initial", [False, True])

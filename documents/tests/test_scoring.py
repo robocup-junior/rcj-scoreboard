@@ -25,6 +25,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
 )
+from documents.tests.scoring_helpers import _scored_document
 
 pytestmark = pytest.mark.django_db
 
@@ -32,27 +33,6 @@ pytestmark = pytest.mark.django_db
 def league_document_score(league):
     """``{team pk: 0 to 100}`` of the league's documents in the default (weighted) mode."""
     return {pk: team.value for pk, team in documents_part(league).teams.items()}
-
-
-def _scored_document(league, name, weight, scores_by_team, *, counts=True, **fields):
-    """A counting document with one 0-10 question; ``scores_by_team`` is ``{team: rating}``, one
-    reviewer scoring every team."""
-    fields.setdefault("requirement", "required")
-    document = DocumentFactory(
-        league=league, name=name, counts_toward_ranking=counts, ranking_weight=weight, **fields
-    )
-    block = ReviewBlockFactory(document=document, weight=1)
-    question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
-    reviewer = ReviewerFactory(league=league)
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
-    for team, rating in scores_by_team.items():
-        ReviewFactory(
-            submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),
-            reviewer=reviewer.user,
-            scores={str(question.id): rating},
-            submitted_at=timezone.now(),
-        )
-    return document
 
 
 @pytest.fixture

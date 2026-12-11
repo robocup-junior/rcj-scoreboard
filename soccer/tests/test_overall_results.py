@@ -5,37 +5,11 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TournamentMembership
-from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory, UserFactory
+from core.tests.factories import StageEntryFactory, TeamFactory, UserFactory
 from soccer.models import Match
-from soccer.tests.factories import MatchFactory
+from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
 
 pytestmark = pytest.mark.django_db
-
-
-def _finished_stage(public_tournament, league):
-    stage = StageFactory(league=league)
-    a, b = (TeamFactory(league=league, name=n) for n in ("Alpha", "Bravo"))
-    for t in (a, b):
-        StageEntryFactory(stage=stage, team=t)
-    MatchFactory(
-        stage=stage,
-        home_team=a,
-        away_team=b,
-        status=Match.Status.COMPLETED,
-        home_goals=2,
-        away_goals=0,
-        reported_by=UserFactory(),
-        reported_at=timezone.now(),
-    )
-    return stage
-
-
-def _urls(stage):
-    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return (
-        reverse("soccer:stage_standings", kwargs={**kw, "pk": stage.pk}),
-        reverse("soccer:final_ranking_publish", kwargs=kw),
-    )
 
 
 @pytest.fixture
@@ -84,16 +58,6 @@ def test_next_url_must_be_local(client, public_tournament, league, host):
     client.force_login(host)
     response = client.post(publish, {"action": "publish", "next": "//evil.example/"})
     assert response["Location"].startswith("/t/")
-
-
-def _items(league):
-    from core.scopes import StaffSnapshot
-    from core.setup.todo import TodoContext, league_todo
-
-    ctx = TodoContext.load(
-        league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]
-    )
-    return {i.step: i for i in league_todo(league, ctx=ctx)}
 
 
 def test_todo_items_remind_to_publish_the_final_ranking_only(public_tournament, league):
