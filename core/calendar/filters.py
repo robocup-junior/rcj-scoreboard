@@ -7,11 +7,14 @@ others" is on. A match is judged by its own teams; an event by the teams in its 
 team filter keeps every event tied to the team or to its league, its discipline or the whole
 tournament. The published chips (``Not published``, ``Published``, ``Changed since published``)
 grey what is in none of the states switched on; an item without a publish state (a run) is in
-none. The browser applies the same rules (``static/js/calendar_app.js``): keep the two in step.
+none. The field type filter keeps what is on a location of one of the picked types (an item
+on several locations: on one of them); what has no location stays, a room has no type. The
+browser applies the same rules (``static/js/calendar_app.js``): keep the two in step.
 
 Query string: ``hide=d:rescue,l:3``, ``grey=l:4``, ``team=5&team=6``, ``others=hide``,
-``pub=not,changed``. ``review=1`` (the publish bar's "Review on the calendar") switches on the
-states that wait for Publish: ``Not published`` and ``Changed since published``.
+``pub=not,changed``, ``field_type=1v1,line``. ``review=1`` (the publish bar's "Review on the
+calendar") switches on the states that wait for Publish: ``Not published`` and ``Changed since
+published``.
 """
 
 from __future__ import annotations
@@ -44,10 +47,11 @@ class FilterState:
     teams: set = field(default_factory=set)
     hide_others: bool = False
     pub: set = field(default_factory=set)  # published chips switched on (PUB_CHIPS keys)
+    field_types: set = field(default_factory=set)  # field type codes; empty: every location
 
     @property
     def active(self) -> bool:
-        return bool(self.chips or self.teams or self.pub)
+        return bool(self.chips or self.teams or self.pub or self.field_types)
 
     def chip(self, key) -> str:
         return self.chips.get(key, SHOW)
@@ -58,6 +62,7 @@ class FilterState:
             "teams": sorted(self.teams),
             "hideOthers": self.hide_others,
             "pub": sorted(self.pub),
+            "fieldTypes": sorted(self.field_types),
         }
 
 
@@ -73,6 +78,7 @@ def parse(get) -> FilterState:
     state.pub = {k for k in ",".join(get.getlist("pub")).split(",") if k in PUB_CHIPS}
     if not state.pub and get.get("review"):
         state.pub = set(REVIEW_PUB)
+    state.field_types = {code for code in ",".join(get.getlist("field_type")).split(",") if code}
     return state
 
 
@@ -137,3 +143,15 @@ def _scope_state(state: FilterState, event: dict, leagues: dict, teams: dict) ->
         if lid in leagues
     ] + [state_of(state, d, None, []) for d in scope["disciplines"]]
     return min(found, key=_ORDER.__getitem__) if found else SHOW
+
+
+def field_state(state: FilterState, item: dict, location_types: dict) -> str:
+    """Hidden when the field type filter is on and none of the item's locations has a picked
+    type; an item without a location stays. ``location_types``: location id -> type code."""
+    if not state.field_types:
+        return SHOW
+    ids = item["locations"] if "locations" in item else [item.get("table")]
+    ids = [pk for pk in ids if pk is not None]
+    if not ids or any(location_types.get(pk) in state.field_types for pk in ids):
+        return SHOW
+    return HIDE

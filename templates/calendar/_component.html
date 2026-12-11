@@ -33,6 +33,13 @@
         <button type="button" class="btn btn-sm" data-clear-filters>Clear filters</button>
       </div>
     </details>
+    <details class="cal2-drop cal2-fieldtypes" data-drop{% if slice.toggle %} data-slice-hide{% endif %}>
+      <summary data-field-type-summary>Field types: all</summary>
+      <div class="cal2-dropbox cal2-teambox">
+        {% picklist "field_types" field_type_groups selected=field_type_picked group="all" option_attrs=field_type_attrs noun="field types picked" id="cal2-field-types" rows=9 %}
+        <p class="cal2-muted">None picked shows every location. Otherwise only the fields of the picked types and what is on them; rooms have no type.</p>
+      </div>
+    </details>
     <details class="cal2-drop cal2-teams" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}>
       <summary data-team-summary>Teams: all</summary>
       <div class="cal2-dropbox cal2-teambox">

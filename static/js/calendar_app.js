@@ -43,6 +43,7 @@
   const S = {
     view: INIT.view, level: INIT.level, day: INIT.day,
     chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers, pub: new Set(INIT.pub || []),
+    fieldTypes: new Set(INIT.fieldTypes || []), // the Field types filter: type codes; empty: every location
     sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null,
     show: SHOW_GROUPS[INIT.show] ? INIT.show : '', col: null,
     // The Show pick list (?show=): "soccer:<league>" / "rescue:<league>" (the fields serving it),
@@ -111,15 +112,27 @@
   const pubState = (it) => (!S.pub.size || [...S.pub].some((k) => PUB_CHIPS[k].includes(it.pub)) ? 'show' : 'grey');
   /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). A copy of
      a calendar item in a person's or team's column (kind 'item') follows the item's scope. */
-  const matchState = (m) => (HIDE && HIDE === mkey(m) ? 'hide' : m.scope ? eventState(m) : worst([pubState(m), !LG[m.league] ? 'show'
+  const matchState = (m) => (HIDE && HIDE === mkey(m) ? 'hide' : m.scope ? eventState(m) : fieldState(m) === 'hide' ? 'hide'
+    : worst([pubState(m), !LG[m.league] ? 'show'
     : STAGE != null && m.stage !== STAGE ? 'grey'
     : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean))]));
+  /* The Field types filter (core.calendar.filters.field_state): hidden when none of the item's
+     locations has a picked type; one without a location stays, a room has no type. A copy in a
+     person's or team's column is judged as the item it shows. */
+  function fieldState(it) {
+    if (!S.fieldTypes.size) return 'show';
+    const k = it.copyOf;
+    const real = (k && (k.startsWith('event:') ? EVENT[k.slice(6)] : MATCH[k])) || it;
+    const ids = (real.locations || [real.table]).filter((id) => id != null);
+    return !ids.length || ids.some((id) => S.fieldTypes.has(D.locationTypes[id])) ? 'show' : 'hide';
+  }
   function covered(scope) {
     return D.teams.filter((t) => scope.teams.includes(t.id) || scope.leagues.includes(t.league) ||
       scope.disciplines.includes(LG[t.league].discipline));
   }
   function eventState(e) {
     if (HIDE && HIDE === 'event:' + e.id) return 'hide'; // the page draws it as the proposed item
+    if (fieldState(e) === 'hide') return 'hide';
     return worst([pubState(e), scopeState(e)]);
   }
   function scopeState(e) { // the event under the league and team filters
@@ -164,6 +177,7 @@
     [...S.teams].forEach((t) => p.append('team', t));
     if (S.pub.size) p.set('pub', [...S.pub].join(','));
     if (S.hideOthers) p.set('others', 'hide');
+    if (S.fieldTypes.size) p.set('field_type', [...S.fieldTypes].join(','));
     if (VENUE && S.show) p.set('sport', S.show);
     if (VENUE && S.picks.size) p.set('show', [...S.picks].join(','));
     if (VENUE && S.col != null) p.set('location', S.col);
@@ -326,7 +340,8 @@
     if (WINDOW) return D.tables.filter((t) => WIN.tables.includes(t.id));
     const all = sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables;
     if (S.newCols) return all.filter((t) => t.group === S.newCols.group).concat(S.newCols.tables);
-    return VENUE ? all.filter((t) => (!S.show || SHOW_GROUPS[S.show].includes(t.group)) && showPicked(t)) : all;
+    const typed = (t) => !S.fieldTypes.size || D.by !== 'location' || S.fieldTypes.has(D.locationTypes[t.id]);
+    return (VENUE ? all.filter((t) => (!S.show || SHOW_GROUPS[S.show].includes(t.group)) && showPicked(t)) : all).filter(typed);
   };
   /* The Show pick list: a room or other location by its own entry, a field by a picked league it
      serves (a field listing no league serves every league of its group). */
@@ -1622,7 +1637,12 @@
       lc.textContent = 'Leagues: ' + (shown.length === D.leagues.length ? 'all'
         : shown.length <= 2 && shown.length ? shown.map((l) => l.abbrev).join(', ') : shown.length + ' of ' + D.leagues.length);
     }
-    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size || S.pub.size);
+    const fc = $('[data-field-type-summary]');
+    if (fc) {
+      const names = D.fieldTypes.filter((t) => S.fieldTypes.has(t.code)).map((t) => t.name);
+      fc.textContent = 'Field types: ' + (!names.length ? 'all' : names.length <= 2 ? names.join(', ') : names.length + ' of ' + D.fieldTypes.length);
+    }
+    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size || S.pub.size || S.fieldTypes.size);
     $$('[data-pub-chip]').forEach((b) => b.setAttribute('aria-pressed', S.pub.has(b.dataset.pubChip) ? 'true' : 'false'));
   }
   /* The Leagues pick list: the ticked leagues are shown, the others greyed (or hidden with "Hide
@@ -1656,7 +1676,7 @@
       const rows = $$('[data-item]', day);
       const shown = rows.filter((r) => !r.hidden).length;
       day.hidden = (S.day !== 'tour' && day.dataset.listDay !== S.day)
-        || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length + S.pub.size > 0);
+        || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length + S.pub.size + S.fieldTypes.size > 0);
     }
   }
   function counts() { // a copy in a person's or team's column counts once, as the item it shows
@@ -1698,11 +1718,11 @@
     if (D.by === 'team') { syncUrl(); reload(); } else renderAll();
   }
   function clearFilters(includeDay) {
-    S.chips = {}; S.teams.clear(); S.hideOthers = false; S.pub.clear();
+    S.chips = {}; S.teams.clear(); S.hideOthers = false; S.pub.clear(); S.fieldTypes.clear();
     if (includeDay === true) { S.day = 'tour'; syncDaySelect(); }
-    $$('[data-team], [data-league]').forEach((b) => { b.checked = false; });
+    $$('[data-team], [data-league], [data-field-type]').forEach((b) => { b.checked = false; });
     $('[data-hide-others]').checked = false; $('[data-league-others]').checked = false;
-    for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
+    for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist], .cal2-fieldtypes [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
     filtered();
   }
   /* The publish bar's items: what Publish would change (core/publish/bar.py counts the same):
@@ -1828,6 +1848,12 @@
       filtered();
     });
     $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; filtered(); });
+    const typeList = $('.cal2-fieldtypes [data-picklist]');
+    if (typeList) typeList.addEventListener('picklist:change', (e) => {
+      S.fieldTypes = new Set(e.detail.values);
+      if (VENUE && S.col != null && !sliceTables().some((t) => t.id === S.col)) selectColumn(null);
+      else filtered();
+    });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
     $$('[data-pub-chip]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.pubChip;
