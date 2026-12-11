@@ -148,6 +148,35 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the unique match numbers release
+
+The database now keeps match numbers and match codes unique per tournament: a match carries
+its tournament (`soccer_match.tournament_id`, copied from its stage) and two unique constraints
+use it. Until the first production deploy the change lives in soccer `0001_initial`, not in a
+new migration, so `migrate` does nothing on a database that already has soccer `0001` applied,
+and the app then fails on the missing column. Wipe such a database (`down -v`) and migrate
+fresh, or add the column and fill it from the stages once, keeping the matches:
+
+```sh
+docker exec <db> psql -U rcj -d rcj_scoreboard -v ON_ERROR_STOP=1 -c "
+BEGIN;
+ALTER TABLE soccer_match ADD COLUMN tournament_id bigint;
+UPDATE soccer_match m SET tournament_id = l.tournament_id
+  FROM core_stage s JOIN core_league l ON l.id = s.league_id WHERE s.id = m.stage_id;
+ALTER TABLE soccer_match ALTER COLUMN tournament_id SET NOT NULL,
+  ADD CONSTRAINT soccer_match_tournament_id_fk FOREIGN KEY (tournament_id)
+    REFERENCES core_tournament (id) DEFERRABLE INITIALLY DEFERRED,
+  DROP CONSTRAINT soccer_match_stage_code_uniq,
+  ADD CONSTRAINT soccer_match_tournament_code_uniq UNIQUE (tournament_id, code),
+  ADD CONSTRAINT soccer_match_tournament_number_uniq UNIQUE (tournament_id, number);
+COMMIT;"
+```
+
+If it stops on a duplicate key, nothing has changed: two matches of one tournament share a
+number or a code (only possible for rows written around `save()`). Give one of them a free
+number (Django admin) or code (`UPDATE soccer_match SET code = ... WHERE id = ...;`) and run it
+again.
+
 ## Notes for the CMS import removal (#612)
 
 The `import_cms` command is gone, and with it the unused `RescueRun.external_ref` column. Until
