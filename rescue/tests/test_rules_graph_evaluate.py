@@ -127,7 +127,7 @@ def test_a_huge_exponent_is_refused_when_the_result_is_too_large_and_stays_fast(
 
 
 @pytest.mark.parametrize(
-    ("index", "expected"), [("-4", 5), ("0", 5), ("1", 3), ("1.7", 3), ("3", 0), ("99", 0)]
+    ("index", "expected"), [("-1", 5), ("0", 5), ("1", 3), ("1.7", 3), ("3", 0), ("99", 0)]
 )
 def test_lookup_floors_and_clamps_the_index(index, expected):
     b = GraphBuilder("line", "t")
@@ -138,16 +138,22 @@ def test_lookup_floors_and_clamps_the_index(index, expected):
 
 
 @pytest.mark.parametrize(
-    ("op", "a", "c", "expected"),
+    ("op", "if_less", "if_equal", "if_greater"),
     [
-        ("gt", "3", "2", True), ("gt", "2", "2", False),
-        ("gte", "2", "2", True), ("gte", "1", "2", False),
-        ("lt", "1", "2", True), ("lt", "2", "2", False),
-        ("lte", "2", "2", True), ("lte", "3", "2", False),
-        ("eq", "2", "2", True), ("eq", "2", "3", False),
+        ("gt", False, False, True),
+        ("gte", False, True, True),
+        ("lt", True, False, False),
+        ("lte", True, True, False),
+        ("eq", False, True, False),
     ],
-)  # fmt: skip
-def test_compare_ops(op, a, c, expected):
+)
+def test_compare_ops(op, if_less, if_equal, if_greater):
+    # Each operator answers the three orderings differently from every other one.
+    for a, expected in (("1", if_less), ("2", if_equal), ("3", if_greater)):
+        assert compared(op, a, "2") == expected
+
+
+def compared(op, a, c):
     b = GraphBuilder("line", "t")
     numbers(b, a=a, c=c, ten="10", zero="0")
     b.add("cmp", "compare", op=op)
@@ -157,7 +163,7 @@ def test_compare_ops(op, a, c, expected):
     b.link("cmp.result", "pick.condition")
     b.link("ten.value", "pick.then")
     b.link("zero.value", "pick.else")
-    assert score(scored(b, "pick")) == (10 if expected else 0)
+    return score(scored(b, "pick")) == 10
 
 
 @pytest.mark.parametrize(

@@ -239,8 +239,9 @@ def test_update_from_library_takes_unusable_rules_onto_a_rule_set_no_stage_uses(
     stage = _run_stage()
     tournament = stage.league.tournament
     host_client(client, tournament)
-    rules, broken = _copy_of_a_broken_library_row(stage)
-    spare = library.copy_one(rules.source, tournament)
+    spare = library.copy_one(rule_set_for(stage).source, tournament)
+    _rules, broken = _copy_of_a_broken_library_row(stage)
+    assert spare.definition != broken
     client.post(templates_url(stage), {"action": "update", "rule_set": spare.pk})
     spare.refresh_from_db()
     assert spare.definition == broken

@@ -14,6 +14,7 @@ from django.urls import reverse
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
+from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import (
     _member,
@@ -55,6 +56,23 @@ def test_judge_simulation_post_computes_and_persists_score(client):
     assert run.time_seconds == 7 * 60 + 23
     assert run.status == RescueRun.Status.SCORED
     assert run.judge_log["manual_entry"] is True
+
+
+def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _simulation_stage(tournament)
+    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
+    rules = rule_set_for(stage)
+    for node in rules.definition["nodes"]:
+        if node.get("binds") == "sim.score":
+            node["settings"].update(min=-7, max=111)
+        if node.get("binds") == "sim.time":
+            node["settings"]["limit"] = 333
+    rules.save()
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    ctx = client.get(_judge_url(tournament, stage.league, stage, run)).context
+    assert (ctx["min_score"], ctx["max_score"], ctx["max_time_seconds"]) == (-7, 111, 333)
 
 
 def test_judge_simulation_post_clamps_score_floor(client):

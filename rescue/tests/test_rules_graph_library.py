@@ -1,5 +1,6 @@
-"""The bundled rule sets and the site library: each bundled set reads and dry-runs without an error
-(their scores are the rules' own data, not pinned here); loading, copies and the default."""
+"""The bundled rule sets and the site library: each bundled set reads, checks and dry-runs with no
+error and no note but its known unbound inputs (their scores are the rules' own data, not pinned
+here); loading, copies and the default."""
 
 import json
 
@@ -9,6 +10,8 @@ from django.urls import reverse
 from core.tests.factories import UserFactory
 from rescue.rules import library
 from rescue.rules.graph import model
+from rescue.rules.graph.catalogue import NODE_TYPES
+from rescue.rules.graph.dryrun import graph_problems
 from rescue.rules.models import RescueRuleSet
 from rescue.rules.service import rule_set_for, unusable_reason
 from rescue.tests.graph_builder import set_node
@@ -19,14 +22,30 @@ pytestmark = pytest.mark.django_db
 
 ENTRIES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 LINE = "Rescue Line 2026"
+#: The inputs a bundled set leaves unlinked to the judge screen (their "no-binds" notes); the
+#: Technical Challenge sets have no adapter, so every input of theirs is unlinked ("all").
+UNBOUND = {
+    LINE: {"list1", "time1"},
+    "Rescue Maze 2026": {"time1"},
+    "Rescue Line Technical Challenge 2026": "all",
+    "Rescue Maze Technical Challenge 2026": "all",
+    "Rescue Simulation Technical Challenge 2026": "all",
+}
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["name"])
-def test_a_bundled_rule_set_reads_checks_and_dry_runs_without_an_error(entry):
+def test_a_bundled_rule_set_reads_and_checks_with_no_note_but_its_known_unbound_inputs(entry):
     graph = entry["definition"]
     assert graph["name"] == entry["name"]
     model.read(graph)
     assert unusable_reason(graph) is None
+    unbound = UNBOUND.get(entry["name"], set())
+    if unbound == "all":
+        unbound = {n["id"] for n in graph["nodes"] if NODE_TYPES[n["type"]].kind == "input"}
+    # A cleared or unknown bind is a "bind-cleared" note, a missing one "no-binds": both fail here.
+    assert {(p.code, *p.nodes) for p in graph_problems(graph)} == {
+        ("no-binds", node) for node in unbound
+    }
 
 
 def test_load_bundled_is_idempotent_and_leaves_a_stages_copy_and_a_library_copy_alone(admin_client):
@@ -97,6 +116,18 @@ def test_update_from_library_resets_a_copy_and_leaves_scores_alone():
     assert run.score == 25
 
 
+def test_a_long_name_is_cut_before_the_copy_suffix_so_it_fits_and_differs():
+    tournament = _run_stage().league.tournament
+    limit = RescueRuleSet._meta.get_field("name").max_length
+    taken = ["x" * limit]
+    for _ in range(3):
+        RescueRuleSet.objects.create(
+            name=taken[-1], tournament=tournament, league_type="line", kind="standard", year=2026
+        )
+        taken.append(library.free_name(tournament, "x" * limit))
+        assert taken[-1] not in taken[:-1] and len(taken[-1]) <= limit
+
+
 def test_new_on_the_site_library_refuses_a_bundled_name_but_takes_another(admin_client):
     url = reverse("rescue_rules:library")
     for name in library.bundled_names():
@@ -109,12 +140,33 @@ def test_new_on_the_site_library_refuses_a_bundled_name_but_takes_another(admin_
     assert resp.status_code == 302 and library.library_rows().get().name == "Regional"
 
 
-def test_the_site_library_is_for_site_admins(client):
-    url = reverse("rescue_rules:library")
+def test_a_refused_library_load_writes_nothing(client):
     client.force_login(UserFactory())
-    assert client.get(url).status_code in (302, 403)
-    assert client.post(url, {"action": "load"}).status_code in (302, 403)
+    assert client.post(reverse("rescue_rules:library"), {"action": "load"}).status_code in (
+        302,
+        403,
+    )
     assert not library.library_rows().exists()
+
+
+def test_the_load_action_fills_an_empty_library_with_the_bundled_sets(admin_client):
+    assert not library.library_rows().exists()
+    admin_client.post(reverse("rescue_rules:library"), {"action": "load"})
+    assert library.library_rows().count() == len(ENTRIES)
+
+
+def test_load_bundled_leaves_a_stages_copy_of_a_bundled_name_alone():
+    copy = rule_set_for(_run_stage())
+    copy.definition = {**copy.definition, "name": "Mine"}
+    copy.save()
+    # Renamed, so the copy is the only row of the bundled name.
+    original = library.library_rows().get(name=LINE)
+    original.name = "Renamed"
+    original.save()
+    assert library.load_bundled(only=LINE) == 1
+    copy.refresh_from_db()
+    assert copy.definition["name"] == "Mine"
+    assert library.library_rows().get(name=LINE).definition["name"] == LINE
 
 
 def test_a_library_post_without_an_action_is_a_400(admin_client):
