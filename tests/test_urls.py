@@ -439,7 +439,6 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin(has_required_role=MyMatchesCalendarView)": {
         "tournament:my_matches_calendar",
-        "tournament:my_matches_calendar_old",
     },
     "MatchEditAccessMixin": {
         "soccer:match_edit",

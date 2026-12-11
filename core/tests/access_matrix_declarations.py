@@ -675,15 +675,9 @@ EXCEPTIONS: dict[str, Rule] = {
         "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
-    # Old "My matches" addresses: a redirect to My schedule, which gates the page, and the same
-    # calendar view under its old path.
+    # The old "My matches" address: a redirect to My schedule, which gates the page.
     "tournament:my_matches_old": Rule(
         lambda c, w: True, "anyone: a redirect to My schedule, which gates the page"
-    ),
-    "tournament:my_matches_calendar_old": Rule(
-        lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
-        denied=Outcome.NOT_FOUND,
     ),
     "tournament:application_decide": Rule(
         lambda c, w: (
