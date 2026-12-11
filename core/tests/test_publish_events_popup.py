@@ -130,14 +130,6 @@ def test_matches_alone_still_publish_as_before(host_client, world):
     assert old.status_code == 200 and "1 match(es)" in old.json()["message"]
 
 
-def test_an_event_without_a_place_is_refused_with_the_words(host_client, world):
-    row = base.make(world, published=False)
-    row.fields.clear()
-    row.save()
-    refused = publish_items(host_client, world.tournament, [("event", row.pk)])
-    assert refused.status_code == 400 and "no location or field" in refused.content.decode()
-
-
 def test_nothing_selected_is_refused_and_a_committee_publishes_only_its_own(client_for, world):
     from core.tests.factories import LeagueFactory
 

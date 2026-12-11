@@ -115,3 +115,25 @@ def test_the_item_page_publishes_one_item_in_the_popup_and_takes_it_back(host_pa
     dialog.locator('[data-rcj="action"]').click()
     expect(page.locator("[data-state-badge]")).to_have_text("Not published")
     assert TeamEvent.objects.get(pk=ev.pk).is_draft
+
+
+def test_an_item_without_a_location_warns_and_is_published_without_location(host_page, smoke):
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    ev = item(smoke, "Opening", 10)
+    ev.fields.clear()
+    page.goto(
+        calendar(smoke, publish=f"event:{ev.pk}", day=smoke.tournament.start_date.isoformat())
+    )
+    # PB-01: a warning in the shared dialog, not a refusal; the pop-up follows.
+    warning = page.locator(".rcj-dialog")
+    expect(warning).to_contain_text("Opening does not have a location set.")
+    warning.get_by_role("button", name="Publish without location").click()
+    popup = page.locator("#cal2-publish")
+    expect(popup).to_be_visible()
+    expect(popup).to_contain_text("Opening")
+    popup.locator('[data-pub-notice="none"]').click()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and TeamEvent.objects.get(pk=ev.pk).is_draft:
+        page.wait_for_timeout(200)
+    assert not TeamEvent.objects.get(pk=ev.pk).is_draft

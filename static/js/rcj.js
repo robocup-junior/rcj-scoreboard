@@ -516,7 +516,8 @@
 
   // opts: title, body (text or array of paragraphs), lines (bullets), tone ("amber"|"red"|"info"),
   // action, cancel, danger, anchor, frame, ticks [{key,label,required}], select {label,options:[[v,t]]},
-  // warnings [{kind,level,text}] with suppressible, single (one button: info).
+  // warnings [{kind,level,text}] with suppressible, single (one button: info),
+  // modal (blocks the page, Tab stays inside), requiredAnswer (Escape does not dismiss it).
   // -> Promise<{ok, ticks:{key:bool}, value, suppress:[kind]}>
   dialog.ask = function (opts) {
     opts = opts || {};
@@ -641,7 +642,11 @@
     // Over an open modal dialog the rest of the page is inert: the question must be modal too to sit on top.
     var overModal = false;
     try { overModal = !!doc.querySelector("dialog:modal"); } catch (e) { /* no :modal support */ }
-    if ((opts.modal || overModal) && node.showModal) node.showModal(); else node.show();
+    var modal = (opts.modal || overModal) && !!node.showModal;
+    if (modal) node.showModal(); else node.show();
+    node.addEventListener("cancel", function (e) {
+      if (opts.requiredAnswer) e.preventDefault();
+    });
 
     return new Promise(function (resolve) {
       var done = false;
@@ -675,7 +680,19 @@
         finish({ ok: true, ticks: ticks, value: picked ? picked.value : null, suppress: suppress });
       }
       function onKey(e) {
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(none); return; }
+        if (modal && e.key === "Tab") {
+          var focusable = Array.from(node.querySelectorAll("button, input, select, textarea, a[href], [tabindex]"))
+            .filter(function (n) { return !n.disabled && n.tabIndex >= 0 && n.getClientRects().length; });
+          var first = focusable[0], last = focusable[focusable.length - 1];
+          var active = doc.activeElement;
+          if (!first) { e.preventDefault(); return; }
+          if (!node.contains(active) || (e.shiftKey ? active === first : active === last)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+          }
+          return;
+        }
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!opts.requiredAnswer) finish(none); return; }
         if (e.key !== "Enter" || e.defaultPrevented) return;
         var t = e.target;
         var tag = t && t.tagName;
