@@ -60,6 +60,18 @@ class RescueStageForm(forms.ModelForm):
         fields = ["name", "stage_type"]
 
 
+class RescueStageStatusForm(forms.ModelForm):
+    """A Rescue stage's status (Draft, Open, Complete), set on its stage page.
+
+    Rescue still reads ``Stage.status``: teams and the public never see a draft stage's runs.
+    """
+
+    class Meta:
+        model = Stage
+        fields = ["status"]
+        widgets = {"status": PickList(single=True, label="Status")}
+
+
 def check_attrs(kind, minimum=None, message="", *, required=True, maximum=None) -> dict:
     """The widget attributes of a rule of ``static/js/form_checks.js`` (checked in the browser
     before posting; the form's own validation stays the authority)."""
