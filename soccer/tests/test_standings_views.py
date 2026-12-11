@@ -326,3 +326,45 @@ def test_knockout_without_results_keeps_the_empty_state(linked, public_tournamen
     html = body(linked, _played_final(public_tournament, finish=False))
     assert "No results recorded yet" in html
     assert "Final ranking" not in html and "Ranking so far" not in html
+
+
+def _public_pages(client, league):
+    """The full standings page and the league page's standings panel, as ``client`` sees them."""
+    full = client.get(leaf_url(league)).content.decode()
+    page = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    panel = client.get(page).content.decode().split('id="league-standings"')[1]
+    return full, panel
+
+
+def test_public_pages_hide_a_knockout_ranking_until_published(client, public_tournament):
+    """S08b: until the final ranking is published, the public sees no knockout places."""
+    stage = _played_final(public_tournament)
+    for html in _public_pages(client, stage.league):
+        assert "Won the final" not in html and "Ranking so far" not in html
+        assert "The ranking shows here once it is published." in html
+
+
+def test_teams_and_referees_do_not_see_an_unpublished_knockout_ranking(linked, public_tournament):
+    html = body(linked, _played_final(public_tournament))
+    assert "Won the final" not in html
+    assert "The ranking shows here once it is published." in html
+
+
+def test_public_pages_show_a_knockout_ranking_once_published(client, public_tournament):
+    stage = _played_final(public_tournament)
+    stage.league.final_ranking_published_at = timezone.now()
+    stage.league.save(update_fields=["final_ranking_published_at"])
+    for html in _public_pages(client, stage.league):
+        assert "Won the final" in html and "Final ranking" in html
+        assert "once it is published" not in html
+
+
+def test_hosts_see_an_unpublished_knockout_ranking(client_for, public_tournament):
+    stage = _played_final(public_tournament)
+    host = client_for("host")
+    for html in (body(host, stage), *_public_pages(host, stage.league)):
+        assert "Won the final" in html and "Final ranking internal" in html
+        assert "once it is published" not in html
