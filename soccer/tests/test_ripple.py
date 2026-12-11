@@ -1,6 +1,7 @@
 """#388 B6: ripple preview, "shift these too", "leave flagged", stale versions, audit."""
 
 import datetime
+import time
 
 import pytest
 from auditlog.models import LogEntry
@@ -10,7 +11,15 @@ from django.urls import reverse
 from soccer.models import Match
 from soccer.schedule import ripple
 from soccer.schedule.problems import FIELD_OVERLAP, detect
-from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
+from soccer.tests.calendar_moves_helpers import api, post, shift_body
+from soccer.tests.factories import MatchRefereeFactory
+from soccer.tests.scheduling_helpers import (
+    at,
+    eligible_referee,
+    open_field,
+    scheduled_match,
+    slot_25,
+)
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -383,3 +392,134 @@ def test_applying_a_shift_of_a_played_match_needs_the_red_button(host_client, st
     chain[2].refresh_from_db()
     assert chain[2].scheduled_start == at(stage.league.tournament, 10, 15)
     assert chain[2].status == Match.Status.COMPLETED
+
+
+# --- SSC-071: the ripple on the Calendar's shift ------------------------------------------------
+
+
+def _shift(client, stage, matches, minutes, **extra):
+    url = api("calendar_shift", stage.league.tournament)
+    return post(client, url, shift_body(None, matches, minutes, **extra))
+
+
+def _confirmed(asked):
+    j = asked.json()
+    return {"shift": True, "strong": j["strong"], "published": True, "token": j["token"]}
+
+
+def _starts(*matches):
+    return [Match.objects.get(pk=m.pk).scheduled_start for m in matches]
+
+
+@pytest.fixture
+def crowd(tournament, stage, chain):
+    """chain[0] shifted to 09:25 meets chain[1] on its table, ``clash`` (same team) on another
+    table and ``refd`` (same referee) on a third."""
+    other, third = (
+        open_field(tournament, start=datetime.time(9), end=datetime.time(13)) for _ in range(2)
+    )
+    clash = scheduled_match(
+        stage, sequence=7, start=at(tournament, 9, 25), field=other, home_team=chain[0].home_team
+    )
+    refd = scheduled_match(stage, sequence=8, start=at(tournament, 9, 25), field=third)
+    referee = eligible_referee(stage.league)
+    for match in (chain[0], refd):
+        MatchRefereeFactory(match=match, referee=referee)
+    return type("Crowd", (), {"clash": clash, "refd": refd})
+
+
+def test_the_calendar_preview_lists_table_team_and_referee_clashes_per_match_and_kind(
+    host_client, stage, chain, crowd
+):
+    before = _starts(chain[0], chain[1], crowd.clash, crowd.refd)
+
+    j = _shift(host_client, stage, [chain[0]], 25, preview=True).json()
+
+    rows = {(r["match"], r["kind"]): r for r in j["collisions"]}
+    expected = {
+        FIELD_OVERLAP: chain[1],
+        "team_overlap": crowd.clash,
+        "referee_overlap": crowd.refd,
+    }
+    for kind, other in expected.items():
+        row = rows[(chain[0].pk, kind)]
+        assert row["other"]["id"] == other.pk and row["pull"]  # "shift it too" is offered
+        assert row["code"] == chain[0].code and row["name"] and row["level"] == "red"
+    # Shifting one of them too drops its row and only its row: the others stay flagged.
+    j = _shift(host_client, stage, [chain[0], crowd.clash], 25, preview=True).json()
+    kinds = {r["kind"] for r in j["collisions"] if r["match"] == chain[0].pk}
+    assert "team_overlap" not in kinds and {FIELD_OVERLAP, "referee_overlap"} <= kinds
+    assert {r["id"] for r in j["matches"]} == {chain[0].pk, crowd.clash.pk}
+    assert _starts(chain[0], chain[1], crowd.clash, crowd.refd) == before
+
+
+def test_the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged(
+    host_client, stage, chain, crowd
+):
+    tournament = stage.league.tournament
+    before = _starts(chain[0], chain[1], crowd.clash, crowd.refd)
+    selection = [chain[0], crowd.clash]  # "shift clash too"; chain[1] and refd left flagged
+
+    asked = _shift(host_client, stage, selection, 25)
+
+    assert asked.status_code == 409 and asked.json()["needs_confirm"]
+    assert _starts(chain[0], chain[1], crowd.clash, crowd.refd) == before  # nothing moved yet
+    done = _shift(host_client, stage, selection, 25, confirm=_confirmed(asked))
+    assert done.status_code == 200, done.content
+    assert _starts(chain[0], crowd.clash, chain[1], crowd.refd) == [
+        at(tournament, 9, 25),
+        at(tournament, 9, 50),
+        before[1],
+        before[3],
+    ]
+    entry = [
+        e
+        for e in LogEntry.objects.filter(object_pk=str(chain[0].pk))
+        if "accepted_problems" in e.changes
+    ]
+    assert entry  # the flagged clashes are logged on the moved match
+
+
+@pytest.mark.parametrize("age_minutes, applies", [(9, True), (11, False)])
+def test_apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old(
+    host_client, stage, chain, monkeypatch, age_minutes, applies
+):
+    from django.core import signing
+
+    tournament = stage.league.tournament
+    with monkeypatch.context() as aged:
+        aged.setattr(
+            signing.TimestampSigner,
+            "timestamp",
+            lambda self: signing.b62_encode(int(time.time()) - age_minutes * 60),
+        )
+        asked = _shift(host_client, stage, [chain[0]], 25)
+
+    again = _shift(host_client, stage, [chain[0]], 25, confirm=_confirmed(asked))
+
+    if applies:
+        assert again.status_code == 200, again.content
+        assert _starts(chain[0]) == [at(tournament, 9, 25)]
+        return
+    assert again.status_code == 409 and again.json()["needs_confirm"]
+    assert again.json()["warnings"][0] == ripple.EXPIRED_NOTE
+    assert _starts(chain[0]) == [at(tournament, 9)]
+    done = _shift(host_client, stage, [chain[0]], 25, confirm=_confirmed(again))
+    assert done.status_code == 200, done.content
+    assert _starts(chain[0]) == [at(tournament, 9, 25)]
+
+
+def test_a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain):
+    tournament = stage.league.tournament
+    asked = _shift(host_client, stage, [chain[0]], 25)
+
+    changed = _shift(host_client, stage, chain, 25, confirm=_confirmed(asked))
+
+    assert changed.status_code == 409 and changed.json()["needs_confirm"]
+    assert changed.json()["warnings"][0] == ripple.CHANGED_NOTE
+    assert changed.json()["head"].startswith("Move 3 matches")
+    assert _starts(*chain) == [at(tournament, 9, 25 * i) for i in range(3)]
+    done = _shift(host_client, stage, chain, 25, confirm=_confirmed(changed))
+    assert done.status_code == 200, done.content
+    step = datetime.timedelta(minutes=25)
+    assert _starts(*chain) == [at(tournament, 9) + step * (i + 1) for i in range(3)]

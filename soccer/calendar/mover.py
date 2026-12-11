@@ -175,14 +175,19 @@ def shift(api, request, body, minutes):
     if result.errors:
         return refuse(result.errors, stale=False)
     if body.get("preview"):
+        codes = {move.match.pk: move.match.code for move in result.moves}
         return json_reply(
             {
                 "ok": True,
                 "levels": _levels_by_match(result),
                 # The shift as previewed (``expand`` adds to it) and what it could still pull in.
-                "matches": [{"id": pk, "version": v} for pk, v in selection.items()],
+                "matches": [
+                    {"id": pk, "version": v, "code": codes.get(pk, "")}
+                    for pk, v in selection.items()
+                ],
                 "pullable": [m.pk for m in result.pullable if m.pk not in selection and allowed(m)],
                 "warnings": [f"{c.match.code}: {c.message}" for c in result.collisions],
+                "collisions": _collision_rows(result, selection, allowed),
             }
         )
     raw = body.get("confirm")
@@ -200,19 +205,31 @@ def shift(api, request, body, minutes):
         return _ask_shift(result, minutes, api.tournament.timezone, published)
     try:
         data = ripple.load_token(raw["token"])
+    except ripple.PreviewExpired:
+        # The held plan is older than ten minutes: the current one is asked about again.
+        return _ask_shift(
+            result, minutes, api.tournament.timezone, published, note=ripple.EXPIRED_NOTE
+        )
+    except ScheduleChangeError as exc:
+        return refuse(exc.errors, stale=exc.stale)
+    try:
         current = ripple.load_token(result.token)
-        if data["t"] != api.tournament.pk or data["moves"] != current["moves"]:
+        if data["t"] != api.tournament.pk:
             raise ScheduleChangeError(["The selected shift changed. Preview it again."], stale=True)
         accepted = {tuple(pair) for pair in data["accepted"]}
         if (
-            "warnings" not in data
+            data["moves"] != current["moves"]
+            or "warnings" not in data
             or {tuple(row) for row in current["warnings"]}
             - {tuple(row) for row in data["warnings"]}
             or {tuple(pair) for pair in current["accepted"]} - accepted
             or set(dict(current["watched"])) - set(dict(data["watched"]))
             or (current.get("confirm_grid") and not data.get("confirm_grid"))
         ):
-            return _ask_shift(result, minutes, api.tournament.timezone, published)
+            # Not the plan that was confirmed: the current one is shown, with its warnings.
+            return _ask_shift(
+                result, minutes, api.tournament.timezone, published, note=ripple.CHANGED_NOTE
+            )
         changes = [
             ScheduleChange(m, selection[m.pk], datetime.datetime.fromisoformat(start), m.field)
             for m in matches
@@ -248,7 +265,29 @@ def _levels_by_match(result) -> dict[str, str]:
     return {str(pk): level for pk, level in levels.items()}
 
 
-def _ask_shift(result, minutes, tz_name, published=0):
+def _collision_rows(result, selection, allowed) -> list[dict]:
+    """The ripple per moved match and kind, for the preview's choice: ``pull`` when the match in
+    the way may be shifted too, otherwise the collision can only be left flagged."""
+    return [
+        {
+            "match": c.match.pk,
+            "code": c.match.code,
+            "kind": c.kind,
+            "name": registry.name(c.kind),
+            "level": registry.level_of([c.kind]) or registry.AMBER,
+            "message": c.message,
+            "other": (
+                {"id": c.other.pk, "code": c.other.code, "version": c.other.version}
+                if c.other is not None
+                else None
+            ),
+            "pull": c.other is not None and c.other.pk not in selection and allowed(c.other),
+        }
+        for c in result.collisions
+    ]
+
+
+def _ask_shift(result, minutes, tz_name, published=0, note=None):
     tz = zoneinfo.ZoneInfo(tz_name)
     first = min(result.moves, key=lambda m: m.old_start)
     old, new = first.old_start.astimezone(tz), first.new_start.astimezone(tz)
@@ -268,7 +307,7 @@ def _ask_shift(result, minutes, tz_name, published=0):
             "shift": True,
             "strong": strong,
             "head": head,
-            "warnings": warnings,
+            "warnings": [note, *warnings] if note else warnings,
             "published": published,
             "token": result.token,
         },

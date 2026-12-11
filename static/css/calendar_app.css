@@ -160,7 +160,9 @@
 .cal2-pubmenu > button, .cal2-pubmenu > a { text-align: left; background: none; border: 0; border-radius: 5px; padding: .35rem .6rem; font-size: .88rem; color: var(--ink); text-decoration: none; }
 .cal2-pubmenu > button:hover, .cal2-pubmenu > a:hover, .cal2-pubmenu > :focus-visible { background: var(--surface-2); }
 .cal2-pubmenu > button:disabled { color: var(--ink-2); opacity: .6; }
-.cal2-shiftwarn { flex-basis: 100%; margin: 0; padding-left: 1.1rem; max-height: 6.5rem; overflow: auto; }
+.cal2-shiftwarn { flex-basis: 100%; margin: 0; max-height: 14rem; overflow: auto; }
+.cal2-shiftwarn ul { margin: .1rem 0 .35rem; padding-left: 1.1rem; }
+.cal2-shiftwarn li .btn { margin-left: .25rem; }
 /* The selection bar comes after the grid and the list, so appearing moves nothing the user is
    clicking (a double click on an item stays on it); it sticks to the bottom of the window while
    the page runs on below. Nothing selected: no band at all. */
