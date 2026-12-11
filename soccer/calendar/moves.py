@@ -114,9 +114,10 @@ def hard_problems(changes) -> list[tuple[int, str | None, str]]:
     return found
 
 
-def evaluate(changes, *, confirmed_kinds=frozenset()) -> Verdict:
+def evaluate(changes, *, confirmed_kinds=frozenset(), swap_hint=True) -> Verdict:
     """The verdict on a change: hard problems (red), then what the usual dry run still warns
-    about once those are accepted (amber), minus the warning kinds already confirmed."""
+    about once those are accepted (amber), minus the warning kinds already confirmed.
+    ``swap_hint`` adds "drop it on the other one to swap" to a clash on the table."""
     verdict = Verdict()
     try:
         hard = hard_problems(changes)
@@ -124,7 +125,7 @@ def evaluate(changes, *, confirmed_kinds=frozenset()) -> Verdict:
         verdict.refused, verdict.stale = list(exc.errors), exc.stale
         return verdict
     verdict.refused = [
-        message + (SWAP_HINT if kind == kinds.FIELD_OVERLAP else "")
+        message + (SWAP_HINT if swap_hint and kind == kinds.FIELD_OVERLAP else "")
         for _pk, kind, message in hard
         if kind is None or kind not in STRONG_KINDS
     ]

@@ -89,8 +89,13 @@ def _swiss(league, rounds=3, teams=4):
 
 
 def _schedule(stage):
+    """Every match gets a time on the tournament's last day (a day outside its dates is a to-do)."""
+    tournament = stage.league.tournament
+    start = datetime.datetime.combine(
+        tournament.end_date, datetime.time(12), tzinfo=ZoneInfo(tournament.timezone)
+    )
     with unlogged_writes("test data: match times"):
-        stage.matches.update(scheduled_start=datetime.datetime(2099, 1, 1, tzinfo=UTC))
+        stage.matches.update(scheduled_start=start)
 
 
 def _report_all(stage):
@@ -513,6 +518,23 @@ def test_the_played_match_to_do_goes_away_once_the_match_has_a_time(soccer):
     assert _by_step(_items(soccer), "played_untimed")
     _schedule(stage)
     assert not [i for i in _items(soccer) if i.step == "played_untimed"]
+
+
+def test_a_match_outside_the_tournament_dates_is_a_to_do_until_it_is_moved_in(soccer):
+    stage = _swiss(soccer, rounds=1)
+    _schedule(stage)
+    assert not [i for i in _items(soccer) if i.step == "outside_dates"]
+    match = stage.matches.filter(is_bye=False).first()
+    after = soccer.tournament.end_date + datetime.timedelta(days=1)
+    tz = ZoneInfo(soccer.tournament.timezone)
+    with unlogged_writes("test data: a match placed after the last day"):
+        Match.objects.filter(pk=match.pk).update(
+            scheduled_start=datetime.datetime.combine(after, datetime.time(10), tzinfo=tz)
+        )
+    item = _by_step(_items(soccer), "outside_dates")
+    assert match.code in item.title and item.required and item.state == State.OPEN
+    _schedule(stage)
+    assert not [i for i in _items(soccer) if i.step == "outside_dates"]
 
 
 # --- tournament ---------------------------------------------------------------------------

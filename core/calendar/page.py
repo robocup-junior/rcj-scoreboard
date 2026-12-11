@@ -42,12 +42,30 @@ def event_days(tournament) -> list[datetime.date]:
     return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
 
 
-def day_list(days) -> list[dict]:
-    """The days as the calendar's script reads them (``data["days"]``)."""
-    return [
-        {"date": d.isoformat(), "short": f"{d:%a} {d.day} {d:%b}", "full": f"{d:%A} {d.day} {d:%B}"}
-        for d in days
-    ]
+def day_list(days, outside=frozenset()) -> list[dict]:
+    """The days as the calendar's script reads them (``data["days"]``). A day in ``outside`` is
+    not a tournament day but holds a placed item: it is listed and marked ``outside``."""
+    out = []
+    for d in days:
+        row = {
+            "date": d.isoformat(),
+            "short": f"{d:%a} {d.day} {d:%b}",
+            "full": f"{d:%A} {d.day} {d:%B}",
+        }
+        if d in outside:
+            row["outside"] = True
+            row["full"] += " (outside the tournament dates)"
+        out.append(row)
+    return out
+
+
+def outside_days(tournament_days, placed, events) -> set[datetime.date]:
+    """The days of placed matches, runs and calendar items that are not tournament days."""
+    held = {item["day"] for item in placed} | {
+        seg["day"] for event in events for seg in event["segments"]
+    }
+    known = {d.isoformat() for d in tournament_days}
+    return {datetime.date.fromisoformat(day) for day in held if day and day not in known}
 
 
 def league_hue(index: int) -> int:
@@ -282,6 +300,12 @@ class CalendarData:
         items = [item for key in sorted(feed) for item in feed[key]]
         placed = [item for item in items if item["day"] is not None]
         unplaced = [item for item in items if item["day"] is None]
+        # A day outside the tournament dates that holds something is shown too, marked, and its
+        # items look out of place (``outside``) until they are moved into the tournament.
+        outside = outside_days(self.days, placed, events)
+        for item in placed:
+            if datetime.date.fromisoformat(item["day"]) in outside:
+                item["outside"] = True
         first, last = self.window(placed, events, tables)
         can_add = Cap.TOURNAMENT_SETTINGS in self.staff.caps() or any(
             lg["editable"] for lg in leagues
@@ -290,7 +314,7 @@ class CalendarData:
         return {
             "tz": self.tournament.timezone,
             "archived": self.tournament.is_archived,
-            "days": day_list(self.days),
+            "days": day_list(sorted({*self.days, *outside}), outside),
             "from": first,
             "to": last,
             "disciplines": [

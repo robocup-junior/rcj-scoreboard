@@ -165,3 +165,48 @@ def test_the_notice_goes_when_the_match_changes_while_it_asks(host_page, smoke, 
     expect(notice).to_be_hidden()
     match.refresh_from_db()
     assert match.scheduled_start is None and asked == [set()]
+
+
+def test_the_panel_sets_the_match_length_and_an_empty_box_goes_back_to_the_league(host_page, smoke):
+    page = host_page
+    t = smoke.tournament
+    match = MatchFactory(
+        stage=smoke.stage,
+        field=FieldFactory(tournament=t, name="Table L"),
+        scheduled_start=_at(t, 0, 16),
+        duration=None,
+    )
+    page.goto(_old_url(match))
+    box = page.locator("[data-match-panel] [data-mp-length]")
+    expect(box).to_have_value("")  # the league's slot length
+
+    box.fill("60")
+    box.press("Enter")
+    expect(page.locator("[data-toast]")).to_contain_text("takes 60 min")
+    match.refresh_from_db()
+    assert match.duration == dt.timedelta(minutes=60)
+    expect(box).to_have_value("60")
+
+    box.fill("")
+    box.press("Enter")
+    expect(page.locator("[data-toast]")).to_contain_text("league slot length")
+    match.refresh_from_db()
+    assert match.duration is None
+
+
+def test_a_match_outside_the_tournament_dates_opens_on_its_own_day_marked(host_page, smoke):
+    page = host_page
+    t = smoke.tournament
+    after = (t.end_date - t.start_date).days + 2
+    match = MatchFactory(
+        stage=smoke.stage,
+        field=FieldFactory(tournament=t, name="Table X"),
+        scheduled_start=_at(t, after, 10),
+        duration=dt.timedelta(minutes=30),
+    )
+    page.goto(_old_url(match))
+    card = page.locator(f'[data-key="match:{match.pk}"]')
+    expect(card).to_have_class(SELECTED)
+    expect(card).to_have_class(re.compile(r"\boutside\b"))
+    expect(card).to_be_in_viewport()
+    expect(page.locator(".cal2-dtitle.outside")).to_contain_text("outside the tournament dates")

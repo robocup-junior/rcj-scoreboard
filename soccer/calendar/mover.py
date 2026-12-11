@@ -36,15 +36,19 @@ from soccer.models import Match
 from soccer.publish import matches as publishing
 from soccer.schedule import warnings as registry
 from soccer.schedule.changes import (
+    KEEP_SLOT,
     ScheduleChange,
     ScheduleChangeError,
     change_schedule,
     resolve_match,
 )
+from soccer.schedule.timing import league_slot
 
 
 def move(api, request, body):
-    """Move one match to a table and start (``schedule.edit`` in its league)."""
+    """Move one match to a table and start (``schedule.edit`` in its league). ``length`` also
+    sets its own slot length: minutes in 5-minute steps (the match panel's Length box), or
+    ``"league"`` for the league's slot length again."""
     match = _match(api, body.get("match"))
     if not _may_move(api, match):
         return json_reply({"error": "You may not move this match."}, 403)
@@ -62,8 +66,13 @@ def move(api, request, body):
     faded = bool(body.get("faded")) or (
         isinstance(stage_hint, int) and stage_hint != match.stage_id
     )
-    changes = [ScheduleChange(match, version, start, table)]
-    verdict = calendar_moves.evaluate(changes, confirmed_kinds=confirm["kinds"])
+    length = _length(body)
+    changes = [ScheduleChange(match, version, start, table, duration=length)]
+    # A longer slot that runs into the next match on the table is no swap: drop the swap hint.
+    resized = length is not KEEP_SLOT and start == match.scheduled_start and table == match.field
+    verdict = calendar_moves.evaluate(
+        changes, confirmed_kinds=confirm["kinds"], swap_hint=not resized
+    )
     if verdict.refused:
         return refuse(verdict.refused, stale=verdict.stale)
     lines = []
@@ -90,7 +99,30 @@ def move(api, request, body):
         if exc.needs_confirm:
             return ask_confirm(exc.errors, kinds=exc.confirm_kinds, faded=faded)
         return refuse(exc.errors, stale=exc.stale)
-    return json_reply({"ok": True, "message": f"Moved {match.code}."})
+    return json_reply({"ok": True, "message": _moved_message(match, length, resized)})
+
+
+def _length(body):
+    """The ``length`` of a move body as a ``ScheduleChange.duration``."""
+    if "length" not in body:
+        return KEEP_SLOT
+    raw = body["length"]
+    if raw == "league":
+        return None
+    if type(raw) is not int or raw < 5 or raw > 1440 or raw % 5:
+        raise BadRequest("Give the match's length in 5-minute steps.")
+    return datetime.timedelta(minutes=raw)
+
+
+def _moved_message(match, length, resized) -> str:
+    if length is KEEP_SLOT:
+        return f"Moved {match.code}."
+    if length is None:
+        minutes = int(league_slot(match.stage.league).total_seconds() // 60)
+        tail = f"uses the league slot length ({minutes} min)"
+    else:
+        tail = f"takes {int(length.total_seconds() // 60)} min"
+    return f"{match.code} {tail}." if resized else f"Moved {match.code}; it {tail}."
 
 
 def unplace(api, request, body):

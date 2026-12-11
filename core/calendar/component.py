@@ -127,7 +127,7 @@ def app_page_context(
     if stage is not None:
         day = get.get("day") or first_day_of_stage(data, stage.pk)
     else:
-        default = default_day(tournament, days)
+        default = default_day(tournament, [d["date"] for d in data["days"] if not d.get("outside")])
         day = get.get("day") or get.get("date") or default
         if get.get("view") == "week":
             day = "tour"

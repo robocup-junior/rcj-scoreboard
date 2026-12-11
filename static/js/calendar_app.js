@@ -575,7 +575,8 @@
     const tpl = (LW ? LW + 'px ' : '') + cols.map((c) => c.w + 'px').join(' ');
     let at = 0;
     g.append(h('div', { class: 'cal2-dhead' },
-      h('div', { class: 'cal2-dtitle' }, WINDOW && total < 180 && day.short ? day.short : day.full), // a narrow small-calendar day: "Sat 10 Apr"
+      // A narrow small-calendar day reads "Sat 10 Apr"; a day outside the tournament dates is marked.
+      h('div', { class: 'cal2-dtitle' + (day.outside ? ' outside' : '') }, WINDOW && total < 180 && day.short ? day.short : day.full),
       h('div', { class: 'cal2-grow', style: 'grid-template-columns:' + tpl },
         LW ? h('div', { class: 'cal2-gh' }) : null,
         groupRuns(cols).map((r) => {
@@ -737,10 +738,10 @@
       const c = colOf(m.table), st = matchState(m), px = m.dur * PXM - 1, L = side.get(m);
       const where = TBL[m.table].name, teams = teamsText(m);
       const inner = c.w - (D.by === 'people' ? 10 : 1), w = inner / L.n;
-      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.cancelled ? ' cancelled' : '') + (S.sel.has(key) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.cancelled ? ' cancelled' : '') + (m.outside ? ' outside' : '') + (S.sel.has(key) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
         role: 'button', tabindex: '0', 'data-key': key, draggable: m.edit && !WINDOW ? 'true' : null,
         'aria-label': m.code + (m.cancelled ? ' (cancelled)' : '') + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
-        title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
+        title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + (m.outside ? ' · outside the tournament dates: move it into the tournament' : '') + peopleTitle(m.people),
         style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1 + L.i * w) + 'px;width:' + (w - 1) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
       m.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(m, m.start, m.code, px, w));
       wireItem(el, key, m.url, !!m.url);
@@ -1100,7 +1101,8 @@
     if (d.multi) { // time only: the whole selection keeps its tables
       const m = d.obj, g = moveGrid(m, day);
       const start = clamp(snap(D.from + (y - (d.grab || 0)) / PXM, g), D.from, D.to - m.dur);
-      const days = D.days.map((x2) => x2.date), delta = (days.indexOf(day) - days.indexOf(m.day)) * 1440 + start - m.start;
+      // Days apart by the calendar, not by position: a day outside the tournament dates may sit between.
+      const delta = Math.round((Date.parse(day) - Date.parse(m.day)) / 86400000) * 1440 + start - m.start;
       const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
       return { day, start, end: start + m.dur, multi: true, delta, col: col && !col.col ? col : null };
     }
@@ -2074,7 +2076,7 @@
   (function wireMatchPanel() {
     const box = $('[data-match-panel]');
     if (!box || WINDOW || RO) return;
-    const notice = $('[data-mp-notice]', box), auto = $('[data-mp-auto]', box), anyway = $('[data-mp-anyway]', box);
+    const notice = $('[data-mp-notice]', box), auto = $('[data-mp-auto]', box), anyway = $('[data-mp-anyway]', box), length = $('[data-mp-length]', box);
     // The match shown; the confirmation the notice offers, for the match and version it was asked for.
     let shown = null, pending = null;
     const current = () => {
@@ -2096,11 +2098,30 @@
         : 'Not on the calendar yet: drag it from Matches without a time onto a field and a time.';
       pickSet('[data-mp-importance]', m.importance);
       auto.hidden = !m.auto;
+      // Its own slot length; empty is the league's (shown as the placeholder). A match without a
+      // time gets one by being placed first.
+      length.value = m.ownLength ? m.dur : '';
+      length.placeholder = String((LG[m.league] || {}).slot || '');
+      length.disabled = !m.day;
     }
     $('[data-mp-importance]', box).addEventListener('change', async (e) => {
       const value = pickOf('[data-mp-importance]');
       if (e.target.type !== 'radio' || !shown || value === shown.importance) return;
       if (!(await write(D.urls.importance, { match: shown.id, version: shown.version, importance: value })) && shown) pickSet('[data-mp-importance]', shown.importance);
+    });
+    length.addEventListener('change', async () => {
+      const m = shown;
+      if (!m || !m.day) return;
+      const raw = length.value.trim(), minutes = Number(raw);
+      if (raw && (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440 || minutes % 5)) {
+        toast('Give the length in 5-minute steps, for example 40 or 60.', 'bad');
+        length.value = m.ownLength ? m.dur : '';
+        return;
+      }
+      if (raw ? m.ownLength && minutes === m.dur : !m.ownLength) return;
+      const ok = await write(D.urls.move, { match: m.id, version: m.version, start: m.day + 'T' + hhmm(m.start), table: m.table,
+        faded: matchState(m) === 'grey', stage: STAGE, length: raw ? minutes : 'league' });
+      if (!ok && shown) length.value = shown.ownLength ? shown.dur : '';
     });
     async function schedule(confirm) {
       if (!shown) return;

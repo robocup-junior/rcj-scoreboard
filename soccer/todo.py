@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import pairwise
 from urllib.parse import urlencode
 
@@ -56,6 +56,22 @@ class SoccerData:
     withdrawn_open: list = field(default_factory=list)
     #: Played matches without a time: taken off the calendar, they wait in its tray.
     played_untimed: list = field(default_factory=list)
+    #: Matches placed on a day outside the tournament dates (a confirmed warning allows it).
+    outside_dates: list = field(default_factory=list)
+
+
+def _outside_dates(tournament, stages, tz) -> list:
+    """The matches of ``stages`` whose start falls outside the tournament's days."""
+    first = timezone.make_aware(datetime.combine(tournament.start_date, datetime.min.time()), tz)
+    after = timezone.make_aware(datetime.combine(tournament.end_date, datetime.min.time()), tz)
+    after += timedelta(days=1)
+    return list(
+        Match.objects.filter(stage__in=stages, is_bye=False, scheduled_start__isnull=False)
+        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .exclude(scheduled_start__gte=first, scheduled_start__lt=after)
+        .select_related("stage__league")
+        .order_by("scheduled_start", "pk")
+    )
 
 
 def _withdrawn_with_open_matches(stages) -> list:
@@ -170,6 +186,7 @@ def load(ctx: TodoContext) -> SoccerData:
         double_booked=team_overlaps(ctx.tournament),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
+        outside_dates=_outside_dates(ctx.tournament, stages, ctx.tz),
         played_untimed=list(
             Match.objects.filter(
                 stage__in=stages,
@@ -283,6 +300,44 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(_referee_conflict_items(league, stages, ctx, data))
     out.extend(_withdrawn_items(league, stages, ctx, data))
     out.extend(_played_untimed_items(league, stages, ctx, data))
+    out.extend(_outside_dates_items(league, stages, ctx, data))
+    return out
+
+
+def _outside_dates_items(league, stages, ctx, data) -> list[TodoItem]:
+    """ "SO-12 is outside the tournament dates": open until the match is placed on a tournament day.
+
+    The calendar shows the day it is on, marked, so it can be dragged back in. Saving it there
+    took a confirmed warning, so it stays on the list instead of being refused.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for match in data.outside_dates:
+        if match.stage_id not in stage_index:
+            continue
+        day = match.scheduled_start.astimezone(ctx.tz)
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:outside_dates:{match.pk}",
+                league=league,
+                stage=stages[stage_index[match.stage_id]],
+                phase=PHASE_STAGES + stage_index[match.stage_id] * PHASE_STAGE_STEP + 8,
+                step="outside_dates",
+                title=f"{match.code} is outside the tournament dates",
+                hint=(
+                    f"It is placed on {day:%a} {day.day} {day:%b}, which is not a tournament day. "
+                    "Move it onto a tournament day on the calendar."
+                ),
+                url=reverse(
+                    "soccer:match_schedule",
+                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
+                ),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=match.scheduled_start,
+                done=False,
+            )
+        )
     return out
 
 

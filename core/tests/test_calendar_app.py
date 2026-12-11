@@ -378,6 +378,34 @@ def test_a_played_match_without_a_time_waits_in_the_tray_under_its_own_heading(
     assert "data-tray-played" in html and "Played matches without a time or field" in html
 
 
+def test_a_day_outside_the_tournament_dates_with_a_match_is_shown_and_marked(host_client, w):
+    late = at(w.t, 10) + datetime.timedelta(days=(w.t.end_date - w.t.start_date).days + 2)
+    # Saved there after a confirmed warning; the factory writes it directly.
+    stray = MatchFactory(
+        stage=w.m1.stage, home_team=w.alpha, away_team=w.beta, field=w.f1, scheduled_start=late
+    )
+    data = data_of(host_client.get(page(w.t)))
+    day = late.date().isoformat()
+    shown = {d["date"]: d for d in data["days"]}
+    assert shown[day]["outside"] and "outside the tournament dates" in shown[day]["full"]
+    assert not shown[w.t.start_date.isoformat()].get("outside")
+    assert [d["date"] for d in data["days"]] == sorted(shown)  # in date order
+    card = next(m for m in data["matches"] if m["id"] == stray.pk)
+    assert card["day"] == day and card["outside"]
+    assert not next(m for m in data["matches"] if m["id"] == w.m1.pk).get("outside")
+
+    # The calendar still opens on a tournament day, and the outside day can be picked.
+    def state(response):
+        html = response.content.decode()
+        raw = re.search(
+            r'<script id="cal-state" type="application/json">(.*?)</script>', html, re.S
+        )
+        return json.loads(raw.group(1))
+
+    assert state(host_client.get(page(w.t)))["day"] != day
+    assert state(host_client.get(page(w.t, day=day)))["day"] == day
+
+
 def test_a_played_match_with_a_time_but_no_field_waits_in_the_tray_to_get_one(
     host_client, w, stage
 ):
