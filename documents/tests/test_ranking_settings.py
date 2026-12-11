@@ -8,7 +8,7 @@ import pytest
 from core.tests.factories import TeamFactory
 from documents.models import RankingSettings
 from documents.ranking import documents_part, save_documents_settings, settings_of
-from documents.tests.test_scoring import _scored_document
+from documents.tests.scoring_helpers import _scored_document
 
 pytestmark = pytest.mark.django_db
 

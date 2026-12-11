@@ -17,7 +17,7 @@ from core.team_events.display import events_for_staff
 from core.team_events.notify import team_event_items
 from core.team_events.service import audiences, staff_event_spans
 from core.team_events.writes import save_team_event
-from core.tests import test_audience
+from core.tests import audience_helpers
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
@@ -27,7 +27,7 @@ from tests.helpers import legacy_audience
 
 pytestmark = pytest.mark.django_db
 
-world = test_audience.world  # the same fixture: a tournament with leagues, teams, people
+world = audience_helpers.world  # the same fixture: a tournament with leagues, teams, people
 
 
 def at(tournament, hour, minute=0):

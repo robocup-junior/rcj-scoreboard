@@ -11,7 +11,7 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import RankingSettings
 from documents.ranking import settings_of
-from documents.tests.test_scoring import _scored_document
+from documents.tests.scoring_helpers import _scored_document
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
 from tests.helpers import give_permission

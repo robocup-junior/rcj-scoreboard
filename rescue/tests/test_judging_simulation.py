@@ -9,13 +9,13 @@ helper.
 
 import pytest
 from django.contrib.messages import get_messages
-from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueRunFactory
+from rescue.tests.judging_simulation_helpers import _judge_url
 from rescue.tests.views_helpers import (
     _member,
     _simulation_run,
@@ -24,18 +24,6 @@ from rescue.tests.views_helpers import (
 )
 
 pytestmark = pytest.mark.django_db
-
-
-def _judge_url(tournament, league, stage, run):
-    return reverse(
-        "rescue:stage_run_judge_simulation",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        },
-    )
 
 
 def test_judge_simulation_post_computes_and_persists_score(client):

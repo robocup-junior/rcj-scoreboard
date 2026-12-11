@@ -22,6 +22,8 @@ from core.tests.factories import (
     VolunteerEventFactory,
     volunteer_csv,
 )
+from core.tests.people_views_helpers import _url
+from core.tests.people_views_helpers import tour as tour
 from core.tests.volunteer_import_helpers import post_confirm
 from tests.helpers import (
     give_permission,
@@ -37,10 +39,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def _public_tournament(public_tournament):
     """Public on purpose: volunteer data must stay host-only even then."""
-
-
-def _url(name, tour, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
 
 
 def _upload(host_client, tournament, *rows):
@@ -1049,17 +1047,6 @@ def _csv_upload(*rows: dict):
     upload = io.BytesIO(("\n".join(lines) + "\n").encode("utf-8"))
     upload.name = "volunteers.csv"
     return upload
-
-
-@pytest.fixture
-def tour(public_tournament):
-    """Public on purpose: volunteer data must stay host-only even then.
-
-    No default roles (#413): these tests are about the file's own roles, and a default
-    would add staff grants and the staff confirmation to every import.
-    """
-    public_tournament.default_roles.clear()
-    return public_tournament
 
 
 @pytest.fixture

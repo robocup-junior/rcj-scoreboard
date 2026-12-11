@@ -13,7 +13,6 @@ from django.urls import reverse
 from core.archive import TournamentArchived
 from core.models import TeamEvent
 from core.tests.factories import make_event_block
-from core.tests.test_archive_under_lock_pg import race
 from soccer.models import Match, MatchReferee, RefereePlanDraft
 from soccer.referees.assignments import assign_referee
 from soccer.refplan import solve
@@ -29,6 +28,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
+from tests.helpers import race
 
 pytestmark = pytest.mark.django_db
 

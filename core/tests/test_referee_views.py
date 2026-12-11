@@ -237,6 +237,14 @@ def test_there_is_no_new_referee_page(host_client, tournament):
     assert "New referee" not in host_client.get(_url("referee_list", tournament)).content.decode()
 
 
+def test_the_referee_card_asks_for_no_times(host_client, tour, referee):
+    body = host_client.get(person_url(tour, referee.person)).content.decode()
+    assert 'id="referee"' in body
+    card = body[body.index('id="referee"') : body.index('id="about"')]
+    assert "First availability" not in card
+    assert 'type="time"' not in card and 'type="datetime-local"' not in card
+
+
 @pytest.mark.parametrize("name", ["referee_edit", "referee_detail"])
 def test_the_old_referee_urls_forward_to_the_person_page_and_keep_next(
     host_client, tour, referee, name

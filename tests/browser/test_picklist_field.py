@@ -9,28 +9,16 @@ from django.test import Client
 from playwright.sync_api import expect
 
 from core.web.widgets import PickList
+from tests.browser.picklist import mount
 
-STATIC = settings.BASE_DIR / "static"
 ZONES = [(z, z) for z in ("Africa/Cairo", "America/Lima", "Asia/Tokyo", "Europe/Berlin", "UTC")]
 LEAGUES = [(1, "Soccer Entry (SE)"), (2, "Soccer Lightweight (SL)"), (3, "Rescue Line (RL)")]
-
-
-def _mount(page, form):
-    """The widget markup in a bare page with the shipped CSS and script; submits are recorded."""
-    page.set_content(f"<!doctype html><html><body>{form}<p>Outside</p></body></html>")
-    page.add_style_tag(path=STATIC / "vendor" / "bootstrap" / "bootstrap.min.css")
-    page.add_style_tag(path=STATIC / "css" / "rcj-components.css")
-    page.evaluate(
-        "window.submits = []; document.addEventListener('submit', (e) => { e.preventDefault();"
-        " window.submits.push(new URLSearchParams(new FormData(e.target)).toString()); });"
-    )
-    page.add_script_tag(path=STATIC / "js" / "picklist.js")
 
 
 def test_a_single_field_shows_its_pick_and_closes_on_a_new_one(page):
     zone = PickList(choices=ZONES, single=True, label="Time zone")
     zone = zone.render("tz", "UTC", {"id": "tz"})  # an id: the rows' labels point at their inputs
-    _mount(page, f'<form method="post">{zone}<button type="submit">Save</button></form>')
+    mount(page, f'<form method="post">{zone}<button type="submit">Save</button></form>')
     field, panel = page.locator("[data-pl-pop-btn]"), page.locator("[data-pl-pop-panel]")
     expect(field).to_have_text("UTC")
     expect(field).to_have_attribute("aria-label", "Time zone: UTC")
@@ -70,7 +58,7 @@ def test_a_single_field_shows_its_pick_and_closes_on_a_new_one(page):
 
 def test_a_filter_ticks_apply_at_once_with_no_apply_button(page):
     leagues = PickList(choices=LEAGUES, popover="Leagues").render("league", [], {"id": "lg"})
-    _mount(
+    mount(
         page,
         f'<form method="get" data-auto-submit>{leagues}<button type="submit">Filter</button></form>',
     )
@@ -103,7 +91,7 @@ def test_a_filter_ticks_apply_at_once_with_no_apply_button(page):
 
 def test_select_all_ticks_the_shown_rows_and_posts_only_the_values(page):
     html = PickList(choices=ZONES, select_all=True).render("z", ["UTC"], {"id": "z"})
-    _mount(page, f'<form method="post">{html}<button type="submit">Save</button></form>')
+    mount(page, f'<form method="post">{html}<button type="submit">Save</button></form>')
     field = page.locator("[data-pl-pop-btn]")
     expect(field).to_have_text("UTC")
     field.click()
@@ -133,7 +121,7 @@ def test_the_search_box_comes_at_five_rows(page):
     four = PickList(choices=[("", "None"), *ZONES[:4]], single=True)
     four = four.render("a", "", {"id": "a"})
     five = PickList(choices=ZONES).render("b", [], {"id": "b"})
-    _mount(
+    mount(
         page, f'<form method="post"><div id="four">{four}</div><div id="five">{five}</div></form>'
     )
     expect(page.locator("#four [data-pl-pop-btn]")).to_have_text("None")
@@ -150,7 +138,7 @@ def test_a_plain_get_form_and_a_card_details_hold_a_closed_field_that_waits_for_
     <details>: the list in it is still closed (only the app's own drop-downs keep it open)."""
     pick = PickList(choices=ZONES, single=True, label="Template").render("t", "", {"id": "t"})
     drop = PickList(choices=LEAGUES).render("d", [], {"id": "d"})
-    _mount(
+    mount(
         page,
         f'<details open class="panel card-block"><summary>Card</summary><form method="get">{pick}'
         f'<button type="submit">Add</button></form></details>'
@@ -263,7 +251,7 @@ def test_a_tick_made_while_the_filter_swap_is_in_flight_is_not_lost(host_page, s
 
 def test_a_list_in_a_hand_rendered_form_is_named_by_the_label_before_it(page):
     rooms = PickList(choices=LEAGUES).render("rooms", [], {"id": "rooms"})
-    _mount(
+    mount(
         page,
         f'<form method="post"><div><span class="form-label d-block">Rooms</span>{rooms}</div></form>',
     )
@@ -288,7 +276,7 @@ def _overlays(page, panel):
 
 def test_an_open_list_floats_over_a_clipping_card_and_the_next_card(page):
     pick = PickList(choices=LEAGUES * 4, rows=6, label="Role").render("r", [], {"id": "r"})
-    _mount(
+    mount(
         page,
         f'<section style="overflow:hidden;border:1px solid #999"><form method="get">{pick}</form></section>'
         '<section style="position:relative;z-index:50;background:#eef;height:300px">Next card</section>',
@@ -304,7 +292,7 @@ def test_an_open_list_floats_over_a_clipping_card_and_the_next_card(page):
 
 def test_an_open_list_in_a_scrolling_table_wrap_is_not_clipped(page):
     pick = PickList(choices=LEAGUES * 4, rows=6, label="Role").render("r", [], {"id": "r"})
-    _mount(
+    mount(
         page,
         '<div class="table-wrap" style="overflow:auto;max-height:90px"><table class="table"><tr>'
         f'<td>{pick}</td></tr><tr><td style="height:200px">row</td></tr></table></div><p>after</p>',
@@ -316,7 +304,7 @@ def test_an_open_list_in_a_scrolling_table_wrap_is_not_clipped(page):
 
 def test_an_open_list_near_the_bottom_flips_up_and_follows_the_field_on_scroll(page):
     pick = PickList(choices=LEAGUES * 4, rows=6, label="Role").render("r", [], {"id": "r"})
-    _mount(
+    mount(
         page,
         f'<div style="height:1500px"></div><form method="get">{pick}</form><div style="height:20px"></div>',
     )
@@ -363,7 +351,7 @@ def test_lists_in_one_fieldset_keep_their_own_label_and_a_bare_one_takes_the_leg
     a = PickList(choices=LEAGUES).render("a", [], {"id": "a"})
     b = PickList(choices=LEAGUES).render("b", [], {"id": "b"})
     c = PickList(choices=LEAGUES).render("c", [], {"id": "c"})
-    _mount(
+    mount(
         page,
         "<form method='post'><fieldset><legend>Leagues</legend>"
         f'<div><span class="form-label">Can referee</span>{a}</div>'
@@ -380,7 +368,7 @@ def test_a_field_with_an_error_points_its_button_at_the_message(page):
     pick = PickList(choices=LEAGUES, label="Leagues").render(
         "l", [], {"id": "l", "aria-describedby": "l_error", "aria-invalid": "true"}
     )
-    _mount(page, f'<form method="post">{pick}<span id="l_error">Choose a league.</span></form>')
+    mount(page, f'<form method="post">{pick}<span id="l_error">Choose a league.</span></form>')
     field = page.locator("[data-pl-pop-btn]")
     expect(field).to_have_attribute("aria-describedby", "l_error")
     expect(field).to_have_attribute("aria-invalid", "true")
@@ -397,7 +385,7 @@ def test_the_mail_audience_lists_have_names(host_page, smoke):
 def test_rows_of_lists_without_an_id_are_clickable_and_do_not_collide(page):
     one = PickList(choices=LEAGUES, rows=6, popover="One").render("same", [], {})
     two = PickList(choices=LEAGUES, rows=6, popover="Two").render("same", [], {})
-    _mount(page, f'<form method="post">{one}{two}</form>')
+    mount(page, f'<form method="post">{one}{two}</form>')
     ids = page.evaluate("[...document.querySelectorAll('input[name=same]')].map((i) => i.id)")
     assert all(ids) and len(set(ids)) == len(ids) == 6
     page.get_by_role("button", name=re.compile("^Two")).click()

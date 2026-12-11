@@ -20,6 +20,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.sidebar_helpers import sidebar_html
 from core.web.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
 from tests.helpers import get_home, give_permission
 
@@ -33,12 +34,6 @@ def nav_for(user, path=HOME, resolver_match=None):
     request.user = user
     request.resolver_match = resolver_match or resolve(path)
     return nav(request)
-
-
-def sidebar_html(client, url):
-    html = client.get(url).content.decode()
-    start = html.index('<aside class="sidebar"')
-    return html[start : html.index("</aside>", start)]
 
 
 def dashboard(tournament):

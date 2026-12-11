@@ -16,7 +16,8 @@ from soccer.fixtures import (
 )
 from soccer.fixtures.swiss import _played_pairs
 from soccer.models import STAGE_TYPE_SWISS, Match
-from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
+from soccer.tests.factories import MatchFactory, make_soccer_stage
+from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
 
 
@@ -26,18 +27,6 @@ def _swiss(n, rounds=3, **kwargs):
 
 def _pair(match):
     return frozenset({match.home_team_id, match.away_team_id})
-
-
-def _play(round_, *, cancel_first=False):
-    """Complete every regular match of ``round_``: the lower team pk wins 2:1."""
-    regular = list(round_.matches.filter(is_bye=False).order_by("sequence"))
-    if cancel_first:
-        cancelled = regular.pop(0)
-        cancelled.status = Match.Status.CANCELLED
-        cancelled.save()
-    for m in regular:
-        home_wins = m.home_team_id < m.away_team_id
-        report_match(m, *((2, 1) if home_wins else (1, 2)))
 
 
 def _play_rounds(stage, count):

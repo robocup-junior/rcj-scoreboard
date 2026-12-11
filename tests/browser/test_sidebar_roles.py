@@ -6,28 +6,16 @@ from django.conf import settings
 from django.test import Client
 from playwright.sync_api import expect
 
-from core.models import TeamContact
-from core.tests.factories import TeamFactory, UserFactory, make_applicant
-from tests.helpers import make_caller
+from core.tests.factories import UserFactory, make_applicant
 
 
 @pytest.mark.ledger("VA-01", "DW7-L28")
-@pytest.mark.parametrize("role", ["applicant", "mentor", "member", "referee", "host"])
-def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke, role):
+def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke):
+    """An applicant sees only the Dashboard; the other roles are in test_volunteer_accounts_e1."""
     smoke.tournament.is_public = True
     smoke.tournament.save()
-    if role in {"applicant", "mentor", "member"}:
-        user = UserFactory()
-        if role == "applicant":
-            make_applicant(
-                tournament=smoke.tournament, user=user, first_name="Ada", last_name="Applicant"
-            )
-        else:
-            TeamContact.objects.create(
-                team=TeamFactory(league=smoke.league), email=user.email, kind=role
-            )
-    else:
-        user = make_caller(role, smoke.tournament)
+    user = UserFactory()
+    make_applicant(tournament=smoke.tournament, user=user, first_name="Ada", last_name="Applicant")
     client = Client()
     client.force_login(user)
     context.add_cookies(
@@ -43,8 +31,4 @@ def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke, role
     sidebar = page.get_by_role("complementary", name="Primary navigation")
     expect(sidebar.get_by_role("link", name="Dashboard", exact=False).first).to_be_visible()
     for name in ("Leagues", "Teams", "Fields", "People"):
-        link = sidebar.get_by_role("link", name=name, exact=False)
-        if role == "host":
-            expect(link.first).to_be_visible()
-        else:
-            expect(link).to_have_count(0)
+        expect(sidebar.get_by_role("link", name=name, exact=False)).to_have_count(0)

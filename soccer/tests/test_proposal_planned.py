@@ -24,7 +24,7 @@ from soccer.referees.assignments import assign_referee
 from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory, make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
-from soccer.tests.test_swiss_fixtures import _play
+from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
