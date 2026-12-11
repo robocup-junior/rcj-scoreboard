@@ -135,7 +135,7 @@
 
 <script>
   (function () {
-    // Type, Legs and Knockout size are pick lists (radio rows): read the ticked row.
+    // Type and Knockout size are pick lists (radio rows): read the ticked row.
     function pick(row, name) {
       var box = row.querySelector('[name$=".' + name + '"]:checked');
       return box ? box.value : '';
