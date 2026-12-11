@@ -389,3 +389,104 @@ def test_the_tree_offers_a_committee_only_what_it_may_mail(world):
         world.t, {"leagues": [world.se.pk, world.rl.pk], "referees": True, "people": True}
     )
     assert set(host.by_discipline) == {"soccer", "rescue"} and host.referees
+
+
+def test_a_new_message_starts_with_every_team_ticked_and_offers_the_league_rows(world):
+    page = world.c.get(_url(world))
+    ticked = set(page.context["form"]["audience"].value())
+    assert {"s:teams:rescue", "s:teams:soccer"} <= ticked
+    assert not any(v.startswith(("s:referees", "s:volunteers", "everyone")) for v in ticked)
+    # League groups stay in the tree to untick one league.
+    html = page.content.decode()
+    assert f'value="l:teams:{world.se.pk}"' in html and f'value="l:teams:{world.rl.pk}"' in html
+    # One message reaches the teams of every league.
+    url = reverse("tournament:mail_recipients", kwargs={"slug": world.t.slug})
+    listed = world.c.post(url, {"audience": sorted(ticked), "handin": "any"}).content.decode()
+    assert "3 teams match" in listed and "Rescuers" in listed
+    # Started from a template it is a new message too; an entry point keeps its own pick.
+    template = MailTemplateFactory(tournament=world.t, name="Welcome", purpose="")
+    from_template = world.c.get(_url(world), {"template": template.pk})
+    assert "s:teams:rescue" in from_template.context["form"]["audience"].value()
+    picked = world.c.get(_url(world), {"teams": [world.gap.pk]})
+    assert "s:teams:rescue" not in picked.context["form"]["audience"].value()
+
+
+def test_the_chosen_send_time_survives_a_refused_post(world):
+    past = world.c.post(
+        _url(world), _form(world, action="send_fixed", send_at_fixed="2001-01-01T10:00")
+    )
+    assert past.status_code == 400
+    assert 'name="send_at_fixed" value="2001-01-01T10:00"' in past.content.decode()
+    when = (timezone.now() + dt.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")
+    nobody = world.c.post(
+        _url(world),
+        _form(world, action="send_rule", send_at_rule=when, audience=[], teams=[]),
+    )
+    assert nobody.status_code == 400
+    assert f'name="send_at_rule" value="{when}"' in nobody.content.decode()
+
+
+def test_a_refused_post_keeps_the_unticked_teams_unticked(world):
+    data = _form(world, action="send_fixed", send_at_fixed="", handin="any", teams=[world.gap.pk])
+    page = world.c.post(_url(world), data)
+    assert page.status_code == 400
+    excluded = json.loads(page.context["rule_json"])["excluded"]
+    assert world.done.pk in excluded and world.gap.pk not in excluded
+
+
+def test_localhost_links_finds_only_links_to_this_computer():
+    from core.mail.compose_views import localhost_links
+
+    html = (
+        '<a href="http://localhost:8000/t/x/?a=1&amp;b=2">portal</a> '
+        '<a href="https://scoreboard.example/t/x/">real</a> '
+        '<a href="http://localhost.example.org/">not local</a>'
+    )
+    plain = "Open http://127.0.0.1/t/ or https://app.localhost/x, see http://localhost:8000/t/x/?a=1&b=2"
+    assert localhost_links(html, plain) == [
+        "http://localhost:8000/t/x/?a=1&b=2",
+        "http://127.0.0.1/t/",
+        "https://app.localhost/x",
+    ]
+    assert localhost_links("Write to localhost admins", "", None) == []
+
+
+def test_a_localhost_link_asks_in_red_before_saving_and_sending(world):
+    body = '<p>Hi ${team_name}, <a href="http://localhost:8000/t/x/">your portal</a></p>'
+    draft = _form(world, action="save_draft", html_body=body)
+    asked = world.c.post(_url(world), draft)
+    page = asked.content.decode()
+    assert asked.status_code == 200 and not Mailing.objects.exists()
+    assert "alert-danger" in page and "http://localhost:8000/t/x/" in page
+    assert "Save with the localhost link" in page
+    # Confirmed: the draft is saved.
+    draft["confirm_localhost"] = asked.context["localhost_agreed"]
+    assert world.c.post(_url(world), draft).status_code == 302
+    assert Mailing.objects.get().status == "draft"
+    # Sending asks again; another localhost link than the confirmed one asks once more.
+    send = _form(world, html_body=body, handin="any", teams=[world.gap.pk])
+    send["audience"] = to_values(
+        {"sections": [{"kind": "teams", "discipline": "soccer", "teams": [world.gap.pk]}]}
+    )
+    asked = world.c.post(_url(world), send)
+    assert "Send with the localhost link" in asked.content.decode() and not mail.outbox
+    send["confirm_localhost"] = "http://localhost:9999/"
+    assert world.c.post(_url(world), send).status_code == 200 and not mail.outbox
+    send["confirm_localhost"] = asked.context["localhost_agreed"]
+    assert world.c.post(_url(world), send).status_code == 302
+    assert len(mail.outbox) == 2  # Gap's member and mentor
+
+
+def test_a_blank_plain_text_stays_derived_in_a_draft_and_is_sent_with_numbered_links(world):
+    body = '<p>Hi ${team_name}, read <a href="https://rules.example/soccer">the rules</a>.</p>'
+    world.c.post(_url(world), _form(world, action="save_draft", html_body=body, plain_body=""))
+    draft = Mailing.objects.get()
+    assert draft.plain_body == ""
+    reopened = world.c.get(_url(world), {"draft": draft.pk})
+    assert not reopened.context["form"]["plain_body"].value()
+    send = _form(world, draft=draft.pk, html_body=body, plain_body="", handin="any")
+    send["teams"] = [world.gap.pk]
+    send["confirm_recipients"] = "2"
+    world.c.post(_url(world), send)
+    row = OutboundEmail.objects.filter(team=world.gap).first()
+    assert row.plain_body == ("Hi Gap, read the rules [1].\n\n[1] https://rules.example/soccer")
