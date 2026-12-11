@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import zoneinfo
+from collections import defaultdict
 from dataclasses import dataclass
 
 from django.db import transaction
@@ -25,8 +26,12 @@ from core.team_events.models import AVOID
 from core.team_events.service import TeamEventError, TeamEventNeedsConfirmation
 from core.team_events.writes import save_team_events
 
-#: The ``external_ref`` key that marks an event this step made: ``{"line": key, "day": ISO}``.
+#: The ``external_ref`` key that marks an event this step made: ``{"line": key, "day": ISO}``,
+#: plus ``CUT`` when the event cut that day's hours.
 TAG = "setup_line"
+#: ``{"at": "HH:MM", "after": bool}``: the hours of the tag's day start (``after``) or end at
+#: ``at`` because of this event (``cut_hours``), so a notice can name it (SSC-039).
+CUT = "hours_cut"
 
 #: The day when the tournament gives no hours.
 FALLBACK_START = DEFAULT_DAY_START
@@ -250,11 +255,13 @@ def create(
                 # TP-13 b: no match before the opening ceremony ends or after the award /
                 # closing ceremony starts (the first and the last day).
                 if line.key == "opening" and starts.date() == tournament.start_date:
-                    cut_hours(
-                        tournament, starts.date(), ends.timetz().replace(tzinfo=None), after=True
-                    )
-                if line.key == "award" and starts.date() == tournament.end_date:
-                    cut_hours(tournament, starts.date(), starts.timetz().replace(tzinfo=None))
+                    at, after = ends.timetz().replace(tzinfo=None), True
+                elif line.key == "award" and starts.date() == tournament.end_date:
+                    at, after = starts.timetz().replace(tzinfo=None), False
+                else:
+                    continue
+                if cut_hours(tournament, starts.date(), at, after=after):
+                    _record_cut(created, line.key, starts.date(), at, after=after)
     except TeamEventError as exc:
         return [], [f"{error}" for error in exc.errors]
     return created, []
@@ -318,3 +325,43 @@ def cut_hours(tournament, day, at: datetime.time, *, after: bool = False) -> int
     created = FieldAvailability.objects.bulk_create(new_rows)
     log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
     return changed
+
+
+def _record_cut(events, key: str, day: datetime.date, at: datetime.time, *, after: bool) -> None:
+    """Note on the event of line ``key`` on ``day`` that it cut that day's hours at ``at``."""
+    for event in events:
+        tag = event.external_ref[TAG]
+        if tag["line"] == key and tag["day"] == day.isoformat():
+            tag[CUT] = {"at": f"{at:%H:%M}", "after": after}
+            event.save(update_fields=["external_ref", "updated_at"])
+
+
+@dataclass(frozen=True)
+class HoursCut:
+    """A calendar item that cut a day's hours: they start at ``at`` (``after``) or end there."""
+
+    name: str
+    at: datetime.time
+    after: bool
+
+    @property
+    def reason(self) -> str:
+        if self.after:
+            return f"It opens late because the {self.name} runs until {self.at:%H:%M}."
+        return f"It closes early because the {self.name} starts at {self.at:%H:%M}."
+
+
+def hours_cuts(tournament) -> dict[datetime.date, list[HoursCut]]:
+    """``{day: [HoursCut]}``: the calendar items that cut the tables' hours, under their current
+    name. An item deleted since gives no reason."""
+    out = defaultdict(list)
+    events = TeamEvent.objects.filter(
+        tournament=tournament, **{f"external_ref__{TAG}__has_key": CUT}
+    ).only("name", "external_ref")
+    for event in events:
+        tag = event.external_ref[TAG]
+        cut = tag[CUT]
+        out[datetime.date.fromisoformat(tag["day"])].append(
+            HoursCut(event.name, datetime.time.fromisoformat(cut["at"]), cut["after"])
+        )
+    return dict(out)

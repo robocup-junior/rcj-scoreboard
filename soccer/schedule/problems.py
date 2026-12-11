@@ -147,12 +147,51 @@ def detect(tournament, stage=None) -> list[Problem]:
 
 
 def _outside_window(tournament, matches) -> list[Problem]:
-    """A match on a table whose hours do not hold the whole slot.
+    return [
+        Problem(OUTSIDE_WINDOW, match, None, registry.detail(OUTSIDE_WINDOW))
+        for match, _notice in _outside_hours(tournament, matches)
+    ]
+
+
+def outside_hours(tournament, matches=None) -> list[tuple[Match, str]]:
+    """``(match, notice)`` for each match still to be played whose table is closed for part of
+    its slot (SSC-038): the calendar flags it and the to-do list asks to move it. The notice is the
+    hand edit's ``OUTSIDE_WINDOW`` sentence with the table's hours that day and why they open late
+    or close early. ``matches`` (with ``field`` and ``stage__league`` loaded) default to the
+    tournament's."""
+    if matches is None:
+        matches = (
+            Match.objects.filter(
+                stage__league__tournament=tournament,
+                status=Match.Status.SCHEDULED,
+                scheduled_start__isnull=False,
+                field__isnull=False,
+                is_bye=False,
+            )
+            .select_related(
+                "field",
+                "stage__league__tournament__schedule_template",
+                "stage__league__schedule_overrides",
+            )
+            .order_by("scheduled_start", "pk")
+        )
+    todo = [
+        m
+        for m in matches
+        if m.status == Match.Status.SCHEDULED and m.scheduled_start and m.field_id
+    ]
+    return _outside_hours(tournament, todo)
+
+
+def _outside_hours(tournament, matches) -> list[tuple[Match, str]]:
+    """``(match, notice)`` per match on a table whose hours do not hold the whole slot.
 
     The hours are the table's effective hours (``core.calendar.hours``) inside the match league's own
     hours (the placement clip). A table with no hours at all (no windows, no league hours) is
     "unconfigured" and allowed (hand-scheduled), as in ``placement_conflicts``.
     """
+    from soccer.schedule.slot_checks import open_hours_hint
+
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     placed = [m for m in matches if m.field is not None]
     if not placed:
@@ -175,7 +214,10 @@ def _outside_window(tournament, matches) -> list[Problem]:
         ]
         start, end = _span(match)
         if not any(ws <= start and end <= we for ws, we in windows):
-            found.append(Problem(OUTSIDE_WINDOW, match, None, registry.detail(OUTSIDE_WINDOW)))
+            notice = registry.sentence(OUTSIDE_WINDOW) + open_hours_hint(
+                hours, match.field, windows, start
+            )
+            found.append((match, notice))
     return found
 
 
