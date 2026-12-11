@@ -120,7 +120,7 @@ def test_the_new_page_renders_with_its_data(host_client, w):
     assert {m["code"] for m in data["matches"]} == {w.m1.code, w.m2.code}
     mine = next(m for m in data["matches"] if m["id"] == w.m1.pk)
     assert (mine["start"], mine["dur"], mine["table"], mine["edit"]) == (540, 25, w.f1.pk, True)
-    assert mine["url"].endswith(f"/matches/{w.m1.code}/schedule/") or "schedule" in mine["url"]
+    assert mine["url"] is None  # scheduled on the calendar (its match panel), no page of its own
     # Every event day is in the data for a long tournament.
     w.t.end_date = w.t.start_date + datetime.timedelta(days=5)
     w.t.save()
