@@ -12,8 +12,10 @@ from __future__ import annotations
 import datetime
 import zoneinfo
 
+from django.db import transaction
 from django.http import Http404
 
+from core.archive import lock_tournament
 from core.calendar.api_replies import (
     BadRequest,
     accepted_keys,
@@ -28,11 +30,17 @@ from core.concurrency import check_token
 from core.mixins import archived_response
 from core.models import Field
 from core.roles import Cap
+from soccer import importance as match_importance
 from soccer.calendar import moves as calendar_moves
 from soccer.models import Match
 from soccer.publish import matches as publishing
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.changes import (
+    ScheduleChange,
+    ScheduleChangeError,
+    change_schedule,
+    resolve_match,
+)
 
 
 def move(api, request, body):
@@ -133,6 +141,90 @@ def unplace(api, request, body):
     except ScheduleChangeError as exc:
         return refuse(exc.errors, stale=exc.stale)
     return json_reply({"ok": True, "message": f"{match.code} is unscheduled."})
+
+
+def _version(body) -> int:
+    version = body.get("version")
+    if not isinstance(version, int):
+        raise BadRequest("Name the match's version.")
+    return version
+
+
+def set_importance(api, request, body):
+    """The match panel's Important value (``importance``: ``""`` works it out again,
+    ``"normal"``, ``"important"``). The choice the match already shows keeps its value, so a
+    finer value set elsewhere stays."""
+    match = _match(api, body.get("match"))
+    if not _may_move(api, match):
+        return json_reply({"error": "You may not change this match."}, 403)
+    version = _version(body)
+    choice = body.get("importance")
+    if choice not in dict(match_importance.CHOICES):
+        raise BadRequest("Choose Automatic, Normal or Important.")
+    check_token(match, version)
+    with transaction.atomic():
+        lock_tournament(api.tournament.pk)
+        match = Match.objects.select_for_update().get(pk=match.pk)
+        check_token(match, version)  # it changed between the first check and the lock
+        value = match_importance.chosen_value(choice, match.importance_override)
+        if value != match.importance_override:
+            match.importance_override = value
+            match.save(update_fields=["importance_override"])  # audited (auditlog)
+    label = dict(match_importance.CHOICES)[choice]
+    return json_reply({"ok": True, "message": f"{match.code}: Important is {label}."})
+
+
+def resolve(api, request, body):
+    """Schedule automatically, for one match: the scheduler picks its time, field and referees;
+    every other match keeps its slot. Its warnings ask first, with the proposal named."""
+    match = _match(api, body.get("match"))
+    if not _may_move(api, match):
+        return json_reply({"error": "You may not move this match."}, 403)
+    if Cap.REFEREES_MANAGE not in api.staff.caps(match.stage.league):
+        # It replaces the referees as well as the time and field.
+        return json_reply(
+            {"error": "Scheduling automatically also assigns referees, which you may not do."},
+            403,
+        )
+    version = _version(body)
+    check_token(match, version)
+    confirm = read_confirm(body)
+    # As the form's buttons did (``registry.confirmed_from_post``): only the stronger
+    # confirmation covers red kinds.
+    allowed = registry.CONFIRMABLE_KINDS if confirm["strong"] else registry.AMBER_KINDS
+    tz = zoneinfo.ZoneInfo(api.tournament.timezone)
+    try:
+        resolve_match(
+            match, version=version, actor=request.user, confirmed_kinds=confirm["kinds"] & allowed
+        )
+    except ScheduleChangeError as exc:
+        if exc.needs_confirm:
+            return ask_confirm(
+                [_proposal(exc.proposed_placement, tz), *exc.errors],
+                strong=exc.level == registry.RED,
+                kinds=exc.confirm_kinds,
+            )
+        return refuse(exc.errors, stale=exc.stale)
+    match.refresh_from_db()
+    return json_reply(
+        {"ok": True, "message": f"Scheduled {match.code} automatically: {_slot(match, tz)}."}
+    )
+
+
+def _slot(match, tz) -> str:
+    return f"{match.scheduled_start.astimezone(tz):%a %-d %b %H:%M}, {match.field.name}"
+
+
+def _proposal(placement, tz) -> str:
+    """The slot Schedule automatically found, as the conflict notice names it."""
+    referees = ", ".join(
+        f"{referee.person.full_name} ({role})" for referee, role in placement.assignments
+    )
+    return (
+        f"Proposed: {placement.start.astimezone(tz):%a %-d %b %H:%M}, {placement.field.name}"
+        + (f"; referees {referees}" if referees else "")
+        + "."
+    )
 
 
 def shift(api, request, body, minutes):
@@ -515,5 +607,7 @@ register_mover(
         publish_rows=publish_rows,
         publish=publish,
         placeholders=placeholders,
+        importance=set_importance,
+        resolve=resolve,
     ),
 )

@@ -1,0 +1,123 @@
+"""SSC-065, CA-057: a match's Schedule link opens the calendar with the match selected, on its
+day and in view; the match panel sets its Important value and schedules it automatically, and a
+conflict shows in the panel's notice with "Schedule it anyway" inside it."""
+
+import datetime as dt
+import re
+import zoneinfo
+
+import pytest
+from django.urls import reverse
+from playwright.sync_api import expect
+
+from core.tests.factories import FieldFactory, TeamFactory
+from soccer.models import Match
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.tests.factories import MatchFactory
+from tests.browser.picklist import pick
+
+SELECTED = re.compile(r"\bsel\b")
+
+
+def _at(tournament, day, hour):
+    return dt.datetime.combine(
+        tournament.start_date + dt.timedelta(days=day),
+        dt.time(hour),
+        tzinfo=zoneinfo.ZoneInfo(tournament.timezone),
+    )
+
+
+def _old_url(match):
+    return reverse(
+        "soccer:match_schedule",
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
+    )
+
+
+def test_schedule_opens_the_calendar_with_the_match_selected_and_sets_its_important_value(
+    host_page, smoke
+):
+    page = host_page
+    t = smoke.tournament
+    match = MatchFactory(
+        stage=smoke.stage,
+        field=FieldFactory(tournament=t, name="Table Z"),
+        scheduled_start=_at(t, 1, 16),  # the second day, late: not where the calendar opens
+        duration=dt.timedelta(minutes=30),
+    )
+    page.goto(_old_url(match))
+
+    card = page.locator(f'[data-key="match:{match.pk}"]')
+    expect(card).to_have_class(SELECTED)
+    expect(card).to_be_in_viewport()
+    expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
+    panel = page.locator("[data-match-panel]")
+    expect(panel).to_be_visible()
+    expect(panel.locator("[data-mp-title]")).to_contain_text(match.code)
+    expect(panel.locator("[data-mp-where]")).to_contain_text("16:00")
+
+    pick(panel.locator("[data-mp-importance]"), "Important")
+    expect(page.locator("[data-toast]")).to_contain_text("Important is Important")
+    match.refresh_from_db()
+    assert match.importance_override == 0.8
+
+
+@pytest.mark.console_errors_ok("the confirmation's first answer is a 409 the panel shows")
+def test_schedule_automatically_asks_in_the_notice_then_schedules_it_anyway(
+    host_page, smoke, monkeypatch
+):
+    page = host_page
+    t = smoke.tournament
+    field = FieldFactory(tournament=t, name="Table Q")
+    match = MatchFactory(
+        stage=smoke.stage,
+        home_team=TeamFactory(league=smoke.league),
+        away_team=TeamFactory(league=smoke.league),
+        scheduled_start=None,
+        field=None,
+        duration=dt.timedelta(minutes=30),
+    )
+    start = _at(t, 0, 10)
+    asked = []
+
+    def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
+        """The scheduler found 10:00 on Table Q, which is short notice: it asks first."""
+        asked.append(set(confirmed_kinds))
+        if registry.SHORT_NOTICE not in confirmed_kinds:
+            raise ScheduleChangeError(
+                ["Starts in less than 30 minutes from now."],
+                needs_confirm=True,
+                confirm_kinds={registry.SHORT_NOTICE},
+                level=registry.AMBER,
+                proposed_placement=type(
+                    "Placement", (), {"start": start, "field": field, "assignments": []}
+                )(),
+            )
+        return change_schedule([ScheduleChange(match, version, start, field)], actor=actor)
+
+    monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
+    page.goto(_old_url(match))
+
+    # A match without a time is selected in Matches without a time.
+    expect(page.locator(f'[data-tray-list] [data-key="match:{match.pk}"]')).to_have_class(SELECTED)
+    panel = page.locator("[data-match-panel]")
+    panel.get_by_role("button", name="Schedule automatically").click()
+
+    notice = panel.locator("[data-mp-notice]")
+    expect(notice).to_be_visible()
+    expect(notice).to_contain_text("Proposed:")
+    expect(notice).to_contain_text("Table Q")
+    expect(notice).to_contain_text("less than 30 minutes")
+    anyway = notice.get_by_role("button", name="Schedule it anyway")
+    expect(anyway).to_be_visible()
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+
+    anyway.click()
+    expect(page.locator("[data-toast]")).to_contain_text("automatically")
+    expect(notice).to_be_hidden()
+    match.refresh_from_db()
+    assert match.scheduled_start == start and match.field == field
+    assert asked == [set(), {registry.SHORT_NOTICE}]
+    assert Match.objects.filter(pk=match.pk, version=1).exists()

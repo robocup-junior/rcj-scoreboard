@@ -70,6 +70,7 @@ from soccer.schedule.changes import (
 )
 from soccer.services import AutoSeedError, auto_seed_from_source
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.tests.calendar_moves_helpers import resolve, set_importance
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -253,34 +254,28 @@ def test_referee_import_confirm_refuses_an_archive_after_dispatch(
 
 
 # Rescue fields are added on the Fields & rooms panel: test_field_create_refuses_... above.
-# -- Schedule changes: ScheduleChangeError, shown on the schedule form ------------------
+# -- Schedule changes: ScheduleChangeError, shown by the calendar's match panel -----------
 
 
-def _match_schedule_url(match):
-    return reverse(
-        "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-    )
-
-
-def test_schedule_view_refuses_an_archive_after_dispatch(
+def test_schedule_automatically_refuses_an_archive_after_dispatch(
     host_client, stage, archive_after_dispatch
 ):
-    tournament = stage.league.tournament
     match = pending_match(stage)
-    field = FieldFactory(tournament=tournament)
-    response = host_client.post(
-        _match_schedule_url(match),
-        {
-            "version": match.version,
-            "scheduled_start": at(tournament, 10).strftime("%Y-%m-%dT%H:%M"),
-            "field": field.pk,
-        },
-    )
+    response = resolve(host_client, match)
     assert response.status_code == 400
-    assert ARCHIVED_MESSAGE in response.content.decode()
+    assert ARCHIVED_MESSAGE in response.json()["error"]
     match.refresh_from_db()
     assert (match.scheduled_start, match.field_id, match.version) == (None, None, 0)
+
+
+def test_the_important_value_refuses_an_archive_after_dispatch(
+    host_client, stage, archive_after_dispatch
+):
+    match = pending_match(stage)
+    response = set_importance(host_client, match, "important")
+    assert response.status_code == 423
+    match.refresh_from_db()
+    assert (match.importance_override, match.version) == (None, 0)
 
 
 def test_change_schedule_refuses_an_archive_after_the_check(stage):

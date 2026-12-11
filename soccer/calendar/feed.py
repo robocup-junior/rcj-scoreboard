@@ -12,6 +12,7 @@ from core.calendar.feed import FeedContext, minutes, register
 from core.models import League, Stage
 from core.people import service as people
 from core.roles import Cap
+from soccer.importance import choice_of as importance_choice
 from soccer.models import Match, ScheduleTemplate, SoccerStageConfig
 from soccer.publish.snapshot import only_what_the_caller_may_see
 from soccer.schedule.timing import effective_match_duration, league_grid_anchor, league_slot
@@ -109,6 +110,8 @@ class SoccerFeed:
         rows = only_what_the_caller_may_see(rows, ctx.staff, ctx.visible_leagues)
         out = []
         edit = {lg.pk: Cap.SCHEDULE_EDIT in ctx.staff.caps(lg) for lg in ctx.visible_leagues}
+        # Schedule automatically also picks the referees (``resolve_match``).
+        auto = {lg.pk: Cap.REFEREES_MANAGE in ctx.staff.caps(lg) for lg in ctx.visible_leagues}
         locked = ctx.tournament.is_archived
         referees_needed = _referees_needed(ctx)
         for match in rows:
@@ -134,9 +137,16 @@ class SoccerFeed:
                 "token": match.version,
                 "done": match.status in Match.TERMINAL_STATUSES,
                 "edit": edit[league.pk] and not locked and match.is_reschedulable,
-                "url": ctx.url("soccer:match_schedule", number=match.number)
-                if edit[league.pk] and match.code
+                # The match panel (calendar_app.js): its Important value, "" while worked out.
+                "importance": importance_choice(match.importance_override)
+                if edit[league.pk]
                 else None,
+                "auto": edit[league.pk]
+                and auto[league.pk]
+                and not locked
+                and match.status == Match.Status.SCHEDULED,
+                # Scheduled on this calendar (its panel): no page of its own to open.
+                "url": None,
                 "dur": int(effective_match_duration(match).total_seconds() // 60),
                 "people": ctx.people(
                     people.match_needs(referees_needed(match.stage)),

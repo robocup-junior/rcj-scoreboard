@@ -13,24 +13,21 @@ from core.setup.todo import TodoContext, league_todo
 from soccer.schedule import problems, ripple
 from soccer.schedule import warnings as registry
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.tests.calendar_moves_helpers import api, post
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db
 MIN = datetime.timedelta(minutes=1)
 
 
-def _urls(stage, match):
-    slug = stage.league.tournament.slug
-    return (
-        reverse("soccer:match_schedule", kwargs={"slug": slug, "number": match.number}),
-        reverse(
-            "soccer:stage_schedule",
-            kwargs={"slug": slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-        ),
-        reverse(
-            "soccer:stage_ripple",
-            kwargs={"slug": slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-        ),
+def _ripple_url(stage):
+    return reverse(
+        "soccer:stage_ripple",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
     )
 
 
@@ -45,17 +42,6 @@ def _double_booking(stage):
     first = scheduled_match(stage, start=at(tournament, 9), field=first_field)
     second = pending_match(stage, home_team=first.home_team)
     return tournament, second_field, first, second
-
-
-def _form(match, field, hour, minute=0, **extra):
-    return {
-        "version": match.version,
-        "scheduled_start": at(match.stage.league.tournament, hour, minute).strftime(
-            "%Y-%m-%dT%H:%M"
-        ),
-        "field": field.pk,
-        **extra,
-    }
 
 
 # --- The registry ----------------------------------------------------------------------
@@ -100,84 +86,30 @@ def test_a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it(stage):
     assert "confirmed_team_overlap" in entry.changes
 
 
-def test_an_amber_confirmation_never_saves_a_red_warning(host_client, stage):
+def test_red_and_amber_together_need_the_red_confirmation_once(host_client, stage):
     tournament, field, _first, second = _double_booking(stage)
-    url, _stage_url, _ripple = _urls(stage, second)
-    response = host_client.post(url, _form(second, field, 9, 10))
-    assert response.status_code == 400
-    assert response.context["schedule_needs_confirm"]
-    assert response.context["schedule_level"] == registry.RED
-    body = response.content.decode()
-    assert "This needs a stronger confirmation" in body
-    assert 'name="confirm_red"' in body and "a team is in two places at once" in body
-    assert 'name="confirm_blocked"' not in body
-
-    kinds = response.context["schedule_confirm_kinds"]
-    amber = host_client.post(
-        url, _form(second, field, 9, 10, confirm_blocked="1", confirm_kinds=kinds)
-    )
-    assert amber.status_code == 400
-    bare = host_client.post(url, _form(second, field, 9, 10, confirm_red="1"))
-    assert bare.status_code == 400  # a bare confirmation accepts nothing: no kinds posted
-    second.refresh_from_db()
-    assert second.scheduled_start is None
-
-    red = host_client.post(url, _form(second, field, 9, 10, confirm_red="1", confirm_kinds=kinds))
-    assert red.status_code == 302
+    # 09:10 is off the league's grid (amber) and the team already plays then (red).
+    url = api("calendar_move", tournament)
+    payload = {
+        "match": second.pk,
+        "version": second.version,
+        "start": f"{tournament.start_date.isoformat()}T09:10",
+        "table": field.pk,
+    }
+    asked = post(host_client, url, payload).json()
+    assert asked["needs_confirm"] and asked["strong"] and asked["kinds"]
+    assert registry.TEAM_OVERLAP in {key.split(":", 1)[1] for key in asked["accepted"]}
+    payload["confirm"] = {"kinds": asked["kinds"], "accepted": asked["accepted"]}
+    assert post(host_client, url, payload).status_code == 200
     second.refresh_from_db()
     assert second.scheduled_start == at(tournament, 9, 10)
-
-
-def test_red_and_amber_together_need_the_red_button_once(host_client, stage):
-    tournament, field, first, second = _double_booking(stage)
-    # 09:25 would be dangerously close for the team (amber) and, at 09:10, overlap (red).
-    template = tournament.schedule_template
-    template.rest_threshold_minutes = 25
-    template.save(update_fields=["rest_threshold_minutes"])
-    url, _s, _r = _urls(stage, second)
-    response = host_client.post(url, _form(second, field, 9, 10))
-    assert response.context["schedule_level"] == registry.RED
-    kinds = response.context["schedule_confirm_kinds"]
-    assert registry.TEAM_OVERLAP in kinds
-    done = host_client.post(url, _form(second, field, 9, 10, confirm_red="1", confirm_kinds=kinds))
-    assert done.status_code == 302
-    assert first.pk
-
-
-def test_the_same_field_at_the_same_time_stays_a_hard_stop(host_client, stage):
-    tournament = stage.league.tournament
-    slot_25(tournament)
-    field = open_field(tournament)
-    scheduled_match(stage, start=at(tournament, 9), field=field)
-    other = pending_match(stage)
-    url, _s, _r = _urls(stage, other)
-    response = host_client.post(
-        url,
-        _form(
-            other,
-            field,
-            9,
-            10,
-            confirm_red="1",
-            confirm_blocked="1",
-            confirm_kinds=[
-                registry.FIELD_OVERLAP,
-                registry.TEAM_OVERLAP,
-            ],
-        ),
-    )
-    assert response.status_code == 400
-    assert not response.context["schedule_needs_confirm"]
-    assert registry.sentence(registry.FIELD_OVERLAP) in response.content.decode()
-    other.refresh_from_db()
-    assert other.scheduled_start is None
 
 
 def test_a_ripple_with_a_double_booking_applies_only_with_the_red_confirmation(host_client, stage):
     tournament, field, first, second = _double_booking(stage)
     change_schedule([ScheduleChange(second, second.version, at(tournament, 10), field)])
     second.refresh_from_db()
-    _u, _s, ripple_url = _urls(stage, second)
+    ripple_url = _ripple_url(stage)
     result = ripple.preview(stage, {second.pk: second.version}, -50)
     assert result.level == registry.RED and result.token
 

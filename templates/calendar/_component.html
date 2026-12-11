@@ -148,6 +148,8 @@
     <button type="button" class="btn btn-sm" data-sel-clear>Unselect all</button>
   </div>
 
+  {% if not venue and not add_preview %}{% include "calendar/_match_panel.html" %}{% endif %}
+
   <section class="cal2-tray panel" data-tray aria-label="Matches without a time" hidden>
     <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
     <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar.</p>
