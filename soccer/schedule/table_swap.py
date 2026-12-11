@@ -2,10 +2,13 @@
 
 "From <time> on, table X is out; use table Y." The not-yet-played matches on X from that time
 keep their times and go to Y. Each one is a normal single-match schedule change, so it gets the
-existing checks: a hard conflict on Y (Y busy, closed, or not accepting the league) refuses that
-match and leaves it on X; a soft one (a team's rest, a team event, a blocked period, a test
-table, ...) asks the host, per match. X's playing times from then on can move to Y first, so
-the matches fit Y's availability.
+existing checks: a soft conflict (a team's rest, a team event, a blocked period, a test table,
+...) asks the host, per match; a hard one (Y busy, closed, or not accepting the league) refuses
+that match. The table swap is all or nothing (SSC-073): it applies only when every remaining
+match moves, so no match is ever left behind on X. X's playing times from then on can move to Y
+first, so the matches fit Y's availability, or the two tables can swap: from then on each takes
+the other's hours, and the two exchange their type, leagues, feature and test settings. Earlier
+hours and played matches stay as they were.
 
 Preview and apply are the same code: a preview runs the real moves inside a transaction and
 rolls it back, so each match is judged after the ones before it, exactly as applying would.
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import datetime
 import zoneinfo
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
@@ -33,8 +37,13 @@ from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_
 #: How X's playing times from the cut-over on are treated.
 AVAILABILITY_MOVE = "move"  # Y gains them, X loses them (X is out for good)
 AVAILABILITY_COPY = "copy"  # Y gains them, X keeps them
+AVAILABILITY_SWAP = "swap"  # X and Y exchange their hours from then on and their properties
 AVAILABILITY_NONE = "none"  # nothing changes; Y must already be open
-AVAILABILITY_MODES = (AVAILABILITY_MOVE, AVAILABILITY_COPY, AVAILABILITY_NONE)
+AVAILABILITY_MODES = (AVAILABILITY_MOVE, AVAILABILITY_COPY, AVAILABILITY_SWAP, AVAILABILITY_NONE)
+
+#: The settings of a table that a swap exchanges, besides its leagues ("alle Properties, die an
+#: den Tisch dranhängen"). The name stays: it is the physical table.
+SWAPPED_PROPERTIES = ("table_type", "feature_table", "is_test")
 
 MOVED = "moved"
 NEEDS_CONFIRM = "confirm"
@@ -68,6 +77,11 @@ class SwapPlan:
     @property
     def moved(self) -> list[SwapRow]:
         return self.of(MOVED)
+
+    @property
+    def complete(self) -> bool:
+        """Every remaining match moves, so the table swap may apply."""
+        return all(row.status == MOVED for row in self.rows)
 
 
 def remaining_matches(tournament, source, since):
@@ -149,6 +163,90 @@ def transfer_availability(source, target, since, mode, tz) -> list[str]:
     return [f"Hours {verb} {target.name}: " + "; ".join(notes)] if notes else []
 
 
+def _later(windows, day_start):
+    """The parts of ``windows`` from ``day_start`` on."""
+    return [(max(start, day_start), end) for start, end in windows if end > day_start]
+
+
+def _span(windows) -> str:
+    return ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in windows) or "closed"
+
+
+def swap_tables(source, target, since, tz) -> list[str]:
+    """From ``since`` on, ``source`` takes ``target``'s hours and ``target`` takes
+    ``source``'s; then the two exchange their leagues and ``SWAPPED_PROPERTIES``. Hours before
+    ``since`` stay: when the leagues differ, a day whose hours still follow the leagues'
+    defaults is written down first, so the exchange does not change it. Returns lines
+    describing what changed."""
+    tournament = source.tournament
+    local = since.astimezone(tz)
+    cut = local.time().replace(second=0, microsecond=0)
+    pair = (source, target)
+    hours = TournamentHours(tournament, list(pair))
+    same_leagues = hours.league_ids(source) == hours.league_ids(target)
+    rows: dict[int, dict] = {f.pk: defaultdict(list) for f in pair}
+    for row in FieldAvailability.objects.filter(field__in=pair):
+        rows[row.field_id][row.date].append(row)
+    days = set(tournament_days(tournament)) | hours.decided_days(source)
+    days |= hours.decided_days(target)
+    notes = []
+    for day in sorted(days):
+        if day < local.date():
+            if same_leagues:
+                continue
+            for f in pair:
+                if not hours.decided(f, day):
+                    FieldHoursDay.objects.get_or_create(field=f, date=day)
+                    _apply_windows([], hours.windows(f, day), field_obj=f, day=day)
+            continue
+        day_start = cut if day == local.date() else datetime.time.min
+        now = {f.pk: hours.windows(f, day) for f in pair}
+        later = {pk: _later(windows, day_start) for pk, windows in now.items()}
+        if later[source.pk] == later[target.pk] and (
+            same_leagues or all(hours.decided(f, day) for f in pair)
+        ):
+            continue
+        for f, other in ((source, target), (target, source)):
+            windows = paint(now[f.pk], start=day_start, end=datetime.time.max, mode=UNAVAILABLE)
+            for start, end in later[other.pk]:
+                windows = paint(windows, start=start, end=end, mode=AVAILABLE)
+            FieldHoursDay.objects.get_or_create(field=f, date=day)
+            _apply_windows(rows[f.pk][day], windows, field_obj=f, day=day)
+        if later[source.pk] != later[target.pk]:
+            notes.append(
+                f"{day:%a %d %b}: {target.name} {_span(later[source.pk])}, "
+                f"{source.name} {_span(later[target.pk])}"
+            )
+    lines = [f"Hours swapped from {local:%H:%M} on: " + "; ".join(notes)] if notes else []
+
+    changed = [n for n in SWAPPED_PROPERTIES if getattr(source, n) != getattr(target, n)]
+    for name in changed:
+        theirs = getattr(target, name)
+        setattr(target, name, getattr(source, name))
+        setattr(source, name, theirs)
+    if changed:
+        source.save(update_fields=changed)
+        target.save(update_fields=changed)
+    source_leagues, target_leagues = list(source.leagues.all()), list(target.leagues.all())
+    if set(source_leagues) != set(target_leagues):
+        source.leagues.set(target_leagues)
+        target.leagues.set(source_leagues)
+        changed.append("leagues")
+    if changed:
+        labels = {
+            "table_type": "type",
+            "feature_table": "feature field",
+            "is_test": "test field",
+            "leagues": "leagues",
+        }
+        lines.append(
+            f"{source.name} and {target.name} swapped their "
+            + ", ".join(labels[n] for n in changed)
+            + "."
+        )
+    return lines
+
+
 def _move_one(match, target, actor, confirm: bool):
     """``(status, messages)`` for one match: a normal schedule change onto ``target``."""
     change = ScheduleChange(match, match.version, match.scheduled_start, target)
@@ -182,7 +280,8 @@ def run_swap(
 ) -> SwapPlan:
     """Judge (``apply=False``: and roll back) or perform the move of ``source``'s remaining
     matches from ``since`` on to ``target``. ``confirm_pks`` are the matches whose soft
-    warnings the host accepted; ``allowed(match)`` limits what this caller may change."""
+    warnings the host accepted; ``allowed(match)`` limits what this caller may change. It is
+    all or nothing: unless every match moves, nothing changes and ``plan.applied`` is False."""
     if source.pk == target.pk:
         raise TableSwapError("Choose two different fields.")
     if source.tournament_id != tournament.pk or target.tournament_id != tournament.pk:
@@ -199,7 +298,10 @@ def run_swap(
     try:
         with transaction.atomic(), actor_context(actor):
             lock_tournament(tournament.pk)
-            plan.availability = transfer_availability(source, target, since, mode, tz)
+            if mode == AVAILABILITY_SWAP:
+                plan.availability = swap_tables(source, target, since, tz)
+            else:
+                plan.availability = transfer_availability(source, target, since, mode, tz)
             for match in remaining_matches(tournament, source, since):
                 if not allowed(match):
                     plan.rows.append(
@@ -212,7 +314,7 @@ def run_swap(
                     continue
                 status, messages = _move_one(match, target, actor, match.pk in confirm_pks)
                 plan.rows.append(SwapRow(match, status, messages))
-            if apply and plan.moved:
+            if apply and plan.complete and plan.moved:
                 log_change(
                     source,
                     action=LogEntry.Action.UPDATE,
@@ -226,7 +328,8 @@ def run_swap(
                         ]
                     },
                 )
-            if not apply:
+            if not apply or not plan.complete:
+                plan.applied = False
                 transaction.set_rollback(True)
     except TournamentArchived as exc:
         raise TableSwapError(str(exc)) from exc

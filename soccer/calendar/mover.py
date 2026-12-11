@@ -393,12 +393,13 @@ def move_column(api, request, body):
     """Move matches to another table, the regular gesture (P-C12; CAL-13 b, CAL-14 b, K-7).
 
     ``{target, matches: [ids]}`` (select them and drag them to another column) or
-    ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves),
-    with ``move_hours`` (the table's hours from ``since`` on go to the target too; the older
-    ``availability`` still works), ``confirm`` (match ids whose warnings were accepted) and
-    ``preview`` (judge and roll back). Anyone who may change a league's schedule moves its
-    matches; the fields capability grants the move for that table's matches; the tables'
-    playing times follow only for someone who may change them."""
+    ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves,
+    or none does), with ``availability`` (``swap``: the two tables exchange their hours from
+    ``since`` on and their properties; ``move``/``copy``: the source's hours from ``since`` on go
+    to the target; ``move_hours`` is ``move``), ``confirm`` (match ids whose warnings were
+    accepted) and ``preview`` (judge and roll back). Anyone who may change a league's schedule
+    moves its matches; the fields capability grants the move for that table's matches; the
+    tables' playing times and properties follow only for someone who may change them."""
     from core.views.calendar import may_write_field
     from core.visibility import Visibility
     from soccer.schedule.table_swap import TableSwapError, remaining_matches, run_move, run_swap
@@ -474,7 +475,7 @@ def move_column(api, request, body):
     return json_reply(
         {
             "ok": True,
-            "applied": apply,
+            "applied": plan.applied,
             "target": target.name,
             "availability": plan.availability,
             "moved": [_swap_row(r) for r in plan.of("moved")],
