@@ -13,14 +13,13 @@ from types import SimpleNamespace
 
 from django.template.loader import render_to_string
 
-from core.calendar.feed import minutes
+from core.calendar.feed import importance_choices, minutes
 from core.calendar.filters import HIDE, SHOW, event_state, match_state, parse
 from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.models import tournament_tz
 from core.numbering import natural_name_key
 from core.web.widgets import PickGroup, league_group
-from soccer import importance as match_importance
 
 
 def round_groups(data: dict) -> list:
@@ -180,7 +179,7 @@ def app_page_context(
         "by": data.get("by", "location"),
         "by_choices": [("location", "Location"), ("people", "People"), ("team", "Team")],
         # The match panel's Important pick list (calendar/_match_panel.html).
-        "importance_choices": match_importance.CHOICES,
+        "importance_choices": importance_choices(),
         "league_groups": [
             (
                 PickGroup(d["label"]),

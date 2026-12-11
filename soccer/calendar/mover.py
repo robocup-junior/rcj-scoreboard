@@ -608,6 +608,7 @@ register_mover(
         publish=publish,
         placeholders=placeholders,
         importance=set_importance,
+        importance_choices=tuple(match_importance.CHOICES),
         resolve=resolve,
     ),
 )
