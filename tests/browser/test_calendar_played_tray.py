@@ -63,3 +63,11 @@ def test_the_stage_page_does_not_count_a_played_match_without_a_time_as_still_to
     page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
     # The schedule step counts the placed match and the one waiting, not the played one.
     expect(page.locator(".fx2-step:nth-child(3) .fx2-st")).to_have_text("1 of 2 scheduled")
+
+
+def test_a_stage_with_only_played_matches_without_a_time_has_nothing_to_schedule(host_page, smoke):
+    for match in smoke.matches:
+        report_match(match, 1, 0, scheduled_start=None, field=None)
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
+    expect(page.locator(".fx2-step:nth-child(3) .fx2-st")).to_have_text("Nothing to schedule")
