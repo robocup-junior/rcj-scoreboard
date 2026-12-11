@@ -1,21 +1,22 @@
 """Ask the sport that owns a standings page for its printable tables."""
 
-from importlib import import_module
+from collections.abc import Callable, Iterable
 
 from core.models import League, Stage
 from core.standings_pdf.render import Table
 
-# As for core.setup.todo, only the sports with standings have a provider.
-_PROVIDERS = {
-    League.Type.SOCCER: "soccer.views.standings",
-    League.Type.RESCUE: "rescue.views.ranking",
-}
+_providers: dict[str, Callable[..., Iterable[Table]]] = {}
+
+
+def register(sport, provider):
+    """Sports with printable standings register their adapter in AppConfig.ready()."""
+    _providers[sport] = provider
 
 
 def standings_tables(league: League, stage: Stage | None, caps, *, overall=False) -> list[Table]:
     """The league standings, one stage, or the staff-only Overall tab of Ranking."""
-    module = _PROVIDERS.get(league.league_type)
-    if not module or (stage and stage.league_app != league.league_type):
+    provider = _providers.get(league.league_type)
+    if not provider or (stage and stage.league_app != league.league_type):
         return []
-    tables = import_module(module).pdf_tables(league, stage, caps, overall=overall)
+    tables = provider(league, stage, caps, overall=overall)
     return [table for table in tables if table.rows]

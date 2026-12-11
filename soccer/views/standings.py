@@ -68,6 +68,9 @@ def _standings_context(league, stage, caps=frozenset()):
     context["is_final_table"] = context["final_ready"] and context["final_visible"]
     # Organizer overrides of the shown places (computed outcomes stay as they are).
     shown = place_overrides.shown_for(stage, caps)
+    context["private_places"] = bool(
+        shown and last and last.pk == stage.pk and league.final_ranking_published_at is None
+    )
     context["overall_rows"] = place_overrides.apply_to_standings(state.standings_overall, shown)
     context["overall_rows"], context["qual_ids"] = place_overrides.apply_qualification(
         context["overall_rows"], state.cut, caps, stage
@@ -197,8 +200,12 @@ def pdf_tables(league, stage, caps, *, overall):
         title = f"{league.name} · {card['stage'].name}"
         if card["is_final_table"]:
             title += " · Final ranking"
-            if not card["final_published"] or card["unpublished_ranking_change"]:
-                title += " · Internal"
+        if (
+            card["private_places"]
+            or card["unpublished_ranking_change"]
+            or (card["is_final_table"] and not card["final_published"])
+        ):
+            title += " · Internal"
         if card["ranking"] and card["has_results"]:
             yield Table(
                 title,

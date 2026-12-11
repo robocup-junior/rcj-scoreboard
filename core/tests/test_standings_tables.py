@@ -11,7 +11,7 @@ from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
 from soccer.fixtures import generate_single_elim
 from soccer.models import AwardScore
 from soccer.results.place_overrides import set_override
-from soccer.tests.factories import SoccerStageConfigFactory, report_match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.standings_views_helpers import completed, entered_teams
 
 pytestmark = pytest.mark.django_db
@@ -22,11 +22,14 @@ HOST = frozenset(Cap)
 def test_group_places_and_organizer_overrides_are_distinct(league, stage, host):
     a, b = entered_teams(stage, "Alpha", "Beta", group=1)
     completed(stage, a, b, 1, 1, group=1)
+    # The final table is not ready yet, but this override already differs from public places.
+    MatchFactory(stage=stage, home_team=b, away_team=a, group=1)
     set_override(stage, b, 1, "Private explanation", host)
 
     group, merged = standings_tables(league, stage, HOST)
     assert [row[0] for row in group.rows] == ["1=", "1="]
     assert merged.rows[0] == ["1", "Beta", "1", "0", "1", "0", "1", "1", "0", "1"]
+    assert "Internal" in merged.title
     assert "Private explanation" not in str(merged)
 
 
