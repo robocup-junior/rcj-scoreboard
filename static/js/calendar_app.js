@@ -1497,7 +1497,8 @@
       const j = r.json;
       if (r.status === 200 && j.ok) { toast(j.message, 'ok'); await reload(); return true; }
       if (r.status === 409 && j.needs_confirm) {
-        const res = await ask([j.head].concat(j.warnings), {
+        // A re-ask's note (the plan expired or changed) is shown, but only real warnings make it "Apply anyway".
+        const res = await ask([j.head].concat(j.note ? [j.note] : [], j.warnings), {
           title: j.strong ? 'Needs confirmation' : 'Apply the shift?', semi: true, strong: j.strong,
           button: j.warnings.length ? 'Apply anyway' : 'Apply',
           published: j.published || 0,

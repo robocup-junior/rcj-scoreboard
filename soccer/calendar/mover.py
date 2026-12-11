@@ -307,7 +307,9 @@ def _ask_shift(result, minutes, tz_name, published=0, note=None):
             "shift": True,
             "strong": strong,
             "head": head,
-            "warnings": [note, *warnings] if note else warnings,
+            "warnings": warnings,
+            # Why the plan is asked about again (expired, changed): a notice, not a clash.
+            "note": note,
             "published": published,
             "token": result.token,
         },

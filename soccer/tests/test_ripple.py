@@ -502,7 +502,9 @@ def test_apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_o
         assert _starts(chain[0]) == [at(tournament, 9, 25)]
         return
     assert again.status_code == 409 and again.json()["needs_confirm"]
-    assert again.json()["warnings"][0] == ripple.EXPIRED_NOTE
+    # The note says why it asks again; it is not one of the warnings ("Apply anyway" goes by those).
+    assert again.json()["note"] == ripple.EXPIRED_NOTE
+    assert ripple.EXPIRED_NOTE not in again.json()["warnings"]
     assert _starts(chain[0]) == [at(tournament, 9)]
     done = _shift(host_client, stage, [chain[0]], 25, confirm=_confirmed(again))
     assert done.status_code == 200, done.content
@@ -516,7 +518,8 @@ def test_a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain)
     changed = _shift(host_client, stage, chain, 25, confirm=_confirmed(asked))
 
     assert changed.status_code == 409 and changed.json()["needs_confirm"]
-    assert changed.json()["warnings"][0] == ripple.CHANGED_NOTE
+    assert changed.json()["note"] == ripple.CHANGED_NOTE
+    assert ripple.CHANGED_NOTE not in changed.json()["warnings"]
     assert changed.json()["head"].startswith("Move 3 matches")
     assert _starts(*chain) == [at(tournament, 9, 25 * i) for i in range(3)]
     done = _shift(host_client, stage, chain, 25, confirm=_confirmed(changed))
