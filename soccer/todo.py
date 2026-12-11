@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
 from urllib.parse import urlencode
 
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Count, Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -22,7 +23,9 @@ from core.setup.todo import (
     TodoSport,
 )
 from core.stage_summary import FixtureSummary, fixture_summaries
-from inspection.models import LeagueInspection
+from inspection.models import LeagueInspection, Robot
+from inspection.service import robots_per_team
+from inspection.sports import hooks_for
 from soccer.models import (
     KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
@@ -43,6 +46,9 @@ class SoccerData:
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
+    #: ``{league_id: ([ids of robots above robots per team], robots per team)}``, only leagues
+    #: with some.
+    surplus_robots: dict = field(default_factory=dict)
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
     #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
@@ -109,6 +115,28 @@ def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
     return out
 
 
+def _surplus_robots(profiles) -> dict:
+    """``{league_id: (robot ids above robots per team, robots per team)}`` for the leagues of
+    ``profiles`` (their ``LeagueInspection`` rows) that have such robots; one query."""
+    limits = {profile.league_id: robots_per_team(profile) for profile in profiles}
+    if not limits:
+        return {}
+    above = Q()
+    for league_id, limit in limits.items():
+        above |= Q(team__league_id=league_id, number__gt=limit)
+    out: dict[int, tuple[list[int], int]] = {}
+    for league_id, pk in (
+        Robot.objects.filter(above).order_by("pk").values_list("team__league_id", "pk")
+    ):
+        out.setdefault(league_id, ([], limits[league_id]))[0].append(pk)
+    return out
+
+
+def _surplus_key(robot_ids) -> str:
+    """A short name for exactly these robots: other robots, more or fewer give another one."""
+    return hashlib.sha256(",".join(map(str, sorted(robot_ids))).encode()).hexdigest()[:12]
+
+
 def load(ctx: TodoContext) -> SoccerData:
     leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
     stages = [
@@ -158,6 +186,7 @@ def load(ctx: TodoContext) -> SoccerData:
             if stages
         }
     )
+    profiles = list(LeagueInspection.objects.filter(league__in=leagues)) if setup else []
     return SoccerData(
         next_rounds=next_rounds_to_publish(soccer_stages),
         # Published, and no place changed by hand since (a change reopens the item).
@@ -173,11 +202,8 @@ def load(ctx: TodoContext) -> SoccerData:
         entry_counts=entry_counts,
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
-        inspection_leagues=frozenset(
-            LeagueInspection.objects.filter(league__in=leagues).values_list("league_id", flat=True)
-            if setup
-            else ()
-        ),
+        inspection_leagues=frozenset(profile.league_id for profile in profiles),
+        surplus_robots=_surplus_robots(profiles),
     )
 
 
@@ -243,6 +269,30 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         done=league.pk in data.inspection_leagues,
         step="inspection",
     )
+    surplus = data.surplus_robots.get(league.pk)
+    if surplus:
+        robot_ids, rpt = surplus
+        n = len(robot_ids)
+        add(
+            key=f"league:{league.pk}:surplus_robots:{_surplus_key(robot_ids)}",
+            stage=None,
+            phase=PHASE_SETUP + 3,
+            title=(
+                f"{n} robots are above the robots per team. Remove them…"
+                if n != 1
+                else "1 robot is above the robots per team. Remove it…"
+            ),
+            hint=(
+                f"Robots per team is {rpt}; some teams still have robots {rpt + 1} or more. "
+                "Open the list to remove them, or dismiss this if they are meant to be there."
+            ),
+            url=hooks_for(league.league_type).surplus_robots_url(league),
+            cap=Cap.LEAGUE_CONFIGURE,
+            required=False,
+            due=ctx.event_start,
+            done=False,
+            step="surplus_robots",
+        )
     add(
         key=f"league:{league.pk}:plan",
         stage=None,

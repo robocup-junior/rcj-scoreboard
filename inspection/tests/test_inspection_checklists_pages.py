@@ -64,7 +64,7 @@ def test_duplicate_name_refused(host_client, tournament):
     assert ChecklistTemplate.objects.filter(name__iexact="dup").count() == 1
 
 
-def test_unused_checklist_is_deleted_from_the_list_and_a_used_one_is_not(
+def test_unused_checklist_is_deleted_from_the_list_and_a_used_one_asks_first(
     host_client, tournament, league
 ):
     unused = seed_checklist(tournament, "vision", "Unused")
@@ -157,7 +157,10 @@ def _messages(response):
     return [str(m) for m in response.wsgi_request._messages]
 
 
-def test_a_checklist_in_use_cannot_be_deleted_and_says_why(host_client, tournament, league):
+# clause: INS-17.1
+def test_deleting_a_checklist_in_use_asks_first_and_changes_nothing(
+    host_client, tournament, league
+):
     used = seed_checklist(tournament, "infrared", "Used2")
     point = InspectionPointFactory(league=league, checklist=used)
     response = host_client.post(
@@ -166,7 +169,8 @@ def test_a_checklist_in_use_cannot_be_deleted_and_says_why(host_client, tourname
     used.refresh_from_db()
     point.refresh_from_db()
     assert not used.archived and point.checklist == used and point.active
-    assert "cannot be deleted: In use by 1 league (IR)" in _messages(response)[0]
+    assert response.status_code == 200 and not _messages(response)
+    assert "Used by IR. This league will switch to:" in response.content.decode()
 
 
 def test_deleting_an_unused_checklist_is_logged_and_keeps_its_versions(

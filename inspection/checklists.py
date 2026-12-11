@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from core.models import League
@@ -319,7 +320,68 @@ def used_by(checklist: ChecklistTemplate) -> list[str]:
 
 
 def archive_checklist(checklist: ChecklistTemplate) -> None:
-    """Delete ``checklist`` from the lists; its versions stay for the records. Callers refuse a
-    checklist that active points use (``used_by``)."""
+    """Delete ``checklist`` from the lists; its versions stay for the records. A checklist that
+    active points use goes through ``delete_in_use``, which switches those points first."""
     checklist.archived = True
     checklist.save(update_fields=["archived"])
+
+
+def points_using(checklist: ChecklistTemplate) -> list[InspectionPoint]:
+    """The active points that use ``checklist``, in league order, then the league's own order."""
+    return list(
+        InspectionPoint.objects.filter(checklist=checklist, active=True)
+        .select_related("league")
+        .order_by("league__order", "league__name", "order", "pk")
+    )
+
+
+def replacement_choices(checklist: ChecklistTemplate) -> list[ChecklistTemplate]:
+    """The checklists the leagues using ``checklist`` can switch to when it is deleted: the
+    tournament's other live checklists of the same sport, by name."""
+    return sorted(
+        ChecklistTemplate.objects.filter(
+            tournament_id=checklist.tournament_id, sport=checklist.sport, archived=False
+        ).exclude(pk=checklist.pk),
+        key=lambda c: (c.name.casefold(), c.pk),
+    )
+
+
+@transaction.atomic
+def delete_in_use(
+    checklist: ChecklistTemplate, replacement_id: int | None
+) -> tuple[int, ChecklistTemplate | None]:
+    """Delete ``checklist`` while active points use it. With ``replacement_id`` those points
+    switch to that checklist, as picking it on the Setup tab does (``points.set_checklist``);
+    with ``None`` ("No inspections") they are removed as the Setup tab's Remove removes them
+    (``points.remove_point``: a point with recorded inspections is switched off and keeps
+    them). Then the checklist is archived like an unused one; recorded inspections keep their
+    versions. One save or delete at a time, so each reaches the audit log.
+
+    Returns the replacement and a count of leagues: with a replacement, the leagues that now
+    use it; with "No inspections", the leagues left without any active point. Raises
+    ``PointError`` (and changes nothing) when the replacement is not one of
+    ``replacement_choices`` or a point refuses the change."""
+    from inspection.points import PointError, remove_point, set_checklist
+
+    using = points_using(checklist)
+    leagues = {point.league_id for point in using}
+    replacement = None
+    if replacement_id is not None:
+        replacement = next(
+            (c for c in replacement_choices(checklist) if c.pk == replacement_id), None
+        )
+        if replacement is None:
+            raise PointError("Pick a checklist.")
+    try:
+        for point in using:
+            if replacement is None:
+                remove_point(point)
+            else:
+                set_checklist(point, replacement.pk)
+    except ValidationError:
+        raise PointError("Pick a checklist.") from None
+    archive_checklist(checklist)
+    if replacement is not None:
+        return len(leagues), replacement
+    still = InspectionPoint.objects.filter(league_id__in=leagues, active=True)
+    return len(leagues - set(still.values_list("league_id", flat=True))), None
