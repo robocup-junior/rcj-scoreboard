@@ -233,6 +233,8 @@
 .cal2-tm { cursor: grab; border-left: 4px solid hsl(var(--lh) 55% 45%); background: hsl(var(--lh) 70% 92%); padding: .1rem .5rem; border-radius: 4px; font-size: .8rem; }
 .cal2-tm.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cal2-tray-played > summary { cursor: pointer; padding: 0 .8rem .4rem; font-size: .85rem; font-weight: 600; }
+/* Under the played section, the matches still to schedule get their own heading. */
+.cal2-tray-rest-head { margin: .2rem 0 .4rem; padding: 0 .8rem; font-size: .85rem; font-weight: 600; }
 /* the match panel (calendar/_match_panel.html) */
 .cal2-mpanel { margin-top: .5rem; }
 .cal2-mp-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
@@ -372,9 +374,6 @@
 .item-card .panel-title { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; margin: 0; }
 .item-more > summary .text-muted { margin-right: auto; }
 .item-more:not([open]) > summary { border-bottom: 0; }
-.item-card .soccer-auto-place { padding: 14px 16px; border-top: 0; }
-.item-card .soccer-current { padding: 0 2px; }
-.item-card .soccer-current dl > div:first-child { border-top: 0; padding-top: 0; }
 .item-checks .alert, .item-checks .soccer-error-summary, .item-checks .cal2-banner { margin: 0 0 .5rem; }
 .item-state { vertical-align: middle; font-size: .8rem; }
 .item-state-changed { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }

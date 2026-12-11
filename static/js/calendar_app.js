@@ -1592,6 +1592,8 @@
     const played = [], rest = [];
     for (const m of items) (m.kind === 'match' && m.done ? played : rest).push(m);
     list.replaceChildren(...rest.map(trayItem));
+    // With played matches above them, the others are headed "Still to schedule".
+    $('[data-tray-rest-head]').hidden = !(played.length && rest.length);
     const box = $('[data-tray-played]'), keys = played.map(mkey).join(' ');
     box.hidden = !played.length;
     $('[data-tray-played-list]').replaceChildren(...played.map(trayItem));
