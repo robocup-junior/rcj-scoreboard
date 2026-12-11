@@ -87,8 +87,11 @@ def _is_grouped(source: Stage) -> bool:
 
 
 def _group_first(target: Stage | None) -> bool:
-    """Explicit best-N uses overall standings; legacy/targetless callers keep group order."""
-    if target is None:
+    """A knockout takes its teams tier by tier (the groups' winners, then the runners-up, then
+    the best of the next place; S04), whatever an older save stored for it. Another receiver
+    follows its intake: explicit best N uses overall standings; legacy/targetless callers keep
+    group order."""
+    if target is None or target.stage_type == STAGE_TYPE_SINGLE_ELIM:
         return True
     info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
     return info.get("intake") != "best_n"

@@ -6,9 +6,11 @@ from django.utils import timezone
 from core.models import StageEntry
 from core.setup import wizard
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from soccer.fixtures import generate_fixtures
 from soccer.models import Match
 from soccer.services import auto_seed
 from soccer.stages import series
+from soccer.tests.factories import report_match
 
 pytestmark = pytest.mark.django_db
 
@@ -26,7 +28,7 @@ def _teams(league, n):
 def _groups(final="4"):
     return [
         series.Row(name="Groups", kind=series.GROUPS, groups=2),
-        series.Row(name="Finals", kind=series.KNOCKOUT, size=final, intake=series.GROUP_TOP, n=2),
+        series.Row(name="Finals", kind=series.KNOCKOUT, size=final),
     ]
 
 
@@ -100,11 +102,11 @@ def _play_groups(stage):
         match.save()
 
 
-def test_top_k_of_each_group_takes_the_best_of_every_group(soccer_league):
+def test_a_knockout_takes_the_groups_winners_first_then_the_runners_up(soccer_league):
     _teams(soccer_league, 8)
     series.apply_series(soccer_league, _groups())
     groups_stage, finals = soccer_league.stages.order_by("order")
-    assert finals.soccer_config.takes_to_place == 4  # 2 per group x 2 groups
+    assert finals.soccer_config.takes_to_place == 4  # its size
     _play_groups(groups_stage)
     rows = auto_seed.source_ranking(groups_stage)
     # Firsts of the groups come before the seconds: seeds 1 and 2, then the two runners-up.
@@ -113,6 +115,31 @@ def test_top_k_of_each_group_takes_the_best_of_every_group(soccer_league):
     auto_seed.auto_seed_from_source(finals)
     taken = sorted(finals.entries.values_list("team__seed", flat=True))
     assert taken == [1, 2, 3, 4]  # not the overall best four by points alone
+
+
+def test_a_knockout_after_three_groups_takes_the_winners_and_the_best_runner_up(soccer_league):
+    # S04: tier by tier, also when the knockout is not a multiple of the groups.
+    _teams(soccer_league, 9)
+    series.apply_series(
+        soccer_league,
+        [
+            series.Row(name="Groups", kind=series.GROUPS, groups=3),
+            series.Row(name="Semi-finals", kind=series.KNOCKOUT, size="4"),
+        ],
+    )
+    groups_stage, semis = soccer_league.stages.order_by("order")
+    assert semis.soccer_config.takes_to_place == 4
+    # Groups 1,6,7 / 2,5,8 / 3,4,9: the better seed wins 1-0, but 4 beats 9 by 3.
+    for match in Match.objects.filter(stage=groups_stage).select_related("home_team", "away_team"):
+        seeds = {match.home_team.seed, match.away_team.seed}
+        margin = 3 if seeds == {4, 9} else 1
+        home_wins = match.home_team.seed < match.away_team.seed
+        report_match(match, *((margin, 0) if home_wins else (0, margin)))
+    plan = auto_seed.selection_plan(semis)
+    assert [row.team.seed for row in plan.suggested] == [1, 2, 3, 4]
+    assert not plan.tied_run
+    auto_seed.auto_seed_from_source(semis)
+    assert sorted(semis.entries.values_list("team__seed", flat=True)) == [1, 2, 3, 4]
 
 
 def test_best_n_of_a_plain_stage_is_unchanged(soccer_league):
@@ -132,24 +159,26 @@ def test_best_n_of_a_plain_stage_is_unchanged(soccer_league):
 def test_a_series_that_does_not_fit_is_refused_with_every_problem(soccer_league):
     rows = [
         series.Row(name="Swiss", kind=series.SWISS),
-        series.Row(name="Finals", kind=series.KNOCKOUT, size="8", intake=series.GROUP_TOP, n=2),
+        series.Row(name="RR", kind=series.ROUND_ROBIN, intake=series.GROUP_TOP, n=2),
+        series.Row(name="Last", kind=series.ROUND_ROBIN, n=0),
     ]
     with pytest.raises(series.SeriesError) as error:
         series.apply_series(soccer_league, rows)
     assert "group phase just before" in str(error.value)
+    assert "best N needs a number of 1 or more" in str(error.value)
     assert not soccer_league.stages.exists()
 
-    with pytest.raises(series.SeriesError, match="but this knockout takes 8"):
-        series.apply_series(soccer_league, _groups(final="8"))
-    with pytest.raises(series.SeriesError, match="takes 4 teams, not 3"):
-        series.apply_series(
-            soccer_league,
-            [
-                series.Row(name="RR", kind=series.ROUND_ROBIN),
-                series.Row(name="F", kind=series.KNOCKOUT, size="4", n=3),
-            ],
-        )
-    assert not soccer_league.stages.exists()
+
+def test_a_knockout_has_no_intake_to_mismatch(soccer_league):
+    # A stale count or "top K" never refuses a knockout: it takes its size (S04).
+    rows = [
+        series.Row(name="Swiss", kind=series.SWISS),
+        series.Row(name="Finals", kind=series.KNOCKOUT, size="8", intake=series.GROUP_TOP, n=3),
+    ]
+    series.apply_series(soccer_league, rows)
+    finals = soccer_league.stages.get(name="Finals")
+    assert finals.soccer_config.takes_to_place == 8
+    assert series.rows_for(soccer_league)[1].n is None
 
 
 def test_swiss_first_stage_gets_round_one_when_teams_exist(soccer_league):
@@ -173,7 +202,7 @@ def test_group_count_survives_before_teams_exist(soccer_league):
     series.apply_series(soccer_league, _groups())
     rows = series.rows_for(soccer_league)
     assert rows[0].kind == series.GROUPS and rows[0].groups == 2
-    assert rows[1].intake == series.GROUP_TOP and rows[1].n == 2
+    assert rows[1].kind == series.KNOCKOUT
 
 
 def _draw_groups(stage):
@@ -223,16 +252,37 @@ def test_a_group_less_entry_does_not_rank_every_team_twice(soccer_league):
 def test_a_locked_stage_keeps_its_stored_intake_and_says_so(soccer_league):
     # V5-5: the page must not show an intake the stage does not use.
     _teams(soccer_league, 8)
-    series.apply_series(soccer_league, _groups())
-    _groups_stage, finals = soccer_league.stages.order_by("order")
-    assert finals.matches.exists()  # the planned bracket locks it
+    series.apply_series(
+        soccer_league,
+        [
+            series.Row(name="Groups", kind=series.GROUPS, groups=2),
+            series.Row(name="Places", kind=series.ROUND_ROBIN, intake=series.GROUP_TOP, n=2),
+        ],
+    )
+    groups_stage, places = soccer_league.stages.order_by("order")
+    _play_groups(groups_stage)
+    auto_seed.auto_seed_from_source(places)
+    generate_fixtures(places)
+    assert places.matches.exists()
     rows = series.rows_for(soccer_league)
     rows[1].intake, rows[1].n = series.BEST_N, 4
     result = series.apply_series(soccer_league, rows)
-    finals.soccer_config.refresh_from_db()
-    assert finals.soccer_config.takes_to_place == 4
+    places.soccer_config.refresh_from_db()
+    assert places.soccer_config.takes_to_place == 4
     assert series.rows_for(soccer_league)[1].intake == series.GROUP_TOP
     assert any("intake" in note for note in result.notes)
+
+
+def test_saving_a_knockout_again_says_nothing_about_its_intake(soccer_league):
+    _teams(soccer_league, 8)
+    series.apply_series(soccer_league, _groups())
+    _groups_stage, finals = soccer_league.stages.order_by("order")
+    assert finals.matches.exists()  # the planned bracket locks it
+    meta = wizard.series_meta(soccer_league.tournament)
+    meta[str(finals.pk)] = {"intake": series.GROUP_TOP, "k": 2}  # stored before S04
+    wizard.save_series_meta(soccer_league.tournament, meta)
+    result = series.apply_series(soccer_league, series.rows_for(soccer_league))
+    assert not any("intake" in note for note in result.notes)
 
 
 def _after(*rows):
@@ -294,20 +344,20 @@ def test_a_saved_final_plays_the_final_as_a_config_too(soccer_league):
     assert not series.config_plays_final(swiss.soccer_config)
 
 
-def test_a_knockout_that_takes_the_best_n_ignores_a_posted_count():
+def test_a_knockout_reads_no_intake_or_count_from_the_page():
     post = {
         "s.SR.0.name": "Swiss",
         "s.SR.1.name": "Finals",
         "s.SR.1.kind": "knockout",
         "s.SR.1.size": "8",
-        "s.SR.1.intake": "best_n",
-        "s.SR.1.n": "4",  # stale value of a hidden box
+        "s.SR.1.intake": "group_top",  # stale values of the hidden boxes
+        "s.SR.1.n": "4",
     }
     rows = series.parse_rows(post, "SR")
-    assert rows[1].n is None
-    series.check(rows)  # no "takes 8 teams, not 4"
-    post["s.SR.1.intake"] = "group_top"
-    assert series.parse_rows(post, "SR")[1].n == 4  # K per group is still read
+    assert (rows[1].intake, rows[1].n) == (series.BEST_N, None)
+    series.check(rows)
+    post["s.SR.1.kind"] = "round_robin"
+    assert series.parse_rows(post, "SR")[1].n == 4  # another stage still reads its count
 
 
 # -- the third-place tick (P-S2) ---------------------------------------------------------------
