@@ -375,7 +375,22 @@ def test_a_played_match_without_a_time_waits_in_the_tray_under_its_own_heading(
     assert tray["done"] and tray["edit"] and (tray["day"], tray["table"]) == (None, None)
     assert forfeited.pk not in {m["id"] for m in data["unplaced"] + data["matches"]}
     html = response.content.decode()
-    assert "data-tray-played" in html and "Played matches without a time" in html
+    assert "data-tray-played" in html and "Played matches without a time or field" in html
+
+
+def test_a_played_match_with_a_time_but_no_field_waits_in_the_tray_to_get_one(
+    host_client, w, stage
+):
+    played = report_match(
+        MatchFactory(stage=stage, home_team=w.alpha, away_team=w.beta, field=None),
+        2,
+        1,
+        scheduled_start=at(w.t, 11),
+    )
+    data = data_of(host_client.get(page(w.t)))
+    assert played.pk not in {m["id"] for m in data["matches"]}
+    tray = next(m for m in data["unplaced"] if m["id"] == played.pk)
+    assert tray["done"] and tray["edit"] and (tray["day"], tray["table"]) == (None, None)
 
 
 def test_a_played_match_without_a_time_stays_in_the_results_list(host_client, w, stage):

@@ -14,7 +14,7 @@ def test_the_played_heading_opens_again_when_its_matches_change(host_page, smoke
     page.wait_for_function("window.RCJCalendar && RCJCalendar.data().unplaced.length > 0")
     box = page.locator("[data-tray-played]")
     expect(box).to_be_visible()
-    expect(box.locator("summary")).to_have_text("Played matches without a time")
+    expect(box.locator("summary")).to_have_text("Played matches without a time or field")
     expect(box.locator("li")).to_have_count(1)
     expect(box.locator("li")).to_contain_text(first.code)
     # Draggable back onto the calendar, like the other matches in the tray.

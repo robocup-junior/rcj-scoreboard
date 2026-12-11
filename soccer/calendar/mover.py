@@ -159,7 +159,7 @@ def set_importance(api, request, body):
         return json_reply({"error": "You may not change this match."}, 403)
     version = _version(body)
     choice = body.get("importance")
-    if choice not in dict(match_importance.CHOICES):
+    if not isinstance(choice, str) or choice not in dict(match_importance.CHOICES):
         raise BadRequest("Choose Automatic, Normal or Important.")
     check_token(match, version)
     with transaction.atomic():

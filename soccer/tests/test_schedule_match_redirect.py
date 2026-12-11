@@ -124,6 +124,12 @@ def test_the_important_value_needs_the_edit_capability_and_the_current_version(
     assert stale.status_code == 409 and stale.json()["stale"]
     match.refresh_from_db()
     assert match.importance_override is None
+    malformed = host_client.post(
+        reverse("tournament:calendar_importance", kwargs={"slug": stage.league.tournament.slug}),
+        {"match": match.pk, "version": match.version, "importance": ["important"]},
+        content_type="application/json",
+    )
+    assert malformed.status_code == 400
 
 
 # --- Schedule automatically ----------------------------------------------------------------------

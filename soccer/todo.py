@@ -306,7 +306,7 @@ def _played_untimed_items(league, stages, ctx, data) -> list[TodoItem]:
                 step="played_untimed",
                 title=f"{match.code} was played but has no time",
                 hint=(
-                    "It waits under Played matches without a time on the calendar. Drag it back "
+                    "It waits under Played matches without a time or field on the calendar. Drag it "
                     "onto the calendar, or dismiss this if the time does not matter."
                 ),
                 url=reverse(

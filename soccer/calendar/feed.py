@@ -165,12 +165,12 @@ class SoccerFeed:
                     ],
                 ),
             }
-            if match.scheduled_start is None or (
-                match.field_id is None and match.status == Match.Status.SCHEDULED
-            ):
+            waits = match.status == Match.Status.SCHEDULED or match.is_played
+            if match.scheduled_start is None or (match.field_id is None and waits):
                 # A start with no table is not on the grid either: it waits in the tray. So does
-                # a played match taken off the calendar, under its own heading (``done``).
-                if match.status == Match.Status.SCHEDULED or match.is_played:
+                # a played match taken off the calendar or left without a field, under its own
+                # heading (``done``), so it can be dragged onto a field.
+                if waits:
                     out.append({**item, "day": None, "start": None, "table": None})
                 continue
             start = ctx.local(match.scheduled_start)
