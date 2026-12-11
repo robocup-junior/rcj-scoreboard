@@ -295,6 +295,70 @@ def test_hide_and_grey_chips_set_the_state_of_each_list_row(host_client, w):
         assert shown == expected, grey
 
 
+def test_the_published_chips_grey_what_is_in_none_of_the_states_switched_on(host_client, w):
+    # m1: published, changed since (its snapshot differs); m2: published as it is.
+    w.m1.published_snapshot = {"start": None}
+    w.m1.save()
+    internal = MatchFactory(
+        stage=w.m1.stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(w.t, 10),
+        duration=MIN25,
+        visibility="internal",
+    )
+    rows = {
+        "changed": f"match:{w.m1.pk}",
+        "published": f"match:{w.m2.pk}",
+        "internal": f"match:{internal.pk}",
+        "draft": f"event:{event(w.t, name='Draft', hour=11, published_at=None).pk}",
+        "live": f"event:{event(w.t, name='Live', hour=12).pk}",
+    }
+
+    def states(**query):
+        html = host_client.get(page(w.t, view="list", **query)).content.decode()
+        found = {
+            name: re.search(rf'data-item="{item}" data-state="(\w+)"', html).group(1)
+            for name, item in rows.items()
+        }
+        on = set(re.findall(r'data-pub-chip="(\w+)" aria-pressed="true"', html))
+        return found, on
+
+    assert states() == (dict.fromkeys(rows, "show"), set())
+    assert states(pub="not") == (
+        {
+            "changed": "grey",
+            "published": "grey",
+            "internal": "show",
+            "draft": "show",
+            "live": "grey",
+        },
+        {"not"},
+    )
+    assert states(pub="published,changed") == (
+        {
+            "changed": "show",
+            "published": "show",
+            "internal": "grey",
+            "draft": "grey",
+            "live": "show",
+        },
+        {"published", "changed"},
+    )
+    # "Review on the calendar" switches on what waits for Publish.
+    assert states(review=1) == (
+        {
+            "changed": "show",
+            "published": "grey",
+            "internal": "show",
+            "draft": "show",
+            "live": "grey",
+        },
+        {"not", "changed"},
+    )
+
+
 def test_an_old_league_link_hides_the_other_leagues(host_client, w):
     html = host_client.get(
         page(w.t, view="day", date=w.t.start_date.isoformat(), league=w.ir.pk)
@@ -318,9 +382,11 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert "Clear selection" not in html  # Unselect all sits in the selection bar
     assert "Open &amp; closed times&hellip;" in html and "Hours&hellip;" not in html
     assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
-    assert html.index("Select all") < html.index(
-        "Publish drafts"
-    )  # publish sits in the selection bar
+    assert "Publish drafts" not in html  # retired: Publish sits beside Select all
+    tools = html.split('aria-label="Calendar tools"')[1].split("data-selbar")[0]
+    assert tools.index("data-select-all") < tools.index("data-calendar-publish")
+    assert tools.index("data-calendar-publish") < tools.index("data-select-area")
+    assert "data-calendar-publish" not in html.split("data-selbar")[1]  # one Publish button
 
 
 # --- the old URLs ---------------------------------------------------------------------------

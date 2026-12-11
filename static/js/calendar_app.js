@@ -42,7 +42,7 @@
 
   const S = {
     view: INIT.view, level: INIT.level, day: INIT.day,
-    chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
+    chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers, pub: new Set(INIT.pub || []),
     sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null,
     show: SHOW_GROUPS[INIT.show] ? INIT.show : '', col: null,
     // The Show pick list (?show=): "soccer:<league>" / "rescue:<league>" (the fields serving it),
@@ -51,6 +51,12 @@
     newCols: null,
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
+  // "Review on the calendar" (the publish bar, core/publish/bar.py): ?review=1 switched the
+  // published chips on (the server read it too); ?focus= names the most urgent item. Read before
+  // the first syncUrl rewrites the address.
+  const QS = new URLSearchParams(location.search);
+  const REVIEW = STAGE == null && !VENUE && !WINDOW && !RO && QS.has('review') ? { focus: QS.get('focus') || '' } : null;
+  let FLASH = new Set(); // the keys blinking after "Review on the calendar"
   const bulk = [];
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -99,17 +105,24 @@
     if (S.teams.size && !teamIds.some((t) => S.teams.has(t))) s.push(S.hideOthers ? 'hide' : 'grey');
     return worst(s);
   }
+  /* The published chips (core/calendar/filters.py PUB_CHIPS): with any on, an item whose publish
+     state is in none of them is greyed; a run has no publish state. */
+  const PUB_CHIPS = { not: ['internal', 'draft'], published: ['published'], changed: ['changed'] };
+  const pubState = (it) => (!S.pub.size || [...S.pub].some((k) => PUB_CHIPS[k].includes(it.pub)) ? 'show' : 'grey');
   /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). A copy of
      a calendar item in a person's or team's column (kind 'item') follows the item's scope. */
-  const matchState = (m) => (HIDE && HIDE === mkey(m) ? 'hide' : m.scope ? eventState(m) : !LG[m.league] ? 'show'
+  const matchState = (m) => (HIDE && HIDE === mkey(m) ? 'hide' : m.scope ? eventState(m) : worst([pubState(m), !LG[m.league] ? 'show'
     : STAGE != null && m.stage !== STAGE ? 'grey'
-    : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean)));
+    : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean))]));
   function covered(scope) {
     return D.teams.filter((t) => scope.teams.includes(t.id) || scope.leagues.includes(t.league) ||
       scope.disciplines.includes(LG[t.league].discipline));
   }
   function eventState(e) {
     if (HIDE && HIDE === 'event:' + e.id) return 'hide'; // the page draws it as the proposed item
+    return worst([pubState(e), scopeState(e)]);
+  }
+  function scopeState(e) { // the event under the league and team filters
     const sc = e.scope;
     if (sc.kind === 'competition') return 'show';
     const teams = covered(sc);
@@ -149,6 +162,7 @@
     if (hide.length) p.set('hide', hide.join(','));
     if (grey.length) p.set('grey', grey.join(','));
     [...S.teams].forEach((t) => p.append('team', t));
+    if (S.pub.size) p.set('pub', [...S.pub].join(','));
     if (S.hideOthers) p.set('others', 'hide');
     if (VENUE && S.show) p.set('sport', S.show);
     if (VENUE && S.picks.size) p.set('show', [...S.picks].join(','));
@@ -636,7 +650,7 @@
       for (const x of mine) side.set(x.k, lay.get(x.k));
     }
     drawProposed(body, day, cols, side);
-    const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
+    const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '') + (FLASH.has('event:' + e.id) ? ' flash' : '');
     const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
     function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
       const ed = e.edit && e.segments.length === 1 && !WINDOW;
@@ -730,7 +744,7 @@
       const c = colOf(m.table), st = matchState(m), px = m.dur * PXM - 1, L = side.get(m);
       const where = TBL[m.table].name, teams = teamsText(m);
       const inner = c.w - (D.by === 'people' ? 10 : 1), w = inner / L.n;
-      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.cancelled ? ' cancelled' : '') + (S.sel.has(key) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.cancelled ? ' cancelled' : '') + (S.sel.has(key) ? ' sel' : '') + (FLASH.has(key) ? ' flash' : '') + (st === 'grey' ? ' dim' : ''),
         role: 'button', tabindex: '0', 'data-key': key, draggable: m.edit && !WINDOW ? 'true' : null,
         'aria-label': m.code + (m.cancelled ? ' (cancelled)' : '') + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
         title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
@@ -1601,7 +1615,8 @@
       lc.textContent = 'Leagues: ' + (shown.length === D.leagues.length ? 'all'
         : shown.length <= 2 && shown.length ? shown.map((l) => l.abbrev).join(', ') : shown.length + ' of ' + D.leagues.length);
     }
-    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size);
+    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size || S.pub.size);
+    $$('[data-pub-chip]').forEach((b) => b.setAttribute('aria-pressed', S.pub.has(b.dataset.pubChip) ? 'true' : 'false'));
   }
   /* The Leagues pick list: the ticked leagues are shown, the others greyed (or hidden with "Hide
      the other leagues"); none ticked is every league. In the URL as before: grey= / hide= l:<id>. */
@@ -1628,12 +1643,13 @@
       if (!it) continue;
       const st = itemState(it);
       li.hidden = st === 'hide'; li.classList.toggle('is-grey', st === 'grey'); li.dataset.state = st;
+      li.classList.toggle('flash', FLASH.has(li.dataset.item));
     }
     for (const day of $$('[data-list-day]')) {
       const rows = $$('[data-item]', day);
       const shown = rows.filter((r) => !r.hidden).length;
       day.hidden = (S.day !== 'tour' && day.dataset.listDay !== S.day)
-        || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length > 0);
+        || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length + S.pub.size > 0);
     }
   }
   function counts() { // a copy in a person's or team's column counts once, as the item it shows
@@ -1675,12 +1691,42 @@
     if (D.by === 'team') { syncUrl(); reload(); } else renderAll();
   }
   function clearFilters(includeDay) {
-    S.chips = {}; S.teams.clear(); S.hideOthers = false;
+    S.chips = {}; S.teams.clear(); S.hideOthers = false; S.pub.clear();
     if (includeDay === true) { S.day = 'tour'; syncDaySelect(); }
     $$('[data-team], [data-league]').forEach((b) => { b.checked = false; });
     $('[data-hide-others]').checked = false; $('[data-league-others]').checked = false;
     for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
     filtered();
+  }
+  /* The publish bar's items: what Publish would change (core/publish/bar.py counts the same):
+     published matches changed since, calendar items not published or changed since. */
+  function pendingKeys() {
+    return realMatches().filter((m) => m.edit && m.pub === 'changed').map(mkey)
+      .concat(realEvents().filter((e) => e.publishable && (e.pub === 'draft' || e.pub === 'changed')).map((e) => 'event:' + e.id));
+  }
+  // When an item starts ("YYYY-MM-DD hh:mm"; "" without a time), to find the first of a list.
+  const whenOf = (key) => {
+    const it = key.startsWith('event:') ? EVENT[key.slice(6)] : MATCH[key];
+    const seg = it && (it.segments ? it.segments[0] : it.day ? { day: it.day, start: it.start } : null);
+    return seg ? seg.day + ' ' + hhmm(seg.start) : '';
+  };
+  /* "Review on the calendar": the waiting items selected and blinking; the most urgent one (or
+     the first) in view, on its day unless the whole tournament is shown. False when nothing
+     waits (nothing drawn yet). */
+  function review(focus) {
+    const keys = pendingKeys();
+    if (!keys.length) return false;
+    keys.forEach((k) => S.sel.add(k));
+    FLASH = new Set(keys);
+    const timed = keys.filter(whenOf).sort((a, b) => (whenOf(a) < whenOf(b) ? -1 : whenOf(a) > whenOf(b) ? 1 : 0));
+    const first = keys.includes(focus) ? focus : timed[0] || keys[0];
+    const day = whenOf(first).slice(0, 10);
+    if (S.day !== 'tour' && day && D.days.some((d) => d.date === day)) { S.day = day; syncDaySelect(); }
+    renderAll();
+    const el = S.view === 'list' ? $('[data-item="' + first + '"]') : $('[data-calendar-host] [data-key="' + first + '"]');
+    if (el) el.scrollIntoView({ block: 'center', inline: 'center' });
+    setTimeout(() => { FLASH = new Set(); $$('.flash').forEach((x) => x.classList.remove('flash')); }, 3000);
+    return true;
   }
   /* Show by and the People filters: a new history entry once the data arrived; a failure falls
      back to loading the page with that query (it shows the error or the sign-in page). */
@@ -1776,6 +1822,11 @@
     });
     $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; filtered(); });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
+    $$('[data-pub-chip]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.pubChip;
+      S.pub.has(k) ? S.pub.delete(k) : S.pub.add(k);
+      filtered();
+    }));
     $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
     const paintBtn = $('[data-paint-btn]');
@@ -1902,19 +1953,21 @@
     // One Publish button, as big as the others in the bar; what to do opens from it as a small menu.
     const box = $('[data-calendar-publish]');
     if (!box) return;
-    const go = $('[data-pub-open]', box), menu = $('[data-pub-menu]', box);
+    const go = $('[data-pub-open]', box), menu = $('[data-pub-menu]', box), pending = $('[data-pub-pending]', menu);
     const picked = () => selection().filter((s) => (s.kind === 'match' && s.item.edit) || (s.kind === 'event' && s.item.publishable));
     const open = (on) => { menu.hidden = !on; go.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { const f = $('[role="menuitem"]:not([disabled])', menu); if (f) f.focus(); } };
     const sync = () => {
       const n = picked().length;
       go.replaceChildren('Publish', ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []), ' ', h('span', { class: 'cal2-caret', 'aria-hidden': 'true' }, '\u25BE'));
       $$('[data-pub-verb]', menu).forEach((b) => { b.disabled = n === 0; });
+      pending.disabled = !pendingKeys().length;
       // The placeholder settings only matter while a selected match still has an open side.
       const openSide = picked().some((s) => s.kind === 'match' && s.item.pending);
       $$('[data-pub-open-side]', menu).forEach((b) => { b.hidden = !openSide; });
     };
     root.addEventListener('rcj-calendar-selection', sync);
     go.addEventListener('click', (e) => { e.stopPropagation(); open(menu.hidden); });
+    pending.addEventListener('click', () => { open(false); pendingKeys().forEach((k) => S.sel.add(k)); refreshSel(); go.focus(); });
     document.addEventListener('click', (e) => { if (!box.contains(e.target)) open(false); });
     box.addEventListener('keydown', (e) => {
       if (menu.hidden) return;
@@ -2048,5 +2101,5 @@
         : !D.matches.length && !D.events.length ? 'Nothing is published yet.' : '';
       note.hidden = !note.textContent;
     });
-  } else renderAll();
+  } else if (!(REVIEW && review(REVIEW.focus))) renderAll();
 })();

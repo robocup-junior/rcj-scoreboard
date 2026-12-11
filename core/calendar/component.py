@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from django.template.loader import render_to_string
 
 from core.calendar.feed import minutes
-from core.calendar.filters import HIDE, SHOW, event_state, match_state, parse
+from core.calendar.filters import HIDE, PUB_LABELS, SHOW, event_state, match_state, parse
 from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.models import tournament_tz
@@ -103,6 +103,7 @@ def app_page_context(
         state.chips.clear()
         state.teams.clear()
         state.hide_others = False
+        state.pub.clear()
     state.teams &= set(teams)
     days = [d["date"] for d in data["days"]]
     if stage is not None:
@@ -188,6 +189,8 @@ def app_page_context(
         ],
         "team_picked": sorted(state.teams),
         "team_attrs": {"data-team": ""},
+        # The published chips beside the Leagues and Teams filters: (key, label, switched on).
+        "pub_chips": [(key, label, key in state.pub) for key, label in PUB_LABELS.items()],
         "return_to": return_to,
         "total_rows": sum(len(d["rows"]) for d in rows),
     }

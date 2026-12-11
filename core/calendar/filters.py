@@ -5,10 +5,13 @@ Three states per chip: shown, greyed, hidden. A discipline chip (``d:soccer``) a
 teams to focus on: what does not involve one of them is greyed, or hidden when "hide the
 others" is on. A match is judged by its own teams; an event by the teams in its scope, so the
 team filter keeps every event tied to the team or to its league, its discipline or the whole
-tournament. The browser applies the same rules (``static/js/calendar_app.js``): keep the two in
-step.
+tournament. The published chips (``Not published``, ``Published``, ``Changed since published``)
+grey what is in none of the states switched on; an item without a publish state (a run) is in
+none. The browser applies the same rules (``static/js/calendar_app.js``): keep the two in step.
 
-Query string: ``hide=d:rescue,l:3``, ``grey=l:4``, ``team=5&team=6``, ``others=hide``.
+Query string: ``hide=d:rescue,l:3``, ``grey=l:4``, ``team=5&team=6``, ``others=hide``,
+``pub=not,changed``. ``review=1`` (the publish bar's "Review on the calendar") switches on the
+states that wait for Publish: ``Not published`` and ``Changed since published``.
 """
 
 from __future__ import annotations
@@ -20,16 +23,31 @@ from core.ids import parse_pk
 SHOW, GREY, HIDE = "show", "grey", "hide"
 _ORDER = {SHOW: 0, GREY: 1, HIDE: 2}
 
+#: The published chips: key -> the publish states (``pub`` of a match or calendar item) in it.
+PUB_CHIPS = {
+    "not": ("internal", "draft"),
+    "published": ("published",),
+    "changed": ("changed",),
+}
+PUB_LABELS = {
+    "not": "Not published",
+    "published": "Published",
+    "changed": "Changed since published",
+}
+#: What "Review on the calendar" switches on.
+REVIEW_PUB = ("not", "changed")
+
 
 @dataclass
 class FilterState:
     chips: dict = field(default_factory=dict)  # "d:soccer" / "l:12" -> grey | hide
     teams: set = field(default_factory=set)
     hide_others: bool = False
+    pub: set = field(default_factory=set)  # published chips switched on (PUB_CHIPS keys)
 
     @property
     def active(self) -> bool:
-        return bool(self.chips or self.teams)
+        return bool(self.chips or self.teams or self.pub)
 
     def chip(self, key) -> str:
         return self.chips.get(key, SHOW)
@@ -39,6 +57,7 @@ class FilterState:
             "chips": dict(self.chips),
             "teams": sorted(self.teams),
             "hideOthers": self.hide_others,
+            "pub": sorted(self.pub),
         }
 
 
@@ -51,6 +70,9 @@ def parse(get) -> FilterState:
                 state.chips[key] = value
     state.teams = {pk for t in get.getlist("team") if (pk := parse_pk(t)) is not None}
     state.hide_others = get.get("others") == "hide"
+    state.pub = {k for k in ",".join(get.getlist("pub")).split(",") if k in PUB_CHIPS}
+    if not state.pub and get.get("review"):
+        state.pub = set(REVIEW_PUB)
     return state
 
 
@@ -65,14 +87,30 @@ def state_of(state: FilterState, discipline, league_id, team_ids) -> str:
     return _worst(found)
 
 
+def pub_state(state: FilterState, item: dict) -> str:
+    """Greyed when published chips are on and the item's publish state is in none of them."""
+    if not state.pub:
+        return SHOW
+    pub = item.get("pub")
+    return SHOW if any(pub in PUB_CHIPS[k] for k in state.pub) else GREY
+
+
 def match_state(state: FilterState, match: dict, leagues: dict) -> str:
     league = leagues[match["league"]]
     teams = [t for t in (match["homeTeam"], match["awayTeam"]) if t]
-    return state_of(state, league["discipline"], league["id"], teams)
+    return _worst(
+        [state_of(state, league["discipline"], league["id"], teams), pub_state(state, match)]
+    )
 
 
 def event_state(state: FilterState, event: dict, leagues: dict, teams: dict) -> str:
-    """``teams``: id -> {"league": id}. An event for the whole competition is always shown."""
+    """``teams``: id -> {"league": id}. An event for the whole competition is always shown by
+    the league and team filters."""
+    return _worst([_scope_state(state, event, leagues, teams), pub_state(state, event)])
+
+
+def _scope_state(state: FilterState, event: dict, leagues: dict, teams: dict) -> str:
+    """The event's state under the league and team filters."""
     scope = event["scope"]
     if scope["kind"] == "competition":
         return SHOW
