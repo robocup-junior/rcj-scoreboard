@@ -1,0 +1,80 @@
+/* A4 portrait. Leave 10 mm on each edge for the printer. */
+#badge-settings { padding: 14px 18px; }
+#badge-settings p { margin: 10px 0 0; color: var(--ink-2); }
+.badge-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.badge-controls .form-control { width: 7rem; margin-top: 4px; }
+.badge-controls .form-check, #badge-count { margin: 0 0 7px; }
+#badge-count { margin-left: auto; font-weight: 600; }
+.badge-sheet {
+  --badge-w: 90mm;
+  --badge-h: 55mm;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, min(100%, var(--badge-w)));
+  justify-content: center;
+  max-width: 210mm;
+  padding: 10mm;
+  margin: 20px auto;
+  background: white;
+  box-shadow: 0 2px 8px #2c1a101a;
+}
+.name-tag {
+  container-type: size;
+  position: relative;
+  height: var(--badge-h);
+  outline: 1px dashed var(--dim);
+  outline-offset: -0.5px;
+  cursor: pointer;
+}
+.name-tag input { position: absolute; z-index: 1; top: 3mm; right: 3mm; margin: 0; }
+.name-tag:has(input:focus-visible) { outline: 2px solid var(--accent); z-index: 1; }
+.name-tag:has(input:not(:checked)) .tag-face { opacity: 0.35; }
+.tag-face {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2cqh;
+  height: 100%;
+  padding: 7cqh 5cqw;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font: 600 min(5cqw, 8cqh)/1.14 Arial, sans-serif;
+}
+.tag-face > * { max-width: 100%; }
+.tag-event {
+  width: 86%;
+  font-size: .79em;
+  letter-spacing: .04em;
+  color: var(--ink-2);
+}
+.tag-name {
+  font-size: 1.65em;
+  line-height: 1.05;
+  letter-spacing: -.025em;
+  margin-top: auto;
+}
+.tag-name:has(.visually-hidden) {
+  height: 1.05em;
+  width: 80%;
+  border-bottom: 1px solid currentColor;
+}
+.tag-role {
+  width: 100%;
+  margin-top: auto;
+  border-top: 2px solid var(--brand-orange);
+  padding-top: 4cqh;
+  font-weight: bold;
+  color: var(--accent);
+}
+@media screen and (max-width: 760px) {
+  .badge-sheet { padding: 8px; }
+}
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  .main > :not([data-swap-root]), [data-swap-root] > :not(.page),
+  .page > :not(.badge-sheet), .name-tag input, .name-tag:has(input:not(:checked)) {
+    display: none !important;
+  }
+  .badge-sheet { padding: 0; margin: 0; box-shadow: none; }
+  .name-tag { break-inside: avoid; }
+}

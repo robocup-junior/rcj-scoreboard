@@ -1,0 +1,47 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{% block page_title %}Print badges · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Print badges</span>{% endblock %}
+{% block tournament_heading %}Print badges{% endblock %}
+{% block tournament_actions %}
+  <a class="btn" href="{{ request.path }}{% querystring badges=None %}">Back to {{ back_label }}</a>
+  {% if badges %}<button type="submit" class="btn btn-primary" form="badge-settings">Print / Save as PDF</button>{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/badges.css' %}">
+{% if badges %}
+  <form id="badge-settings" class="panel">
+    <div class="badge-controls">
+      <label>Width (mm)
+        <input class="form-control" type="number" min="60" max="95" required value="90" id="badge-width">
+      </label>
+      <label>Height (mm)
+        <input class="form-control" type="number" min="40" max="135" required value="55" id="badge-height">
+      </label>
+      <label class="form-check">
+        <input type="checkbox" class="form-check-input" id="all-badges" checked>
+        All badges
+      </label>
+      <output id="badge-count" aria-live="polite"></output>
+    </div>
+    <p>Tick the badges to print. Write missing names on the blank lines. Print on A4 at 100% scale with headers and footers off, then cut along the dashed lines.</p>
+  </form>
+  <div class="badge-sheet">
+    {% for badge in badges %}
+      <label class="name-tag">
+        <input type="checkbox" class="form-check-input" checked>
+        <span class="tag-face">
+          <span class="tag-event">{{ tournament.name }}</span>
+          <strong class="tag-name">{% if badge.name %}{{ badge.name }}{% else %}<span class="visually-hidden">Blank name</span>{% endif %}</strong>
+          {% if badge.group %}<span class="tag-group">{{ badge.group }}</span>{% endif %}
+          <span class="tag-role">{{ badge.role }}</span>
+        </span>
+      </label>
+    {% endfor %}
+  </div>
+  <script src="{% static 'js/badges.js' %}" defer></script>
+{% else %}
+  <div class="panel"><div class="panel-empty">No badges to print. Check the filters on {{ back_label }}.</div></div>
+{% endif %}
+{% endblock %}
