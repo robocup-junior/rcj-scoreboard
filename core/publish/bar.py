@@ -20,6 +20,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
+from django.db.models import prefetch_related_objects
 from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
@@ -33,12 +34,14 @@ DEFAULT_SHORT_NOTICE_MINUTES = 60
 @dataclass(frozen=True)
 class Waiting:
     """An item waiting for Publish. ``key`` names it as the calendar does (``match:7``,
-    ``event:3``); ``changed_at`` is its last save."""
+    ``event:3``); ``changed_at`` is its last save. ``on_calendar`` is False for a match the
+    calendar does not draw (called off or withdrawn): it counts, but is never the urgent one."""
 
     key: str
     label: str
     start: dt.datetime | None
     changed_at: dt.datetime | None
+    on_calendar: bool = True
 
 
 @dataclass
@@ -92,7 +95,8 @@ def short_notice_minutes(tournament) -> int:
 
 def match_changes(tournament, league_ids):
     """``({stage id: count}, [Waiting])`` for published matches of those leagues whose working
-    values differ from the published snapshot."""
+    values differ from the published snapshot. A match's last change is its last save or its
+    newest referee, whichever is later: assigning a referee does not save the match."""
     from soccer.models import Match, MatchReferee
     from soccer.publish.snapshot import row_has_changes
 
@@ -131,12 +135,15 @@ def match_changes(tournament, league_ids):
     if not rows:
         return {}, []
     referees = defaultdict(list)
-    for match_id, referee_id, role in MatchReferee.objects.filter(
+    assigned: dict[int, dt.datetime] = {}
+    for match_id, referee_id, role, assigned_at in MatchReferee.objects.filter(
         match_id__in=[r["id"] for r in rows]
-    ).values_list("match_id", "referee_id", "role"):
+    ).values_list("match_id", "referee_id", "role", "assigned_at"):
         referees[match_id].append([referee_id, role])
+        assigned[match_id] = max(assigned.get(match_id, assigned_at), assigned_at)
     by_stage: dict[int, int] = defaultdict(int)
     waiting = []
+    off_calendar = {Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT}  # SoccerFeed.items
     for row in rows:
         row["referees"] = sorted(referees[row["id"]])
         updated_at = row.pop("updated_at")  # not a published value
@@ -148,7 +155,8 @@ def match_changes(tournament, league_ids):
                 key=f"match:{row['id']}",
                 label=row["code"].partition(":")[2] or row["code"],
                 start=row["scheduled_start"],
-                changed_at=updated_at,
+                changed_at=max(updated_at, assigned.get(row["id"], updated_at)),
+                on_calendar=row["status"] not in off_calendar,
             )
         )
     return dict(by_stage), waiting
@@ -178,25 +186,43 @@ def ago(delta: dt.timedelta) -> str:
     return f"{hours // 24} days ago"
 
 
-def build(tournament, editable_league_ids, *, events_ok=False, now=None) -> PublishBar:
+def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=None) -> PublishBar:
     """The bar for someone who may edit the schedule of ``editable_league_ids`` (and, with
-    ``events_ok``, the tournament's events); empty for everyone else."""
+    ``events_ok``, the events they may publish: a ``host`` every event, anyone else those that
+    touch one of their leagues, as on the calendar); empty for everyone else."""
     from core.models import tournament_tz
+    from core.team_events.service import event_league_ids
 
     if not editable_league_ids:
         return PublishBar()
     now = now or timezone.now()
     by_stage, waiting = match_changes(tournament, list(editable_league_ids))
     bar = PublishBar(changes=sum(by_stage.values()), changes_by_stage=by_stage)
-    if events_ok:  # events are tournament-wide
-        for row in publish_items.event_states(tournament):
-            if row.state not in (publish_items.DRAFT, publish_items.CHANGED):
-                continue
+    if events_ok:
+        rows = [
+            row
+            for row in publish_items.event_states(tournament)
+            if row.state in (publish_items.DRAFT, publish_items.CHANGED)
+        ]
+        if not host:  # what the scope check below reads, in two queries
+            prefetch_related_objects([row.event for row in rows], "leagues", "teams")
+            leagues, mine = list(tournament.leagues.all()), set(editable_league_ids)
+        for row in rows:
+            event = row.event
+            if not host and (
+                event.is_competition_wide
+                or not event_league_ids(
+                    event,
+                    leagues=leagues,
+                    team_league_ids={team.league_id for team in event.teams.all()},
+                )
+                & mine
+            ):
+                continue  # the calendar does not let them publish it (TeamEventsFeed)
             if row.state == publish_items.DRAFT:
                 bar.draft_events += 1
             else:
                 bar.changed_events += 1
-            event = row.event
             waiting.append(
                 Waiting(f"event:{event.pk}", event.name, event.starts_at, event.updated_at)
             )
@@ -208,7 +234,7 @@ def build(tournament, editable_league_ids, *, events_ok=False, now=None) -> Publ
         bar.newest = max(stamps)
         local = bar.newest.astimezone(tz)
         bar.newest_text = f"newest came in {ago(now - bar.newest)} ({local:%a %H:%M})"
-    bar.urgent = most_urgent(waiting, now)
+    bar.urgent = most_urgent([w for w in waiting if w.on_calendar], now)
     query = {"review": 1}
     if bar.urgent is not None:
         query["focus"] = bar.urgent.key

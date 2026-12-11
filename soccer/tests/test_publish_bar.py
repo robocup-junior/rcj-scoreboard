@@ -94,6 +94,38 @@ def test_the_bar_says_when_the_newest_change_came_in(world):
     ]
 
 
+def test_a_new_referee_is_the_newest_change_of_its_match(world):
+    """Assigning a referee does not save the match: the bar dates the change by the referee."""
+    from soccer.models import Match
+    from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
+
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    publish(world, m)
+    seat = MatchRefereeFactory(match=m, referee=RefereeFactory(tournament=world.t))
+    Match.objects.filter(pk=m.pk).update(updated_at=seat.assigned_at - dt.timedelta(hours=5))
+    now = seat.assigned_at + dt.timedelta(minutes=3)
+    bar = publish_bar.build(world.t, [world.league.pk], now=now)
+    assert bar.changes == 1 and bar.newest == seat.assigned_at
+    assert bar.newest_text.startswith("newest came in 3 min ago")
+
+
+def test_a_called_off_match_counts_but_is_never_the_most_urgent(world):
+    """The calendar does not draw a cancelled match, so the bar cannot point at it there."""
+    from soccer.models import Match
+
+    moved = _moved_published(world)  # 01, now at 16:00
+    off = world.match(2, home_team=world.mine, away_team=world.third)  # 02 at 15:00
+    publish(world, off)
+    resave(off, status=Match.Status.CANCELLED)
+    now = off.scheduled_start - dt.timedelta(hours=1)
+    bar = publish_bar.build(world.t, [world.league.pk], now=now)
+    assert bar.changes == 2 and bar.urgent.key == f"match:{moved.pk}"
+    publish(world, moved)
+    alone = publish_bar.build(world.t, [world.league.pk], now=now)
+    assert alone.changes == 1 and alone.urgent is None
+    assert "focus" not in alone.review_url
+
+
 def test_the_bar_links_the_most_urgent_item_and_review_to_the_calendar_and_goes_away(
     host_client, world
 ):
@@ -152,10 +184,37 @@ def test_events_count_with_the_real_publish_state(world):
     moved.fields.set([room(world.t, "Room C")])
     moved.starts_at = dt.datetime(2030, 3, 14, 11, tzinfo=dt.UTC)
     moved.save()
-    bar = publish_bar.build(world.t, [world.league.pk], events_ok=True)
+    bar = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
     assert (bar.draft_events, bar.changed_events) == (1, 1)
     assert bar.parts == ["1 change not published", "1 draft calendar item"]
     # Calendar items are urgent items too: the changed one starts first.
     assert bar.urgent.key == f"event:{moved.pk}" and bar.urgent_text == "Moved, Thu 11:00"
     draft.refresh_from_db()
     assert bar.newest == max(draft.updated_at, moved.updated_at)
+
+
+def test_a_committee_gets_only_the_events_it_may_publish(world):
+    """As on the calendar (TeamEventsFeed ``publishable``): a host every event; anyone else the
+    events that touch one of their leagues, never one for the whole competition."""
+    from core.models import League, TeamEvent
+    from core.tests.factories import LeagueFactory
+
+    rescue = LeagueFactory(tournament=world.t, league_type=League.Type.RESCUE)
+
+    def event(name, leagues):
+        row = TeamEvent.objects.create(
+            tournament=world.t,
+            name=name,
+            starts_at=dt.datetime(2030, 3, 14, 12, tzinfo=dt.UTC),
+            ends_at=dt.datetime(2030, 3, 14, 13, tzinfo=dt.UTC),
+        )
+        row.leagues.set(leagues)
+        return row
+
+    ours = event("Soccer briefing", [world.league])
+    event("Rescue briefing", [rescue])
+    event("Opening", [])
+    committee = publish_bar.build(world.t, [world.league.pk], events_ok=True)
+    assert committee.draft_events == 1 and committee.urgent.key == f"event:{ours.pk}"
+    host = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
+    assert host.draft_events == 3
