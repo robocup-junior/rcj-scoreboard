@@ -31,7 +31,9 @@ from soccer.models import (
 )
 from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
+from soccer.schedule import warnings as registry
 from soccer.schedule.problems import team_overlaps
+from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services.advance import advance_state
 from soccer.stages.withdrawals import open_matches_of
 
@@ -53,6 +55,8 @@ class SoccerData:
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
     withdrawn_open: list = field(default_factory=list)
+    #: Matches without a time that only fit by breaking a team's rest (REQ-SSC-027).
+    rest_predictions: list = field(default_factory=list)
 
 
 def _withdrawn_with_open_matches(stages) -> list:
@@ -166,6 +170,7 @@ def load(ctx: TodoContext) -> SoccerData:
             for league in leagues
         },
         double_booked=team_overlaps(ctx.tournament),
+        rest_predictions=predicted_rest_problems(ctx.tournament, stages),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
         # Only people with a role read the unpublished-changes count (V8-20).
@@ -266,6 +271,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     for index, stage in enumerate(stages):
         out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
     out.extend(_double_booked_items(league, stages, ctx, data))
+    out.extend(_rest_prediction_items(league, stages, ctx, data))
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
     out.extend(_referee_conflict_items(league, stages, ctx, data))
@@ -469,6 +475,57 @@ def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:
                 cap=Cap.SCHEDULE_EDIT,
                 required=True,
                 due=first.scheduled_start,
+                done=False,
+            )
+        )
+    return out
+
+
+def _rest_prediction_items(league, stages, ctx, data) -> list[TodoItem]:
+    """ "M7 only fits if a team is dangerously close to its other match" (REQ-SSC-027).
+
+    A match without a time squeezed between matches that have one, predicted from the stored
+    times (``soccer.schedule.rest_prediction``). Low priority: optional and undated. It goes
+    when the match gets a time or the matches around it move.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for prediction in data.rest_predictions:
+        match = prediction.match
+        if match.stage_id not in stage_index:
+            continue
+        index = stage_index[match.stage_id]
+        stage = stages[index]
+        minutes = match.stage.league.tournament.schedule_template.rest_threshold_minutes
+        if match.stage.league.tournament.schedule_template.autoplace_enabled:
+            url = reverse(
+                "soccer:stage_rest_clashes",
+                kwargs={"slug": ctx.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+            )
+            how = "Pick one of the suggested slots, or move the matches around it."
+        else:
+            url = reverse(
+                "soccer:match_schedule",
+                kwargs={"slug": ctx.tournament.slug, "number": match.number},
+            )
+            how = "Give it a time by hand, or move the matches around it."
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:rest_prediction:{match.pk}",
+                league=league,
+                stage=stage,
+                phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 8,
+                step="rest_prediction",
+                title=f"{match.code} {registry.get(registry.TEAM_REST).only_fits}",
+                hint=(
+                    f"Not scheduled yet. Between {prediction.after.astimezone(ctx.tz):%a %H:%M} "
+                    f"and {prediction.before.astimezone(ctx.tz):%a %H:%M} there is room for the "
+                    f"match, but not for {minutes} minutes of rest before and after it. {how}"
+                ),
+                url=url,
+                cap=Cap.SCHEDULE_EDIT,
+                required=False,
+                due=None,
                 done=False,
             )
         )
