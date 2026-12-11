@@ -454,7 +454,7 @@ def test_the_person_page_asks_before_taking_hours_from_under_an_assigned_match(
     assert assigned.match.code in str(response.context["form"].errors["confirm_availability"])
     assert person.availability.filter(starts_at__date=_day(t, 0)).exists()  # not saved
     response = _person_page(
-        host_client, t, person, available_days=[iso1], confirm_availability="on"
+        host_client, t, person, available_days=[iso1], confirm_availability="keep"
     )
     assert response.status_code == 302
     assert not person.availability.filter(starts_at__date=_day(t, 0)).exists()
@@ -468,7 +468,7 @@ def test_another_sports_committee_cannot_take_hours_from_a_referees_assigned_mat
     t, person = assigned.tournament, assigned.person
     give_role(person, permission_role(t, "rescue.judge"))  # opens their page to Rescue
     iso1 = _day(t, 1).isoformat()
-    data = person_page_data(person, available_days=[iso1], confirm_availability="on")
+    data = person_page_data(person, available_days=[iso1], confirm_availability="keep")
     url = reverse("tournament:person_edit", kwargs={"slug": t.slug, "pk": person.pk})
 
     response = client_for("rescue.committee").post(url, data)
@@ -677,7 +677,7 @@ def test_an_overnight_edit_asks_before_leaving_a_match_uncovered(host_client, as
     assert match.code in str(response.context["form"].errors["confirm_availability"])
     assert _local(person) == [f"{_day(t, 0):%d} 20:00-12:00"]
 
-    response = _person_page(host_client, t, person, confirm_availability="on", **edit)
+    response = _person_page(host_client, t, person, confirm_availability="keep", **edit)
     assert response.status_code == 302
     assert _local(person) == [f"{_day(t, 0):%d} 20:00-00:00", f"{second_day:%d} 08:00-09:00"]
 

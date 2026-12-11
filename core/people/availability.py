@@ -252,21 +252,38 @@ def wanted_windows(person, picks, days) -> list[tuple[datetime.datetime, datetim
     return [*kept, *add]
 
 
+def _hours_change(person, picks, days):
+    """``(referee, data, current)`` for saving ``picks`` on ``days``: the person's referee
+    add-on with their windows as stored and as they would be; ``None`` for no referee."""
+    from core.referees.csv_import import current_data, windows_to_iso
+    from soccer.models import Referee
+
+    referee = Referee.objects.filter(person=person).select_related("person").first()
+    if referee is None:
+        return None
+    current = current_data(referee)
+    data = {**current, "windows": windows_to_iso(wanted_windows(person, picks, days))}
+    return referee, data, current
+
+
 def availability_problems(person, picks, days) -> list[str]:
     """The scheduled match assignments that saving ``picks`` on ``days`` would leave outside the
     person's hours, as messages (empty when safe, or when they are no referee). Counts only
     problems the change creates: one assignment already outside the hours is not reported. The
     one check the application, the person page and the referee CSV import share
     (``core.referees.csv_import.assignment_problems``)."""
-    from core.referees.csv_import import assignment_problems, current_data, windows_to_iso
-    from soccer.models import Referee
+    from core.referees.csv_import import assignment_problems
 
-    referee = Referee.objects.filter(person=person).select_related("person").first()
-    if referee is None:
-        return []
-    current = current_data(referee)
-    data = {**current, "windows": windows_to_iso(wanted_windows(person, picks, days))}
-    return assignment_problems(referee, data, current)
+    change = _hours_change(person, picks, days)
+    return assignment_problems(*change) if change else []
+
+
+def uncovered_assignments(person, picks, days) -> list:
+    """The ``MatchReferee`` rows behind :func:`availability_problems`."""
+    from core.referees.csv_import import broken_assignments
+
+    change = _hours_change(person, picks, days)
+    return broken_assignments(*change) if change else []
 
 
 def availability_blocks(person, picks, days) -> tuple[set[datetime.date], list[str]]:
