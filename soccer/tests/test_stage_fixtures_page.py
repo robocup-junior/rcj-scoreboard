@@ -110,10 +110,7 @@ def test_withdrawal_is_a_link_to_the_team_page_never_a_checkbox_or_form(host_cli
         "tournament:team_edit",
         kwargs={"slug": rr.league.tournament.slug, "abbrev": rr.league.abbrev, "pk": team.pk},
     )
-    assert (
-        f'<a class="fx2-link" href="{team_page}" title="Opens the team page">Withdraw&hellip;</a>'
-        in body
-    )
+    assert f'<a class="fx2-link" href="{team_page}">Withdraw&hellip;</a>' in body
     entry = rr.entries.get(team=team)
     withdraw = reverse("tournament:entry_withdraw", kwargs={**_kw(rr), "eid": entry.pk})
     assert withdraw not in body
