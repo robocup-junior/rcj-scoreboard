@@ -228,7 +228,7 @@ class LeagueForm(forms.ModelForm):
             "two teams play a match against each other. Cannot be changed after the league is "
             "created."
         ),
-        widget=PickList(single=True, label="What does this league play?"),
+        widget=PickList(single=True, start_empty=True, label="What does this league play?"),
     )
     points_win = forms.IntegerField(
         initial=SOCCER_POINTS_WIN_DEFAULT,

@@ -171,6 +171,7 @@ def test_a_new_league_asks_what_it_plays_with_no_answer_picked():
     field = form["league_type"]
     assert field.label == "What does this league play?"
     assert field.value() is None  # not Soccer by default: the host answers first
+    assert "checked" not in str(field)  # the pick list ticks no row either
     assert form.fields["league_type"].choices == [
         ("rescue", "Rescue (score-based)"),
         ("onstage", "OnStage (score-based)"),
