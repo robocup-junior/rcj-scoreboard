@@ -32,10 +32,6 @@ class TeamHit:
     missing: list[str]
     contacts: list[tuple[str, str]] = field(default_factory=list)  # (kind, email)
 
-    @property
-    def missing_text(self) -> str:
-        return ", ".join(self.missing) if self.missing else "nothing"
-
 
 @dataclass
 class Recipients:

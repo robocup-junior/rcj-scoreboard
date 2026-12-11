@@ -13,8 +13,6 @@ from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.models import TeamContact
 
-MESSAGING_FIELDS = ("discord_handle", "phone")
-
 
 def contacts_to_purge(tournament):
     """Contacts whose Discord/phone an archive of ``tournament`` would delete."""

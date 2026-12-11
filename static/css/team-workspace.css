@@ -15,7 +15,7 @@
 .team-portal-heading > .btn { flex: none; }
 .team-portal-heading h1 + p, .team-section-heading p { margin-top: 7px; }
 .team-portal-columns { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap: 24px; align-items: start; }
-.team-schedule, .team-task-section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.team-schedule { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .team-schedule-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .team-schedule-heading h2 { font-size: 16px; letter-spacing: 0; }
 .team-schedule-heading > span { color: var(--ink-2); font-size: 11.5px; overflow-wrap: anywhere; }
@@ -47,13 +47,7 @@
 .team-task h3 { color: var(--ink); overflow-wrap: anywhere; }
 .team-task p { margin-top: 5px; font-size: 12px; }
 .team-task-action { font-size: 12px; font-weight: 600; min-width: 88px; text-align: right; flex: 0 0 95px; }
-.team-task-state { display: inline-block; padding: 2px 7px; margin-top: 9px; border: 1px solid var(--line); background: var(--bg); border-radius: 4px; font-size: 11px; color: var(--ink-2); }
-.team-task-state.is-open { color: var(--accent); background: #fff4e9; border-color: #eac5ad; }
-.team-task-state.is-complete { color: #236140; background: #eff8f0; border-color: #bdd7c5; }
 .team-task.is-unavailable { background: var(--bg); }
-.team-task.is-unavailable > .team-task-state { flex: none; }
-.team-shared-files { padding: 20px; background: #faf8f5; border-top: 1px solid var(--line); }
-.team-shared-files p { margin: 5px 0 14px; font-size: 12px; }
 .team-editor { max-width: 1120px; }
 .team-section-heading { margin-bottom: 20px; }
 .team-section-heading p { font-size: 13px; }
