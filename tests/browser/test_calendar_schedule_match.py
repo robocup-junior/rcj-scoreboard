@@ -121,3 +121,47 @@ def test_schedule_automatically_asks_in_the_notice_then_schedules_it_anyway(
     assert match.scheduled_start == start and match.field == field
     assert asked == [set(), {registry.SHORT_NOTICE}]
     assert Match.objects.filter(pk=match.pk, version=1).exists()
+
+
+@pytest.mark.console_errors_ok("the confirmation's first answer is a 409 the panel shows")
+def test_the_notice_goes_when_the_match_changes_while_it_asks(host_page, smoke, monkeypatch):
+    """A Schedule it anyway confirmation belongs to the match at the version it was asked for:
+    a change to the match (here its Important value) drops the notice and its confirmation."""
+    page = host_page
+    t = smoke.tournament
+    field = FieldFactory(tournament=t, name="Table Q")
+    match = MatchFactory(
+        stage=smoke.stage,
+        home_team=TeamFactory(league=smoke.league),
+        away_team=TeamFactory(league=smoke.league),
+        scheduled_start=None,
+        field=None,
+        duration=dt.timedelta(minutes=30),
+    )
+    start = _at(t, 0, 10)
+    asked = []
+
+    def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
+        asked.append(set(confirmed_kinds))
+        raise ScheduleChangeError(
+            ["Starts in less than 30 minutes from now."],
+            needs_confirm=True,
+            confirm_kinds={registry.SHORT_NOTICE},
+            level=registry.AMBER,
+            proposed_placement=type(
+                "Placement", (), {"start": start, "field": field, "assignments": []}
+            )(),
+        )
+
+    monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
+    page.goto(_old_url(match))
+    panel = page.locator("[data-match-panel]")
+    panel.get_by_role("button", name="Schedule automatically").click()
+    notice = panel.locator("[data-mp-notice]")
+    expect(notice).to_be_visible()
+
+    pick(panel.locator("[data-mp-importance]"), "Important")
+    expect(page.locator("[data-toast]")).to_contain_text("Important is Important")
+    expect(notice).to_be_hidden()
+    match.refresh_from_db()
+    assert match.scheduled_start is None and asked == [set()]

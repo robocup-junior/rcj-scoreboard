@@ -1587,7 +1587,7 @@
     const items = S.rounds.size ? waiting.filter((m) => S.rounds.has(m.groupKey)) : waiting;
     // The tray stays while its Rounds filter hides all: the list says so and the filter can be changed.
     tray.hidden = !waiting.length || S.view !== 'calendar';
-    $('[data-tray-none]').hidden = items.length > 0;
+    $('[data-tray-none]').hidden = !(S.rounds.size && waiting.length && !items.length);
     // Played matches taken off the calendar sit at the top under their own heading.
     const played = [], rest = [];
     for (const m of items) (m.kind === 'match' && m.done ? played : rest).push(m);
@@ -2068,7 +2068,8 @@
     const box = $('[data-match-panel]');
     if (!box || WINDOW || RO) return;
     const notice = $('[data-mp-notice]', box), auto = $('[data-mp-auto]', box), anyway = $('[data-mp-anyway]', box);
-    let shown = null, pending = null; // the match shown; the confirmation the notice offers
+    // The match shown; the confirmation the notice offers, for the match and version it was asked for.
+    let shown = null, pending = null;
     const current = () => {
       const s = selection();
       return s.length === 1 && s[0].kind === 'match' && s[0].item.edit && s[0].item.importance != null ? s[0].item : null;
@@ -2077,7 +2078,8 @@
     function sync() {
       const m = current();
       box.hidden = !m;
-      if (!m || !shown || shown.id !== m.id) hideNotice();
+      // A notice answers for one match at one version: another match, or this one changed, drops it.
+      if (!m || (pending && (pending.id !== m.id || pending.version !== m.version))) hideNotice();
       shown = m;
       if (!m) return;
       $('[data-mp-title]', box).textContent = m.code + ' · ' + teamsText(m);
@@ -2095,13 +2097,16 @@
     });
     async function schedule(confirm) {
       if (!shown) return;
+      const asked = { id: shown.id, version: shown.version };
       hideNotice(); auto.disabled = true;
       try {
-        const r = await post(D.urls.resolve, { match: shown.id, version: shown.version, confirm: confirm || {} });
+        const r = await post(D.urls.resolve, { match: asked.id, version: asked.version, confirm: confirm ? { kinds: confirm.kinds, strong: confirm.strong } : {} });
         const j = r.json;
         if (r.status === 200 && j.ok) { toast(j.message || 'Saved', 'ok'); await reload(); return; }
         if (r.status === 409 && j.needs_confirm) {
-          pending = { kinds: j.kinds || [], strong: !!j.strong };
+          // The selection moved on while it asked: the question no longer fits what the panel shows.
+          if (!shown || shown.id !== asked.id || shown.version !== asked.version) return;
+          pending = { ...asked, kinds: j.kinds || [], strong: !!j.strong };
           notice.classList.toggle('alert-danger', pending.strong); notice.classList.toggle('alert-warning', !pending.strong);
           anyway.classList.toggle('btn-danger', pending.strong); anyway.classList.toggle('btn-primary', !pending.strong);
           $('[data-mp-notice-title]', box).textContent = pending.strong ? 'This needs a stronger confirmation' : 'This needs your confirmation';
@@ -2117,7 +2122,7 @@
       } finally { auto.disabled = false; }
     }
     auto.addEventListener('click', () => schedule());
-    anyway.addEventListener('click', () => { if (pending) schedule(pending); });
+    anyway.addEventListener('click', () => { if (pending && shown && pending.id === shown.id && pending.version === shown.version) schedule(pending); });
     $('[data-mp-cancel]', box).addEventListener('click', hideNotice);
     root.addEventListener('rcj-calendar-selection', sync);
   })();
