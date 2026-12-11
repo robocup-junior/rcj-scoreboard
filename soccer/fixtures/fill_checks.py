@@ -66,7 +66,8 @@ def fill_problems(stage, proposal, now=None) -> list[FillProblem]:
             scheduled_start__isnull=False,
             is_bye=False,
         )
-        .exclude(pk__in=[row.pk for row in rows])
+        # Rows the commit deletes or cancels: a regenerated round's surplus still holds teams.
+        .exclude(pk__in=[row.pk for row in (*rows, *proposal.dropped, *proposal.kept)])
         .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
         .select_related(
             "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"

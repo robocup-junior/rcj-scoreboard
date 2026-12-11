@@ -5,6 +5,8 @@ Organizers decide what happens to its open matches; they no longer hold up the n
 playing, without unlocking the team list (ST-039).
 """
 
+import datetime
+
 import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
@@ -19,8 +21,15 @@ from soccer.fixtures import (
     review_fixtures,
 )
 from soccer.fixtures.edits import warnings_for
-from soccer.models import STAGE_TYPE_SWISS, Match
-from soccer.tests.factories import make_soccer_stage, report_match
+from soccer.fixtures.fill_checks import fill_problems
+from soccer.models import STAGE_TYPE_SWISS, Match, MatchReferee
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeTeamConflictFactory,
+    make_soccer_stage,
+    report_match,
+)
 from soccer.views.swiss import build_next_round_plan
 
 pytestmark = pytest.mark.django_db
@@ -234,6 +243,56 @@ def test_regenerating_ignores_the_rounds_own_pairings_and_bye():
     # Had the round's own bye counted as a prior one, the bye would have moved.
     assert _bye_team_id(stage, 2) == bye_before
     assert [{m.home_team_id, m.away_team_id} for m in _regular(stage, 2)] == [pair_before]
+
+
+def _six_with_seed_2_withdrawn(league):
+    """Round 1 (1v2, 4v3, 5v6) paired at one time; regenerating without seed 2 pairs 1v3 in
+    the first row and 5v4 in the second, deletes the third and gives 6 the bye."""
+    stage = _swiss(league, n=6)
+    generate_swiss_round(stage)
+    start = datetime.datetime(2027, 7, 1, 9, 0, tzinfo=datetime.UTC)
+    for match in _regular(stage, 1):
+        match.scheduled_start, match.duration = start, datetime.timedelta(minutes=20)
+        match.save(update_fields=["scheduled_start", "duration"])
+    by_seed = {e.seed: e.team for e in stage.entries.all()}
+    _withdraw(stage.entries.get(seed=2))
+    return stage, by_seed, start
+
+
+def test_regenerating_keeps_a_referee_whose_team_stays_in_the_row(league):
+    stage, by_seed, _start = _six_with_seed_2_withdrawn(league)
+    first, second, _third = _regular(stage, 1)
+    stays = MatchRefereeFactory(match=first)  # seed 1 stays in the first row
+    RefereeTeamConflictFactory(referee=stays.referee, team=by_seed[1])
+    goes = MatchRefereeFactory(match=second)  # seed 5 is newly placed in the second row
+    RefereeTeamConflictFactory(referee=goes.referee, team=by_seed[5])
+
+    generate_swiss_round(stage, regenerate=True)
+
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert {first.home_team, first.away_team} == {by_seed[1], by_seed[3]}
+    assert {second.home_team, second.away_team} == {by_seed[5], by_seed[4]}
+    assert MatchReferee.objects.filter(pk=stays.pk).exists()
+    assert not MatchReferee.objects.filter(pk=goes.pk).exists()
+
+
+def test_regenerating_does_not_clash_with_the_rows_it_deletes(league):
+    stage, by_seed, start = _six_with_seed_2_withdrawn(league)
+    # Seed 5 moves from the third row (deleted) to the second, at the same time: no clash.
+    review = review_fixtures(stage, regenerate=True)
+    assert [p for p in fill_problems(stage, review.proposal) if p.kind == "team_overlap"] == []
+    # A real clash with a match that stays is still reported.
+    MatchFactory(
+        stage=make_soccer_stage(league=league)[0],
+        home_team=by_seed[3],
+        scheduled_start=start,
+        duration=datetime.timedelta(minutes=20),
+    )
+    review = review_fixtures(stage, regenerate=True)
+    [first, *_rest] = _regular(stage, 1)
+    clashes = [p for p in fill_problems(stage, review.proposal) if p.kind == "team_overlap"]
+    assert [p.code for p in clashes] == [first.code]
 
 
 def test_a_round_with_a_result_cannot_be_regenerated(host_client, league):
