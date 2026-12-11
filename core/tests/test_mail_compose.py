@@ -100,9 +100,8 @@ def test_the_screen_has_the_picker_the_tree_the_filter_and_the_four_buttons(
     html = world.c.get(_url(world)).content.decode()
     for text in (
         "Template",
-        "Saved texts",
-        "Your templates",
-        "System templates",
+        "Message templates the app uses",
+        "Other message templates",
         "Save as template…",
         "Manage templates",
         "Who gets it",
@@ -117,7 +116,10 @@ def test_the_screen_has_the_picker_the_tree_the_filter_and_the_four_buttons(
         "General volunteers",
     ):
         assert text in html, text
-    assert html.index("Saved texts") < html.index("Your templates") < html.index("System templates")
+    assert html.index("Message templates the app uses") < html.index("Other message templates")
+    for gone in ("Saved texts", "Your templates", "System templates", "Save as the saved text"):
+        assert gone not in html, gone
+    assert ">Save to</button>" in html
 
 
 def test_entry_points_prefill_the_rule(world):
