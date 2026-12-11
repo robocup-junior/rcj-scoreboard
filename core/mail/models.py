@@ -238,6 +238,15 @@ class OutboundEmail(models.Model):
         """The team's name now, else the name stored when the mail was sent."""
         return self.team.name if self.team_id else self.team_name
 
+    @property
+    def sports_label(self) -> str:
+        """The sport(s) the mail is about: its own sport, else those a notification records in
+        ``recipient_sports`` (a mail to teams of several sports has no single ``sport``)."""
+        from core.models import League
+
+        sports = {self.sport} if self.sport else set(self.payload.get("recipient_sports") or {})
+        return ", ".join(label for value, label in League.Type.choices if value in sports)
+
     def record_event(self, event: str, *, status: str | None = None) -> None:
         """Append a timestamped event and, if given and forward-moving,
         advance ``status``. Callers control "forward-moving" (e.g. the
