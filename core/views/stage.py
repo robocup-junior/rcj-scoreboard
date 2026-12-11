@@ -299,7 +299,8 @@ class StageCreateNextView(
     _StageFormMixin,
     CreateView,
 ):
-    """Create the stage after ``self.stage`` (the source), defaulting to a 4-team bracket."""
+    """Create the stage after ``self.stage`` (the source), defaulting to a 4-team bracket, or
+    after Swiss to the knockout ``series.finals_for`` its teams."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
     submit_label = "Create & advance"
@@ -314,13 +315,17 @@ class StageCreateNextView(
                 "seed_source_stage": self.stage.pk,
                 "third_place_match": True,
             }
+        size, third = 4, True
+        if self.stage.stage_type == STAGE_TYPE_SWISS:
+            teams = self.stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
+            size, third = series.finals_for(teams or self.league.teams.count())
         return {
             **super().get_initial(),
             "name": "Finals",
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
             "seed_source_stage": self.stage.pk,
-            "se_bracket_size": 4,
-            "third_place_match": True,
+            "se_bracket_size": size,
+            "third_place_match": third,
         }
 
     def get_form_title(self):

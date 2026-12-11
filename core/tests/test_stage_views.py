@@ -266,6 +266,27 @@ def swiss_source(league):
     return stage
 
 
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        # 4 teams play the Swiss: the Final, 1st v 2nd only.
+        (0, ("2", False)),
+        # 6 teams: the Final and the third-place match (3rd v 4th).
+        (2, ("2", True)),
+        # 9 teams: Semi-finals, Final and third-place match (a bracket of 4).
+        (5, ("4", True)),
+    ],
+)
+def test_next_stage_after_swiss_suggests_the_finals_for_its_teams(
+    host_client, swiss_source, extra, expected
+):
+    for i in range(extra):
+        team = TeamFactory(league=swiss_source.league, name=f"X{i}", start_number=10 + i)
+        StageEntryFactory(stage=swiss_source, team=team)
+    initial = host_client.get(_next_url(swiss_source)).context["form"].initial
+    assert (initial["se_bracket_size"], initial["third_place_match"]) == expected
+
+
 def test_a_swiss_stage_created_after_the_first_finishes_starts_with_its_teams_by_ranking(
     host_client, swiss_source
 ):

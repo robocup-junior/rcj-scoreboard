@@ -646,24 +646,40 @@ def config_plays_final(config) -> bool:
     )
 
 
-def next_row(rows: list[Row]) -> Row | None:
+def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
     """The row "Add stage" suggests after ``rows``, or ``None``: nothing is suggested after a
     stage that plays the final (no round robin, Swiss, semi-finals or quarter-finals after it).
     Only a default: every type stays on offer.
 
     After a stage that plays one round, the next round (Round of 16, then Quarter-finals, then
-    Semi-finals), and after Semi-finals the Final with the third-place tick on; after a stage
-    that is not a knockout, a knockout. The new row is named after its type (``DEFAULT_NAMES``);
-    the page swaps the name with the type until the host types one.
+    Semi-finals), and after Semi-finals the Final with the third-place tick on; after Swiss, the
+    knockout ``finals_for`` the teams the Swiss plays with (``team_count`` is the league's teams);
+    after another stage that is not a knockout, a knockout. The new row is named after its type
+    (``DEFAULT_NAMES``); the page swaps the name with the type until the host types one.
     """
     if rows and plays_final(rows[-1]):
         return None
+    if rows and rows[-1].kind == SWISS:
+        size, third = finals_for(team_counts(rows, team_count)[-1])
+        return new_row(KNOCKOUT, size=size, third=third)
     if not rows or rows[-1].kind != KNOCKOUT:
         return new_row(KNOCKOUT if rows else SWISS)
     teams = _knockout_teams(rows[-1].size, False)
     if teams <= 4:
         return new_row(KNOCKOUT, size="2", third=True)
     return new_row(KNOCKOUT, size=f"round:{teams // 2}")
+
+
+def finals_for(team_count: int | None) -> tuple[str, bool]:
+    """The knockout suggested after a Swiss of ``team_count`` teams, as a ``knockout_choices``
+    value and its third-place tick: up to 5 teams the Final (1st v 2nd), 6 to 8 the Final with
+    the third-place match (1st v 2nd and 3rd v 4th), more a bracket of 4 (Semi-finals, Final and
+    third-place match). When the count is not known yet (no teams), the bracket of 4."""
+    if team_count and team_count <= 5:
+        return "2", False
+    if team_count and team_count <= 8:
+        return "2", True
+    return "4", True
 
 
 def new_row(kind: str, **values) -> Row:
@@ -698,6 +714,7 @@ __all__ = [
     "copy_preview",
     "copy_series",
     "copy_sources",
+    "finals_for",
     "knockout_choices",
     "new_row",
     "next_row",

@@ -105,10 +105,12 @@
               </div>
             {% endif %}
             {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
+            {# A new row leaves the page only; a saved stage is deleted on its stage page. #}
+            {% if not row.stage_id %}<button class="btn btn-sm btn-outline-danger mt-2" type="submit" name="remove_row" value="{{ section.league.abbrev }}.{{ item.index }}" aria-label="Remove {% if item.first %}the first stage{% else %}stage {{ item.index|add:1 }}{% endif %}">Remove</button>{% endif %}
           </fieldset>
           {% endwith %}
         {% endfor %}
-        <button class="btn btn-sm btn-outline-primary" type="submit" name="add_stage" value="{{ section.league.abbrev }}">Add stage</button>
+        <button class="btn btn-sm btn-outline-primary" type="submit" name="add_stage" value="{{ section.league.abbrev }}" id="add-stage-{{ section.league.abbrev }}">Add stage</button>
         <a class="btn btn-sm btn-link" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=section.league.abbrev %}">Open {{ section.league.abbrev }}</a>
       </div>
     <button class="btn btn-primary" type="submit">Save</button>

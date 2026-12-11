@@ -155,3 +155,90 @@ def test_top_k_of_each_group_is_accepted_only_after_a_group_phase(previous, offe
     else:
         with pytest.raises(series.SeriesError, match="needs a group phase just before it"):
             series.check(rows)
+
+
+# -- Add and Remove stay on the page until Save (F05) -------------------------------------------
+
+
+def _posted_rows(response):
+    return [item["row"] for item in response.context["sections"][0]["rows"]]
+
+
+def test_remove_drops_only_that_new_row_and_saves_nothing(host_client, league):
+    series.apply_series(league, [series.Row(name="Opening", kind=series.SWISS, rounds=3)])
+    saved = league.stages.get()
+    response = host_client.post(
+        _url(league.tournament),
+        {
+            "save_league": "SR",
+            "remove_row": "SR.1",
+            "s.SR.0.id": str(saved.pk),
+            "s.SR.0.name": "Opening",
+            "s.SR.0.kind": "swiss",
+            "s.SR.0.rounds": "3",
+            "s.SR.1.name": "Final",
+            "s.SR.1.kind": "knockout",
+            "s.SR.1.size": "2",
+            "s.SR.2.name": "Extra",
+            "s.SR.2.kind": "round_robin",
+        },
+    )
+    assert response.status_code == 200
+    assert [row.name for row in _posted_rows(response)] == ["Opening", "Extra"]
+    assert list(league.stages.values_list("name", flat=True)) == ["Opening"]
+    assert response.context["focus"] == "add-stage-SR"
+
+
+def test_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_client, league):
+    series.apply_series(league, [series.Row(name="Opening", kind=series.SWISS, rounds=3)])
+    saved = league.stages.get()
+    post = {
+        "save_league": "SR",
+        "s.SR.0.id": str(saved.pk),
+        "s.SR.0.name": "Opening",
+        "s.SR.0.kind": "swiss",
+    }
+    html = host_client.post(_url(league.tournament), {**post, "add_stage": "SR"}).content.decode()
+    assert 'name="remove_row" value="SR.1"' in html
+    assert 'value="SR.0"' not in html
+    response = host_client.post(_url(league.tournament), {**post, "remove_row": "SR.0"})
+    assert [row.stage_id for row in _posted_rows(response)] == [saved.pk]
+    assert league.stages.filter(pk=saved.pk).exists()
+
+
+# -- the finals suggested after Swiss follow the teams (F06) ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("teams", "expected"),
+    [
+        (0, ("4", True)),  # not known yet: Semi-finals, Final and third place, as before
+        (4, ("2", False)),
+        (5, ("2", False)),  # up to 5: the Final, 1st v 2nd only
+        (6, ("2", True)),
+        (8, ("2", True)),  # 6 to 8: the Final and the third-place match, 3rd v 4th
+        (9, ("4", True)),  # more: Semi-finals, Final and third-place match
+    ],
+)
+def test_add_stage_after_swiss_suggests_the_finals_for_the_teams(teams, expected):
+    row = series.next_row([series.Row(name="Swiss", kind=series.SWISS)], teams)
+    assert (row.kind, row.size, series.third_for(row)) == (series.KNOCKOUT, *expected)
+
+
+def test_the_finals_after_a_later_swiss_follow_the_teams_it_plays_with():
+    rows = [
+        series.Row(name="Round robin", kind=series.ROUND_ROBIN),
+        series.Row(name="Swiss", kind=series.SWISS, n=6),
+    ]
+    row = series.next_row(rows, 20)
+    assert (row.size, series.third_for(row)) == ("2", True)
+
+
+def test_add_stage_on_the_page_uses_the_league_teams(host_client, league):
+    _teams(league, 7)
+    response = host_client.post(
+        _url(league.tournament),
+        {"save_league": "SR", "add_stage": "SR", "s.SR.0.name": "Swiss", "s.SR.0.kind": "swiss"},
+    )
+    added = _posted_rows(response)[1]
+    assert (added.size, series.third_for(added)) == ("2", True)

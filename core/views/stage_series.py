@@ -142,11 +142,20 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             return self._copy(request, leagues, copy, posted)
         if add in posted:
             rows = posted[add]
+            teams = next(lg for lg in leagues if lg.abbrev == add).teams.count()
             # Nothing is suggested after a final: a blank row, whose type is chosen.
-            posted[add] = [*rows, series.next_row(rows) or series.Row(name="", kind="")]
+            posted[add] = [*rows, series.next_row(rows, teams) or series.Row(name="", kind="")]
             self.focus = f"s.{add}.{len(rows)}.name"
             # Each league block is its own form, so a post carries only that league's fields:
             # the other leagues keep showing their saved stages.
+            return self._show({a: r for a, r in posted.items() if r}, {})
+        abbrev, _, index = request.POST.get("remove_row", "").rpartition(".")
+        if abbrev in posted:
+            rows = posted[abbrev]
+            if index.isdigit() and int(index) < len(rows) and rows[int(index)].stage_id is None:
+                # "Remove" drops a new row from the page only; nothing is saved until Save.
+                del rows[int(index)]
+            self.focus = f"add-stage-{abbrev}"
             return self._show({a: r for a, r in posted.items() if r}, {})
         selected = request.POST.get("save_league")
         if selected:
