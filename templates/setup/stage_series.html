@@ -28,7 +28,7 @@
 </section>
 {% endif %}
 {% for section in sections %}
-  <form method="post" id="series-form-{{ section.league.pk }}" data-stage-series data-keep-place data-swap="#series-form-{{ section.league.pk }}"{% if unsaved %} data-wizard-unsaved{% endif %}>
+  <form method="post" id="series-form-{{ section.league.pk }}" data-stage-series data-keep-place data-swap="#series-form-{{ section.league.pk }}"{% if section.unsaved %} data-wizard-unsaved{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="save_league" value="{{ section.league.abbrev }}">
     <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>

@@ -117,13 +117,15 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                     ),
                     "copy_preview": (self.copy_previews or {}).get(league.abbrev),
                     "teams": teams,
+                    # Rows added with "Add stage" (or a refused save) are not saved yet. Only that
+                    # league's form is marked: the wizard bar posts marked forms on Continue, and
+                    # an untouched league must not save its pre-filled first row.
+                    "unsaved": league.abbrev in (self.posted or {}),
                 }
             )
         ctx.update(
             placement=self.placement(),
             sections=sections,
-            # Rows added with "Add stage" (or a refused save) are not saved yet.
-            unsaved=self.posted is not None,
             focus=self.focus,
             copy_source=self.copy_source,
             kinds=series.KINDS,

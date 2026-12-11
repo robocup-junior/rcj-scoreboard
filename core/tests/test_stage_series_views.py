@@ -112,6 +112,21 @@ def test_save_league_only_writes_its_block(host_client, two_leagues):
     assert list(other.stages.values_list("name", flat=True)) == previous
 
 
+def test_a_refused_save_marks_only_that_leagues_form_unsaved(host_client, two_leagues):
+    # The wizard bar posts every form marked unsaved on Continue: SR (no stages) shows its
+    # pre-filled "Swiss" row and must not be marked, or Continue would create that stage.
+    mine, other = two_leagues
+    page = host_client.post(
+        _url(mine.tournament),
+        {"save_league": other.abbrev, f"s.{other.abbrev}.0.id": "", f"s.{other.abbrev}.0.name": ""},
+    ).content.decode()
+    assert "give the stage a name" in page
+    forms = dict(re.findall(r'<form [^>]*id="series-form-(\d+)"([^>]*)>', page))
+    assert "data-wizard-unsaved" in forms[str(other.pk)]
+    assert "data-wizard-unsaved" not in forms[str(mine.pk)]
+    assert not mine.stages.exists()
+
+
 def test_no_js_add_stage_in_one_block_keeps_the_other_blocks_saved_rows(host_client, tournament):
     """RA-S3: each league block is its own form. "Add stage" in SR's form posts only SR's fields;
     SE's block must still show SE's saved stage, not a blank row."""
