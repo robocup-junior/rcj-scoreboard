@@ -152,6 +152,23 @@ def test_one_button_toggles_select_all_and_unselect_all(host_page, smoke, tables
     assert selected(page) == set()
 
 
+def test_the_toggle_unselects_what_the_filters_hide(host_page, smoke, tables):
+    """With the Changed chip greying every item, nothing can be selected, but the selection
+    made before stays: the toggle reads Unselect all and clears it."""
+    page = host_page
+    t = smoke.tournament
+    a = place(smoke, tables["A"], 0, 9)  # no change waits: greyed by the Changed chip
+    page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}")
+    card(page, a).click()
+    expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
+    page.locator('[data-pub-chip="changed"]').click()
+    toggle = page.locator("[data-select-all]")
+    expect(toggle).to_have_text("Unselect all")
+    toggle.click()
+    expect(page.locator("[data-sel-count]")).to_have_text("Nothing selected")
+    expect(toggle).to_have_text("Select all")
+
+
 def test_the_ctrl_cmd_note_shows_by_the_tools_in_every_view(host_page, smoke, tables):
     page = host_page
     t = smoke.tournament

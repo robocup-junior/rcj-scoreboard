@@ -988,9 +988,10 @@
     for (const e of realEvents()) if (e.edit && eventState(e) === 'show') keys.push('event:' + e.id);
     return keys;
   }
+  // Everything that can be selected is (or nothing can, the filters hide it all, and something
+  // hidden still is): the toggle then unselects.
   function allSelected() {
-    const keys = selectable();
-    return keys.length > 0 && keys.every((k) => S.sel.has(k));
+    return S.sel.size > 0 && selectable().every((k) => S.sel.has(k));
   }
   function refreshSel() {
     for (const el of $$('[data-key]')) {
