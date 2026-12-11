@@ -702,9 +702,14 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
-        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
-        "the tournament is public and not archived, or the caller already is its referee "
-        '(else a 404 "closed" page for all signed in)',
+        lambda c, w: (
+            (w.tournament.is_public and not w.tournament.is_archived)
+            or c.referee_linked
+            or bool(c.roles)
+        ),
+        "the tournament is public and not archived, or the caller already is its referee or "
+        "holds a role (an approved volunteer keeps their application page when requests are "
+        'closed); else a 404 "closed" page for all signed in',
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:person_edit": Rule(
@@ -774,10 +779,15 @@ GLOBAL = {
     "interviews:library": G_SITE_ADMIN,  # the site interview template library
     "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
     "rescue_rules:library_edit": G_SITE_ADMIN,
+    "rescue_rules:library_copy": G_SITE_ADMIN,
     "interviews:library_new": G_SITE_ADMIN,
     "interviews:library_edit": G_SITE_ADMIN,
     "interviews:library_delete": G_SITE_ADMIN,
     "inspection:library_edit": G_SITE_ADMIN,
+    "inspection:library_copy": G_SITE_ADMIN,
+    "inspection:library_delete": G_SITE_ADMIN,
+    "documents:type_copy": G_SITE_ADMIN,
+    "interviews:library_copy": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,

@@ -1,13 +1,11 @@
-"""Build rule graphs in tests and for the bundled JSON: ``GraphBuilder("line", "Name")``.
+"""Build rule graphs in tests: ``GraphBuilder("line", "Name")``.
 
 The graph starts with its ``final`` node. ``add`` fills catalogue defaults; ``link`` takes the
 link type from the source port.
 """
 
 import copy
-import json
 
-from rescue.rules import library
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES, port_of
 
@@ -87,7 +85,11 @@ def set_node(graph: dict, node_id: str, **settings) -> None:
     model.node(graph, node_id)["settings"].update(settings)
 
 
-def bundled(name: str) -> dict:
-    """A copy of one bundled rule graph, by rule set name."""
-    entries = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    return copy.deepcopy(next(e["definition"] for e in entries if e["name"] == name))
+def one_list(*fields) -> GraphBuilder:
+    """A List ``l`` whose first field's column is the final score (summed)."""
+    b = GraphBuilder("line", "Fields")
+    b.add("l", "list", fields=list(fields))
+    b.add("s", "sum")
+    b.link("l.f", "s.in")
+    b.link("s.out", "final.score")
+    return b

@@ -18,7 +18,10 @@ import pytest
 
 from rescue.forms import normalize_maze_map_definition
 from rescue.maps.maze_linear import recalculate
+from rescue.rules import library
 from rescue.rules.adapters import maze
+from rescue.rules.adapters.binds import inputs_by_binds
+from rescue.rules.graph.evaluate import evaluate
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "maze_linear.json").read_text("utf-8"))
 CASES = {case["name"]: case for case in FIXTURES["cases"]}
@@ -81,8 +84,15 @@ def linear_rows(definition, analysis, z=0):
     return rows_of(definition, analysis.linear, "L", z)
 
 
-@pytest.mark.parametrize("case", CASES.values(), ids=list(CASES))
-@pytest.mark.parametrize("own_floor", [False, True], ids=["no-floor-change", "floor-is-own"])
+# A tile with no floor change (``changeFloorTo`` None) and one that "changes" to its own floor are the
+# same to the CMS; every map is checked the first way, the named CMS cases also the second.
+OWN_FLOOR = [(c, True) for c in FIXTURES["cases"][:8]]
+EVERY = [(c, False) for c in FIXTURES["cases"]]
+
+
+@pytest.mark.parametrize(
+    "case, own_floor", EVERY + OWN_FLOOR, ids=[f"{c['name']}-{o}" for c, o in EVERY + OWN_FLOOR]
+)
 def test_every_fixture_matches_what_the_cms_computes(case, own_floor):
     definition = drawn(case["floors"], case["elevators"], tiles_at_own_floor=own_floor)
     analysis = recalculate(definition)
@@ -216,3 +226,38 @@ def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_
     values, log = maze.observe(SimpleNamespace(definition=definition), payload)
     assert [row["tile"] for row in values["maze.victims"]] == ["linear", "floating"]
     assert "is_linear" in log["tiles"]["1,5,0"]  # kept as sent, only never read
+
+
+MAZE_2026 = next(
+    e["definition"]
+    for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
+    if e["name"] == "Rescue Maze 2026"
+)
+
+
+@pytest.mark.parametrize(
+    "victim, key, score",
+    [
+        # Bundled Maze 2026: a letter victim pays 5 on a linear tile and 15 on a floating one, a
+        # cognitive one 10 and 30, plus 10 for being identified (reliability bonus). "1,5,0" is next
+        # to the outer wall of the open 5x5 maze, "5,5,0" is in the middle.
+        ("PHI", "1,5,0", 5 + 10),
+        ("PHI", "5,5,0", 15 + 10),
+        ("YYYYY", "1,5,0", 10 + 10),
+        ("YYYYY", "5,5,0", 30 + 10),
+    ],
+)
+def test_a_victim_pays_by_the_tile_type_the_walls_give(victim, key, score):
+    definition = drawn([OPEN_5x5], tiles_at_own_floor=True)
+    definition["leagueType"] = "standard"
+    tile = definition["cells"][key]["tile"]
+    if victim == "PHI":
+        tile["victims"] = {"top": "PHI"}
+    else:
+        rings = {f"ring{i}": c for i, c in enumerate(victim, 1)}
+        tile["victims"] = {"top": "Cognitive"}
+        tile["cognitiveTargets"] = {"top": {"rings": rings}}
+    payload = {"tiles": {key: {"scored_victims": {"top": True}}}}
+    values, _log = maze.observe(SimpleNamespace(definition=definition), payload)
+    result = evaluate(MAZE_2026, inputs_by_binds(MAZE_2026, values))
+    assert result.score == score

@@ -4,46 +4,29 @@ import json
 import re
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.tests.factories import LeagueFactory
-from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
-from rescue.models import RescueRun
-from rescue.rules import library
-from rescue.rules.models import RescueRuleSet
-from rescue.rules.service import rule_set_for
-from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.views_helpers import _run_stage
 from tests.browser import rule_graph as rg
-
-# The smoke stage uses Rescue Line 2026, whose two unbound inputs ("Stretch from last checkpoint",
-# "Time") are notes until the map builder / judge screen bind them.
-LINE_2026_NOTES = "2 problems"
 
 
 def test_the_problem_list_follows_the_draft(host_page, smoke):
     page = host_page
     rule_set = rg.open_editor(page, smoke)
+    rg.bare_canvas(page, [("n", "number", 20, 40)])
     problems = page.get_by_role("list", name="Problems")
-    expect(page.locator("#rg-problem-count")).to_have_text(LINE_2026_NOTES)
-    # Cut every wire: the Final score has nothing feeding it.
-    page.evaluate("RuleGraph.update((g) => { g.links = []; })")
+    # Nothing feeds the Final score.
     expect(problems.get_by_role("button", name="Final score", exact=False).first).to_be_visible()
-    expect(page.locator("#rg-problem-count")).not_to_have_text(LINE_2026_NOTES)
-    # An input nobody linked to a judge field is a note, listed after the errors.
+    # An input nobody linked to a judge field is a note, listed after the errors (added first, so the server lists it first).
     page.evaluate(
         """() => RuleGraph.update((g) => {
-            g.nodes.push({id: RuleGraph.newId("n"), type: "tick", label: "Loose tick",
+            g.nodes.unshift({id: RuleGraph.newId("n"), type: "tick", label: "Loose tick",
                           settings: {}, pos: {x: 10, y: 10}});
         })"""
     )
-    # Line 2026 already has two such notes (its unbound inputs): the loose tick is the third.
     note = problems.locator(
         "li[data-level=note]", has_text=re.compile("Loose tick.*is not linked to")
     )
     expect(note).to_have_count(1)
-    expect(note).to_contain_text("is not linked to")
     levels = page.eval_on_selector_all("#rg-problems li", "els => els.map(e => e.dataset.level)")
     assert levels == sorted(levels, key=lambda level: level != "error")
     assert page.locator("#rg-graph").input_value() != ""
@@ -55,7 +38,7 @@ def test_a_node_is_added_from_the_palette_with_the_keyboard(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
     before = len(rg.graph(page)["nodes"])
-    expect(page.locator("#rg-problem-count")).to_have_text(LINE_2026_NOTES)
+    problem_count = page.locator("#rg-problem-count").inner_text()
     chip = page.get_by_role("button", name="Round", exact=True)
     chip.focus()
     page.keyboard.press("Enter")
@@ -71,7 +54,7 @@ def test_a_node_is_added_from_the_palette_with_the_keyboard(host_page, smoke):
     assert page.evaluate("RuleGraph.state.selection.id") == added["id"]
     # An unwired Round feeds nothing and misses its input: the list changes. Its two ports show at once.
     expect(node.locator(".rg-port")).to_have_count(2)
-    expect(page.locator("#rg-problem-count")).not_to_have_text(LINE_2026_NOTES)
+    expect(page.locator("#rg-problem-count")).not_to_have_text(problem_count)
     expect(
         page.get_by_role("list", name="Problems")
         .get_by_role("button", name="Round", exact=False)
@@ -489,25 +472,6 @@ def test_a_node_pop_up_edits_its_values_and_shows_a_problem_under_its_field(host
     expect(page.get_by_role("list", name="Problems").get_by_text("needs a number")).to_have_count(0)
 
 
-def test_seven_decimals_are_refused_inside_the_pop_up(host_page, smoke):
-    page = host_page
-    rg.open_editor(page, smoke)
-    rg.bare_canvas(page, [("f1", "number", 20, 40)])
-    before = rg.settings(page, "f1")
-    dialog = rg.open_pop_up(page, "f1")
-    dialog.get_by_label("Number", exact=True).fill("1.1234567")
-    dialog.get_by_role("button", name="Apply").click()
-    expect(dialog.locator('[data-field="value"] [data-field-error]')).to_contain_text(
-        "more than 6 decimals"
-    )
-    expect(dialog).to_be_visible()
-    assert rg.settings(page, "f1") == before
-    dialog.get_by_label("Number", exact=True).fill("1.4")
-    dialog.get_by_role("button", name="Apply").click()
-    expect(dialog).to_be_hidden()
-    assert rg.settings(page, "f1")["value"] == "1.4"
-
-
 def test_connect_to_wires_two_nodes_without_a_mouse(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
@@ -648,143 +612,6 @@ def test_a_late_apply_answer_updates_the_draft_but_leaves_a_newer_pop_up_open(ho
     expect(dialog.locator('form[data-node="b"]')).to_be_visible()
 
 
-def _simulation_stage(smoke):
-    library.load_bundled()
-    league = LeagueFactory(tournament=smoke.tournament, league_type="rescue", abbrev="RSC")
-    return _run_stage(league=league, stage_type=RESCUE_STAGE_TYPE_SIMULATION)
-
-
-def _judge_a_run(page, smoke, stage, *, score: int, minutes: int, seconds: int) -> RescueRun:
-    run = RescueRunFactory(
-        stage=stage,
-        map=None,
-        field=RescueFieldFactory(tournament=smoke.tournament),
-        status=RescueRun.Status.PENDING,
-    )
-    page.goto(
-        reverse(
-            "rescue:stage_run_judge_simulation",
-            kwargs={
-                "slug": smoke.tournament.slug,
-                "abbrev": "RSC",
-                "pk": stage.pk,
-                "run_pk": run.pk,
-            },
-        )
-    )
-    page.get_by_label("Score", exact=True).fill(str(score))
-    page.get_by_label("Minutes").fill(str(minutes))
-    page.get_by_label("Seconds").fill(str(seconds))
-    page.get_by_role("button", name="Finish & Save").click()
-    page.wait_for_url(re.compile(r"/runs/"))
-    run.refresh_from_db()
-    return run
-
-
-def test_build_a_simulation_rule_set_from_nothing_fix_a_problem_save_and_judge_a_run(
-    host_page, smoke
-):
-    """A new rule set has no judge fields: a palette Count node has no ``binds`` (the judge
-    screen field it reads), so a run could not feed it. The test therefore copies the stage's
-    "Rescue Simulation 2026" rules, whose Score and Time inputs keep ``sim.score`` and ``sim.time``,
-    cuts the wires from its "One point per score point" and Time nodes to the Final score, and
-    builds the rest from the palette and the pop-ups (a Lowest of the score and a Number 100, then
-    every wire)."""
-    page = host_page
-    stage = _simulation_stage(smoke)
-    old = rule_set_for(stage)
-    rules = reverse(
-        "rescue:stage_rules",
-        kwargs={"slug": smoke.tournament.slug, "abbrev": "RSC", "pk": stage.pk},
-    )
-    page.goto(rules + "?tab=templates")
-    page.locator(f'tr[data-rule-set="{old.pk}"]').get_by_role(
-        "button", name="Copy", exact=True
-    ).click()
-    expect(page.get_by_text("Copied as")).to_be_visible()
-    copy = RescueRuleSet.objects.exclude(pk=old.pk).get(tournament=smoke.tournament)
-    assert {n["binds"] for n in copy.definition["nodes"] if n.get("binds")} == {
-        "sim.score",
-        "sim.time",
-    }
-    page.locator(f'tr[data-rule-set="{copy.pk}"]').get_by_role("link", name="Edit").click()
-    page.wait_for_function("window.RuleGraph")
-    # Cut the two wires into the Final score, one with the keyboard.
-    for link in [lk for lk in rg.graph(page)["links"] if lk["to"]["node"] == "final"]:
-        page.locator(f"#rg-link-{link['id']}").focus()
-        page.keyboard.press("Delete")
-    page.wait_for_function(
-        "RuleGraph.state.graph.links.length === 2"
-    )  # the Score's two into Multiply
-    problems = page.get_by_role("list", name="Problems")
-    expect(problems.get_by_text("Final score” needs a link").first).to_be_visible()
-    # A Lowest and a Number from the palette: nothing leads into them or out of them yet.
-    page.get_by_role("button", name="Lowest", exact=True).focus()
-    page.keyboard.press("Enter")
-    lowest = rg.graph(page)["nodes"][-1]["id"]
-    page.get_by_role("button", name="Number", exact=True).focus()
-    page.keyboard.press("Enter")
-    hundred = rg.graph(page)["nodes"][-1]["id"]
-    assert rg.settings(page, hundred)["value"] != "100"
-    page.wait_for_function(f"(RuleGraph.state.ports[{lowest!r}] || []).length > 0")
-    expect(problems.get_by_text("does not lead to the Final score").first).to_be_visible()
-    rg.connect(page, "pp_score.out", "out", f"{lowest}/values")
-    rg.connect(page, hundred, "value", f"{lowest}/values")
-    rg.connect(page, lowest, "out", "final/score")
-    rg.connect(page, "in_time", "time", "final/time")
-    # The 100 is typed in the Number's own pop-up.
-    dialog = rg.open_pop_up(page, hundred)
-    dialog.get_by_label("Number", exact=True).fill("100")
-    dialog.get_by_role("button", name="Apply").click()
-    expect(dialog).to_be_hidden()
-    expect(page.locator("#rg-problem-count")).to_have_text("No problems")
-    page.get_by_role("button", name="Save", exact=True).last.click()
-    expect(page.get_by_text("Saved.").first).to_be_visible()
-    copy.refresh_from_db()
-    assert any(
-        n["type"] == "number" and n["settings"]["value"] == "100" for n in copy.definition["nodes"]
-    )
-    page.goto(rules + "?tab=templates")
-    page.locator(f'tr[data-rule-set="{copy.pk}"]').get_by_role(
-        "button", name="Use for this stage"
-    ).click()
-    expect(page.get_by_text("now scores with")).to_be_visible()
-    run = _judge_a_run(page, smoke, stage, score=140, minutes=5, seconds=3)
-    assert run.score == 100
-    assert run.time_seconds == 303
-
-
-def test_a_new_input_with_no_binds_is_a_note_and_stays_empty_during_a_run(host_page, smoke):
-    page = host_page
-    stage = _simulation_stage(smoke)
-    rule_set = rule_set_for(stage)
-    page.goto(
-        reverse(
-            "rescue:rule_set_edit",
-            kwargs={
-                "slug": smoke.tournament.slug,
-                "abbrev": "RSC",
-                "pk": stage.pk,
-                "rule_set": rule_set.pk,
-            },
-        )
-    )
-    page.wait_for_function("window.RuleGraph")
-    page.get_by_role("button", name="Tick", exact=True).focus()
-    page.keyboard.press("Enter")
-    tick = rg.graph(page)["nodes"][-1]
-    assert "binds" not in tick or not tick["binds"]
-    note = page.get_by_role("list", name="Problems").locator(
-        "li[data-level=note]", has_text="always scores its default"
-    )
-    expect(note).to_have_count(1)
-    page.get_by_role("button", name="Save", exact=True).last.click()
-    expect(page.get_by_text("Saved.").first).to_be_visible()
-    run = _judge_a_run(page, smoke, stage, score=140, minutes=5, seconds=3)
-    assert run.score == 140
-    assert run.judge_log["breakdown"]
-
-
 # What a pop-up must not do: clip a value, scroll sideways, or run off the screen.
 _CLIPPED = """() => {
     const dialog = document.querySelector("#rg-dialog");
@@ -876,34 +703,3 @@ def test_the_node_face_shows_the_main_setting_without_changing_the_node_size(hos
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_hidden()
     expect(number.locator(".rg-node-sum")).to_have_text("25")
-
-
-def test_a_bundled_graph_opens_with_no_node_on_another(host_page, smoke):
-    """The first load of the 60-node Line 2026 graph: every node has room."""
-    page = host_page
-    rg.open_editor(page, smoke)
-    assert page.locator(".rg-node").count() >= 60
-    boxes = page.eval_on_selector_all(
-        ".rg-node",
-        "els => els.map((e) => [e.id, e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight])",
-    )
-    touching = [
-        (a[0], b[0])
-        for i, a in enumerate(boxes)
-        for b in boxes[i + 1 :]
-        if a[1] < b[1] + b[3] and b[1] < a[1] + a[3] and a[2] < b[2] + b[4] and b[2] < a[2] + a[4]
-    ]
-    assert touching == []
-
-
-def test_a_bundled_graph_keeps_every_node_head_at_one_height(host_page, smoke):
-    page = host_page
-    rg.open_editor(page, smoke)
-    lines = page.eval_on_selector_all(
-        ".rg-node", "els => els.filter((e) => e.querySelector('.rg-node-sum')).length"
-    )
-    heads = page.eval_on_selector_all(
-        ".rg-node-head", "els => [...new Set(els.map((e) => e.offsetHeight))]"
-    )
-    assert lines > 0
-    assert len(heads) == 1

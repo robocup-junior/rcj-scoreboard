@@ -4,8 +4,12 @@ from fractions import Fraction
 import pytest
 
 from rescue.rules.graph import model
+from rescue.rules.graph.check import check
 from rescue.rules.graph.evaluate import NodeError, evaluate, from_json, to_json
-from rescue.tests.graph_builder import GraphBuilder
+from rescue.rules.graph.fields import read_settings
+from rescue.rules.graph.nodes import NODE_FUNCS
+from rescue.rules.graph.units import INT_MAX
+from rescue.tests.graph_builder import GraphBuilder, one_list, set_node
 
 
 def numbers(b, **values):
@@ -123,7 +127,7 @@ def test_a_huge_exponent_is_refused_when_the_result_is_too_large_and_stays_fast(
 
 
 @pytest.mark.parametrize(
-    ("index", "expected"), [("-4", 5), ("0", 5), ("1", 3), ("1.7", 3), ("3", 0), ("99", 0)]
+    ("index", "expected"), [("-1", 5), ("0", 5), ("1", 3), ("1.7", 3), ("3", 0), ("99", 0)]
 )
 def test_lookup_floors_and_clamps_the_index(index, expected):
     b = GraphBuilder("line", "t")
@@ -134,16 +138,22 @@ def test_lookup_floors_and_clamps_the_index(index, expected):
 
 
 @pytest.mark.parametrize(
-    ("op", "a", "c", "expected"),
+    ("op", "if_less", "if_equal", "if_greater"),
     [
-        ("gt", "3", "2", True), ("gt", "2", "2", False),
-        ("gte", "2", "2", True), ("gte", "1", "2", False),
-        ("lt", "1", "2", True), ("lt", "2", "2", False),
-        ("lte", "2", "2", True), ("lte", "3", "2", False),
-        ("eq", "2", "2", True), ("eq", "2", "3", False),
+        ("gt", False, False, True),
+        ("gte", False, True, True),
+        ("lt", True, False, False),
+        ("lte", True, True, False),
+        ("eq", False, True, False),
     ],
-)  # fmt: skip
-def test_compare_ops(op, a, c, expected):
+)
+def test_compare_ops(op, if_less, if_equal, if_greater):
+    # Each operator answers the three orderings differently from every other one.
+    for a, expected in (("1", if_less), ("2", if_equal), ("3", if_greater)):
+        assert compared(op, a, "2") == expected
+
+
+def compared(op, a, c):
     b = GraphBuilder("line", "t")
     numbers(b, a=a, c=c, ten="10", zero="0")
     b.add("cmp", "compare", op=op)
@@ -153,7 +163,7 @@ def test_compare_ops(op, a, c, expected):
     b.link("cmp.result", "pick.condition")
     b.link("ten.value", "pick.then")
     b.link("zero.value", "pick.else")
-    assert score(scored(b, "pick")) == (10 if expected else 0)
+    return score(scored(b, "pick")) == 10
 
 
 @pytest.mark.parametrize(
@@ -432,3 +442,92 @@ def test_a_graph_of_another_version_is_refused():
     g["version"] = model.VERSION - 1
     with pytest.raises(model.GraphFormatError):
         evaluate(g, {})
+
+
+HUGE = 10**400
+
+
+def _score(b, *rows):
+    return evaluate(b.graph, {"l": list(rows)}).score
+
+
+def test_a_count_field_is_held_between_its_lowest_and_highest():
+    b = one_list({"key": "f", "kind": "count", "min": 2, "max": 5})
+    # one row per value: 0 -> 2 (lowest), 3 stays, 9 -> 5 (highest), -4 -> 2 : 2 + 3 + 5 + 2
+    assert _score(b, {"f": 0}, {"f": 3}, {"f": 9}, {"f": -4}) == 12
+
+
+def test_a_count_field_with_an_empty_bound_is_open_on_that_side():
+    b = one_list({"key": "f", "kind": "count", "max": 5})
+    assert _score(b, {"f": -7}, {"f": 9}) == -7 + 5
+    b = one_list({"key": "f", "kind": "count", "min": 1})
+    assert _score(b, {"f": 0}, {"f": 9}) == 1 + 9
+
+
+def test_a_number_field_with_a_lowest_is_raised_to_it():
+    b = one_list({"key": "f", "kind": "number", "min": 1})
+    assert _score(b, {"f": 0}, {"f": 4}) == 1 + 4
+
+
+def test_a_capped_field_keeps_its_floor_of_0_and_its_highest():
+    b = one_list({"key": "f", "kind": "capped", "min": -3, "max": 4})
+    assert _score(b, {"f": -2}, {"f": 2}, {"f": 9}) == 0 + 2 + 4
+
+
+@pytest.mark.parametrize("bound", [{"field": "allowed"}, 2.5, "3", [3], True])
+def test_a_stored_bound_that_is_not_a_whole_number_is_open_when_scoring(bound):
+    b = one_list(
+        {"key": "f", "kind": "capped", "max": bound, "min": bound},
+        {"key": "allowed", "kind": "count"},
+    )
+    assert _score(b, {"f": 5, "allowed": 2}, {"f": 4}) == 5 + 4
+
+
+def test_a_bound_above_int_max_is_held_to_it_when_scoring():
+    b = one_list({"key": "f", "kind": "count", "min": -HUGE, "max": HUGE})
+    assert _score(b, {"f": 7}) == 7
+
+
+def test_a_forged_bound_clamps_when_scoring():
+    b = GraphBuilder("line", "Clamp")
+    b.add("c", "count", max=HUGE, min=-HUGE)
+    b.add("t", "time", limit=HUGE)
+    b.link("c.count", "final.score")
+    b.link("t.time", "final.time")
+    result = evaluate(b.graph, {"c": 7, "t": 12})
+    assert (result.score, result.time_seconds) == (7, 12)
+    set_node(b.graph, "c", max=-HUGE, min=None)
+    assert evaluate(b.graph, {"c": 7}).score == -INT_MAX
+
+
+def test_a_number_of_zero_is_zero_not_missing_and_makes_the_score_zero():
+    assert NODE_FUNCS["number"]({"value": "0"}, {}, None)["value"] == 0
+    b = GraphBuilder("line", "Zero")
+    b.add("five", "number", value="5")
+    b.add("zero", "number", value="0")
+    b.add("times", "multiply")
+    b.add("round", "round")
+    b.link("five.value", "times.factors")
+    b.link("zero.value", "times.factors")
+    b.link("times.out", "round.in")
+    b.link("round.out", "final.score")
+    assert check(b.graph) == [] and evaluate(b.graph, {}).score == 0
+    changed, found = read_settings(model.node(b.graph, "zero"), {"value": "0.0"})
+    assert found == {} and changed["settings"]["value"] == "0"
+
+
+def test_a_time_limit_of_zero_is_a_limit():
+    assert NODE_FUNCS["time"]({"limit": 0}, {}, 50)["time"] == 0
+    assert NODE_FUNCS["time"]({"limit": None}, {}, 50)["time"] == 50
+
+
+def test_an_empty_lowest_on_a_count_is_no_lowest():
+    from rescue.rules.graph.evaluate import evaluate
+
+    b = GraphBuilder("line", "Count")
+    b.add("n", "count", "N", min=None, max=None)
+    b.link("n.count", "final.score")
+    assert evaluate(b.graph, {"n": -50}).score == -50
+    b.add("m", "count", "M", min=-1000, max=None)
+    set_node(b.graph, "n", min=0)
+    assert evaluate(b.graph, {"n": -50}).score == 0

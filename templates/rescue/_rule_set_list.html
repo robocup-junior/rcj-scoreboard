@@ -138,7 +138,7 @@
           <td>{% if entry.rule_set.kind == "standard" %}Competition{% else %}{{ entry.rule_set.get_kind_display }}{% endif %}</td>
           <td>{{ entry.rule_set.year }}</td>
           <td>{{ entry.rule_set.copy_count }}</td>
-          <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}">Edit</a></td>
+          <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}">Edit</a>{% include "_library_copy_form.html" with route="rescue_rules:library_copy" pk=entry.rule_set.pk %}</td>
         </tr>
         {% endfor %}
       </tbody>

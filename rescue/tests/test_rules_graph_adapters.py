@@ -5,8 +5,11 @@ from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph import model
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.graph_builder import GraphBuilder
-from rescue.tests.test_judging_line import _line_tile, _map_with_two_checkpoints
-from rescue.tests.test_maze_map_editor import _cms_maze_map_definition
+from rescue.tests.views_helpers import (
+    _cms_maze_map_definition,
+    _line_tile,
+    _map_with_two_checkpoints,
+)
 
 pytestmark = pytest.mark.django_db
 

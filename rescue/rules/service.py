@@ -20,9 +20,9 @@ from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph import model
 from rescue.rules.graph.check import errors
-from rescue.rules.graph.dryrun import graph_problems
+from rescue.rules.graph.dryrun import CANNOT_SCORE, graph_problems
 from rescue.rules.graph.evaluate import NodeError, evaluate
-from rescue.rules.graph.nodes import RuleError, TooLarge
+from rescue.rules.graph.nodes import RuleError
 from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
 
 logger = logging.getLogger(__name__)
@@ -59,7 +59,9 @@ def unusable_reason(definition) -> str | None:
         if len(_VERDICTS) >= 64:
             _VERDICTS.clear()
         found = errors(graph_problems(definition))
-        _VERDICTS[digest] = found[0].message.rstrip(".") if found else None
+        _VERDICTS[digest] = (
+            found[0].message.removeprefix(CANNOT_SCORE).rstrip(".") if found else None
+        )
     return _VERDICTS[digest]
 
 
@@ -112,10 +114,9 @@ def rule_set_for(stage) -> RescueRuleSet:
 
 def compute(run, payload: dict, graph: dict) -> dict:
     """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
-    earns ``run`` under the rule ``graph``. Raises ``InvalidJudgeLog`` for a payload that does not
-    fit the map. Writes nothing."""
-    if reason := unusable_reason(graph):
-        raise RulesCannotScore(run.stage, reason)
+    earns ``run`` under the rule ``graph``, which the caller has found usable
+    (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
+    that does not fit the map. Writes nothing."""
     options = (
         {"entry": wanted_variant(run.stage) == "entry"}
         if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
@@ -127,7 +128,7 @@ def compute(run, payload: dict, graph: dict) -> dict:
     except NodeError as error:
         # Judging must never 500 on a saved rule set: a node that cannot score this run is
         # reported like a stage without usable rules.
-        if not isinstance(error.__cause__, (RuleError, TooLarge, type(None))):
+        if not isinstance(error.__cause__, (RuleError, type(None))):
             # An engine fault, not a rule the judge or editor can fix: the judge sees the same
             # sentence, the log keeps the traceback.
             logger.exception("Scoring run %s of stage %s failed in a node", run.pk, run.stage.pk)

@@ -674,8 +674,6 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .pill.danger { color: var(--danger); border-color: rgba(77,11,24,.3); background: var(--danger-soft); }
 .pill.big { font-size: 12px; padding: 3px 10px; }
 
-.filterbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
-.filterbar .form-control, .filterbar select { font-size: 13px; padding: 4px 8px; }
 .diff-old { text-decoration: line-through; color: var(--mute); }
 .diff-new { font-weight: 600; }
 .lg-code {

@@ -17,6 +17,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
+from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from tests.helpers import give_permission
 
 JUDGE_URLS = {
@@ -235,3 +236,181 @@ def _run_edit_data(run, version, **overrides):
 
 def _error_messages(resp):
     return [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
+
+
+def _map_with_two_checkpoints():
+    """5 tiles on the path (index 0-4), checkpoints at index 1 and 4."""
+    definition = _cms_map_definition(
+        tiles={
+            "0,0,0": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "rot": 0,
+                "tileType": {
+                    "_id": "t0",
+                    "image": "t0.png",
+                    "gaps": 0,
+                    "intersections": 0,
+                    "seesaw": 0,
+                    "paths": [],
+                },
+                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
+                "checkPoint": False,
+                "index": [0],
+                "next": [],
+                "next_dir": [],
+            },
+            "1,0,0": {
+                "x": 1,
+                "y": 0,
+                "z": 0,
+                "rot": 0,
+                "tileType": {
+                    "_id": "t1",
+                    "image": "t1.png",
+                    "gaps": 0,
+                    "intersections": 0,
+                    "seesaw": 0,
+                    "paths": [],
+                },
+                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
+                "checkPoint": True,
+                "index": [1],
+                "next": [],
+                "next_dir": [],
+            },
+            "2,0,0": {
+                "x": 2,
+                "y": 0,
+                "z": 0,
+                "rot": 0,
+                "tileType": {
+                    "_id": "t2",
+                    "image": "t2.png",
+                    "gaps": 0,
+                    "intersections": 0,
+                    "seesaw": 0,
+                    "paths": [],
+                },
+                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
+                "checkPoint": False,
+                "index": [2],
+                "next": [],
+                "next_dir": [],
+            },
+            "3,0,0": {
+                "x": 3,
+                "y": 0,
+                "z": 0,
+                "rot": 0,
+                "tileType": {
+                    "_id": "t3",
+                    "image": "t3.png",
+                    "gaps": 0,
+                    "intersections": 0,
+                    "seesaw": 0,
+                    "paths": [],
+                },
+                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
+                "checkPoint": False,
+                "index": [3],
+                "next": [],
+                "next_dir": [],
+            },
+            "4,0,0": {
+                "x": 4,
+                "y": 0,
+                "z": 0,
+                "rot": 0,
+                "tileType": {
+                    "_id": "t4",
+                    "image": "t4.png",
+                    "gaps": 0,
+                    "intersections": 0,
+                    "seesaw": 0,
+                    "paths": [],
+                },
+                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
+                "checkPoint": True,
+                "index": [4],
+                "next": [],
+                "next_dir": [],
+            },
+        },
+        victims={"live": 0, "dead": 0},
+        EvacuationAreaLoPIndex=1,
+    )
+    return definition
+
+
+def _line_tile(x, index, *, checkpoint=False, intersections=0, ramp=False):
+    return {
+        "x": x,
+        "y": 0,
+        "z": 0,
+        "rot": 0,
+        "tileType": {
+            "_id": f"t{x}",
+            "image": f"t{x}.png",
+            "gaps": 0,
+            "intersections": intersections,
+            "seesaw": 0,
+            "paths": [],
+        },
+        "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": ramp},
+        "checkPoint": checkpoint,
+        "index": index,
+        "next": [],
+        "next_dir": [],
+    }
+
+
+def _cms_maze_map_definition(**overrides):
+    """A 2x2-tile maze: (1,1) is the checkpointed start, (3,1) carries a
+    top-edge victim, (1,3) is black/impassable, connected to start via the
+    open wall at (1,2); every other edge is walled."""
+
+    definition = {
+        "name": "Maze Final",
+        "width": 2,
+        "length": 2,
+        "height": 1,
+        "duration": 480,
+        "finished": True,
+        "leagueType": "standard",
+        "startTile": {"x": 1, "y": 1, "z": 0},
+        "cells": {
+            "1,0,0": {"isWall": True},
+            "0,1,0": {"isWall": True},
+            "2,1,0": {"isWall": True},
+            "3,0,0": {"isWall": True},
+            "4,1,0": {"isWall": True},
+            "3,2,0": {"isWall": True},
+            "0,3,0": {"isWall": True},
+            "2,3,0": {"isWall": True},
+            "1,4,0": {"isWall": True},
+            "4,3,0": {"isWall": True},
+            "3,4,0": {"isWall": True},
+            "1,1,0": {"tile": {"checkpoint": True}},
+            "3,1,0": {"tile": {"victims": {"top": "PHI"}}},
+            "1,3,0": {"tile": {"black": True}},
+            "3,3,0": {"tile": {}},
+        },
+    }
+    definition.update(overrides)
+    return definition
+
+
+def _simulation_stage(tournament=None):
+    tournament = tournament or TournamentFactory()
+    league = _rescue_league(tournament)
+    return StageFactory(
+        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_SIMULATION
+    )
+
+
+def _simulation_run(stage, **overrides):
+    """Simulation runs never carry a map (MAP_STAGE_TYPES is Line/Maze only)."""
+    field = RescueFieldFactory(tournament=stage.league.tournament)
+    return RescueRunFactory(stage=stage, map=None, field=field, **overrides)

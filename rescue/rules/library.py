@@ -10,12 +10,19 @@ from pathlib import Path
 
 from django.db import transaction
 
+from core.web.library_copy import library_copy_name
 from rescue.rules.graph import check as graph_check
 from rescue.rules.graph import dryrun
 from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
 COPY_FIELDS = ("league_type", "kind", "year", "variant", "notes", "definition")
+
+
+def bundled_names() -> list[str]:
+    """The names the bundled file gives its rule sets: ``load_bundled`` and ``default_for`` find
+    library rows by them, so a row a site admin makes must not take one."""
+    return [e["name"] for e in json.loads(BUNDLED.read_text(encoding="utf-8"))["rule_sets"]]
 
 
 def library_rows():
@@ -86,6 +93,17 @@ def free_name(tournament, name: str) -> str:
         suffix = " (copy)" if n == 2 else f" (copy {n - 1})"
         candidate = name[: RescueRuleSet._meta.get_field("name").max_length - len(suffix)] + suffix
     return candidate
+
+
+def copy_in_library(site: RescueRuleSet) -> RescueRuleSet:
+    """A new site library row "Copy of <name>" with ``site``'s rules, linked to nothing: its name is
+    never a bundled one, so loading the bundled rule sets and ``default_for`` never touch it."""
+    name = library_copy_name(
+        library_rows().values_list("name", flat=True),
+        site.name,
+        RescueRuleSet._meta.get_field("name").max_length,
+    )
+    return copy_one(site, None, name=name, link=False)
 
 
 def copy_one(source: RescueRuleSet, tournament, *, name: str = "", link=True) -> RescueRuleSet:

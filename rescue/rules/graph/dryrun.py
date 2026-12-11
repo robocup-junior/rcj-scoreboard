@@ -4,14 +4,20 @@
 naming the node when the evaluator knows it.
 """
 
+import logging
 from itertools import islice, product
 
 from rescue.rules.graph import model
 from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.graph.check import Problem, check, errors
 from rescue.rules.graph.evaluate import NodeError, evaluate
+from rescue.rules.graph.nodes import RuleError
 from rescue.rules.graph.units import whole
 
+logger = logging.getLogger(__name__)
+
+#: How every dry-run problem starts; scoring strips it, as its own refusal already says so.
+CANNOT_SCORE = "The rules cannot be scored: "
 MAX_ROWS = 12
 _FALLBACK_MAX = 3
 
@@ -97,9 +103,12 @@ def problems(graph) -> list[Problem]:
         try:
             evaluate(graph, run, strict=True)
         except NodeError as error:
-            found.setdefault(error.node_id, f"The rules cannot be scored: {error}")
+            if not isinstance(error.__cause__, (RuleError, type(None))):
+                logger.exception("Dry run of a rule graph failed in a node")  # an engine fault
+            found.setdefault(error.node_id, f"{CANNOT_SCORE}{error}")
         except Exception as error:  # a garbled graph must come back as a problem, whatever broke
-            found.setdefault(None, f"The rules cannot be scored: {type(error).__name__}: {error}")
+            logger.exception("Dry run of a rule graph failed")
+            found.setdefault(None, f"{CANNOT_SCORE}{type(error).__name__}: {error}")
     return [
         Problem("error", "dry-run", message, [] if node_id is None else [node_id])
         for node_id, message in found.items()

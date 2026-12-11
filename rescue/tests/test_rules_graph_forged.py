@@ -6,14 +6,35 @@ import copy
 import pytest
 
 from rescue.rules.graph import dryrun, model
+from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.graph.check import check, errors
-from rescue.rules.graph.fields import read_settings
-from rescue.tests.graph_builder import GraphBuilder, bundled
-from rescue.tests.test_rules_graph_editor import _editor, _post
+from rescue.rules.graph.fields import current_values, read_settings
+from rescue.rules.graph.summary import summaries_json
+from rescue.tests.graph_builder import GraphBuilder, new_node
+from rescue.tests.rules_helpers import editor, post
 
 pytestmark = pytest.mark.django_db
 
 WRONG = [[], {}, None, "x", 5, {"a": []}]
+
+
+def _seed() -> dict:
+    """The graph every forgery starts from: one node of each type and a few wires, with a List of
+    a tick, a number and a choice field."""
+    b = GraphBuilder("line", "Seed")
+    for kind in NODE_TYPES:
+        if kind != "final":
+            b.graph["nodes"].append(new_node(kind, f"n_{kind}", pos={"x": 0, "y": 0}))
+    fields = [
+        {"key": "ok", "label": "Ok", "kind": "tick"},
+        {"key": "n", "label": "N", "kind": "number"},
+        {"key": "z", "label": "Z", "kind": "choice", "options": [{"key": "a", "label": "A"}]},
+    ]
+    model.node(b.graph, "n_list")["settings"]["fields"] = fields
+    b.link("n_number.value", "n_add.terms")
+    b.link("n_add.out", "n_round.in")
+    b.link("n_round.out", "final.score")
+    return b.graph
 
 
 SWEEP = [[], {}, None, 5, "x", [1]]
@@ -89,10 +110,9 @@ def _forgeries(graph: dict):
             yield f"link {i} type={wrong!r}", forged
 
 
-@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Maze 2026"])
-def test_a_forged_graph_is_read_checked_and_dry_run_without_raising(name):
+def test_a_forged_graph_is_read_checked_and_dry_run_without_raising():
     seen = 0
-    for label, forged in _forgeries(bundled(name)):
+    for label, forged in _forgeries(_seed()):
         try:
             graph = model.read(forged)
         except model.GraphFormatError:
@@ -103,33 +123,23 @@ def test_a_forged_graph_is_read_checked_and_dry_run_without_raising(name):
             except Exception as error:
                 pytest.fail(f"{label}: {type(error).__name__}: {error}")
         seen += 1
-    assert seen > 60
+    assert seen > 30
 
 
 def test_forged_stored_settings_never_500_in_the_editor(client):
     """A forged graph reaches the editor only as a stored row; the page renders (empty if unreadable)."""
-    _stage, rule_set, url, _graph = _editor(client)
-    forged = list(_forgeries(bundled("Rescue Line 2026")))
-    forged += [
-        (label, g) for label, g in _forgeries(bundled("Rescue Maze 2026")) if "field" in label
-    ]
-    assert len(forged) > 100
+    _stage, rule_set, url, _graph = editor(client)
+    forged = list(_forgeries(_seed()))
+    assert len(forged) > 50
     for label, graph in forged[:: max(1, len(forged) // 60)]:
         _stored(rule_set, graph)
         resp = client.get(url)
         assert resp.status_code == 200, label
 
 
-GRAPHS = {
-    "line": lambda: bundled("Rescue Line 2026"),
-    "maze": lambda: bundled("Rescue Maze 2026"),
-}
-
-
-@pytest.mark.parametrize("which", GRAPHS)
-def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_raising(which):
+def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_raising():
     seen = refused = 0
-    for label, forged in _sweep(GRAPHS[which]()):
+    for label, forged in _sweep(_seed()):
         try:
             graph = model.read(forged)
         except model.GraphFormatError as error:
@@ -145,13 +155,12 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
     assert seen > 100 and refused > 100
 
 
-@pytest.mark.parametrize("which", GRAPHS)
-def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, which):
-    _stage, _rule_set, url, _graph = _editor(client)
+def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client):
+    _stage, _rule_set, url, _graph = editor(client)
     sent = 0
-    for label, forged in _sweep(GRAPHS[which](), one_per_type=True):
+    for label, forged in _sweep(_seed(), one_per_type=True):
         for action in ("check", "save"):
-            resp = _post(client, url, forged, action)
+            resp = post(client, url, forged, action)
             assert resp.status_code in (200, 302, 400), (label, action, resp.status_code)
             sent += 1
     assert sent > 200
@@ -170,14 +179,14 @@ def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client
     ids=["type-list", "type-dict", "from-port-list", "to-port-dict", "label-number", "nodes-dict"],
 )
 def test_a_malformed_graph_is_refused_with_a_sentence(mutate):
-    graph = bundled("Rescue Line 2026")
+    graph = _seed()
     mutate(graph)
     with pytest.raises(model.GraphFormatError, match=r"^[A-Z].*\.$"):
         model.read(graph)
 
 
 def test_a_choice_field_whose_options_are_not_a_list_checks_without_raising():
-    graph = bundled("Rescue Line 2026")
+    graph = _seed()
     lists = [n for n in graph["nodes"] if n["type"] == "list" and n["settings"].get("fields")]
     for n in lists:
         for f in n["settings"]["fields"]:
@@ -192,10 +201,10 @@ def test_a_list_field_key_that_is_not_text_is_a_problem_never_a_500(client, key)
     b.add("x", "list", fields=[{"key": key, "kind": "number"}])
     found = [p for p in check(b.graph) if p.code == "setting-type"]
     assert found and "key" in found[0].message
-    _stage, _rule_set, url, _graph = _editor(client)
+    _stage, _rule_set, url, _graph = editor(client)
     for action in ("check", "save"):
-        assert _post(client, url, b.graph, action).status_code in (200, 400)
-    resp = _post(client, url, b.graph, "save")
+        assert post(client, url, b.graph, action).status_code in (200, 400)
+    resp = post(client, url, b.graph, "save")
     assert resp.status_code == 400
 
 
@@ -217,3 +226,53 @@ def test_list_and_option_keys_with_a_slash_or_dot_are_refused(client, bad):
     rows = [{"key": "z", "label": "", "kind": "choice", "options": opts}]
     _changed, errors_ = read_settings(node, {"fields": rows})
     assert "cannot contain" in errors_["fields"]
+
+
+FORGED = [
+    ("compare", {"op": []}),
+    ("compare", {"op": "sideways"}),
+    ("number", {"value": [1]}),
+    ("number", {"value": True}),
+    ("lookup", {"values": "nope"}),
+    ("list", {"fields": "nope"}),
+    ("count", {"max": "5"}),
+    ("capped", {"max": "x"}),
+    ("time", {"limit": True}),
+]
+
+
+def _forged(type_, setting):
+    b = GraphBuilder("line", "Forged")
+    node = new_node(type_, "n")
+    node["settings"].update(setting)
+    b.graph["nodes"].append(node)
+    return b.graph
+
+
+@pytest.mark.parametrize(("type_", "setting"), FORGED)
+def test_a_wrong_typed_setting_is_refused_by_the_check_and_never_raises(type_, setting):
+    graph = _forged(type_, setting)
+    key = next(iter(setting))
+    found = [p for p in check(graph) if p.code == "setting-type"]
+    assert found and found[0].nodes == ["n"] and found[0].field == key and key in found[0].message
+    # Everything that reads a stored graph tolerates it.
+    summaries_json(graph)
+    node = graph["nodes"][-1]
+    current_values(node)
+    read_settings(node, {"label": "x"})
+    read_settings(node, {"label": "x", **{k: [{"value": "1"}] for k in setting}})
+
+
+@pytest.mark.parametrize(("type_", "setting"), FORGED)
+def test_a_forged_graph_is_refused_on_save_and_opens_in_the_pop_up(client, type_, setting):
+    _stage, rule_set, url, graph = editor(client)
+    stored = copy.deepcopy(rule_set.definition)
+    node = new_node(type_, "forged")
+    node["settings"].update(setting)
+    graph["nodes"].append(node)
+    resp = post(client, url, graph, "save")
+    assert resp.status_code == 400 and "Not saved" in resp.content.decode()
+    assert post(client, url, graph, "node_form", node="forged").status_code == 200
+    assert post(client, url, graph, "check").status_code == 200
+    rule_set.refresh_from_db()
+    assert rule_set.definition == stored

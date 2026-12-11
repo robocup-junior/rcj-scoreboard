@@ -10,6 +10,7 @@ from copy import deepcopy
 
 from django.db import transaction
 
+from core.web.library_copy import library_copy_name
 from documents.rubric import rubric_seed
 from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
 from interviews.rubric import sync_interview_rubric
@@ -41,6 +42,20 @@ def copy_to_tournament(tournament, site_templates) -> list[InterviewTemplate]:
         copy.save()
         copies.append(copy)
     return copies
+
+
+@transaction.atomic
+def copy_in_library(site: InterviewTemplate) -> InterviewTemplate:
+    """A new site library template ``Copy of <name>`` with the description, settings and rubric of
+    ``site``. Linked to nothing: no tournament copy is a copy of it."""
+    taken = InterviewTemplate.objects.filter(tournament__isnull=True).values_list("name", flat=True)
+    copy = InterviewTemplate()
+    _take_from(copy, site)
+    copy.name = library_copy_name(
+        taken, site.name, InterviewTemplate._meta.get_field("name").max_length
+    )
+    copy.save()
+    return copy
 
 
 @transaction.atomic

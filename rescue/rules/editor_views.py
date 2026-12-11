@@ -156,10 +156,10 @@ class EditorMixin:
         return self.page(self.rule_set())
 
     def post(self, request, *args, **kwargs):
+        rule_set = self.rule_set()  # first: a stage or rule set that is not there is a 404
         action = request.POST.get("action", "")
         if action not in ACTIONS:
             return HttpResponseBadRequest("Unknown action.")
-        rule_set = self.rule_set()
         try:
             graph = read_posted(request.POST.get("graph"), rule_set)
         except Garbled as error:

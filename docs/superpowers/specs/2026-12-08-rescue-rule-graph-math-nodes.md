@@ -1,5 +1,7 @@
 # Rescue rule graph: ordinary math nodes (format version 4)
 
+> **Superseded in part (tests):** the per-set scoring tests and the parity with the legacy scorer named below were removed afterwards: the bundled rule sets are the rules' own data, and the tests keep only a load / check / dry-run smoke test for them (`rescue/tests/test_rules_graph_library.py`).
+
 Amends `2026-12-05-rescue-rule-graph-design.md` and the format doc. Decided with the user after review 1 of #595: a rule set is built from generic parts. The Rescue-specific nodes (Points per, Deduction, Bonus, Sum, Fixed points, Factor fixed/count/list, Floor, Ceiling, Rounding, Condition, Table, Row count) are removed.
 
 ## Values and wires
@@ -58,7 +60,7 @@ Maze 2026 differs from the old implementation too:
 - The reliability bonus (10 per identified victim and per kit, 10 per blue tile visited once, minus 15 per lack of progress) never goes below 0. The exit bonus (with the exit) is 10 per identified victim and per first-visit blue tile, plus 5 per stair and per ramp ticked.
 - Blue tiles pay 30 / 20 / 10 / 0 by visit, each misidentified victim takes 5 off, and the whole score is `max(Total, 0)` (`max1`, the floor the user added): 3 misidentifications and no points score 0.
 
-Existing scored Line and Maze runs would score differently if re-scored; nothing is deployed. Tests: `rescue/tests/test_rules_graph_line_2026.py` and `test_rules_graph_maze_2026.py` (hand-computed, one test per rule); the legacy oracle and fixtures of these two sets are gone. Line Entry 2026, Simulation 2026 and the Technical Challenges keep their graphs, Line Entry and Simulation their parity with the legacy scorer.
+Existing scored Line and Maze runs would score differently if re-scored; nothing is deployed. The legacy oracle and fixtures of these two sets are gone. Line Entry 2026, Simulation 2026 and the Technical Challenges keep their graphs.
 
 ## Versions
 
