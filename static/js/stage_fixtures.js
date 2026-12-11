@@ -1,5 +1,6 @@
 /* The stage fixtures page: team drag and drop (swap, leave out, bring in), the fixture cards'
- * link to the embedded calendar (static/js/calendar_app.js, window.RCJCalendar), and Continue.
+ * link to the embedded calendar (static/js/calendar_app.js, window.RCJCalendar), Continue and
+ * the Withdraw pop-up.
  *
  * Pairings are never written from here. A drag changes the *edits* (seat swaps, benched and
  * brought-in teams) and reloads the page with them as parameters, so the server shows the
@@ -183,6 +184,33 @@
     dlg.showModal();
   });
   $('[data-continue-stay]').addEventListener('click', () => dlg.close());
+
+  /* ---- Withdraw: the stage's withdrawal confirmation (tournament:entry_withdraw) as a pop-up.
+   * The link's GET answers with the question (JSON); Withdraw posts to the same URL, which
+   * withdraws the team and comes back to this page. Without JavaScript, or when the question
+   * cannot be fetched, the link opens the confirmation page. Covers the Teams box and the
+   * Groups and seeds table below the app. ---- */
+  document.addEventListener('click', async (ev) => {
+    const link = ev.target.closest && ev.target.closest('a[data-withdraw-popup]');
+    if (!link || !window.rcj || !window.rcj.dialog) return;
+    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return; // a new tab gets the page
+    ev.preventDefault();
+    const answer = await window.rcj.api.get(link.href);
+    const q = answer.ok && answer.body.action ? answer.body : null;
+    if (!q) { location.assign(link.href); return; }
+    const yes = await window.rcj.dialog.confirm({ title: q.title, body: q.body, lines: q.lines, action: q.action, tone: 'amber', anchor: link });
+    if (!yes) return;
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = link.href;
+    const token = document.createElement('input');
+    token.type = 'hidden';
+    token.name = 'csrfmiddlewaretoken';
+    token.value = window.rcj.csrf();
+    form.append(token);
+    document.body.append(form);
+    form.submit();
+  });
 
   wireTeams();
   wireCards();

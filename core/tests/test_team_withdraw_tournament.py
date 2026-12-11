@@ -138,21 +138,6 @@ def test_withdrawing_from_the_fixtures_page_goes_back_to_it(host_client, world, 
     assert response["Location"] == fixtures
 
 
-def test_the_fixtures_page_withdraw_leads_to_the_tournament_withdrawal(host_client, world, stage):
-    team = world["team"]
-    fixtures = reverse(
-        "tournament:entry_list",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-    body = host_client.get(fixtures).content.decode()
-    assert f"{_url('team_withdraw', team)}?{urlencode({'next': fixtures})}" in body
-    assert "Opens the team page" not in body
-
-
 def test_a_team_active_in_no_stage_has_nothing_to_withdraw(host_client, league):
     team = TeamFactory(league=league, name="Idle")
     page = host_client.get(_url("team_withdraw", team)).content.decode()

@@ -22,7 +22,6 @@ from django.urls import reverse
 from core.models import Stage, StageEntry
 from core.roles import Cap
 from core.web.actions import stage_url
-from core.web.nav import append_next
 from soccer.fixtures.edits import moved_seats
 from soccer.models import Match
 from soccer.publish.snapshot import CHANGED
@@ -166,16 +165,20 @@ def _first_codes(rows) -> dict[int, str]:
 
 
 def _team_rows(stage, preview, entries, matches, *, withdraw_link: bool) -> list[TeamRow]:
-    """``withdraw_url`` withdraws the team from the whole tournament (TM-030) and comes back
-    to this page."""
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    back = reverse("tournament:entry_list", kwargs={**kwargs, "pk": stage.pk})
+    # Only an active entry of this stage can be withdrawn (tournament:entry_withdraw).
+    active = {e.team_id: e.pk for e in entries if e.status == StageEntry.Status.ACTIVE}
 
     def withdraw_url(team):
-        if not withdraw_link:
+        if not withdraw_link or team.pk not in active:
             return ""
-        return append_next(
-            reverse("tournament:team_withdraw", kwargs={**kwargs, "pk": team.pk}), back
+        return reverse(
+            "tournament:entry_withdraw",
+            kwargs={
+                "slug": stage.league.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+                "eid": active[team.pk],
+            },
         )
 
     rows: list[TeamRow] = []

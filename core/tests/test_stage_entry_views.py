@@ -438,6 +438,45 @@ def test_withdraw_page_for_a_team_without_open_matches_says_so(host_client, entr
     assert "has no open matches" in page
 
 
+def test_withdraw_question_for_the_pop_up_is_the_pages_question(host_client, stage):
+    home = StageEntryFactory(stage=stage)
+    away = StageEntryFactory(stage=stage)
+    match = MatchFactory(
+        stage=stage, home_team=home.team, away_team=away.team, scheduled_start=None
+    )
+    response = host_client.get(
+        _url("entry_withdraw", stage, home), headers={"X-Requested-With": "fetch"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "title": f"Withdraw {home.team.name} from {stage.name}?",
+        "body": [
+            "Withdrawing marks the team as withdrawn in this stage. Nothing else changes: "
+            "no match is forfeited, moved or cancelled for you.",
+            "After withdrawing, forfeit each open match if the team might come back, or "
+            "reschedule the rounds if it will not. A to-do stays on the dashboard until none "
+            "of these matches is open.",
+            f"{home.team.name} has 1 open match:",
+        ],
+        "lines": [f"#{match.number} not scheduled: {home.team.name} vs {away.team.name}"],
+        "action": f"Yes, withdraw {home.team.name}",
+    }
+    home.refresh_from_db()
+    assert home.status == StageEntry.Status.ACTIVE
+
+
+def test_withdraw_question_for_a_team_no_longer_active_sends_the_pop_up_to_the_page(
+    host_client, stage
+):
+    entry = StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
+    url = _url("entry_withdraw", stage, entry)
+    response = host_client.get(url, headers={"X-Requested-With": "fetch"})
+    assert response.status_code == 409 and response.json()["ok"] is False
+    # The page the pop-up then opens says so once (the question queued no message).
+    page = host_client.get(url, follow=True).content.decode()
+    assert page.count(f"{entry.team.name} is already withdrawn.") == 1
+
+
 def test_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
     host_client.post(_url("entry_withdraw", frozen_entry.stage, frozen_entry))
     frozen_entry.refresh_from_db()
