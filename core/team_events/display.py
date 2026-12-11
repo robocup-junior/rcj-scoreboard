@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterable
 
 from django.db.models import Q, prefetch_related_objects
 
@@ -11,7 +10,6 @@ from core import audience as audience_module
 from core import audience_readers
 from core.models import Field
 from core.team_events.models import TeamEvent
-from core.team_events.service import _team_rows, audiences, scope_team_ids
 
 #: Events for everyone: an audience that ticks Everyone, or none (an event written with scope
 #: fields only) and no scope. An event for referees only has empty scope fields too, so the
@@ -37,31 +35,6 @@ def scope_q(*, team=None, league=None, discipline=None) -> Q:
     if discipline:
         q |= Q(disciplines__contains=discipline)
     return q
-
-
-def seen_audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
-    """``audiences`` as of the published snapshot: a team added since the last Publish is not in
-    it yet and one removed still is (it is told "no longer" at Publish). Events without a
-    snapshot read their working scope."""
-    events = list(events)
-    live = audiences([e for e in events if e.published_snapshot is None])
-    rows = None
-    found = dict(live)
-    for event in events:
-        snap = event.published_snapshot
-        if snap is None:
-            continue
-        scope = snap.get("scope") or {}
-        if rows is None:
-            rows = _team_rows({e.tournament_id for e in events})
-        found[event.pk] = scope_team_ids(
-            rows,
-            disciplines=scope.get("disciplines", ()),
-            league_ids=set(scope.get("leagues", ())),
-            team_ids=set(scope.get("teams", ())),
-            tournament_id=event.tournament_id,
-        )
-    return found
 
 
 def published_view(events) -> list[TeamEvent]:

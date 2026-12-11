@@ -1,6 +1,6 @@
 """The "Copy" row action of the site template libraries (documents Templates, inspection
-Checklists, interview Templates): a POST that makes a new library row from an
-existing one and opens the copy's editor. Each library says which rows it has and how one is
+Checklists, interview Templates, Rescue rule sets): a POST that makes a new library row from
+an existing one and opens the copy's editor. Each library says which rows it has and how one is
 copied (its own ``copy_in_library``); the name, the permission and the redirect are the same."""
 
 from django.contrib import messages

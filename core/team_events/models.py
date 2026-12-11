@@ -30,20 +30,6 @@ from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.audience_readers import effective as audience_effective
 from core.models import Field, League, Team, Tournament
 
-KIND_VALUES = [
-    "interview",
-    "technical_challenge",
-    "presentation",
-    "recap",
-    "award",
-    "ceremony",
-    "briefing",
-    "other",
-    "blocked",
-    "lunch",
-    "soft",
-    "info",
-]
 #: Kinds about the venue's day, not about teams: they keep their league-wide behaviour in
 #: auto-place (``core.team_events.service.venue_blocks``), never invite or notify anyone, and warn
 #: nobody on their own.
@@ -497,10 +483,6 @@ class TeamEvent(models.Model):
     @property
     def is_avoid(self) -> bool:
         return self.scheduling == AVOID
-
-    @property
-    def is_try_to_avoid(self) -> bool:
-        return self.scheduling == TRY_TO_AVOID
 
     @property
     def is_info(self) -> bool:

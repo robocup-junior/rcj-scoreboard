@@ -40,10 +40,6 @@ def duration_of(match) -> dt.timedelta:
         return _FALLBACK_DURATION
 
 
-def side_name(team, placeholder: str) -> str:
-    return team.name if team else (placeholder or "TBD")
-
-
 def public_side_name(match, side: str) -> str:
     """The side as the public feeds show it: honours "hide placeholders"."""
     return match.side_label_for_teams(side)

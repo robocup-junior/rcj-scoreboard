@@ -15,7 +15,6 @@ import datetime
 from dataclasses import dataclass, field
 
 from django.conf import settings
-from django.utils import timezone
 
 from core.mail.models import Mailing, OutboundEmail
 from core.models import Team
@@ -250,10 +249,6 @@ def planned_rows(
 def sort_rows(rows: list[MailRow]) -> list[MailRow]:
     """Newest at the top: the furthest future first, then the most recent past."""
     return sorted(rows, key=lambda r: (r.when, r.key), reverse=True)
-
-
-def now_or(value=None):
-    return value or timezone.now()
 
 
 def scheduled_mailings(tournament):

@@ -162,6 +162,23 @@ ALTER TABLE soccer_soccerstageconfig ADD CONSTRAINT soccer_stageconfig_rr_legs_v
     CHECK (rr_legs IS NULL OR rr_legs >= 1);
 ```
 
+## Notes for the rescue rule set release (#595)
+
+Rescue scoring runs on rule sets stored as graphs. Until the first production deploy the change
+lives in rescue `0001_initial` (the same one the CMS import removal note below edits), not in a
+new migration: it creates `RescueRuleSet`, `RescueRuleSetVersion` and `RescueStageRules` and adds
+`RescueRun.rule_version`. `migrate` does nothing on a database that already has rescue `0001` applied, and the app then fails on
+`rescue_rescuerun.rule_version_id`, and its existing stages have no rule set link. Such a database
+(the Portainer test stack, local demos) is wiped (`down -v`) and migrated fresh, or brought over by
+a one-off script; nothing is deployed yet.
+
+Rule graphs are never converted when their format changes: a stored graph in an older format
+is unreadable (the Rules page says so) and is rebuilt in the rule builder. The bundled library rule
+sets (`rescue/rules/library/rcj-rule-sets.json`) are not loaded by `migrate`: the site admin's
+Rescue rule sets page (under Settings in the sidebar) loads them with its "Load the bundled
+rule sets" button, which adds or updates them by name, and the first stage of a league type that
+finds its default set missing loads that one itself.
+
 ## Notes for the CMS import removal (#612)
 
 The `import_cms` command is gone, and with it the unused `RescueRun.external_ref` column. Until

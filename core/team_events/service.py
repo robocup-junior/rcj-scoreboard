@@ -21,7 +21,6 @@ from core import audience_readers
 from core.models import Team
 from core.team_events.models import VENUE_KINDS, TeamEvent
 
-audience_of = audience_readers.effective
 audience_team_ids_in = audience_readers.team_ids_in
 
 Span = tuple[datetime.datetime, datetime.datetime]
@@ -205,7 +204,7 @@ def scope_league_ids(event: TeamEvent, leagues) -> frozenset[int] | None:
     return frozenset(ids)
 
 
-def venue_events(tournament, kinds, *, day_range=None) -> list[tuple[TeamEvent, int | None]]:
+def venue_events(tournament, kinds) -> list[tuple[TeamEvent, int | None]]:
     """``(event, league id or None)`` for every venue-level event of ``kinds``: an event
     for two leagues is two entries, one for the whole competition has league ``None``. What
     auto-place and the problem scan read as "blocks", "soft blocks" and "lunch windows"."""
