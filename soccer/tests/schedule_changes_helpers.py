@@ -3,7 +3,6 @@
 import datetime
 import zoneinfo
 
-import pytest
 from django.urls import reverse
 from django.utils import timezone
 
@@ -11,13 +10,6 @@ from soccer.schedule.changes import ScheduleChange
 from soccer.tests.scheduling_helpers import at
 
 MIN = datetime.timedelta(minutes=1)
-
-
-def url(match):
-    return reverse(
-        "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-    )
 
 
 def stage_url(stage):
@@ -42,12 +34,6 @@ def _seven_oclock_now(tournament):
     tournament.start_date = tournament.end_date = local.date()
     tournament.save()
     return (9 * 60) - (local.hour * 60 + local.minute)
-
-
-@pytest.fixture
-def seven_oclock(tournament):
-    """:func:`_seven_oclock_now` before anything is built on the tournament's day."""
-    return _seven_oclock_now(tournament)
 
 
 def data(match, field, *, hour=10, **kwargs):
