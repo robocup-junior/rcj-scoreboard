@@ -337,12 +337,13 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
 
     def _row_in_scope(self, state, visible_teams: set[int]) -> bool:
         """A tracked item shows to a committee only through its own sport: a team item of a
-        league it may mail, a referee item with ``referees.manage``."""
+        league it may mail (to the whole team, or only its members or mentors), a referee item
+        with ``referees.manage``."""
         scope = (state.current_fp or state.notified_fp or {}).get("_scope") or ()
         if len(scope) != 2:
             return False
         kind, pk = scope
-        if kind == "team":
+        if kind in ("team", "team_member", "team_mentor"):
             return pk in visible_teams
         return kind == "referee" and self.sees_referees()
 

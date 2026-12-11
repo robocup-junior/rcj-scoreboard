@@ -95,3 +95,46 @@ def test_lookup_rows_only_show_items_of_the_viewers_sport(client, world):
         )
         assert all(t in titles for t in seen), (role, titles)
         assert not any(t in titles for t in hidden), (role, titles)
+
+
+def test_lookup_rows_keep_a_mentor_only_event_for_the_teams_committee(client, world):
+    """An event told only to a team's mentors is tracked under ``("team_mentor", id)``; the
+    committee of that team's sport still sees it, the other sport's committee does not."""
+    import datetime as dt
+
+    from django.utils import timezone
+
+    from core import audience as aud
+    from core.team_events.writes import save_team_event
+
+    tournament, team = world.tournament, world.soccer
+    optins.record_optin(tournament, "s@example.test", source="host")
+    start = timezone.now() + dt.timedelta(hours=5)
+    saved = save_team_event(
+        tournament,
+        {
+            "name": "Mentor interview",
+            "kind": "interview",
+            "starts_at": start,
+            "ends_at": start + dt.timedelta(hours=1),
+            "new_room": "Hall",
+            "audience": aud.from_values(
+                [f"l:teams:{team.league.pk}", f"c:{team.league.league_type}:mentor"], tournament
+            ),
+        },
+        confirm=True,
+    )
+    saved.published_at = timezone.now()
+    saved.save(update_fields=["published_at"])
+
+    for role, shown in (
+        ("host", True),
+        ("soccer.committee", True),
+        ("rescue.committee", False),
+    ):
+        login(client, role, world)
+        titles = [
+            r["title"]
+            for r in client.get(world.lookup, {"email": "s@example.test"}).context["rows"]
+        ]
+        assert any("Mentor interview" in t for t in titles) is shown, (role, titles)
