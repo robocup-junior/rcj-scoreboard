@@ -494,8 +494,9 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   font-size: 11px;
   margin: 0 7px;
 }
-.progress-status-result { display: flex; align-items: center; gap: 8px; }
+.progress-status-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .progress-result { font-weight: 600; white-space: nowrap; }
+.progress-result[data-cap-rule] { white-space: normal; } /* "15–1 (counts as 11–1)" may wrap in a narrow column */
 .progress-nowrap { white-space: nowrap; }
 .progress-missing { color: var(--mute); font-style: italic; }
 .progress-action, .progress-action-head { text-align: right; }
