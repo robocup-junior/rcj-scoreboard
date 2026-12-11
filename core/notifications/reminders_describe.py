@@ -212,6 +212,44 @@ def category_labels(tournament) -> dict[str, str]:
     return label_map(tournament)
 
 
+def _counted_items(tournament) -> dict:
+    """The items a level covers, one per rule key, for the "(N)" in the panel.
+
+    Notifications only concern published matches, but a reminder rule is set up before the
+    schedule is published: placed matches that are not published yet count too, so a league
+    with 72 placed matches does not read "(0)"."""
+    from core.visibility import Visibility
+    from soccer.models import Match
+
+    counted = {}
+    for it in item_providers.all_items(tournament):
+        counted.setdefault(it.rule_key or it.key, it)
+    placed = (
+        Match.objects.filter(
+            stage__league__tournament=tournament, is_bye=False, scheduled_start__isnull=False
+        )
+        .exclude(visibility=Visibility.PUBLISHED)
+        .select_related("stage__league")
+    )
+    for match in placed:
+        rule_key = f"{RULE_PREFIX['match']}:{match.pk}"
+        counted.setdefault(
+            rule_key,
+            item_providers.Item(
+                key=rule_key,
+                scope=("team", match.home_team_id or match.away_team_id or 0),
+                title="",
+                start=match.scheduled_start,
+                fp={},
+                category=reminders.MATCH,
+                discipline="soccer",
+                league_id=match.stage.league_id,
+                rule_key=rule_key,
+            ),
+        )
+    return counted
+
+
 def panel(tournament, keys, *, published_only=False) -> dict:
     """What GET returns: the selection by category and the levels it touches, each with what is
     in effect now and how many items it covers."""
@@ -219,9 +257,7 @@ def panel(tournament, keys, *, published_only=False) -> dict:
     names = _names(tournament)
     labels = category_labels(tournament)
     rules = reminders.load_rules(tournament)
-    all_items = {}
-    for it in item_providers.all_items(tournament):
-        all_items.setdefault(it.rule_key or it.key, it)
+    all_items = _counted_items(tournament)
     categories = sorted(
         {s.category for s in sel}, key=lambda c: list(labels).index(c) if c in labels else 99
     )
@@ -640,9 +676,7 @@ def step_panel(tournament, level: dict, category: str) -> dict:
         raise PanelError("Choose an calendar item category.")
     rules = step_rules(tournament)
     eff = reminders.effective_with_source(rules, level_target(level, category, names))
-    all_items = {}
-    for it in item_providers.all_items(tournament):
-        all_items.setdefault(it.rule_key or it.key, it)
+    all_items = _counted_items(tournament)
     count = sum(
         1 for it in all_items.values() if it.category == category and _covers(level, it, names)
     )

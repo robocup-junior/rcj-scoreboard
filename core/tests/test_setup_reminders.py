@@ -1,9 +1,11 @@
 """The Reminders step: one event category, then one place in the tree, saved one at a time (P-S13b')."""
 
+import datetime as dt
 import json
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import ReminderRule
 from core.notifications import reminders
@@ -61,6 +63,23 @@ def test_the_live_line_names_the_level_and_counts_what_it_covers(host_client, st
     assert data["line"].startswith("every Match of Soccer Entry (")
     assert data["rows"] == [15, 10, 5] and "from the tournament" in data["now"]
     assert _get(host_client, started, category="lunch", level="everyone")["rows"] == []
+
+
+def test_the_count_includes_placed_matches_that_are_not_published(host_client, started):
+    from soccer.tests.factories import FieldFactory, MatchFactory, StageFactory
+
+    league = LeagueFactory(
+        tournament=started, abbrev="SI", name="Soccer Infrared", league_type="soccer"
+    )
+    stage = StageFactory(league=league, status="open")
+    field = FieldFactory(tournament=started)
+    start = timezone.now() + dt.timedelta(hours=3)
+    for _ in range(3):
+        MatchFactory(stage=stage, scheduled_start=start, field=field, visibility="internal")
+    MatchFactory(stage=stage, scheduled_start=None, visibility="internal")  # not placed
+    data = _get(host_client, started, category="match", level=f"l:teams:{league.pk}")
+    assert data["line"] == "every Match of Soccer Infrared (3)"
+    assert data["count"] == 3
 
 
 def test_saving_a_league_writes_one_league_rule_and_says_what_it_did(host_client, started):
