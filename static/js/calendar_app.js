@@ -84,6 +84,11 @@
   }
   function realMatches() { return D.base ? D.base.matches : D.matches.concat(D.unplaced || []); }
   function realEvents() { return D.base ? D.base.events : D.events; }
+  // A location's name; by Team or People the columns are not locations, the real ones are in D.base.
+  function fieldName(id) {
+    const t = (D.base && D.base.tables ? D.base.tables : D.tables).find((x) => x.id === id);
+    return t ? t.name : '';
+  }
   index();
   const mkey = (m) => m.kind + ':' + m.id;
   // The date ``n`` days after the date ``iso`` ("YYYY-MM-DD").
@@ -2087,7 +2092,7 @@
       $('[data-mp-title]', box).textContent = m.code + ' · ' + teamsText(m);
       const day = m.day && (D.days.find((d) => d.date === m.day) || { full: m.day }).full;
       $('[data-mp-where]', box).textContent = m.day
-        ? day + ', ' + hhmm(m.start) + '–' + hhmm(m.start + m.dur) + ' · ' + ((TBL[m.table] || {}).name || '')
+        ? day + ', ' + hhmm(m.start) + '–' + hhmm(m.start + m.dur) + ' · ' + fieldName(m.table)
         : 'Not on the calendar yet: drag it from Matches without a time onto a field and a time.';
       pickSet('[data-mp-importance]', m.importance);
       auto.hidden = !m.auto;

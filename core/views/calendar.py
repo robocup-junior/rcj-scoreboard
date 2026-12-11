@@ -85,10 +85,15 @@ def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
 
 
 def _with_base(data: dict, base: dict) -> dict:
-    """The copies' real items, for the page's selection, list, tokens and filters."""
+    """The copies' real items, for the page's selection, list, tokens and filters, and the real
+    locations (the match panel names a match's field while the columns are teams or people)."""
     return {
         **data,
-        "base": {"matches": base["matches"] + base["unplaced"], "events": base["events"]},
+        "base": {
+            "matches": base["matches"] + base["unplaced"],
+            "events": base["events"],
+            "tables": base["tables"],
+        },
     }
 
 
