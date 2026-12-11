@@ -1,4 +1,4 @@
-"""The slot grid, 5-minute manual steps and per-match slot lengths (#388 B2)."""
+"""The slot grid, manual times and per-match slot lengths (#388 B2)."""
 
 import datetime
 import zoneinfo
@@ -7,7 +7,7 @@ import pytest
 from auditlog.models import LogEntry
 
 from core.forms.schedule_template import ScheduleTemplateForm
-from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
@@ -207,7 +207,17 @@ def test_the_default_start_alone_leaves_league_starts_alone(tournament, league):
     assert LeagueScheduleOverrides.objects.get(league=league).grid_anchor == datetime.time(11)
 
 
-# --- manual 5-minute steps ----------------------------------------------------------
+def test_the_settings_fill_in_nine_oclock_for_a_missing_grid_start(tournament):
+    template = tournament.schedule_template
+    template.grid_anchor = None
+    template.save()
+    assert ScheduleTemplateForm(instance=template).initial["grid_anchor"] == datetime.time(9)
+    template.grid_anchor = datetime.time(10, 15)
+    template.save()
+    assert ScheduleTemplateForm(instance=template).initial["grid_anchor"] == datetime.time(10, 15)
+
+
+# --- manual times and batch shifts ---------------------------------------------------
 
 
 def _form(match, field, start, **extra):
@@ -220,27 +230,6 @@ def _form(match, field, start, **extra):
     return MatchScheduleForm(payload, match=match)
 
 
-def test_off_grid_manual_input_is_refused_with_a_clear_message(stage):
-    match = pending_match(stage)
-    field = FieldFactory(tournament=stage.league.tournament)
-    form = _form(match, field, "2026-11-28T10:07")
-    assert not form.is_valid()
-    assert "steps of 5 minutes" in form.errors["scheduled_start"][0]
-    assert _form(match, field, "2026-11-28T10:05").is_valid()
-
-
-def test_five_minute_check_is_local_time_in_a_half_hour_zone():
-    tournament = TournamentFactory(
-        timezone="Asia/Kolkata",
-        start_date=datetime.date(2026, 11, 28),
-        end_date=datetime.date(2026, 11, 28),
-    )
-    match = pending_match(StageFactory(league=LeagueFactory(tournament=tournament)))
-    field = FieldFactory(tournament=tournament)
-    assert _form(match, field, "2026-11-28T10:30").is_valid()  # 05:00 UTC, but 10:30 local
-    assert not _form(match, field, "2026-11-28T10:32").is_valid()
-
-
 def test_an_existing_off_grid_match_stays_editable_on_other_fields(stage):
     tournament = stage.league.tournament
     odd = at(tournament, 10, 32)
@@ -249,7 +238,6 @@ def test_an_existing_off_grid_match_stays_editable_on_other_fields(stage):
     day = tournament.start_date  # the factory's tournament moves with today's date
     form = _form(match, other_field, f"{day}T10:32")
     assert form.is_valid(), form.errors
-    assert not _form(match, other_field, f"{day}T10:33").is_valid()
 
 
 @pytest.mark.parametrize(("minutes", "valid"), [(7, True), (15, True), (-10, True), (0, False)])

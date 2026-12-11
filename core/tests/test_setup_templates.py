@@ -125,7 +125,7 @@ class TestApply:
         schedule = tournament.schedule_template
         schedule.refresh_from_db()
         assert schedule.default_match_duration == datetime.timedelta(minutes=40)
-        assert (schedule.grid_anchor, schedule.referees_per_match) == (None, 1)
+        assert (schedule.grid_anchor, schedule.referees_per_match) == (datetime.time(9), 1)
 
     def test_hours_the_host_typed_are_kept(self):
         tournament = TournamentFactory(

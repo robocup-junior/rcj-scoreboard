@@ -7,17 +7,18 @@ for organizers who want to know why a match has the length it has.
 ## The four places, from general to specific
 
 **1. Template.** A new tournament starts from a setup template. The standard one is
-`core/setup/setup_templates/rcj-standard.json` (soccer slot 40 minutes, no grid start, one
+`core/setup/setup_templates/rcj-standard.json` (soccer slot 40 minutes, grid start 09:00, one
 referee per match). `apply_template()` in `core/setup/apply_template.py` copies these values into
 the tournament's stored schedule template once, when the tournament is created. The
 template is not read again after that.
 
-**2. Wizard choice.** The setup wizard's leagues step (`LeaguesStepForm` in
-`core/forms/setup_wizard.py`, saved by `core/views/setup_wizard.py`) lets an organizer type a
-soccer slot length and a grid start for all leagues. Those values are written into the
-tournament's stored schedule template, replacing what the template set. Ticking a league
-in the "own slot or grid start" box makes the wizard delete that league's own values
-(`set_league_overrides(..., None)`), so the wizard can also undo a league-level setting.
+**2. Wizard choice.** The setup wizard's League settings step shows each league's form
+(`LeagueForm` in `core/forms/league.py`) with the tournament's slot length and grid start
+filled in; saving them unchanged stores nothing for the league. Its "Set this start on every
+soccer league now" box writes the grid start into the tournament's stored schedule template
+and deletes the other soccer leagues' own starts (`set_league_overrides(..., grid_anchor=None)`),
+so all soccer leagues share one grid. The tournament's slot length is set on the schedule
+settings page, which pre-fills a missing grid start with 09:00.
 
 **3. Stored config.** This is what the resolvers read at run time, most general first:
 

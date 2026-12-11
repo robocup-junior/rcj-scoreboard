@@ -123,6 +123,36 @@ def test_typed_values_differing_from_the_tournament_are_kept():
     assert override.grid_anchor == datetime.time(10)
 
 
+def test_one_grid_start_for_every_soccer_league_from_the_league_settings():
+    """The wizard's League settings step sets one start for all soccer leagues (#388)."""
+    from soccer.schedule.timing import league_grid_anchor
+
+    tournament = _tournament_with_hours()
+    edited = LeagueFactory(tournament=tournament, abbrev="IR", league_type=League.Type.SOCCER)
+    other = LeagueFactory(tournament=tournament, abbrev="SV", league_type=League.Type.SOCCER)
+    LeagueScheduleOverrides.objects.create(
+        league=other, grid_anchor=datetime.time(11), match_duration=datetime.timedelta(minutes=45)
+    )
+    data = _soccer(
+        day_starts_at="09:00",
+        day_ends_at="17:00",
+        match_duration_minutes=40,
+        grid_anchor="10:30",
+        apply_grid_anchor_to_leagues="on",
+    )
+    form = LeagueForm(data=data, instance=edited, tournament=tournament)
+    assert form.is_valid(), form.errors
+    form.save()
+    tournament.schedule_template.refresh_from_db()
+    assert tournament.schedule_template.grid_anchor == datetime.time(10, 30)
+    # The other league keeps its own slot length; its own start is gone.
+    kept = LeagueScheduleOverrides.objects.get(league=other)
+    assert (kept.grid_anchor, kept.match_duration) == (None, datetime.timedelta(minutes=45))
+    assert not LeagueScheduleOverrides.objects.filter(league=edited).exists()
+    for league in League.objects.filter(pk__in=[edited.pk, other.pk]):
+        assert league_grid_anchor(league, [datetime.time(8)]) == datetime.time(10, 30)
+
+
 # -- standings defaults (P-S6) ------------------------------------------------------------------
 
 
