@@ -331,6 +331,14 @@
   </div>
 {% endif %}
 
+{% if league_calendar_html %}
+{# Staff: the calendar cut to this league, editable as their rights allow (the public see the Schedule panel). #}
+<div class="panel" id="league-calendar" aria-labelledby="league-calendar-title">
+  <div class="panel-head"><div class="panel-title" id="league-calendar-title">Calendar</div></div>
+  <div class="panel-body">{{ league_calendar_html }}</div>
+</div>
+{% endif %}
+
 {% if not public_view %}{% include "league/_standings_panel.html" %}{% endif %}
 {% endblock %}
 
