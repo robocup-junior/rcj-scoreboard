@@ -95,6 +95,10 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                             "plays_final": series.shows_third(row),
                             # The Swiss rounds suggested for the teams this stage plays with.
                             "rounds_hint": series.suggested_rounds(n or 0),
+                            # "This is the last round" is on the last row only (F04).
+                            "is_last": i == len(rows) - 1,
+                            "last_round": series.last_round(rows),
+                            "last_auto": row.last is None,
                         }
                         for i, (row, n) in enumerate(
                             zip(rows, series.team_counts(rows, teams), strict=True)

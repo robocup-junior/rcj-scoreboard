@@ -20,6 +20,11 @@ Nothing here is a new kind of stage. The services that already exist do the work
 
 Saving again edits: a row that names an existing stage renames it and, while it has no fixtures,
 changes its setup; only new rows create stages.
+
+The last stage carries the tick "This is the last round" (F04): the host says the plan is
+complete. It starts ticked for a grand final (a knockout that plays the final) and for a league
+whose only stage is a round robin or a Swiss; not for a group phase alone, which needs a knockout
+to settle the overall ranking. Saved, it is remembered in the series memory like the group count.
 """
 
 from __future__ import annotations
@@ -78,6 +83,8 @@ DEFAULT_NAMES = {
     GROUPS: "Group stage",
     KNOCKOUT: "Knockout",
 }
+#: The series memory's key for the last stage's "This is the last round" tick (F04).
+LAST = "last"
 
 
 class SeriesError(Exception):
@@ -97,6 +104,9 @@ class Row:
     size: str = "4"  # knockout: a value of ``knockout_choices``
     #: Knockout: the third-place tick; ``None``: the row did not carry one (see ``third_for``).
     third: bool | None = None
+    #: The last row's "This is the last round" tick; ``None``: none posted or saved yet, so the
+    #: default applies (see ``last_round``).
+    last: bool | None = None
     intake: str = BEST_N
     n: int | None = None  # best N, or K per group
     locked: bool = False  # the stage has fixtures: only its name can change
@@ -112,34 +122,44 @@ def rows_for(league) -> list[Row]:
     stages = list(league.stages.order_by("order").select_related("soccer_config"))
     rows = []
     for stage in stages:
-        config = getattr(stage, "soccer_config", None)
         info = meta.get(str(stage.pk), {})
-        row = Row(name=stage.name, stage_id=stage.pk)
+        grouped = stage.stage_type not in (STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM)
+        row = _row(stage, info, _group_count(stage, info) if grouped else 0, first=not rows)
         row.locked = stage.matches.exists()
-        if stage.stage_type == STAGE_TYPE_SWISS:
-            row.kind, row.rounds = SWISS, config.swiss_rounds if config else None
-        elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
-            row.kind = KNOCKOUT
-            row.size = knockout_choice_for(config) if config else "4"
-            row.third = plays_third_place(config) if config else None
-        else:
-            row.legs = (config.rr_legs if config else 1) or 1
-            groups = _group_count(stage, info)
-            row.kind, row.groups = (GROUPS, groups) if groups >= 2 else (ROUND_ROBIN, 2)
-        if rows:
-            row.intake = info.get("intake", BEST_N)
-            if row.intake == GROUP_TOP:
-                row.n = info.get("k")
-            elif config is not None:
-                # A knockout shows how many teams it takes too, so the typed "4" survives Save.
-                row.n = config.takes_to_place
         rows.append(row)
     return rows
 
 
-def _group_count(stage, info) -> int:
-    used = stage.entries.exclude(group__isnull=True).values_list("group", flat=True).distinct()
-    return max([len(set(used)), int(info.get("groups", 0) or 0)])
+def _row(stage, info: dict, groups: int, *, first: bool) -> Row:
+    """A saved stage as a row; ``info`` is its series memory, ``groups`` its group count."""
+    config = getattr(stage, "soccer_config", None)
+    row = Row(name=stage.name, stage_id=stage.pk, last=info.get(LAST))
+    if stage.stage_type == STAGE_TYPE_SWISS:
+        row.kind, row.rounds = SWISS, config.swiss_rounds if config else None
+    elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        row.kind = KNOCKOUT
+        row.size = knockout_choice_for(config) if config else "4"
+        row.third = plays_third_place(config) if config else None
+    else:
+        row.legs = (config.rr_legs if config else 1) or 1
+        row.kind, row.groups = (GROUPS, groups) if groups >= 2 else (ROUND_ROBIN, 2)
+    if not first:
+        row.intake = info.get("intake", BEST_N)
+        if row.intake == GROUP_TOP:
+            row.n = info.get("k")
+        elif config is not None:
+            # A knockout shows how many teams it takes too, so the typed "4" survives Save.
+            row.n = config.takes_to_place
+    return row
+
+
+def _group_count(stage, info, entered: int | None = None) -> int:
+    """A round-robin stage's group count: the groups its entries carry (``entered``, when the
+    caller counted them already), else the count remembered until teams exist."""
+    if entered is None:
+        used = stage.entries.exclude(group__isnull=True).values_list("group", flat=True).distinct()
+        entered = len(set(used))
+    return max([entered, int(info.get("groups", 0) or 0)])
 
 
 def parse_rows(post, abbrev: str) -> list[Row]:
@@ -174,6 +194,8 @@ def parse_rows(post, abbrev: str) -> list[Row]:
             # Only the last knockout row shows the tick (the page disables the others, which
             # post nothing): a row that carries the marker says what the box was.
             third=(get("third") == "1") if get("third_seen") == "1" else None,
+            # Only the last row shows "This is the last round", with the same marker.
+            last=(get("last") == "1") if get("last_seen") == "1" else None,
             intake=get("intake", BEST_N),
             n=number("n"),
         )
@@ -367,12 +389,17 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
         if stage.pk in existing and stage.matches.exists():
             # A stage with fixtures keeps its intake and group count: the page must not show
             # a value the stage does not use (V5-5).
-            if new_meta != meta.get(str(stage.pk), new_meta):
+            stored = meta.get(str(stage.pk))
+            kept = new_meta if stored is None else {k: v for k, v in stored.items() if k != LAST}
+            if new_meta != kept:
                 result.notes.append(
                     f"{stage.name} already has fixtures: its intake and groups were not "
                     "changed. Change them on the stage page."
                 )
-            new_meta = meta.get(str(stage.pk), new_meta)
+            new_meta = kept
+        if i == len(rows) - 1:
+            # The tick belongs to the last stage only, fixtures or not: the plan can end later.
+            new_meta = {**new_meta, LAST: last_round(rows)}
         meta[str(stage.pk)] = new_meta
         stages.append(stage)
     wizard.save_series_meta(league.tournament, meta)
@@ -646,6 +673,39 @@ def config_plays_final(config) -> bool:
     )
 
 
+def last_round_default(rows: list[Row]) -> bool:
+    """Whether "This is the last round" starts ticked on the last of ``rows`` (F04): a grand
+    final (a knockout that plays the final), or a league whose only stage is a round robin or a
+    Swiss. A group phase alone does not: a knockout settles the overall ranking after it. Any
+    other plan (Semi-finals last, a Swiss after a group phase, ...) is ticked by the host."""
+    if not rows:
+        return False
+    last = rows[-1]
+    if last.kind == KNOCKOUT:
+        return plays_final(last)
+    return len(rows) == 1 and last.kind in (SWISS, ROUND_ROBIN)
+
+
+def last_round(rows: list[Row]) -> bool:
+    """The last row's "This is the last round" tick: as posted or saved, else the default."""
+    if not rows:
+        return False
+    return rows[-1].last if rows[-1].last is not None else last_round_default(rows)
+
+
+def plan_complete(stages, meta: dict, entered_groups: dict[int, int]) -> bool:
+    """Whether a league's stage plan is complete (the "Plan the stages" to-do): its last stage
+    has the "This is the last round" tick. ``stages`` are in order with their ``soccer_config``
+    loaded, ``meta`` is the series memory and ``entered_groups`` maps a stage id to the groups
+    its entries carry, so this reads nothing more."""
+    rows = []
+    for stage in stages:
+        info = meta.get(str(stage.pk), {})
+        groups = _group_count(stage, info, entered_groups.get(stage.pk, 0))
+        rows.append(_row(stage, info, groups, first=not rows))
+    return last_round(rows)
+
+
 def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
     """The row "Add stage" suggests after ``rows``, or ``None``: nothing is suggested after a
     stage that plays the final (no round robin, Swiss, semi-finals or quarter-finals after it).
@@ -702,6 +762,7 @@ __all__ = [
     "INTAKES",
     "KINDS",
     "KNOCKOUT",
+    "LAST",
     "ROUND_ROBIN",
     "SWISS",
     "CopyPreview",
@@ -716,9 +777,12 @@ __all__ = [
     "copy_sources",
     "finals_for",
     "knockout_choices",
+    "last_round",
+    "last_round_default",
     "new_row",
     "next_row",
     "parse_rows",
+    "plan_complete",
     "plays_final",
     "rows_for",
     "shows_third",

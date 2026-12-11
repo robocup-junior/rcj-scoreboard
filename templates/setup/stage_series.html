@@ -104,6 +104,15 @@
                 <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group, and is offered only when a group phase comes just before this stage. A knockout takes as many teams as its size needs, so the number is not asked for it (it is for the top K of each group).</p>
               </div>
             {% endif %}
+            {% if item.is_last %}
+              {# F04: the plan is complete once the last stage has the tick; it starts ticked for a grand final and for a lone Swiss or round robin. #}
+              <div class="form-check mt-2" data-last-round>
+                <input type="hidden" name="{{ prefix }}last_seen" value="1">
+                <input class="form-check-input" type="checkbox" id="{{ prefix }}last" name="{{ prefix }}last" value="1"{% if item.last_round %} checked{% endif %}{% if item.last_auto %} data-auto{% endif %}>
+                <label class="form-check-label" for="{{ prefix }}last">This is the last round</label>
+                <p class="form-text mb-0">No stage comes after this one. The league's "Plan the stages" to-do is done once this is ticked and saved.</p>
+              </div>
+            {% endif %}
             {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
             {# A new row leaves the page only; a saved stage is deleted on its stage page. #}
             {% if not row.stage_id %}<button class="btn btn-sm btn-outline-danger mt-2" type="submit" name="remove_row" value="{{ section.league.abbrev }}.{{ item.index }}" aria-label="Remove {% if item.first %}the first stage{% else %}stage {{ item.index|add:1 }}{% endif %}">Remove</button>{% endif %}
@@ -179,13 +188,25 @@
       var rows = Array.prototype.slice.call(row.form.querySelectorAll('[data-stage-row]'));
       return rows[rows.indexOf(row) + 1];
     }
+    // Until the host touches it, "This is the last round" follows the default: a knockout that
+    // plays the final, or a Swiss or round robin as the league's only stage.
+    function syncLast(row) {
+      var box = row.querySelector('[data-last-round] [type=checkbox]');
+      if (!box || !box.hasAttribute('data-auto')) { return; }
+      var kind = pick(row, 'kind');
+      var size = pick(row, 'size');
+      var lone = row.closest('form').querySelectorAll('[data-stage-row]').length === 1;
+      box.checked = kind === 'knockout' ? size !== '' && size.indexOf('round:') !== 0
+        : lone && (kind === 'swiss' || kind === 'round_robin');
+    }
     function init(scope) {
     scope.querySelectorAll('[data-stage-row]').forEach(function (row) {
       if (row.dataset.rcjStageReady) return; row.dataset.rcjStageReady = '1';
       row.addEventListener('change', function (e) {
         var name = e.target.type === 'radio' ? e.target.name : '';
-        if (/\.kind$/.test(name)) { sync(row); syncThird(row); syncName(row); syncIntake(nextRow(row)); }
-        else if (/\.size$/.test(name)) { syncThird(row); }
+        if (/\.kind$/.test(name)) { sync(row); syncThird(row); syncName(row); syncIntake(nextRow(row)); syncLast(row); }
+        else if (/\.size$/.test(name)) { syncThird(row); syncLast(row); }
+        else if (/\.last$/.test(e.target.name)) { e.target.removeAttribute('data-auto'); }
         else if (/\.intake$/.test(name)) { sync(row); }
       });
       var nameInput = row.querySelector('[data-stage-name-default]');

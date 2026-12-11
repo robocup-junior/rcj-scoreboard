@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from core.models import League, PersonAvailability, Stage, StageEntry
 from core.roles import Cap
+from core.setup import wizard
 from core.setup.todo import (
     PHASE_SETUP,
     PHASE_STAGE_STEP,
@@ -33,6 +34,7 @@ from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
 from soccer.schedule.problems import team_overlaps
 from soccer.services.advance import advance_state
+from soccer.stages import series
 from soccer.stages.withdrawals import open_matches_of
 
 
@@ -40,6 +42,8 @@ from soccer.stages.withdrawals import open_matches_of
 class SoccerData:
     summaries: dict[int, FixtureSummary]
     entry_counts: dict[int, int]
+    #: ``{stage id: groups}``: the group numbers a stage's entries carry (a group phase).
+    entered_groups: dict[int, int]
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
@@ -117,10 +121,10 @@ def load(ctx: TodoContext) -> SoccerData:
         for stage in ctx.stages_by_league.get(league.pk, [])
         if stage.league_app == "soccer"
     ]
-    entry_counts = dict(
+    counts = list(
         StageEntry.objects.filter(stage__in=stages)
         .values_list("stage_id")
-        .annotate(n=Count("pk"))
+        .annotate(n=Count("pk"), groups=Count("group", distinct=True))
         .order_by()
     )
     setup = ctx.setup
@@ -170,7 +174,8 @@ def load(ctx: TodoContext) -> SoccerData:
         withdrawn_open=_withdrawn_with_open_matches(stages),
         # Only people with a role read the unpublished-changes count (V8-20).
         summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
-        entry_counts=entry_counts,
+        entry_counts={stage_id: n for stage_id, n, _ in counts},
+        entered_groups={stage_id: groups for stage_id, _, groups in counts if groups},
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
         inspection_leagues=frozenset(
@@ -243,17 +248,23 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         done=league.pk in data.inspection_leagues,
         step="inspection",
     )
+    # The plan is the setup Stages step's job (ST-001): done once the last stage has the tick
+    # "This is the last round" (F04).
     add(
         key=f"league:{league.pk}:plan",
         stage=None,
         phase=PHASE_SETUP + 4,
         title="Plan the stages",
-        hint="Swiss rounds, groups, knockout: add every stage the league plays.",
-        url=reverse("tournament:stage_create", kwargs=league_kw),
-        cap=Cap.LEAGUE_CONFIGURE,
+        hint=(
+            'Add the remaining stages, then tick "This is the last round" on the last one.'
+            if stages
+            else "Swiss rounds, groups, knockout: add every stage the league plays."
+        ),
+        url=reverse("tournament:stage_series", kwargs={"slug": slug}) + f"#series-{league.abbrev}",
+        cap=Cap.TOURNAMENT_SETTINGS,
         required=True,
         due=ctx.event_start,
-        done=bool(stages),
+        done=series.plan_complete(stages, wizard.series_meta(ctx.tournament), data.entered_groups),
         step="plan",
     )
 
