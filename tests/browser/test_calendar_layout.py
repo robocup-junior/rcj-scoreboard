@@ -66,5 +66,5 @@ def test_layout_a_toolbar_groups_cards_and_selection(host_page, smoke):
     expect(selbar).to_be_visible()
     expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
     assert card.bounding_box()["y"] == before
-    page.locator("[data-sel-clear]").click()
+    card.click()  # a click on the only selected item unselects it
     expect(selbar).to_be_hidden()

@@ -50,6 +50,7 @@
 
   <div class="cal2-bar cal2-tools" role="toolbar" aria-label="Calendar tools">
     {% if venue and can_types %}<a class="btn" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
+    <span class="cal2-muted cal2-hint" data-venue-hide>Hold Ctrl or Cmd and click to select or unselect calendar items.</span>
     {% if not venue %}<button type="button" class="btn cal2-toolsbtn" data-tools-btn aria-expanded="false" aria-controls="cal2-toolset">Tools <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>{% endif %}
     {# The selection controls stay out of the fold: Publish is always one click away. #}
     <button type="button" class="btn" data-select-all data-venue-hide>Select all</button>
@@ -85,7 +86,7 @@
         <p class="cal2-muted">Click a column's name to open that field or room: rename it, change its type and leagues, or delete it. With it open, drag over its column to set when it is open or closed; each stroke is saved at once.</p>
         <p class="cal2-muted">Only calendar items about the whole venue show here (ceremonies, lunch, avoid and try-to-avoid blocks); matches, runs and team items are on the Calendar page.</p>
         {% else %}
-        <p class="cal2-muted">Hold Ctrl or Cmd and click to select or unselect calendar items. Shift-click selects everything between two items. A click selects one; Enter or a double click opens it.</p>
+        <p class="cal2-muted">Shift-click selects everything between two items. A click selects one, a second click unselects it; Enter or a double click opens it.</p>
         <p class="cal2-muted">Open &amp; closed times: drag over a column to mark when that field or person is open or closed; each stroke is saved at once (Undo in the note).</p>
         <div class="cal2-legend" aria-label="Legend">
           <span><i class="lg-warn"></i>drag: warns (amber)</span>
@@ -151,7 +152,6 @@
     </span>
     {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
     <button type="button" class="btn btn-sm" data-unplace-btn disabled title="Take the selected matches and runs off the calendar (they wait under Matches without a time)">Unplace</button>
-    <button type="button" class="btn btn-sm" data-sel-clear>Unselect all</button>
   </div>
 
   <section class="cal2-tray panel" data-tray aria-label="Matches without a time" hidden>

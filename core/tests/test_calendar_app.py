@@ -379,9 +379,11 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert first_event < order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
-    assert "Clear selection" not in html  # Unselect all sits in the selection bar
+    assert "Clear selection" not in html and "data-sel-clear" not in html  # one Select all toggle
     assert "Open &amp; closed times&hellip;" in html and "Hours&hellip;" not in html
-    assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
+    # The Ctrl/Cmd note sits by the tools, not behind the help button.
+    hint = html.index("Hold Ctrl or Cmd and click to select or unselect calendar items.")
+    assert hint < html.index('aria-label="Help and legend"')
     assert "Publish drafts" not in html  # retired: Publish sits beside Select all
     tools = html.split('aria-label="Calendar tools"')[1].split("data-selbar")[0]
     assert tools.index("data-select-all") < tools.index("data-calendar-publish")
