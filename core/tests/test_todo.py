@@ -116,8 +116,7 @@ def test_each_setup_item_flips_to_done(soccer):
     items = _items(soccer)
     assert not any(_by_step(items, s).done for s in ("referees", "teams", "plan"))
     _setup_done(soccer)
-    # A complete plan ends in the final (ST-001).
-    _finals_after(StageFactory(league=soccer, stage_type="round_robin"))
+    StageFactory(league=soccer, stage_type="round_robin")
     items = _items(soccer)
     for step in ("referees", "teams", "plan"):
         assert _by_step(items, step).done, step
@@ -151,7 +150,6 @@ def test_stage_without_teams_asks_for_teams_then_fixtures(soccer):
     _setup_done(soccer)
     stage = StageFactory(league=soccer, stage_type="round_robin")
     SoccerStageConfigFactory(stage=stage, rr_legs=1)
-    _finals_after(stage)
     items = _items(soccer)
     assert next_step(items, HOST).step == "add_teams"
     assert not _by_step(items, "generate_fixtures", stage).ready
@@ -164,7 +162,6 @@ def test_stage_without_teams_asks_for_teams_then_fixtures(soccer):
 def test_generated_unscheduled_fixtures_ask_for_auto_place(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer)
-    _finals_after(stage)
     items = _items(soccer)
     assert _by_step(items, "generate_fixtures", stage).done
     assert next_step(items, HOST).step == "autoplace"
@@ -189,7 +186,6 @@ def test_enter_results_falls_due_at_the_oldest_unscored_start(soccer):
 def test_swiss_after_round_1_offers_round_2_of_3(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer)
-    _finals_after(stage)
     _schedule(stage)
     _report_all(stage)
     step = next_step(_items(soccer), HOST)
@@ -197,7 +193,8 @@ def test_swiss_after_round_1_offers_round_2_of_3(soccer):
     # Ready and blocking: due now.
     now = datetime.datetime(2098, 1, 1, tzinfo=UTC)
     assert _by_step(_items(soccer, now=now), "swiss_round").urgency(now) == Urgency.NOW
-    # The finals stage after it does not offer Advance yet (#R50): no "Waiting" row.
+    # A finals stage after it does not offer Advance yet (#R50): no "Waiting" row.
+    _finals_after(stage)
     items = _items(soccer)
     assert next_step(items, HOST).step == "swiss_round"
     assert not any(item.step == "advance" for item in items)
@@ -206,7 +203,6 @@ def test_swiss_after_round_1_offers_round_2_of_3(soccer):
 def test_swiss_round_in_progress_waits_for_results(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer)
-    _finals_after(stage)
     _schedule(stage)
     _report_all(stage)
     generate_swiss_round(stage)
@@ -433,7 +429,6 @@ def test_group_by_urgency_orders_buckets_and_skips_empty_ones(soccer):
 def test_items_the_user_cannot_act_on_are_never_the_next_step(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer)
-    _finals_after(stage)
     _schedule(stage)
     _report_all(stage)
     scorer = StaffSnapshot(grants=frozenset({"soccer.inspector"}))

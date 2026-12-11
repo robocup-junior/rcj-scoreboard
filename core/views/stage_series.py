@@ -89,6 +89,10 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                             "prefix": f"s.{league.abbrev}.{i}.",
                             "third": series.third_for(row),
                             "plays_final": series.shows_third(row),
+                            # "This is the last round" is on the last row only (F04).
+                            "is_last": i == len(rows) - 1,
+                            "last_round": series.last_round(rows),
+                            "last_auto": row.last is None,
                         }
                         for i, row in enumerate(rows)
                     ],
