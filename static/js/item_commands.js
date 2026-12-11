@@ -13,7 +13,6 @@
     reinstate: { title: "Reinstate this calendar item", action: "Reinstate the calendar item", warning: "reinstateWarning" },
     delete: { title: "Delete this calendar item", action: "Delete the calendar item", warning: "deleteWarning", danger: true },
   };
-  var BADGE = { draft: "Draft", published: "Published", changed: "Changed" };
   var cancelBtn = box.querySelector('[data-item-cmd="cancel"]');
   var reinstateBtn = box.querySelector('[data-item-cmd="reinstate"]');
 
@@ -37,21 +36,25 @@
 
   function show(node, visible) { node.hidden = !visible; }
 
-  // The publish state the status line now says: the title's badge and the Publish button follow.
+  // The publish state the status line now says: the title's pill and the Publish and Take back
+  // buttons follow (the line carries the state, its words and its pill colour).
   function followState() {
     var line = document.querySelector("[data-status-line]");
     if (!line) return;
     var state = line.dataset.state;
-    var badge = document.querySelector("[data-state-badge]");
-    if (badge) {
-      badge.textContent = BADGE[state] || line.dataset.label;
-      badge.className = "badge item-state item-state-" + state;
+    var pill = document.querySelector("[data-state-badge] [data-publish-state]");
+    if (pill) {
+      pill.textContent = line.dataset.label;
+      pill.className = "pill " + line.dataset.tone;
+      pill.dataset.publishState = state;
     }
     var publish = box.querySelector("[data-item-publish]");
     if (publish) {
       publish.hidden = state === "published";
       publish.textContent = state === "changed" ? "Publish the change" : "Publish";
     }
+    var takeBack = box.querySelector("[data-item-take-back]");
+    if (takeBack) takeBack.hidden = state === "draft";
   }
 
   // The state of the item as the server last said it. The answers (ok and stale) go in through

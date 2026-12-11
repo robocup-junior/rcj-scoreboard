@@ -315,9 +315,9 @@ class Match(models.Model):
 
     @property
     def publish_state_label(self) -> str:
-        from soccer.publish.snapshot import STATE_LABELS
+        from core.publish.state import label
 
-        return STATE_LABELS[self.publish_state]
+        return label(self.publish_state)
 
     @property
     def unpublished_changes(self) -> list[str]:

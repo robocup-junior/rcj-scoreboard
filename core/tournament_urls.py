@@ -429,6 +429,11 @@ urlpatterns = [
         name="team_event_discard",
     ),
     path(
+        "team-events/<int:pk>/take-back/",
+        team_event_publish.TeamEventTakeBackView.as_view(),
+        name="team_event_take_back",
+    ),
+    path(
         "team-events/<int:pk>/edit/",
         team_event.TeamEventUpdateView.as_view(),
         name="team_event_edit",
