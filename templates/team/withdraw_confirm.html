@@ -46,12 +46,14 @@
         </li>
       {% endfor %}
     </ul>
-    <p class="mb-1">What you can do about them, after withdrawing:</p>
-    <ul class="mb-2">
-      <li>Forfeit each match, if the team might come back.</li>
-      <li>Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).</li>
-    </ul>
-    <p class="mb-2">A to-do stays on the dashboard until none of these matches is open.</p>
+    {% if matches %}
+      <p class="mb-1">What you can do about the matches, after withdrawing:</p>
+      <ul class="mb-2">
+        <li>Forfeit each match, if the team might come back.</li>
+        <li>Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).</li>
+      </ul>
+      <p class="mb-2">A to-do stays on the dashboard until none of these matches is open.</p>
+    {% endif %}
   {% else %}
     <p class="mb-2">{{ team.name }} has no open matches.</p>
   {% endif %}
