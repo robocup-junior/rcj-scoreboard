@@ -1568,6 +1568,7 @@
     if (m.kind === 'run') return write(D.urls.unplace, { kind: 'run', id: m.id, version: m.version });
     return write(D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
   }
+  let playedKeys = ''; // the played section's matches at the last render
   function renderTray() {
     const tray = $('[data-tray]'), list = $('[data-tray-list]');
     if (!tray.dataset.wired) {
@@ -1582,14 +1583,23 @@
     }
     const items = D.unplaced.filter((m) => m.edit && matchState(m) !== 'hide');
     tray.hidden = !items.length || S.view !== 'calendar';
-    list.replaceChildren(...items.map((m) => {
-      const el = h('li', { class: 'cal2-tm', draggable: 'true', tabindex: '0', style: '--lh:' + hue(m), title: 'Drag onto the calendar' },
-        ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', m.code] : [h('b', {}, m.code), ' ', m.home + ' - ' + m.away]),
-        m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
-      el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
-      el.addEventListener('dragend', endDrag);
-      return el;
-    }));
+    // Played matches taken off the calendar sit at the top under their own heading.
+    const played = [], rest = [];
+    for (const m of items) (m.kind === 'match' && m.done ? played : rest).push(m);
+    list.replaceChildren(...rest.map(trayItem));
+    const box = $('[data-tray-played]'), keys = played.map(mkey).join(' ');
+    box.hidden = !played.length;
+    $('[data-tray-played-list]').replaceChildren(...played.map(trayItem));
+    if (keys !== playedKeys) box.open = true; // collapsed, it opens again when what it holds changes
+    playedKeys = keys;
+  }
+  function trayItem(m) {
+    const el = h('li', { class: 'cal2-tm', draggable: 'true', tabindex: '0', style: '--lh:' + hue(m), title: 'Drag onto the calendar' },
+      ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', m.code] : [h('b', {}, m.code), ' ', m.home + ' - ' + m.away]),
+      m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
+    el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
+    el.addEventListener('dragend', endDrag);
+    return el;
   }
 
   /* ---- filters, toggles, list view ---- */
