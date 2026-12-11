@@ -428,6 +428,7 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
+        "tournament:my_matches_old",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
     },
@@ -545,7 +546,6 @@ EXPECTED_GATES = {
         "soccer_api:match_detail",
         "soccer_api:match_result",
         "soccer_api:match_conditions",
-        "tournament:my_matches_old",  # a redirect to My schedule, which gates the page
     },
 }
 

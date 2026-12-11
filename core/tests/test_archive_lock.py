@@ -89,6 +89,7 @@ READ_ONLY = frozenset(
         "tournament:locations_old",
         "rescue:fields_old",
         "tournament:my_matches",
+        "tournament:my_matches_old",
         "tournament:mail_sent_log",
         "tournament:mail_outgoing",
         "tournament:mail_drafts",

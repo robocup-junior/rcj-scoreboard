@@ -11,7 +11,7 @@ from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
-from django.views.generic import ListView, TemplateView
+from django.views.generic import ListView, RedirectView, TemplateView
 from django.views.generic.edit import UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
@@ -289,6 +289,20 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
         ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
         return ctx
+
+
+class MyMatchesOldRedirect(LoginRequiredVisibleMixin, RedirectView):
+    """The old "My matches" address: on to My schedule for whoever can see the tournament, so a
+    private tournament answers it like any of its pages."""
+
+    permanent = True
+    http_method_names = ["get", "head"]  # an old link or bookmark; nothing posts here
+
+    def get_redirect_url(self, *args, **kwargs):
+        # The tournament mixin's url() shadows RedirectView.url, so build the address here.
+        query = self.request.META.get("QUERY_STRING", "")
+        target = self.url("tournament:my_matches")
+        return f"{target}?{query}" if query else target
 
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).

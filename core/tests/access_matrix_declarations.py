@@ -675,9 +675,10 @@ EXCEPTIONS: dict[str, Rule] = {
         "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
-    # The old "My matches" address: a redirect to My schedule, which gates the page.
+    # The old "My matches" address: a redirect to My schedule, which gates the page, for whoever
+    # sees the tournament.
     "tournament:my_matches_old": Rule(
-        lambda c, w: True, "anyone: a redirect to My schedule, which gates the page"
+        lambda c, w: True, "whoever sees the tournament: a redirect to My schedule, which gates it"
     ),
     "tournament:application_decide": Rule(
         lambda c, w: (
