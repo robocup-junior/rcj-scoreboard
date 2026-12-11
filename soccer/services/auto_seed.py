@@ -185,22 +185,22 @@ def _detect_cut_tie(rows, *, n, fallback="resolved_by_fallback"):
 
 
 def _detect_group_cut_ties(rows, group_of, *, cut):
-    """The tie at the cut *inside* a group phase: in some group, place K and place K+1 are
-    level on the configured criteria and the fallback ordered them (``K = cut / groups``).
+    """The tie at the cut *inside* a group phase: in some group, the last team above the cut
+    and the first below it are level on the configured criteria and the fallback ordered them.
 
     The merged ranking of a group phase lists the groups' firsts, then their seconds, so
     ``_detect_cut_tie`` never sees two teams of one group side by side; this looks at each
-    group on its own. Returns the teams of every such run, or ``[]``.
+    group on its own, cut after the teams it has above the cut (``cut / groups`` each, or one
+    more for the groups whose next place makes it, e.g. 3 groups into 4). Returns the teams of
+    every such run, or ``[]``.
     """
     by_group: dict = {}
     for row in rows:
         by_group.setdefault(group_of[row.team.pk], []).append(row)
-    if not by_group or cut <= 0 or cut % len(by_group):
-        return []
-    per_group = cut // len(by_group)
+    above_cut = Counter(group_of[row.team.pk] for row in rows[:cut])
     tied = []
-    for members in by_group.values():
-        tied += _detect_cut_tie(members, n=per_group, fallback="group_fallback")
+    for group, members in by_group.items():
+        tied += _detect_cut_tie(members, n=above_cut[group], fallback="group_fallback")
     return tied
 
 

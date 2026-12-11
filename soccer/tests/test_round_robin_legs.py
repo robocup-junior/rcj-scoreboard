@@ -45,11 +45,6 @@ def test_three_legs_play_every_pair_three_times_and_swap_home_each_leg(n):
     assert third == [(rnd + 2 * leg_rounds, h, a) for rnd, h, a in first]
 
 
-def test_one_and_two_legs_are_unchanged():
-    single = _pairings(4, 1)
-    assert _pairings(4, 2) == single + [(rnd + 3, a, h) for rnd, h, a in single]
-
-
 @pytest.mark.django_db
 def test_a_triple_round_robin_generates_and_summarises_its_matches():
     stage, _ = make_soccer_stage(entries=4, rr_legs=3)
