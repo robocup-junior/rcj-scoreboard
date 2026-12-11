@@ -11,12 +11,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from django.http import QueryDict
 from django.template.loader import render_to_string
 
 from core.calendar.feed import minutes
 from core.calendar.filters import (
     HIDE,
     PUB_LABELS,
+    REVIEW_PUB,
     SHOW,
     event_state,
     field_state,
@@ -30,6 +32,21 @@ from core.web.widgets import PickGroup, league_group
 
 #: The Field types pick list's groups (``fieldTypes`` in the calendar data).
 FIELD_TYPE_GROUPS = (("soccer", "Soccer fields"), ("rescue", "Rescue fields"))
+
+
+def without_review(return_to: str) -> str:
+    """``return_to`` as the address bar shows it once Review has run: ``?review=1&focus=…`` select
+    and jump once, so a return from an item form keeps the published chips but does not review
+    again."""
+    path, _, query = return_to.partition("?")
+    get = QueryDict(query, mutable=True)
+    if "review" not in get and "focus" not in get:
+        return return_to
+    if get.get("review") and not get.get("pub"):
+        get["pub"] = ",".join(REVIEW_PUB)
+    get.pop("review", None)
+    get.pop("focus", None)
+    return f"{path}?{get.urlencode(safe=',')}" if get else path
 
 
 def list_html(context, request=None) -> str:
@@ -216,7 +233,7 @@ def app_page_context(
         "team_attrs": {"data-team": ""},
         # The published chips beside the Leagues and Teams filters: (key, label, switched on).
         "pub_chips": [(key, label, key in state.pub) for key, label in PUB_LABELS.items()],
-        "return_to": return_to,
+        "return_to": without_review(return_to),
         "total_rows": sum(len(d["rows"]) for d in rows),
     }
 

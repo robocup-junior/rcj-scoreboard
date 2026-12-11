@@ -3,6 +3,7 @@
 import datetime
 import json
 import re
+import urllib.parse
 
 import pytest
 from django.urls import reverse
@@ -357,6 +358,20 @@ def test_the_published_chips_grey_what_is_in_none_of_the_states_switched_on(host
         },
         {"not", "changed"},
     )
+
+
+def test_a_return_from_an_item_keeps_the_review_chips_but_does_not_review_again(host_client, w):
+    """The list's item links send people back to the calendar: ``?review=1&focus=…`` selects
+    and jumps once, so the way back carries the chips Review switched on, not Review itself."""
+    draft = event(w.t, name="Draft", hour=11, published_at=None)
+    html = host_client.get(
+        page(w.t, view="list", review=1, focus=f"event:{draft.pk}")
+    ).content.decode()
+    nexts = re.findall(r'\?next=([^"]+)"', html)
+    assert nexts  # the item's link and "+ Add item"
+    calendar = reverse("tournament:calendar", kwargs={"slug": w.t.slug})
+    for back in nexts:
+        assert urllib.parse.unquote(back) == f"{calendar}?view=list&pub=not,changed"
 
 
 def test_an_old_league_link_hides_the_other_leagues(host_client, w):
