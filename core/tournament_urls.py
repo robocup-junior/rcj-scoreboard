@@ -470,8 +470,13 @@ urlpatterns = [
         RedirectView.as_view(
             pattern_name="tournament:my_matches", permanent=True, query_string=True
         ),
+        name="my_matches_old",
     ),
-    path("my-matches/calendar/", ical_views.MyMatchesCalendarView.as_view()),
+    path(
+        "my-matches/calendar/",
+        ical_views.MyMatchesCalendarView.as_view(),
+        name="my_matches_calendar_old",
+    ),
     path("activity/", activity.ActivityListView.as_view(), name="activity"),
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(
