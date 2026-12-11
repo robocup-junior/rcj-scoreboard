@@ -47,14 +47,22 @@ class Row:
     qual_reason: str = ""
 
 
-def compute(stage: Stage, group: int | None = None) -> list[Row]:
-    """Rows in rank order (always a total order); withdrawn entries stay in the table."""
+def compute(
+    stage: Stage, group: int | None = None, *, before_round: int | None = None
+) -> list[Row]:
+    """Rows in rank order (always a total order); withdrawn entries stay in the table.
+
+    ``before_round``: count only results of Swiss rounds before that index (matches outside
+    a round still count), for re-pairing a round that already has its byes.
+    """
     entries = stage.entries.filter(
         status__in={StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN}
     ).select_related("team")
     matches = stage.matches.filter(status__in=Match.REPORTED_STATUSES).select_related(
         "home_team", "away_team"
     )
+    if before_round is not None:
+        matches = matches.exclude(stage_round__index__gte=before_round)
     if group is not None:
         entries = entries.filter(group=group)
         matches = matches.filter(group=group)

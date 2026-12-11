@@ -1,5 +1,7 @@
 """Fixture generators: ``generate_fixtures`` dispatches on ``stage.stage_type``."""
 
+from functools import partial
+
 from soccer.fixtures.edits import EditReview, FixtureEdits, review
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.fill_checks import FillNeedsConfirmation
@@ -28,6 +30,7 @@ from soccer.fixtures.swiss import (
     plan_swiss_round,
     previous_round_status,
     prior_bye_team_ids,
+    regenerable_round,
     select_bye,
 )
 from soccer.models import (
@@ -72,12 +75,18 @@ def plan_fixtures(stage, roster=None) -> FixtureProposal:
     return _for_type(_PLANNERS, stage)(stage, config, roster)
 
 
-def review_fixtures(stage, edits=None):
-    """The plan with ``edits`` applied (``EditReview``); writes nothing."""
+def review_fixtures(stage, edits=None, *, regenerate=False):
+    """The plan with ``edits`` applied (``EditReview``); writes nothing.
+
+    ``regenerate``: the latest Swiss round paired again (``plan_swiss_round``).
+    """
     config = getattr(stage, "soccer_config", None)
     if config is None:
         raise FixtureGenerationError(f"Stage {stage.name!r} has no SoccerStageConfig.")
-    return review(stage, config, _for_type(_PLANNERS, stage), load_roster(stage), edits)
+    planner = (
+        partial(plan_swiss_round, regenerate=True) if regenerate else _for_type(_PLANNERS, stage)
+    )
+    return review(stage, config, planner, load_roster(stage), edits)
 
 
 def generate_fixtures(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
@@ -135,6 +144,7 @@ __all__ = [
     "previous_round_status",
     "prior_bye_team_ids",
     "propose_single_elim",
+    "regenerable_round",
     "resolve_downstream_placeholders",
     "review_fixtures",
     "select_bye",
