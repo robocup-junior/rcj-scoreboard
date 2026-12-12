@@ -11,6 +11,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
+from prometheus_client import Histogram
 
 from core.activity.audit import created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
@@ -57,6 +58,9 @@ from soccer.schedule.report import AutoplaceReport, PlannedPlacement, Unplaced, 
 from soccer.schedule.timing import effective_match_duration, referees_per_match_for, rest_gap
 
 logger = logging.getLogger(__name__)
+AUTOPLACE_DURATION = Histogram(
+    "rcj_autoplace_duration_seconds", "Soccer stage auto-placement time, excluding previews."
+)
 
 
 def _steer_for_lunch(match, slot, state, not_before, *, allow_soft=False, referees=()):
@@ -502,6 +506,7 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
                 )
                 report.unplaced.append(outcome)
                 continue
+            report.event_overlaps += _event_overlaps(match, outcome, state)
             report.event_notes += _event_notes(
                 match,
                 outcome,
@@ -536,11 +541,11 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
     return report
 
 
-def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
-    """What the report says about events for one placement: an overlap it accepted (lunch) or
-    an event it kept the match clear of. Nothing is blocked either way."""
+def _event_overlaps(match, outcome, state) -> list[str]:
+    """The event overlaps a placement accepted (a lunch), in the ripple preview's words: the
+    report flags each with the same amber "Overlaps a calendar item"."""
     tz = outcome.start.tzinfo
-    notes = [
+    return [
         f"{match.code}: "
         + registry.sentence(
             registry.TEAM_EVENT_OVERLAP,
@@ -548,6 +553,12 @@ def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
         )
         for s, e in lunch_overlaps(match, outcome.start, state)
     ]
+
+
+def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
+    """The event a placement kept the match clear of, if one moved it later."""
+    tz = outcome.start.tzinfo
+    notes = []
     teams = (match.home_team_id, match.away_team_id)
     if any(state.team_events.get(t) for t in teams) or state.field_events:
         free = _earliest_slot(
@@ -704,9 +715,10 @@ def autoplace_stage(
     _validate_inputs(stage, n_referees_per_match)
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
-    return _run(
-        stage, n_referees_per_match, mode, persist=True, actor=actor, round_index=round_index
-    )
+    with AUTOPLACE_DURATION.time():
+        return _run(
+            stage, n_referees_per_match, mode, persist=True, actor=actor, round_index=round_index
+        )
 
 
 def predict_autoplace(

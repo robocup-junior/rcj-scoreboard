@@ -1,0 +1,59 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Maps</a>
+  <span class="sep">/</span>
+  <span class="cur">Check course</span>
+{% endblock %}
+
+{% block tournament_heading %}{{ map.name }} · Check course{% endblock %}
+{% block tournament_actions %}
+  <a class="btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to maps</a>
+{% endblock %}
+{% block tournament_content %}
+<section class="panel course-check" data-course-check="{{ user.pk }}:{{ map.pk }}:{{ map.updated_at.isoformat }}"
+         {% if maze %}data-maze-editor{% else %}data-map-editor data-tile-base-url="{% static 'images/rescue/line/tiles/' %}"{% endif %}>
+  <div class="panel-head flex-wrap gap-2">
+    <div>
+      <div class="panel-title">{{ stage.name }} · {% if maze %}Maze{% else %}Line{% endif %}{% if not map.is_finished %} <span class="pill mute">Draft</span>{% endif %}</div>
+      <div role="status" data-check-count></div>
+    </div>
+    <button class="btn btn-sm" type="button" data-check-reset disabled>Reset check</button>
+  </div>
+  <noscript><div class="panel-body">Turn on JavaScript to check the course.</div></noscript>
+  <div data-check-controls hidden>
+    <progress class="w-100" aria-label="Verified tiles"></progress>
+    <div class="panel-body">
+      <div class="d-flex flex-wrap justify-content-between gap-2">
+        <div class="d-flex gap-2" role="group" aria-label="Mark tiles">
+          <button type="button" class="btn" data-action="verified" aria-pressed="true">Verify</button>
+          <button type="button" class="btn" data-action="flagged" aria-pressed="false">Flag</button>
+        </div>
+        <div class="d-flex flex-wrap gap-1" data-check-floors></div>
+      </div>
+      <p class="mt-2 mb-0">Compare each tile{% if maze %} and its walls{% endif %} with the course.
+        Tap to mark it. Tap again in the same mode to clear.</p>
+    </div>
+    <div class="course-grid">
+      {% if maze %}
+        <div class="maze-editor-grid" data-maze-grid></div>
+        {{ map_definition|json_script:"maze-definition-data" }}
+      {% else %}
+        <div class="map-editor-grid" data-map-grid></div>
+        {{ map_definition|json_script:"map-definition-data" }}
+      {% endif %}
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center" data-check-flags></div>
+  </div>
+  <div class="panel-body small" data-check-scope>Marks stay in this tab for this version of the map. They never affect the map or scores.</div>
+</section>
+<script src="{% static 'js/rescue_course_check.js' %}"></script>
+{% if maze %}
+  <script src="{% static 'js/rescue_maze_map_editor.js' %}"></script>
+{% else %}
+  <script src="{% static 'js/rescue_map_tiles.js' %}"></script>
+  <script src="{% static 'js/rescue_map_editor.js' %}"></script>
+{% endif %}
+{% endblock %}

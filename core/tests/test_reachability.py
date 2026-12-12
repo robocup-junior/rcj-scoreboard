@@ -16,8 +16,7 @@ Three explicit lists, all keyed by route name, are the only ways a route escapes
 * ``UNLINKED``: the route is not a screen that a menu should offer (token pages, APIs, exports,
   data feeds, legacy redirects, pages opened only by a mail or a QR code, ...), each with its
   reason. Growing it needs the user's OK (plan section 0 and W3-R2).
-* ``UNLINKED_FOR_CALLERS``: like ``UNLINKED`` but for named callers only, for a decided "no link"
-  (GAP-league_list c).
+* ``UNLINKED_FOR_CALLERS``: like ``UNLINKED`` but for named callers only, for a decided "no link".
 * ``KNOWN_GAPS``: a screen that should be reachable and is not yet. Each names the ledger row
   and the wave-3 task that links it. The test reports them as expected failures (xfail), and it
   fails as soon as a gap is closed, so the entry must be deleted then.
@@ -150,8 +149,10 @@ UNLINKED: dict[str, str] = {
         "and by the report's 'Schedule these matches' (templates/soccer/advance/report.html:62)"
     ),
     "soccer:stage_rest_clashes": (
-        "follow-up of Schedule automatically: opened by the result report's Resolve button "
-        "(templates/stage/autoplace_report.html:90)"
+        "follow-up of Schedule automatically and of a clash: opened by the result report's "
+        "Resolve button (templates/stage/autoplace_report.html) and by the Resolve of the "
+        "clash notices and their to-do (templates/components/clash_notice.html), which only "
+        "show while a team's matches clash; no permanent menu entry (SSC-024)"
     ),
     "tournament:stage_series": (
         "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
@@ -232,12 +233,6 @@ _STAGE_PAGES_UNLINKED = (
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
-    "tournament:league_list": (
-        _LINKED_PUBLIC_VIEW,
-        "GAP-league_list c (user, 2026-11-07): for visitors and non-staff, the Dashboard's "
-        "Leagues panel is the list; no link is added. Leagues · Teams · Referees line removed "
-        "from the public league/dashboard view (user decision 2026-11-19)",
-    ),
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
     "tournament:team_schedule": (
         _PUBLIC_LEAGUE_CALLERS,

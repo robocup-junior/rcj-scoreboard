@@ -23,6 +23,7 @@ from core.regions import REGIONS
 from core.roles import Cap
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
+from core.views.badges import badge_context, team_badges
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.web.nav import NextUrlMixin, append_next
 from core.web.saved_filters import (
@@ -210,15 +211,16 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             (league, league_teams, self.staff.caps(league))
             for league, league_teams in groups.items()
         ]
-        _load_roster_contacts(
-            self.tournament,
-            [
-                team
-                for _, league_teams, caps in teams_by_league
-                if Cap.TEAMS_PII_VIEW in caps
-                for team in league_teams
-            ],
-        )
+        roster = [
+            team
+            for _, league_teams, caps in teams_by_league
+            if Cap.TEAMS_PII_VIEW in caps
+            for team in league_teams
+        ]
+        _load_roster_contacts(self.tournament, roster)
+        if self.request.GET.get("badges") == "1" and Cap.TEAMS_PII_VIEW in ctx["caps"]:
+            self.template_name = "badges/preview.html"
+            return {**ctx, **badge_context(team_badges(roster, self.tournament), "Teams")}
         total = all_teams.count()
         region_names = {slug: REGIONS[slug].name for slug in self.region_slugs}
         ctx.update(

@@ -88,6 +88,7 @@ EXPECTED_GATES = {
         "rescue:stage_create",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",
+        "rescue:stage_map_check",
         "rescue:stage_map_export",
         "rescue:stage_map_import",
         "rescue:stage_maps",
@@ -430,6 +431,7 @@ EXPECTED_GATES = {
         "core:sport_order",
     },
     "LoginRequiredVisibleMixin": {
+        "tournament:sidebar_pin",
         "tournament:my_matches",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
@@ -547,6 +549,7 @@ EXPECTED_GATES = {
         "documents:my_reviews",  # signed in with a reviewer row (404 for anyone else)
         "interviews:my_interviews",  # signed in holding interviews.score (404 for anyone else)
         "healthz",
+        "metrics",  # active Django staff or a dedicated Prometheus token
         "referee_app_link",
         "soccer_api:match_detail",
         "soccer_api:match_result",
