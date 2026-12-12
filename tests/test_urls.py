@@ -470,6 +470,7 @@ EXPECTED_GATES = {
         "tournament:dashboard",
         "tournament:entry_list",
         "tournament:league_detail",
+        "tournament:venue_screen",
         "tournament:public_calendar",
         "tournament:league_list",
         "tournament:referee_detail",

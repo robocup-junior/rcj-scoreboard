@@ -40,6 +40,11 @@ from soccer.schedule.timing import effective_match_duration
 
 
 def public_data(tournament, *, league=None) -> dict:
+    """The public feed, including the calendar's pre-rendered list view."""
+    return _with_list(public_items(tournament, league=league))
+
+
+def public_items(tournament, *, league=None) -> dict:
     """What the public sees of the whole tournament, or of ``league`` only."""
     leagues = [league] if league is not None else list(tournament.leagues.all())
     matches = [
@@ -68,7 +73,7 @@ def team_data(team) -> dict:
     tournament = team.league.tournament
     matches = team_matches(team, *_MATCH_RELATED)
     runs = _runs(RescueRun.objects.filter(team=team, stage__league=team.league))
-    return _build(tournament, matches, runs, events_for_team(team, public=False))
+    return _with_list(_build(tournament, matches, runs, events_for_team(team, public=False)))
 
 
 _MATCH_RELATED = (
@@ -215,7 +220,7 @@ def _build(tournament, matches, runs, events) -> dict:
     last = max((b for _, b in spans), default=DEFAULT_TO)
     first = (first // 60) * 60
     present = {lg.league_type for lg in all_leagues}
-    data = {
+    return {
         "tz": tournament.timezone,
         "archived": tournament.is_archived,
         "days": day_list(days),
@@ -250,6 +255,9 @@ def _build(tournament, matches, runs, events) -> dict:
         "canPaint": False,
         "by": "location",
     }
+
+
+def _with_list(data):
     data["list_html"] = render_to_string("calendar/_readonly_list.html", {"rows": list_days(data)})
     return data
 

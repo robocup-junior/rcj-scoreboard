@@ -1,0 +1,60 @@
+{% load static tz %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="{{ refresh_seconds }};url={{ next_url }}">
+  <title>Venue screen · {{ tournament.name }}{% if league %} · {{ league.name }}{% endif %}</title>
+  <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
+  <link rel="stylesheet" href="{% static 'css/rcj-elements.css' %}">
+  <link rel="stylesheet" href="{% static 'css/venue_screen.css' %}">
+</head>
+<body>
+<main class="venue">
+  <header>
+    <h1>{{ tournament.name }}{% if league %} <span>· {{ league.name }}</span>{% endif %}</h1>
+    <time class="mono" datetime="{{ now|date:'c' }}">{% timezone tournament.timezone %}{{ now|date:"H:i" }}{% endtimezone %}</time>
+  </header>
+  {% if current %}
+    <section class="panel">
+      <div class="panel-head">
+        <h2>{{ current.title }}</h2>
+        <span>{{ current.day }}</span>
+      </div>
+      <ol>
+        {% for row in current.rows %}
+          <li>
+            <span class="mono">{{ row.time }}</span>
+            <span class="venue-label">{{ row.label }}</span>
+            <strong>{{ row.title }}</strong>
+            <span class="venue-place">{{ row.where }}</span>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% else %}
+    <div class="panel panel-empty">No upcoming {% if panel == "interviews" %}interviews{% else %}slots{% endif %} to show.</div>
+  {% endif %}
+  <footer>
+    <a class="venue-scan" href="{{ landing.url }}">
+      {{ landing.qr }}
+      <span>Scan for the full schedule
+        <span class="mono">{{ landing.url }}</span>
+      </span>
+    </a>
+    <div class="venue-controls">
+      <nav aria-label="Show on screen">
+        <a href="{% querystring panel=None slide=None %}"{% if not panel %} aria-current="page"{% endif %}>Rotate both</a>
+        <a href="{% querystring panel='schedule' slide=None %}"{% if panel == "schedule" %} aria-current="page"{% endif %}>Schedule</a>
+        <a href="{% querystring panel='interviews' slide=None %}"{% if panel == "interviews" %} aria-current="page"{% endif %}>Interviews</a>
+      </nav>
+      {% if total > 1 %}
+        <a href="{{ next_url }}">Screen {{ number }} of {{ total }} · Every {{ refresh_seconds }}s →</a>
+      {% else %}
+        Refreshes every {{ refresh_seconds }}s
+      {% endif %}
+    </div>
+  </footer>
+</main>
+</body>
+</html>

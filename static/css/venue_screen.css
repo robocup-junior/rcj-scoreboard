@@ -1,0 +1,60 @@
+/* Five slots, plus a scannable code, at 16:9. Use the same tournament palette as the dashboard. */
+.venue {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  padding: 3vh 3vw;
+  gap: 3vh;
+  font-size: clamp(16px, min(2.2vw, 4vh), 4vh);
+  line-height: 1.2;
+}
+.venue header, .venue footer, .venue-scan, .venue nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2vw;
+}
+.venue h1, .venue h2 { font-size: 1.1em; margin: 0; overflow-wrap: anywhere; }
+.venue time { font-weight: 600; font-size: 1.3em; }
+.venue h1 span, .venue-label, .venue-controls { color: var(--ink-2); }
+.venue .panel { margin: 0; padding: 0; border-left: .2em solid var(--brand-orange); }
+.venue .panel-head { background: var(--emphasis); color: var(--bg); padding: 1.7vh 2vw; }
+.venue h2 { color: var(--surface); font-size: 1em; }
+.venue .panel-empty { font-size: 1em; padding: 6vh 0; }
+.venue ol { list-style: none; padding: 0; margin: 0; }
+.venue li {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, .8fr) minmax(0, 3fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 1.5vw;
+  padding: .8vh 2vw;
+  min-height: 10vh;
+  overflow-wrap: anywhere;
+}
+.venue li + li { border-top: 1px solid var(--line); }
+.venue li .mono { color: var(--accent); font-weight: 600; }
+.venue strong { font-weight: 600; font-size: .94em; line-height: 1.12; }
+.venue-label { font-size: .73em; }
+.venue-place { text-align: right; font-size: .85em; }
+.venue footer { margin-top: auto; font-size: max(14px, .68em); }
+.venue-scan { gap: 1.2vw; justify-content: flex-start; font-weight: 600; min-width: 0; }
+.venue-scan .mono { display: block; color: var(--ink-2); overflow-wrap: anywhere; font-weight: 400; margin-top: .3em; }
+.venue-scan .join-qr-svg { width: 19vh; height: 19vh; flex-shrink: 0; }
+.venue-controls { flex-shrink: 0; text-align: right; }
+.venue nav { gap: 1.1em; margin-bottom: .7em; }
+.venue nav a { padding: .3em 0; }
+.venue nav [aria-current] { color: var(--ink); font-weight: 600; border-bottom: .15em solid var(--brand-orange); }
+
+@media (max-aspect-ratio: 1/1), (max-width: 680px) {
+  .venue { font-size: clamp(16px, 4.5vw, 28px); padding: 16px; gap: 18px; }
+  .venue li { grid-template-columns: 3.3em 1fr; gap: 4px 10px; min-height: 0; padding: 12px; }
+  .venue strong { grid-column: 2; grid-row: 1; }
+  .venue-label { grid-column: 1; }
+  .venue-place { text-align: left; }
+  .venue footer { flex-direction: column; gap: 16px; }
+  .venue-scan { gap: 12px; max-width: 100%; }
+  .venue-scan .join-qr-svg { width: 26vw; height: 26vw; }
+  .venue-controls { text-align: center; }
+  .venue-controls a { display: inline-flex; align-items: center; min-height: 44px; }
+  .venue nav { margin-bottom: 0; }
+}

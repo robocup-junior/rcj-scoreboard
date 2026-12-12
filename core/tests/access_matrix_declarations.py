@@ -385,6 +385,7 @@ PUBLIC = frozenset(
     {
         "tournament:dashboard",
         "tournament:league_detail",
+        "tournament:venue_screen",
         "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",

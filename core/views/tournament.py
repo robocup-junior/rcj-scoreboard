@@ -56,6 +56,7 @@ from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
 from core.views.join import join_link_context
+from core.views.venue_screen import share_links
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
@@ -206,6 +207,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         if catigoal_slug and Cap.TOURNAMENT_CATIGOAL_REFRESH in self.staff.caps():
             ctx["catigoal_refresh_note"] = catigoal_refresh_note_for(self.tournament, catigoal_slug)
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
+            if self.tournament.is_public:
+                ctx["share_links"] = share_links(self.request, self.tournament)
             # The wizard's banner; its open steps are also items of the to-do list, the one
             # list of what is left (SETUP-6: the old getting-started checklist is gone).
             ctx["wizard_enabled"] = wizard.enabled(self.tournament)
