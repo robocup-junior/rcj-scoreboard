@@ -11,6 +11,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
+from prometheus_client import Histogram
 
 from core.activity.audit import created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
@@ -57,6 +58,9 @@ from soccer.schedule.report import AutoplaceReport, PlannedPlacement, Unplaced, 
 from soccer.schedule.timing import effective_match_duration, referees_per_match_for, rest_gap
 
 logger = logging.getLogger(__name__)
+AUTOPLACE_DURATION = Histogram(
+    "rcj_autoplace_duration_seconds", "Soccer stage auto-placement time, excluding previews."
+)
 
 
 def _steer_for_lunch(match, slot, state, not_before, *, allow_soft=False, referees=()):
@@ -704,9 +708,10 @@ def autoplace_stage(
     _validate_inputs(stage, n_referees_per_match)
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
-    return _run(
-        stage, n_referees_per_match, mode, persist=True, actor=actor, round_index=round_index
-    )
+    with AUTOPLACE_DURATION.time():
+        return _run(
+            stage, n_referees_per_match, mode, persist=True, actor=actor, round_index=round_index
+        )
 
 
 def predict_autoplace(
