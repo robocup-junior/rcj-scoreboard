@@ -88,7 +88,11 @@ def _with_base(data: dict, base: dict) -> dict:
     """The copies' real items, for the page's selection, list, tokens and filters."""
     return {
         **data,
-        "base": {"matches": base["matches"] + base["unplaced"], "events": base["events"]},
+        "base": {
+            "matches": base["matches"] + base["unplaced"],
+            "events": base["events"],
+            "tables": base["tables"],
+        },
     }
 
 

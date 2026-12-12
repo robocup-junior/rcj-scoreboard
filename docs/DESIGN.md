@@ -356,6 +356,7 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Venue-wide calendar items** (lunch, blocked, soft block, note) and items without a location are bands across the columns of their leagues' location groups (a whole-competition item: every column); a venue-wide item with a location names it in the band label, which never covers a card.
 - **Locations**: fields, rooms and other locations are added, renamed and deleted on the per-sport Fields & rooms page; a location still used by a calendar item, match or run is not deleted (with a clear message).
 - **Default view**: one day.
+- **Print / Export** is an additional toolbar action on both staff and read-only calendars. It uses the current filters and starts with the current day. Choose days, fields or rooms and leagues in the dialog. Print by day or location, or download the same items as CSV. The public calendar uses its own published data.
 - **Filters** update the calendar in place (no page reload); the URL, the back button and the saved filter state stay right.
 - **Publish** is one button with a menu, not a row of buttons.
 - **Small calendar** (`templates/calendar/_mini.html`, `static/js/mini_calendar.js`): on a match's, run's or calendar item's page, a window of the day around the item with its own location columns (a calendar items lane when it has none); dragging in it sets From-to.
