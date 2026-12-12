@@ -70,7 +70,7 @@ def stage_url(name, stage, **extra):
 
 
 def templates_url(stage):
-    return stage_url("rescue:stage_rules", stage) + "?tab=templates"
+    return stage_url("rescue:stage_rules", stage)
 
 
 def edit_url(stage, rule_set):

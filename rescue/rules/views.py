@@ -1,4 +1,4 @@
-"""Pages of the rule sets: the tournament's Rule sets tab, the site library, the editor, and a
+"""Pages of the rule sets: the tournament's rule set list, the site library, the editor, and a
 stage's rules (choose another rule set, re-score).
 
 Library and copies share one list template and one editor, as in the other template libraries
@@ -28,14 +28,13 @@ from core.web.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
-from core.web.ui import tab_list
 from rescue.models import RescueRun
 from rescue.rules import library, preview, rescore
 from rescue.rules.editor_views import EditorMixin
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.library import library_rows
-from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
+from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash, version_hash
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
@@ -55,7 +54,7 @@ def posted_pk(request) -> int:
 
 
 class RuleSetListMixin:
-    """The list of the Rule sets tab (this tournament's copies and the library, shaped like the
+    """The rule set list (this tournament's copies and the library, shaped like the
     Checklists tab) and of the site library page (``tournament_scope`` None)."""
 
     template_name = "rescue/rule_sets.html"
@@ -320,7 +319,7 @@ class RuleSetEditView(
         )
 
     def list_url(self):
-        return self.rules_url() + "?tab=templates"
+        return self.rules_url()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -363,13 +362,13 @@ class StageRulesView(
     StageScopedMixin,
     TemplateView,
 ):
-    """A run stage's rules, in two tabs: the active rule set (its elements, version status, Edit,
-    Re-score) and the templates (this tournament's rule sets and the library, with "Use for this
-    stage")."""
+    """A run stage's rules on one page, three cards: In use (the active rule set, its inputs, Edit,
+    Re-score), From this tournament (its rule sets that fit, with "Use for this stage") and From
+    the library. An old ``?tab=`` is ignored."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
     template_name = "rescue/stage_rules.html"
-    carry = ("tab",)
+    with_lists = True  # the re-score page needs no rule set lists
 
     @property
     def tournament_scope(self):
@@ -388,17 +387,12 @@ class StageRulesView(
     def _stage(self):
         return _require_run_stage(_require_rescue_stage(self.stage))
 
-    @property
-    def tab(self):
-        return "templates" if self.request.GET.get("tab") == "templates" else "active"
-
-    def page_url(self, tab="active"):
+    def page_url(self):
         stage = self._stage()
-        url = reverse(
+        return reverse(
             "rescue:stage_rules",
             kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
         )
-        return url if tab == "active" else f"{url}?tab={tab}"
 
     def edit_url(self, row):
         stage = self._stage()
@@ -426,21 +420,21 @@ class StageRulesView(
             league=stage.league,
             stage=stage,
             active_rule_set=current,
-            tab=self.tab,
-            tabs=tab_list(
-                self.tab,
-                [
-                    ("active", "Active rule set", self.page_url()),
-                    ("templates", "Rule sets", self.page_url("templates")),
-                ],
-            ),
             is_site_admin=self.request.user.is_superuser,
         )
-        if self.tab == "templates":
-            ctx.update(self.list_context(), usable_type=stage.stage_type)
-        elif current:
+        if self.with_lists:
+            ctx.update(
+                self.list_context(),
+                tournament_title="From this tournament",
+                library_title="From the library",
+                usable_type=stage.stage_type,
+            )
+        if current:
             stale = rescore.stale_count(stage)
             ctx.update(
+                version=current.versions.filter(
+                    content_hash=version_hash(current.definition, current.layout)
+                ).first(),
                 stale=stale,
                 kept=rescore.older_counts(stage) - stale,
                 inputs=judge_inputs(graph_model.read(current.definition)),
@@ -451,7 +445,7 @@ class StageRulesView(
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
         if request.POST.get("action") != "use":
-            return self.apply_action(request, redirect(self.page_url("templates")))
+            return self.apply_action(request, redirect(self.page_url()))
         row = get_object_or_404(
             RescueRuleSet,
             pk=posted_pk(request),
@@ -464,7 +458,7 @@ class StageRulesView(
                 request,
                 f"{row.name} cannot score runs yet: {reason}. Open it in the editor and fix it first.",
             )
-            return redirect(self.page_url("templates"))
+            return redirect(self.page_url())
         RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": row})
         messages.success(
             request, f"{stage.name} now scores with {row.name}. Nothing was re-scored."
@@ -476,6 +470,7 @@ class StageRescoreView(StageRulesView):
     """Confirm page of "Re-score with the current rules": old and new score per run."""
 
     template_name = "rescue/stage_rescore.html"
+    with_lists = False
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

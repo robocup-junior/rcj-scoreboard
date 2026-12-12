@@ -1,4 +1,4 @@
-"""A stage's Rules pages: the Templates tab and the POSTs on it, deleting, update from the library,
+"""A stage's Rules pages: the rule set lists and the POSTs on them, deleting, update from the library,
 re-score confirmation. What each rule does is tested in the evaluator, not here."""
 
 import pytest
@@ -42,7 +42,7 @@ def _fresh(tournament, **overrides):
     return RescueRuleSet.objects.create(**{**values, **overrides})
 
 
-# --- the Templates tab: what is offered, and what a posted rule set may be -----------------------
+# --- the lists: what is offered, and what a posted rule set may be -----------------------
 
 
 @pytest.mark.parametrize(
@@ -52,7 +52,7 @@ def _fresh(tournament, **overrides):
         ("line_entry", "Rescue Line Entry 2026", [LINE]),
     ],
 )
-def test_the_templates_tab_offers_only_rule_sets_that_fit_the_stage(client, kind, shown, hidden):
+def test_the_rules_page_offers_only_rule_sets_that_fit_the_stage(client, kind, shown, hidden):
     library.load_bundled()
     tournament = TournamentFactory()
     league = _rescue_league(tournament)
@@ -173,7 +173,7 @@ def test_an_unknown_editor_action_on_a_rule_set_of_the_stage_is_a_400(client):
 
 
 def _moved_off(client):
-    """A stage whose rule set ``old`` scored a run but is no longer linked; the Templates tab url."""
+    """A stage whose rule set ``old`` scored a run but is no longer linked; the Rules page url."""
     library.load_bundled()
     stage = _run_stage()
     tournament = stage.league.tournament
@@ -290,3 +290,15 @@ def test_re_score_refuses_when_the_rules_changed_after_the_page_was_opened(clien
     )
     run.refresh_from_db()
     assert run.score == 29 and rescore.stale_count(stage) == 0
+
+
+def test_the_rules_page_is_one_page_of_three_cards_and_an_old_tab_link_still_works(client):
+    library.load_bundled()
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    for suffix in ("", "?tab=templates", "?tab=active"):
+        page = client.get(templates_url(stage) + suffix)
+        assert page.status_code == 200
+        body = page.content.decode()
+        assert all(t in body for t in ("In use", "From this tournament", "From the library"))
+        assert "page-tab" not in body
