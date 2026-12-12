@@ -17,6 +17,7 @@ from core.tests.factories import (
 from core.views.join import qr_svg
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory
+from tests.helpers import venue_screen_world
 
 
 def test_screen_rotates_the_published_schedule_and_interview_room(
@@ -113,34 +114,6 @@ def test_finished_slots_drop_out_but_every_simultaneous_start_fits():
     assert not slides(data, now + datetime.timedelta(hours=1), "")
 
 
-def _two_leagues(t, stage):
-    """IR (the ``stage`` fixture's soccer league) and RL (Rescue) each with a slot at 10:00, SV
-    with one that is never chosen, and one interview of an IR and an RL team."""
-    start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
-    field = FieldFactory(tournament=t, name="T1")
-    match = MatchFactory(stage=stage, scheduled_start=start, field=field)
-    rescue = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
-    run = RescueRunFactory(
-        stage=StageFactory(
-            league=rescue, league_app="rescue", stage_type="line", status=Stage.Status.OPEN
-        ),
-        start_time=start,
-        team=TeamFactory(league=rescue),
-    )
-    other = LeagueFactory(tournament=t, abbrev="SV")
-    MatchFactory(stage=StageFactory(league=other), scheduled_start=start, field=field)
-    talk = TeamEvent.objects.create(
-        tournament=t,
-        kind="interview",
-        name="Joint interview",
-        public=True,
-        starts_at=start,
-        ends_at=start + datetime.timedelta(minutes=30),
-    )
-    talk.teams.add(match.home_team, run.team)
-    set_published([talk], "publish")
-
-
 def _screen(client, t, query):
     return client.get(reverse("tournament:venue_screen", args=[t.slug]) + query)
 
@@ -164,7 +137,7 @@ def test_combined_shows_every_chosen_league_in_one_list_naming_each_row(
     client, public_tournament, stage
 ):
     t = public_tournament
-    _two_leagues(t, stage)
+    venue_screen_world(t, stage)
     first = _screen(client, t, "?mode=combined&leagues=IR,RL").context
     assert first["current"]["title"] == "Schedule"
     assert [row["label"] for row in first["current"]["rows"]] == ["IR", "RL"]
@@ -177,7 +150,7 @@ def test_combined_shows_every_chosen_league_in_one_list_naming_each_row(
 
 def test_rotate_shows_one_league_per_page_in_turn(client, public_tournament, stage):
     t = public_tournament
-    _two_leagues(t, stage)
+    venue_screen_world(t, stage)
     pages = []
     url = reverse("tournament:venue_screen", args=[t.slug]) + "?mode=rotate&leagues=IR,RL"
     for _ in range(4):
@@ -200,7 +173,7 @@ def test_rotate_shows_one_league_per_page_in_turn(client, public_tournament, sta
 
 def test_the_link_holds_the_leagues_and_mode_in_either_form(client, public_tournament, stage):
     t = public_tournament
-    _two_leagues(t, stage)
+    venue_screen_world(t, stage)
     path = reverse("tournament:venue_screen", args=[t.slug])
     chooser = _screen(client, t, "?leagues=IR&leagues=rl&mode=combined").context
     typed = _screen(client, t, "?leagues=IR,RL&mode=combined").context
@@ -214,7 +187,7 @@ def test_the_link_holds_the_leagues_and_mode_in_either_form(client, public_tourn
 
 def test_panel_dots_and_the_count_are_one_element(client, public_tournament, stage):
     t = public_tournament
-    _two_leagues(t, stage)
+    venue_screen_world(t, stage)
     html = _screen(client, t, "?mode=rotate&leagues=IR,RL&slide=2").content.decode()
     start = html.index('class="venue-dots"')
     dots = html[start : html.index("</a>", start)]
