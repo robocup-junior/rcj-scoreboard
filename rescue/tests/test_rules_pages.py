@@ -50,6 +50,8 @@ def _fresh(tournament, **overrides):
     [
         ("line", LINE, ["Rescue Maze 2026", "Rescue Line Entry 2026", "Technical Challenge 2026"]),
         ("line_entry", "Rescue Line Entry 2026", [LINE]),
+        ("maze", "Rescue Maze 2026", [LINE]),
+        ("maze", "Rescue Maze 2027", [LINE]),  # both years of the Maze rules are offered
     ],
 )
 def test_the_rules_page_offers_only_rule_sets_that_fit_the_stage(client, kind, shown, hidden):

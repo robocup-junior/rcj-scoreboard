@@ -9,7 +9,7 @@ import pytest
 from rescue.rules import library
 from rescue.rules.layout import model
 from rescue.rules.layout.check import MUST, NOTE, TODO, check, to_do_count
-from rescue.rules.layout.element_types import in_palette
+from rescue.rules.layout.element_types import in_palette, standard_types, types_in_force
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueRuleSet
 from rescue.tests.graph_builder import GraphBuilder
@@ -45,8 +45,79 @@ def test_a_ticks_input_no_built_in_fills_becomes_a_placeable_marker():
 def test_maze_victim_kinds_assign_their_row_values_and_the_rings_decide_a_cognitive_state():
     types = model.element_types(starter(maze()))
     assert types["psi"]["scored_by"]["values"] == {"type": "smiley", "state": "stable"}
-    assert types["cognitive"]["scored_by"]["computed"] == ["state"]
-    assert types["black"]["no_entry"] and not types["black"]["scored_by"]
+    assert types["cognitive"]["scored_by"]["values"] == {"type": "other"}
+    assert [a["key"] for a in types["cognitive"]["attributes"]] == ["rings", "state", "tile_kind"]
+    assert types["black"]["flags"] == {"no_entry": True, "virtual_wall": True}
+    assert not types["black"]["scored_by"]
+
+
+@pytest.mark.parametrize(
+    ("year", "kinds"),
+    [(2026, ["phi", "psi", "omega", "cognitive"]), (2027, ["smiley", "cognitive"])],
+)
+def test_the_victim_markers_of_a_maze_rule_set_follow_its_year_and_both_score_through_the_graph(
+    year, kinds
+):
+    layout = RescueRuleSet(definition=maze(), layout={}, year=year).effective_layout()
+    assert [t["id"] for t in layout["element_types"] if t["place"] == "edge"] == kinds
+    assert layout["inputs"]["in_victims"]["types"] == kinds
+    assert codes(layout, maze(), MUST) == []
+    assert model.graph_hash(maze()) == layout["graph_hash"]  # the graph is the same in both years
+
+
+def test_a_smiley_gives_its_state_by_an_attribute_and_a_cognitive_target_by_its_rings():
+    types = model.element_types(starter(maze(), year=2027))
+    assert types["smiley"]["scored_by"]["values"] == {"type": "smiley"}
+    state = next(a for a in types["smiley"]["attributes"] if a["key"] == "state")
+    assert (state["kind"], state["options"]) == ("choice", ["harmed", "stable", "unharmed"])
+    rings = next(a for a in types["cognitive"]["attributes"] if a["kind"] == "rings")
+    assert rings["rings"]["colours"] == {"K": -2, "R": -1, "Y": 0, "G": 1, "B": 2}
+    assert rings["decides"] == "state"
+
+
+def test_a_rule_set_whose_victims_have_no_tile_field_declares_no_computed_tile_kind():
+    graph = copy.deepcopy(maze())
+    victims = next(n for n in graph["nodes"] if n["id"] == "in_victims")
+    victims["settings"]["fields"] = [f for f in victims["settings"]["fields"] if f["key"] != "tile"]
+    layout = starter(graph)
+    assert not [
+        a for t in layout["element_types"] for a in t["attributes"] if a["kind"] == "computed"
+    ]
+    assert codes(layout, graph, MUST) == []
+
+
+def test_a_victim_type_must_give_every_field_the_map_side_fills():
+    layout = starter(maze(), year=2027)
+    smiley = model.element_types(layout)["smiley"]
+    smiley["attributes"] = [a for a in smiley["attributes"] if a["key"] != "state"]
+    assert "type-values-missing" in codes(layout, maze(), MUST)
+
+
+@pytest.mark.parametrize(
+    ("change", "code", "level"),
+    [
+        (lambda a: a.update(kind="slider"), "attribute-kind", NOTE),  # a kind this site lacks
+        (lambda a: a.pop("rings"), "attribute-rings", MUST),
+    ],
+)
+def test_an_attribute_the_builder_cannot_draw_is_a_note_and_rings_without_a_rule_a_must_fix(
+    change, code, level
+):
+    layout = starter(maze(), year=2027)
+    cognitive = model.element_types(layout)["cognitive"]
+    change(next(a for a in cognitive["attributes"] if a["key"] == "rings"))
+    assert codes(layout, maze(), level) == [code]
+
+
+def test_the_standard_set_has_every_type_with_no_rule_behind_it_and_a_rule_set_keeps_black_and_start():
+    standard = standard_types("maze")
+    assert {"phi", "smiley", "cognitive", "black", "start", "blue"} <= standard.keys()
+    assert all(not t["scored_by"] for t in standard.values())
+    assert standard["black"]["flags"] == {"no_entry": True, "virtual_wall": True}
+    own = starter(maze())["element_types"]
+    forced = types_in_force("maze", own)
+    assert "start" in forced and forced["phi"]["scored_by"]["values"]["state"] == "harmed"
+    assert types_in_force("maze", None).keys() == standard.keys()
 
 
 def test_graphics_types_are_not_in_the_palette():

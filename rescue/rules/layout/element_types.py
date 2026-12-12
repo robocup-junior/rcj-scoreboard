@@ -184,9 +184,7 @@ def _maze_types() -> dict[str, dict]:
             "#7c3aed",
             [
                 attribute("rings", "Rings", "rings", rings=COGNITIVE_RINGS, decides="state"),
-                attribute(
-                    "state", "State", "choice", "rings", options=[*VICTIM_STATES, "fake"]
-                ),
+                attribute("state", "State", "choice", "rings", options=[*VICTIM_STATES, "fake"]),
             ],
         ),
     }

@@ -27,6 +27,7 @@ LINE = "Rescue Line 2026"
 UNBOUND = {
     LINE: {"list1", "time1"},
     "Rescue Maze 2026": {"time1"},
+    "Rescue Maze 2027": {"time1"},
     "Rescue Line Technical Challenge 2026": "all",
     "Rescue Maze Technical Challenge 2026": "all",
     "Rescue Simulation Technical Challenge 2026": "all",
@@ -171,3 +172,11 @@ def test_load_bundled_leaves_a_stages_copy_of_a_bundled_name_alone():
 
 def test_a_library_post_without_an_action_is_a_400(admin_client):
     assert admin_client.post(reverse("rescue_rules:library")).status_code == 400
+
+
+def test_maze_2027_is_maze_2026_with_its_own_year_and_a_new_maze_stage_starts_with_2026():
+    by_name = {e["name"]: e for e in ENTRIES}
+    old, new = by_name["Rescue Maze 2026"], by_name["Rescue Maze 2027"]
+    assert (new["league_type"], new["year"], old["year"]) == ("maze", 2027, 2026)
+    assert {**new["definition"], "name": ""} == {**old["definition"], "name": ""}  # one graph
+    assert library.default_for("maze").name == "Rescue Maze 2026"
