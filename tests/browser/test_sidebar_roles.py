@@ -4,8 +4,11 @@ sidebar keeps only the Dashboard (own entries)."""
 import pytest
 from django.conf import settings
 from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
 from playwright.sync_api import expect
 
+from core.models import tournament_tz
 from core.tests.factories import UserFactory, make_applicant
 
 
@@ -32,3 +35,28 @@ def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke):
     expect(sidebar.get_by_role("link", name="Dashboard", exact=False).first).to_be_visible()
     for name in ("Leagues", "Teams", "Fields", "People"):
         expect(sidebar.get_by_role("link", name=name, exact=False)).to_have_count(0)
+
+
+def test_live_setup_remembers_the_fold_and_opens_to_the_current_page(host_page, smoke):
+    """The browser remembers section choices and reveals the current nested link on load."""
+    tournament = smoke.tournament
+    tournament.start_date = tournament.end_date = timezone.localdate(
+        timezone=tournament_tz(tournament)
+    )
+    tournament.save()
+    make_applicant(tournament=tournament, leagues=[smoke.league])
+
+    slug = {"slug": tournament.slug}
+    host_page.goto(reverse("tournament:dashboard", kwargs=slug))
+    toggle = host_page.locator('[aria-controls="nav-setup"]')
+    setup = host_page.locator("#nav-setup")
+    expect(setup).to_be_hidden()
+    expect(toggle.locator(".side-badge")).to_be_visible()
+    toggle.click()
+    host_page.reload()
+    expect(setup).to_be_visible()
+
+    host_page.locator('[aria-controls="side-mail-group"]').click()
+    toggle.click()
+    host_page.goto(reverse("tournament:mail_outgoing", kwargs=slug))
+    expect(setup.locator("#side-mail-group a.active")).to_be_visible()

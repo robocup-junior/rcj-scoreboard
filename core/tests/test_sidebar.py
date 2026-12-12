@@ -205,11 +205,15 @@ def test_tournament_sidebar_for_host(client, tournament, league, stage):
     assert f'<div class="side-section">{tournament.name}</div>' in aside
     assert '<span class="count">2</span>' in aside  # leagues
     assert '<span class="count">3</span>' in aside  # teams
-    assert reverse("tournament:referee_list", kwargs=slug) in aside
-    assert reverse("soccer:results_entry", kwargs=slug) in aside
+    _, tournament_links = aside.split('id="nav-quick"', 1)
+    quick, rest = tournament_links.split('id="nav-leagues"', 1)
+    tree, setup = rest.split('id="nav-setup"', 1)
+    assert reverse("soccer:results_entry", kwargs=slug) in quick
+    assert reverse("tournament:referee_list", kwargs=slug) in setup
+    assert reverse("tournament:mail_outgoing", kwargs=slug) in setup
     assert reverse("soccer:dashboard_jump_to_match", kwargs=slug) not in aside
     detail = reverse("tournament:league_detail", kwargs={**slug, "abbrev": league.abbrev})
-    assert detail in aside
+    assert detail in tree
     assert "IR · Infrared" in aside
     assert stage_link("soccer:stage_progress", stage) in aside
     assert 'class="side-item nested-2"' in aside

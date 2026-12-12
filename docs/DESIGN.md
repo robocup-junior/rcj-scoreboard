@@ -195,6 +195,20 @@ field: `<details class="info-tip"><summary aria-label="About …" title="About �
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
+The tournament sidebar has three sections, in this order (#284).
+
+1. **Quick access** puts Dashboard, Enter results for soccer and the caller’s
+   own assignments and application first.
+2. **Leagues** holds the sport tree, including each sport’s tools.
+3. **Tournament setup** holds the setup wizard, settings, Calendar, league and
+   team lists, the referee roster, People and Messages (D-NAV-02-1), Activity
+   and the tournament-wide tools. It starts folded on tournament days in the
+   tournament’s time zone. The folded header shows pending applications.
+
+Each section uses the sport tree’s fold controls and browser memory. A saved
+choice takes precedence over the default. The current page opens its section
+and any enclosing group. Omit sections with no links for the caller.
+
 The People and Messages groups fold like the sport groups below
 (`.side-fold`, a `.side-toggle` beside the parent link, `data-nav-node`,
 `data-nav-current`); folded People shows the applications badge on its row.

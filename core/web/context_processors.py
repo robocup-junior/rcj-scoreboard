@@ -302,6 +302,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     ctx = {
         "nav_tournament_leagues": leagues,
+        "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
         "nav_sports": sport_tree(
             leagues,
             slug=slug,
@@ -349,6 +350,9 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         "nav_filtered_lists": filtered_lists,
         "nav_draft_count": draft_count(user, slug, snapshot),
     }
+    ctx["nav_quick_results"] = Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] and (
+        ctx["nav_low_role"] or ctx["nav_has_soccer"]
+    )
     ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
