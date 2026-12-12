@@ -7,6 +7,8 @@
  * do not have is shown as "not linked", kept and removable.
  *
  * `core`: { state(), commit(label, fn), say(text, isError), selectElement(id), selectTile(tile) }.
+ * On a Line map the state's `kit` (rescue_line_view.js) draws the panel of a selected tile
+ * (kit.inspect(host, S, tile, { heading, field, readOnly, words, el })).
  *
  * Browser: window.RCJMapInspector.
  */
@@ -73,7 +75,7 @@
         el("p", { class: "muted" }, "Click an element on the map to change what it is. Select a tile for its floor change and start tile. The Element tool places new ones.")
       );
       const counts = {};
-      S.doc.elements.forEach((e) => { counts[e.type] = (counts[e.type] || 0) + 1; });
+      S.doc.elements.forEach((e) => { counts[e.type] = (counts[e.type] || 0) + (Number.isInteger((e.attrs || {}).count) ? e.attrs.count : 1); });
       const list = el("ul", { class: "inspector-counts" });
       Object.keys(counts).forEach((id) => {
         const t = S.types[id];
@@ -94,6 +96,7 @@
     }
 
     function tilePanel(S, tile) {
+      if (S.kit) return S.kit.inspect(host, S, tile, { heading, field, readOnly, words, el });
       const doc = S.doc;
       heading("Tile " + M.tileName(tile));
       const start = el("button", { type: "button", class: "btn btn-sm", "aria-pressed": String(M.isStart(doc, tile)), "data-focus": "start" }, M.isStart(doc, tile) ? "This is the start tile" : "Make this the start tile");
@@ -132,16 +135,18 @@
       if (!type) {
         host.append(el("p", { class: "inspector-unlinked" }, "The rules in force have no element type “" + element.type + "”. It stays on the map and can be removed."));
       } else {
-        const name = el("input", { type: "text", id: "inspector-name", maxlength: "60", "data-focus": "name" });
-        name.value = (element.attrs && element.attrs.name) || "";
-        name.addEventListener("change", () =>
-          core.commit("Name the element", (d) => {
-            const target = d.elements.find((e) => e.id === element.id);
-            if (name.value.trim()) target.attrs.name = name.value.trim();
-            else delete target.attrs.name;
-          })
-        );
-        host.append(field("Name", name, "inspector-name"));
+        if (!S.kit) {
+          const name = el("input", { type: "text", id: "inspector-name", maxlength: "60", "data-focus": "name" });
+          name.value = (element.attrs && element.attrs.name) || "";
+          name.addEventListener("change", () =>
+            core.commit("Name the element", (d) => {
+              const target = d.elements.find((e) => e.id === element.id);
+              if (name.value.trim()) target.attrs.name = name.value.trim();
+              else delete target.attrs.name;
+            })
+          );
+          host.append(field("Name", name, "inspector-name"));
+        }
         (type.attributes || []).forEach((attr) => attributeControl(S, element, attr));
       }
       const remove = el("button", { type: "button", class: "btn btn-sm btn-danger", "data-focus": "remove" }, "Remove from the map");

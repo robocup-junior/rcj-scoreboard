@@ -7,7 +7,11 @@
  *
  * `core` (rescue_map_builder.js): { state, commit(label, fn(doc, types), patch), say(text, isError),
  * render(), selectElement(id), selectTile(tile), undo(), redo(), focusTile(tile), showFloor(z),
- * openGuide() }. `refs`: { tools (the buttons, [data-tool]), options (the options row) }.
+ * openGuide() }. `refs`: { tools (the buttons, [data-tool]), options (the options row), kit }. `kit`
+ * is the Line builder's (rescue_line_tools.js, none for Maze): it takes over what the tools do on a
+ * Line map (kit.options(row, s) for the tools that are not the element palette, kit.count(typeId),
+ * kit.elementHint, kit.tileClick(tile, info) for the Tile and Element tools, kit.key(ev, k) -> handled,
+ * kit.remove(tile) for Delete).
  *
  * Browser: window.RCJMapTools.
  */
@@ -32,6 +36,7 @@
 
   function create(core, refs) {
     const S = core.state;
+    const kit = refs.kit || null;
     let clip = null;
 
     // The types the palette offers: placed with the Element tool (not the start tile, not a tile
@@ -78,7 +83,9 @@
       const row = refs.options;
       row.replaceChildren();
       row.dataset.optionsFor = s.tool;
-      if (s.tool === "wall") {
+      if (kit && s.tool !== "element") {
+        kit.options(row, s);
+      } else if (s.tool === "wall") {
         row.append(el("p", { class: "muted" }, "Drag along the edges between tiles to draw walls. Shift+drag erases, a click on a wall takes it away. The outer wall stays. Keyboard: Shift+Arrow on a tile."));
       } else if (s.tool === "tile") {
         tileOptions(row, s);
@@ -116,7 +123,7 @@
         const chip = el("button", { type: "button", class: "btn btn-sm builder-chip", "aria-pressed": String(s.armed === t.id), "data-type": t.id });
         chip.style.setProperty("--swatch", t.colour || "#64748b");
         chip.append(el("span", { class: "sym" }, t.glyph || t.symbol || t.id), " " + t.name + " ");
-        chip.append(el("span", { class: "count" }, String(count(t.id))));
+        chip.append(el("span", { class: "count" }, String(kit ? kit.count(t.id) : count(t.id))));
         if (i < 9) chip.title = "Key " + (i + 1);
         chip.addEventListener("click", () => arm(t.id));
         group.append(chip);
@@ -132,7 +139,7 @@
         row.append(edges);
       }
       if (!palette().length) row.append(el("p", { class: "muted" }, "The rules of this stage have no element types to place."));
-      else row.append(el("p", { class: "muted" }, "Pick a type, then click a tile (near the edge for a victim). Arrow keys move over the tiles, Enter places, Delete takes it off, Shift+Arrow uses that edge. Keys 1 to 9 pick a type."));
+      else row.append(el("p", { class: "muted" }, kit ? kit.elementHint : "Pick a type, then click a tile (near the edge for a victim). Arrow keys move over the tiles, Enter places, Delete takes it off, Shift+Arrow uses that edge. Keys 1 to 9 pick a type."));
     }
 
     function selectOptions(row, s) {
@@ -156,6 +163,7 @@
 
     function tileClick(tile, info) {
       const s = S();
+      if (kit && s.tool !== "select") return kit.tileClick(tile, info);
       if (s.tool === "element") return elementClick(tile, info);
       if (s.tool === "tile") return tileTool(tile);
       core.select(tile, tile);
@@ -216,8 +224,10 @@
     function edgeKey(tile, side) {
       const s = S();
       if (s.tool === "wall") {
-        const on = !M.hasWall(s.doc, tile[0], tile[1], tile[2], side);
-        core.commit(on ? "Draw a wall" : "Erase a wall", (d) => M.setWall(d, tile, side, on));
+        const on = !s.model.hasWall(s.doc, tile[0], tile[1], tile[2], side);
+        core.commit(on ? "Draw a wall" : "Erase a wall", (d) => s.model.setWall(d, tile, side, on));
+      } else if (kit) {
+        // Shift+Arrow means nothing to the Line tools but the wall
       } else if (s.tool === "element") {
         elementClick(tile, { keyboard: false, side });
       } else if (s.tool === "select") {
@@ -327,6 +337,7 @@
       if (cmd) {
         if (k === "z" && !ev.shiftKey) core.undo();
         else if (k === "y" || (k === "z" && ev.shiftKey)) core.redo();
+        else if (kit) return;
         else if (k === "c") copy();
         else if (k === "x") cut();
         else if (k === "v") paste();
@@ -337,6 +348,8 @@
       if (ev.altKey) return;
       if (KEY_TOOL[k] && !ev.shiftKey) {
         setTool(KEY_TOOL[k]);
+      } else if (kit && kit.key(ev, k)) {
+        // the Line tools' own keys (the digits pick a design, R turns the tile)
       } else if (/^[1-9]$/.test(ev.key) && palette()[Number(ev.key) - 1]) {
         arm(palette()[Number(ev.key) - 1].id);
       } else if (k === "r" && S().tool === "select") {
@@ -346,6 +359,7 @@
       } else if (ev.key === "Escape") {
         core.clearSelection();
         S().armed = null;
+        S().armedDesign = null;
         options();
       } else if (ev.key === "?") {
         core.openGuide();
@@ -367,6 +381,7 @@
         if (element) core.commit("Remove the element", (d) => { d.elements = d.elements.filter((e) => e.id !== element.id); }, { selectedElement: null });
         return;
       }
+      if (kit) return kit.remove(core.focused());
       if (s.tool === "select") return clear();
       const tile = core.focused();
       if (!tile) return;
@@ -396,8 +411,8 @@
     });
 
     return {
-      TOOLS, setTool, options, arm,
-      on: { tile: tileClick, mark, edgeKey, moveKey },
+      TOOLS, setTool, options, arm, palette,
+      on: { tile: tileClick, mark, edgeKey, moveKey: kit ? () => {} : moveKey },
     };
   }
 

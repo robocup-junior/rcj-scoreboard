@@ -6,12 +6,15 @@
  *  - Wall tool: press on an edge and drag along edges to draw walls (Shift erases); a plain click on
  *    a wall takes it away; a press inside a tile uses the tile's nearest edge. Shift+Arrow on the
  *    focused tile does the same for its edge in that direction.
- *  - Select tool: drag over tiles for a block.
+ *  - Select tool: drag over tiles for a block (the Line builder: a click selects the one tile).
  *  - Other tools: a click reaches `view.on.tile` / `view.on.edge` / `view.on.mark`.
  *  - One tile is the grid's tab stop (roving tabindex); the arrow keys move over the tiles.
  *
- * `view.state()` returns what to draw: { doc, types, floor, tool, locked, analysis, selection,
- * selectedElement, highlight (Set of "x,y,z"), readonly, focus }.
+ * `view.state()` returns what to draw: { doc, types, model (the document's rules: rescue_map_model.js
+ * or rescue_line_model.js; hasWall and the outer-edge sentence differ), floor, tool, locked,
+ * analysis, selection, selectedElement, highlight (Set of "x,y,z"), readonly, focus, kit }. `kit`
+ * (the Line builder's rescue_line_view.js, none for Maze) draws what is on a tile: kit.placed(doc,
+ * tile), kit.label(S, tile), kit.fill(node, S, tile).
  *
  * Browser: window.RCJMapGrid.
  */
@@ -84,6 +87,7 @@
       host.replaceChildren();
       host.classList.toggle("is-readonly", !!S.readonly);
       host.classList.toggle("tool-wall", S.tool === "wall");
+      host.classList.toggle("line-grid", !!S.kit);
       host.style.gridTemplateColumns = "var(--edge) repeat(" + width + ", var(--tile) var(--edge))";
       host.style.gridTemplateRows = "var(--edge) repeat(" + length + ", var(--tile) var(--edge))";
       const analysis = S.analysis && S.analysis.enabled ? S.analysis : null;
@@ -113,7 +117,17 @@
       node.dataset.y = y;
       node.dataset.z = z;
       node.tabIndex = focus[0] === x && focus[1] === y ? 0 : -1;
-      if (S.readonly) node.dataset.checkTile = at;
+      if (S.readonly && (!S.kit || S.kit.placed(doc, tile))) node.dataset.checkTile = at;
+      node.classList.toggle("is-selected", !!S.selection && root.RCJMapSelection.contains(S.selection, tile));
+      node.classList.toggle("is-flagged", !!S.highlight && S.highlight.has(at));
+      node.classList.toggle("is-start", M.isStart(doc, tile));
+      node.title = "Tile " + M.tileName(tile);
+      if (S.selectedElement || S.selection) node.setAttribute("aria-pressed", String(!!S.selection && root.RCJMapSelection.contains(S.selection, tile)));
+      if (S.kit) {
+        node.setAttribute("aria-label", S.kit.label(S, tile));
+        S.kit.fill(node, S, tile);
+        return node;
+      }
       const blocking = M.elementsOn(doc, tile).map((e) => S.types[e.type]).find((t) => t && !M.onEdge(t) && M.flag(t, "no_entry"));
       if (blocking) {
         node.classList.add("is-blocked");
@@ -123,12 +137,7 @@
       const floating = !!analysis && analysis.hasStart && !lost && !analysis.linear.has(at) && !blocking;
       node.classList.toggle("is-unreachable", lost);
       node.classList.toggle("is-floating", floating);
-      node.classList.toggle("is-selected", !!S.selection && root.RCJMapSelection.contains(S.selection, tile));
-      node.classList.toggle("is-flagged", !!S.highlight && S.highlight.has(at));
-      node.classList.toggle("is-start", M.isStart(doc, tile));
       node.setAttribute("aria-label", labelOf(S, tile, floating, lost));
-      node.title = "Tile " + M.tileName(tile);
-      if (S.selectedElement || S.selection) node.setAttribute("aria-pressed", String(!!S.selection && root.RCJMapSelection.contains(S.selection, tile)));
       if (floating) {
         const label = el("span", "maze-floating-label");
         label.textContent = "Floating";
@@ -159,8 +168,9 @@
     // The corner where edges meet at line (x, y): dark when any of the four edges around it is a wall.
     function postNode(S, x, y, z) {
       const { width, length } = S.doc.size;
-      const across = (c) => c >= 0 && c < width && (y < length ? M.hasWall(S.doc, c, y, z, "north") : M.hasWall(S.doc, c, length - 1, z, "south"));
-      const down = (r) => r >= 0 && r < length && (x < width ? M.hasWall(S.doc, x, r, z, "west") : M.hasWall(S.doc, width - 1, r, z, "east"));
+      const has = S.model.hasWall;
+      const across = (c) => c >= 0 && c < width && (y < length ? has(S.doc, c, y, z, "north") : has(S.doc, c, length - 1, z, "south"));
+      const down = (r) => r >= 0 && r < length && (x < width ? has(S.doc, x, r, z, "west") : has(S.doc, width - 1, r, z, "east"));
       const post = el("div", "maze-post");
       post.dataset.x = x;
       post.dataset.y = y;
@@ -190,7 +200,7 @@
       node.dataset.side = side;
       const border = M.isBorder(S.doc, x, y, z, side);
       node.classList.toggle("is-border", border);
-      node.classList.toggle("is-wall", M.hasWall(S.doc, x, y, z, side));
+      node.classList.toggle("is-wall", S.model.hasWall(S.doc, x, y, z, side));
       node.setAttribute("aria-hidden", "true");
       return node;
     }
@@ -228,10 +238,10 @@
         if (!info) return;
         ev.preventDefault();
         if (M.isBorder(S.doc, info.tile[0], info.tile[1], info.tile[2], info.side)) {
-          on.say("The outer wall can't be changed.", true);
+          on.say(S.model.BORDER_MESSAGE || "The outer wall can't be changed.", true);
           return;
         }
-        const had = M.hasWall(S.doc, info.tile[0], info.tile[1], info.tile[2], info.side);
+        const had = S.model.hasWall(S.doc, info.tile[0], info.tile[1], info.tile[2], info.side);
         stroke = { erase: ev.shiftKey, edges: new Set(), had, point: [ev.clientX, ev.clientY], first: info, last: info };
         on.strokeStart();
         touch(info);
@@ -240,6 +250,7 @@
         const tile = tileOf(ev.target);
         if (!tile) return;
         ev.preventDefault();
+        if (S.kit) return on.select(tile, tile);
         drag = { from: tile };
         on.select(tile, tile);
         host.setPointerCapture(ev.pointerId);

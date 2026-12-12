@@ -3,12 +3,15 @@
  * stack, the form and the Checks cards together. The same code serves every page that builds a
  * map: it takes an `environment` ({ league, types (the element types in force), ruleSet (is one
  * attached), locked }) and a document, and knows nothing else about where they come from or where
- * a save goes (here: the page's form).
+ * a save goes (here: the page's form). `environment.league` "line" adds the Line builder's parts
+ * (rescue_line_*.js: the model and the rules of placing, what a tile shows, the tile tool, the
+ * panel of a tile) to the same core; Maze runs without them.
  *
  * Reads two JSON scripts, `#map-document` and `#map-environment`. Needs rescue_map_model.js,
  * rescue_cognitive_rings.js, rescue_map_history.js, rescue_map_selection.js, rescue_map_marks.js,
- * rescue_map_edges.js, rescue_map_inspector.js, rescue_map_tools.js, rescue_map_guide.js and
- * rescue_maze_linear.js + rescue_maze_overlay.js.
+ * rescue_map_edges.js, rescue_map_inspector.js, rescue_map_tools.js, rescue_map_guide.js and, for
+ * Maze, rescue_maze_linear.js + rescue_maze_overlay.js, for Line rescue_line_route.js and
+ * rescue_line_model.js, rescue_line_view.js, rescue_line_inspector.js, rescue_line_tools.js.
  *
  * Browser: window.RCJMapBuilder.
  */
@@ -29,9 +32,11 @@
     const form = page.querySelector("[data-builder-form]");
     const types = M.typeMap(env.types);
     const history = root.RCJMapHistory.create(200);
+    const line = env.league === "line";
     const S = {
-      doc, env, types,
-      floor: 0, tool: "wall", armed: null, armedEdge: "north", tileMode: "floor", stairsTo: null,
+      doc, env, types, line, model: line ? root.RCJLineModel : M, kit: null,
+      floor: 0, tool: line ? "tile" : "wall", armed: null, armedEdge: "north", tileMode: line ? "design" : "floor", stairsTo: null,
+      armedDesign: null, route: null,
       selection: null, selectedElement: null, highlight: new Set(),
       analysis: null, locked: !!env.locked, readonly: false,
     };
@@ -45,6 +50,8 @@
       duration: form.querySelector("[data-map-duration]"),
       finished: form.querySelector("[name='is_finished']"),
       leagueTypes: form.querySelectorAll("[data-map-league-type]"),
+      live: form.querySelector("[data-map-live-victims]"),
+      dead: form.querySelector("[data-map-dead-victims]"),
       definition: form.querySelector("[data-map-definition-input]"),
     };
     let strokeBefore = null;
@@ -151,12 +158,16 @@
     }
 
     function renderStatus() {
-      const start = page.querySelector("[data-maze-start-status]");
-      start.textContent = S.doc.start ? "" : "No start tile yet. Use the Tile tool, Start tile.";
-      start.classList.toggle("is-danger", !S.doc.start);
-      const reach = page.querySelector("[data-maze-reachable-status]");
-      reach.textContent = S.analysis.enabled ? root.RCJMazeOverlay.summary(S.analysis) : "";
-      page.querySelectorAll("[data-legend-overlay]").forEach((n) => { n.hidden = !S.analysis.enabled; });
+      if (line) {
+        S.kit.renderRoute(page);
+      } else {
+        const start = page.querySelector("[data-maze-start-status]");
+        start.textContent = S.doc.start ? "" : "No start tile yet. Use the Tile tool, Start tile.";
+        start.classList.toggle("is-danger", !S.doc.start);
+        const reach = page.querySelector("[data-maze-reachable-status]");
+        reach.textContent = S.analysis.enabled ? root.RCJMazeOverlay.summary(S.analysis) : "";
+        page.querySelectorAll("[data-legend-overlay]").forEach((n) => { n.hidden = !S.analysis.enabled; });
+      }
       page.querySelector("[data-builder-undo]").disabled = !history.canUndo() || S.locked;
       page.querySelector("[data-builder-redo]").disabled = !history.canRedo() || S.locked;
       const pdf = page.querySelector("[data-targets-pdf]");
@@ -164,7 +175,8 @@
     }
 
     function render() {
-      analyse();
+      if (line) S.route = root.LineRoute.route(S.doc);
+      else analyse();
       renderFloors();
       renderStatus();
       grid.render();
@@ -252,6 +264,7 @@
       out.finished = !!(inputs.finished && inputs.finished.checked);
       const league = form.querySelector("[data-map-league-type]:checked");
       if (league) out.league_type = league.value === "entry" ? "entry" : "standard";
+      if (line) out.victims = { live: Math.max(0, parseInt(inputs.live.value, 10) || 0), dead: Math.max(0, parseInt(inputs.dead.value, 10) || 0) };
       return out;
     }
 
@@ -262,7 +275,7 @@
     [inputs.width, inputs.length, inputs.height].forEach((input) => {
       input.addEventListener("change", () => {
         const next = [inputs.width, inputs.length, inputs.height].map((i) => Math.max(1, parseInt(i.value, 10) || 1));
-        const changedSize = core.commit("Resize the map", (d) => M.resize(d, next[0], next[1], next[2]));
+        const changedSize = core.commit("Resize the map", (d) => S.model.resize(d, next[0], next[1], next[2]));
         if (!changedSize) syncInputs();
         S.floor = Math.min(S.floor, S.doc.size.floors - 1);
       });
@@ -278,6 +291,7 @@
 
     // A picture of the floor on screen (walls, tile types, start, victims' letters), for a quick look.
     function downloadPng() {
+      if (line) return S.kit.png(inputs.name.value || "line-map");
       const { width, length } = S.doc.size;
       const wall = 8;
       const tile = 40;
@@ -335,7 +349,7 @@
         wall(tile, side, on) {
           if (S.locked) return false;
           try {
-            return M.setWall(S.doc, tile, side, on);
+            return S.model.setWall(S.doc, tile, side, on);
           } catch (error) {
             if (!(error instanceof M.PlacementError)) throw error;
             core.say(error.message, true);
@@ -357,26 +371,32 @@
       root: page,
       tools: Array.from(page.querySelectorAll("[data-tool]")),
       options: page.querySelector("[data-tool-options]"),
+      kit: line ? root.RCJLineTools.create(core) : null,
     });
     const guide = root.RCJMapGuide.create(page);
 
+    if (line) S.kit = root.RCJLineView.create(core);
     syncInputs();
     render();
-    tools.setTool("wall");
+    tools.setTool(S.tool);
     page.RCJMapBuilder = { core, state: S };
   }
 
   // The read-only grid of the course check page: one floor at a time, every tile a button the
-  // check's marks sit on.
+  // check's marks sit on (a Line map: the placed tiles only).
   function initCheck(page) {
     const doc = json("map-document");
     const env = json("map-environment");
+    const line = env.league === "line";
     const S = {
-      doc, env, types: M.typeMap(env.types), floor: 0, tool: "wall", highlight: new Set(),
-      selection: null, selectedElement: null, analysis: null, locked: true, readonly: true,
+      doc, env, types: M.typeMap(env.types), line, model: line ? root.RCJLineModel : M, kit: null,
+      floor: 0, tool: "wall", highlight: new Set(),
+      selection: null, selectedElement: null, analysis: null, route: null, locked: true, readonly: true,
     };
+    if (line) S.kit = root.RCJLineView.create({ state: () => S });
     const grid = root.RCJMapGrid.create(page.querySelector("[data-maze-grid]"), { state: () => S, on: {} });
-    root.rcjCourseCheck(page, { width: doc.size.width, length: doc.size.length, height: doc.size.floors }, (floor) => {
+    const sized = { width: doc.size.width, length: doc.size.length, height: doc.size.floors };
+    root.rcjCourseCheck(page, line ? { ...sized, tiles: doc.tiles } : sized, (floor) => {
       S.floor = floor;
       grid.render();
     });

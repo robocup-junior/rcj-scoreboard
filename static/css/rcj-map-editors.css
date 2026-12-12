@@ -1,11 +1,6 @@
-/* RCJ theme, part 4 of 5 (after rcj-pages.css): the Rescue Line and Rescue Maze map editors. */
+/* RCJ theme, part 4 of 5 (after rcj-pages.css): the Rescue Line and Rescue Maze map builders. */
 
-/* ═══ Rescue Line map editor ═══ */
-.map-editor-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
+/* ═══ The builders' page: title fields, floor buttons, status line, Save As dialog ═══ */
 .map-editor-topbar {
   display: flex;
   flex-wrap: wrap;
@@ -17,8 +12,7 @@
   border-radius: 8px;
   padding: 10px 14px;
 }
-.map-editor-title-fields,
-.map-editor-actions {
+.map-editor-title-fields {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -38,146 +32,18 @@
 .map-editor-title-fields input[type="number"] { width: 68px; }
 .map-editor-title-fields select { width: auto; min-width: 0; }
 .map-editor-check input { margin-right: 4px; }
-.map-editor-workbench {
-  display: grid;
-  grid-template-columns: 160px minmax(320px, 1fr) 340px;
-  gap: 12px;
-  align-items: stretch;
-  min-height: 680px;
-}
-.map-editor-side,
-.map-editor-palette,
-.map-editor-grid-wrap {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.map-editor-side,
-.map-editor-palette {
-  padding: 12px;
-  min-width: 0;
-}
-.map-editor-grid-wrap {
-  padding: 24px;
-  overflow: auto;
-  background: #e2e8f0;
-}
-.map-editor-grid {
-  display: grid;
-  gap: 1px;
-  width: max-content;
-  background: var(--line-2);
-  border: 1px solid var(--line-2);
-  box-shadow: 0 18px 46px rgba(0,0,0,.10);
-}
-.map-editor-cell {
-  width: 60px;
-  height: 60px;
-  border: 0;
-  background: #fff;
-  cursor: crosshair;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  user-select: none;
-  padding: 0;
-}
-.map-editor-cell:hover { outline: 2px solid rgba(242,98,35,.55); z-index: 2; }
-.map-editor-cell.is-empty { background: #fff; }
-.map-editor-cell.is-selected::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 3px solid var(--accent);
-  pointer-events: none;
-}
-.map-editor-cell.is-ghost { box-shadow: inset 0 0 0 999px rgba(242,98,35,.12); }
-.map-editor-cell img {
-  width: 58px;
-  height: 58px;
-  object-fit: contain;
-  pointer-events: none;
-}
-.map-editor-badge {
-  position: absolute;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 3px;
-  border-radius: 4px;
-  background: rgba(17,24,39,.82);
-  color: #fff;
-  font: 700 10px/16px 'Geist Mono', monospace;
-  pointer-events: none;
-}
-.map-editor-badge.checkpoint { top: 2px; right: 2px; background: var(--accent); }
-.map-editor-badge.start { top: 2px; left: 2px; background: var(--ok); }
-.map-editor-badge.restart { top: 20px; left: 2px; background: var(--danger); }
-.map-editor-badge.obstacle { right: 2px; bottom: 2px; background: #6e2c00; }
-.map-editor-badge.speedbump { left: 2px; bottom: 2px; background: #64748b; }
-.map-editor-badge.ramp { left: 22px; bottom: 2px; background: var(--warn); }
-.map-editor-badge.level-up { top: 22px; right: 2px; background: #10b981; }
-.map-editor-badge.level-down { top: 22px; right: 2px; background: #ef4444; }
-.map-editor-badge.index {
-  top: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(255,255,255,.88);
-  color: var(--ink);
-  border: 1px solid var(--line-2);
-}
 .map-editor-floor-buttons {
   display: flex;
   flex-direction: column-reverse;
   gap: 6px;
 }
-.map-editor-selection-summary,
 .map-editor-status,
 .map-editor-hint {
   color: var(--mute);
   font-size: 11px;
   line-height: 1.5;
 }
-.map-editor-selection-summary {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
 .map-editor-status { margin-top: 8px; color: var(--ink-2); }
-.map-editor-palette-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  max-height: 560px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-.map-editor-tile-btn {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
-  padding: 4px 3px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 74px;
-}
-.map-editor-tile-btn:hover { background: var(--surface-2); }
-.map-editor-tile-btn.active { border-color: var(--accent); background: var(--accent-soft); }
-.map-editor-tile-btn img { width: 36px; height: 36px; object-fit: contain; }
-.map-editor-tile-btn span,
-.map-editor-tile-btn small {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 9px;
-  color: var(--mute);
-}
-.map-editor-tile-btn small { font-family: 'Geist Mono', monospace; }
 .map-editor-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -240,16 +106,6 @@
   font-size: 12px;
   color: var(--mute);
 }
-.map-editor-dir-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-@media (max-width: 1100px) {
-  .map-editor-workbench { grid-template-columns: 1fr; }
-  .map-editor-floor-buttons { flex-direction: row; flex-wrap: wrap; }
-  .map-editor-palette-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-}
 
 /* ═══ Rescue Maze map builder ═══ */
 .map-editor-status.is-danger { color: var(--danger); font-weight: 600; }
@@ -281,8 +137,9 @@
 .builder-inspector { position: sticky; top: 8px; }
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .is-tour-target { outline: 3px solid var(--accent); outline-offset: 3px; }
+.line-builder .builder-workbench { grid-template-columns: 240px minmax(320px, 1fr) 320px; }
 @media (max-width: 1100px) {
-  .builder-workbench { grid-template-columns: 1fr; }
+  .builder-workbench, .line-builder .builder-workbench { grid-template-columns: 1fr; }
   .builder-inspector { position: static; }
 }
 
@@ -351,6 +208,29 @@
 .maze-legend-floating { background: repeating-linear-gradient(45deg, rgba(15, 23, 42, .35), rgba(15, 23, 42, .35) 2px, #fff 2px, #fff 5px); border: 1px solid var(--line); }
 .maze-legend-unreachable { background: repeating-linear-gradient(45deg, var(--danger), var(--danger) 2px, #fff 2px, #fff 4px); }
 
+/* ═══ Rescue Line map builder: the same grid, with a design on each placed tile ═══ */
+.maze-editor-grid.line-grid { --tile: 64px; --edge: 10px; }
+.maze-editor-grid.line-grid .maze-edge.is-border { background: #e2e8f0; cursor: default; }
+.line-grid .maze-tile.is-selected { background: #fff; box-shadow: none; }
+.line-grid .maze-tile.is-selected::before,
+.line-grid .maze-tile.is-flagged::before { content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset 0 0 0 3px var(--accent); }
+.line-grid .maze-tile.is-flagged { background: #fff; box-shadow: none; }
+.line-grid .maze-tile.is-flagged::before { box-shadow: inset 0 0 0 3px var(--danger); }
+.line-design { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.line-grid .maze-badge, .line-grid .maze-badges, .line-grid .line-steps { z-index: 2; }
+.maze-badge.restart { top: 1px; left: 16px; background: var(--danger); }
+.maze-badge.level { top: 1px; right: 1px; background: #0891b2; }
+.maze-badge.level-down { top: 13px; background: #7c3aed; }
+.line-steps { position: absolute; left: 2px; bottom: 2px; display: flex; flex-direction: column; gap: 1px; pointer-events: none; }
+.line-step { padding: 1px 3px; border-radius: 3px; background: rgba(17, 24, 39, .88); color: #fff; font: 700 10px/1 'Geist Mono', monospace; }
+.line-preview { position: relative; width: 96px; height: 96px; margin-bottom: 10px; border: 1px solid var(--line); overflow: hidden; background: #fff; }
+.line-chip .line-design { position: static; flex: none; width: 28px; height: 28px; }
+.line-route { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow: auto; }
+.line-passage { display: flex; flex-wrap: wrap; gap: 0 6px; width: 100%; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font-size: 12px; text-align: left; cursor: pointer; }
+.line-passage:hover { background: var(--surface-2); }
+.line-passage-n { min-width: 1.8em; font: 700 12px 'Geist Mono', monospace; }
+.line-passage-notes { flex-basis: 100%; padding-left: 1.8em; }
+
 /* The inspector and the rings control. */
 .inspector-title { margin: 0 0 2px; }
 .inspector-sub { margin: 0 0 8px; }
@@ -416,33 +296,9 @@
   text-align: center;
 }
 
-/* ═══ Map builder: Geometry | Elements ═══ */
-.map-elements { display: flex; flex-direction: column; gap: 12px; }
-.map-elements-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.map-elements-bar .btn,
-.map-elements-panel .btn,
+/* ═══ The cards under a builder: what the judge taps, the checks, the maximum score ═══ */
 .map-element-problem { min-height: 32px; }
-.map-elements-palette { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.map-element-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--line-2);
-  border-left: 5px solid var(--swatch, var(--line-2));
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.map-element-chip:hover:not(:disabled) { background: var(--surface-2); }
-.map-element-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.map-element-chip:disabled { opacity: .6; cursor: not-allowed; }
-.map-element-chip .sym,
 .map-element-tag .sym { font: 700 11px 'Geist Mono', monospace; }
-.map-element-chip .count { font: 600 11px 'Geist Mono', monospace; color: var(--ink-2); }
 .map-element-tag {
   display: inline-block;
   padding: 1px 8px;
@@ -450,9 +306,6 @@
   border-radius: 4px;
   background: var(--surface-2);
 }
-.map-elements-add { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.map-elements-add label { display: flex; align-items: center; gap: 6px; margin: 0; }
-.map-elements-add select { width: auto; }
 .map-elements-sub { margin: 12px 0 6px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
 .map-elements-types,
 .map-elements-stretches,
@@ -462,16 +315,3 @@
 .map-elements-problems li { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
 .map-element-problem { text-align: left; white-space: normal; }
 .map-elements-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; }
-.map-editor-grid.is-placing .map-editor-cell { cursor: copy; }
-.map-editor-cell.is-inspected { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 3; }
-/* An element of a type the organizer's rule set added, drawn on its tile. */
-.map-el-marks { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; pointer-events: none; }
-.map-el-mark {
-  padding: 0 3px;
-  border: 2px solid var(--swatch, var(--accent));
-  border-radius: 3px;
-  background: #fff;
-  color: var(--ink);
-  font: 700 9px/12px 'Geist Mono', monospace;
-}
-.map-el-mark.is-unknown { border-style: dashed; }
