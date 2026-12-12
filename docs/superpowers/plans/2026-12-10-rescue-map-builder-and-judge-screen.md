@@ -207,6 +207,14 @@ F1 own map format + element attributes + victims Smiley / Cognitive
 
 **Size.** Large. **Depends on** F1 (the standard set and the model); the wall tool from B1.
 
+### R2. Line route and path checks
+
+**Goal.** Spec D56 to D58. `rescue/maps/line_route.py` (+ JS twin `static/js/rescue_line_route.js`), the stored `route` of a Line map, `rescue/maps/checks.py` path checks for Line and Maze (extending the reachability check), the highlight of the offending tiles in the Checks panel. Needs tile connection data (the tile library: `connections`, `markers` per design) from T1/B2. **Tests.** Unit: a straight course; an intersection with and without markers; a dead end turns round and lists the stretch again reversed; each check problem; the JS twin on shared fixtures. **Depends on** F1, T1.
+
+### M2. Maximum score (perfect run)
+
+**Goal.** Spec D59: `rescue/judge/perfect.py` and the "Maximum score with <rule set>: N" card with a breakdown in both builders; the judge screen's later "tick everything" uses the same function. **Tests.** The perfect run of each bundled rule set scores the same through `perfect_inputs` + `compute` as a hand-built log with everything ticked (the S2 parity helpers); a rule set with an extra ticks input adds its points; no rule set: no card. **Depends on** F1, R2 (Line passages), S2.
+
 ### B3. Erebus-derived editing
 
 **Goal.** The editing comforts the spec takes from the Erebus World Editor (D49) in one shared module for both builders: undo and redo of every edit as one stack, selection tools, keyboard shortcuts, a guide / tour. **Tests.** Unit: the undo stack; browser: a shortcut and undo across a wall draw and a placement. **Size.** Medium. **Depends on** B1, B2 (it can start on B1).
