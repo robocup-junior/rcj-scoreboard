@@ -22,13 +22,15 @@ NOT_COUNTING = " (not counting)"
 IN_GRAPH = " (in the graph)"
 
 
+def _pick(node) -> str:
+    """The node's ``part`` setting; a posted value that is not a string is no pick."""
+    part = node["settings"].get("part")
+    return part if isinstance(part, str) else ""
+
+
 def _used(graph, node) -> set[str]:
     """The picks of the other nodes of the node's type."""
-    return {
-        n["settings"].get("part")
-        for n in graph["nodes"]
-        if n["type"] == node["type"] and n["id"] != node["id"]
-    }
+    return {_pick(n) for n in graph["nodes"] if n["type"] == node["type"] and n["id"] != node["id"]}
 
 
 def _label(name, key, counting, used) -> str:
@@ -38,7 +40,7 @@ def _label(name, key, counting, used) -> str:
 def _removed(node, known) -> list[tuple[str, str]]:
     """The stored pick as an option when the league no longer has it, so the pop-up still shows
     it and nothing is cleared silently."""
-    stored = node["settings"].get("part") or ""
+    stored = _pick(node)
     if not stored or stored in known:
         return []
     return [(stored, f"{node.get('label') or stored}{REMOVED}")]
@@ -87,8 +89,7 @@ def apply_pick(league, node, graph, before) -> list[str]:
     """After an ``assessed`` node's pick changed: its questions come from the picked rubric, its name
     from the item (when it had the previous pick's name or none), and wires on question ports the
     new rubric does not have are dropped. Returns the sentences to tell the host."""
-    part = node["settings"].get("part") or ""
-    previous = before["settings"].get("part") or ""
+    part, previous = _pick(node), _pick(before)
     if part == previous:
         return []
     items = items_of(league)

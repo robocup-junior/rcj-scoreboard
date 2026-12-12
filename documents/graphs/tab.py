@@ -28,8 +28,6 @@ from documents.ranking_page import RankingPageMixin
 SCOPE = "ranking"
 #: Posted actions that write the league's graph (they take the tournament lock).
 WRITES = ("save", "update_library", "start_from")
-#: ``overall.part_status`` of a league part the graph has no node for.
-MISSING = "missing from the graph"
 
 
 class ScoringEditorMixin(EditorMixin):
@@ -244,7 +242,7 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
             if len(self.leagues) > 1
             else [],
             league_parts=parts,
-            missing_parts=[p["label"] for p in parts if p["status"] == MISSING],
+            missing_parts=[p["label"] for p in parts if not p["node"]],
             can_preview=not self.tournament.is_archived,
             source=item.source,
             other_rows=[

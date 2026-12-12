@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 
-from documents.models import Document
 from documents.scoring import (
     counting_documents,
     is_scored,
@@ -99,20 +98,6 @@ def question_rows(item) -> list[dict]:
     ]
 
 
-def item_of(part_key):
-    """The Document or Interview a part key (``document:<pk>``, ``interview:<pk>``) names, else
-    ``None``."""
-    kind, _, pk = str(part_key).partition(":")
-    model = {DOCUMENT: Document, INTERVIEW: Interview}.get(kind)
-    return model.objects.filter(pk=pk).first() if model and pk.isdigit() else None
-
-
-def rubric_questions_of(part_key) -> list[dict]:
-    """``question_rows`` of the document or interview ``part_key`` names; ``[]`` for any other key."""
-    item = item_of(part_key)
-    return question_rows(item) if item is not None else []
-
-
 def _fraction(value) -> Fraction:
     return Fraction(str(value))
 
@@ -122,7 +107,7 @@ class JudgedInput:
     """What the judges gave one document or interview: the ``assessed`` value per team, and which
     teams have a counting review or score."""
 
-    forms: dict  # {team id: assessed run value}
+    assessed: dict  # {team id: assessed run value}
     scored: set  # team ids with at least one counting review or interview score
 
 
@@ -144,7 +129,7 @@ def judged_input(part_or_item, team_ids) -> JudgedInput:
         for team_id, (submission, reviews) in submitted_reviews(item).items():
             score_maps[team_id] = [r.scores for r in reviews]
             factors[team_id] = Fraction(100 - submission.penalty_percent, 100)
-    forms = {
+    assessed = {
         team_id: {
             "factor": factors.get(team_id, Fraction(1)),
             "questions": [
@@ -163,4 +148,4 @@ def judged_input(part_or_item, team_ids) -> JudgedInput:
         }
         for team_id in team_ids
     }
-    return JudgedInput(forms, {team_id for team_id, maps in score_maps.items() if maps})
+    return JudgedInput(assessed, {team_id for team_id, maps in score_maps.items() if maps})

@@ -256,14 +256,3 @@ def test_breakdowns_show_the_averages_and_the_score_before_the_late_penalty(resc
         Decimal("8.00"),
         Decimal("6.00"),
     )
-
-
-def test_the_question_rows_of_a_part_key_come_from_its_rubric(rescue):
-    from documents.graphs.parts import rubric_questions_of
-
-    document = _scored_document(rescue, "Poster", {})
-    question = document.review_blocks.get().questions.get()
-    assert rubric_questions_of(f"document:{document.pk}") == [
-        {"key": str(question.pk), "label": question.title, "top": "10"}
-    ]
-    assert rubric_questions_of("stage:1") == rubric_questions_of("document:0") == []

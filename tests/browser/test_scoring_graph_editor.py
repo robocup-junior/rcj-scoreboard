@@ -40,14 +40,14 @@ def test_the_palette_offers_only_scoring_nodes_and_a_changed_setting_is_saved(ho
     assert stored["settings"]["drop"] == 2
 
 
-def test_a_document_is_picked_by_name_and_its_questions_fold_out(host_page, smoke):
+def test_the_picked_document_shows_its_name_on_the_node_and_is_saved(host_page, smoke):
     league = LeagueFactory(
         tournament=smoke.tournament, league_type="rescue", abbrev="RSC", catalog_key="rescue_line"
     )
     poster = DocumentFactory(league=league, name="Poster", counts_toward_ranking=True)
     report = DocumentFactory(league=league, name="Report", counts_toward_ranking=False)
-    for document, title in ((poster, "Look"), (report, "Structure")):
-        ReviewQuestionFactory(review_block=ReviewBlockFactory(document=document), title=title)
+    for document in (poster, report):
+        ReviewQuestionFactory(review_block=ReviewBlockFactory(document=document), title="Look")
     page = host_page
     page.goto(
         reverse("rescue:ranking_graph", kwargs={"slug": smoke.tournament.slug})
@@ -66,13 +66,8 @@ def test_a_document_is_picked_by_name_and_its_questions_fold_out(host_page, smok
     block.locator("[data-pl-pop-btn]").click()
     block.locator(choice).check()
     dialog.get_by_role("button", name="Apply").click()
-    expect(dialog).to_be_hidden()
+    expect(page.locator(f"#rg-node-{node['id']}")).to_contain_text("Report")
 
-    card = page.locator(f"#rg-node-{node['id']}")
-    expect(card).to_contain_text("Report")
-    card.get_by_role("button", name="Questions (1)").click()
-    key = rg.settings(page, node["id"])["questions"][0]["key"]
-    expect(card.locator(f'.rg-port[data-port="q.{key}"]')).to_be_visible()
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_text("Scores follow the new graph straight away.")).to_be_visible()
     saved = RankingSettings.objects.get(league=league).scoring_graph

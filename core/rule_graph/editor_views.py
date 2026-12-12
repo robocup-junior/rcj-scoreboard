@@ -340,7 +340,8 @@ class EditorMixin:
             notes.append(
                 f"Removed {_wires(gone)} that no longer fit “{item.get('label') or item['type']}”."
             )
-        removed = [i for i in link_ids if i not in {x["id"] for x in graph["links"]}]
+        kept = {x["id"] for x in graph["links"]}
+        removed = [i for i in link_ids if i not in kept]
         return JsonResponse({"ok": True, "item": item, "notes": notes, "removed_links": removed})
 
     def do_connect(self, request, rule_set, graph):

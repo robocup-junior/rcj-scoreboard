@@ -182,7 +182,7 @@ def _weighted(graph, id, label, mode, entries, x, y) -> None:
 def build(sport: str, parts, *, name=None, questions=None) -> dict:
     """The bundled graph of ``sport`` (``rescue`` or ``soccer``) for ``parts``: ``Part`` roles for a
     library row, a league's concrete parts for an in-memory default. ``questions``:
-    ``{part key: question rows}`` for the forms."""
+    ``{part key: question rows}`` for the assessed nodes."""
     questions = questions or {}
     by = lambda kind: [p for p in parts if p.kind == kind]  # noqa: E731
     stages = [p for p in parts if p.kind in (RUN, CHALLENGE)]

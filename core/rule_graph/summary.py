@@ -4,6 +4,7 @@ Built on the server beside the rules; the canvas only displays it, in the check 
 Total: a garbled setting gives no line instead of an error.
 """
 
+import re
 from fractions import Fraction
 
 from core.rule_graph.catalogue import NODE_TYPES
@@ -116,7 +117,7 @@ def type_line_of(node: dict) -> str:
         return ""
     settings = node.get("settings") if isinstance(node.get("settings"), dict) else {}
     part = settings.get("part")
-    kind = part.partition(":")[0] if isinstance(part, str) else ""
+    kind = re.split(r"[:#]", part, maxsplit=1)[0] if isinstance(part, str) else ""
     return PART_KINDS.get(kind, "Pick a document or interview")
 
 

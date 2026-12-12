@@ -1,6 +1,6 @@
 """A document's or interview's scores, read from the league's scoring graph.
 
-A counting document's or interview's score is the value of its Part score node in the league graph
+A counting document's or interview's score is the value of its Score on its pages node in the league graph
 (``documents.graphs.overall``). A document or interview the graph has no chain for (review-only,
 or added since the graph was saved) is scored by the bundled chain on its own, so every item has
 the same score everywhere. One evaluation covers the whole league: callers that score several
@@ -40,7 +40,7 @@ def _alone(part, team_ids):
     graph["nodes"].append(bundled.node_of("result", "result", 9, 0))
     bundled.connect(graph, chain["score"] + ".score", "result.score")
     judged = judged_input(part, team_ids)
-    runs = {t: {"x_item": judged.forms[t]} for t in team_ids}
+    runs = {t: {"x_item": judged.assessed[t]} for t in team_ids}
     outputs: dict = {}
     evaluate_scores(graph, runs, node_outputs=outputs)
     return graph, outputs, judged
@@ -48,7 +48,7 @@ def _alone(part, team_ids):
 
 def _source(item, evaluation):
     """``(graph, outputs, scored team ids, part)`` for ``item``: the league graph's when it has a
-    Part score node for the item, else the item's own bundled chain."""
+    Score on its pages node for the item, else the item's own bundled chain."""
     part = part_of(item)
     evaluation = evaluation or overall.evaluate(item.league)
     judged = evaluation.values.judged.get(part.key)
@@ -105,8 +105,7 @@ def read_breakdown(graph, key, outputs) -> dict:
     combine = next(
         (
             by_id[node_id]
-            for node_id in _wired_from(graph, item["id"], "scores", "scores")
-            if item
+            for node_id in (_wired_from(graph, item["id"], "scores", "scores") if item else [])
             if by_id[node_id]["type"] in COMBINE
         ),
         None,

@@ -8,7 +8,6 @@ from fractions import Fraction as F
 import pytest
 
 from core.rule_graph import catalogue, changes, dryrun, fields, model, summary
-from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.check import check, errors
 from core.rule_graph.evaluate import evaluate_scores
 from core.rule_graph.model import FORMAT, VERSION
@@ -435,7 +434,6 @@ def test_palette_holds_only_the_scope_of_the_graph():
     assert {"assessed", "competition", "trim", "mean", "part_score", "result", "sum"} <= set(
         doc["types"]
     )
-    assert not {"form", "penalty", "penalty_percent", "part"} & set(NODE_TYPES)
     assert "final" not in doc["types"] and "result" not in line["types"]
     assert "scores" in doc["linkTypes"]
     assert "scores" not in line["linkTypes"] and "assessed" not in line["types"]
@@ -620,3 +618,16 @@ def test_folding_a_node_is_not_a_change():
     b["nodes"][0]["open"] = True
     assert model.content_hash(a) == model.content_hash(b)
     assert changes.sentences(a, b) == []
+
+
+@pytest.mark.parametrize(
+    ("part", "line"),
+    [
+        ("document:3", "Document"),
+        ("interview#1", "Interview"),  # a library graph keeps role keys
+        ("document#2", "Document"),
+        ("", "Pick a document or interview"),
+    ],
+)
+def test_assessed_type_line_follows_the_kind_of_the_pick(part, line):
+    assert summary.type_line_of({"type": "assessed", "settings": {"part": part}}) == line

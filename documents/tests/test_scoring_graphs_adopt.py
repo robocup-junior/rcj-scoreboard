@@ -156,3 +156,19 @@ def test_a_league_of_a_kind_without_a_library_row_starts_from_its_sports_graph(t
     league = LeagueFactory(tournament=tournament, league_type="soccer", name="Home made")
     assert bundled.default_definition(league)["name"] == "Soccer ranking"
     assert bundled.default_definition("soccer_vision")["name"] == "Soccer Vision · scoring graph"
+
+
+def test_a_new_document_joins_the_mean_even_when_the_optional_maximum_wire_is_gone(rescue):
+    documents(rescue, "A", "B")
+    graph = adopted(rescue)
+    for link in [k for k in graph["links"] if k["to"]["port"] == "maximum"]:
+        graph["links"].remove(link)  # the documents are normalized to the best team instead
+    for node in graph["nodes"]:
+        if node["type"] == "normalize":
+            node["settings"]["mode"] = "best"
+    documents(rescue, "C")
+    synced = overall.sync_parts(graph, parts_of(rescue))
+    mean_links = [
+        k for k in synced["links"] if k["to"] == {"node": "documents_mean", "port": "terms"}
+    ]
+    assert len(mean_links) == 3

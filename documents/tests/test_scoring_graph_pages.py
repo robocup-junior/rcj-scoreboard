@@ -226,6 +226,15 @@ def test_the_pick_list_groups_names_and_flags_what_does_not_count_or_is_taken(ir
     ]
 
 
+def test_a_forged_pick_on_another_node_is_no_pick(ir_league):
+    node = assessed_node("a", "")
+    forged = {**assessed_node("b", ""), "settings": {"part": ["x"]}}
+
+    groups = choices.assessed_choices(ir_league, node, {"nodes": [node, forged]})
+
+    assert groups == []
+
+
 def test_a_stored_pick_the_league_lost_still_shows(ir_league):
     node = assessed_node("a", "document:999999", "Old poster")
 
@@ -244,6 +253,7 @@ def test_the_parts_card_says_what_counts_and_what_the_graph_lacks(
 
     rows = {r["label"]: (r["status"], bool(r["node"])) for r in page.context["league_parts"]}
     assert rows == {"Gameplay": ("counts", True), "Poster": ("missing from the graph", False)}
+    assert page.context["missing_parts"] == ["Poster"]
 
 
 @pytest.mark.parametrize(

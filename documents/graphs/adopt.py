@@ -4,7 +4,7 @@ A library graph is written for a typical league (``run#1``, ``document#1``..``#3
 ``gameplay``). ``adopt`` gives each role the league's part of that kind in order, renames the nodes
 to the part names, takes out the chains of roles the league has no part for (and what only they
 fed), adds unwired chains for league parts the graph lacks and reads the rubric questions into the
-forms.
+assessed nodes.
 """
 
 import copy
@@ -26,21 +26,17 @@ from documents.graphs.parts import (
 )
 
 
-def _upstream_assessed(graph, node_id) -> set[str]:
-    """The ids of the ``assessed`` nodes that feed ``node_id``, through any nodes."""
-    kinds = {n["id"]: n["type"] for n in graph["nodes"]}
-    feeders: dict = {}
-    for link in graph["links"]:
-        feeders.setdefault(link["to"]["node"], []).append(link["from"]["node"])
-    found, seen, stack = set(), set(), [node_id]
-    while stack:
-        for source in feeders.get(stack.pop(), []):
-            if source not in seen:
-                seen.add(source)
-                stack.append(source)
-                if kinds.get(source) == "assessed":
-                    found.add(source)
-    return found
+class Index:
+    """The nodes of a graph by id and the wires leaving each node, built once for the readers that
+    walk the graph many times: ``out[node id]`` is ``[(target node id, target port)]``."""
+
+    def __init__(self, graph):
+        self.by_id = {n["id"]: n for n in graph["nodes"]}
+        self.out: dict = {}
+        for link in graph["links"]:
+            self.out.setdefault(link["from"]["node"], []).append(
+                (link["to"]["node"], link["to"]["port"])
+            )
 
 
 def item_nodes(graph, key) -> list[dict]:
@@ -54,16 +50,23 @@ def item_nodes(graph, key) -> list[dict]:
     ]
 
 
-def carriers_of(graph, key) -> list[dict]:
+def carriers_of(graph, key, index=None) -> list[dict]:
     """The nodes that stand for the part ``key``: its ``assessed`` or ``competition`` nodes and the
-    Score on its pages nodes that follow one of them."""
+    Score on its pages nodes reached downstream from its ``assessed`` nodes. ``index``: an
+    ``Index`` of ``graph`` when the caller walks it for many parts."""
     items = item_nodes(graph, key)
-    assessed = {n["id"] for n in items if n["type"] == "assessed"}
-    scores = [
-        n
-        for n in graph["nodes"]
-        if n["type"] == "part_score" and assessed & _upstream_assessed(graph, n["id"])
-    ]
+    stack = [n["id"] for n in items if n["type"] == "assessed"]
+    if not stack:
+        return items
+    index = index or Index(graph)
+    seen, scores = set(stack), []
+    while stack:
+        for target, _port in index.out.get(stack.pop(), []):
+            if target not in seen:
+                seen.add(target)
+                stack.append(target)
+                if index.by_id.get(target, {}).get("type") == "part_score":
+                    scores.append(index.by_id[target])
     return items + scores
 
 
@@ -207,12 +210,16 @@ def _targets(graph, node_id, port, type) -> list[str]:
 def _kind_mean(graph, kind) -> str | None:
     """The Mean that the normalized values of the graph's chains of ``kind`` (document, interview)
     feed, if there is one: a new chain of the kind joins it, so every counting document or
-    interview counts in the average."""
+    interview counts in the average. Found from each chain's Score on its pages, through the
+    Normalize it feeds."""
     for node in graph["nodes"]:
         if node["type"] == "assessed" and str(node["settings"].get("part")).startswith(f"{kind}:"):
-            for norm in _targets(graph, node["id"], "max", "normalize"):
-                for mean in _targets(graph, norm, "normalized", "mean"):
-                    return mean
+            for score in carriers_of(graph, node["settings"]["part"]):
+                if score["type"] != "part_score":
+                    continue
+                for norm in _targets(graph, score["id"], "score", "normalize"):
+                    for mean in _targets(graph, norm, "normalized", "mean"):
+                        return mean
     return None
 
 
@@ -239,7 +246,7 @@ def add_missing(graph, parts) -> None:
 
 
 def merge_questions(graph, parts) -> None:
-    """Bring each form's ``questions`` in step with its rubric: a question the form lacks is added
+    """Bring each assessed node's ``questions`` in step with its rubric: a question the node lacks is added
     (its port unwired), the label and top of a known one are updated, and a question the rubric
     no longer has stays (its links stay valid)."""
     items = {p.key: p.item for p in parts if p.judged}

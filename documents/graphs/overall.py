@@ -19,7 +19,7 @@ from core.rule_graph.evaluate import NodeError, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from documents.graphs import adopt as adopting
 from documents.graphs import bundled
-from documents.graphs.adopt import add_missing, carriers_of, item_nodes, merge_questions
+from documents.graphs.adopt import Index, add_missing, carriers_of, item_nodes, merge_questions
 from documents.graphs.parts import (
     CHALLENGE,
     DOCUMENT,
@@ -36,7 +36,7 @@ from documents.graphs.parts import (
 from documents.models import RankingSettings, ScoringGraph
 from soccer.models import AwardScore
 
-EMPTY_FORM = {"factor": Fraction(1), "questions": [], "max": Fraction(0)}
+EMPTY_ASSESSED = {"factor": Fraction(1), "questions": [], "max": Fraction(0)}
 MISSING = {
     DOCUMENT: "no scored document",
     INTERVIEW: "no interview score",
@@ -101,7 +101,7 @@ def runs_of(graph, pv, team_ids) -> dict:
         judged = pv.judged.get(key)
         for team_id in team_ids:
             if kind == "assessed":
-                value = judged.forms[team_id] if judged else EMPTY_FORM
+                value = judged.assessed[team_id] if judged else EMPTY_ASSESSED
             elif kind == "competition":
                 value = {"score": pv.scores.get(key, {}).get(team_id), "max": None}
             elif kind == "hand":
@@ -127,7 +127,7 @@ def _weight_of_entry(target, port):
     return next((e for e in weighted_entries(target) if e["key"] == port[3:]), None)
 
 
-def _reaches(graph, starts, nonzero) -> bool:
+def _reaches(graph, starts, nonzero, index) -> bool:
     """Whether a wire leads from one of ``starts`` to the result; with ``nonzero`` not through a
     weights entry of 0."""
     goals = _result_ids(graph)
@@ -139,28 +139,24 @@ def _reaches(graph, starts, nonzero) -> bool:
         if current in seen:
             continue
         seen.add(current)
-        for link in model.links_from(graph, current):
-            target = model.node(graph, link["to"]["node"])
-            if (
-                nonzero
-                and target
-                and target["type"] == "weighted"
-                and link["to"]["port"].startswith("in.")
-            ):
-                entry = _weight_of_entry(target, link["to"]["port"])
+        for target_id, port in index.out.get(current, []):
+            target = index.by_id.get(target_id)
+            if nonzero and target and target["type"] == "weighted" and port.startswith("in."):
+                entry = _weight_of_entry(target, port)
                 if entry is None or Fraction(str(entry["weight"])) == 0:
                     continue
-            stack.append(link["to"]["node"])
+            stack.append(target_id)
     return False
 
 
 def counted_keys(graph, parts, *, nonzero=False) -> set[str]:
     """The keys of the parts a wire leads from to the result; with ``nonzero`` not only through a
     weight of 0."""
+    index = Index(graph)
     return {
         p.key
         for p in parts
-        if _reaches(graph, [n["id"] for n in carriers_of(graph, p.key)], nonzero)
+        if _reaches(graph, [n["id"] for n in carriers_of(graph, p.key, index)], nonzero, index)
     }
 
 
@@ -351,7 +347,7 @@ def preview(league, graph) -> list[dict]:
 
 def sync_parts(graph, parts) -> dict:
     """A copy of ``graph`` with an unwired chain or node for each league part it has none for and
-    each form's question list in step with its rubric."""
+    each assessed node's question list in step with its rubric."""
     graph = copy.deepcopy(graph)
     add_missing(graph, parts)
     merge_questions(graph, parts)
@@ -488,13 +484,14 @@ def part_weights(graph, parts) -> dict[str, PartWeight]:
     part's wires (through Normalize, Mean and arithmetic) to the entry of the weights node it feeds;
     parts that share an entry say so."""
     found = {}
+    index = Index(graph)
     for part in parts:
-        nodes = carriers_of(graph, part.key)
+        nodes = carriers_of(graph, part.key, index)
         node = next(
             (n for t in ("part_score", "competition", "assessed") for n in nodes if n["type"] == t),
             None,
         )
-        found[part.key] = _weight_of(graph, node["id"]) if node else (PartWeight(), "")
+        found[part.key] = _weight_of(node["id"], index) if node else (PartWeight(), "")
     feeders = Counter(entry for _weight, entry in found.values() if entry)
     out = {}
     for key, (weight, entry) in found.items():
@@ -504,25 +501,24 @@ def part_weights(graph, parts) -> dict[str, PartWeight]:
     return out
 
 
-def _weight_of(graph, start) -> tuple[PartWeight, str]:
+def _weight_of(start, index) -> tuple[PartWeight, str]:
     seen, stack, modes = set(), [start], []
     while stack:
         current = stack.pop(0)
         if current in seen:
             continue
         seen.add(current)
-        node = model.node(graph, current)
+        node = index.by_id[current]
         if node["type"] == "normalize" and node["settings"].get("mode") in NORMALIZE_TEXT:
             modes.append(NORMALIZE_TEXT[node["settings"]["mode"]])
-        for link in model.links_from(graph, current):
-            target = model.node(graph, link["to"]["node"])
-            port = link["to"]["port"]
-            if target["type"] == "weighted" and port.startswith("in."):
+        for target_id, port in index.out.get(current, []):
+            target = index.by_id.get(target_id)
+            if target and target["type"] == "weighted" and port.startswith("in."):
                 entry = _weight_of_entry(target, port)
                 if entry is not None:
                     percent = target["settings"].get("mode") == "percent"
                     text = f"{entry['weight']}%" if percent else f"x {entry['weight']}"
                     return PartWeight(text, " and ".join(dict.fromkeys(modes))), entry["key"]
             else:
-                stack.append(link["to"]["node"])
+                stack.append(target_id)
     return PartWeight(), ""

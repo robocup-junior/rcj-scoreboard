@@ -105,7 +105,7 @@ def _top(question) -> Fraction:
 
 
 def _synthetic_assessed(node, team: int) -> dict:
-    """The form's own questions (else three) filled by 3 judges, 5 judges, none for team 0, 1, 2."""
+    """The item's own questions (else three) filled by 3 judges, 5 judges, none for team 0, 1, 2."""
     rows = catalogue.form_questions(node) or [
         {"key": f"q{i}", "top": _SYNTHETIC_QUESTIONS} for i in range(_SYNTHETIC_QUESTIONS)
     ]
@@ -138,7 +138,7 @@ def _synthetic_value(node, team: int):
 
 
 def scoring_runs(graph) -> list[dict]:
-    """Three teams with a filled form (3 judges, 5 judges, none) and values; then every input unrecorded."""
+    """Three teams with a filled item (3 judges, 5 judges, none) and values; then every input unrecorded."""
     inputs = _inputs(graph)
     filled = {team: {n["id"]: _synthetic_value(n, team) for n in inputs} for team in range(3)}
     return [filled, {team: {} for team in range(3)}]
