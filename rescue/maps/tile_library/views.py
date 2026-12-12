@@ -1,12 +1,17 @@
-"""The site Line tile library page (site admins): the designs, load the bundled ones, edit the tags
-and attributes of one, delete a drawing, copy one."""
+"""The site Line tile library page (site admins): the designs, load the bundled ones, draw a new
+one, edit the tags and attributes of one (and the strokes of a drawing), delete a drawing, copy one."""
+
+import json
+from functools import cached_property
 
 from django import forms
 from django.contrib import messages
-from django.http import HttpResponseBadRequest
+from django.core.exceptions import ValidationError
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.utils.safestring import mark_safe
-from django.views.generic import FormView, TemplateView
+from django.views.generic import FormView, TemplateView, View
 
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
@@ -18,7 +23,7 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from core.web.widgets import PickList
-from rescue.maps.tile_library import drawing, library, sets
+from rescue.maps.tile_library import connections, drawing, library, sets
 from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueRuleSet
 
@@ -108,8 +113,12 @@ class DesignForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.design = design
         self.fields["rule_sets"].queryset = library.library_rule_sets()
-        self.fields["rule_sets"].initial = list(design.rule_sets.all())
+        self.fields["rule_sets"].initial = list(design.rule_sets.all()) if design.pk else []
         self.fields["name"].initial = design.name
+        if design.kind == design.Kind.DRAWING:
+            self.fields["drawing"] = forms.CharField(
+                required=False, widget=forms.HiddenInput, initial=json.dumps(design.drawing)
+            )
         if design.builtin:
             self.fields["name"].disabled = True
         choices = library.attribute_choices()
@@ -143,15 +152,30 @@ class DesignForm(forms.Form):
             raise forms.ValidationError("A tile design already has this name.")
         return name
 
+    def clean_drawing(self):
+        try:
+            return drawing.canonicalize(json.loads(self.cleaned_data["drawing"] or "null"))
+        except json.JSONDecodeError:
+            raise forms.ValidationError("The drawing is not readable; draw it again.") from None
+        except drawing.DrawingError as error:
+            raise forms.ValidationError(str(error)) from error
+
     def clean(self):
         data = super().clean()
         data["attrs"] = {type_id: data.get(field) or 0 for type_id, field in self.attr_fields}
         return data
 
     def save(self):
+        """Write the design; a drawing's connections are worked out from its strokes. A
+        ``ValidationError`` (the model's own checks) is left to the caller."""
         d, data = self.design, self.cleaned_data
         d.name = data["name"]
         d.attrs = sets.canonical_attrs(data["attrs"])
+        if "drawing" in data:
+            d.drawing = data["drawing"]
+        d.full_clean(exclude=["paths"])
+        if d.kind == d.Kind.DRAWING:
+            d.paths = connections.design_paths(d)
         d.save()
         d.rule_sets.set(data["rule_sets"])
 
@@ -160,25 +184,28 @@ class DesignEditView(SiteAdminRequiredMixin, FormView):
     template_name = "rescue/tile_design_edit.html"
     form_class = DesignForm
 
+    @cached_property
     def design(self):
         return get_object_or_404(RescueTileDesign, pk=self.kwargs["pk"])
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "design": self.design()}
+        return {**super().get_form_kwargs(), "design": self.design}
 
     def get_context_data(self, **kwargs):
-        design = self.design()
+        design = self.design
+        is_drawing = design.kind == design.Kind.DRAWING
         return super().get_context_data(
             **kwargs,
             design=design,
-            svg=preview_svg(design) if design.kind == design.Kind.DRAWING else "",
+            svg=preview_svg(design) if is_drawing and design.pk else "",
             image_url=IMAGE_URL,
+            preview_url=reverse("rescue_tiles:library_preview") if is_drawing else "",
             base_template="documents/_site_frame.html",
         )
 
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "delete":
-            design = self.design()
+            design = self.design
             if design.builtin:
                 messages.error(
                     request,
@@ -192,9 +219,42 @@ class DesignEditView(SiteAdminRequiredMixin, FormView):
         return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
-        form.save()
+        try:
+            form.save()
+        except ValidationError as error:
+            for message in error.messages:
+                form.add_error(None, message)
+            return self.form_invalid(form)
         messages.success(self.request, f"Saved {form.design.name}.")
         return redirect("rescue_tiles:library")
+
+
+class DesignNewView(DesignEditView):
+    """Draw a new design: the editor on a blank tile."""
+
+    @cached_property
+    def design(self):
+        return RescueTileDesign(kind=RescueTileDesign.Kind.DRAWING, drawing=drawing.EMPTY)
+
+
+class DesignPreviewView(SiteAdminRequiredMixin, View):
+    """What the editor shows beside the tile: the drawing as the maps will draw it and the sides
+    its line joins, for the strokes in the body (``{"drawing": {...}}``)."""
+
+    def post(self, request):
+        try:
+            canon = drawing.canonicalize(json.loads(request.body)["drawing"])
+        except (ValueError, KeyError, TypeError, drawing.DrawingError) as error:
+            message = str(error) if isinstance(error, drawing.DrawingError) else "Not a drawing."
+            return JsonResponse({"error": message}, status=400)
+        design = {"kind": "drawing", "drawing": canon}
+        return JsonResponse(
+            {
+                "svg": drawing.to_svg(canon),
+                "joins": connections.describe(connections.design_paths(design)),
+                "junctions": connections.junction_info(design),
+            }
+        )
 
 
 class DesignCopyView(LibraryCopyView):

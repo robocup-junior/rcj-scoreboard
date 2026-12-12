@@ -38,7 +38,7 @@ def test_a_drawing_is_canonicalized_to_hundredths_and_whole_numbers():
     "data, said",
     [
         ({"size_mm": 200, "strokes": []}, "300 mm wide"),
-        (sheet(stroke("curve")), "line, arc or polyline"),
+        (sheet(stroke("curve")), "line, arc, polyline or marker"),
         (sheet(stroke(width=9)), "10 to 20 mm"),
         (sheet(stroke(points=[(0, 0), (301, 0)])), "outside the 300 mm tile"),
         (sheet(stroke(points=[(0, 0), (5, 5), (9, 9)])), "a line has 2 points"),
@@ -230,3 +230,52 @@ def test_a_shipped_tile_cannot_be_deleted_but_a_drawing_can(admin_client):
     assert RescueTileDesign.objects.filter(pk=shipped.pk).exists()
     admin_client.post(url(drawn), {"action": "delete"})
     assert not RescueTileDesign.objects.filter(pk=drawn.pk).exists()
+
+
+# --- the tile editor's save ----------------------------------------------------------------------
+
+
+def post_drawing(client, url, strokes, **extra):
+    import json
+
+    return client.post(url, {"name": "my tile", "drawing": json.dumps(sheet(*strokes)), **extra})
+
+
+def test_a_new_drawing_is_saved_with_the_sides_its_line_joins_and_can_be_edited(admin_client):
+    new = reverse("rescue_tiles:library_new")
+    assert (
+        post_drawing(admin_client, new, [stroke(points=((0, 150), (300, 150)))]).status_code == 302
+    )
+    tile = RescueTileDesign.objects.get(name="my tile")
+    assert tile.kind == "drawing" and tile.paths == {"left": "right", "right": "left"}
+    edit = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
+    assert (
+        post_drawing(admin_client, edit, [stroke(points=((150, 0), (150, 300)))]).status_code == 302
+    )
+    tile.refresh_from_db()
+    assert tile.paths == {"top": "bottom", "bottom": "top"}
+    assert tile.drawing["strokes"][0]["points"] == [[150, 0], [150, 300]]
+
+
+@pytest.mark.parametrize(
+    "strokes",
+    [
+        [stroke(width=99)],
+        [stroke(points=((0, 0), (0, 0)))],
+        [{"kind": "marker", "points": [[1, 1]]}],
+    ],
+)
+def test_a_bad_drawing_is_refused_and_nothing_is_saved(admin_client, strokes):
+    response = post_drawing(admin_client, reverse("rescue_tiles:library_new"), strokes)
+    assert response.status_code == 200 and not RescueTileDesign.objects.exists()
+
+
+def test_the_preview_draws_the_strokes_and_reads_their_joins(admin_client):
+    import json
+
+    url = reverse("rescue_tiles:library_preview")
+    body = json.dumps({"drawing": sheet(stroke(points=((0, 150), (300, 150))))})
+    got = admin_client.post(url, body, content_type="application/json").json()
+    assert got["joins"] == "left-right" and got["svg"].startswith("<svg")
+    bad = admin_client.post(url, "{}", content_type="application/json")
+    assert bad.status_code == 400

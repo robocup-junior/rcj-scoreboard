@@ -6,11 +6,12 @@
 
 {% block tournament_content %}
 {% card title="Library tools" %}
+  <a class="btn btn-primary btn-field" href="{% url 'rescue_tiles:library_new' %}">New drawing</a>
   <form method="post" class="d-inline" aria-label="Load the bundled tiles">{% csrf_token %}
     <input type="hidden" name="action" value="load">
     <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled tiles</button>
   </form>
-  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, tagged with the bundled Line rule sets, and restores the picture and attributes of ones you have changed. Tags you set stay. Tiles you copied or drew are never touched.</p>
+  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, tagged with the bundled Line rule sets, and restores the picture and attributes of ones you have changed. Tags you set stay. Tiles you copied or drew are never touched. "New drawing" opens the tile editor; a drawn tile can be edited and copied, a shipped picture only has its rule sets and attributes changed.</p>
 {% endcard %}
 
 {% include "_saved_filter_bar.html" with controls="rescue/_tile_filter_controls.html" live=1 %}

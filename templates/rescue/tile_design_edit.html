@@ -1,13 +1,18 @@
 {% extends base_template %}
 {% load ui static %}
-{% block page_title %}{{ design.name }} · {% endblock %}
-{% block tournament_heading %}{{ design.name }}{% endblock %}
+{% block page_title %}{{ design.name|default:"New drawing" }} · {% endblock %}
+{% block tournament_heading %}{{ design.name|default:"New drawing" }}{% endblock %}
 
 {% block tournament_content %}
 {% card title="Tile" %}
-<form method="post" aria-label="Edit {{ design.name }}">{% csrf_token %}
+<form method="post" aria-label="Edit {{ design.name|default:'a new drawing' }}">{% csrf_token %}
+  {% for err in form.non_field_errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
+  {% if design.kind == "drawing" %}
+  {{ form.drawing }}{% for err in form.drawing.errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
+  <div class="mb-4">{% include "rescue/_tile_editor.html" %}</div>
+  {% endif %}
   <div class="d-flex flex-wrap gap-4 align-items-start">
-    <div style="width:128px;height:128px">{% if design.kind == "image" %}{% with path=image_url|add:design.image %}<img src="{% static path %}" alt="{{ design.name }}" width="128" height="128">{% endwith %}{% else %}{{ svg }}{% endif %}</div>
+    {% if design.kind == "image" %}<div style="width:128px;height:128px">{% with path=image_url|add:design.image %}<img src="{% static path %}" alt="{{ design.name }}" width="128" height="128">{% endwith %}</div>{% endif %}
     <div class="flex-grow-1">
       <div class="mb-3"><label class="form-label" for="{{ form.name.id_for_label }}">Name</label>
         {{ form.name }}
@@ -33,7 +38,7 @@
   </div>
 </form>
 {% endcard %}
-{% if not design.builtin %}
+{% if design.pk and not design.builtin %}
 {% card title="Delete" %}
 <form method="post" data-confirm="Delete {{ design.name }}?" data-confirm-label="Delete the tile" data-confirm-danger>{% csrf_token %}
   <input type="hidden" name="action" value="delete">
@@ -41,4 +46,5 @@
 </form>
 {% endcard %}
 {% endif %}
+{% if design.kind == "drawing" %}<script src="{% static 'js/rescue_tile_editor.js' %}"></script>{% endif %}
 {% endblock %}

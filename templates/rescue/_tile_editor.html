@@ -1,0 +1,43 @@
+{% load static %}{# The drawing area of the Line tile editor: static/js/rescue_tile_editor.js fills it. The strokes travel in the form's hidden "drawing" field. #}
+<link rel="stylesheet" href="{% static 'css/rescue_tile_editor.css' %}">
+<div class="tile-editor" data-tile-editor data-preview-url="{{ preview_url }}">
+  <div class="tile-editor-tools" role="toolbar" aria-label="Drawing tools">
+    <div class="btn-group" role="group" aria-label="Draw">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="pen" aria-pressed="false" title="Pen: drag to draw freehand (P)">Pen</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="line" aria-pressed="false" title="Straight line: click its two ends (L)">Line</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="arc" aria-pressed="false" title="Arc: click its start, a point on it and its end (A)">Arc</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="polyline" aria-pressed="false" title="Polyline: click each corner, Enter or double click to finish (B)">Polyline</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="marker" aria-pressed="false" title="Green marker before an intersection: click beside the line (M)">Marker</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-tool="eraser" aria-pressed="false" title="Eraser: click or drag over a stroke to remove it (E)">Eraser</button>
+    </div>
+    <label class="tile-editor-field">Width <input type="number" class="form-control form-control-sm" data-width value="15" min="10" max="20" step="1" aria-label="Line width in mm"> mm</label>
+    <label class="tile-editor-field"><input type="checkbox" data-snap checked> Snap to 10 mm</label>
+    <div class="btn-group" role="group" aria-label="Change the whole drawing">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="mirror-x" title="Mirror left to right (H)">Mirror ↔</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="mirror-y" title="Mirror top to bottom (V)">Mirror ↕</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="rotate" title="Rotate a quarter turn clockwise (R)">Rotate 90°</button>
+    </div>
+    <div class="btn-group" role="group" aria-label="History">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="redo" title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" class="btn btn-sm btn-outline-danger" data-action="clear" title="Remove every stroke (it can be undone)">Clear</button>
+    </div>
+  </div>
+  <div class="tile-editor-body">
+    <svg class="tile-editor-canvas" data-canvas viewBox="0 0 300 300" tabindex="0" role="application" aria-label="Tile drawing area, 300 millimetres square. Arrow keys move the cursor, Space places a point, Enter finishes a polyline, Escape cancels."></svg>
+    <div class="tile-editor-side">
+      <div class="tile-editor-preview" data-preview aria-label="How a map shows this tile"></div>
+      <p class="tile-editor-joins"><strong>Line joins:</strong> <span data-joins>none</span></p>
+      <p class="tile-editor-status muted" data-status role="status" aria-live="polite"></p>
+    </div>
+  </div>
+  <details class="tile-editor-help">
+    <summary>Keys and what the drawing means</summary>
+    <ul>
+      <li>Pick a tool with its letter (P, L, A, B, M, E). Click on the tile, or move the cross with the arrow keys (Shift: 50 mm) and press Space.</li>
+      <li>The line must reach the middle of a side (within 6 mm) to join it. Two lines that touch are one track; three or four sides on one track make an intersection.</li>
+      <li>An intersection goes straight ahead unless a green marker lies beside the line just before it: on the robot's left it turns left, on its right it turns right, one on each side is a dead end (the robot turns round).</li>
+      <li>A marker points the way the robot heads when it passes it: towards the middle of the tile from the nearest side.</li>
+    </ul>
+  </details>
+</div>

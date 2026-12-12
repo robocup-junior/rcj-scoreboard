@@ -117,6 +117,7 @@ READ_ONLY = frozenset(
         "rescue:stage_ranking_print",
         "rescue:stage_map_check",
         "rescue:stage_map_export",
+        "rescue:stage_map_targets_pdf",
         "rescue:stage_maps_pdf",
         "tournament:team_schedule",
         "tournament:team_import_template",
@@ -447,6 +448,8 @@ ROOT = {
     "rescue_tiles:library": R_NONE,  # the site Line tile library, not tournament rows
     "rescue_tiles:library_edit": R_NONE,
     "rescue_tiles:library_copy": R_NONE,
+    "rescue_tiles:library_new": R_NONE,
+    "rescue_tiles:library_preview": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,
