@@ -201,7 +201,7 @@ The tournament sidebar has three sections, in this order (#284).
    own assignments and application first. Calendar and Messages (D-NAV-02-1)
    follow so an organizer can check the schedule and contact teams during play.
 2. **Leagues** holds the sport tree, including each sport's tools.
-3. **Tournament setup** holds the setup wizard, settings, league and team
+3. **Tournament management** holds the setup wizard, settings, league and team
    lists, the referee roster, People, Activity and the tournament-wide tools.
    The folded header shows pending applications.
 
