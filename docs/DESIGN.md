@@ -206,9 +206,10 @@ The tournament sidebar has three main sections, in this order (#284).
 
 1. **Quick access** puts Dashboard, Enter results for soccer and the caller’s
    own assignments and application first.
-2. **Leagues** holds the sport tree, including each sport’s tools.
-3. **Tournament setup** holds the setup wizard, settings, Calendar, league and
-   team lists, the referee roster, People and Messages (D-NAV-02-1), Activity
+2. **Leagues** holds the sport tree, including each sport’s tools. Hosts
+   choose, reorder, edit and delete leagues on the dashboard (#261).
+3. **Tournament setup** holds the setup wizard, settings, Calendar, the
+   team list, the referee roster, People and Messages (D-NAV-02-1), Activity
    and the tournament-wide tools. It starts folded on tournament days in the
    tournament’s time zone. The folded header shows pending applications.
 
