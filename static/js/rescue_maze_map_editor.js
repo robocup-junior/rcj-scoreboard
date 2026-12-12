@@ -207,7 +207,8 @@
   }
 
   function init(root) {
-    const form = root.querySelector("[data-maze-form]");
+    const checking = root.hasAttribute("data-course-check");
+    const form = checking ? root : root.querySelector("[data-maze-form]");
     const gridEl = root.querySelector("[data-maze-grid]");
     const floorEl = root.querySelector("[data-maze-floors]");
     const startStatusEl = root.querySelector("[data-maze-start-status]");
@@ -395,7 +396,7 @@
       el.classList.toggle("is-black", !!(tile && tile.black));
       el.classList.toggle("is-blue", !!(tile && tile.blue));
       el.classList.toggle("is-red", !!(tile && tile.red));
-      el.classList.toggle("is-unreachable", isStartSet() && !reachable.has(key(x, y, z)));
+      el.classList.toggle("is-unreachable", reachable && isStartSet() && !reachable.has(key(x, y, z)));
       if (isStartAt(x, y, z)) {
         const badge = document.createElement("span");
         badge.className = "maze-badge start";
@@ -448,7 +449,7 @@
       gridEl.style.gridTemplateColumns = Array.from({ length: cols }, (_, i) => (i % 2 === 0 ? "14px" : "48px")).join(" ");
       gridEl.style.gridTemplateRows = Array.from({ length: rows }, (_, i) => (i % 2 === 0 ? "14px" : "48px")).join(" ");
       gridEl.innerHTML = "";
-      const reachable = computeReachable();
+      const reachable = checking ? null : computeReachable();
       for (let y = 0; y < rows; y += 1) {
         for (let x = 0; x < cols; x += 1) {
           const oddX = x % 2 === 1;
@@ -461,17 +462,30 @@
           } else if (oddX && oddY) {
             el.className = "maze-editor-tile";
             renderTileCell(el, x, y, currentFloor, reachable);
-            el.addEventListener("click", () => openTileModal(x, y, currentFloor));
+            if (checking) {
+              el.dataset.checkTile = key((x - 1) / 2, (y - 1) / 2, currentFloor);
+              const walls = [[0, -1, "top"], [1, 0, "right"], [0, 1, "bottom"], [-1, 0, "left"]]
+                .filter(([dx, dy]) => cellAt(x + dx, y + dy, currentFloor)?.isWall)
+                .map(([, , edge]) => edge);
+              el.setAttribute("aria-description", walls.length ? "Walls on " + walls.join(", ") : "No walls");
+            } else {
+              el.addEventListener("click", () => openTileModal(x, y, currentFloor));
+            }
           } else {
             const wall = cellAt(x, y, currentFloor);
             el.className = "maze-editor-wall" + (wall && wall.isWall ? " is-present" : "");
-            el.setAttribute("aria-label", "Toggle wall");
-            el.addEventListener("click", () => toggleWall(x, y, currentFloor));
+            if (checking) {
+              el.disabled = true;
+              el.setAttribute("aria-hidden", "true");
+            } else {
+              el.setAttribute("aria-label", "Toggle wall");
+              el.addEventListener("click", () => toggleWall(x, y, currentFloor));
+            }
           }
           gridEl.appendChild(el);
         }
       }
-      updateStatus(reachable);
+      if (!checking) updateStatus(reachable);
     }
 
     function render() {
@@ -809,6 +823,15 @@
       link.download = (definition.name || "maze-map") + "-F" + currentFloor + ".png";
       link.href = canvas.toDataURL("image/png");
       link.click();
+    }
+
+    // The check page shares the grid, but never installs editing shortcuts or save handlers.
+    if (checking) {
+      window.rcjCourseCheck(root, definition, (floor) => {
+        currentFloor = floor;
+        renderGrid();
+      });
+      return;
     }
 
     root.querySelector("[data-maze-undo]").addEventListener("click", () => {

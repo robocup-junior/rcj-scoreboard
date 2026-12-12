@@ -86,6 +86,7 @@ EXPECTED_GATES = {
         "rescue:stage_create",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",
+        "rescue:stage_map_check",
         "rescue:stage_map_export",
         "rescue:stage_map_import",
         "rescue:stage_maps",
