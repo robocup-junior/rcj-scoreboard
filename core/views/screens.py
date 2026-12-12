@@ -18,7 +18,8 @@ from core.calendar.screen import pages
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
 from core.mixins import CapabilityRequiredMixin
-from core.models import Screen, ScreenConfig, ScreenGroup, tournament_tz
+from core.models import Field, Screen, ScreenConfig, ScreenGroup, tournament_tz
+from core.numbering import natural_name_key
 from core.roles import Cap
 from core.views.venue_screen import ScreenVisibleMixin, screen_context
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
@@ -109,8 +110,14 @@ class ScreensView(CapabilityRequiredMixin, TemplateView):
             screen.link = self.request.build_absolute_uri(
                 self.url("tournament:saved_screen", code=screen.code)
             )
+        rooms = sorted(tournament.fields.filter(group=Field.Group.ROOM), key=natural_name_key)
+        for room in rooms:
+            room.link = self.request.build_absolute_uri(
+                self.url("tournament:venue_screen") + "?" + urlencode({"room": room.pk})
+            )
         return super().get_context_data(
             screens=screens,
+            rooms=rooms,
             groups=tournament.screen_groups.prefetch_related("screens", "configs"),
             configs=tournament.screen_configs.prefetch_related("leagues"),
             can_edit=not tournament.is_archived,

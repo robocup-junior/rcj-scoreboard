@@ -4,17 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% if next_url and not refused %}<meta http-equiv="refresh" content="{{ refresh_seconds }};url={{ next_url }}">{% endif %}
-  <title>Venue screen · {{ tournament.name }}{% if league %} · {{ league.name }}{% endif %}</title>
+  <title>{% if door %}{{ door.room|default:"Interviews" }}{% else %}Venue screen{% endif %} · {{ tournament.name }}{% if league %} · {{ league.name }}{% endif %}</title>
   <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
   <link rel="stylesheet" href="{% static 'css/rcj-elements.css' %}">
   <link rel="stylesheet" href="{% static 'css/venue_screen.css' %}">
 </head>
 <body>
-<main class="venue{% if shape %} screen--{{ shape.size }} screen--{{ shape.orientation }}{% endif %}"{% if shape %} style="--columns: {{ shape.columns }}; --rows: {{ shape.rows }}"{% endif %}>
+<main class="venue{% if door %} door{% endif %}{% if shape %} screen--{{ shape.size }} screen--{{ shape.orientation }}{% endif %}"{% if shape %} style="--columns: {{ shape.columns }}; --rows: {{ shape.rows }}"{% endif %}>
   {% if refused %}
     {# A link with a mode but no league: show nothing rather than every league. #}
     <header><h1>{{ tournament.name }}</h1></header>
     <div class="panel-empty" role="alert">No league chosen. Tick at least one league.</div>
+  {% elif door %}
+    <script src="{% static 'js/interview_door.js' %}" defer></script>
+    {% timezone tournament.timezone %}
+    <header>
+      <h1>{{ door.room|default:"Interview room" }} <span>· {{ tournament.name }}</span></h1>
+      <time class="mono" datetime="{{ now|date:'c' }}">{{ now|date:"H:i" }}</time>
+    </header>
+    {% if door.room %}
+      {% include "calendar/_door_slot.html" with label="Now" slots=door.current empty="No interview now" %}
+      {% include "calendar/_door_slot.html" with label="Next" slots=door.upcoming empty="No more interviews scheduled" %}
+    {% else %}
+      <div class="panel-empty">No published interviews for this room.</div>
+    {% endif %}
+    {% endtimezone %}
   {% else %}
   <header>
     <h1>{{ tournament.name }}{% if league %} <span>· {{ league.name }}</span>{% elif leagues %} <span>· {% for lg in leagues %}{{ lg.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</h1>

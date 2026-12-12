@@ -119,3 +119,22 @@
   .venue nav { flex-wrap: wrap; justify-content: center; margin-bottom: 0; }
   .venue-controls a { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+/* A TV outside an interview room stays on the same pair of slots. */
+.door { height: 100svh; font-size: 4.5vmin; }
+.door header { font-size: 4vmin; }
+.door-slot {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: 1.5vmin;
+  background: var(--surface);
+  border-left: .8vmin solid var(--brand-orange);
+  padding: 2vmin 4vmin;
+  font-variant-numeric: tabular-nums;
+}
+.door-slot:first-of-type { background: var(--emphasis); color: var(--surface); }
+.door-slot h2 { color: inherit; }
+.door-slot strong { display: block; font-size: 2em; line-height: 1.1; overflow-wrap: anywhere; }

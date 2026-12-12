@@ -47,6 +47,20 @@
 </div>
 {% if can_edit %}<p><a class="btn btn-primary" href="{% url 'tournament:screen_create' slug=tournament.slug %}">Add screen</a></p>{% endif %}
 
+{% if rooms %}
+<h2 class="h5 mt-4">Interview room doors</h2>
+<p class="text-muted">Open a room link on its TV to show the current and next public interviews across all leagues. The screen refreshes automatically.</p>
+<ul class="panel list-unstyled">
+  {% for room in rooms %}
+    <li class="d-flex align-items-center gap-2 flex-wrap py-1">
+      <strong class="me-auto text-break">{{ room.name }}</strong>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ room.link }}" aria-label="Copy link for {{ room.name }}">Copy</button>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ room.link }}{% if not tournament.is_public %}&amp;preview=1{% endif %}" target="_blank" rel="noopener" aria-label="Open {{ room.name }}">Open</a>
+    </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
 <h2 class="h5 mt-4">Screen groups</h2>
 <div class="panel mb-3">
   <div class="table-wrap">
