@@ -114,6 +114,10 @@
                 <label class="form-check-label" for="{{ prefix }}last">This is the last round</label>
                 <p class="form-text mb-0">No stage comes after this one. The league's "Plan the stages" to-do is done once this is ticked and saved.</p>
               </div>
+            {% elif row.last is not None %}
+              {# Not the last row any more (Add stage): carry the tick so Remove on the rows after brings it back. Save keeps it for the last row only. #}
+              <input type="hidden" name="{{ prefix }}last_seen" value="1">
+              {% if row.last %}<input type="hidden" name="{{ prefix }}last" value="1">{% endif %}
             {% endif %}
             {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
             {# A new row leaves the page only; a saved stage is deleted on its stage page. #}
@@ -169,6 +173,8 @@
       if (value === '' || suggestions.indexOf(value) >= 0) { input.value = name; }
     }
     // "The top K of each group" is offered only after a group phase; otherwise "the best N".
+    // A row switched to "the best N" that way goes back to "the top K" when the group phase
+    // returns, unless the host picked an intake in between.
     function syncIntake(row) {
       var top = row && row.querySelector('[name$=".intake"][value="group_top"]');
       if (!top) { return; }
@@ -177,11 +183,17 @@
       var offered = !!before && pick(before, 'kind') === 'group';
       top.disabled = !offered;
       top.closest('[data-pl-row]').classList.toggle('d-none', !offered);
+      var best = row.querySelector('[name$=".intake"][value="best_n"]');
       if (!offered && top.checked) {
-        var best = row.querySelector('[name$=".intake"][value="best_n"]');
         best.checked = true;
         best.dispatchEvent(new Event('change', {bubbles: true}));
+        // After the event: the row's own listener drops the mark on any intake change.
+        row.dataset.groupTopWas = '1';
+      } else if (offered && row.dataset.groupTopWas && best.checked) {
+        top.checked = true;
+        top.dispatchEvent(new Event('change', {bubbles: true}));
       }
+      if (offered) { delete row.dataset.groupTopWas; }
     }
     function nextRow(row) {
       var rows = Array.prototype.slice.call(row.form.querySelectorAll('[data-stage-row]'));
@@ -203,6 +215,7 @@
         if (/\.kind$/.test(name)) { sync(row); syncThird(row); syncName(row); syncIntake(nextRow(row)); syncLast(row); }
         else if (/\.size$/.test(name)) { syncThird(row); syncLast(row); }
         else if (/\.last$/.test(e.target.name)) { e.target.removeAttribute('data-auto'); }
+        else if (/\.intake$/.test(name)) { delete row.dataset.groupTopWas; }
       });
       var nameInput = row.querySelector('[data-stage-name-default]');
       if (nameInput) { nameInput.addEventListener('input', function () { nameInput.dataset.typed = '1'; }); }

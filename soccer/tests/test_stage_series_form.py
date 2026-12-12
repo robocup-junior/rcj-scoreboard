@@ -206,6 +206,31 @@ def test_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_c
     assert league.stages.filter(pk=saved.pk).exists()
 
 
+def test_add_then_remove_keeps_the_last_round_tick_of_the_row_before(host_client, league):
+    post = {
+        "save_league": "SR",
+        "s.SR.0.name": "Swiss",
+        "s.SR.0.kind": "swiss",
+        "s.SR.0.last_seen": "1",
+        "s.SR.0.last": "1",
+    }
+    html = host_client.post(_url(league.tournament), {**post, "add_stage": "SR"}).content.decode()
+    # Row 0 is no longer last: its tick rides along in hidden inputs, posted again by Remove.
+    assert 'type="hidden"' in _input(html, "s.SR.0.last")
+    assert 'value="1"' in _input(html, "s.SR.0.last")
+    assert 'value="1"' in _input(html, "s.SR.0.last_seen")
+    removed = {
+        **post,
+        "s.SR.1.name": "Final",
+        "s.SR.1.kind": "knockout",
+        "s.SR.1.size": "2",
+        "remove_row": "SR.1",
+    }
+    response = host_client.post(_url(league.tournament), removed)
+    assert [row.last for row in _posted_rows(response)] == [True]
+    assert re.search(r'name="s\.SR\.0\.last"[^>]*checked', response.content.decode())
+
+
 # -- the finals suggested after Swiss or round robin follow the teams (F06, X03) ---------------
 
 
