@@ -91,8 +91,7 @@ def _with_base(data: dict, base: dict) -> dict:
         "base": {
             "matches": base["matches"] + base["unplaced"],
             "events": base["events"],
-            # In People and Team grids, a column no longer names the physical location.
-            "locations": [{"id": t["id"], "name": t["name"]} for t in base["tables"]],
+            "tables": base["tables"],
         },
     }
 

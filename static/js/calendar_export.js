@@ -24,7 +24,7 @@
     // underlying matches or events, which the people filters have not narrowed.
     const base = count ? null : data.base;
     const projected = base && view === 'calendar';
-    const locations = new Map((base ? base.locations : tables).map(t => [t.id, t.name]));
+    const locations = new Map((base ? base.tables : tables).map(t => [t.id, t.name]));
     const columns = new Map();
     function include(key, ids) {
       if (!columns.has(key)) columns.set(key, new Set());
