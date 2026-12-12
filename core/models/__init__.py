@@ -87,6 +87,7 @@ __all__ = [
     "Stage",
     "StageEntry",
     "StageRound",
+    "StandingsTemplate",
     "Team",
     "TeamContact",
     "TeamEvent",
@@ -168,6 +169,7 @@ from core.people.models import (  # noqa: E402
     VolunteerEvent,
 )
 from core.shorturl import ShortLink  # noqa: E402
+from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
     EventCategory,
     TeamEvent,
@@ -175,6 +177,7 @@ from core.team_events.models import (  # noqa: E402
     TeamEventUser,
 )
 
+audit_register(StandingsTemplate, tournament="tournament", exclude_fields=["background"])
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
 # ML-09 b). The click counter changes on every visit and is not a change by a person.
