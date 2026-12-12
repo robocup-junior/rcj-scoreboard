@@ -1,33 +1,31 @@
-/* A4 portrait. Leave 10 mm on each edge for the printer. */
 #badge-settings { padding: 14px 18px; }
 #badge-settings p { margin: 10px 0 0; color: var(--ink-2); }
-.badge-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
-.badge-controls .form-control { width: 7rem; margin-top: 4px; }
-.badge-controls .form-check, #badge-count { margin: 0 0 7px; }
-#badge-count { margin-left: auto; font-weight: 600; }
+.badge-controls, .badge-navigation { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.badge-controls input[type="number"] { width: 7rem; margin-top: 4px; }
+.badge-controls .form-check { margin: 0 0 7px; }
+.badge-people { flex: 1 1 20rem; min-width: 0; }
+#badge-paper-controls { margin-top: 12px; }
+#badge-paper-controls[hidden] { display: none; }
+.badge-navigation { margin: 16px 0; align-items: center; }
+#badge-count { margin-right: auto; }
 .badge-sheet {
-  --badge-w: 90mm;
-  --badge-h: 55mm;
   display: grid;
-  grid-template-columns: repeat(auto-fill, min(100%, var(--badge-w)));
-  justify-content: center;
-  max-width: 210mm;
-  padding: 10mm;
-  margin: 20px auto;
+  grid-template-columns: repeat(var(--columns), var(--badge-w));
+  place-content: start center;
+  width: var(--paper-w);
+  height: var(--paper-h);
+  padding: var(--margin);
+  margin: 0 auto;
   background: white;
-  box-shadow: 0 2px 8px #2c1a101a;
 }
 .name-tag {
   container-type: size;
-  position: relative;
   height: var(--badge-h);
-  outline: 1px dashed var(--dim);
-  outline-offset: -0.5px;
-  cursor: pointer;
 }
-.name-tag input { position: absolute; z-index: 1; top: 3mm; right: 3mm; margin: 0; }
-.name-tag:has(input:focus-visible) { outline: 2px solid var(--accent); z-index: 1; }
-.name-tag:has(input:not(:checked)) .tag-face { opacity: 0.35; }
+.badge-preview:not(.single) .name-tag {
+  outline: 1px dashed var(--dim);
+  outline-offset: -1px;
+}
 .tag-face {
   display: flex;
   flex-direction: column;
@@ -66,15 +64,13 @@
   font-weight: bold;
   color: var(--accent);
 }
-@media screen and (max-width: 760px) {
-  .badge-sheet { padding: 8px; }
+@media screen {
+  .badge-sheet { box-shadow: 0 2px 8px #2c1a101a; }
+  .badge-preview:not(.printing) .badge-sheet:not(.current) { display: none; }
 }
 @media print {
-  @page { size: A4 portrait; margin: 10mm; }
   .main > :not([data-swap-root]), [data-swap-root] > :not(.page),
-  .page > :not(.badge-sheet), .name-tag input, .name-tag:has(input:not(:checked)) {
-    display: none !important;
-  }
-  .badge-sheet { padding: 0; margin: 0; box-shadow: none; }
-  .name-tag { break-inside: avoid; }
+  .page > :not(.badge-preview) { display: none !important; }
+  .badge-sheet { zoom: 1 !important; break-after: page; }
+  .badge-sheet:last-child { break-after: auto; }
 }

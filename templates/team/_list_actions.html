@@ -1,5 +1,5 @@
 {# The Teams page's actions, at the end of its filter bar: Contact kinds (host), then New team (one league: a link; several: a pick of the league). #}
-{% if can_print_badges %}<a class="btn btn-outline-secondary btn-sm" href="{% querystring badges='1' %}">Print badges</a>{% endif %}
+{% if "teams.pii.view" in caps %}<a class="btn btn-outline-secondary btn-sm" href="{% querystring badges='1' %}">Print badges</a>{% endif %}
 {% if "tournament.settings" in caps %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'tournament:contact_kinds' slug=tournament.slug %}">Contact kinds</a>{% endif %}
 {% if addable_leagues|length == 1 %}
   {% with lg=addable_leagues.0 %}<a class="btn btn-primary btn-sm" href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}?next={{ request.get_full_path|urlencode }}">New team</a>{% endwith %}

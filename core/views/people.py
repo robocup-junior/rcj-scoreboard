@@ -58,7 +58,7 @@ from core.people.csv_import import (
     spec_key,
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.grid import grid_groups
+from core.people.grid import attach_role_summaries, grid_groups
 from core.people.models import in_discipline
 from core.people.referee_loss import (
     referee_delete_loss,
@@ -91,7 +91,7 @@ from core.people.updates import note_unread, referee_updated_ids
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
-from core.views.badges import people_badges
+from core.views.badges import badge_context, people_badges
 from core.views.team_import import failure_reason
 from core.web.crud import ConfirmDeleteView, FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
@@ -342,14 +342,10 @@ class PeopleListView(_PeopleAccessMixin, ListView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         people = ctx["people"]
-        tokens = assigned_tokens(people)
-        for person in people:
-            person.assigned_tokens = tokens[person.pk]
-            person.role_summary = [o.label for o in self.options if o.token in tokens[person.pk]]
+        attach_role_summaries(people, self.options)
         if self.request.GET.get("badges") == "1":
             self.template_name = "badges/preview.html"
-            ctx.update(badges=list(people_badges(people, self.sport)), back_label="People")
-            return ctx
+            return {**ctx, **badge_context(people_badges(people, self.sport), "People")}
         ctx["is_host"] = self.is_host
         ctx["may_manage_organizers"] = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
         if ctx["may_manage_organizers"]:
@@ -360,10 +356,13 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         ctx["on_tool_page"] = bool(self.fixed_sport)
         # The sport rides along: a member of two sports' committees adds to the one shown; from
         # a sport's tool page, Add person returns to that page.
-        sport_query = f"?sport={self.sport}" if self.sport else ""
-        create_url = self.url("tournament:person_create") + sport_query
-        ctx["create_url"] = append_next(create_url, self.list_url if self.fixed_sport else None)
-        ctx["assign_url"] = self.url("tournament:people_inline_assign") + sport_query
+        ctx["create_url"] = append_next(
+            self.url("tournament:person_create") + (f"?sport={self.sport}" if self.sport else ""),
+            self.list_url if self.fixed_sport else None,
+        )
+        ctx["assign_url"] = self.url("tournament:people_inline_assign") + (
+            f"?sport={self.sport}" if self.sport else ""
+        )
         ctx["memberships"] = (
             TournamentMembership.objects.filter(tournament=self.tournament)
             .select_related("user")

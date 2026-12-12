@@ -3,6 +3,7 @@
 from django.urls import reverse
 
 from core.people.service import referee_role
+from core.teams.contact_kinds import rename_kind
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -36,6 +37,7 @@ def test_team_badges_follow_the_filter_and_the_readers_contact_access(
 
 
 def test_old_team_without_contacts_gets_a_mentor_or_write_in_badge(host_client, tournament, league):
+    rename_kind(tournament.contact_kinds.get(key="mentor"), "Coach")
     TeamFactory(league=league, name="A", mentor_name="Jo")
     TeamFactory(league=league, name="B")
 
@@ -43,7 +45,7 @@ def test_old_team_without_contacts_gets_a_mentor_or_write_in_badge(host_client, 
     response = host_client.get(url, {"badges": 1})
 
     assert response.context["badges"] == [
-        Badge("Jo", "Mentor", "A · IR"),
+        Badge("Jo", "Coach", "A · IR"),
         Badge("", "Team", "B · IR"),
     ]
 
