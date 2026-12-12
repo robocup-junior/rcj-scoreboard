@@ -114,6 +114,10 @@
                 <label class="form-check-label" for="{{ prefix }}last">This is the last round</label>
                 <p class="form-text mb-0">No stage comes after this one. The league's "Plan the stages" to-do is done once this is ticked and saved.</p>
               </div>
+            {% elif row.last != None %}
+              {# A temporary row may be removed, making this row last again. #}
+              <input type="hidden" name="{{ prefix }}last_seen" value="1">
+              <input type="hidden" name="{{ prefix }}last" value="{{ row.last|yesno:'1,0' }}">
             {% endif %}
             {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
             {# A new row leaves the page only; a saved stage is deleted on its stage page. #}
@@ -178,9 +182,14 @@
       top.disabled = !offered;
       top.closest('[data-pl-row]').classList.toggle('d-none', !offered);
       if (!offered && top.checked) {
+        row.dataset.restoreTop = '1';
         var best = row.querySelector('[name$=".intake"][value="best_n"]');
         best.checked = true;
         best.dispatchEvent(new Event('change', {bubbles: true}));
+      } else if (offered && row.dataset.restoreTop) {
+        delete row.dataset.restoreTop;
+        top.checked = true;
+        top.dispatchEvent(new Event('change', {bubbles: true}));
       }
     }
     function nextRow(row) {
@@ -198,6 +207,10 @@
     function init(scope) {
     scope.querySelectorAll('[data-stage-row]').forEach(function (row) {
       if (row.dataset.rcjStageReady) return; row.dataset.rcjStageReady = '1';
+      // A host may explicitly choose the best N while top K is unavailable.
+      row.addEventListener('click', function (e) {
+        if (e.target.matches('[name$=".intake"]')) { delete row.dataset.restoreTop; }
+      });
       row.addEventListener('change', function (e) {
         var name = e.target.type === 'radio' ? e.target.name : '';
         if (/\.kind$/.test(name)) { sync(row); syncThird(row); syncName(row); syncIntake(nextRow(row)); syncLast(row); }

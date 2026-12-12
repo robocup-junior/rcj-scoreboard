@@ -162,7 +162,10 @@ def test_level_runners_up_of_different_groups_are_a_tie_at_the_cut(soccer_league
     assert sorted(team.seed for team in plan.tied_run) == [4, 5, 6]
 
 
-def test_a_tie_inside_the_group_of_the_best_runner_up_is_a_tie_at_the_cut(soccer_league):
+@pytest.mark.parametrize(("margin", "tied"), [(2, [4, 9]), (1, [4, 5, 6, 9])])
+def test_a_tie_inside_the_group_of_the_best_runner_up_is_a_tie_at_the_cut(
+    soccer_league, margin, tied
+):
     # 3 groups into a knockout of 4: group 3,4,9 sends its runner-up, who drew with its third.
     _teams(soccer_league, 9)
     series.apply_series(
@@ -173,18 +176,18 @@ def test_a_tie_inside_the_group_of_the_best_runner_up_is_a_tie_at_the_cut(soccer
         ],
     )
     groups_stage, semis = soccer_league.stages.order_by("order")
-    # Groups 1,6,7 / 2,5,8 / 3,4,9: the winners win 2-0 (3 wins 1-0), the others draw 0-0.
+    # Groups 1,6,7 / 2,5,8 / 3,4,9: if all winners win 1-0 the runners-up are tied too.
     for match in Match.objects.filter(stage=groups_stage).select_related("home_team", "away_team"):
         seeds = {match.home_team.seed, match.away_team.seed}
         winner = min(seeds)
         if winner > 3:
             report_match(match, 0, 0)
             continue
-        margin = 1 if winner == 3 else 2
-        report_match(match, *((margin, 0) if match.home_team.seed == winner else (0, margin)))
+        goals = 1 if winner == 3 else margin
+        report_match(match, *((goals, 0) if match.home_team.seed == winner else (0, goals)))
     plan = auto_seed.selection_plan(semis)
     assert [row.team.seed for row in plan.suggested] == [1, 2, 3, 4]
-    assert sorted(team.seed for team in plan.tied_run) == [4, 9]
+    assert sorted(team.seed for team in plan.tied_run) == tied
     assert plan.snapshot is not None
     with pytest.raises(auto_seed.AutoSeedTieAtCut):
         auto_seed.auto_seed_from_source(semis)

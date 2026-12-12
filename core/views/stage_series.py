@@ -82,6 +82,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 rows = [series.next_row([])]
             sources = series.copy_sources(league)
             teams = league.teams.count()
+            counts = series.team_counts(rows, teams, active=series.active_counts(league))
             sections.append(
                 {
                     "league": league,
@@ -100,9 +101,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                             "last_round": series.last_round(rows),
                             "last_auto": row.last is None,
                         }
-                        for i, (row, n) in enumerate(
-                            zip(rows, series.team_counts(rows, teams), strict=True)
-                        )
+                        for i, (row, n) in enumerate(zip(rows, counts, strict=True))
                     ],
                     "error": (self.errors or {}).get(league.abbrev, ""),
                     "copy_sources": sources,
@@ -148,9 +147,12 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             return self._copy(request, leagues, copy, posted)
         if add in posted:
             rows = posted[add]
-            teams = next(lg for lg in leagues if lg.abbrev == add).teams.count()
+            league = next(lg for lg in leagues if lg.abbrev == add)
+            suggestion = series.next_row(
+                rows, league.teams.count(), active=series.active_counts(league)
+            )
             # Nothing is suggested after a final: a blank row, whose type is chosen.
-            posted[add] = [*rows, series.next_row(rows, teams) or series.Row(name="", kind="")]
+            posted[add] = [*rows, suggestion or series.Row(name="", kind="")]
             self.focus = f"s.{add}.{len(rows)}.name"
             # Each league block is its own form, so a post carries only that league's fields:
             # the other leagues keep showing their saved stages.
@@ -214,7 +216,11 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 )
                 self._report(request, [(target, result)])
             return redirect("tournament:stage_series", slug=self.tournament.slug)
-        self.copy_previews = {abbrev: series.copy_preview(source, target)}
+        preview = series.copy_preview(source, target)
+        self.copy_previews = {abbrev: preview}
+        # A preview posts even the untouched default. Leave it out of Save and continue.
+        if not preview.replaces and posted[abbrev] == [series.new_row(series.SWISS, last=False)]:
+            del posted[abbrev]
         self.copy_source = source.abbrev
         # What was typed stays on the page; the copy replaces it only when confirmed.
         return self._show({a: rows for a, rows in posted.items() if rows}, {})

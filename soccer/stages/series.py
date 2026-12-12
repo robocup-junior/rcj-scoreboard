@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.db import transaction
+from django.db.models import Count
 
 from core.activity.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry
@@ -212,11 +213,13 @@ def parse_rows(post, abbrev: str) -> list[Row]:
 # -- checking the series --------------------------------------------------------------------
 
 
-def check(rows: list[Row], team_count: int = 0) -> None:
-    """Raise ``SeriesError`` for a series that does not fit together (all problems named).
+def check(
+    rows: list[Row], team_count: int = 0, *, active: dict[int, int] | None = None
+) -> list[int | None]:
+    """Return each stage's team count, or raise ``SeriesError`` with all the problems.
 
-    ``team_count`` is the league's teams: with it a new Swiss stage is checked against the teams
-    it will play with (``team_counts``)."""
+    Use the same counts for Swiss round limits and for filling in blank rounds on save.
+    """
     problems = []
     valid_sizes = {value for value, _ in knockout_choices()}
     for i, row in enumerate(rows):
@@ -251,19 +254,34 @@ def check(rows: list[Row], team_count: int = 0) -> None:
                 problems.append(f"{label}: say how many of each group go on (K).")
         elif row.n is not None and row.n < 1:
             problems.append(f"{label}: best N needs a number of 1 or more.")
-    problems += _swiss_problems(rows, team_count)
+    counts = team_counts(rows, team_count, active=active)
+    problems += _swiss_problems(rows, counts)
     if problems:
         raise SeriesError(" ".join(problems))
+    return counts
 
 
-def team_counts(rows: list[Row], team_count: int) -> list[int | None]:
-    """How many teams each row plays with, as far as the series tells: the first row the league's
-    ``team_count`` teams, a later row what it takes from the stage before (never more than that
-    stage has). ``None``: not known yet (no teams and the row takes every team, or a knockout
-    whose size is not chosen yet)."""
+def active_counts(league) -> dict[int, int]:
+    """Active entries per stage, scoped to this league even for posted stage IDs."""
+    return dict(
+        StageEntry.objects.filter(stage__league=league, status=StageEntry.Status.ACTIVE)
+        .values("stage_id")
+        .annotate(total=Count("pk"))
+        .values_list("stage_id", "total")
+    )
+
+
+def team_counts(
+    rows: list[Row], team_count: int, *, active: dict[int, int] | None = None
+) -> list[int | None]:
+    """Use a stage's active entries when available. Otherwise plan from the league roster
+    and each stage's intake. ``None`` means the number of teams is not yet known."""
     valid_sizes = {value for value, _ in knockout_choices()}
     counts: list[int | None] = []
     for i, row in enumerate(rows):
+        if active and row.stage_id in active:
+            counts.append(active[row.stage_id])
+            continue
         if i == 0:
             counts.append(team_count or None)
             continue
@@ -276,10 +294,10 @@ def team_counts(rows: list[Row], team_count: int) -> list[int | None]:
     return counts
 
 
-def _swiss_problems(rows: list[Row], team_count: int) -> list[str]:
+def _swiss_problems(rows: list[Row], counts: list[int | None]) -> list[str]:
     """A new Swiss row with more rounds than its teams can play without a rematch."""
     problems = []
-    for i, (row, n) in enumerate(zip(rows, team_counts(rows, team_count), strict=True)):
+    for i, (row, n) in enumerate(zip(rows, counts, strict=True)):
         if row.kind != SWISS or row.stage_id is not None or row.rounds is None or not n or n < 2:
             continue
         most = max_rounds_for(n)
@@ -348,8 +366,7 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
     The caller holds the tournament lock inside its transaction. Raises ``SeriesError`` before
     writing anything when the series does not fit together.
     """
-    teams_count = league.teams.count()
-    check(rows, teams_count)
+    counts = check(rows, league.teams.count(), active=active_counts(league))
     existing = {s.pk: s for s in league.stages.select_related("soccer_config")}
     for row in rows:
         if row.stage_id is not None and row.stage_id not in existing:
@@ -360,7 +377,7 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
         raise SeriesError(
             "Stages that exist stay in their order, and new stages go after them. Reload the page."
         )
-    for row, n in zip(rows, team_counts(rows, teams_count), strict=True):
+    for row, n in zip(rows, counts, strict=True):
         if row.kind == SWISS and row.rounds is None:
             # Enough rounds for the teams this stage plays with: never a forced rematch.
             row.rounds = suggested_rounds(n or 0)
@@ -701,7 +718,9 @@ def plan_complete(stages, meta: dict, entered_groups: dict[int, int]) -> bool:
     return last_round(rows)
 
 
-def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
+def next_row(
+    rows: list[Row], team_count: int = 0, *, active: dict[int, int] | None = None
+) -> Row | None:
     """The row "Add stage" suggests after ``rows``, or ``None``: nothing is suggested after a
     stage that plays the final (no round robin, Swiss, semi-finals or quarter-finals after it).
     Only a default: every type stays on offer.
@@ -715,7 +734,7 @@ def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
     if rows and plays_final(rows[-1]):
         return None
     if rows and rows[-1].kind == SWISS:
-        size, third = finals_for(team_counts(rows, team_count)[-1])
+        size, third = finals_for(team_counts(rows, team_count, active=active)[-1])
         return new_row(KNOCKOUT, size=size, third=third)
     if not rows or rows[-1].kind != KNOCKOUT:
         return new_row(KNOCKOUT if rows else SWISS)
@@ -764,6 +783,7 @@ __all__ = [
     "Result",
     "Row",
     "SeriesError",
+    "active_counts",
     "apply_series",
     "check",
     "config_plays_final",
