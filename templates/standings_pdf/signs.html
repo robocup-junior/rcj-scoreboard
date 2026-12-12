@@ -14,7 +14,27 @@
       <div class="panel-head"><h2 class="panel-title">Venue signs</h2></div>
       <div class="p-3">
         <div class="form-label">Locations and leagues</div>
-        {% picklist "sign" choices selected=selected group="all" select_all=True noun="signs" noun_one="sign" label="Locations and leagues" submit=False id="venue-signs" %}
+        {% picklist "sign" choices selected=sign_kinds group="all" select_all=True noun="signs" noun_one="sign" label="Locations and leagues" submit=False id="venue-signs" %}
+        <fieldset class="mt-3" data-sign-style>
+          <legend class="form-label">Style for this batch</legend>
+          <div class="d-flex flex-wrap gap-2">
+            <div class="flex-grow-1">
+              <label for="sign-font">Font</label>
+              <select class="form-select" name="font" id="sign-font">
+                {% for font in fonts %}<option>{{ font }}</option>{% endfor %}
+              </select>
+            </div>
+            <div>
+              <label for="name-color">Name color</label>
+              <input id="name-color" type="color" class="form-control form-control-color w-100" name="name_color" value="#000000">
+            </div>
+            <div>
+              <label for="accent-color">Accent color</label>
+              <input id="accent-color" type="color" class="form-control form-control-color w-100" name="accent_color" value="#333333">
+            </div>
+          </div>
+          <p class="form-text">Both PDFs use the accent color for the heading, lines and tournament name.</p>
+        </fieldset>
         <p class="form-text">One page per sign. Plain signs use landscape A4.</p>
         <button class="btn btn-primary" name="action" value="plain" formnovalidate>Download plain PDF</button>
       </div>
@@ -29,8 +49,9 @@
     </section>
     <div role="status" class="form-text" data-pdf-status></div>
   </form>
-  {% include "standings_pdf/_preview.html" with title="Sign placement" prompt="Choose a PDF to position the signs on it." label="Sign" %}
+  {% include "standings_pdf/_preview.html" with title="Sign placement" prompt="Choose a PDF to position the signs on it." signs=True %}
 </div>
+{{ sign_kinds|json_script:"sign-kinds" }}
 <script src="{% static 'js/standings_pdf.js' %}" defer></script>
 {% else %}
 <p>Add a field, room or league to this tournament to print signs.</p>

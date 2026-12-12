@@ -54,3 +54,28 @@ def test_a_word_that_fits_does_not_wrap_its_last_letter():
     )
     with pdfium.PdfDocument(data) as pdf:
         assert "Interviews" in pdf[0].get_textpage().get_text_bounded()
+
+
+def test_pdf_uses_event_colors_and_falls_back_for_letters_outside_the_selected_font():
+    data = render_signs(
+        "Winter Open",
+        [Sign("Room", "Žilina Łódź")],
+        font="Times",
+        name_color="#103653",
+        accent_color="#08796b",
+    )
+    with pdfium.PdfDocument(data) as pdf:
+        page = pdf[0]
+        words = page.get_textpage().get_text_bounded().split()
+        assert "ŽilinaŁódź" in "".join(words)
+        fonts = {
+            item.get_font().get_base_name()
+            for item in page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT])
+        }
+        assert {"Times-Roman", "Times-Bold"} <= fonts
+        image = page.render().to_pil().convert("RGB")
+        width, height = image.size
+        assert (16, 54, 83) in image.crop(
+            (0, height // 4, width, height * 3 // 4)
+        ).get_flattened_data()
+        assert (8, 121, 107) in image.crop((0, 0, width, height // 4)).get_flattened_data()

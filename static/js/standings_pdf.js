@@ -34,11 +34,24 @@
         form.requestSubmit(fields.querySelector('button[value="branded"]'));
       }
     });
+    const kinds = JSON.parse(document.getElementById('sign-kinds').textContent);
+    const fallback = { Times: 'serif', Courier: 'monospace' };
     const updateBatch = () => {
+      const font = form.elements.font.value;
       const first = form.querySelector('input[name="sign"]:checked');
-      box.querySelector('span').textContent = first ? first.labels[0].textContent : 'Sign';
+      document.querySelectorAll('[data-sign-sample]').forEach(sample => {
+        sample.hidden = !first;
+        if (!first) return;
+        sample.dataset.kind = kinds[first.value];
+        const name = sample.querySelector('strong');
+        name.textContent = first.labels[0].textContent;
+        name.style.color = form.elements.name_color.value;
+        sample.style.fontFamily = font + ', ' + (fallback[font] || 'sans-serif');
+        sample.style.color = form.elements.accent_color.value;
+      });
       form.querySelectorAll('button[name="action"]').forEach(button => { button.disabled = !first; });
     };
+    form.querySelector('[data-sign-style]').addEventListener('input', updateBatch);
     form.addEventListener('picklist:change', updateBatch);
     updateBatch();
   }

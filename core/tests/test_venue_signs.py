@@ -3,6 +3,7 @@
 from io import BytesIO
 
 import pypdfium2 as pdfium
+import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from reportlab.pdfgen.canvas import Canvas
@@ -58,4 +59,13 @@ def test_reject_batch_with_location_from_another_tournament(host_client, tournam
     response = host_client.post(
         url, {"action": "plain", "sign": [f"field-{here.pk}", f"field-{elsewhere.pk}"]}
     )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "invalid", [{"font": "missing"}, {"name_color": "red"}, {"accent_color": "#01234g"}]
+)
+def test_bad_sign_style_is_refused(host_client, tournament, league, invalid):
+    url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
+    response = host_client.post(url, {"action": "plain", "sign": f"league-{league.pk}", **invalid})
     assert response.status_code == 400

@@ -1,13 +1,22 @@
 """One field, room or league sign per page, optionally on the tournament artwork."""
 
+import re
 from dataclasses import dataclass
 from io import BytesIO
 
+from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from .render import _BOLD, _REGULAR, _lines, _measure, _wrap, validate_box
+
+SIGN_FONTS = {
+    "Source Sans Pro": (_REGULAR, _BOLD),
+    "Helvetica": ("Helvetica", "Helvetica-Bold"),
+    "Times": ("Times-Roman", "Times-Bold"),
+    "Courier": ("Courier", "Courier-Bold"),
+}
 
 
 @dataclass(frozen=True)
@@ -37,10 +46,25 @@ def _centered(page, text, font, cx, cy, width, height):
         baseline -= leading
 
 
-def render_signs(tournament: str, signs: list[Sign], *, background=None, box=None) -> bytes:
+def render_signs(
+    tournament: str,
+    signs: list[Sign],
+    *,
+    background=None,
+    box=None,
+    font="Source Sans Pro",
+    name_color="#000000",
+    accent_color="#333333",
+) -> bytes:
     """The placement box uses the same top-left page fractions as the standings editor."""
     if not signs:
         raise ValueError("Select at least one sign.")
+    if font not in SIGN_FONTS:
+        raise ValueError("Choose a font from the list.")
+    regular, bold = SIGN_FONTS[font]
+    if not all(re.fullmatch(r"#[0-9a-fA-F]{6}", color) for color in (name_color, accent_color)):
+        raise ValueError("Choose a name color and an accent color.")
+    ink, accent = HexColor(name_color), HexColor(accent_color)
     if background is None:
         size = landscape(A4)
         left = bottom = 24
@@ -62,20 +86,20 @@ def render_signs(tournament: str, signs: list[Sign], *, background=None, box=Non
             page.drawImage(image, 0, 0, *size)
             page.setFillGray(1)
             page.rect(left, bottom, width, height, stroke=0, fill=1)
-        page.setFillGray(0.2)
+        page.setFillColor(accent)
         _centered(
-            page, sign.kind.upper(), _BOLD, cx, bottom + height * 0.9, width * 0.4, height * 0.09
+            page, sign.kind.upper(), bold, cx, bottom + height * 0.9, width * 0.4, height * 0.09
         )
-        page.setStrokeGray(0.45)
+        page.setStrokeColor(accent)
         page.setLineWidth(max(0.5, height * 0.003))
         for side in (-1, 1):
             y = bottom + height * 0.9
             page.line(cx + side * width * 0.23, y, cx + side * width * 0.45, y)
 
-        page.setFillGray(0)
-        _centered(page, sign.name, _BOLD, cx, bottom + height / 2, width * 0.9, height * 0.64)
-        page.setFillGray(0.2)
-        _centered(page, tournament, _REGULAR, cx, bottom + height * 0.1, width * 0.9, height * 0.08)
+        page.setFillColor(ink)
+        _centered(page, sign.name, bold, cx, bottom + height / 2, width * 0.9, height * 0.64)
+        page.setFillColor(accent)
+        _centered(page, tournament, regular, cx, bottom + height * 0.1, width * 0.9, height * 0.08)
         page.showPage()
     page.save()
     return output.getvalue()

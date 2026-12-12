@@ -12,7 +12,7 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, StageScopedM
 from core.models import Field, StandingsTemplate
 from core.roles import Cap
 from core.standings_pdf.render import render_pdf, template_png, validate_box
-from core.standings_pdf.signs import Sign, render_signs
+from core.standings_pdf.signs import SIGN_FONTS, Sign, render_signs
 from core.standings_pdf.tables import standings_tables
 from core.web.nav import NextUrlMixin
 
@@ -165,7 +165,8 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
                 (label, [(key, sign.name) for key, sign in signs.items()])
                 for label, signs in groups.items()
             ],
-            selected=[key for signs in groups.values() for key in signs],
+            fonts=SIGN_FONTS,
+            sign_kinds={key: sign.kind for signs in groups.values() for key, sign in signs.items()},
         )
         return render(request, "standings_pdf/signs.html", ctx)
 
@@ -187,6 +188,9 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
             if selected - signs.keys():
                 raise ValueError("A sign is no longer available. Reload the page and try again.")
             batch = [sign for key, sign in signs.items() if key in selected]
+            for key in ("font", "name_color", "accent_color"):
+                if key in request.POST:
+                    options[key] = request.POST[key]
             document = render_signs(self.tournament.name, batch, **options)
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)

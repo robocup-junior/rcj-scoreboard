@@ -55,7 +55,11 @@ def test_sign_download_keeps_the_upload_for_another_batch(host_page, smoke):
     page = host_page
     page.goto(reverse("tournament:locations", kwargs={"slug": smoke.tournament.slug}))
     page.get_by_role("link", name="Print signs").click()
+    page.get_by_label("Font", exact=True).select_option(label="Times")
+    page.get_by_label("Name color").fill("#103653")
+    expect(page.locator("[data-pdf-hint] strong")).to_have_css("color", "rgb(16, 54, 83)")
     _upload_sheet(page)
+    expect(page.locator("[data-pdf-box] strong")).to_have_css("color", "rgb(16, 54, 83)")
     with page.expect_download() as download:
         page.get_by_role("button", name="Download with artwork").click()
     assert download.value.failure() is None

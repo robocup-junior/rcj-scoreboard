@@ -78,6 +78,13 @@ def _runs(text, font):
             return "HeiseiKakuGo-W5"
         if 0x3400 <= code <= 0x9FFF or 0x3000 <= code <= 0x303F:  # Han and punctuation
             return "STSong-Light"
+        # Standard PDF typefaces use WinAnsi. Keep names outside that alphabet
+        # printable with the same embedded fonts used for standings.
+        if font not in (_REGULAR, _BOLD) and not char.isascii():
+            try:
+                char.encode("cp1252")
+            except UnicodeEncodeError:
+                return _BOLD if font.endswith("-Bold") else _REGULAR
         return font
 
     for name, chars in groupby(text, key=face):
