@@ -14,7 +14,7 @@ from core.calendar.screen_setting import COMBINED, INTERVIEWS, NEXT, RESULTS, ST
 from core.models import League, TeamEvent, tournament_tz
 from core.teams.schedule import published_runs
 
-LIST, SOCCER, RESCUE = "list", "soccer", "rescue"
+LIST, SOCCER, RANKING, RESCUE = "list", "soccer", "ranking", "rescue"
 
 
 @dataclass
@@ -209,7 +209,8 @@ def _latest(results, per_location):
 
 def _standings(leagues, top) -> dict:
     """``{league pk: section}``: the top ``top`` rows of a soccer league's latest stage with
-    results, or of a Rescue league's Overall ranking while published. OnStage: none."""
+    results (a knockout's places, else its table), or of a Rescue league's Overall ranking while
+    published. OnStage: none."""
     from rescue.publishing import public_overall
     from soccer.views.standings import _standings_context, shown_stages
 
@@ -220,7 +221,25 @@ def _standings(leagues, top) -> dict:
         title = f"Standings · {league.name}"
         if league.league_type == League.Type.SOCCER and stages.get(league.pk):
             stage = stages[league.pk][-1]
-            rows = _standings_context(league, stage)["overall_rows"][:top]
+            context = _standings_context(league, stage)
+            if context["ranking"] is not None:
+                out[league.pk] = {
+                    "kind": RANKING,
+                    "title": title,
+                    "detail": stage.name,
+                    "rows": [
+                        {
+                            "place": ""
+                            if row.place is None
+                            else f"{row.place}{'=' if row.shared else ''}",
+                            "team": row.team.name,
+                            "how": row.how,
+                        }
+                        for row in context["ranking"].rows[:top]
+                    ],
+                }
+                continue
+            rows = context["overall_rows"][:top]
             out[league.pk] = {
                 "kind": SOCCER,
                 "title": title,

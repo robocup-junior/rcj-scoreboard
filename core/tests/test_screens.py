@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Screen, ScreenConfig, ScreenGroup, tournament_tz
+from core.views import screens as screens_view
 
 pytestmark = pytest.mark.django_db
 
@@ -154,6 +155,33 @@ def test_screens_of_a_group_show_the_same_page_at_the_same_time(
     assert [(c["number"], c["total"], c["refresh_seconds"]) for c in shown] == [(2, 2, 15)] * 2
     assert {c["setting"].seconds for c in shown} == {20}
     assert shown[0]["next_url"] == reverse("tournament:saved_screen", args=[t.slug, hall.code])
+
+
+def test_grouped_screens_of_different_shapes_change_configuration_together(
+    monkeypatch, client, public_tournament, league
+):
+    t = public_tournament
+    group = ScreenGroup.objects.create(tournament=t, name="Halls")
+    group.configs.set([_config(t, "First", league, 10), _config(t, "Second", league, 20)])
+    big = Screen.objects.create(tournament=t, name="Big", group=group, size="42")
+    small = Screen.objects.create(tournament=t, name="Small", group=group, size="15")
+    real_pages = screens_view.pages
+    # The first configuration takes two pages on the big screen and one on the small one.
+    monkeypatch.setattr(
+        screens_view,
+        "pages",
+        lambda t, setting, shape, now: (
+            real_pages(t, setting, shape, now)
+            * (2 if setting.seconds == 10 and shape.size == "42" else 1)
+        ),
+    )
+    _at(monkeypatch, t, 9, 0, 15)
+    shown = [_show(client, s).context for s in (big, small)]
+    # Second 15 is still the first configuration's second slot on both screens.
+    assert [(c["setting"].seconds, c["refresh_seconds"]) for c in shown] == [(10, 5)] * 2
+    _at(monkeypatch, t, 9, 0, 25)
+    shown = [_show(client, s).context for s in (big, small)]
+    assert [(c["setting"].seconds, c["refresh_seconds"]) for c in shown] == [(20, 15)] * 2
 
 
 def test_a_screen_with_two_configurations_cycles_through_both(

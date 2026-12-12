@@ -100,10 +100,9 @@ def screen_context(request, tournament, shape, page_list, index, *, refresh_seco
     }
 
 
-# The configurator previews the screen in a frame on the same site.
-@method_decorator(xframe_options_sameorigin, name="dispatch")
-class VenueScreenView(PublicOrMemberMixin, TemplateView):
-    template_name = "calendar/screen.html"
+class ScreenVisibleMixin(PublicOrMemberMixin):
+    """A screen shows public data only, and only while the tournament is public; ``preview=1``
+    shows a private tournament's screen to someone who may manage screens."""
 
     @cached_property
     def previewing(self) -> bool:
@@ -118,6 +117,12 @@ class VenueScreenView(PublicOrMemberMixin, TemplateView):
         # A TV may still be signed in as the host when the tournament goes private.
         if not self.tournament.is_public and not self.previewing:
             raise Http404
+
+
+# The configurator previews the screen in a frame on the same site.
+@method_decorator(xframe_options_sameorigin, name="dispatch")
+class VenueScreenView(ScreenVisibleMixin, TemplateView):
+    template_name = "calendar/screen.html"
 
     def render_to_response(self, context, **kwargs):
         if context.get("refused"):

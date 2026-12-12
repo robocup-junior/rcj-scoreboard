@@ -9,7 +9,6 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db.models import Max, Q
-from django.http import Http404
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.generic import CreateView, TemplateView, UpdateView
@@ -18,10 +17,10 @@ from core.archive_views import TournamentLockedPostMixin
 from core.calendar.screen import pages
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
-from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin
+from core.mixins import CapabilityRequiredMixin
 from core.models import Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.roles import Cap
-from core.views.venue_screen import screen_context
+from core.views.venue_screen import ScreenVisibleMixin, screen_context
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 
 # How often a screen with nothing to show looks again.
@@ -43,36 +42,31 @@ def clock_page(page_list, now) -> tuple[int, int]:
     raise AssertionError("position is below the cycle")
 
 
-class SavedScreenView(PublicOrMemberMixin, TemplateView):
-    """``/t/<slug>/screen/<code>/``: public data only, and only while the tournament is public.
-    ``?preview=1`` shows a private tournament's screen to someone who may manage screens."""
+class SavedScreenView(ScreenVisibleMixin, TemplateView):
+    """``/t/<slug>/screen/<code>/``."""
 
     template_name = "calendar/screen.html"
-
-    def ensure_visible(self, request):
-        super().ensure_visible(request)
-        previewing = (
-            request.GET.get("preview") == "1" and Cap.TOURNAMENT_SETTINGS in self.staff.caps()
-        )
-        if not self.tournament.is_public and not previewing:
-            raise Http404
 
     def get(self, request, *args, **kwargs):
         tournament = self.tournament
         screen = get_object_or_404(Screen, tournament=tournament, code=self.kwargs["code"])
         now = timezone.localtime(timezone.now(), tournament_tz(tournament))
         shape = screen.shape()
-        settings = [
-            Setting.from_config(config)
-            for config in screen.shown_configs().prefetch_related("leagues")
-        ]
-        # A configuration whose leagues were all deleted shows nothing, never every league.
-        page_list = [
-            page
-            for setting in settings
-            if setting.leagues
-            for page in pages(tournament, setting, shape, now)
-        ]
+        # A grouped screen keeps each configuration on for as many pages as the group's
+        # largest page count for it, so a shape that needs fewer pages cannot run ahead.
+        shapes = {shape}
+        if screen.group_id:
+            shapes.update(other.shape() for other in screen.group.screens.all())
+        page_list = []
+        for config in screen.shown_configs().prefetch_related("leagues"):
+            setting = Setting.from_config(config)
+            # A configuration whose leagues were all deleted shows nothing, never every league.
+            if not setting.leagues:
+                continue
+            own = pages(tournament, setting, shape, now)
+            others = (len(pages(tournament, setting, other, now)) for other in shapes - {shape})
+            slots = max(len(own), max(others, default=0))
+            page_list.extend(own[slot % len(own)] for slot in range(slots))
         if not page_list:
             return render(
                 request,

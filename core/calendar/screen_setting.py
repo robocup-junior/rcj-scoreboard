@@ -1,7 +1,7 @@
 """What a venue screen shows (``Setting``) and the shape it shows it in (``Shape``).
 
 One renderer serves the ad hoc link (``/t/<slug>/screen/?…``), the configurator's live
-preview (the same link, in a frame) and a saved screen (``/t/<slug>/screens/<code>/``): each
+preview (the same link, in a frame) and a saved screen (``/t/<slug>/screen/<code>/``): each
 turns into a ``Setting`` and a ``Shape`` first. ``Setting.query`` is the inverse of
 ``Setting.from_query``, so a saved configuration has an ad hoc link too.
 """
@@ -43,7 +43,7 @@ CAPACITY = {
 
 
 def _choice(value, choices, default):
-    keys = [str(c[0]) if isinstance(c, tuple) else str(c) for c in choices]
+    keys = [str(key) for key, _ in choices]
     return value if value in keys else default
 
 
@@ -67,10 +67,6 @@ class Shape:
     def rows(self) -> int:
         """Lines per column; a section heading takes one."""
         return CAPACITY[(self.size, self.orientation)][1]
-
-    @property
-    def lines(self) -> int:
-        return self.columns * self.rows
 
     @property
     def width(self) -> int:
@@ -110,7 +106,7 @@ class Setting:
 
     @classmethod
     def from_query(cls, query, leagues) -> Setting:
-        """``query``: a QueryDict (or a dict of strings); ``leagues``: the tournament's leagues in
+        """``query``: a QueryDict; ``leagues``: the tournament's leagues in
         order. ``?leagues=SIR,SV&mode=combined&show=next,results&now=0&every=20&next=1
         &results=2&top=5&qr=0``; a key may repeat (``leagues=SIR&leagues=SV``, as a form sends
         it) and ``league=SIR`` is an alias. A missing or unknown value takes its default. No
@@ -118,7 +114,7 @@ class Setting:
         """
 
         def values(key):
-            raw = query.getlist(key) if hasattr(query, "getlist") else [query.get(key, "")]
+            raw = query.getlist(key)
             return [part.strip() for value in raw for part in value.split(",") if part.strip()]
 
         asked = {code.upper() for code in values("leagues") + values("league")}

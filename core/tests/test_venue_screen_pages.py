@@ -20,8 +20,9 @@ from core.tests.factories import (
 )
 from rescue.models import RescuePublishedRound, RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
+from soccer.fixtures import generate_single_elim
 from soccer.models import Match
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 
 pytestmark = pytest.mark.django_db
 
@@ -248,6 +249,26 @@ def test_standings_show_the_top_rows_of_the_latest_stage(public_tournament, stag
     ]
 
 
+def test_standings_of_a_finished_knockout_show_its_places(public_tournament):
+    t = public_tournament
+    stage = StageFactory(
+        league=LeagueFactory(tournament=t), stage_type="single_elim", name="Finals"
+    )
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=2)
+    for seed, name in enumerate(("Alpha", "Beta"), start=1):
+        StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name=name), seed=seed)
+    (final,) = generate_single_elim(stage)
+    report_match(final, 3, 1)
+    setting = Setting(leagues=(stage.league,), panels=(STANDINGS,))
+    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    (section,) = page.sections
+    assert (section["kind"], section["detail"]) == ("ranking", "Finals")
+    assert [(r["place"], r["team"], r["how"]) for r in section["rows"]] == [
+        ("1", "Alpha", "Won the final"),
+        ("2", "Beta", "Lost the final"),
+    ]
+
+
 @pytest.mark.parametrize(
     "shape, columns", [(Shape("42", "landscape"), {1, 2}), (Shape("42", "portrait"), {1})]
 )
@@ -269,4 +290,4 @@ def test_sections_fill_the_shapes_columns_and_continue_under_their_heading(
     assert all(s["span"] == len(s["rows"]) + 1 for s in placed)
     assert [s["more"] for s in placed] == [False] + [True] * (len(placed) - 1)
     assert sum(len(s["rows"]) for s in placed) == 30
-    assert len(found) == -(-30 // (shape.lines - shape.columns))
+    assert len(found) == -(-30 // (shape.columns * shape.rows - shape.columns))

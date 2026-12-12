@@ -35,6 +35,11 @@
               {% for row in section.rows %}
                 <li><span class="mono">{{ row.place }}</span><strong>{{ row.team }}</strong><span class="num">{{ row.played }}</span><span class="num">{{ row.wdl }}</span><span class="num">{{ row.goals }}</span><span class="num mono">{{ row.points }}</span></li>
               {% endfor %}
+            {% elif section.kind == "ranking" %}
+              <li class="th"><span>#</span><span>Team</span><span>Decided by</span></li>
+              {% for row in section.rows %}
+                <li><span class="mono">{{ row.place }}</span><strong>{{ row.team }}</strong><span>{{ row.how }}</span></li>
+              {% endfor %}
             {% elif section.kind == "rescue" %}
               <li class="th"><span>#</span><span>Team</span><span class="num">Score</span></li>
               {% for row in section.rows %}
