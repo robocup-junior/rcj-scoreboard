@@ -161,3 +161,44 @@ def test_a_new_league_and_a_superteam_league_start_with_a_ten_goal_cap():
     )
     assert (standard.goal_diff_cap, standard.bye_home_goals) == (10, 10)
     assert (superteam.goal_diff_cap, superteam.bye_home_goals) == (10, 3)
+
+
+# -- what the league plays comes first; the code is fixed once used (LF-004, LF-016) -------------
+
+
+def test_a_new_league_asks_what_it_plays_with_no_answer_picked():
+    form = LeagueForm()
+    field = form["league_type"]
+    assert field.label == "What does this league play?"
+    assert field.value() is None  # not Soccer by default: the host answers first
+    assert "checked" not in str(field)  # the pick list ticks no row either
+    assert form.fields["league_type"].choices == [
+        ("rescue", "Rescue (score-based)"),
+        ("onstage", "OnStage (score-based)"),
+        ("soccer", "Soccer (head-to-head)"),
+    ]
+
+
+def test_a_new_league_keeps_an_answer_it_was_given():
+    assert LeagueForm(initial={"league_type": "rescue"})["league_type"].value() == "rescue"
+    assert LeagueForm(sport="onstage")["league_type"].value() == "onstage"
+
+
+def test_a_league_in_use_keeps_its_code():
+    league = LeagueFactory(abbrev="IR")
+    form = LeagueForm(
+        instance=league, in_use="In use: 1 team.", data=_soccer(name="Renamed", abbrev="XX")
+    )
+    assert form.fields["abbrev"].disabled
+    assert "In use: 1 team." in form.fields["abbrev"].help_text
+    assert form.is_valid(), form.errors
+    league = form.save()
+    assert (league.name, league.abbrev) == ("Renamed", "IR")  # the name stays editable
+
+
+def test_a_league_not_in_use_may_still_change_its_code():
+    league = LeagueFactory(abbrev="IR")
+    form = LeagueForm(instance=league, data=_soccer(name=league.name, abbrev="ir2"))
+    assert not form.fields["abbrev"].disabled
+    assert form.is_valid(), form.errors
+    assert form.save().abbrev == "IR2"

@@ -220,18 +220,6 @@ class DocumentSettings(models.Model):
         return f"Document settings of {self.tournament}"
 
 
-class LeagueDocumentDefaults(models.Model):
-    """What the Add document form suggests. Each saved document keeps its own deadline."""
-
-    league = models.OneToOneField(
-        "core.League", on_delete=models.CASCADE, related_name="document_defaults"
-    )
-    deadline = models.DateField(null=True, blank=True, help_text="23:59 Anywhere on Earth.")
-
-    def __str__(self):
-        return f"Document defaults of {self.league}"
-
-
 class RankingSettings(models.Model):
     """One league's ranking settings, set on the sport's Ranking page: how its documents count
     (``documents_mode``, ``normalize_to_best``; the weight of each document is

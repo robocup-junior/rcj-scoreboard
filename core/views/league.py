@@ -22,7 +22,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.hours import TournamentHours, tournament_days
 from core.calendar.public import page_context
-from core.forms.league import LeagueForm, RescueDeadlineForm, suggested_document_deadline
+from core.forms.league import LeagueForm
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -188,6 +188,10 @@ class LeagueCreateView(
     def get_initial(self):
         entry = self.template_entry()
         if entry is None:
+            # "Own league (empty)" reloads the form; it keeps the answer to what the league plays.
+            plays = self.request.GET.get("league_type")
+            if plays in League.Type.values:
+                return {**super().get_initial(), "league_type": plays}
             return super().get_initial()
         return {
             **super().get_initial(),
@@ -206,18 +210,24 @@ class LeagueCreateView(
 
     def get_context_data(self, **kwargs):
         # Only the leagues Add league may create are offered; the help text says why others are not.
+        # Each answer to "What does this league play?" offers its own standard leagues.
         rows = [row for row in self.template_rows if row.addable]
         groups = groupby(rows, key=lambda row: row.entry.league_type)
-        template_choices = [
+        template_panels = [
             (
-                League.Type(key).label,
-                [(r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs],
+                key,
+                [
+                    ("", "Own league (empty)"),
+                    *((r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs),
+                ],
             )
             for key, rs in groups
         ]
         entry = self.template_entry()
         return super().get_context_data(
-            template_choices=[("", "Own league (empty)"), *template_choices] if rows else [],
+            template_panels=template_panels,
+            # The pick lists sit inside the league form but belong to the GET form that reloads it.
+            template_option_attrs={"form": "league-template"},
             template_key=entry.key if entry else "",
             template_entry=entry,
             **kwargs,
@@ -493,6 +503,12 @@ class LeagueUpdateView(
         self._opened_abbrev = self.league.abbrev
         return self.league
 
+    def get_form_kwargs(self):
+        # A league in use keeps its code (LF-016): the same test that keeps the league picker
+        # (LeagueSelectView) from removing it.
+        used = _with_usage(League.objects.filter(pk=self.league.pk)).get()
+        return {**super().get_form_kwargs(), "in_use": _in_use(used)}
+
     def form_valid(self, form):
         response = super().form_valid(form)
         if response.status_code == 302 and wizard.on_step(
@@ -640,14 +656,6 @@ _SETUP_PARTS = [
 def _setup_summary(league) -> list[str]:
     """What unticking ``league`` would take with it besides data, e.g. ``["3 stages"]`` (V5-4)."""
     parts = []
-    if league.league_type == League.Type.RESCUE:
-        defaults = getattr(league, "document_defaults", None)
-        if (
-            defaults
-            and defaults.deadline
-            and defaults.deadline != suggested_document_deadline(league.tournament)
-        ):
-            parts.append(f"document deadline ({defaults.deadline})")
     for accessor, one, many in _SETUP_PARTS:
         if accessor == "stages" and league.league_type == League.Type.RESCUE:
             continue  # the two stages every Rescue league is provisioned with
@@ -772,20 +780,9 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
         template = setup_templates.load(self.tournament.setup_template)
         return template.label if template else ""
 
-    @cached_property
-    def deadline_form(self):
-        data = self.request.POST if self.request.method == "POST" else None
-        return RescueDeadlineForm(data, tournament=self.tournament)
-
     def get_context_data(self, ticked=None, errors=(), **kwargs):
         preticked = self._template_ticks() if ticked is None else None
         rows, custom = _picker_rows(self.tournament, ticked if preticked is None else preticked)
-        rescue = [row for row in rows if row.entry.league_type == League.Type.RESCUE]
-        if any(row.addable for row in rescue):
-            self.deadline_form.fields[
-                "document_deadline"
-            ].label = "Document deadline for new Rescue leagues"
-            kwargs.update(deadline_form=self.deadline_form, deadline_after=rescue[-1])
         return super().get_context_data(
             rows=rows,
             custom_leagues=custom,
@@ -810,13 +807,6 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
                     for row in rows
                     if row.entry.abbrev in ticked and row.league is None and row.blocked
                 ]
-                new = [row.entry for row in rows if row.addable and row.entry.abbrev in ticked]
-                deadline = None
-                if any(entry.league_type == League.Type.RESCUE for entry in new):
-                    if self.deadline_form.is_valid():
-                        deadline = self.deadline_form.cleaned_data["document_deadline"]
-                    else:
-                        errors.append("Check the Rescue document deadline.")
                 if not errors:
                     if request.POST.get("confirm_removal") != "1":
                         confirm = self._removal_to_confirm(rows, ticked, shown, removable)
@@ -824,8 +814,7 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
                         removed, kept, unseen = self._delete_unticked(
                             rows, ticked, shown, removable
                         )
-                        create_catalog_leagues(self.tournament, new, document_deadline=deadline)
-                        added = [entry.abbrev for entry in new]
+                        added = self._create_ticked(rows, ticked)
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         except IntegrityError:
@@ -907,3 +896,9 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
                 league.delete()
                 removed.append(league.abbrev)
         return removed, kept, unseen
+
+    def _create_ticked(self, rows, ticked) -> list[str]:
+        """Append newly ticked leagues after the existing ones, in catalog order."""
+        new = [row.entry for row in rows if row.league is None and row.entry.abbrev in ticked]
+        create_catalog_leagues(self.tournament, new)
+        return [entry.abbrev for entry in new]

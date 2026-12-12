@@ -60,7 +60,7 @@ MAX_SHIFT_MINUTES = 14 * 1440  # a shift beyond two weeks is a typo, not a sched
 #: The publish verbs (the match mover's ``publish``), each with its toast word.
 PUBLISH_LABELS = {
     "publish": "Published",
-    "unpublish": "Made internal",
+    "unpublish": "Unpublished",
     "republish": "Republished",
 }
 PUBLISH, REPUBLISH = "publish", "republish"
@@ -278,7 +278,7 @@ class CalendarPublishView(_Api):
         body = self.body()
         verb = body.get("verb")
         if verb not in self.verbs:
-            raise BadRequest("Choose Publish, Make internal or a placeholder setting.")
+            raise BadRequest("Choose Publish, Unpublish or a placeholder setting.")
         ids, event_ids = self.items(body)
         matches = self.mover({"kind": "match"}, "publish")
         mine = matches.publish_rows(self, ids) if ids else []

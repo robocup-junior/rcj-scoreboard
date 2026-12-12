@@ -39,7 +39,7 @@
             referee list of {{ tournament.name }}.{% else %}You are now a volunteer at {{ tournament.name }}.{% endif %}
           </p>
           {% if as_referee %}
-          <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">My matches →</a>
+          <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">My schedule →</a>
           {% else %}
           <a class="btn btn-primary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">Tournament overview →</a>
           {% endif %}
@@ -84,7 +84,7 @@
         {{ approved_request.decided_at|date:"Y-m-d" }}.{% endif %}
         {% if as_referee %}You are on the referee list of {{ tournament.name }}.{% else %}You are a volunteer at {{ tournament.name }}.{% endif %}
         {% if not closed %}Send the form again to change anything in it: the organizers see what changed.{% endif %}
-        <a href="{% if as_referee %}{% url 'tournament:my_matches' slug=tournament.slug %}{% else %}{% url 'tournament:dashboard' slug=tournament.slug %}{% endif %}">{% if as_referee %}My matches{% else %}Tournament overview{% endif %} →</a>
+        <a href="{% if as_referee %}{% url 'tournament:my_matches' slug=tournament.slug %}{% else %}{% url 'tournament:dashboard' slug=tournament.slug %}{% endif %}">{% if as_referee %}My schedule{% else %}Tournament overview{% endif %} →</a>
       </div>
       {% endtimezone %}
     {% endif %}

@@ -9,7 +9,6 @@ into a tournament, and no document is added to a league, by itself.
 
 import json
 from copy import deepcopy
-from datetime import datetime, time
 from decimal import Decimal
 from operator import attrgetter
 
@@ -17,7 +16,6 @@ from django.db import transaction
 
 from core.richtext import sanitize_host_html
 from core.web.library_copy import library_copy_name
-from documents.deadlines import AOE, AOE_VALUE
 from documents.library import FIELDS as TEMPLATE_FIELDS
 from documents.models import Document, DocumentType, ReviewAssignment
 from documents.rubric import sync_review_blocks
@@ -142,11 +140,6 @@ def new_document(league, type=None, name=None, *, deadline=None) -> Document:
         fields = _blank_fields(name)
     else:
         fields = {**_fields_of(type), "name": name or free_name(league, type.name)}
-    if deadline is None:
-        defaults = getattr(league, "document_defaults", None)
-        if defaults and defaults.deadline:
-            deadline = datetime.combine(defaults.deadline, time(23, 59), tzinfo=AOE)
-            fields["deadline_zone"] = AOE_VALUE
     return Document(
         league=league,
         tournament=league.tournament,

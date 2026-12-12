@@ -53,6 +53,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
         "tournament:team_event_cancel",
         "tournament:team_event_discard",
+        "tournament:team_event_take_back",
         "tournament:team_event_delete",
         "tournament:team_event_edit",
         "tournament:team_event_reinstate",
@@ -84,6 +85,7 @@ EXPECTED_GATES = {
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",
+        "rescue:stage_status",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",
         "rescue:stage_map_check",
@@ -432,6 +434,7 @@ EXPECTED_GATES = {
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",
         "tournament:my_matches",
+        "tournament:my_matches_old",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
     },

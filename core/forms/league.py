@@ -23,7 +23,6 @@ from core.models import (
     validate_tiebreak_order,
 )
 from core.web.widgets import PickList
-from documents.models import LeagueDocumentDefaults
 from rescue.models import RescueLeagueConfig
 from soccer.models import LeagueScheduleOverrides, ScheduleTemplate
 
@@ -196,36 +195,15 @@ class TiebreakOrderField(forms.Field):
         validate_tiebreak_order(value)
 
 
-def suggested_document_deadline(tournament):
-    return tournament.start_date - datetime.timedelta(weeks=3)
+#: The answers to "What does this league play?": the sport and how it is ranked (LF-004).
+_PLAYS_LABELS = {
+    League.Type.RESCUE: "Rescue (score-based)",
+    League.Type.ONSTAGE: "OnStage (score-based)",
+    League.Type.SOCCER: "Soccer (head-to-head)",
+}
 
 
-class RescueDeadlineForm(forms.Form):
-    """Shared by the league picker and the individual league form."""
-
-    document_deadline = forms.DateField(
-        label="Rescue document deadline",
-        required=False,
-        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date", "class": "form-control"}),
-        help_text=(
-            "New documents start with this date at 23:59 Anywhere on Earth (UTC-12). "
-            "Leave blank for no deadline. You can change it on each document."
-        ),
-    )
-
-    def __init__(self, *args, tournament=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        if tournament:
-            self.initial["document_deadline"] = suggested_document_deadline(tournament)
-
-    def clean_document_deadline(self):
-        # Older forms omit this key. An explicit empty date clears the suggestion.
-        if "document_deadline" not in self.data:
-            return self.initial.get("document_deadline")
-        return self.cleaned_data["document_deadline"]
-
-
-class LeagueForm(RescueDeadlineForm, forms.ModelForm):
+class LeagueForm(forms.ModelForm):
     """Create or edit a league; ``tournament`` and ``order`` are set by the view.
 
     ``abbrev`` is a plain CharField so ``clean_abbrev`` can uppercase before
@@ -234,16 +212,23 @@ class LeagueForm(RescueDeadlineForm, forms.ModelForm):
     ``Upper(abbrev)`` unique index.
     """
 
-    abbrev = forms.CharField(max_length=10, label="Short code")
+    abbrev = forms.CharField(
+        max_length=10,
+        label="Short code",
+        help_text=(
+            "Part of this league's URLs, match codes and QR codes, so it cannot be changed "
+            "once the league is in use."
+        ),
+    )
     league_type = forms.ChoiceField(
-        choices=League.Type.ordered_choices(),
-        initial=League.Type.SOCCER,
+        choices=[(key, _PLAYS_LABELS[key]) for key, _label in League.Type.ordered_choices()],
         label="What does this league play?",
         help_text=(
-            "Soccer, Rescue or OnStage: choose before setting league-specific options. "
-            "Cannot be changed after the league is created."
+            "Score-based: each team plays on its own and is ranked by its score. Head-to-head: "
+            "two teams play a match against each other. Cannot be changed after the league is "
+            "created."
         ),
-        widget=PickList(single=True, label="What does this league play?"),
+        widget=PickList(single=True, start_empty=True, label="What does this league play?"),
     )
     points_win = forms.IntegerField(
         initial=SOCCER_POINTS_WIN_DEFAULT,
@@ -330,14 +315,31 @@ class LeagueForm(RescueDeadlineForm, forms.ModelForm):
         labels = _DAY_WINDOW_LABELS
         widgets = _DAY_WINDOW_WIDGETS
 
-    def __init__(self, *args, tournament=None, sport=None, **kwargs):
-        """``sport``: a new league opened from that sport's overview plays it, no other."""
-        super().__init__(*args, tournament=tournament, **kwargs)
+    def __init__(self, *args, tournament=None, sport=None, in_use="", **kwargs):
+        """``sport``: a new league opened from that sport's overview plays it, no other.
+
+        ``in_use``: why the league counts as in use (the views' ``_in_use``), blank when nothing
+        hangs off it. A league in use keeps its code.
+        """
+        answered = "league_type" in (kwargs.get("initial") or {})
+        super().__init__(*args, **kwargs)
         if sport and not self.instance.pk:
             field = self.fields["league_type"]
             field.choices = [(key, label) for key, label in field.choices if key == sport]
             self.initial["league_type"] = sport  # the model default (soccer) would win otherwise
             field.help_text = "Cannot be changed after the league is created."
+        elif not self.instance.pk and not answered:
+            # A new league asks what it plays first: no answer is picked for the host (the model
+            # default would pick Soccer).
+            self.initial["league_type"] = None
+        if in_use:
+            # The code is in URLs, match codes and printed QR codes: it never changes once used.
+            field = self.fields["abbrev"]
+            field.disabled = True
+            field.help_text = (
+                f"{in_use} The code is part of this league's URLs, match codes and QR codes, "
+                "so it stays as it is."
+            )
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
         self.initial.setdefault(
@@ -350,12 +352,6 @@ class LeagueForm(RescueDeadlineForm, forms.ModelForm):
             self.fields["league_type"].help_text = "Fixed when the league was created."
             self.fields["table_type"].label = "Field type"
             del self.fields["rescue_subleague"]
-            if self.instance.league_type == League.Type.RESCUE:
-                defaults = getattr(self.instance, "document_defaults", None)
-                self.initial["document_deadline"] = defaults.deadline if defaults else None
-                self.fields["document_deadline"].help_text += " Existing documents stay unchanged."
-            else:
-                del self.fields["document_deadline"]
             if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                     if getattr(self.instance, field_name) is None:
@@ -431,16 +427,9 @@ class LeagueForm(RescueDeadlineForm, forms.ModelForm):
 
     def save(self, commit=True):
         with transaction.atomic():
-            creating = self.instance._state.adding
             league = super().save(commit=commit)
             if commit:
                 self.save_schedule_overrides(league)
-                if league.league_type == League.Type.RESCUE and (
-                    creating or "document_deadline" in self.changed_data
-                ):
-                    LeagueDocumentDefaults.objects.update_or_create(
-                        league=league, defaults={"deadline": self.cleaned_data["document_deadline"]}
-                    )
         return league
 
     @staticmethod
