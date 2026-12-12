@@ -1,0 +1,1594 @@
+{
+ "about": "Cases both rescue/maps/elements.py and static/js/rescue_map_placement.js must answer the same: apply op to the type at the tile (and edge); expect an error message, or the type's placements afterwards.",
+ "cases": [
+  {
+   "name": "line: a flag goes on a tile",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "ramp",
+    "name": "Ramp",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "items.rampPoints"
+    }
+   },
+   "op": "place",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "placements": [
+     {
+      "tile": "0,0,0",
+      "n": 1
+     },
+     {
+      "tile": "1,0,0",
+      "n": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "line: a flag already there is refused",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "ramp",
+    "name": "Ramp",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "items.rampPoints"
+    }
+   },
+   "op": "place",
+   "tile": "1,0,0",
+   "edge": null,
+   "expect": {
+    "error": "Ramp is already placed there."
+   }
+  },
+  {
+   "name": "line: a flag comes off",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "ramp",
+    "name": "Ramp",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "items.rampPoints"
+    }
+   },
+   "op": "remove",
+   "tile": "1,0,0",
+   "edge": null,
+   "expect": {
+    "placements": []
+   }
+  },
+  {
+   "name": "line: taking off a flag that is not there is refused",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "ramp",
+    "name": "Ramp",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "items.rampPoints"
+    }
+   },
+   "op": "remove",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "error": "There is no Ramp there."
+   }
+  },
+  {
+   "name": "line: no tile, no placement",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "ramp",
+    "name": "Ramp",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "items.rampPoints"
+    }
+   },
+   "op": "place",
+   "tile": "2,1,0",
+   "edge": null,
+   "expect": {
+    "error": "Place a tile there first."
+   }
+  },
+  {
+   "name": "line: outside the map is refused",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "ramp",
+    "name": "Ramp",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "items.rampPoints"
+    }
+   },
+   "op": "place",
+   "tile": "5,0,0",
+   "edge": null,
+   "expect": {
+    "error": "That is not a tile of this map."
+   }
+  },
+  {
+   "name": "line: a count goes up by one each time",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "obstacle",
+    "name": "Obstacle",
+    "place": "tile",
+    "store": {
+     "kind": "count",
+     "path": "items.obstacles"
+    }
+   },
+   "op": "place",
+   "tile": "1,0,0",
+   "edge": null,
+   "expect": {
+    "placements": [
+     {
+      "tile": "1,0,0",
+      "n": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "line: a count goes down by one",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "obstacle",
+    "name": "Obstacle",
+    "place": "tile",
+    "store": {
+     "kind": "count",
+     "path": "items.obstacles"
+    }
+   },
+   "op": "remove",
+   "tile": "1,0,0",
+   "edge": null,
+   "expect": {
+    "placements": [
+     {
+      "tile": "1,0,0",
+      "n": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "line: a count at zero has nothing to remove",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "obstacle",
+    "name": "Obstacle",
+    "place": "tile",
+    "store": {
+     "kind": "count",
+     "path": "items.obstacles"
+    }
+   },
+   "op": "remove",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "error": "There is no Obstacle there."
+   }
+  },
+  {
+   "name": "line: a checkpoint is a flag on the tile",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "checkpoint",
+    "name": "Checkpoint",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "checkPoint"
+    }
+   },
+   "op": "place",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "placements": [
+     {
+      "tile": "0,0,0",
+      "n": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "line: a tile picture type is not placed",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "gap",
+    "name": "Gap",
+    "place": "tile",
+    "store": {
+     "kind": "graphics",
+     "path": "tileType.gaps"
+    }
+   },
+   "op": "place",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "error": "Gap comes from the tile picture, not from a placement."
+   }
+  },
+  {
+   "name": "line: a marker of a rule set's own is kept in elements, id n=0",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "marker_tunnel",
+    "name": "Tunnel",
+    "place": "tile",
+    "store": {
+     "kind": "element"
+    }
+   },
+   "op": "place",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "placements": [
+     {
+      "tile": "0,0,0",
+      "n": 1,
+      "id": "marker_tunnel@0,0,0#0"
+     }
+    ]
+   }
+  },
+  {
+   "name": "line: a marker needs a tile",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "marker_tunnel",
+    "name": "Tunnel",
+    "place": "tile",
+    "store": {
+     "kind": "element"
+    }
+   },
+   "op": "place",
+   "tile": "2,1,0",
+   "edge": null,
+   "expect": {
+    "error": "Place a tile there first."
+   }
+  },
+  {
+   "name": "line: a marker twice on a tile is refused",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": [
+     {
+      "id": "marker_tunnel@0,0,0#0",
+      "type": "marker_tunnel",
+      "tile": "0,0,0"
+     }
+    ]
+   },
+   "type": {
+    "id": "marker_tunnel",
+    "name": "Tunnel",
+    "place": "tile",
+    "store": {
+     "kind": "element"
+    }
+   },
+   "op": "place",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "error": "Tunnel is already placed there."
+   }
+  },
+  {
+   "name": "line: the next marker id counts on from the highest used",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": [
+     {
+      "id": "marker_tunnel@0,0,0#3",
+      "type": "marker_tunnel",
+      "tile": "0,0,0"
+     }
+    ]
+   },
+   "type": {
+    "id": "marker_tunnel",
+    "name": "Tunnel",
+    "place": "tile",
+    "store": {
+     "kind": "element"
+    }
+   },
+   "op": "place",
+   "tile": "1,0,0",
+   "edge": null,
+   "expect": {
+    "placements": [
+     {
+      "tile": "0,0,0",
+      "n": 1,
+      "id": "marker_tunnel@0,0,0#3"
+     },
+     {
+      "tile": "1,0,0",
+      "n": 1,
+      "id": "marker_tunnel@1,0,0#0"
+     }
+    ]
+   }
+  },
+  {
+   "name": "line: a marker comes off",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": [
+     {
+      "id": "marker_tunnel@0,0,0#0",
+      "type": "marker_tunnel",
+      "tile": "0,0,0"
+     }
+    ]
+   },
+   "type": {
+    "id": "marker_tunnel",
+    "name": "Tunnel",
+    "place": "tile",
+    "store": {
+     "kind": "element"
+    }
+   },
+   "op": "remove",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "placements": []
+   }
+  },
+  {
+   "name": "line: a marker that is not there is refused",
+   "kind": "line",
+   "definition": {
+    "width": 3,
+    "length": 2,
+    "height": 1,
+    "tiles": {
+     "0,0,0": {
+      "items": {
+       "obstacles": 0,
+       "speedbumps": 0,
+       "rampPoints": false
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 0
+      }
+     },
+     "1,0,0": {
+      "items": {
+       "obstacles": 2,
+       "speedbumps": 0,
+       "rampPoints": true
+      },
+      "checkPoint": false,
+      "tileType": {
+       "gaps": 3
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "marker_tunnel",
+    "name": "Tunnel",
+    "place": "tile",
+    "store": {
+     "kind": "element"
+    }
+   },
+   "op": "remove",
+   "tile": "0,0,0",
+   "edge": null,
+   "expect": {
+    "error": "There is no Tunnel there."
+   }
+  },
+  {
+   "name": "maze: a flag creates the empty tile",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "checkpoint",
+    "name": "Checkpoint",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "checkpoint"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": null,
+   "expect": {
+    "placements": [
+     {
+      "tile": "1,1,0",
+      "n": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "maze: a wall place is not a tile",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "checkpoint",
+    "name": "Checkpoint",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "checkpoint"
+    }
+   },
+   "op": "place",
+   "tile": "2,1,0",
+   "edge": null,
+   "expect": {
+    "error": "That is not a tile of this map."
+   }
+  },
+  {
+   "name": "maze: a victim goes on an edge",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "phi",
+    "name": "PHI victim",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "PHI"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": "top",
+   "expect": {
+    "placements": [
+     {
+      "tile": "1,1,0",
+      "edge": "top",
+      "n": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "maze: a victim needs an edge",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "phi",
+    "name": "PHI victim",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "PHI"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": null,
+   "expect": {
+    "error": "Choose a tile edge for PHI victim."
+   }
+  },
+  {
+   "name": "maze: an edge holds one victim",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {
+     "1,1,0": {
+      "isTile": true,
+      "isWall": false,
+      "tile": {
+       "checkpoint": false,
+       "black": false,
+       "speedbump": false,
+       "blue": false,
+       "red": false,
+       "ramp": false,
+       "steps": false,
+       "victims": {
+        "top": "PSI",
+        "right": "None",
+        "bottom": "None",
+        "left": "None"
+       },
+       "cognitiveTargets": {
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "left": null
+       },
+       "changeFloorTo": null
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "phi",
+    "name": "PHI victim",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "PHI"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": "top",
+   "expect": {
+    "error": "There is already a victim on the top edge."
+   }
+  },
+  {
+   "name": "maze: a victim does not share a tile with a checkpoint",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {
+     "1,1,0": {
+      "isTile": true,
+      "isWall": false,
+      "tile": {
+       "checkpoint": true,
+       "black": false,
+       "speedbump": false,
+       "blue": false,
+       "red": false,
+       "ramp": false,
+       "steps": false,
+       "victims": {
+        "top": "None",
+        "right": "None",
+        "bottom": "None",
+        "left": "None"
+       },
+       "cognitiveTargets": {
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "left": null
+       },
+       "changeFloorTo": null
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "phi",
+    "name": "PHI victim",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "PHI"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": "top",
+   "expect": {
+    "error": "A victim can't share a tile with a checkpoint, black, stairs, speed bump, ramp, blue or red tile or a floor transition."
+   }
+  },
+  {
+   "name": "maze: a victim does not share a tile with a floor transition",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 2,
+    "leagueType": "standard",
+    "cells": {
+     "1,1,0": {
+      "isTile": true,
+      "isWall": false,
+      "tile": {
+       "checkpoint": false,
+       "black": false,
+       "speedbump": false,
+       "blue": false,
+       "red": false,
+       "ramp": false,
+       "steps": false,
+       "victims": {
+        "top": "None",
+        "right": "None",
+        "bottom": "None",
+        "left": "None"
+       },
+       "cognitiveTargets": {
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "left": null
+       },
+       "changeFloorTo": 1
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "phi",
+    "name": "PHI victim",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "PHI"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": "top",
+   "expect": {
+    "error": "A victim can't share a tile with a checkpoint, black, stairs, speed bump, ramp, blue or red tile or a floor transition."
+   }
+  },
+  {
+   "name": "maze: a flag does not go on a tile with a victim",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {
+     "1,1,0": {
+      "isTile": true,
+      "isWall": false,
+      "tile": {
+       "checkpoint": false,
+       "black": false,
+       "speedbump": false,
+       "blue": false,
+       "red": false,
+       "ramp": false,
+       "steps": false,
+       "victims": {
+        "top": "PHI",
+        "right": "None",
+        "bottom": "None",
+        "left": "None"
+       },
+       "cognitiveTargets": {
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "left": null
+       },
+       "changeFloorTo": null
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "checkpoint",
+    "name": "Checkpoint",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "checkpoint"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": null,
+   "expect": {
+    "error": "A victim can't share a tile with a checkpoint, black, stairs, speed bump, ramp, blue or red tile or a floor transition."
+   }
+  },
+  {
+   "name": "maze: a black tile is not a checkpoint",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {
+     "1,1,0": {
+      "isTile": true,
+      "isWall": false,
+      "tile": {
+       "checkpoint": true,
+       "black": false,
+       "speedbump": false,
+       "blue": false,
+       "red": false,
+       "ramp": false,
+       "steps": false,
+       "victims": {
+        "top": "None",
+        "right": "None",
+        "bottom": "None",
+        "left": "None"
+       },
+       "cognitiveTargets": {
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "left": null
+       },
+       "changeFloorTo": null
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "black",
+    "name": "Black tile",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "black"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": null,
+   "expect": {
+    "error": "A black tile can't be a checkpoint or stairs."
+   }
+  },
+  {
+   "name": "maze: a checkpoint does not go on a black tile",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {
+     "1,1,0": {
+      "isTile": true,
+      "isWall": false,
+      "tile": {
+       "checkpoint": false,
+       "black": true,
+       "speedbump": false,
+       "blue": false,
+       "red": false,
+       "ramp": false,
+       "steps": false,
+       "victims": {
+        "top": "None",
+        "right": "None",
+        "bottom": "None",
+        "left": "None"
+       },
+       "cognitiveTargets": {
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "left": null
+       },
+       "changeFloorTo": null
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "checkpoint",
+    "name": "Checkpoint",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "checkpoint"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": null,
+   "expect": {
+    "error": "A black tile can't be a checkpoint or stairs."
+   }
+  },
+  {
+   "name": "maze: Entry has no ramps",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "entry",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "ramp",
+    "name": "Ramp",
+    "place": "tile",
+    "store": {
+     "kind": "flag",
+     "path": "ramp"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": null,
+   "expect": {
+    "error": "Rescue Maze Entry has no ramps, stairs or blue tiles."
+   }
+  },
+  {
+   "name": "maze: Entry has no victims",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "entry",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "phi",
+    "name": "PHI victim",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "PHI"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": "top",
+   "expect": {
+    "error": "Rescue Maze Entry has no victims on the map."
+   }
+  },
+  {
+   "name": "maze: a cognitive target is a victim of its own kind",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "cognitive",
+    "name": "Cognitive target",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "Cognitive"
+    }
+   },
+   "op": "place",
+   "tile": "3,1,0",
+   "edge": "left",
+   "expect": {
+    "placements": [
+     {
+      "tile": "3,1,0",
+      "edge": "left",
+      "n": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "maze: a victim comes off its edge",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {
+     "1,1,0": {
+      "isTile": true,
+      "isWall": false,
+      "tile": {
+       "checkpoint": false,
+       "black": false,
+       "speedbump": false,
+       "blue": false,
+       "red": false,
+       "ramp": false,
+       "steps": false,
+       "victims": {
+        "top": "PHI",
+        "right": "None",
+        "bottom": "None",
+        "left": "None"
+       },
+       "cognitiveTargets": {
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "left": null
+       },
+       "changeFloorTo": null
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "phi",
+    "name": "PHI victim",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "PHI"
+    }
+   },
+   "op": "remove",
+   "tile": "1,1,0",
+   "edge": "top",
+   "expect": {
+    "placements": []
+   }
+  },
+  {
+   "name": "maze: a victim of another kind on that edge stays",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {
+     "1,1,0": {
+      "isTile": true,
+      "isWall": false,
+      "tile": {
+       "checkpoint": false,
+       "black": false,
+       "speedbump": false,
+       "blue": false,
+       "red": false,
+       "ramp": false,
+       "steps": false,
+       "victims": {
+        "top": "PSI",
+        "right": "None",
+        "bottom": "None",
+        "left": "None"
+       },
+       "cognitiveTargets": {
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "left": null
+       },
+       "changeFloorTo": null
+      }
+     }
+    },
+    "elements": []
+   },
+   "type": {
+    "id": "phi",
+    "name": "PHI victim",
+    "place": "edge",
+    "store": {
+     "kind": "victim",
+     "value": "PHI"
+    }
+   },
+   "op": "remove",
+   "tile": "1,1,0",
+   "edge": "top",
+   "expect": {
+    "error": "There is no PHI victim there."
+   }
+  },
+  {
+   "name": "maze: a marker goes on a tile with no cell",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "marker_tunnel",
+    "name": "Tunnel",
+    "place": "tile",
+    "store": {
+     "kind": "element"
+    }
+   },
+   "op": "place",
+   "tile": "3,1,0",
+   "edge": null,
+   "expect": {
+    "placements": [
+     {
+      "tile": "3,1,0",
+      "n": 1,
+      "id": "marker_tunnel@3,1,0#0"
+     }
+    ]
+   }
+  },
+  {
+   "name": "maze: a marker on an edge keeps its edge",
+   "kind": "maze",
+   "definition": {
+    "width": 2,
+    "length": 1,
+    "height": 1,
+    "leagueType": "standard",
+    "cells": {},
+    "elements": []
+   },
+   "type": {
+    "id": "marker_door",
+    "name": "Door",
+    "place": "edge",
+    "store": {
+     "kind": "element"
+    }
+   },
+   "op": "place",
+   "tile": "1,1,0",
+   "edge": "right",
+   "expect": {
+    "placements": [
+     {
+      "tile": "1,1,0",
+      "edge": "right",
+      "n": 1,
+      "id": "marker_door@1,1,0#0"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -32,6 +32,8 @@ RESCUE_MAZE_VICTIM_PLACEMENT_TYPES = ["None", "PHI", "PSI", "OMEGA", "Cognitive"
 RESCUE_MAZE_VICTIM_LEGACY_TYPES = ["H", "S", "U", "Red", "Yellow", "Green"]
 RESCUE_MAZE_VICTIM_TYPES = RESCUE_MAZE_VICTIM_PLACEMENT_TYPES + RESCUE_MAZE_VICTIM_LEGACY_TYPES
 RESCUE_MAZE_VICTIM_EDGES = ["top", "right", "bottom", "left"]
+#: The yes/no fields of a Maze tile cell (a victim cannot share a tile with any of them).
+RESCUE_MAZE_TILE_FLAGS = ("checkpoint", "black", "speedbump", "blue", "red", "ramp", "steps")
 
 # Cognitive target: five rings, each independently colored. Colors carry a
 # point value; the sum over all five rings is the victim's status --

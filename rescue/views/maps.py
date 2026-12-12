@@ -6,7 +6,7 @@ import json
 from itertools import groupby
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, ProtectedError
 from django.http import Http404, HttpResponse
@@ -31,6 +31,7 @@ from rescue.forms import (
     normalize_maze_map_definition,
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
+from rescue.maps.elements import LINE, MAZE
 from rescue.models import RescueMap, RescueRun
 from rescue.views.guards import (
     _is_maze_stage,
@@ -38,6 +39,7 @@ from rescue.views.guards import (
     _require_rescue_league,
     _require_rescue_stage,
 )
+from rescue.views.map_elements import map_cards, map_elements_context
 
 
 def _map_has_locked_runs(map_):
@@ -213,31 +215,51 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             pk=stage.pk,
             map_pk=map_.pk,
         )
+        if request.POST.get("action") == "elements_preview":
+            # The builder's cards for the definition on screen: nothing is stored.
+            return self._elements_cards(request, stage, map_)
         if _map_has_locked_runs(map_):
+            if request.POST.get("action") == "duplicate":  # the saved map, never what is on screen
+                return self._duplicate(request, stage, map_)
             messages.error(request, "Maps cannot be edited after a run has started.")
             return back_to_editor
         form = self._form_class(stage)(request.POST, instance=map_)
         if form.is_valid():
             if request.POST.get("action") == "duplicate":
-                duplicate = form.save(commit=False)
-                duplicate.pk = None
-                duplicate.stage = stage
-                duplicate.name = _unique_map_name(stage, f"{duplicate.name} copy")
-                duplicate.save()
-                messages.success(request, "Map duplicated.")
-                return redirect(
-                    "rescue:stage_map_editor",
-                    slug=self.tournament.slug,
-                    abbrev=stage.league.abbrev,
-                    pk=stage.pk,
-                    map_pk=duplicate.pk,
-                )
+                return self._duplicate(request, stage, form.save(commit=False))
             form.save()
             messages.success(request, "Map saved.")
             return back_to_editor
         return render(
             request, self._template_name(stage), self._context(stage, map_, form), status=400
         )
+
+    def _duplicate(self, request, stage, source):
+        """A new map from ``source`` (the form's unsaved edits, or the saved map when it is locked)."""
+        source.pk = None
+        source.stage = stage
+        source.name = _unique_map_name(stage, f"{source.name} copy")
+        source.save()
+        messages.success(request, "Map duplicated.")
+        return redirect(
+            "rescue:stage_map_editor",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+            map_pk=source.pk,
+        )
+
+    def _elements_cards(self, request, stage, map_):
+        is_maze = _is_maze_stage(stage)
+        normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
+        try:
+            definition = normalizer(
+                json.loads(request.POST.get("definition_json") or ""), instance=map_
+            )
+        except ValueError, TypeError, ValidationError:
+            return HttpResponse("The map on screen could not be read.", status=400)
+        context = {"cards": map_cards(stage, definition, MAZE if is_maze else LINE)}
+        return render(request, "rescue/_map_elements_cards.html", context)
 
     def _context(self, stage, map_, form):
         is_maze = _is_maze_stage(stage)
@@ -249,13 +271,16 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             if Cap.TOURNAMENT_MAPS_COPY in caps
             else Stage.objects.none()
         )
+        definition = normalizer(map_.definition or {}, instance=map_)
         return {
             "tournament": self.tournament,
             "league": stage.league,
             "stage": stage,
             "map": map_,
             "form": form,
-            "map_definition": normalizer(map_.definition or {}, instance=map_),
+            "map_definition": definition,
+            "locked": _map_has_locked_runs(map_),
+            **map_elements_context(stage, definition, MAZE if is_maze else LINE),
             "import_form": import_form_class(instance=map_),
             "caps": caps,
             "save_as_stages": save_as,

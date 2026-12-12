@@ -22,7 +22,7 @@
     {% csrf_token %}
     <div class="map-editor-shell">
       <div class="map-editor-topbar">
-        <div class="map-editor-title-fields">
+        <div class="map-editor-title-fields"{% if locked %} inert{% endif %}>
           <label>Name {{ form.name }}</label>
           <label>Height (floors) {{ form.height }}</label>
           <label>Width (tiles) {{ form.width }}</label>
@@ -38,18 +38,19 @@
           <button type="button" class="btn btn-sm" data-maze-png>PNG</button>
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
           {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
-          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
+          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save"{% if locked %} disabled{% endif %}>Save map</button>
         </div>
       </div>
 
       {% include "_error_summary.html" %}
+      {% include "rescue/_map_elements.html" %}
 
-      <div class="map-editor-workbench maze-editor-workbench">
+      <div class="map-editor-workbench maze-editor-workbench"{% if locked %} inert{% endif %}>
         <aside class="map-editor-side">
           <div class="panel-title mb-2">Floors</div>
           <div class="map-editor-floor-buttons" data-maze-floors></div>
           <div class="map-editor-status" data-maze-start-status></div>
-          <div class="map-editor-status" data-maze-reachable-status></div>
+          <div class="map-editor-status" data-maze-reachable-status role="status"></div>
         </aside>
 
         <section class="map-editor-grid-wrap">
@@ -62,6 +63,7 @@
             <li><span class="maze-legend-swatch maze-legend-wall"></span> Wall (click to toggle)</li>
             <li><span class="maze-legend-swatch maze-legend-tile"></span> Tile (click to edit)</li>
             <li><span class="maze-legend-swatch maze-legend-start"></span> Start tile</li>
+            <li><span class="maze-legend-swatch maze-legend-floating"></span> Floating tile: no wall next to it joins the outer wall</li>
             <li><span class="maze-legend-swatch maze-legend-unreachable"></span> Not reachable from start</li>
           </ul>
           <p class="map-editor-hint">
@@ -89,5 +91,9 @@
 </div>
 
 {% if "tournament.maps.copy" in caps %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
+<script src="{% static 'js/rescue_maze_linear.js' %}"></script>
+<script src="{% static 'js/rescue_maze_overlay.js' %}"></script>
 <script src="{% static 'js/rescue_maze_map_editor.js' %}"></script>
+<script src="{% static 'js/rescue_map_placement.js' %}"></script>
+<script src="{% static 'js/rescue_map_elements.js' %}"></script>
 {% endblock %}

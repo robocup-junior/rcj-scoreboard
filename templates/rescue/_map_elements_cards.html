@@ -1,0 +1,74 @@
+{# The map builder's two read-only cards for a normalized map: what the judge taps, and the checks. #}
+<div class="map-elements-cards-grid" data-cards-summary="{{ cards.summary }}">
+  <section class="panel" aria-labelledby="map-taps-title">
+    <div class="panel-head"><h3 class="panel-title" id="map-taps-title">What the judge taps on this map</h3></div>
+    <div class="panel-body">
+      {% if not cards.taps %}
+        <p class="muted mb-0">There are no rules to read this map with yet.</p>
+      {% else %}
+        {% if cards.taps.types %}
+          <ul class="map-elements-types">
+            {% for t in cards.taps.types %}
+              <li><span class="map-element-tag" style="--swatch: {{ t.colour }}"><span class="sym">{{ t.symbol }}</span> {{ t.name }}</span> <strong>{{ t.count }}</strong><span class="visually-hidden"> placed</span></li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted">Under these rules the judge taps nothing on the map.</p>
+        {% endif %}
+        {% if cards.taps.stretches %}
+          <h4 class="map-elements-sub">Stretches</h4>
+          <ol class="map-elements-stretches">
+            {% for s in cards.taps.stretches %}
+              <li>{% if s.id == "last" %}Last stretch (the evacuation zone){% else %}Up to checkpoint {{ forloop.counter }}{% endif %}: {{ s.tiles }} tile{{ s.tiles|pluralize }}</li>
+            {% endfor %}
+          </ol>
+        {% endif %}
+        {% if cards.taps.victims %}
+          <h4 class="map-elements-sub">Victims</h4>
+          <div class="table-wrap">
+            <table class="table table-sm table-borderless" aria-label="Victims and what each pays">
+              <thead><tr><th>Tile</th><th>Victim</th><th>Tile type</th><th>Points</th></tr></thead>
+              <tbody>
+                {% for r in cards.taps.victims %}
+                  <tr>
+                    <td><button type="button" class="btn btn-sm map-element-problem" data-select-tile="{{ r.tile }}">{{ r.tile }} {{ r.edge }}</button></td>
+                    <td>{{ r.name }}</td>
+                    <td>{{ r.tile_kind }}</td>
+                    <td>{% if r.points is None %}<span class="muted">not worked out</span>{% else %}<strong>{{ r.points }}</strong>{% if r.other_points is not None %} <span class="muted">({{ r.other_points }} on a {% if r.tile_kind == "Linear" %}floating{% else %}linear{% endif %} tile)</span>{% endif %}{% endif %}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% elif cards.taps.victims is not None %}
+          <h4 class="map-elements-sub">Victims</h4>
+          <p class="muted mb-0">No victims are placed.</p>
+        {% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="map-checks-title">
+    <div class="panel-head"><h3 class="panel-title" id="map-checks-title">Checks <span class="muted">· {{ cards.problems|length }}</span></h3></div>
+    <div class="panel-body">
+      {% if cards.problems %}
+        <ul class="map-elements-problems">
+          {% for p in cards.problems %}
+            <li>
+              <span class="pill {% if p.level == 'must' %}danger{% elif p.level == 'todo' %}warn{% else %}mute{% endif %}">{% if p.level == "must" %}Must fix{% elif p.level == "todo" %}To do{% else %}Note{% endif %}</span>
+              {% if p.tile %}
+                <button type="button" class="btn btn-sm map-element-problem" data-select-tile="{{ p.tile }}">{{ p.message }}</button>
+              {% elif p.code == cards.rules_todo %}
+                <span>{{ p.message }} <a href="{{ cards.rules_url }}">Open the rules</a></span>
+              {% else %}
+                <span>{{ p.message }}</span>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted mb-0">Nothing to fix.</p>
+      {% endif %}
+    </div>
+  </section>
+</div>

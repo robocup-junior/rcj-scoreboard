@@ -20,10 +20,12 @@ from rescue.constants import (
     RESCUE_MAZE_LEAGUE_TYPE_CHOICES,
     RESCUE_MAZE_LEAGUE_TYPE_ENTRY,
     RESCUE_MAZE_LEAGUE_TYPE_STANDARD,
+    RESCUE_MAZE_TILE_FLAGS,
     RESCUE_MAZE_VICTIM_EDGES,
     RESCUE_MAZE_VICTIM_TYPES,
     RESCUE_STAGE_TYPE_CHOICES,
 )
+from rescue.maps.elements import LINE, MAZE, normalize_elements
 from rescue.maps.maze_linear import recalculate as recalculate_maze_linear
 from rescue.models import (
     MAP_STAGE_TYPES,
@@ -288,6 +290,7 @@ def normalize_line_map_definition(data, *, instance=None):
             }
             if tile_name == "start":
                 definition["startTile"] = {"x": x, "y": y, "z": z}
+    definition["elements"] = normalize_elements(data.get("elements"), definition, LINE)
     return definition
 
 
@@ -380,9 +383,6 @@ class RescueMapImportForm(forms.Form):
             return normalize_line_map_definition(data, instance=self.instance)
         except (TypeError, ValueError) as exc:
             raise forms.ValidationError("This file is not a valid Line map export.") from exc
-
-
-MAZE_TILE_FLAGS = ("checkpoint", "black", "speedbump", "blue", "red", "ramp", "steps")
 
 
 def _maze_victim(value):
@@ -543,7 +543,7 @@ def normalize_maze_map_definition(data, *, instance=None):
                     "rings": _maze_cognitive_rings(raw_edge_target.get("rings"))
                 }
             tile = {
-                **{flag: bool(raw_tile.get(flag)) for flag in MAZE_TILE_FLAGS},
+                **{flag: bool(raw_tile.get(flag)) for flag in RESCUE_MAZE_TILE_FLAGS},
                 "victims": victims,
                 "cognitiveTargets": cognitive_targets,
                 "changeFloorTo": change_floor_to,
@@ -569,6 +569,7 @@ def normalize_maze_map_definition(data, *, instance=None):
                 "halfWall": int(raw_cell.get("halfWall") or 0),
             }
 
+    definition["elements"] = normalize_elements(data.get("elements"), definition, MAZE)
     # Linear / floating is the walls' answer, never the client's: a sent ``isLinear`` was dropped above.
     recalculate_maze_linear(definition)
     return definition
@@ -623,7 +624,7 @@ class RescueMazeMapEditorForm(forms.ModelForm):
                 continue
             z = int(coord.split(",")[2])
             has_elevator = tile["changeFloorTo"] is not None and tile["changeFloorTo"] != z
-            has_special = has_elevator or any(tile[flag] for flag in MAZE_TILE_FLAGS)
+            has_special = has_elevator or any(tile[flag] for flag in RESCUE_MAZE_TILE_FLAGS)
             has_victim = any(tile["victims"][edge] != "None" for edge in RESCUE_MAZE_VICTIM_EDGES)
             if has_special and has_victim:
                 raise forms.ValidationError(

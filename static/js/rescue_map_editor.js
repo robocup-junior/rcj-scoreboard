@@ -277,6 +277,7 @@
       victims: Object.assign({ live: 2, dead: 1 }, definition.victims || {}),
       indexCount: parseInt(definition.indexCount || 0, 10) || 0,
       EvacuationAreaLoPIndex: parseInt(definition.EvacuationAreaLoPIndex || 0, 10) || 0,
+      elements: Array.isArray(definition.elements) ? definition.elements : [],
     };
 
     if (definition.tiles && typeof definition.tiles === "object") {
@@ -353,20 +354,41 @@
       if (statusEl) statusEl.textContent = message || "";
     }
 
+    function snapshot() {
+      return JSON.stringify({ tiles, startTile: definition.startTile, startTile2: definition.startTile2, elements: definition.elements });
+    }
+
     function saveHistory() {
-      undoStack.push(JSON.stringify({ tiles, startTile: definition.startTile, startTile2: definition.startTile2 }));
+      undoStack.push(snapshot());
       if (undoStack.length > 50) undoStack.shift();
       redoStack.length = 0;
       updateUndoRedoButtons();
     }
 
-    function restoreSnapshot(snapshot) {
-      const data = JSON.parse(snapshot);
+    function restoreSnapshot(snapshotText) {
+      const data = JSON.parse(snapshotText);
       tiles = data.tiles || {};
       definition.tiles = tiles;
       definition.startTile = data.startTile || { x: -1, y: -1, z: -1 };
       definition.startTile2 = data.startTile2 || { x: -1, y: -1, z: -1 };
+      definition.elements = data.elements || [];
       selected.clear();
+      updateTileIndex();
+      render();
+    }
+
+    // One undoable change made by `change()`; when it throws the map is put back and the error goes on.
+    function edit(change) {
+      const before = snapshot();
+      try {
+        change();
+      } catch (error) {
+        restoreSnapshot(before);
+        throw error;
+      }
+      undoStack.push(before);
+      if (undoStack.length > 50) undoStack.shift();
+      redoStack.length = 0;
       updateTileIndex();
       render();
     }
@@ -517,6 +539,7 @@
         }
       }
       if (selectedCountEl) selectedCountEl.textContent = selected.size;
+      if (!checking) root.dispatchEvent(new CustomEvent("map:render"));
     }
 
     function ghostHasTile(x, y) {
@@ -528,6 +551,9 @@
     }
 
     function onCellClick(event, x, y, z) {
+      // The Elements mode takes the click (places or selects); otherwise the tile editing below runs.
+      const detail = { x, y, z, event, cell: event.currentTarget };
+      if (!root.dispatchEvent(new CustomEvent("map:tile", { cancelable: true, detail }))) return;
       const tileKey = key(x, y, z);
       const existing = tiles[tileKey];
       if (pasteMode) {
@@ -757,12 +783,12 @@
 
     root.querySelector("[data-map-undo]").addEventListener("click", () => {
       if (!undoStack.length) return;
-      redoStack.push(JSON.stringify({ tiles, startTile: definition.startTile, startTile2: definition.startTile2 }));
+      redoStack.push(snapshot());
       restoreSnapshot(undoStack.pop());
     });
     root.querySelector("[data-map-redo]").addEventListener("click", () => {
       if (!redoStack.length) return;
-      undoStack.push(JSON.stringify({ tiles, startTile: definition.startTile, startTile2: definition.startTile2 }));
+      undoStack.push(snapshot());
       restoreSnapshot(redoStack.pop());
     });
     root.querySelector("[data-map-copy]").addEventListener("click", () => copySelection(false));
@@ -802,6 +828,16 @@
     form.addEventListener("submit", () => {
       hiddenInput.value = JSON.stringify(serializeDefinition());
     });
+
+    // What rescue_map_elements.js works with: the live definition, the floor and one undoable edit.
+    root.rcjMap = {
+      kind: "line",
+      definition: () => Object.assign(definition, { width: width(), length: length(), height: height() }),
+      floor: () => currentFloor,
+      setFloor: (z) => { currentFloor = z; selected.clear(); render(); },
+      edit,
+      serialize: serializeDefinition,
+    };
 
     document.addEventListener("keydown", (event) => {
       if (!root.isConnected || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;

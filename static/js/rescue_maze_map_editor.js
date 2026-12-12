@@ -8,10 +8,12 @@
  * odd/odd positions are tiles, one-odd-one-even positions are walls, and
  * even/even positions are unused post corners.
  *
- * Reachability highlighting is a simplified from-scratch breadth-first
- * search from the start tile (through open walls and floor-change tiles),
- * not a port of the CMS's recursive virtualWall/ignoreWall algorithm --
- * it is a non-blocking visual aid, not authoritative scoring data.
+ * Linear / floating tiles and reachability come from rescue_maze_overlay.js
+ * (the CMS algorithm, rescue_maze_linear.js); the server stores the same
+ * answer as `isLinear` on save. Elements placed from the rule set's element
+ * types are handled by rescue_map_elements.js, which talks to this editor
+ * through `root.rcjMap` and the `map:render`, `map:tile` and `map:wall`
+ * events.
  */
 (function () {
   "use strict";
@@ -193,6 +195,7 @@
       leagueType,
       startTile,
       cells,
+      elements: Array.isArray(data.elements) ? data.elements : [],
     };
   }
 
@@ -235,18 +238,39 @@
     function height() { return Math.max(1, intValue(inputs.height, definition.height || 1)); }
     function leagueType() { const picked = form.querySelector("[data-map-league-type]:checked"); return picked && picked.value === "entry" ? "entry" : "standard"; }
 
+    function snapshot() {
+      return JSON.stringify({ cells, startTile: definition.startTile, elements: definition.elements });
+    }
+
     function saveHistory() {
-      undoStack.push(JSON.stringify({ cells, startTile: definition.startTile }));
+      undoStack.push(snapshot());
       if (undoStack.length > 50) undoStack.shift();
       redoStack.length = 0;
       updateUndoRedoButtons();
     }
 
-    function restoreSnapshot(snapshot) {
-      const data = JSON.parse(snapshot);
+    function restoreSnapshot(snapshotText) {
+      const data = JSON.parse(snapshotText);
       cells = data.cells || {};
       definition.cells = cells;
       definition.startTile = data.startTile || { x: 0, y: 0, z: 0 };
+      definition.elements = data.elements || [];
+      updateUndoRedoButtons();
+      render();
+    }
+
+    // One undoable change made by `change()`; when it throws the map is put back and the error goes on.
+    function edit(change) {
+      const before = snapshot();
+      try {
+        change();
+      } catch (error) {
+        restoreSnapshot(before);
+        throw error;
+      }
+      undoStack.push(before);
+      if (undoStack.length > 50) undoStack.shift();
+      redoStack.length = 0;
       updateUndoRedoButtons();
       render();
     }
@@ -291,50 +315,6 @@
       return changed;
     }
 
-    // Simplified BFS reachability from the start tile: not a port of the
-    // CMS's recursive virtualWall/ignoreWall algorithm (see file header).
-    function computeReachable() {
-      const reachable = new Set();
-      if (!isStartSet()) return reachable;
-      const start = definition.startTile;
-      const startKey = key(start.x, start.y, start.z);
-      reachable.add(startKey);
-      const queue = [{ x: start.x, y: start.y, z: start.z }];
-      const maxX = width() * 2;
-      const maxY = length() * 2;
-      while (queue.length) {
-        const { x, y, z } = queue.shift();
-        const cell = cellAt(x, y, z);
-        const isBlack = !!(cell && cell.tile && cell.tile.black);
-        if (!isBlack) {
-          [
-            { nx: x, ny: y - 2, wx: x, wy: y - 1 },
-            { nx: x, ny: y + 2, wx: x, wy: y + 1 },
-            { nx: x - 2, ny: y, wx: x - 1, wy: y },
-            { nx: x + 2, ny: y, wx: x + 1, wy: y },
-          ].forEach(({ nx, ny, wx, wy }) => {
-            if (nx < 1 || nx > maxX - 1 || ny < 1 || ny > maxY - 1) return;
-            const wall = cellAt(wx, wy, z);
-            if (wall && wall.isWall) return;
-            const nk = key(nx, ny, z);
-            if (!reachable.has(nk)) {
-              reachable.add(nk);
-              queue.push({ x: nx, y: ny, z });
-            }
-          });
-        }
-        const changeTo = cell && cell.tile ? cell.tile.changeFloorTo : null;
-        if (changeTo !== null && changeTo !== undefined && changeTo !== z) {
-          const nk = key(x, y, changeTo);
-          if (!reachable.has(nk)) {
-            reachable.add(nk);
-            queue.push({ x, y, z: changeTo });
-          }
-        }
-      }
-      return reachable;
-    }
-
     function renderFloors() {
       if (!floorEl) return;
       floorEl.innerHTML = "";
@@ -348,7 +328,7 @@
       }
     }
 
-    function updateStatus(reachable) {
+    function updateStatus(analysis) {
       if (startStatusEl) {
         if (isStartSet()) {
           startStatusEl.textContent = "";
@@ -358,17 +338,7 @@
           startStatusEl.classList.add("is-danger");
         }
       }
-      if (reachableStatusEl) {
-        if (!isStartSet()) {
-          reachableStatusEl.textContent = "";
-        } else {
-          const totalTiles = Object.values(cells).filter((c) => c.isTile).length;
-          const unreachable = totalTiles - reachable.size;
-          reachableStatusEl.textContent = unreachable > 0
-            ? unreachable + " tile(s) not reachable from the start."
-            : "All placed tiles are reachable from the start.";
-        }
-      }
+      if (reachableStatusEl) reachableStatusEl.textContent = analysis.hasStart ? window.RCJMazeOverlay.summary(analysis) : "";
     }
 
     const GREEK_LETTERS = { PHI: "\u03A6", PSI: "\u03A8", OMEGA: "\u03A9" };
@@ -390,13 +360,28 @@
       return span;
     }
 
-    function renderTileCell(el, x, y, z, reachable) {
+    function renderTileCell(el, x, y, z, analysis) {
       const cell = cellAt(x, y, z);
       const tile = cell && cell.tile ? cell.tile : null;
+      el.dataset.x = x;
+      el.dataset.y = y;
+      el.dataset.z = z;
       el.classList.toggle("is-black", !!(tile && tile.black));
       el.classList.toggle("is-blue", !!(tile && tile.blue));
       el.classList.toggle("is-red", !!(tile && tile.red));
-      el.classList.toggle("is-unreachable", reachable && isStartSet() && !reachable.has(key(x, y, z)));
+      const tileKey = key(x, y, z);
+      const lost = !!analysis && analysis.hasStart && !analysis.reachable.has(tileKey);
+      const floating = !!analysis && analysis.hasStart && !lost && !analysis.linear.has(tileKey) && !(tile && tile.black);
+      el.classList.toggle("is-unreachable", lost);
+      el.classList.toggle("is-floating", floating);
+      if (lost) el.setAttribute("aria-description", "Not reachable from the start");
+      else if (floating) el.setAttribute("aria-description", "Floating tile");
+      if (floating) {
+        const label = document.createElement("span");
+        label.className = "maze-floating-label";
+        label.textContent = "Floating";
+        el.appendChild(label);
+      }
       if (isStartAt(x, y, z)) {
         const badge = document.createElement("span");
         badge.className = "maze-badge start";
@@ -449,7 +434,9 @@
       gridEl.style.gridTemplateColumns = Array.from({ length: cols }, (_, i) => (i % 2 === 0 ? "14px" : "48px")).join(" ");
       gridEl.style.gridTemplateRows = Array.from({ length: rows }, (_, i) => (i % 2 === 0 ? "14px" : "48px")).join(" ");
       gridEl.innerHTML = "";
-      const reachable = checking ? null : computeReachable();
+      const analysis = checking
+        ? null
+        : window.RCJMazeOverlay.analyse({ cells, startTile: definition.startTile, width: w, length: l, height: height() });
       for (let y = 0; y < rows; y += 1) {
         for (let x = 0; x < cols; x += 1) {
           const oddX = x % 2 === 1;
@@ -461,7 +448,7 @@
             el.disabled = true;
           } else if (oddX && oddY) {
             el.className = "maze-editor-tile";
-            renderTileCell(el, x, y, currentFloor, reachable);
+            renderTileCell(el, x, y, currentFloor, analysis);
             if (checking) {
               el.dataset.checkTile = key((x - 1) / 2, (y - 1) / 2, currentFloor);
               const walls = [[0, -1, "top"], [1, 0, "right"], [0, 1, "bottom"], [-1, 0, "left"]]
@@ -469,7 +456,13 @@
                 .map(([, , edge]) => edge);
               el.setAttribute("aria-description", walls.length ? "Walls on " + walls.join(", ") : "No walls");
             } else {
-              el.addEventListener("click", () => openTileModal(x, y, currentFloor));
+              el.addEventListener("click", (event) => {
+                // The Elements mode takes the click (places or selects); otherwise the tile's properties open.
+                const detail = { x, y, z: currentFloor, event, cell: el };
+                if (root.dispatchEvent(new CustomEvent("map:tile", { cancelable: true, detail }))) {
+                  openTileModal(x, y, currentFloor);
+                }
+              });
             }
           } else {
             const wall = cellAt(x, y, currentFloor);
@@ -479,13 +472,18 @@
               el.setAttribute("aria-hidden", "true");
             } else {
               el.setAttribute("aria-label", "Toggle wall");
-              el.addEventListener("click", () => toggleWall(x, y, currentFloor));
+              el.addEventListener("click", () => {
+                if (root.dispatchEvent(new CustomEvent("map:wall", { cancelable: true }))) toggleWall(x, y, currentFloor);
+              });
             }
           }
           gridEl.appendChild(el);
         }
       }
-      if (!checking) updateStatus(reachable);
+      if (!checking) {
+        updateStatus(analysis);
+        root.dispatchEvent(new CustomEvent("map:render"));
+      }
     }
 
     function render() {
@@ -836,12 +834,12 @@
 
     root.querySelector("[data-maze-undo]").addEventListener("click", () => {
       if (!undoStack.length) return;
-      redoStack.push(JSON.stringify({ cells, startTile: definition.startTile }));
+      redoStack.push(snapshot());
       restoreSnapshot(undoStack.pop());
     });
     root.querySelector("[data-maze-redo]").addEventListener("click", () => {
       if (!redoStack.length) return;
-      undoStack.push(JSON.stringify({ cells, startTile: definition.startTile }));
+      undoStack.push(snapshot());
       restoreSnapshot(redoStack.pop());
     });
     root.querySelector("[data-maze-maxscore]").addEventListener("click", estimateMaxScore);
@@ -853,8 +851,8 @@
     });
     inputs.leagueTypes.forEach((radio) => radio.addEventListener("change", render));
 
-    form.addEventListener("submit", () => {
-      hiddenInput.value = JSON.stringify({
+    function serializeDefinition() {
+      return {
         name: inputs.name ? inputs.name.value : definition.name,
         width: width(),
         length: length(),
@@ -864,8 +862,23 @@
         leagueType: leagueType(),
         startTile: definition.startTile,
         cells,
-      });
+        elements: definition.elements,
+      };
+    }
+
+    form.addEventListener("submit", () => {
+      hiddenInput.value = JSON.stringify(serializeDefinition());
     });
+
+    // What rescue_map_elements.js works with: the live definition, the floor and one undoable edit.
+    root.rcjMap = {
+      kind: "maze",
+      definition: () => Object.assign(definition, { width: width(), length: length(), height: height(), leagueType: leagueType() }),
+      floor: () => currentFloor,
+      setFloor: (z) => { currentFloor = z; render(); },
+      edit,
+      serialize: serializeDefinition,
+    };
 
     document.addEventListener("keydown", (event) => {
       if (!root.isConnected || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
