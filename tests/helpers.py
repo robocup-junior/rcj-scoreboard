@@ -368,3 +368,10 @@ def race(tournament, write, *, archive=True, while_blocked=None):
             if while_blocked is not None:
                 while_blocked()
         return future.result(timeout=10)
+
+
+def team_edit_token(team):
+    """The snapshot an editor opening this team now would post."""
+    from core.forms.team import TeamEditForm
+
+    return TeamEditForm(instance=team).initial["token"]

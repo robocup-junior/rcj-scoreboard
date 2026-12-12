@@ -1,4 +1,5 @@
 from django import forms
+from django.db.models import Exists, OuterRef
 from django.utils.timezone import now
 
 from core.affiliation import (
@@ -7,8 +8,16 @@ from core.affiliation import (
     add_regions_fields,
     clean_regions_fields,
 )
+from core.concurrency import TokenFormMixin
 from core.ids import parse_pk
-from core.models import ContactKind, Team, TeamContact, normalize_discord, normalize_phone
+from core.models import (
+    ContactKind,
+    NotificationOptIn,
+    Team,
+    TeamContact,
+    normalize_discord,
+    normalize_phone,
+)
 from core.notifications import optin
 from core.teams import contact_kinds
 from core.teams.csv_import import MAX_ROWS
@@ -327,6 +336,43 @@ TeamContactFormSet = forms.inlineformset_factory(
     validate_max=True,
     can_delete=True,
 )
+
+
+class TeamEditForm(TokenFormMixin, TeamForm):
+    def token_values(self, obj):
+        # The contact formset and the team are saved together. A stale checkbox
+        # can otherwise undo a contact's change to their schedule emails.
+        active = NotificationOptIn.objects.filter(
+            tournament_id=self.instance.league.tournament_id,
+            email__iexact=OuterRef("email"),
+            opted_out_at__isnull=True,
+        )
+        contacts = list(obj.contacts.order_by("pk").annotate(notify=Exists(active)))
+        fields = ("pk", *TeamContactForm.Meta.fields, "consent_at")
+        return {
+            **super().token_values(obj),
+            "regions": obj.regions,
+            "contacts": [[getattr(row, field) for field in fields] for row in contacts],
+            "schedule_emails": [row.pk for row in contacts if row.notify],
+        }
+
+    def last_edit(self, obj, changed):
+        if "contacts" not in changed:
+            return super().last_edit(obj, changed)
+
+        from auditlog.models import LogEntry
+        from django.contrib.contenttypes.models import ContentType
+
+        from core.activity.page import involves_q
+
+        return (
+            LogEntry.objects.filter(
+                involves_q("team_ids", obj.pk),
+                content_type=ContentType.objects.get_for_model(TeamContact),
+            )
+            .select_related("actor")
+            .first()
+        )
 
 
 class CsvUploadForm(forms.Form):

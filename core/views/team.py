@@ -14,7 +14,7 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.forms.team import TeamContactFormSet, TeamForm
+from core.forms.team import TeamContactFormSet, TeamEditForm, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, ReminderRule, Team, TeamFollow
 from core.notifications import reminders
@@ -456,6 +456,14 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
 
 
 class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
+    form_class = TeamEditForm
+
+    def form_invalid(self, form):
+        response = super().form_invalid(form)
+        if form.stale:
+            response.status_code = 409
+        return response
+
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict.
 
