@@ -90,6 +90,7 @@ WRITERS: dict[str, str] = {
     "interviews.InterviewScore": "interviews:score_save",
     "core.PersonAvailability": "tournament:calendar_referees_paint",
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
+    "soccer.MatchNoteReview": "soccer:match_note_review",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
     "soccer.RefereePlanDraft": "soccer:referee_plan",

@@ -232,6 +232,7 @@ TAGS: dict[str, Tags] = {
         match_code="code",
         on_update=frozenset({"match_referees__referee_id"}),
     ),
+    "soccer.MatchNoteReview": Tags(GAMEPLAY, **_MATCH),
     "soccer.MatchReferee": Tags(
         GAMEPLAY,
         **_MATCH,

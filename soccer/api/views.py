@@ -25,6 +25,7 @@ from soccer.api.reconcile import parse_actual_modules, side_team, try_reconcile_
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.results.scoring import result_warnings
+from soccer.results.team_notes import referee_notes
 from soccer.schedule.timing import effective_match_timing
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -240,6 +241,7 @@ def _match_payload(match):
     timing = effective_match_timing(match)
     clearances = KIND.clearances([match])
     payload = {"match_code": match.code, "match_number": match.number}
+    notes = list(referee_notes(match).values_list("team_id", "note"))
     mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):
@@ -247,6 +249,7 @@ def _match_payload(match):
         clearance = clearances.get((match.pk, side))
         mode = mode or (clearance.mode if clearance else None)
         payload[f"{side}_team"] = team.name if team else None
+        payload[f"{side}_team_notes"] = [note for pk, note in notes if team and pk == team.pk]
         payload[f"{side}_module_macs"] = _team_module_macs(team) if team else []
         payload[f"{side}_inspection_status"] = clearance.status if clearance else "missing"
         payload[f"{side}_inspection_notes"] = (

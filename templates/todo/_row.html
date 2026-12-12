@@ -7,7 +7,7 @@
       {% if item.state != "open" %}<span class="pill {% if item.state == 'done' %}ok{% else %}warn{% endif %}">{% if item.state == "done" %}✓ {% else %}– {% endif %}{{ item.state_label }}</span>{% endif %}
     </span>
     <span class="todo-title">
-      {% if item.url and row.actionable and item.state != "done" %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
+      {% if item.url and row.actionable and item.state != "done" %}<a href="{{ item.url }}"{% if item.requires_confirmation %} data-review-due="{{ item.due|date:'U' }}"{% endif %}>{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
     </span>
     {% if not row.actionable %}<span class="todo-ask">Ask an organizer.</span>{% endif %}
     {% if item.state == "open" and not item.ready %}<span class="todo-wait">Waiting</span>{% endif %}

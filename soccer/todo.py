@@ -31,6 +31,7 @@ from soccer.models import (
 )
 from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
+from soccer.results.team_notes import pending_reviews
 from soccer.schedule.problems import team_overlaps
 from soccer.services.advance import advance_state
 from soccer.stages.withdrawals import open_matches_of
@@ -49,6 +50,7 @@ class SoccerData:
     next_rounds: dict = field(default_factory=dict)
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
     final_ranking_state: dict = field(default_factory=dict)
+    note_reviews: list = field(default_factory=list)
     #: Referee conflicts of interest standing after a change (D-V1-14).
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
@@ -166,6 +168,13 @@ def load(ctx: TodoContext) -> SoccerData:
             for league in leagues
         },
         double_booked=team_overlaps(ctx.tournament),
+        note_reviews=(
+            pending_reviews(ctx.tournament)
+            if ctx.setup
+            and not ctx.tournament.is_archived
+            and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="soccer"))
+            else []
+        ),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
         # Only people with a role read the unpublished-changes count (V8-20).
@@ -268,6 +277,33 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(_double_booked_items(league, stages, ctx, data))
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
+    for match in data.note_reviews:
+        if match.stage.league_id != league.pk:
+            continue
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:match_note:{match.pk}",
+                league=league,
+                stage=match.stage,
+                phase=PHASE_STAGES,
+                step="match_note",
+                title=f"Review the note on match {match.code}",
+                hint=(
+                    f"{match.home_label} vs {match.away_label}. "
+                    "Decide what the next referees should see."
+                ),
+                url=reverse(
+                    "soccer:match_note_review",
+                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
+                ),
+                cap=Cap.RESULTS_CORRECT,
+                required=True,
+                requires_confirmation=True,
+                during_event=True,
+                due=match.next_kickoff,
+                done=False,
+            )
+        )
     out.extend(_referee_conflict_items(league, stages, ctx, data))
     out.extend(_withdrawn_items(league, stages, ctx, data))
     return out

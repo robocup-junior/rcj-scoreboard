@@ -16,8 +16,28 @@
 
   {% if "results.correct" in caps and match.is_reopenable %}
     <div class="mb-3">
+      {% if match.comment and match.home_team and match.away_team %}
+        <a href="{% url 'soccer:match_note_review' slug=tournament.slug number=match.number %}" class="btn">Review match note</a>
+      {% endif %}
       <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug number=match.number %}" class="btn btn-warning">Reopen match</a>
     </div>
+  {% endif %}
+
+  {% if referee_notes %}
+    <section class="panel mb-3">
+      <div class="panel-head"><h2 class="panel-title">Team notes for referees</h2></div>
+      <div class="panel-body">
+        {% for review in referee_notes %}
+          <div class="text-break">
+            <strong>{{ review.team.name }}</strong>
+            {% if "results.correct" in caps %}
+              <a class="ms-2 small" href="{% url 'soccer:match_note_review' slug=tournament.slug number=review.match.number %}">Edit note from {{ review.match.label }}</a>
+            {% endif %}
+            <p class="mb-2">{{ review.note|linebreaksbr }}</p>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
   {% endif %}
 
   {% if match.status == "scheduled" %}{% include "inspection/_gate_panel.html" %}{% endif %}

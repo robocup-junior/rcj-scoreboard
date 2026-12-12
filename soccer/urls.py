@@ -22,12 +22,14 @@ from soccer.views import (
     ripple,
     schedule,
     standings,
+    team_notes,
 )
 
 app_name = "soccer"
 
 match_patterns = [
     path("schedule/", schedule.MatchScheduleView.as_view(), name="match_schedule"),
+    path("review-note/", team_notes.MatchNoteReviewView.as_view(), name="match_note_review"),
     path("edit/", match_edit.MatchEditView.as_view(), name="match_edit"),
     path(
         "referee-app/",

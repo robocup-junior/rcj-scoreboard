@@ -1,0 +1,145 @@
+"""A result comment reaches other referees only after an explicit team decision."""
+
+from datetime import timedelta
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from core.scopes import StaffSnapshot
+from core.setup.todo import can_dismiss, tournament_todo
+from inspection.service import tournament_today
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory
+from soccer.results.team_notes import pending_reviews, referee_notes
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
+
+
+@pytest.fixture
+def result(stage):
+    return report_match(MatchFactory(stage=stage), 2, 1, comment="Home bumper caught the carpet.")
+
+
+def match_url(name, match):
+    return reverse(
+        f"soccer:{name}",
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
+    )
+
+
+def decision(match, home="none", note="", away="none"):
+    return {
+        "version": match.version,
+        f"{match.home_team_id}-decision": home,
+        f"{match.home_team_id}-note": note,
+        f"{match.away_team_id}-decision": away,
+    }
+
+
+def test_review_follows_the_draw(result, tournament, stage):
+    assert not pending_reviews(tournament)
+    MatchFactory(stage=stage, home_team=result.away_team)
+    assert pending_reviews(tournament)[0].next_kickoff is None
+    kickoff = timezone.now() + timedelta(hours=1)
+    MatchFactory(stage=stage, away_team=result.home_team, scheduled_start=kickoff)
+    staff = StaffSnapshot(everything=True)
+    items = tournament_todo(tournament, staff=staff)[stage.league]
+    review = next(item for item in items if item.step == "match_note")
+    assert review.due == kickoff
+    assert not can_dismiss(staff, review)
+
+
+def test_assigned_referee_sees_only_the_selected_teams_note(
+    host_client, result, public_tournament, stage, user, client
+):
+    note = "Check that the bumper clears the carpet."
+    host_client.post(match_url("match_note_review", result), decision(result, "note", note))
+    upcoming = MatchFactory(
+        stage=stage, away_team=result.home_team, scheduled_start=timezone.now() + timedelta(hours=1)
+    )
+    referee = RefereeFactory(tournament=public_tournament, person__user=user)
+    MatchRefereeFactory(match=upcoming, referee=referee)
+    client.force_login(user)
+    page = client.get(match_url("match_edit", upcoming)).content.decode()
+    assert note in page and result.comment not in page
+    assert not referee_notes(MatchFactory(stage=stage, home_team=result.away_team))
+    client.logout()
+    public = client.get(reverse("soccer:next_matches", kwargs={"slug": public_tournament.slug}))
+    assert upcoming.home_team.name in public.content.decode()
+    assert note not in public.content.decode()
+
+
+def test_revising_a_decision_can_clear_a_note(host_client, result, stage):
+    upcoming = MatchFactory(stage=stage, home_team=result.home_team)
+    url = match_url("match_note_review", result)
+    host_client.post(url, decision(result, "note", "Check bumper"))
+    host_client.post(url, decision(result))
+    assert not referee_notes(upcoming)
+    assert result.note_reviews.count() == 2
+
+
+def test_corrected_comment_needs_review_again(host_client, result, tournament, stage):
+    upcoming = MatchFactory(stage=stage, home_team=result.home_team)
+    url = match_url("match_note_review", result)
+    data = decision(result, "note", "Check bumper")
+    host_client.post(url, data)
+    assert not pending_reviews(tournament)
+    result.comment = "Correction. It was the away team."
+    result.save()
+    assert host_client.post(url, data).status_code == 409
+    assert pending_reviews(tournament) == [result]
+    assert not referee_notes(upcoming)
+
+
+@pytest.mark.parametrize("data", [{"away": ""}, {"home": "note", "note": " "}])
+def test_both_decisions_required(host_client, result, data):
+    host_client.post(match_url("match_note_review", result), decision(result, **data))
+    assert not result.note_reviews.exists()
+
+
+def test_only_link_an_open_condition_of_the_selected_team(host_client, result, league, tournament):
+    LeagueInspectionFactory(league=league)
+    MatchFactory(
+        stage=result.stage,
+        home_team=result.away_team,
+        away_team=result.home_team,
+        scheduled_start=timezone.now() + timedelta(hours=1),
+    )
+    inspection = InspectionFactory(
+        robot__team=result.home_team,
+        robot__number=1,
+        inspection_date=tournament_today(tournament),
+        result="conditional",
+    )
+    condition = inspection.conditions.create(text="Secure bumper")
+    url = match_url("match_note_review", result)
+    host_client.post(url, decision(result, away=condition.pk))
+    assert not result.note_reviews.exists()
+    host_client.post(url, decision(result, home=condition.pk))
+    assert result.note_reviews.get(team=result.home_team).condition == condition
+
+
+@pytest.mark.parametrize("reason", ["later_game", "ignored"])
+def test_cannot_link_checks_the_next_referee_will_not_see(
+    reason, result, stage, league, tournament, host_client
+):
+    LeagueInspectionFactory(
+        league=league, mode="every_game", on_missing="ignore" if reason == "ignored" else "block"
+    )
+    now = timezone.now()
+    upcoming = MatchFactory(
+        stage=stage, home_team=result.home_team, scheduled_start=now + timedelta(minutes=10)
+    )
+    if reason == "later_game":
+        upcoming = MatchFactory(
+            stage=stage, home_team=result.home_team, scheduled_start=now + timedelta(hours=2)
+        )
+    inspection = InspectionFactory(
+        robot__team=result.home_team,
+        robot__number=1,
+        occasion=f"match:{upcoming.pk}",
+        inspection_date=tournament_today(tournament),
+        result="conditional",
+    )
+    condition = inspection.conditions.create(text="Check the wheel")
+    host_client.post(match_url("match_note_review", result), decision(result, home=condition.pk))
+    assert not result.note_reviews.exists()
