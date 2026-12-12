@@ -10,6 +10,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Max
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
+from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views.generic import TemplateView
 
@@ -27,11 +28,10 @@ from core.web.saved_filters import (
 from inspection import checklists as lists
 from inspection.editor import ChecklistEditor
 from inspection.hub import InspectionScopeMixin, InspectionTabMixin
-from inspection.models import ChecklistTemplate, InspectionPoint
+from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
 from inspection.nav import CHECKLISTS_LIST, HUB_SPORTS
+from inspection.points import PointError
 from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
-
-MAX_LEAGUES_NAMED = 3
 
 
 class _EditLink:
@@ -58,7 +58,8 @@ class _Base(_EditLink, TournamentLockedPostMixin, InspectionScopeMixin, Template
     def require_change(self, checklist):
         if not lists.can_change(checklist, self.staff):
             raise PermissionDenied(
-                "Changing this checklist requires permission to configure every league using it."
+                "Changing this checklist requires permission to configure its sport and every "
+                "league using it."
             )
 
     def get_context_data(self, **kwargs):
@@ -103,14 +104,6 @@ class ChecklistListView(_Base, InspectionTabMixin):
     def library(self):
         return library_rows().filter(sport__in=self.sports())
 
-    def in_use(self, checklist):
-        """What stops ``checklist`` from being deleted ("" when nothing does)."""
-        users = lists.used_by(checklist)
-        if not users:
-            return ""
-        named = f" ({', '.join(users)})" if len(users) <= MAX_LEAGUES_NAMED else ""
-        return f"In use by {len(users)} league{'s' if len(users) != 1 else ''}{named}"
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = self.leagues()
@@ -132,7 +125,6 @@ class ChecklistListView(_Base, InspectionTabMixin):
             {
                 "checklist": checklist,
                 "url": self.edit_url(checklist.pk),
-                "in_use": self.in_use(checklist),
                 "can_change": lists.can_change(checklist, self.staff),
                 "item_count": checklist.item_count,
                 "latest": checklist.latest,
@@ -154,6 +146,9 @@ class ChecklistListView(_Base, InspectionTabMixin):
         ]
         allowed = self.sports()
         sports = [(s.value, s.label) for s in HUB_SPORTS if s in allowed]
+        if ctx.get("delete"):  # the red box goes under its checklist's row, else below the list
+            box = ctx["delete"]
+            box["in_rows"] = any(row["checklist"].pk == box["checklist"].pk for row in rows)
         ctx.update(
             checklists=rows,
             library=library_rows_,
@@ -246,15 +241,51 @@ class ChecklistListView(_Base, InspectionTabMixin):
         return redirect(self.list_url())
 
     def _delete(self, request):
+        """An unused checklist is deleted at once (the page asked in the shared dialog). One in
+        use answers with the red box first: the leagues that use it switch to the checklist
+        picked there ("replacement"), or to No inspections."""
         checklist = self._own(request)
         self.require_change(checklist)
-        used = self.in_use(checklist)
-        if used:
-            messages.error(request, f"{checklist.name} cannot be deleted: {used}.")
-        else:
+        if not lists.used_by(checklist):
             lists.archive_checklist(checklist)
             messages.success(request, f"Deleted {checklist.name}.")
+            return redirect(self.list_url())
+        raw = request.POST.get("replacement")
+        if raw is None:
+            return self._delete_box(checklist)
+        replacement_id = None if raw == "none" else (parse_pk(raw) or 0)
+        try:
+            switched, replacement = lists.delete_in_use(checklist, replacement_id)
+        except PointError as exc:
+            return self._delete_box(checklist, error=str(exc))
+        text = f"Deleted {checklist.name}."
+        if replacement is None and switched:
+            verb = "has" if switched == 1 else "have"
+            text += f" {switched} league{pluralize(switched)} now {verb} No inspections."
+        elif replacement is not None:
+            verb = "uses" if switched == 1 else "use"
+            text += f" {switched} league{pluralize(switched)} now {verb} {replacement.name}."
+        messages.success(request, text)
         return redirect(self.list_url())
+
+    def _delete_box(self, checklist, error=""):
+        """The list with the red box for deleting ``checklist``, which leagues use."""
+        using = lists.points_using(checklist)
+        box = {
+            "checklist": checklist,
+            "users": list(dict.fromkeys(point.league.abbrev for point in using)),
+            "records": Inspection.objects.filter(checklist_version__checklist=checklist).count(),
+            # "No inspections" first, and picked to start with; then the same sport's others.
+            "choices": [
+                ("none", "No inspections"),
+                *((c.pk, c.name) for c in lists.replacement_choices(checklist)),
+            ],
+            "points": using,
+            "error": error,
+        }
+        return self.render_to_response(
+            self.get_context_data(delete=box), status=400 if error else 200
+        )
 
 
 class ChecklistEditView(_Base):

@@ -68,7 +68,9 @@ class AutoplaceReport:
     short_notice: list[PlannedPlacement] = field(default_factory=list)
     # Who has no free meal slot in a lunch window after this run ("Name · Sat: ...").
     lunch_missed: list[str] = field(default_factory=list)
-    # Event overlaps the run accepted (a match in a lunch window) or avoided (an event moved it).
+    # Event overlaps the run accepted (a match in a lunch window), flagged amber like the ripple.
+    event_overlaps: list[str] = field(default_factory=list)
+    # Events the run kept a match clear of (an event moved it later).
     event_notes: list[str] = field(default_factory=list)
     # ``(referee name, matches in the tournament after this run)`` for the referees used.
     referee_loads: list[tuple[str, int]] = field(default_factory=list)

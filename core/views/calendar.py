@@ -88,8 +88,21 @@ def _with_base(data: dict, base: dict) -> dict:
     """The copies' real items, for the page's selection, list, tokens and filters."""
     return {
         **data,
-        "base": {"matches": base["matches"] + base["unplaced"], "events": base["events"]},
+        "base": {
+            "matches": base["matches"] + base["unplaced"],
+            "events": base["events"],
+            "tables": base["tables"],
+        },
     }
+
+
+def clash_notices_html(tournament, staff) -> str:
+    """The clash notices above the Calendar again (``{% clash_notices %}``), for the data
+    refresh after a write: those of the leagues the caller may schedule."""
+    from core.team_events.service import editable_leagues
+    from soccer.templatetags.clash_notices import notices_html
+
+    return notices_html(tournament, {league.pk for league in editable_leagues(staff, tournament)})
 
 
 def may_write_field(staff, field, tournament) -> bool:

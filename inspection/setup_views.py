@@ -60,7 +60,6 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         blocks = []
         for league in leagues:
             profile = getattr(league, "inspection_setup", None)
-            choices = points.checklist_choices(self.tournament, league)
             mine = []
             for point in all_points:
                 if point.league_id != league.pk:
@@ -86,7 +85,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     "profile": profile,
                     "robots_fixed": defaults_for(league.league_type).robots_fixed,
                     "points": mine,
-                    "options": [(c.pk, points.checklist_label(c)) for c in choices],
+                    "options": points.checklist_menu(self.tournament, league),
                     "confirm": confirm if confirm.get("abbrev") == league.abbrev else None,
                     "add": add if add.get("abbrev") == league.abbrev else None,
                 }
