@@ -18,7 +18,8 @@
 
 ## Migrations
 
-- During development, don't add migrations; fold model changes into each app's initial migration (core's fields that point at soccer models go in core `0002_initial`). docs/deploy.md § Migrations before the first production deploy says what that means for existing databases.
+- During development, don't add migrations; fold model changes into each app's initial migration. docs/deploy.md § Migrations before the first production deploy says what that means for existing databases.
+- Core is the one app with two initial migrations, and both belong to the initial set. Some core fields point at soccer models while soccer models point at core, so one migration per app would make a dependency cycle and Django splits core in two. A new core field that points at soccer (or at another app that depends on core) goes in core `0002_initial`; every other core change goes in `0001_initial`. Never add another numbered migration to any app.
 
 ## Tests in a feature PR
 
