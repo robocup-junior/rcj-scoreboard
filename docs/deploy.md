@@ -148,6 +148,15 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the run numbers release (#651)
+
+Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`). Until the
+first production deploy the change lives in rescue `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has rescue `0001` applied, and the app then fails
+on the missing `rescue_rescuerun.number` column. Nothing numbers the runs already in such a
+database, so it (the Portainer test stack, local demos) is wiped (`down -v`) and migrated fresh;
+nothing is deployed yet.
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy
