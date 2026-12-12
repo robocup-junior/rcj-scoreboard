@@ -34,8 +34,9 @@ DEFAULT_SHORT_NOTICE_MINUTES = 60
 @dataclass(frozen=True)
 class Waiting:
     """An item waiting for Publish. ``key`` names it as the calendar does (``match:7``,
-    ``event:3``); ``changed_at`` is its last save. ``on_calendar`` is False for a match the
-    calendar does not draw (called off or withdrawn): it counts, but is never the urgent one."""
+    ``event:3``); ``changed_at`` is its last save. ``on_calendar`` is False for an item the
+    calendar does not draw (a match called off or withdrawn, an item for named people only): it
+    counts, but is never the urgent one."""
 
     key: str
     label: str
@@ -191,7 +192,7 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
     ``events_ok``, the events they may publish: a ``host`` every event, anyone else those that
     touch one of their leagues, as on the calendar); empty for everyone else."""
     from core.models import tournament_tz
-    from core.team_events.service import event_league_ids
+    from core.team_events.service import calendar_league_ids, event_league_ids
 
     if not editable_league_ids:
         return PublishBar()
@@ -204,18 +205,15 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
             for row in publish_items.event_states(tournament)
             if row.state in (publish_items.DRAFT, publish_items.CHANGED)
         ]
-        if not host:  # what the scope check below reads, in two queries
-            prefetch_related_objects([row.event for row in rows], "leagues", "teams")
-            leagues, mine = list(tournament.leagues.all()), set(editable_league_ids)
+        # What the scope checks below read, in two queries.
+        prefetch_related_objects([row.event for row in rows], "leagues", "teams")
+        leagues, mine = list(tournament.leagues.all()), set(editable_league_ids)
         for row in rows:
             event = row.event
+            team_league_ids = {team.league_id for team in event.teams.all()}
             if not host and (
                 event.is_competition_wide
-                or not event_league_ids(
-                    event,
-                    leagues=leagues,
-                    team_league_ids={team.league_id for team in event.teams.all()},
-                )
+                or not event_league_ids(event, leagues=leagues, team_league_ids=team_league_ids)
                 & mine
             ):
                 continue  # the calendar does not let them publish it (TeamEventsFeed)
@@ -223,8 +221,15 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
                 bar.draft_events += 1
             else:
                 bar.changed_events += 1
+            drawn = calendar_league_ids(event, leagues, team_league_ids)
             waiting.append(
-                Waiting(f"event:{event.pk}", event.name, event.starts_at, event.updated_at)
+                Waiting(
+                    f"event:{event.pk}",
+                    event.name,
+                    event.starts_at,
+                    event.updated_at,
+                    on_calendar=drawn is None or bool(drawn),
+                )
             )
     if not waiting:
         return bar

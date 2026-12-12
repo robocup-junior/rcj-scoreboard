@@ -218,3 +218,21 @@ def test_a_committee_gets_only_the_events_it_may_publish(world):
     assert committee.draft_events == 1 and committee.urgent.key == f"event:{ours.pk}"
     host = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
     assert host.draft_events == 3
+
+
+def test_a_draft_for_named_people_only_counts_but_is_never_the_most_urgent(world, host):
+    """The calendar draws no item whose audience names people only, so the bar cannot point at
+    it there."""
+    from core.audience import empty
+    from core.models import TeamEvent
+
+    TeamEvent.objects.create(
+        tournament=world.t,
+        name="Interview",
+        starts_at=dt.datetime(2030, 3, 14, 12, tzinfo=dt.UTC),
+        ends_at=dt.datetime(2030, 3, 14, 13, tzinfo=dt.UTC),
+        audience={**empty(), "people": [host.pk]},
+    )
+    bar = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
+    assert bar.draft_events == 1 and bar.urgent is None
+    assert "focus" not in bar.review_url
