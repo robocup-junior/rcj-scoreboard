@@ -1,4 +1,4 @@
-"""The tournament settings page: the Slot manager season opens with the Slot manager choice."""
+"""Browser checks for tournament settings and the soccer award scoring settings."""
 
 import pytest
 from playwright.sync_api import expect
@@ -38,3 +38,36 @@ def test_a_wrong_season_comes_back_open_with_its_error(host_page, smoke):
     expect(host_page.get_by_role("alert").filter(has_text="Not saved")).to_be_visible()
     expect(host_page.locator("#slot-manager-season-field")).to_be_visible()
     expect(host_page.locator("#slot-manager-season-field .invalid-feedback")).to_be_visible()
+
+
+def test_table_one_keeps_an_edit_typed_while_saving(host_page, smoke):
+    """Wait for the 500 ms autosave after releasing the first settings response."""
+    from django.urls import reverse
+
+    page = host_page
+    path = reverse("soccer:ranking_matches", kwargs={"slug": smoke.tournament.slug})
+    page.goto(path)
+    # Hold the first reply until the host has typed a second value.
+    page.evaluate("""() => {
+        const send = window.fetch;
+        window.fetch = (url, options) => {
+            const response = send(url, options);
+            if (options?.method !== "POST") return response;
+            window.fetch = send;
+            return new Promise(resolve => { window.release = () => resolve(response); });
+        };
+    }""")
+    base = page.locator("#rank-base")
+
+    def saving(response):
+        return response.request.method == "POST" and response.url.endswith(path)
+
+    base.fill("44")
+    with page.expect_response(saving):
+        base.blur()
+    base.fill("55")
+    with page.expect_response(saving, timeout=5000) as saved:
+        page.evaluate("window.release()")
+    assert saved.value.ok
+    page.goto(path)
+    expect(base).to_have_value("55")

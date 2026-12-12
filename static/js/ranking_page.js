@@ -86,6 +86,9 @@
         return;
       }
     }
+    // A second save needs the token returned by the first one.
+    var token = form.elements.token;
+    if (token && latest.has(form)) { return; }
     var body = new FormData(form);
     var key = serialize(form);
     if (key === sent.get(form)) {
@@ -108,9 +111,19 @@
       })
       .then(function (result) {
         if (latest.get(form) !== seq) { return; }
+        if (token) { latest.delete(form); }
         if (result.ok) {
-          if (result.data.token) { form.elements.token.value = result.data.token; }
-          sent.set(form, serialize(form));
+          if (result.data.token) {
+            var edited = serialize(form) !== key;
+            token.value = result.data.token;
+            // Keep the newer input in place until its own save succeeds.
+            if (edited) {
+              if (!timers.has(form)) { save(form); }
+              return;
+            }
+            key = serialize(form);
+          }
+          sent.set(form, key);
           if (!sumMode(form)) { show(form, result.data.text, true); }
           toast(result.data.message || "Saved", "success");
           refresh();
@@ -128,7 +141,10 @@
           toast(result.data.error || "Could not save.", "error");
         }
       })
-      .catch(function () { toast("Could not save.", "error"); });
+      .catch(function () {
+        if (token) { latest.delete(form); }
+        toast("Could not save.", "error");
+      });
   }
 
   function formOf(event) {
