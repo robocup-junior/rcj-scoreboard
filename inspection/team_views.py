@@ -145,14 +145,12 @@ class _TeamMixin(CapabilityRequiredMixin):
 
     @cached_property
     def profile(self):
-        profile = getattr(self.league, "inspection_setup", None)
-        if profile is None:
-            raise Http404("League is not inspectable.")
-        return profile
+        self.require_inspection()
+        return self.league.inspection_setup
 
     def require_inspection(self) -> None:
-        """A photo is written, like an inspection is recorded, only while the league has an
-        inspection (``profile``): with none left the team page and its photos stay viewable,
+        """An inspection is recorded, and a photo written, only while the league has an
+        inspection setup: with none left the team page and its photos stay viewable,
         read-only (``records_only``), and a write 404s."""
         if getattr(self.league, "inspection_setup", None) is None:
             raise Http404("League is not inspectable.")
