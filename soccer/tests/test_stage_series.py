@@ -190,6 +190,31 @@ def test_a_tie_inside_the_group_of_the_best_runner_up_is_a_tie_at_the_cut(soccer
         auto_seed.auto_seed_from_source(semis)
 
 
+def test_a_tie_between_groups_and_one_inside_a_group_both_show_at_the_cut(soccer_league):
+    # 3 groups into a knockout of 4 (groups 1,6,7 / 2,5,8 / 3,4,9): every winner wins 1-0, every
+    # other match is 0-0. The runners-up 4, 5 and 6 are level across groups, and 4, who takes the
+    # last place, is level with 9 in its own group: the tie at the cut shows all four.
+    _teams(soccer_league, 9)
+    series.apply_series(
+        soccer_league,
+        [
+            series.Row(name="Groups", kind=series.GROUPS, groups=3),
+            series.Row(name="Semi-finals", kind=series.KNOCKOUT, size="4"),
+        ],
+    )
+    groups_stage, semis = soccer_league.stages.order_by("order")
+    for match in Match.objects.filter(stage=groups_stage).select_related("home_team", "away_team"):
+        winner = min(match.home_team.seed, match.away_team.seed)
+        if winner > 3:
+            report_match(match, 0, 0)
+        else:
+            report_match(match, *((1, 0) if match.home_team.seed == winner else (0, 1)))
+    plan = auto_seed.selection_plan(semis)
+    assert [row.team.seed for row in plan.suggested] == [1, 2, 3, 4]
+    assert [team.seed for team in plan.tied_run] == [4, 5, 6, 9]
+    assert plan.snapshot.tied_ids == {team.pk for team in plan.tied_run}
+
+
 def test_best_n_of_a_plain_stage_is_unchanged(soccer_league):
     teams = _teams(soccer_league, 4)
     rows = [

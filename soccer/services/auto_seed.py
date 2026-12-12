@@ -341,9 +341,12 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced, see
     # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
     tied = _detect_cut_tie(rows, n=cut)
-    if not tied and cut and _is_grouped(source) and _group_first(target):
+    if cut and _is_grouped(source) and _group_first(target):
+        # The tie between groups and the one inside a group can overlap: show both.
         group_of = dict(source.entries.values_list("team_id", "group"))
-        tied = _detect_group_cut_ties(rows, group_of, cut=cut)
+        inside = _detect_group_cut_ties(rows, group_of, cut=cut)
+        rank = {row.team.pk: row.rank for row in rows}
+        tied = sorted({t.pk: t for t in [*tied, *inside]}.values(), key=lambda t: rank[t.pk])
     snapshot = None
     if capacity and tied:
         snapshot = ConfirmedCutSnapshot(
