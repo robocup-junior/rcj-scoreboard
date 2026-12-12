@@ -67,6 +67,11 @@ class OverallRow:
     #: Tie-breakers: the mean of the counted runs' normalized scores (0 to 1), their total time.
     run_part: Decimal = Decimal(0)
     run_time: int = 0
+    #: An organizer set ``rank`` by hand (``rescue.place_overrides``): ``computed_place`` is the
+    #: computed one, ``override_reason`` why (organizers only).
+    overridden: bool = False
+    computed_place: int | None = None
+    override_reason: str = ""
 
 
 @dataclass

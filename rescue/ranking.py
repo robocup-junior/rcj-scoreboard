@@ -70,6 +70,11 @@ class RankingRow:
     final_score: Decimal = Decimal(0)
     total_time_seconds: int = 0
     rank: int = 0
+    #: An organizer set ``rank`` by hand (``rescue.place_overrides``): ``computed_place`` is the
+    #: computed one, ``override_reason`` why.
+    overridden: bool = False
+    computed_place: int | None = None
+    override_reason: str = ""
 
 
 def effective_score(run):

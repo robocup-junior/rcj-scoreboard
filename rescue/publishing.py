@@ -4,7 +4,8 @@
 Nothing is public by default. Stage rankings (ranks, sums of best runs) are never public; the
 public gets, per stage with a published round, a table of team x published round with the counting
 run's score, and the league's Overall ranking after the committee publishes it
-(``League.final_ranking_published_at``, the same switch soccer uses for its final ranking).
+(``League.final_ranking_published_at``, the same switch soccer uses for its final ranking), with
+the places set by hand (``rescue.place_overrides``) and their mark, never their reason.
 """
 
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from django.utils import timezone
 from core.activity.audit import created_changes, log_bulk
 from core.models import Stage
 from core.numbering import natural_name_key
+from rescue import place_overrides
 from rescue.models import RescuePublishedRound, RescuePublishing, RescueRound, RescueRun
 from rescue.ranking import counting_runs, effective_score, normalized_scores
 from rescue.ranking_overall import compute_overall
@@ -109,5 +111,9 @@ def set_overall_published(league, published: bool) -> None:
 
 
 def public_overall(league):
-    """The Overall ranking rows (``rescue.ranking_overall``) while published, else ``None``."""
-    return compute_overall(league).rows if overall_published(league) else None
+    """The Overall ranking rows (``rescue.ranking_overall``) with the places set by hand, without
+    their reasons, while published; else ``None``."""
+    if not overall_published(league):
+        return None
+    rows = compute_overall(league).rows
+    return place_overrides.apply(rows, place_overrides.overall_overrides(league), reasons=False)

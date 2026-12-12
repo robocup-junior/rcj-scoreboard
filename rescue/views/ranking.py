@@ -8,6 +8,7 @@ from django.views.generic import TemplateView
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.standings_pdf.render import Table
+from rescue import place_overrides
 from rescue.models import RescueRankingConfig
 from rescue.publishing import public_overall, round_tables
 from rescue.ranking import compute_ranking
@@ -22,10 +23,12 @@ from rescue.views.guards import (
 
 
 def _ranking_context(tournament, stage):
-    """Shared standings context for the ranking and print views: the internal stage ranking."""
+    """Shared standings context for the ranking and print views: the internal stage ranking,
+    with the places organizers set by hand."""
     rows, mode, best_n = compute_ranking(
         stage, config=getattr(stage, "rescue_ranking_config", None)
     )
+    place_overrides.apply(rows, place_overrides.stage_overrides(stage))
     return {
         "tournament": tournament,
         "league": stage.league,

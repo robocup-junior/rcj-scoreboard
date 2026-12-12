@@ -103,6 +103,7 @@ WRITERS: dict[str, str] = {
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
+    "rescue.RescueOverallOverride": "rescue:ranking_overall",
 }
 
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.
