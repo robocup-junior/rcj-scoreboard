@@ -354,8 +354,8 @@ pytest once with `--create-db`.
   day, it skips the reminder to avoid emailing past hosts on rollout.
 - **Database** lives in the `postgres_data` volume. Install the [backup cron
   schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
-  hourly copies during tournaments. The stack mounts `backup_data` at `/backups`.
-  Follow the runbook to enable off-host uploads and test a restore every quarter.
+  five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
+  Follow the runbook for encrypted rclone copies or an S3 upload and test a restore every quarter.
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn

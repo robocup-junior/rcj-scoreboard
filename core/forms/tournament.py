@@ -100,7 +100,7 @@ class TournamentSettingsForm(forms.ModelForm):
         }
         labels = {
             **_DAY_WINDOW_LABELS,
-            "goes_live_on": "Go-live date for hourly backups",
+            "goes_live_on": "Go-live date for five-minute backups",
             "is_public": "Public tournament",
             "default_roles_for_self_added": (
                 "Also for people who signed up or were invited by a volunteer"
@@ -109,7 +109,7 @@ class TournamentSettingsForm(forms.ModelForm):
         help_texts = {
             **_DAY_WINDOW_HELP,
             "goes_live_on": (
-                "Optional. Choose a tournament day to request hourly database backups "
+                "Optional. Choose a tournament day to request database backups every five minutes "
                 "from the day before it through the day after the tournament. "
                 "The server operator must enable the backup schedule."
             ),

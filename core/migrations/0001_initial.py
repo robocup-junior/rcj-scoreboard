@@ -585,6 +585,7 @@ class Migration(migrations.Migration):
                 ('end_date', models.DateField()),
                 ('timezone', models.CharField(help_text='IANA timezone name, e.g. Europe/London', max_length=63, validators=[core.models.hours.validate_timezone])),
                 ('is_public', models.BooleanField(default=False)),
+                ('goes_live_on', models.DateField(blank=True, null=True)),
                 ('description', models.TextField(blank=True, default='')),
                 ('points_win', models.PositiveSmallIntegerField(default=3)),
                 ('points_draw', models.PositiveSmallIntegerField(default=1)),
@@ -610,6 +611,17 @@ class Migration(migrations.Migration):
             options={
                 'ordering': ['name'],
             },
+        ),
+        migrations.CreateModel(
+            name='StandingsTemplate',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('filename', models.CharField(max_length=255)),
+                ('background', models.BinaryField()),
+                ('box', models.JSONField(help_text='Left, top, width and height in percent of the page.')),
+                ('updated_at', models.DateTimeField(auto_now=True)),
+                ('tournament', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, to='core.tournament')),
+            ],
         ),
         migrations.CreateModel(
             name='TournamentMembership',
