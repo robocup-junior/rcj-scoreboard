@@ -1474,7 +1474,10 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     url = _url("role_edit", tournament, pk=desk.pk)
     assert f'href="{url}"' in host_client.get(_url("roles", tournament)).content.decode()
     # An organizer's form offers the name and position only, never what it carries.
-    assert set(host_client.get(url).context["form"].fields) == {"name", "position"}
+    assert {f.name for f in host_client.get(url).context["form"].visible_fields()} == {
+        "name",
+        "position",
+    }
 
     response = host_client.post(
         url,

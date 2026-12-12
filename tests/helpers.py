@@ -383,4 +383,4 @@ def team_edit_token(team):
     """The snapshot an editor opening this team now would post."""
     from core.forms.team import TeamEditForm
 
-    return TeamEditForm(instance=team).initial["token"]
+    return TeamEditForm(instance=team)["token"].value()

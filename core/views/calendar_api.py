@@ -36,7 +36,7 @@ from core.calendar.api_replies import (
 )
 from core.calendar.moves import event_marks, move_event
 from core.calendar.page import build_calendar_data, event_days
-from core.concurrency import Stale, check_token
+from core.concurrency import Stale, check_token, check_tokens
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Team
 from core.notifications import reminders_describe
@@ -99,15 +99,11 @@ class _Api(CapabilityRequiredMixin, View):
         tokens = body.get("tokens") or {}
         if not isinstance(tokens, dict):
             raise BadRequest("Send each selected item's token.")
-        stale = []
-        for kind, rows in (("match", matches), ("event", events), *kinds.items()):
-            for row in rows:
-                try:
-                    check_token(row, tokens.get(f"{kind}:{row.pk}"))
-                except Stale as exc:
-                    stale.extend(exc.objs)
-        if stale:
-            raise Stale(*stale)  # every refused item is named, nothing is written
+        check_tokens(
+            (row, tokens.get(f"{kind}:{row.pk}"))
+            for kind, rows in (("match", matches), ("event", events), *kinds.items())
+            for row in rows
+        )
 
     def dispatch(self, request, *args, **kwargs):
         try:

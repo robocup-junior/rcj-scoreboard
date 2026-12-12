@@ -25,6 +25,7 @@ from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import app_page_context
+from core.concurrency import token_matches
 from core.forms.stage import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -219,7 +220,9 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                     conflicts.append((form.instance.pk, form.instance.team.name))
                     continue
                 if any(
-                    blank_if_none(getattr(row, f)) != form.cleaned_data[f"orig_{f}"].strip()
+                    not token_matches(
+                        blank_if_none(getattr(row, f)), form.cleaned_data[f"orig_{f}"].strip()
+                    )
                     for f in fields
                 ):
                     conflicts.append((row.pk, row.team.name))

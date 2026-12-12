@@ -27,6 +27,7 @@ from core.calendar.component import app_page_context
 from core.calendar.filters import parse
 from core.calendar.hours import TournamentHours, tournament_days
 from core.calendar.page import build_calendar_data, team_view
+from core.concurrency import token_matches
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, UserPreference
@@ -230,7 +231,11 @@ class _PaintWriter(View):
             if not may_write_field(self.staff, field, self.tournament):
                 raise PermissionDenied("You may not change this field's times.")
         hours = TournamentHours(self.tournament, fields)
-        stale = [f.name for f in fields if hours.digest(f) != data["digests"].get(str(f.pk))]
+        stale = [
+            f.name
+            for f in fields
+            if not token_matches(hours.digest(f), data["digests"].get(str(f.pk)))
+        ]
         if stale:
             return self._refuse(
                 request,
@@ -433,11 +438,13 @@ class _PaintWriter(View):
 
     def _refuse(self, request, back, errors, status, wants_json=False):
         if wants_json:
-            return JsonResponse({"ok": False, "errors": errors}, status=status)
+            return JsonResponse(
+                {"ok": False, "errors": errors, "stale": status == 409}, status=status
+            )
         return render(
             request,
             "calendar/paint_refused.html",
-            {"errors": errors, "back": back, "tournament": self.tournament},
+            {"errors": errors, "back": back, "tournament": self.tournament, "stale": status == 409},
             status=status,
         )
 

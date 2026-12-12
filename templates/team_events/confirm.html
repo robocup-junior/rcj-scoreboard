@@ -8,9 +8,11 @@
   <p>{% timezone tournament.timezone %}{{ event.starts_at|date:"l j F, H:i" }}{% endtimezone %} &middot; {{ event.get_kind_display }}{% if event.place_label %} &middot; {{ event.place_label }}{% endif %}</p>
 {% endblock %}
 {% block confirm_warning %}{{ warning }}{% endblock %}
-{% block confirm_submit %}<button type="submit" class="btn {% if danger %}btn-danger{% else %}btn-primary{% endif %}">{{ submit_label }}</button>{% endblock %}
+{% block confirm_submit %}<button type="submit"{% if stale %} disabled{% endif %} class="btn {% if danger %}btn-danger{% else %}btn-primary{% endif %}">{{ submit_label }}</button>{% endblock %}
 {% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}
 {% block confirm_form_extra %}
+  <input type="hidden" name="token" value="{{ token }}">
+  {% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
   {% if foreign_leagues %}
     <div class="alert {% if leagues_unconfirmed %}alert-danger{% else %}alert-warning{% endif %}" role="{% if leagues_unconfirmed %}alert{% else %}note{% endif %}">
       <p class="mb-2">This calendar item touches {% for league in foreign_leagues %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}, whose schedule you may not edit.{% if leagues_unconfirmed %} Nothing has been changed: tick the box to go on.{% endif %}</p>

@@ -10,6 +10,7 @@ tournament row is locked first and its archive re-checked (#213).
 from django.shortcuts import get_object_or_404
 
 from core.archive import lock_tournament
+from core.concurrency import token_for
 from rescue.models import RescueRun
 
 #: Run statuses past which the judge UIs stop accepting scoring: SIGNED
@@ -183,4 +184,4 @@ def lock_run_for_judging(stage, run_pk):
 def run_version(run) -> str:
     """The run's one stale token (``RescueRun.version``, bumped by every save) as the edit form
     carries it; the calendar sends the same number."""
-    return str(run.version)
+    return str(token_for(run))

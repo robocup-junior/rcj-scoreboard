@@ -494,7 +494,12 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
 
 class LeagueUpdateView(
-    NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView
+    TournamentLockedPostMixin,
+    NextUrlMixin,
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    _LeagueFormMixin,
+    UpdateView,
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
 

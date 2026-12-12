@@ -109,11 +109,21 @@
       .then(function (result) {
         if (latest.get(form) !== seq) { return; }
         if (result.ok) {
-          sent.set(form, key);
+          if (result.data.token) { form.elements.token.value = result.data.token; }
+          sent.set(form, serialize(form));
           if (!sumMode(form)) { show(form, result.data.text, true); }
           toast(result.data.message || "Saved", "success");
           refresh();
         } else {
+          if (result.data.stale) {
+            var link = document.createElement("a");
+            link.href = window.location.href;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.textContent = "Open latest version in a new tab";
+            form.append(result.data.error + " ", link);
+            form.querySelector("fieldset").disabled = true;
+          }
           show(form, result.data.error || "Not saved.", false);
           toast(result.data.error || "Could not save.", "error");
         }

@@ -89,6 +89,7 @@
     const v = values || {};
     const writable = loc.writable;
     el.action.value = 'save'; el.pk.value = loc.id;
+    card.querySelector('[data-loc-token]').value = v.token != null ? v.token : loc.token;
     el.title.textContent = loc.name;
     el.name.value = v.name != null ? v.name : loc.name;
     el.short.value = v.short_name || loc.short;

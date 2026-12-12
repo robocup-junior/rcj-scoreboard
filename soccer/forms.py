@@ -1,5 +1,6 @@
 from django import forms
 
+from core.concurrency import token_for
 from core.web.widgets import PickList
 from soccer.models import Match
 
@@ -60,7 +61,7 @@ class MatchResultForm(forms.ModelForm):
         self.fields["status"].choices = [(s.value, s.label) for s in Match.Status if s in allowed]
         self.fields["home_goals"].required = False
         self.fields["away_goals"].required = False
-        self.fields["version"].initial = instance.version
+        self.fields["version"].initial = token_for(instance)
         self._seed_awarded_points(instance)
 
     def _seed_awarded_points(self, instance):

@@ -101,7 +101,15 @@ class OverallView(_SoccerRanking):
                 for row in ranking.rows
             ]
             maxima = [(c.value, c.label, ranking.maxima[c.value]) for c in AwardScore.Criterion]
-            cards.append({"league": league, "ranking": ranking, "rows": rows, "maxima": maxima})
+            cards.append(
+                {
+                    "league": league,
+                    "ranking": ranking,
+                    "rows": rows,
+                    "maxima": maxima,
+                    "token": self.ranking_token("save_maxima", league),
+                }
+            )
         ctx["cards"] = cards
         return ctx
 
@@ -213,6 +221,7 @@ class MatchesView(_SoccerRanking):
         ctx = super().get_context_data(**kwargs)
         scoring = scoring_for(self.tournament)
         ctx["scoring"] = scoring
+        ctx["scoring_token"] = self.ranking_token("save_table1", None)
         ctx["top_points_text"] = ", ".join(f"{p:g}" for p in scoring["top_points"])
         ctx["cards"] = [
             {"league": league, "ranking": award_ranking(league)} for league in self.filtered(ctx)

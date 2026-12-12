@@ -175,6 +175,10 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 15000 : type === 'bad' ? 6000 : 2500);
   }
+  function showLatest() {
+    const t = $('[data-toast]');
+    t.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener', class: 'alert-link' }, 'Open latest version in a new tab'));
+  }
   /* Every question goes through the one dialog (rcj.dialog, static/js/rcj.js). This keeps the
      calendar's call shape: ask(lines, {title, button, cancel, strong, neutral, silence, published,
      tick, select}) -> {ok, silence, published, value, tick}. */
@@ -238,7 +242,7 @@
         return false;
       }
       toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) await reload();
+      if (j.stale) { showLatest(); await reload(); }
       return false;
     }
     return false;
@@ -1293,6 +1297,7 @@
     }
     if (!r.ok || !j.ok) {
       toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work. Nothing was changed.', 'bad');
+      if (j.stale) showLatest();
       if (r.status === 409 || r.status === 423) await reload();
       return null;
     }
@@ -1475,7 +1480,7 @@
         continue;
       }
       toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) await reload();
+      if (j.stale) { showLatest(); await reload(); }
       return false;
     }
     return false;
@@ -1510,7 +1515,7 @@
     const j = r.json;
     if (r.status !== 200) {
       toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) await reload();
+      if (j.stale) { showLatest(); await reload(); }
       return;
     }
     // The shift as the server previewed it: "expand" adds the pulled matches.

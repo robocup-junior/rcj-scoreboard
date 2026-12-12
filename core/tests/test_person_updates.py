@@ -190,8 +190,8 @@ def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_bac
 
     response = host_client.post(person_url(tour, volunteer), page)
 
-    assert response.status_code == 400
-    assert "changed while you had this page open" in response.content.decode()
+    assert response.status_code == 409
+    assert response.context["form"].stale
     volunteer.refresh_from_db()
     assert (volunteer.gender, volunteer.tshirt_size) == ("male", "l")
     assert volunteer.languages == "English, German"

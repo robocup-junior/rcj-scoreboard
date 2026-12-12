@@ -241,7 +241,7 @@ class _EditPage(_TypePages):
         if save_editor(form, rubric, self._store_rubric):
             messages.success(request, "Template saved.")
             return redirect(self.return_url(request))
-        return self.edit_page(request, chosen, form, status=400, rubric=rubric)
+        return self.edit_page(request, chosen, form, status=form.invalid_status, rubric=rubric)
 
 
 class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):

@@ -1406,7 +1406,7 @@ class RoleCreateView(_RoleEditGate, _SetupFormMixin, FormView):
         return redirect(self.get_success_url())
 
 
-class RoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
+class RoleUpdateView(TournamentLockedPostMixin, _RoleEditGate, _SetupFormMixin, UpdateView):
     """Any role of the tournament; a built-in one (with a permission, or the referee role) only
     gets a new name or position (``VolunteerRoleForm``): what it carries never changes here."""
 
@@ -1503,7 +1503,7 @@ class PastEventCreateView(_PastEventMixin, _SetupFormMixin, CreateView):
     submit_label = "Create"
 
 
-class PastEventUpdateView(_PastEventMixin, _SetupFormMixin, UpdateView):
+class PastEventUpdateView(TournamentLockedPostMixin, _PastEventMixin, _SetupFormMixin, UpdateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
 

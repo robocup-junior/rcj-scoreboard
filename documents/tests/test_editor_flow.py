@@ -100,6 +100,7 @@ def test_site_template_save_goes_to_next_or_the_library(client, tournament):
     library = reverse("documents:types")
     form = client.get(edit).context["form"]
     assert client.post(edit, _data(form, blocks_json="[]"))["Location"] == library
+    form = client.get(edit).context["form"]
     back = f"{library}?q=x"
     assert (
         client.post(f"{edit}?{urlencode({'next': back})}", _data(form, blocks_json="[]"))[

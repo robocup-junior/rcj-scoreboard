@@ -10,10 +10,11 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.http import Http404, JsonResponse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.utils.functional import cached_property
 
 from core.archive import locks_tournament
+from core.concurrency import posted_token_matches, snapshot_token
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 from core.scopes import leagues_for
@@ -28,7 +29,7 @@ from core.web.saved_filters import (
 )
 from core.web.ui import tab_items
 from documents.ranking import documents_part, save_documents_settings, settings_of
-from documents.scoring import effective_weights, weights_text
+from documents.scoring import counting_documents, effective_weights, weights_text
 
 
 class RankingPageMixin(CapabilityRequiredMixin):
@@ -102,15 +103,58 @@ class RankingPageMixin(CapabilityRequiredMixin):
         weights = effective_weights(league)
         return weights_text(sum(weights.values(), Decimal(0))) if weights else "Saved"
 
+    def ranking_token(self, action, league):
+        """Hand-built settings cards. Per-score and per-run forms check their own rows."""
+        if action == "save_table1":
+            return snapshot_token(self.tournament, self.tournament.award_scoring)
+        if league is None:
+            return None
+        if action in ("save_maxima", "save_overall"):
+            return snapshot_token(league, settings_of(league).overall)
+        if action == "save_documents":
+            settings = settings_of(league)
+            return snapshot_token(
+                league,
+                [
+                    settings.documents_mode,
+                    settings.normalize_to_best,
+                    settings.overall.get("documents"),
+                    [(d.pk, d.ranking_weight) for d in counting_documents(league)],
+                ],
+            )
+        return None
+
     @locks_tournament
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action") or ""
         league = self.league_of(request) if request.POST.get("league") else None
+        if action == "save_table1":
+            self.tournament.refresh_from_db(fields=["award_scoring"])
+        token = self.ranking_token(action, league)
+        if token and not posted_token_matches(token, request.POST):
+            error = "These ranking settings changed since you opened the page. Nothing was saved."
+            if "application/json" in request.headers.get("Accept", ""):
+                return JsonResponse({"error": error, "stale": True}, status=409)
+            draft = {
+                name.replace("_", " "): value
+                for name, value in request.POST.items()
+                if name not in ("csrfmiddlewaretoken", "token", "action", "league")
+            }
+            return render(
+                request, "crud/conflict.html", {"error": error, "settings": draft}, status=409
+            )
         error, text = self.act(request, action, league)
+        if getattr(self, "stale_form", None):
+            if "application/json" in request.headers.get("Accept", ""):
+                return JsonResponse({"error": error, "stale": True}, status=409)
+            return render(request, "crud/conflict.html", {"form": self.stale_form}, status=409)
         if "application/json" in request.headers.get("Accept", ""):
             if error:
                 return JsonResponse({"error": error}, status=400)
-            return JsonResponse({"message": text or "Saved", "text": text})
+            reply = {"message": text or "Saved", "text": text}
+            if token:
+                reply["token"] = self.ranking_token(action, league)
+            return JsonResponse(reply)
         if error:
             messages.error(request, f"{error} Nothing was saved.")
         else:
@@ -140,6 +184,7 @@ class DocumentsTabMixin(RankingPageMixin):
                     "league": league,
                     "part": part,
                     "settings": settings_of(league),
+                    "token": self.ranking_token("save_documents", league),
                     "documents_max": maximum,
                     "rows": sorted(
                         (

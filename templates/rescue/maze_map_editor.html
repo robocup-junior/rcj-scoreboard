@@ -19,7 +19,7 @@
   {{ map_definition|json_script:"maze-definition-data" }}
 
   <form method="post" data-maze-form novalidate>
-    {% csrf_token %}
+    {% csrf_token %}{{ form.token }}
     <div class="map-editor-shell">
       <div class="map-editor-topbar">
         <div class="map-editor-title-fields">

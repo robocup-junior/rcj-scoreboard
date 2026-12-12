@@ -18,7 +18,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Max, ProtectedError
 from django.http import Http404, JsonResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -27,7 +27,7 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.busy import holds
 from core.calendar.component import plan_calendar
-from core.concurrency import Stale
+from core.concurrency import Stale, page_submitted, token_for, token_matches
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.models import Field, User, tournament_tz
 from core.numbering import natural_name_key
@@ -150,6 +150,9 @@ class RescueRunsView(
             # The "none" row first: the preview's per-run and the bulk Judge pick lists.
             judges=[("", "Nobody yet"), *sorted(judges.items(), key=lambda j: j[1].casefold())],
         )
+        if ctx["can_edit"]:
+            for row in ctx["rounds"]:
+                row.edit_token = RescueRoundForm(instance=row).initial_token()
         previewing = kwargs.get("planned") is not None
         ctx.update(self.runs_context(stage, previewing=previewing))
         if previewing:
@@ -290,6 +293,8 @@ class RescueRunsView(
         if form.is_valid():
             form.save()
             messages.success(request, f"Saved {round_.name}.")
+        elif form.stale:
+            return render(request, "crud/conflict.html", {"form": form}, status=409)
         else:
             messages.error(request, " ".join(e for errs in form.errors.values() for e in errs))
         return redirect(self.page_url())
@@ -450,6 +455,25 @@ class RescueRunsView(
     def selected(self, request, stage):
         return RescueRun.objects.filter(stage=stage, pk__in=request.POST.getlist("run_id"))
 
+    @staticmethod
+    def _seen(request, run):
+        key = f"version_{run.pk}"
+        return request.POST.get(key) if page_submitted(request.POST, key) else token_for(run)
+
+    def _bulk_conflict(self, request, stale, draft):
+        # The list command deliberately saves the unaffected rows. Keep only the
+        # refused rows in the draft, so a retry doesn't apply the whole batch twice.
+        messages.error(
+            request,
+            f"{len(stale)} run(s) changed after the list was shown and were left as they are.",
+        )
+        return render(
+            request,
+            "crud/conflict.html",
+            {"draft": draft, "refused": [plan.label_of(run) for run in stale]},
+            status=409,
+        )
+
     def assign_judge(self, request, stage):
         """Seat the chosen judge (or nobody) on the ticked runs, then say where the judge is
         busy then (another run, a match they referee, a calendar item seat). Not refused."""
@@ -466,11 +490,11 @@ class RescueRunsView(
         clashes, stale, invalid = [], [], []
         for run in runs:
             # The version the list showed: a run changed since then is left alone.
-            shown = request.POST.get(f"version_{run.pk}", "")
+            shown = self._seen(request, run)
             try:
                 fresh = commit_run_move(
                     run,
-                    int(shown) if shown.isdigit() else run.version,
+                    shown,
                     run.start_time,
                     run.field,
                     judge=user.pk if user else None,
@@ -492,16 +516,12 @@ class RescueRunsView(
         done = len(runs) - len(stale) - len(invalid)
         who = judges[user.pk] if user else "Nobody"
         messages.success(request, f"{who} judges {done} run{'' if done == 1 else 's'} now.")
-        if stale:
-            messages.error(
-                request,
-                f"{len(stale)} run(s) changed after the list was shown and were left as they "
-                "are. Reload and try again.",
-            )
         if invalid:
             messages.error(request, "Not saved: " + " ".join(invalid))
         if clashes:
             messages.warning(request, "Judge busy: " + " ".join(dict.fromkeys(clashes)))
+        if stale:
+            return self._bulk_conflict(request, stale, f"Judge: {who}")
         return redirect(self.page_url())
 
     def set_status(self, request, stage):
@@ -515,13 +535,12 @@ class RescueRunsView(
         if target not in dict(BULK_STATUS_CHOICES):
             messages.error(request, "Pick the status to set.")
             return redirect(self.page_url())
-        moved, left, stale = 0, [], 0
+        moved, left, stale = 0, [], []
         with transaction.atomic():
             runs = self.selected(request, stage).select_related("round", "team")
             for run in runs.select_for_update(of=("self",)):
-                shown = request.POST.get(f"version_{run.pk}", "")
-                if shown.isdigit() and int(shown) != run.version:
-                    stale += 1
+                if not token_matches(token_for(run), self._seen(request, run)):
+                    stale.append(run)
                     continue
                 refusal, _destroys = plan_bulk_status(run, target)
                 if refusal:
@@ -534,11 +553,7 @@ class RescueRunsView(
         if left:
             messages.warning(request, f"Left {len(left)} run(s) as they are: " + "; ".join(left))
         if stale:
-            messages.error(
-                request,
-                f"{stale} run(s) changed after the list was shown and were left as they are. "
-                "Reload and try again.",
-            )
+            return self._bulk_conflict(request, stale, f"Status: {label}")
         return redirect(self.page_url())
 
     def delete_runs(self, request, stage):

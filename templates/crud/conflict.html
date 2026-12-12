@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Changes not saved{% endblock %}
+{% block content %}
+  {% if error %}
+    <div class="alert alert-warning" role="alert">{{ error }} {% include "_stale_form.html" %}</div>
+    <dl>{% for field, value in settings.items %}<dt>{{ field }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+  {% elif refused %}
+    <div class="alert alert-warning" role="alert">
+      <h2 class="h6">These runs changed and were left alone</h2>
+      {% include "_stale_form.html" %}
+    </div>
+    <p>{{ draft }}</p>
+    <ul>{% for row in refused %}<li>{{ row }}</li>{% endfor %}</ul>
+  {% else %}
+  {% include "_error_summary.html" %}
+  <fieldset disabled>
+    <legend>Your draft</legend>
+    {% for field in form.visible_fields %}{% include "tournament/_form_field.html" %}{% endfor %}
+  </fieldset>
+  {% endif %}
+{% endblock %}

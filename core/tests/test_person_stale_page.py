@@ -51,7 +51,7 @@ def test_the_page_shown_again_after_an_error_still_refuses_a_resend_it_never_sho
 
     response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
 
-    assert response.status_code == 400
+    assert response.status_code == 409
     volunteer.refresh_from_db()
     assert day in day_picks(volunteer)
 
@@ -65,14 +65,14 @@ def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_w
 
     refused = host_client.post(person_url(tour, volunteer), page)
 
-    assert refused.status_code == 400
+    assert refused.status_code == 409
     html = refused.content.decode()
-    assert "enter your changes again" in html and "Tshirt size: xl" in html
-    [link] = re.findall(r'<a class="alert-link" href="([^"]+)" data-stale-reload>', html)
+    assert ("Tshirt size", "xl") in refused.context["form"].stale_changes
+    [link] = re.findall(r'href="([^"]+)" target="_blank" rel="noopener" data-stale-reload', html)
     # Posting the refused page again is refused again; the fresh page is the way out.
     assert (
         host_client.post(person_url(tour, volunteer), {**page, **_shown_again(refused)}).status_code
-        == 400
+        == 409
     )
     fresh = host_client.get(link)
     assert fresh.status_code == 200 and "data-stale-reload" not in fresh.content.decode()
@@ -88,6 +88,9 @@ def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_w
 def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile(
     host_client, tour, volunteer
 ):
+    # Granting a referee role also adds soccer. Isolate a change to roles here.
+    volunteer.set_disciplines(["soccer"])
+    volunteer.save()
     page = opened_page(host_client, tour, volunteer)
     give_role(volunteer, referee_role(tour))
     again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
@@ -97,3 +100,33 @@ def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhil
     assert response.status_code == 302
     assert Referee.objects.filter(person=volunteer).exists()
     assert volunteer.assignments.filter(role=referee_role(tour)).exists()
+
+
+@pytest.mark.parametrize("card", [False, True])
+def test_a_concurrent_edit_to_either_half_refuses_the_whole_person_page(
+    host_client, tour, volunteer, card
+):
+    give_role(volunteer, referee_role(tour))
+    volunteer.refresh_from_db()
+    page = opened_page(host_client, tour, volunteer, first_name="My draft")
+    if card:
+        referee = Referee.objects.get(person=volunteer)
+        referee.active = not referee.active
+        referee.save()
+    else:
+        volunteer.notes = "New notes"
+        volunteer.save()
+
+    refused = host_client.post(person_url(tour, volunteer), page)
+
+    assert refused.status_code == 409
+    assert refused.context["form"]["first_name"].value() == "My draft"
+    assert refused.context["referee_form" if card else "form"].stale
+    volunteer.refresh_from_db()
+    assert volunteer.first_name != "My draft"
+    if card:
+        old = referee.active
+        referee.refresh_from_db()
+        assert referee.active == old
+    else:
+        assert volunteer.notes == "New notes"

@@ -53,6 +53,7 @@ class OverallView(_RescueRanking):
                 {
                     "league": league,
                     "overall": overall,
+                    "token": self.ranking_token("save_overall", league),
                     "total": total,
                     "published": overall_published(league),
                 }
@@ -130,6 +131,8 @@ class RunsView(_RescueRanking):
                 request.POST, instance=publishing_of(league), prefix=_publishing_prefix(league)
             )
             if not form.is_valid():
+                if form.stale:
+                    self.stale_form = form
                 return "; ".join(msg for errors in form.errors.values() for msg in errors), ""
             form.save()
             return None, "Saved"
@@ -152,6 +155,8 @@ class RunsView(_RescueRanking):
             request.POST, instance=config, prefix=stage_key(stage).replace(":", "-")
         )
         if not form.is_valid():
+            if form.stale:
+                self.stale_form = form
             return "; ".join(msg for errors in form.errors.values() for msg in errors), ""
         form.save()
         save_published_rounds(stage, request.POST.getlist("published_rounds"))

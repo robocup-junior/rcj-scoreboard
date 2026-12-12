@@ -18,7 +18,7 @@
   {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
   <input type="hidden" name="public_present" value="1">
   {% if edit %}<input type="hidden" name="reminders_present" value="1">{% endif %}
-  {{ form.items_json }}
+  {{ form.items_json }}{{ form.token }}
 
   <div class="item-main">
     <section class="panel item-card" aria-labelledby="card-what">

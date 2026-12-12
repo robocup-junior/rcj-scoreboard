@@ -5,6 +5,7 @@ import json
 from django import forms
 from django.db import transaction
 
+from core.concurrency import ModelForm
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Stage, StageEntry, Team
 from core.web.widgets import PickList, team_league_group
@@ -45,7 +46,7 @@ STAGE_NAME_HELP = (
 )
 
 
-class StageForm(forms.ModelForm):
+class StageForm(ModelForm):
     """Stage name + type, plus the type's value on the one-to-one ``SoccerStageConfig``.
 
     ``league`` / ``order`` / ``league_app`` are set by the view and ``status`` by
@@ -142,6 +143,17 @@ class StageForm(forms.ModelForm):
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
+
+    def token_values(self, obj):
+        config = getattr(obj, "soccer_config", None)
+        return {
+            **super().token_values(obj),
+            "soccer_settings": config
+            and {
+                field.name: field.value_from_object(config)
+                for field in config._meta.concrete_fields
+            },
+        }
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -389,7 +401,7 @@ class StageForm(forms.ModelForm):
         return name in self.fields and self.add_prefix(name) in self.data
 
 
-class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
+class StageEntryForm(PinnedParentUniqueMixin, ModelForm):
     """One StageEntry on the required ``stage``; ``team`` is fixed once the entry exists."""
 
     pinned_field = "stage"

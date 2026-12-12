@@ -9,7 +9,11 @@
 {% if form.errors or summary_errors %}
   <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
     <h2 class="h6 alert-heading mb-1">{{ title|default:"Not saved" }}</h2>
-    <p class="mb-1">{{ intro|default:"Fix the problems below and save again." }}</p>
+    {% if form.stale %}
+      {% include "_stale_form.html" %}
+    {% else %}
+      <p class="mb-1">{{ intro|default:"Fix the problems below and save again." }}</p>
+    {% endif %}
     <ul class="mb-0">
       {% for err in form.non_field_errors %}<li>{{ err }}</li>{% endfor %}
       {% if form.error_fields %}{% for field in form.error_fields %}{% for err in field.errors %}

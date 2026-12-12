@@ -22,7 +22,7 @@
   {{ map_definition|json_script:"map-definition-data" }}
 
   <form method="post" data-map-form novalidate>
-    {% csrf_token %}
+    {% csrf_token %}{{ form.token }}
     <div class="map-editor-shell">
       <div class="map-editor-topbar">
         <div class="map-editor-title-fields">

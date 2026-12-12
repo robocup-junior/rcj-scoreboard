@@ -41,6 +41,8 @@
     row.querySelectorAll("input, button").forEach(function (node) { node.disabled = true; });
     var link = el("a", "", label);
     link.href = safeUrl(href, row.dataset.editUrl);
+    link.target = "_blank";
+    link.rel = "noopener";
     setStatus(row, [document.createTextNode(message + " "), link]);
   }
 

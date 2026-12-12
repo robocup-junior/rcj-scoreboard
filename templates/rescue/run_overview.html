@@ -17,7 +17,7 @@
       {% for round in rounds %}
         <tr>
           {% if can_edit %}
-          <th scope="row" class="stack-title"><form id="round-{{ round.pk }}" method="post" novalidate data-checks>{% csrf_token %}<input type="hidden" name="action" value="edit_round"><input type="hidden" name="round" value="{{ round.pk }}"></form><input class="form-control form-control-sm" name="name" value="{{ round.name }}" maxlength="80" {% for name, value in round_attrs.name.items %}{{ name }}="{{ value }}" {% endfor %}form="round-{{ round.pk }}" aria-label="Name of {{ round.name }}" style="max-width:14rem"></th>
+          <th scope="row" class="stack-title"><form id="round-{{ round.pk }}" method="post" novalidate data-checks>{% csrf_token %}<input type="hidden" name="token" value="{{ round.edit_token }}"><input type="hidden" name="action" value="edit_round"><input type="hidden" name="round" value="{{ round.pk }}"></form><input class="form-control form-control-sm" name="name" value="{{ round.name }}" maxlength="80" {% for name, value in round_attrs.name.items %}{{ name }}="{{ value }}" {% endfor %}form="round-{{ round.pk }}" aria-label="Name of {{ round.name }}" style="max-width:14rem"></th>
           <td data-label="Run length"><span class="d-inline-flex align-items-center gap-1"><input class="form-control form-control-sm" type="number" {% for name, value in round_attrs.slot_minutes.items %}{{ name }}="{{ value }}" {% endfor %}name="slot_minutes" value="{{ round.slot_minutes }}" required form="round-{{ round.pk }}" aria-label="Run length of {{ round.name }} in minutes" style="width:5.5rem"> min</span></td>
           {% else %}
           <th scope="row" class="stack-title">{{ round.name }}</th>

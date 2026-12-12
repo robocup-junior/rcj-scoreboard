@@ -53,7 +53,7 @@ def test_form_uses_fresh_database_row(tournament):
             fields = ["name"]
 
     item = make_item(tournament)
-    seen = ItemForm(instance=item).initial["token"]
+    seen = ItemForm(instance=item)["token"].value()
     form = ItemForm({"name": "My draft", "token": seen}, instance=item)
     other = TeamEvent.objects.get(pk=item.pk)
     other.name = "Their edit"
@@ -126,3 +126,83 @@ def test_a_list_command_names_every_stale_item_and_writes_nothing(host_client, t
     assert r.status_code == 409
     message = r.json()["message"]
     assert message.count("Poster") == 2 and message.count("Nothing was saved.") == 1
+
+
+@pytest.mark.parametrize("view", ["edit", "league_edit", "stage_edit", "role_edit"])
+def test_editors_refuse_a_draft_over_a_concurrent_update(host_client, stage, view):
+    from core.tests.factories import RoleFactory
+
+    league = stage.league
+    tournament = league.tournament
+    kwargs = {"slug": tournament.slug}
+    obj = tournament
+    if view == "role_edit":
+        obj = RoleFactory(tournament=tournament)
+        kwargs["pk"] = obj.pk
+    elif view != "edit":
+        obj = league
+        kwargs["abbrev"] = league.abbrev
+        if view == "stage_edit":
+            obj = stage
+            kwargs["pk"] = obj.pk
+    url = reverse(f"tournament:{view}", kwargs=kwargs)
+    page = host_client.get(url)
+    token = page.context["form"]["token"].value()
+    assert f'name="token" value="{token}"'.encode() in page.content
+    obj.name = "Already saved"
+    obj.save()
+
+    response = host_client.post(url, {"name": "My draft", "token": token})
+
+    assert response.status_code == 409
+    draft = response.context["form"]
+    assert draft["token"].value() == token
+    assert draft["name"].value() == "My draft"
+    assert b"data-stale-reload" in response.content
+    obj.refresh_from_db()
+    assert obj.name == "Already saved"
+
+
+def test_project_model_forms_use_the_shared_guard():
+    """Catch a new page bypassing the guard when it imports Django's bare ModelForm."""
+    from pathlib import Path
+
+    from django.apps import apps
+    from django.conf import settings
+
+    from core.forms.stage import StageEntryBulkForm
+    from core.forms.team import TeamContactForm
+    from soccer.forms import MatchResultForm
+
+    # These are checked as a group, or in the conditional UPDATE itself.
+    commands = {StageEntryBulkForm, TeamContactForm, MatchResultForm}
+    unexpected = []
+    for form in forms.ModelForm.__subclasses__():
+        app = apps.get_containing_app_config(form.__module__)
+        if not app or Path(app.path).parent != settings.BASE_DIR:
+            continue
+        if form.__module__.endswith(".admin") or ".tests." in form.__module__:
+            continue
+        if not issubclass(form, TokenFormMixin) and form not in commands:
+            unexpected.append(f"{form.__module__}.{form.__name__}")
+    assert not unexpected, f"Use core.concurrency.ModelForm for {unexpected}"
+
+
+def test_a_browser_tab_opened_before_the_guard_cannot_overwrite_a_role(host_client, tournament):
+    from core.tests.factories import RoleFactory
+
+    role = RoleFactory(tournament=tournament, name="Welcome")
+    url = reverse("tournament:role_edit", kwargs={"slug": tournament.slug, "pk": role.pk})
+    page = host_client.get(url)
+    response = host_client.post(
+        url,
+        {
+            "name": "Older tab",
+            "position": 3,
+            "csrfmiddlewaretoken": str(page.context["csrf_token"]),
+        },
+    )
+    assert response.status_code == 409
+    assert not response.context["form"]["token"].value()
+    role.refresh_from_db()
+    assert role.name == "Welcome"

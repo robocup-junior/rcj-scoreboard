@@ -8,6 +8,7 @@ from django import forms
 from django.urls import reverse
 
 from core import audience_readers
+from core.concurrency import Stale, TokenFormMixin
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, Person, Team, TournamentMembership, User
@@ -319,7 +320,7 @@ class _EventFields(_PeopleRows, _EventFormBase):
     )
 
 
-class EditEventForm(_EventFields):
+class EditEventForm(TokenFormMixin, _EventFields):
     """The calendar item page in edit mode: the Add page with one item (P-C16'). Its Day and
     From-to are the page's own inputs (no form fields): they and a drag in the small calendar
     write ``items_json``, which carries the one item back. The reminders rows are the shared ones
@@ -327,7 +328,13 @@ class EditEventForm(_EventFields):
 
     items_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
+    token_required = False
+
+    def version_conflict(self, current):
+        return str(Stale(current))
+
     def __init__(self, *args, tournament, leagues, can_global, event=None, **kwargs):
+        self.instance = event
         super().__init__(*args, **kwargs)
         _accept_legacy_kind(self)
         self.can_global = can_global

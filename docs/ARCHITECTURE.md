@@ -19,6 +19,22 @@ The sport apps build on `core`. `core` also reaches into the sport apps in
 places (the calendar, publishing and the to-do list ask each sport what it
 has). That is known and is to be untangled; do not add to it.
 
+## Saving an edit form
+
+Use `core.concurrency.ModelForm` for user-facing model forms. Existing
+records get a hidden token automatically. The generic `crud/form.html`
+includes it. A hand-built layout should render `{{ form.token }}` with
+the other hidden inputs and include `_error_summary.html` for conflicts.
+Keep the bound form on errors so the draft and first token stay together.
+
+The default snapshot covers model fields present on the form. Include
+renamed fields in `token_extra_fields` and extend `token_values` for
+related data saved by the same action. Validate and write under the same
+transaction, normally with `TournamentLockedPostMixin`. Versioned commands
+use `check_token` under their lock or `update_if_current` for a conditional
+update. A custom editor can compare a `snapshot_token` on its own payload
+with `posted_token_matches`. The match game-event feed has its own rules.
+
 ## Inside `core`
 
 A module that belongs to one domain lives in that domain's package. A module

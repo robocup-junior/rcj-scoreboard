@@ -7,7 +7,7 @@
 {% card title="Table 1" id="rank-table1" collapsible=True remember=True %}
   <p class="card-intro">The gameplay points of the final place: the first places score the listed points, a later place scores a number minus its place. The same for every league of the tournament.</p>
   <form method="post" class="rank-settings" data-rank-form aria-label="Table 1">{% csrf_token %}
-    <input type="hidden" name="action" value="save_table1">
+    <input type="hidden" name="action" value="save_table1"><input type="hidden" name="token" value="{{ scoring_token }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">
         <div>

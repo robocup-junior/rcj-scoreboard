@@ -237,7 +237,10 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             messages.success(request, "Map saved.")
             return back_to_editor
         return render(
-            request, self._template_name(stage), self._context(stage, map_, form), status=400
+            request,
+            self._template_name(stage),
+            self._context(stage, map_, form),
+            status=form.invalid_status,
         )
 
     def _context(self, stage, map_, form):

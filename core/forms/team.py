@@ -8,7 +8,7 @@ from core.affiliation import (
     add_regions_fields,
     clean_regions_fields,
 )
-from core.concurrency import TokenFormMixin
+from core.concurrency import ModelForm
 from core.ids import parse_pk
 from core.models import (
     ContactKind,
@@ -45,7 +45,7 @@ class PinnedParentUniqueMixin:
                 self._update_errors(e)
 
 
-class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
+class TeamForm(PinnedParentUniqueMixin, ModelForm):
     pinned_field = "league"
     organizations = OrganizationsField(
         help_text=ORGANIZATIONS_HELP + " Staff only: organizers, committees and referees see it."
@@ -338,7 +338,9 @@ TeamContactFormSet = forms.inlineformset_factory(
 )
 
 
-class TeamEditForm(TokenFormMixin, TeamForm):
+class TeamEditForm(TeamForm):
+    token_required = True
+
     def token_values(self, obj):
         # The contact formset and the team are saved together. A stale checkbox
         # can otherwise undo a contact's change to their schedule emails.

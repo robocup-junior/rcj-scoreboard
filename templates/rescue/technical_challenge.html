@@ -16,7 +16,8 @@
   </div>
   {% if rows %}
     <form method="post">
-      {% csrf_token %}
+      {% csrf_token %}{{ form.token }}
+      {% include "_error_summary.html" %}
       <div class="table-wrap">
         <table class="table table-sm">
           <thead>

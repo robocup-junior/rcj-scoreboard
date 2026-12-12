@@ -25,6 +25,7 @@ from django.views.generic import TemplateView
 from core import audience as audience_module
 from core import audience_readers
 from core.archive import TournamentArchived
+from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
@@ -361,7 +362,9 @@ class _EventObjectMixin:
         return line
 
 
-class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, TemplateView):
+class TeamEventUpdateView(
+    TournamentLockedPostMixin, _EventObjectMixin, _ScreenMixin, _EventAccessMixin, TemplateView
+):
     """The calendar item page in edit mode (P-C16', AUD-4, AUD-5 b): the same template and the
     same write path with one item, the event at its time, drawn in the small calendar where it is
     dragged and resized (its Day and From-to follow). The title's pill says what people see; the
@@ -508,10 +511,10 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
     def get(self, request, *args, **kwargs):
         return self.render(self.get_form())
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         form = self.get_form()
         if not form.is_valid():
-            return self.render(form, status=400)
+            return self.render(form, status=form.invalid_status)
         confirm = request.POST.get("confirm_overlaps") == "1"
         data = form.service_data()
         # C-CAL-1: touching leagues the caller may not schedule asks for a confirmation first,

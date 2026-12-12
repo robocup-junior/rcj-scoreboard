@@ -10,7 +10,7 @@
   {% if forloop.first %}<p class="card-intro">The award total in points: gameplay (Table 1) + documents + the interview, sportsmanship and community scores entered here. When the league's interview counts toward the ranking, its score is computed from the interviewers' scores, scaled to the interview maximum; a score entered here overrides it, and clearing it returns to the computed one. Ties go to the better gameplay place. A team with no gameplay place, no scored document or no interview score counts 0 for it and is marked incomplete.</p>{% endif %}
   {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
   <form method="post" id="rank-max-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Highest scores of {{ card.league.abbrev }}">{% csrf_token %}
-    <input type="hidden" name="action" value="save_maxima">
+    <input type="hidden" name="action" value="save_maxima"><input type="hidden" name="token" value="{{ card.token }}">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">

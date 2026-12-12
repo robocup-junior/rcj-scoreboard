@@ -8,12 +8,7 @@
   {% if object %}{% team_publication_note object %}{% endif %}
   <form method="post" novalidate id="team-edit-form">
     {% csrf_token %}{% include "_next_field.html" %}{{ form.token }}
-    {% if form.stale %}
-      {% include "_error_summary.html" with intro="Your draft is below. Compare it with the latest version and apply your changes there." %}
-      <a class="btn btn-primary mb-3" href="{{ request.get_full_path }}" target="_blank" rel="noopener">Open latest version in a new tab</a>
-    {% else %}
-      {% include "_error_summary.html" %}
-    {% endif %}
+    {% include "_error_summary.html" %}
     {% if form.stale %}<fieldset disabled>{% endif %}
     {% if not form.stale and contact_formset.total_error_count %}
       <div class="team-error-summary" role="alert" tabindex="-1" data-error-summary>

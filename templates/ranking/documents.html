@@ -10,7 +10,7 @@
   {% card_pills %}{% for problem in part.problems %}<span class="pill warn">{{ problem }}</span> {% endfor %}{% endcard_pills %}
   {% if forloop.first %}<p class="card-intro">How the documents that count toward the ranking become one number per team. <strong>Weighted:</strong> each document is a percent of its rubric maximum (or of the best team), the weights add up to 100%. <strong>Sum of points:</strong> the rubric points are added up.</p>{% endif %}
   <form method="post" id="rank-docs-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Documents settings of {{ card.league.abbrev }}">{% csrf_token %}
-    <input type="hidden" name="action" value="save_documents">
+    <input type="hidden" name="action" value="save_documents"><input type="hidden" name="token" value="{{ card.token }}">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">

@@ -460,12 +460,6 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
 class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
     form_class = TeamEditForm
 
-    def form_invalid(self, form):
-        response = super().form_invalid(form)
-        if form.stale:
-            response.status_code = 409
-        return response
-
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict.
 

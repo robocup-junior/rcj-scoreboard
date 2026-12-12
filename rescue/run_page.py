@@ -23,7 +23,7 @@ from django.utils.http import urlencode
 from django.views.generic import View
 
 from core.archive import TournamentArchived
-from core.concurrency import Stale
+from core.concurrency import Stale, token_for, token_matches
 from core.forms.datetime import localize_datetime_fields
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin, archived_response
 from core.models import Field, User
@@ -88,7 +88,7 @@ class RunPageForm(forms.Form):
             "field": run.field_id,
             "map": run.map_id,
             "judge": f"user:{judge.user_id}" if judge else "",
-            "version": run.version,
+            "version": token_for(run),
         }
         super().__init__(*args, initial=initial, **kwargs)
         self.run = run
@@ -252,7 +252,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
             ]
             return self.render_page(run, form, errors=errors, status=400)
         data = form.cleaned_data
-        if data["version"] != run.version:
+        if not token_matches(token_for(run), data["version"]):
             return self._stale(run, form)
         start, location, judge = data["start_time"], data["field"], form.judge_id()
         if _minute(start) == _minute(run.start_time):
