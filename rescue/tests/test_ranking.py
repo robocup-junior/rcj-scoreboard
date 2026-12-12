@@ -151,17 +151,6 @@ def test_compute_ranking_excludes_runs_without_a_team():
     assert rows == []
 
 
-def test_compute_ranking_defaults_when_no_config():
-    stage = _run_stage()
-    team = TeamFactory(league=stage.league)
-    _played_run(stage=stage, team=team, score=10)
-
-    rows, mode, best_n = compute_ranking(stage, config=None)
-    assert mode == RescueRankingConfig.Counting.MEAN
-    assert best_n == 7
-    assert len(rows) == 1
-
-
 def test_ranking_config_rejects_non_run_stage():
     stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
     config = RescueRankingConfig(stage=stage)

@@ -92,7 +92,8 @@ def _place_override(request, league, stage=None) -> tuple[str | None, str]:
     """Set or reset a team's place in the league's Overall ranking or, with ``stage``, in that
     run stage's ranking: ``(error or None, confirmation text)``."""
     post = request.POST
-    team = league.teams.filter(pk=post["team"]).first() if post.get("team", "").isdigit() else None
+    raw_team = post.get("team", "")
+    team = league.teams.filter(pk=raw_team).first() if raw_team.isdecimal() else None
     if team is None:
         return "Choose a team of this league.", ""
     where = stage.name if stage is not None else "the Overall ranking"

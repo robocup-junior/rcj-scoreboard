@@ -125,9 +125,12 @@ def test_a_reason_and_a_place_from_1_are_required(client_for, world, tab):
     assert not RescueOverallOverride.objects.exists() and not PlaceOverride.objects.exists()
 
 
-def test_a_team_of_another_league_is_refused(client_for, world):
-    other = TeamFactory(league=LeagueFactory(tournament=world["tournament"], league_type="rescue"))
-    html = _set(client_for("rescue.committee"), world, "overall", team=other.pk).content.decode()
+@pytest.mark.parametrize("team", ["of another league", "²"])  # "²".isdigit() but not an int
+def test_a_team_of_another_league_or_no_team_is_refused(client_for, world, team):
+    if team == "of another league":
+        league = LeagueFactory(tournament=world["tournament"], league_type="rescue")
+        team = TeamFactory(league=league).pk
+    html = _set(client_for("rescue.committee"), world, "overall", team=team).content.decode()
     assert "Choose a team of this league" in html
     assert not RescueOverallOverride.objects.exists()
 

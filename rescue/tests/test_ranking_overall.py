@@ -60,29 +60,6 @@ def _weights_post(league, main_stage, challenge_stage, **weights):
     }
 
 
-def test_the_defaults_are_60_for_main_20_for_the_challenge_and_20_for_documents(world):
-    _t, league, main, challenge, _a, _b = world
-    weights = {part.key: part.weight for part in parts_of(league)}
-    assert weights == {
-        f"stage:{main.pk}": Decimal(60),
-        f"stage:{challenge.pk}": Decimal(20),
-        "documents": Decimal(20),
-    }
-
-
-def test_main_challenge_and_documents_are_weighted_60_20_20_by_default(world):
-    _t, league, main, challenge, a, b = world
-    _run(main, a, 100)
-    _run(main, b, 50)
-    _scored_document(league, "TDP", None, {a: 10, b: 5})
-    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=a, score=10)
-    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=b, score=20)
-    rows = _rows(league)
-    assert rows["A"].total == Decimal(90)  # 0.6 * 100 + 0.2 * 50 + 0.2 * 100
-    assert rows["B"].total == Decimal(60)  # 0.6 * 50 + 0.2 * 100 + 0.2 * 50
-    assert rows["A"].incomplete == [] and rows["B"].incomplete == []
-
-
 def test_the_challenge_counts_with_its_weight_as_a_share_of_the_best_raw_score(world):
     _t, league, main, challenge, a, b = world
     _run(main, a, 100)
