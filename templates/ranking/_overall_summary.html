@@ -1,4 +1,5 @@
 {# How a league's overall score is made, on the Overall tab only. Context: ``summary`` (``RankingPageMixin.overall_summary``). #}
+{% if summary.score_error %}<div class="alert alert-danger mb-3" role="alert">{{ summary.score_error }} These totals come from the library graph instead. <a href="{{ summary.graph_url }}">Open the Scoring graph</a></div>{% endif %}
 <details class="mb-3" aria-label="How the overall score of {{ summary.league.abbrev }} is made">
   <summary>How the overall score is made: <span class="muted">{{ summary.summary }}</span></summary>
   <div class="mt-2">

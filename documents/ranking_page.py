@@ -152,6 +152,7 @@ class RankingPageMixin(CapabilityRequiredMixin):
             "summary": _summary_line(parts, rows),
             "rows": rows,
             "problems": [p.message for p in overall.part_problems(graph, parts)],
+            "score_error": overall.evaluate(league).error,
             "graph_url": self.graph_tab_url(league),
         }
 

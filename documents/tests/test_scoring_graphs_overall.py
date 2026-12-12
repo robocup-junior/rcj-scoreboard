@@ -9,7 +9,7 @@ from core.models import Stage
 from core.tests.factories import StageFactory, TeamFactory, make_rescue_league
 from documents.graphs import adopt, bundled, overall, rubric
 from documents.graphs.parts import parts_of
-from documents.models import ReviewQuestion
+from documents.models import ReviewQuestion, ScoringGraph
 from documents.tests.factories import ReviewQuestionFactory
 from documents.tests.scoring_helpers import _scored_document
 
@@ -161,6 +161,23 @@ def test_a_graph_that_passes_the_check_but_grows_too_large_falls_back_and_says_s
     result = overall.evaluate(league, graph)
     assert "too large" in result.error
     assert result.totals[team.pk] == 5  # the bundled graph: sportsmanship 5 as typed
+    # With a library row for the league's kind the fallback is that graph: here it doubles the 5.
+    library = bundled.new_graph("Library")
+    library["nodes"] += [
+        bundled.node_of("hand", "hand", 0, 0, key="sportsmanship"),
+        bundled.node_of("twice", "add", 1, 0),
+        bundled.node_of("result", "result", 2, 0),
+    ]
+    bundled.connect(library, "hand.value", "twice.terms")
+    bundled.connect(library, "hand.value", "twice.terms")
+    bundled.connect(library, "twice.out", "result.score")
+    ScoringGraph.objects.create(
+        league_kind=league.catalog_key or league.league_type,
+        year=2026,
+        name="L",
+        definition=library,
+    )
+    assert overall.evaluate(league, graph).totals[team.pk] == 10
     assert [r["error"] == result.error for r in overall.preview(league, graph)] == [True]
 
 
@@ -190,3 +207,14 @@ def test_a_league_without_a_graph_of_its_own_starts_from_its_library_row(rescue)
         league_kind=rescue.catalog_key or "rescue", year=2026, name="Mine", definition=row
     )
     assert overall.evaluate(rescue).totals[team.pk] == 40  # 50% of 80
+
+
+def test_a_bug_in_the_inputs_is_not_taken_for_a_broken_graph(league, monkeypatch):
+    """Only the graph's own evaluation falls back; a provider error must surface."""
+
+    def broken(*args):
+        raise KeyError("provider")
+
+    monkeypatch.setattr(overall, "runs_of", broken)
+    with pytest.raises(KeyError):
+        overall.evaluate(league)

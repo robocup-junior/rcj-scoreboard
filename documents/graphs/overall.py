@@ -244,7 +244,7 @@ class Evaluated:
     #: ``{team id: {node id: {port: value}}}`` of the evaluation.
     outputs: dict
     #: A plain sentence when the graph could not be worked out: the totals then come from the
-    #: bundled graph of the league's kind instead.
+    #: library graph of the league's kind (else the bundled one) instead.
     error: str = ""
 
     def points(self, key) -> dict | None:
@@ -283,9 +283,38 @@ EVALUATION_ERRORS = (
 )
 
 
-def _run(league, graph, parts, pv, team_ids) -> Evaluated:
+def _evaluate(league, graph, pv, team_ids):
+    """``(pins, totals, error)``. Only the graph's own evaluation is caught: a bug in the inputs
+    (``_pins``, ``runs_of``) is not a broken graph and must surface."""
     outputs = _pins(league, graph, team_ids)
-    totals = evaluate_scores(graph, runs_of(graph, pv, team_ids), node_outputs=outputs)
+    runs = runs_of(graph, pv, team_ids)
+    try:
+        return outputs, evaluate_scores(graph, runs, node_outputs=outputs), None
+    except EVALUATION_ERRORS as error:
+        return outputs, None, error
+
+
+def run(league, graph, parts, pv, team_ids) -> Evaluated:
+    """``graph`` worked out for every team. A graph that cannot be worked out (a number grows too
+    large, a forged setting) gives the totals of the library graph the league would start from
+    (else the bundled one) and says why in ``error``."""
+    outputs, totals, error = _evaluate(league, graph, pv, team_ids)
+    message = ""
+    if error is not None:
+        message = (
+            str(error)
+            if isinstance(error, NodeError)
+            else f"The graph could not be worked out ({type(error).__name__}: {error})."
+        )
+        for graph in (
+            default_graph(league, parts),
+            adopting.adopt(bundled.default_definition(league), league, parts),
+        ):
+            outputs, totals, again = _evaluate(league, graph, pv, team_ids)
+            if again is None:
+                break
+        else:
+            raise error
     return Evaluated(
         parts,
         graph,
@@ -293,23 +322,8 @@ def _run(league, graph, parts, pv, team_ids) -> Evaluated:
         {t: decimal_of(totals[t]) for t in team_ids},
         incomplete(graph, parts, pv),
         outputs,
+        message,
     )
-
-
-def run(league, graph, parts, pv, team_ids) -> Evaluated:
-    """``graph`` worked out for every team. A graph that cannot be worked out (a number grows too
-    large, a forged setting) gives the totals of the bundled graph and says why in ``error``."""
-    try:
-        return _run(league, graph, parts, pv, team_ids)
-    except EVALUATION_ERRORS as error:
-        fallback = adopting.adopt(bundled.default_definition(league), league, parts)
-        done = _run(league, fallback, parts, pv, team_ids)
-        done.error = (
-            str(error)
-            if isinstance(error, NodeError)
-            else f"The graph could not be worked out ({type(error).__name__}: {error})."
-        )
-        return done
 
 
 def evaluate(league, graph=None) -> Evaluated:
