@@ -380,6 +380,7 @@ LOCKED = frozenset(
         "tournament:team_event_cancel",
         "tournament:team_event_reinstate",
         "tournament:team_event_discard",
+        "tournament:team_event_take_back",
         "tournament:team_event_delete",
         "tournament:team_event_people",
         "tournament:team_event_publish",

@@ -72,6 +72,13 @@ class _EventAccessMixin(CapabilityRequiredMixin):
     def can_edit(self, event) -> bool:
         return can_edit_event(self.staff, event, editable=self.editable_leagues)
 
+    def may_publish(self, event) -> bool:
+        """Publishing and taking back stay with the caller's own leagues, even though one event
+        at a time may be edited across leagues (with a confirmation): a host may any event,
+        anyone else the events that touch a league they schedule."""
+        mine = {league.pk for league in self.editable_leagues}
+        return self.is_host or bool(event_league_ids(event) & mine)
+
     def event_queryset(self):
         return self.tournament.team_events.prefetch_related(
             "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
@@ -297,8 +304,8 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             )
         messages.success(
             request,
-            f"Added {len(created)} draft calendar item{'s' if len(created) != 1 else ''}. "
-            "Publish them when they are final.",
+            f"Added {len(created)} calendar item{'s' if len(created) != 1 else ''}, not published "
+            "yet. Publish them when they are final.",
         )
         return redirect(safe_next_url(request) or self.url("tournament:calendar"))
 
@@ -329,7 +336,10 @@ class _EventObjectMixin:
         line = {
             "state": state,
             "label": publish_state.STATE_LABELS[state],
+            "tone": publish_state.STATE_TONES[state],
             "publish_url": self.url("tournament:team_event_publish") + f"?event={event.pk}",
+            "take_back_url": self.url("tournament:team_event_take_back", pk=event.pk),
+            "may_publish": self.may_publish(event),
             "discard_url": self.url("tournament:team_event_discard", pk=event.pk),
         }
         if state == publish_state.CHANGED:
@@ -354,8 +364,9 @@ class _EventObjectMixin:
 class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, TemplateView):
     """The calendar item page in edit mode (P-C16', AUD-4, AUD-5 b): the same template and the
     same write path with one item, the event at its time, drawn in the small calendar where it is
-    dragged and resized (its Day and From-to follow). The title's badge says what people see; the
-    status line offers "Publish the change" and "Discard the change"."""
+    dragged and resized (its Day and From-to follow). The title's pill says what people see; the
+    status line offers "Reset to published version", the action row Publish ("Publish the change") and
+    Unpublish."""
 
     edit = True
     required_caps = Cap.SCHEDULE_EDIT
@@ -555,7 +566,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
 
 
 class TeamEventDiscardView(_EventObjectMixin, _EventAccessMixin, View):
-    """ "Discard the change": the working values go back to what people see (a red confirmation
+    """ "Reset to published version": the working values go back to what people see (a red confirmation
     on the edit screen names each value). POST only; one audited write."""
 
     http_method_names = ["post", "options"]

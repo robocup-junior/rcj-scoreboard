@@ -38,6 +38,11 @@
   const CSRF = root.dataset.csrf;
   let D = JSON.parse(document.getElementById('cal-data').textContent);
   const INIT = JSON.parse(document.getElementById('cal-state').textContent);
+  /* The publish state in words (V8-16): the colour or pattern alone is not enough. The page gives
+     core.publish.state.STATE_LABELS ({% publish_words %}); a match's never-published state is
+     'internal'. Published and unchanged, what every read-only calendar shows, goes without saying. */
+  const PUB_LABELS = JSON.parse(document.getElementById('publish-words').textContent);
+  const PUB_WORDS = { draft: PUB_LABELS.draft.toLowerCase(), internal: PUB_LABELS.draft.toLowerCase(), changed: PUB_LABELS.changed.toLowerCase() };
   let WIN = WINDOW ? INIT.window : null;
 
   const S = {
@@ -175,7 +180,7 @@
      tick, select}) -> {ok, silence, published, value, tick}. */
   function ask(lines, o) {
     const ticks = [];
-    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + " 'published, changed since' and the teams are told at Publish" });
+    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + ` '${PUB_WORDS.changed}' and the teams are told at Publish` });
     if (o.tick) ticks.push({ key: 'tick', label: o.tick.label });
     const opts = {
       title: o.title, action: o.button, cancel: o.cancel, danger: !!o.strong, frame: root, ticks,
@@ -642,7 +647,7 @@
     }
     drawProposed(body, day, cols, side);
     const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
-    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
+    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + pubNote(e, ' · ') + peopleTitle(e.people);
     function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
       const ed = e.edit && e.segments.length === 1 && !WINDOW;
       wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
@@ -706,9 +711,9 @@
         const px = (seg.end - seg.start) * PXM - 1;
         body.append(wireEvent(h('div', { class: 'cal2-ev cal2-card' + (px < 30 ? ' tight' : '') + (missingSeats(e) ? ' short' : '') + (e.edit && e.segments.length === 1 ? '' : ' fixed') + evClass(e),
           role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
-          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + peopleTitle(e.people),
+          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + pubNote(e, ', ') + peopleTitle(e.people),
           title: evTitle(e, seg), style: eventStyle(e) + ';' + box },
-        e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, D.by === 'location' ? t : null));
+        e.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, D.by === 'location' ? t : null));
       }
     }
     const lane = events.filter(({ e }) => inLane(e, ids));
@@ -717,10 +722,10 @@
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
       const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + evClass(e),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
-        'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
+        'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + pubNote(e, ', '),
         title: e.kind === 'count' ? e.kindLabel : evTitle(e, seg),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
-      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
+      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
       wireEvent(el, e, seg);
       if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
         el.addEventListener('click', () => { location.href = e.url; });
@@ -740,7 +745,7 @@
         'aria-label': m.code + (m.cancelled ? ' (cancelled)' : '') + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
         title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
         style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1 + L.i * w) + 'px;width:' + (w - 1) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
-      m.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(m, m.start, m.code, px, w));
+      m.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : null, ...cardBody(m, m.start, m.code, px, w));
       wireItem(el, key, m.url, !!m.url);
       if (m.edit && !WINDOW) {
         el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key }, el));
@@ -832,8 +837,6 @@
     window.rcj.dialog.info({ title: it.scope ? it.name : teamsText(it), lines, anchor, action: 'Close' });
   }
 
-  /* The publish state in words (V8-16): the colour or pattern alone is not enough. */
-  const PUB_WORDS = { internal: 'internal, not published', changed: 'published, with changes not published' };
   function pubNote(m, sep) { return PUB_WORDS[m.pub] ? sep + PUB_WORDS[m.pub] : ''; }
 
   /* ---- selection ---- */
@@ -1907,7 +1910,7 @@
     relayout: () => { if (S.view === 'calendar') renderGrid(); },
   };
 
-  /* ---- the Publish button (step 8): publish, make internal or the placeholders of the selection ---- */
+  /* ---- the Publish button (step 8): publish, unpublish or the placeholders of the selection ---- */
   (function wirePublish() {
     // One Publish button, as big as the others in the bar; what to do opens from it as a small menu.
     const box = $('[data-calendar-publish]');
@@ -1944,7 +1947,7 @@
     const warning = (action) => {
       const sel = picked(), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
       if (action === 'unpublish' && live.length) {
-        return `${live.length} published match${live.length === 1 ? '' : 'es'} (${names(live)}) become internal: teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
+        return `Unpublish ${names(live)}? Teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
       }
       return '';
     };
@@ -1953,7 +1956,8 @@
       open(false);
       if (action === 'publish') { openPublishPopup(selected); return; }
       const ask = warning(action);
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), 'Make them internal', { anchor: go }); else run(action, selected);
+      const label = selected.length === 1 ? 'Unpublish it' : 'Unpublish them';
+      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), label, { anchor: go }); else run(action, selected);
     }));
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */
@@ -1967,13 +1971,18 @@
         info = r.json;
       } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; }
       if (!info.items.length) { toast('Nothing to publish: the selected items are published and unchanged.', 'ok'); return; }
+      // PB-01: an item without a location is a warning, never a refusal.
+      const noPlace = info.items.map((i) => i.no_location).filter(Boolean);
+      if (noPlace.length && !(await ask(noPlace, { button: 'Publish without location' })).ok) return;
       const dlg = $('#cal2-publish');
       const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
-      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'change' : 'changes');
+      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'item' : 'items');
       $('[data-pub-warning]').hidden = !urgent.length;
+      // A match is named with its matchup as the public will see it once published (PB-018).
+      const named = (i) => i.code + (i.public ? ' (' + i.public + ')' : '');
       $('[data-pub-urgent]').replaceChildren(...urgent.map((i) => h('li', {},
-        i.code + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
-      $('[data-pub-others]').replaceChildren(...others.map((i) => h('li', {}, i.code + ' ' + i.what + '.')));
+        named(i) + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
+      $('[data-pub-others]').replaceChildren(...others.map((i) => h('li', {}, named(i) + ' ' + i.what + '.')));
       $('[data-pub-note]').textContent = urgent.length
         ? 'Waiting for batching holds the notice until the end of the batching window, which may be after these start.'
         : 'Teams and followers are told in one notice per person once the batching window ends, unless you choose otherwise.';
