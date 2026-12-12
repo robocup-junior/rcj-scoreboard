@@ -108,15 +108,6 @@ class Interview(InterviewSettings):
         related_name="interviews",
     )
     name = models.CharField(max_length=120, default="Interview")
-    #: How its interviewers' scores give the interview's points: the tournament's own copy of a
-    #: library graph, or none (the bundled graph, ``documents.graphs.bundled``).
-    scoring_graph = models.ForeignKey(
-        "documents.ScoringGraph",
-        null=True,
-        blank=True,
-        on_delete=models.RESTRICT,
-        related_name="interviews",
-    )
     calendar_items = models.ManyToManyField(
         "core.TeamEvent", blank=True, related_name="interview_sources"
     )

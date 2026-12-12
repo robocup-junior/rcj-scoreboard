@@ -43,15 +43,6 @@ class Document(models.Model):
     )
     #: The league whose teams hand the document in: a document has exactly one.
     league = models.ForeignKey("core.League", on_delete=models.CASCADE, related_name="documents")
-    #: How its reviewers' scores and the late penalty give the document's points: the tournament's
-    #: own copy of a library graph, or none (the bundled graph, ``documents.graphs.bundled``).
-    scoring_graph = models.ForeignKey(
-        "documents.ScoringGraph",
-        null=True,
-        blank=True,
-        on_delete=models.RESTRICT,
-        related_name="documents",
-    )
     #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
     name = models.CharField(max_length=120, blank=True, default="")
     #: What the team reads on its form (sanitized rich text, ``core.richtext``).
@@ -227,9 +218,8 @@ class DocumentSettings(models.Model):
 
 
 class RankingSettings(models.Model):
-    """One league's ranking settings: the Overall graph that turns its documents, interviews and
-    stages into one ranking score (``documents.graphs.overall``). No row, or no graph: the bundled
-    graph of the sport, built from the league's parts."""
+    """One league's ranking settings: its scoring graph (``documents.graphs``), a copy of a library
+    graph. No row, or no graph: the bundled graph of the league's kind, built from its parts."""
 
     league = models.OneToOneField(
         "core.League", on_delete=models.CASCADE, related_name="ranking_settings"

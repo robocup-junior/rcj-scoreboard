@@ -1,103 +1,102 @@
 # Scoring graphs (design)
 
-Lands [Shape 12](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/12) of Prehistoriq. Branch `feat/scoring-graphs`. Plan: [../plans/2026-12-12-scoring-graphs.md](../plans/2026-12-12-scoring-graphs.md). The mock-up the user and dbscoach saw is `prototypes/shape-12-scoring-graphs/` (outside the repo, throwaway).
+Lands [Shape 12](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/12) of Prehistoriq. Branch `feat/scoring-graphs`. Plan: [../plans/2026-12-12-scoring-graphs.md](../plans/2026-12-12-scoring-graphs.md). The mock-up the user and dbscoach saw is `prototypes/shape-12-scoring-graphs/` (outside the repo, throwaway); the layout below follows the user's later feedback and wins over it.
 
 ## Intent
 
-Code fixes how a team's score is built from reviews, interviews and ranking parts: a trimmed per-question average with a late penalty for documents, the same average for interviews, Weighted / Sum of points for the league's documents, and a hand-written Overall formula in Rescue and in Soccer. Any other rule needs a code change. The rule graph editor of #595 already lets an organizer wire scoring from inputs and operators. This change uses it for these scores, with only the node kinds they need, and **replaces** the fixed settings: no second way of computing stays.
+Code fixed how a team's score is built from reviews, interviews and ranking parts: a trimmed per-question average with a late penalty for documents, the same average for interviews, Weighted / Sum of points for a league's documents, and a hand-written Overall formula in Rescue and in Soccer. Any other rule needed a code change. Now **one graph per league** says how every source of scores becomes the ranking score. It is edited with the rule graph editor of #595, with only the node kinds these scores need, in one place: the **Scoring graph tab of the league's Ranking page**. The fixed settings are gone; no second way of computing stays.
+
+## Layout (user's decision, 2026-12-12)
+
+- One graph per league (`RankingSettings.scoring_graph`, a `ScoringGraph` row of the tournament). It is edited only on the **Scoring graph** tab of the Rescue and the Soccer Ranking page. There are no graph pickers or "Edit graph" buttons on document or interview pages, and no tournament list page of graphs.
+- Every source that yields scores is a node of that graph: each document and each interview (its judges' form and its penalty), each run stage, the Technical Challenge, the Soccer gameplay place, typed-in scores. The host builds intermediate scores from them up to the final score.
+- **Overall tab**: a short summary of how the overall score is made, expandable (`<details>`) to the detailed description (parts, status, weights, normalization, problems), and a link to the Scoring graph tab. Only there. Every other tab (Runs, Matches, Documents, Interviews) shows the plain results of its category and nothing about the graph.
+- **Site library**: one library (site admin page) holding several ranking graphs, each tagged with the catalog league it belongs to (`ScoringGraph.league_kind`, a `core.league_catalog` key such as `rescue_line` or `soccer_infrared`). A league starts from the library graph of its catalog league (copied into the league); a league whose kind has no row uses the bundled graph of its sport. "Update from library" resets the league's graph to its library graph.
 
 ## Must-haves and where they land
 
 | # | Must-have | Where |
 |---|---|---|
-| 1 | Each document and interview has a small graph for how its reviewers' or interviewers' scores combine | `ScoringGraph` kind `document` / `interview`, chosen per document / interview (`Document.scoring_graph`, `Interview.scoring_graph`); node kinds `form`, `avg`, `trim`, `median` |
-| 4 | Reuses the editor of #595, with only the node kinds these scores need | the editor moved to `core/rule_graph/` and serves both; node types carry `scopes`; the palette of a graph shows only its scope's types |
-| 5 | The graphs replace today's fixed settings; bundled graphs compute today's formulas | `RankingSettings.documents_mode / normalize_to_best / overall` and `Document.ranking_weight` are gone, so are the old formulas; bundled graphs in `documents/graphs/bundled.py` |
-| 7 | Site library with copies per tournament | `ScoringGraph.tournament` NULL = library; copies keep `source`; Update from library, Copy, Delete as for Rescue rule sets |
-| 9 | The Overall graph has one node per part (document, interview, run stage); stages can be added or removed; unwired or missing parts are flagged | node `part`; the "League parts" card and the problem list (`overall.part_problems`) |
-| 12 | Weight and normalization per part: none, to the maximum, to the best team or per group | node `weighted` (weights) and `normalize` (none / max / best); **per group: see decision 5** |
-| 13 | Parameters for inputs the judges can make are nodes | node `penalty_percent` (the host's / late penalty percent of a hand-in), and `hand` (Soccer's hand-entered scores) |
-| 14 | Connect forms to combining forms filled by different judges: aggregation nodes | node `form` (the judges' scores per rubric question) into `avg` / `trim` / `median` |
+| 1 | A graph for how reviewers' or interviewers' scores combine | per document / interview: `form` -> `avg` / `trim` / `median` chains inside the league graph |
+| 4 | Reuses the editor of #595 with only the node kinds these scores need | editor moved to `core/rule_graph/`; node types carry `scopes`; the palette shows the scope's types |
+| 5 | Graphs replace today's fixed settings; bundled graphs compute today's formulas | old settings and code deleted; `documents/graphs/bundled.py`; one-off parity proof (PR body) |
+| 7 | Site library with copies per tournament | one site library, rows tagged with a league kind; a league's graph is its copy |
+| 9 | One node per part; stages can come and go; unwired or missing parts flagged | node `part` / `form` per part, the "League parts" card, `part_problems` |
+| 12 | Weight and normalization per part: none, to the maximum, to the best team or per group | nodes `weighted`, `normalize`. **Per group: see decision 5** |
+| 13 | Judges' inputs as nodes | `form`, `penalty_percent`, `hand` |
+| 14 | Forms into aggregation nodes | `form` into `avg` / `trim` / `median` |
 
-Must-haves 2, 3, 6, 8, 10 and 11 are removed from the shape (folded into the ones above).
+## Decisions
 
-## Decisions (mine, recorded; the first six are the mock-up's open questions with the defaults I was told to use)
-
-1. **Judge form node.** One `form` node gives the whole rubric: output `scores` (every question's list of judges' scores, one wire type "Judges' scores") and `max` (the rubric total). Not one port per question, and not a node per question. *Deviation from "one port per rubric question":* a library graph must work for any rubric, and ports tied to question ids cannot. Per-question wiring (a different rule for one question) is not offered. A graph that needs it is a later change.
-2. **A removed part is a note that counts 0**, not an error: its node stays, flagged, until taken out; the part values 0.
-3. **Soccer's hand-entered scores** (sportsmanship, community, the interview override) are `hand` input nodes (`key`, `max`).
-4. **Documents are one part each** in the Overall graphs (Rescue and Soccer). Interviews are one part ("Interviews"): the average of the counting interviews' shares of their rubric maximum, as today.
-5. **Per-run / per-group normalization stays in the stage's ranking config** (Runs tab: `RescueRankingConfig`). The run stage part gives the stage's score as that config makes it (the mean of normalized runs 0..100; for "sum of runs", the share of the best team). The Overall `normalize` node has none, to the maximum and to the best team. "Per group" is therefore **not an Overall node mode**: it is a property of a stage's runs, and the part node's face says how its stage normalizes. Open item for the user (must-have 12 names it).
+1. **Judge form node: one port per rubric question, plus the whole rubric** (user, reverses my earlier default). A `form` node belongs to one document or interview (`settings.part`). Ports: `scores` (the whole rubric: one row of judges' scores per question), `max` (the rubric total) and one port `q.<key>` per rubric question (a one-question rubric, so a single question can get its own rule). The bundled graphs use `scores`, so they stay small and fit any rubric. The question list lives in the node (`settings.questions`: `key`, `label`, `top`, kept in step with the rubric by "Add the missing parts").
+2. **A question added to or removed from a rubric** is handled like a part: a question the node lacks is a note ("not in the graph"; "Add the missing parts" adds its port, unwired); a question the rubric no longer has keeps its port (links stay valid), gives no scores, counts 0 and is a flagged note until the host takes it out.
+3. **A removed part counts 0 and is flagged**, not an error: its nodes stay until taken out.
+4. **Documents and interviews are one part each** (user). The bundled graphs wire the interviews into a Mean node, which is today's rule (the average of the counting interviews' shares); a host can wire them separately. Typed-in scores are `hand` nodes.
+5. **Per-run / per-group normalization stays in the stage's ranking config** (Runs tab). The run stage part gives the stage's score as that config makes it. `normalize` offers none, to the maximum, to the best team. "Per group" is not an Overall mode: it is a property of a stage's runs. Open item for the user (must-have 12 names it).
 6. **Weights live in one `weighted` node**: percent (the check notes when wired parts do not add up to 100) or points (plain factors).
-7. **Every number is exact**: the graphs evaluate with exact fractions. A document's score is rounded to 0.01 (half to even, as `Decimal.quantize` did); an Overall total is kept unrounded and shown to two decimals as before.
-8. **No graph chosen = the bundled graph**, computed in memory; no row is written on a read. Choosing "Edit graph" makes the tournament's copy and links it.
-9. **Overall graphs are per league and have no site-library row.** The parts differ per league (its stages, documents), so the bundled Overall graph is *built from the league's parts* (`overall.default_graph`) and saved as the league's own `ScoringGraph(kind=overall)` when edited. "Reset to the bundled graph" is the Update-from-library of an Overall graph. *Deviation from "site library for every graph":* only document and interview graphs have library rows. Open item.
-10. **A part with no value counts 0 and flags the team incomplete**, as today ("no scored document", "no runs in ...", "no interview score", "no gameplay place"); the graph does not know "incomplete", the part provider does.
-11. **Graph choice is on the document and the interview**, not on their types/templates: a document made from a type starts with no graph (the bundled one).
-12. **Old data is not converted** (nothing is deployed): the migrations are folded into `0001_initial`, local demos are rebuilt.
-13. **Parity is a one-off proof, not a test** (user decision on #595): before the old code is removed, a script compares the old functions with the bundled graphs over generated data; its result goes into the PR body; then the old code and the script go. The tests keep literal, hand-computed scores for each bundled graph plus a load + check smoke test.
-14. **Not built**: the prototype's "Try other settings" shortcut panel and its league-changes simulator; the real "League parts" card and "Try these changes" table replace them.
+7. **Exact numbers**: graphs evaluate with exact fractions. Today's roundings are explicit `Round` nodes (decimals, half to even) in the bundled graphs: a document's or interview's points to 0.01, the interviews' average share to 0.01, Soccer's interview points to 0.01. An Overall total is not rounded.
+8. **No graph chosen = the bundled graph** of the league's kind, built in memory from the league's parts; no row is written on a read. The first edit saves the league's copy.
+9. **Library rows are tagged with a catalog league; one library for all.** A library graph is written for a typical league of its kind: its part nodes use role keys (`run#1`, `challenge#1`, `document#1`.., `interview#1`.., `gameplay`). Starting a league from it ("adopting") rebinds the roles to the league's real parts in order, deletes the chains of roles the league has no part for (and what only they fed), and adds unwired chains for league parts the graph lacks; question lists are read from the rubrics.
+10. **Interviews are one part each**; a league with no counting interview has none, and Soccer's typed-in interview score then stands alone (see `hand`'s optional `else` input).
+11. **Old data is not converted** (nothing deployed): migrations are folded into `0001_initial`, local demos are rebuilt.
+12. **Parity is a one-off proof, not a test**: before deleting the old code (`origin/main` still has it) the bundled graphs were compared with the old functions over generated data; the result is in the PR body. The tests keep literal hand-computed scores for each bundled graph plus a load + check test.
+13. **Not built**: the prototype's "Try other settings" panel and league-changes simulator; the League parts card and "Try these changes" replace them.
 
 ## Node kinds
 
-Link types: `number`, `yesno` (as in the rule graph) and new **`scores`** (the judges' scores: per question, a list of numbers). Port shape `row` (a column of numbers, one per rubric question) is the existing mechanism.
+Link types: `number`, `yesno` and **`scores`** (the judges' scores: per question, a list of numbers). A column (`row` shape) is one number per rubric question.
 
-A node type lists the **scopes** it may be used in. Scopes are the graph's `league` key: Rescue judging uses `line`, `maze`, `simulation`; scoring graphs use `document`, `interview`, `overall`. The existing types keep their scopes (judging); `number add subtract multiply divide min max round sum` are also in the three scoring scopes. A node whose type is not in the graph's scope is a check error (`wrong-scope`), so the palette and the check agree.
+Graph scope is `graph["league"] == "ranking"`; a node type lists the scopes it may be used in (`line`, `maze`, `simulation` for Rescue judging, `ranking` for scoring graphs). `number add subtract multiply divide min max round sum` are in both. A node outside the graph's scope is the check error `wrong-scope`.
 
-| type | scopes | group | ports | settings | what it does |
-|---|---|---|---|---|---|
-| `form` | document, interview | Input | out `scores` (scores), out `max` (number) | none | the rubric as the judges filled it in |
-| `penalty_percent` | document | Input | out `percent` | none | the team's penalty percent (late hand-in, or set by the host); 0 without a hand-in |
-| `avg` | document, interview | Combine judges | in `scores` 1..1 (scores); out `value` (number, row) | none | per question the plain average of the judges' scores, at most the question's top |
-| `trim` | same | Combine judges | as `avg` | `drop` (int ≥ 1, default 1), `from` (int ≥ 1, default 5) | per question the average without the `drop` highest and lowest, when there are at least `from` judges and more than `2 * drop`; else the plain average. Today: drop 1, from 5 |
-| `median` | same | Combine judges | as `avg` | none | per question the median |
-| `penalty` | document | Numbers | in `score`, in `percent`; out `result` | none | `score * (100 - percent) / 100` |
-| `part` | overall | Input | out `score`, out `max` | `part` (the part's key), `unit` | the final score of one part of the league: a document, the interviews, a run stage, a Technical Challenge, the Soccer gameplay place; `max` is its rubric maximum where it has one, else 0 |
-| `hand` | overall | Input | out `value` | `key`, `max` | a score the organizer types in per team (Soccer) |
-| `allstages` | overall | Input | out `score` | `combine`: average / sum | the average or sum of the score of every run stage the league has |
-| `normalize` | overall | Overall | in `value` 1..1, in `maximum` 0..1; out `normalized` | `mode`: none / max / best; `maximum` (number); `to` (number) | none: the value; max: `value / maximum * to` (the wired maximum, else the setting); best: `value / best team's value * to`; 0 when the divisor is 0 |
-| `places` | overall | Overall | in `place`; out `points` | `top` ("30, 27, 25"), `base` (28) | Soccer's Table 1: the listed points for the first places, then `max(0, base - place)`; no place: 0 |
-| `weighted` | overall | Overall | in `in.<key>` 0..1 per entry; out `total` | `mode`: percent / points; `entries`: rows `{key, label, weight}` | percent: the sum of `weight / 100 * value`; points: the sum of `weight * value` |
-| `result` | all three | Final | in `score` 1..1 | none | the number the team gets; exactly one |
+| type | ports | settings | what it does |
+|---|---|---|---|
+| `form` | out `scores` (scores), out `max` (number), out `q.<key>` (scores) per question | `part` (`document:<pk>` / `interview:<pk>`), `questions` rows `{key, label, top}` | the rubric of one document or interview as its judges filled it in, for the team |
+| `penalty_percent` | out `percent` | `part` | the team's penalty percent for that document (late hand-in, or set by the host); 0 for an interview |
+| `avg` / `median` | in `scores` 1..1; out `value` (number, row) | none | per question the plain average / median of the judges' scores, at most the question's top |
+| `trim` | same | `drop` (>= 1), `from` (>= 1) | per question the average without the `drop` highest and lowest when there are at least `from` judges (and more than `2 * drop`), else the plain average. Today: drop 1, from 5 |
+| `penalty` | in `score`, in `percent`; out `result` | none | `score * (100 - percent) / 100` |
+| `part_score` | in `value` 1..1; out `value` | `part` | passes its input on; its value is *the score of that document or interview*, the number the Documents and Interviews pages and the review pages show |
+| `part` | out `score`, out `max` | `part` (`stage:<pk>`, `gameplay`), `unit` | the final score of a run stage, the Technical Challenge or the Soccer gameplay place; `max` is 0 |
+| `hand` | in `else` 0..1; out `value` | `key`, `max` | a score typed in per team; when none is typed, the wired `else` value (Soccer's interview), else 0 |
+| `allstages` | out `score` | `combine` | the average or sum of every run stage's score |
+| `mean` | in `terms` 1..*; out `out` | none | the average of the wired numbers |
+| `round` | in `in`; out `out` | `decimals` (0 to 6, default 0), `mode` (`up` default, or `even`) | rounds; the bundled graphs use `even` at 2 decimals |
+| `normalize` | in `value`, in `maximum` 0..1; out `normalized` | `mode` none / max / best, `maximum`, `to` | none: the value; max: `value / maximum * to` (wired maximum, else the setting); best: `value / best team's value * to`; 0 when the divisor is 0 |
+| `places` | in `place`; out `points` | `top`, `base` | Soccer's Table 1 |
+| `weighted` | in `in.<key>` 0..1 per entry; out `total` | `mode`, `entries` | percent: `sum(weight / 100 * value)`; points: `sum(weight * value)` |
+| `result` | in `score` 1..1 | none | the ranking score; exactly one |
 
-`final` (rescue) stays the Final of judging graphs; `result` is the Final of scoring graphs. Wiring a column (the per-question values) into `result` is the existing `column-at-final` error.
+`final` (Rescue judging) is unchanged. `number add subtract multiply divide min max sum` are as in the rule graph.
 
 ## Engine
 
-`core.rule_graph.evaluate.evaluate_scores(graph, runs, *, strict=False) -> {team key: Fraction}`. `runs` is `{team key: {input node id: value}}`: the values of the input nodes of one team, produced by the domain's providers:
+`core.rule_graph.evaluate.evaluate_scores(graph, runs, *, strict=False, node_outputs=None) -> {team key: Fraction}`. `runs` is `{team key: {input node id: value}}`:
 
-- `form`: `{"questions": [{"ratings": [Fraction, ...], "top": Fraction}, ...], "max": Fraction}`
-- `penalty_percent`: `Fraction` (0 to 100)
-- `part`: `{"score": Fraction | None, "max": Fraction | None}`; `hand`: `Fraction | None`; `allstages`: `Fraction | None`
-- `None` reads as 0 everywhere (as an unrecorded time does in judging).
+- `form`: `{"questions": [{"key": str, "ratings": [Fraction, ...], "top": Fraction}, ...], "max": Fraction}` (rubric order; a port `q.<key>` for a key not in `questions` is an empty question)
+- `penalty_percent`: `Fraction`; `part`: `{"score": Fraction | None, "max": Fraction | None}`; `hand`: `Fraction | None`; `allstages`: `Fraction | None`. `None` is 0.
 
-All teams are evaluated together, node by node, because `normalize` in mode `best` compares a team with the others. The existing exact-fraction machinery (Kahn order, columns, `_lift`, size limits) is reused. `core.rule_graph.dryrun.problems` dry-runs a scoring graph on synthetic runs (strict).
+All teams are evaluated together (Normalize to the best team compares them). `node_outputs` pins and returns node values (used for gameplay overrides, the review breakdown and `part_score`).
 
 ## Domain (`documents/graphs/`)
 
 | module | holds |
 |---|---|
-| `bundled.py` | the graphs as builder functions and `LIBRARY` (the library rows: name, kind, year, notes, definition); `default_definition(kind)`; `overall_graph(sport, parts, weights=None)` |
-| `library.py` | library rows, `load_bundled`, `copy_one`, `copy_to_tournament`, `copy_in_library`, `update_from_library`, `used_by`, `free_name` (as `rescue/rules/library.py`) |
-| `rubric.py` | `RubricInput` of a document or an interview: each team's judges' scores and penalty; `scores(item)` = `{team_id: {"score", "reviewed", "max_points"}}` through the graph; the preview of a draft graph |
-| `overall.py` | the league's parts (`Part`), their values per team, the graph of a league (its own or the bundled one), `compute`, `sync_parts` (add unwired nodes for new parts), `part_problems` (not counted, removed) |
-| `views.py`, `urls.py` | the Scoring graphs pages and the editor |
+| `bundled.py` | graph builders; `LIBRARY` (one row per selectable catalog league: name, `league_kind`, year, definition with role keys); `default_definition(league_kind_or_type)`; `chain_for(...)` the node chain of a document or an interview |
+| `adopt.py` | `adopt(definition, league)`: rebind roles, delete chains without a part, add chains for new parts, read rubric questions |
+| `parts.py` (or in `overall.py`) | the league's parts (`document:<pk>`, `interview:<pk>`, `stage:<pk>`, `gameplay`), their values per team, the missing flags |
+| `rubric.py` | `scores_for_document(document)`, `scores_for_interview(interview)`, `breakdowns(document)` as today (same result shapes), now read from the league graph's `part_score` nodes |
+| `overall.py` | the league's graph (`graph_of`), `evaluate(league)` totals and incomplete flags, `sync_parts`, `part_problems` (not counted, removed part, question added or removed), `part_status`, `part_weights` |
+| `library.py` | the library, `load_bundled`, `copy_to_league`, `update_from_library`, `ensure_graph(league)` |
+| `tab.py`, `views.py`, `urls.py` | the Scoring graph tab (editor of one league's graph, "Try these changes", League parts card, Start from a library graph / Update from library) and the site library pages |
 
-`documents.scoring.compute_document_scores` and `interviews.scoring.compute_interview_scores` keep their signatures and their result shape; `rescue.ranking_overall.compute_overall` and `soccer.results.award_ranking.award_ranking` keep their rows, their incomplete flags and their ranking order; only their totals now come from the graph.
-
-## The bundled graphs
-
-- **Document · trimmed average per question, late penalty** (the default): `form.scores -> trim(drop 1, from 5) -> sum -> min(form.max) -> penalty(percent from penalty_percent) -> result`.
-- **Document · plain average, late penalty**: the same with `avg`. **Document · drop highest and lowest, always**: `trim` with from 3.
-- **Interview · trimmed average per question** (the default): `form.scores -> trim -> sum -> min(form.max) -> result`.
-- **Rescue Overall** (built per league): one `part` per run stage, Technical Challenge, document and (when it counts or has a weight) the interviews; documents and interviews through `normalize(max, to 100)`; one `weighted` (percent). Today's defaults: the first run stage 80, the documents together 20 (equal shares), the rest 0.
-- **Soccer Overall** (built per league): `part` gameplay place -> `places`; documents -> `normalize(max)` -> `weighted` (percent, equal) -> `normalize(max 100, to 13)`; the interview part -> `normalize(max 100, to 5)`; `hand` sportsmanship (3) and community (5); one `weighted` (points, factors 1) -> `result`.
+The bundled graphs (document chain: `form.scores -> trim(drop 1, from 5) -> sum -> min(form.max) -> penalty(percent) -> round(2, even) -> part_score -> normalize(max = form.max, to 100)`; interview chain: the same without the penalty): Rescue: documents' normalized values into a `mean`, interviews' into a `mean` then `round(2, even)`, run stages and the Challenge straight, all into one percent `weighted` (today's defaults: the first run stage 80, the documents 20, the rest 0) -> `result`. Soccer: `part gameplay -> places`; documents' mean -> `normalize(max 100, to 13)`; interviews' mean -> `round(2)` -> `normalize(max 100, to 5)` -> `round(2)` feeding a `hand` interview's `else`; `hand` sportsmanship (3) and community (5); one points `weighted` (factors 1) -> `result`.
 
 ## Tests
 
-Per the repo rules: each rule once, at the lowest level. Engine node kinds: pure tests with literal hand-computed numbers. Each bundled graph: a few literal scores (arithmetic in a comment) and a load + check test. Library, editor and pages: one view test each; the browser test only for what JS adds (adding a node and saving). The old-vs-graph comparison is a one-off script whose result is in the PR body; no oracle of the old formulas stays in the tests.
+Per AGENTS.md: engine node kinds, pure, literal hand-computed numbers; each bundled graph: a few literal scores and load + check + dry-run; adoption (rebind, delete, add), part problems, library and tab pages as view tests; one browser test. The old-vs-graph comparison is a one-off outside the repo; its result is in the PR body.
 
 ## Open items for the user
 
-- "Per group" normalization (decision 5) and no Overall rows in the site library (decision 9).
-- Existing tournaments keep no graph row: they score with the bundled graphs until someone edits one.
+- "Per group" normalization (decision 5).
+- A league whose catalog kind has several library rows starts from the first; choosing another is on the tab ("Start from another library graph").
+- Existing tournaments keep no graph row until someone edits; they score with the bundled graph.

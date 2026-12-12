@@ -1,8 +1,10 @@
-"""Scoring graphs: how reviewers' scores, documents, interviews and ranking parts add up to a score.
+"""A league's scoring graph: how its documents, interviews, run stages and typed-in scores add up
+to the ranking score.
 
-``tournament`` NULL is the site library; otherwise the row is the tournament's own copy, which a
-document, an interview or a league's Ranking page uses. Editing a copy never touches the library row
-and the other way round; "Update from library" is the way back (``documents.graphs.library``).
+``tournament`` NULL is the site library, one row per graph, tagged with the catalog league it
+belongs to (``league_kind``). Otherwise the row is a league's own copy (``RankingSettings``
+points at it). Editing a copy never touches the library row and the other way round; "Update from
+library" is the way back (``documents.graphs.library``).
 """
 
 from django.db import models
@@ -10,11 +12,6 @@ from django.db.models import Q
 
 
 class ScoringGraph(models.Model):
-    class Kind(models.TextChoices):
-        DOCUMENT = "document", "Document"
-        INTERVIEW = "interview", "Interview"
-        OVERALL = "overall", "Overall ranking"
-
     tournament = models.ForeignKey(
         "core.Tournament",
         null=True,
@@ -26,18 +23,20 @@ class ScoringGraph(models.Model):
     source = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
     )
-    kind = models.CharField(max_length=10, choices=Kind.choices)
+    #: The catalog league (``core.league_catalog`` key) the graph is for: the library graph a league
+    #: starts from is the one with its kind.
+    league_kind = models.CharField(max_length=40)
     year = models.PositiveSmallIntegerField()
     name = models.CharField(max_length=120)
     notes = models.TextField(blank=True)
-    #: The graph (``core.rule_graph``); its ``league`` key holds ``kind``.
+    #: The graph (``core.rule_graph``); its ``league`` key is ``"ranking"``.
     definition = models.JSONField(default=dict)
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["kind", "-year", "name"]
+        ordering = ["league_kind", "-year", "name"]
         constraints = [
             models.UniqueConstraint(
                 fields=["tournament", "name"],

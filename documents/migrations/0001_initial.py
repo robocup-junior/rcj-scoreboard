@@ -288,7 +288,7 @@ class Migration(migrations.Migration):
             name='ScoringGraph',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('kind', models.CharField(choices=[('document', 'Document'), ('interview', 'Interview'), ('overall', 'Overall ranking')], max_length=10)),
+                ('league_kind', models.CharField(max_length=40)),
                 ('year', models.PositiveSmallIntegerField()),
                 ('name', models.CharField(max_length=120)),
                 ('notes', models.TextField(blank=True)),
@@ -300,13 +300,8 @@ class Migration(migrations.Migration):
                 ('tournament', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='scoring_graphs', to='core.tournament')),
             ],
             options={
-                'ordering': ['kind', '-year', 'name'],
+                'ordering': ['league_kind', '-year', 'name'],
             },
-        ),
-        migrations.AddField(
-            model_name='document',
-            name='scoring_graph',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='documents', to='documents.scoringgraph'),
         ),
         migrations.AddField(
             model_name='rankingsettings',

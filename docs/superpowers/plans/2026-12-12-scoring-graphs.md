@@ -2,11 +2,9 @@
 
 Spec: [../specs/2026-12-12-scoring-graphs.md](../specs/2026-12-12-scoring-graphs.md).
 
-## Slices
-
-0. **Foundation (done first, one commit):** `rescue/rules/graph` -> `core/rule_graph`; the editor view and pop-ups (`editor_views`, `editor_forms`) and their templates (`templates/rule_graph/`) moved there with hooks (`scope_of`, `problems_of`, `used_by_names`, `try_it`, ...); Rescue keeps a thin `RescueEditorMixin`. `ScoringGraph` model and the three foreign keys, folded into the initial migrations.
-1. **Engine** (`core/rule_graph`): scopes, the node kinds of the spec, `evaluate_scores`, check, fields, summary, dry run, with pinned tests.
-2. **Domain, part A** (`documents/graphs/bundled.py`, `rubric.py`, `overall.py`): bundled graphs, providers, graph-based `compute_*` under new names; the one-off parity script over the old code.
-3. **Pages** (`documents/graphs/library.py`, `views.py`, urls, templates): site library page, tournament Scoring graphs page, the editor with "Try these changes" and (Overall) the League parts card, the graph pickers on the document and interview pages.
-4. **Cutover:** the callers use the graph functions; the old formulas, the old settings (model fields, Ranking page forms), their tests and the parity script go; the migrations are folded again; the Ranking pages show the graph card.
-5. **Review, demo, CI, PR.**
+1. **Foundation (done):** `rescue/rules/graph` -> `core/rule_graph`, editor hooks, `ScoringGraph` model.
+2. **First build (done, being reshaped):** node kinds, evaluator, per-document and Overall graphs, library and editor pages, cutover of the old formulas. Its parity run (0 mismatches) is superseded by step 5.
+3. **Rework to one graph per league** (user's decision): engine (per-part `form` with per-question ports, `part_score`, `mean`, `round` decimals), domain (one league graph, adoption of library graphs), pages (Scoring graph tab on the Ranking pages, one site library tagged with league kinds, no graph UI on document and interview pages), Overall summary collapsible, other tabs plain.
+4. **Tests:** pinned literal scores for each bundled graph, adoption, tab and library views, one browser test.
+5. **Parity again** on the reworked graphs against `origin/main`'s old functions (one-off, outside the repo); numbers go into the PR body.
+6. **Review, demo, CI, draft PR.**
