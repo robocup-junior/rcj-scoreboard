@@ -150,8 +150,10 @@ UNLINKED: dict[str, str] = {
         "and by the report's 'Schedule these matches' (templates/soccer/advance/report.html:62)"
     ),
     "soccer:stage_rest_clashes": (
-        "follow-up of Schedule automatically: opened by the result report's Resolve button "
-        "(templates/stage/autoplace_report.html:90)"
+        "follow-up of Schedule automatically and of a clash: opened by the result report's "
+        "Resolve button (templates/stage/autoplace_report.html) and by the Resolve of the "
+        "clash notices and their to-do (templates/components/clash_notice.html), which only "
+        "show while a team's matches clash; no permanent menu entry (SSC-024)"
     ),
     "tournament:stage_series": (
         "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "

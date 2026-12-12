@@ -506,6 +506,7 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
                 )
                 report.unplaced.append(outcome)
                 continue
+            report.event_overlaps += _event_overlaps(match, outcome, state)
             report.event_notes += _event_notes(
                 match,
                 outcome,
@@ -540,11 +541,11 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
     return report
 
 
-def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
-    """What the report says about events for one placement: an overlap it accepted (lunch) or
-    an event it kept the match clear of. Nothing is blocked either way."""
+def _event_overlaps(match, outcome, state) -> list[str]:
+    """The event overlaps a placement accepted (a lunch), in the ripple preview's words: the
+    report flags each with the same amber "Overlaps a calendar item"."""
     tz = outcome.start.tzinfo
-    notes = [
+    return [
         f"{match.code}: "
         + registry.sentence(
             registry.TEAM_EVENT_OVERLAP,
@@ -552,6 +553,12 @@ def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
         )
         for s, e in lunch_overlaps(match, outcome.start, state)
     ]
+
+
+def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
+    """The event a placement kept the match clear of, if one moved it later."""
+    tz = outcome.start.tzinfo
+    notes = []
     teams = (match.home_team_id, match.away_team_id)
     if any(state.team_events.get(t) for t in teams) or state.field_events:
         free = _earliest_slot(
