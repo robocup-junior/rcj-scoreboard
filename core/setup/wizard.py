@@ -109,7 +109,7 @@ STEPS: tuple[Step, ...] = (
         "stages",
         "Stages",
         "Each league plays a series of stages.",
-        pages=("stage_series", "league_list", "entry_list"),
+        pages=("stage_series", "entry_list"),
         needs=("leagues",),
         side="Leagues",
     ),
@@ -265,7 +265,7 @@ def page_url(tournament, pos: Position) -> str:
     if step.key == WALK:
         if pos.league:
             return reverse("tournament:league_edit", kwargs={"slug": slug, "abbrev": pos.league})
-        return reverse("tournament:league_list", kwargs={"slug": slug})
+        return reverse("tournament:dashboard", kwargs={"slug": slug})
     return reverse(step.url_name, kwargs={"slug": slug})
 
 

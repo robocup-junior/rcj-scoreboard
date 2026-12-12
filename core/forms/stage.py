@@ -14,6 +14,7 @@ from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
     KNOCKOUT_SINGLE_ROUND,
+    MAX_RR_LEGS,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -54,6 +55,12 @@ _STAGE_DEFAULT_NAMES = {
     STAGE_TYPE_SINGLE_ELIM: "Knockout",
 }
 
+#: The stage name's explanation, on the stage form and the wizard's Stages step.
+STAGE_NAME_HELP = (
+    "A stage is one phase of the league, such as Swiss or knockout; "
+    "its rounds are created inside it."
+)
+
 
 class StageForm(forms.ModelForm):
     """Stage name + type, plus the type's value on the one-to-one ``SoccerStageConfig``.
@@ -68,13 +75,13 @@ class StageForm(forms.ModelForm):
         choices=_STAGE_TYPE_CHOICES,
         widget=PickList(single=True, label="Stage type", attrs={"data-stage-type-select": ""}),
     )
-    rr_legs = forms.TypedChoiceField(
-        choices=SoccerStageConfig.RRLegs.choices,
-        coerce=int,
+    rr_legs = forms.IntegerField(
+        min_value=1,
+        max_value=MAX_RR_LEGS,
         required=False,
+        initial=1,
         label="Round-robin legs",
-        help_text="How many times each pair plays: single (1) or double (2).",
-        widget=PickList(single=True, label="Round-robin legs"),
+        help_text="How many times each pair plays: 1 single, 2 double, 3 triple, and so on.",
     )
     swiss_rounds = forms.IntegerField(
         min_value=1,
@@ -159,10 +166,7 @@ class StageForm(forms.ModelForm):
         self._set_up_feeds()
         self._set_up_source(league)
         name = self.fields["name"]
-        name.help_text = (
-            "A stage is one phase of the league, such as Swiss or knockout; "
-            "its rounds are created inside it."
-        )
+        name.help_text = STAGE_NAME_HELP
         if self.instance.pk is None:
             # Suggest a name on create only; an edit keeps the stored name required.
             name.required = False
@@ -170,6 +174,7 @@ class StageForm(forms.ModelForm):
             # a re-rendered (bound) form shows the host's submitted name, so no swap.
             if not self.is_bound:
                 name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
+            self._suggest_swiss_rounds(league)
             stage_type = self.initial.get("stage_type", _STAGE_TYPE_CHOICES[0][0])
             if stage_type:
                 self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
@@ -206,6 +211,27 @@ class StageForm(forms.ModelForm):
             # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
             third.widget.attrs["data-locked"] = "true"
             third.help_text = "Fixtures exist; unlock the team list to change."
+
+    def _suggest_swiss_rounds(self, league):
+        """A new stage's Swiss rounds start at the count suggested for the teams it plays with,
+        as the wizard's Stages step suggests it: the active entries of the stage it takes its
+        teams from ("Add a stage after this…"), else the league's teams (5 without teams).
+        The create view checks the rounds against the same source entries."""
+        from soccer.stages.series import suggested_rounds
+
+        league = league or getattr(self.instance, "league", None)
+        if league is None or not league.pk:
+            self.initial.setdefault("swiss_rounds", suggested_rounds(0))
+            return
+        source = self.initial.get("seed_source_stage")
+        teams = 0
+        if source is not None:
+            teams = StageEntry.objects.filter(
+                stage_id=getattr(source, "pk", source),
+                stage__league=league,
+                status=StageEntry.Status.ACTIVE,
+            ).count()
+        self.initial.setdefault("swiss_rounds", suggested_rounds(teams or league.teams.count()))
 
     def _set_up_feeds(self):
         """The stages that take their teams from this one, and the cut they take (read-only).

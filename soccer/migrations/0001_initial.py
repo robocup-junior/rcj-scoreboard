@@ -227,7 +227,7 @@ class Migration(migrations.Migration):
             name='SoccerStageConfig',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('rr_legs', models.PositiveSmallIntegerField(blank=True, choices=[(1, 'Single round-robin'), (2, 'Double round-robin (mirror)')], help_text='Round-robin only: 1 = single, 2 = double (mirror).', null=True)),
+                ('rr_legs', models.PositiveSmallIntegerField(blank=True, help_text='Round-robin only: how many times each pair plays (2 = double, 3 = triple).', null=True, validators=[django.core.validators.MinValueValidator(1), django.core.validators.MaxValueValidator(10)])),
                 ('swiss_rounds', models.PositiveIntegerField(blank=True, help_text='Swiss only: total rounds intended.', null=True, validators=[django.core.validators.MinValueValidator(1)])),
                 ('auto_pair_next_round', models.BooleanField(default=False, help_text='Swiss only: when the last result of a round is saved, the next round is paired at once (never beyond the planned rounds). Its matches stay internal, and a to-do reminds you to schedule and publish them.', verbose_name='Pair the next round automatically when all results are in')),
                 ('se_bracket_size', models.PositiveIntegerField(blank=True, help_text='Single-elim only: bracket size, must be a power of 2.', null=True, validators=[django.core.validators.MinValueValidator(2)])),
@@ -416,7 +416,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='soccerstageconfig',
-            constraint=models.CheckConstraint(condition=models.Q(('rr_legs__isnull', True), ('rr_legs__in', [1, 2]), _connector='OR'), name='soccer_stageconfig_rr_legs_valid'),
+            constraint=models.CheckConstraint(condition=models.Q(('rr_legs__isnull', True), ('rr_legs__gte', 1), _connector='OR'), name='soccer_stageconfig_rr_legs_valid'),
         ),
         migrations.AddConstraint(
             model_name='soccerstageconfig',

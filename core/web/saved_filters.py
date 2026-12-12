@@ -19,6 +19,8 @@ from core.ids import parse_pk
 from core.models import League, UserPreference
 from core.web.nav import safe_next_url
 
+PINS = "sidebar_pins"
+
 #: Marks a link's filter as one-off: shown on this visit, never saved over the list's own.
 ONCE_PARAM = "once"
 

@@ -55,6 +55,7 @@ from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
 from core.views.join import join_link_context
+from core.views.league import dashboard_leagues
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
@@ -163,9 +164,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["leagues"] = self.tournament.leagues.annotate(team_count=Count("teams")).order_by(
-            "order", "name"
-        )
         user = self.request.user
         # Visitors and people below the committee get the public page (hero, team finder,
         # league cards); committee and above keep the workspace.
@@ -194,6 +192,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
         if not public_view:
+            manage = (
+                not self.tournament.is_archived
+                and Cap.TOURNAMENT_LEAGUES_MANAGE in self.staff.caps()
+            )
+            ctx["manage_leagues"] = manage
+            ctx["leagues"] = dashboard_leagues(self.tournament, manage=manage)
             ctx["next_events"], ctx["events_more"] = self._next_events()
             ctx["team_total"] = sum(league.team_count for league in ctx["leagues"])
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.

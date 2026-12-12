@@ -533,7 +533,7 @@ PAGES = [
     "tournament:roles",
     "tournament:league_create",
     "tournament:league_detail",
-    "tournament:league_list",
+    "tournament:league_select",
     "tournament:calendar",
     "tournament:team_event_list",
     "tournament:team_list_all",

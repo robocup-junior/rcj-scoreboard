@@ -41,6 +41,9 @@ def wizard_bar(context) -> str:
     kwargs = getattr(match, "kwargs", {}) or {}
     here = wizard.normalized(tournament, wizard.position(tournament), codes)
     page_step = wizard.step_for_page(view_name)
+    # With no leagues the settings walk lands on the dashboard. Keep Skip and Continue there.
+    if view_name == "tournament:dashboard" and here.step == wizard.WALK and not here.league:
+        page_step = wizard.WALK
     on_step = page_step == here.step and (
         here.step != wizard.WALK or kwargs.get("abbrev", "") == here.league
     )

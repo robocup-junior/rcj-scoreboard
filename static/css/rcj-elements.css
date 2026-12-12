@@ -368,7 +368,7 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   gap: 10px;
   align-items: center;
 }
-/* The Leagues page: one grid for every row, so codes, names and numbers line up in columns.
+/* Dashboard leagues: one grid for every row, so codes, names and numbers line up in columns.
    The rows fold by the list's own width (beside the sidebar it is far narrower than the screen). */
 .leagues-grid { container: leagues-grid / inline-size; }
 .leagues-grid .league-line {
@@ -384,7 +384,6 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 .league-stats { display: contents; color: var(--ink-2); font-size: 13px; }
 .league-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .league-why { color: var(--mute); font-size: 12px; text-align: right; }
-@media screen and (max-width: 760px) { .league-hint { display: none; } }
 @container leagues-grid (max-width: 880px) {
   .leagues-grid .league-line { grid-template-columns: 58px minmax(0, 1fr); column-gap: 10px; row-gap: 4px; }
   .leagues-grid.can-manage .league-line { grid-template-columns: 12px 58px minmax(0, 1fr); }

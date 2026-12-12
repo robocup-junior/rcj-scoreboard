@@ -10,11 +10,11 @@ a clean schedule.
 from __future__ import annotations
 
 import datetime
-import zoneinfo
 from dataclasses import dataclass
 from itertools import combinations
 
 from core.calendar.hours import TournamentHours, tournament_days
+from core.models import tournament_tz
 from core.team_events.models import AVOID, TRY_TO_AVOID
 from core.team_events.service import field_event_spans, labelled_events, team_event_spans
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
@@ -147,13 +147,52 @@ def detect(tournament, stage=None) -> list[Problem]:
 
 
 def _outside_window(tournament, matches) -> list[Problem]:
-    """A match on a table whose hours do not hold the whole slot.
+    return [
+        Problem(OUTSIDE_WINDOW, match, None, registry.detail(OUTSIDE_WINDOW))
+        for match, _notice in _outside_hours(tournament, matches)
+    ]
+
+
+def outside_hours(tournament, matches=None) -> list[tuple[Match, str]]:
+    """``(match, notice)`` for each match still to be played whose table is closed for part of
+    its slot (SSC-038): the calendar flags it and the to-do list asks to move it. The notice is the
+    hand edit's ``OUTSIDE_WINDOW`` sentence with the table's hours that day and why they open late
+    or close early. ``matches`` (with ``field`` and ``stage__league`` loaded) default to the
+    tournament's."""
+    if matches is None:
+        matches = (
+            Match.objects.filter(
+                stage__league__tournament=tournament,
+                status=Match.Status.SCHEDULED,
+                scheduled_start__isnull=False,
+                field__isnull=False,
+                is_bye=False,
+            )
+            .select_related(
+                "field",
+                "stage__league__tournament__schedule_template",
+                "stage__league__schedule_overrides",
+            )
+            .order_by("scheduled_start", "pk")
+        )
+    todo = [
+        m
+        for m in matches
+        if m.status == Match.Status.SCHEDULED and m.scheduled_start and m.field_id
+    ]
+    return _outside_hours(tournament, todo)
+
+
+def _outside_hours(tournament, matches) -> list[tuple[Match, str]]:
+    """``(match, notice)`` per match on a table whose hours do not hold the whole slot.
 
     The hours are the table's effective hours (``core.calendar.hours``) inside the match league's own
     hours (the placement clip). A table with no hours at all (no windows, no league hours) is
     "unconfigured" and allowed (hand-scheduled), as in ``placement_conflicts``.
     """
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    from soccer.schedule.slot_checks import open_hours_hint
+
+    tz = tournament_tz(tournament)
     placed = [m for m in matches if m.field is not None]
     if not placed:
         return []
@@ -175,7 +214,10 @@ def _outside_window(tournament, matches) -> list[Problem]:
         ]
         start, end = _span(match)
         if not any(ws <= start and end <= we for ws, we in windows):
-            found.append(Problem(OUTSIDE_WINDOW, match, None, registry.detail(OUTSIDE_WINDOW)))
+            notice = registry.sentence(OUTSIDE_WINDOW) + open_hours_hint(
+                hours, match.field, windows, start
+            )
+            found.append((match, notice))
     return found
 
 
@@ -259,15 +301,16 @@ def _before_feeders(matches) -> list[Problem]:
     return found
 
 
-def team_overlaps(tournament) -> list[tuple[int, Match, Match]]:
-    """``(team id, earlier match, later match)`` for every team that plays two matches at once.
+def team_clashes(tournament) -> list[Problem]:
+    """A team in two matches at once (``TEAM_OVERLAP``) or with less than its rest between them
+    (``TEAM_REST``): one problem per pair, on the later match, with the earlier as ``other``.
 
     Only matches still to be played count: a finished one cannot be moved.
 
     Cheaper than ``detect`` (it groups matches by team instead of comparing every pair), for
-    the to-do list.
+    the clash notices and the to-do list (``soccer.schedule.clash_notices``).
     """
-    matches = (
+    matches = list(
         Match.objects.filter(
             stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
         )
@@ -275,20 +318,29 @@ def team_overlaps(tournament) -> list[tuple[int, Match, Match]]:
         .select_related(
             "stage__league__tournament__schedule_template",
             "stage__league__schedule_overrides",
-            "home_team",
-            "away_team",
         )
         .order_by("scheduled_start", "pk")
     )
+    # No schedule settings yet: no rest rule, only overlaps. (Read through the joined rows: no
+    # extra query.)
+    template = (
+        getattr(matches[0].stage.league.tournament, "schedule_template", None) if matches else None
+    )
+    gap = rest_gap(matches[0].stage.league) if template is not None else datetime.timedelta(0)
     by_team: dict[int, list[Match]] = {}
     for match in matches:
         for team_id in {match.home_team_id, match.away_team_id} - {None}:
             by_team.setdefault(team_id, []).append(match)
-    found = []
-    for team_id, rows in sorted(by_team.items()):
+    found: dict[tuple[int, int], Problem] = {}
+    for _team_id, rows in sorted(by_team.items()):
         for index, first in enumerate(rows):
+            end = _span(first)[1]
             for second in rows[index + 1 :]:
-                if second.scheduled_start >= _span(first)[1]:
+                if second.scheduled_start >= end + gap:
                     break
-                found.append((team_id, first, second))
-    return found
+                kind = TEAM_OVERLAP if second.scheduled_start < end else TEAM_REST
+                # Two teams that meet twice are one clash, not two.
+                found.setdefault(
+                    (first.pk, second.pk), Problem(kind, second, first, registry.detail(kind))
+                )
+    return list(found.values())

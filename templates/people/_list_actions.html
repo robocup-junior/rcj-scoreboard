@@ -8,6 +8,7 @@
      href="{{ request.path }}?{{ layout_queries.grid }}"
      data-view-swap{% if layout == 'grid' %} aria-current="page"{% endif %}>Grid</a>
 </span>
+<a class="btn btn-outline-secondary btn-sm" href="{% querystring badges='1' %}">Print badges</a>
 <a class="btn btn-primary btn-sm" href="{{ create_url }}">Add person</a>
 {% if is_host %}
   <a class="btn btn-outline-secondary btn-sm"

@@ -200,6 +200,7 @@ LOCKED = frozenset(
         "inspection:checklist_edit",
         "tournament:locations",
         "tournament:locations_add",
+        "tournament:sidebar_pin",
         "tournament:calendar_grid_size",
         "tournament:edit",
         "tournament:schedule_settings",
@@ -423,6 +424,7 @@ R_DEBUG_MEDIA = "DEBUG-only file serving; reads only"
 
 ROOT = {
     "healthz": R_NONE,
+    "metrics": R_NONE,
     "core:home": R_NONE,
     "accounts:login": R_NONE,
     "accounts:login_sent": R_NONE,
