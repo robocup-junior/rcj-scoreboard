@@ -164,7 +164,7 @@ class TeamEventTakeBackView(_EventObjectMixin, _EventAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         if not self.may_publish(self.event):
-            raise PermissionDenied("Only the organizers of its leagues can take it back.")
+            raise PermissionDenied("Only the organizers of its leagues can unpublish it.")
         page = redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
         try:
             with transaction.atomic():
