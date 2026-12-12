@@ -188,6 +188,15 @@ the first production deploy the change lives in rescue `0001_initial`, not in a 
 Wipe it (`down -v`) and migrate fresh, or run
 `ALTER TABLE rescue_rescuerun DROP COLUMN external_ref;` once. Nothing is deployed yet.
 
+## Notes for the rescue map format (#666)
+
+`RescueMap.definition` holds the `rcj-rescue-map` document now; maps are not converted. A stored
+map in the old CMS shape is read as an empty map of its league and size (the Maps page still lists
+it, the editor opens blank): redraw it, or wipe the local demos. Map files import and export in the
+new format only; CMS exports are refused with a sentence. No migration is involved. The bundled
+library gains Rescue Maze 2027 (the Maze 2026 graph, its own year and Smiley / Cognitive markers):
+the site admin's "Load the bundled rule sets" adds it.
+
 ## Notes for the referee role release (#590)
 
 Availability moves from referees to people. Until the first production deploy the change lives in

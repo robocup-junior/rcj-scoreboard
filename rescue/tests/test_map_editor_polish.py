@@ -67,7 +67,7 @@ def test_save_as_copies_definition_into_target_stage_same_tournament(client):
 
     copy_ = RescueMap.objects.get(stage=target_stage)
     assert copy_.name == "Copy of M1"
-    assert copy_.definition == definition
+    assert copy_.definition == map_.definition
     assert copy_.pk != map_.pk
     # Source map is untouched.
     map_.refresh_from_db()

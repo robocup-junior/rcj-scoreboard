@@ -13,8 +13,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from rescue.constants import RESCUE_MAZE_VICTIM_EDGES
 from rescue.maps import elements
+from rescue.maps.legacy_editor import EDGES
 from rescue.maps.maze_linear import recalculate
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout import model
@@ -59,7 +59,7 @@ def maze_unreachable(definition: dict) -> list[str]:
 def _maze_victims(definition: dict):
     for key, cell in sorted((definition.get("cells") or {}).items()):
         tile = cell.get("tile") if isinstance(cell, dict) else None
-        for edge in RESCUE_MAZE_VICTIM_EDGES:
+        for edge in EDGES:
             marker = (tile or {}).get("victims", {}).get(edge, elements.NO_VICTIM)
             if marker != elements.NO_VICTIM:
                 yield key, marker
@@ -130,7 +130,7 @@ def _with_layout(definition: dict, layout: dict, graph: dict, kind: str) -> list
                 )
             )
     if kind == elements.MAZE:
-        known = {t["store"]["value"] for t in types.values() if t["store"]["kind"] == "victim"}
+        known = {t["id"] for t in types.values() if t["store"]["kind"] == "victim"}
         for key, marker in _maze_victims(definition):
             if marker not in known:
                 found.append(

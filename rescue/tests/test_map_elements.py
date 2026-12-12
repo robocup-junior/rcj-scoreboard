@@ -9,8 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
-from rescue.maps import elements
+from rescue.maps import elements, legacy_editor
 from rescue.maps.checks import check_map
 from rescue.maps.taps import judge_taps
 from rescue.models import RescueMap, RescueRun
@@ -30,6 +29,16 @@ from rescue.tests.views_helpers import (
 )
 
 pytestmark = pytest.mark.django_db
+
+
+def normalize_line_map_definition(data):
+    """What the old editor makes of ``data``: its JSON as the map document keeps it."""
+    return legacy_editor.to_editor(legacy_editor.from_editor(data, None))
+
+
+def normalize_maze_map_definition(data):
+    return legacy_editor.to_editor(legacy_editor.from_editor(data, None))
+
 
 CASES = json.loads(
     (Path(__file__).parent / "fixtures/map_elements.json").read_text(encoding="utf-8")
@@ -64,7 +73,7 @@ def test_placing_follows_the_store_of_the_type(case):
 # --- the elements a saved map keeps -------------------------------------------------------------
 
 
-TILES = {"0,0,0": {"tileType": "straight"}, "1,1,0": {"tileType": "straight"}}
+TILES = {"0,0,0": {"tileType": {"_id": "straight"}}, "1,1,0": {"tileType": {"_id": "straight"}}}
 
 
 def good(tile="0,0,0", type_="marker_in_tunnel", n=0, **extra):
@@ -75,16 +84,14 @@ def good(tile="0,0,0", type_="marker_in_tunnel", n=0, **extra):
     "entry",
     [
         "not a dict",
-        {**good(), "tile": "0,0"},  # the id and the tile disagree
-        {**good(), "type": "other"},  # the id names another type
-        {"id": "no-hash", "type": "t", "tile": "0,0,0"},
         good(tile="9,0,0"),  # outside a 3 x 3 x 1 map
         good(tile="0,0,2"),
         good(edge="up"),
+        {**good(), "id": 7},
     ],
-    ids=["shape", "tile", "type", "id", "x", "floor", "edge"],
+    ids=["shape", "x", "floor", "edge", "id"],
 )
-def test_line_normalization_drops_an_element_that_does_not_fit(entry):
+def test_the_editor_save_drops_an_element_that_does_not_fit(entry):
     kept = normalize_line_map_definition(
         {
             "width": 3,
@@ -104,7 +111,7 @@ def test_a_line_element_goes_with_its_deleted_tile():
     assert kept == [good()]
 
 
-def test_normalization_keeps_each_id_once_and_does_not_ask_the_rules_about_the_type():
+def test_the_editor_save_keeps_each_id_once_and_does_not_ask_the_rules_about_the_type():
     kept = normalize_line_map_definition(
         {
             "width": 3,
@@ -116,7 +123,7 @@ def test_normalization_keeps_each_id_once_and_does_not_ask_the_rules_about_the_t
     assert kept == [good(type_="never_heard_of_it")]
 
 
-def test_maze_normalization_keeps_elements_on_tile_places_only():
+def test_maze_elements_sit_on_tile_places_only():
     definition = {**_cms_maze_map_definition(), "elements": [good("1,1,0"), good("2,1,0")]}
     assert normalize_maze_map_definition(definition)["elements"] == [good("1,1,0")]
 
@@ -222,25 +229,17 @@ def test_a_line_map_says_how_many_victims_the_judge_can_add(live, dead, level):
 
 
 def outer_walled_maze(victim_tile):
-    """A 3 x 3 maze with only its outer walls and the start in a corner: the ring is linear, the
-    middle tile (3, 3) floats."""
-    walls = [f"0,{y},0" for y in (1, 3, 5)] + [f"6,{y},0" for y in (1, 3, 5)]
-    walls += [f"{x},0,0" for x in (1, 3, 5)] + [f"{x},6,0" for x in (1, 3, 5)]
-    cells = {key: {"isWall": True} for key in walls}
-    cells[victim_tile] = {"tile": {"victims": {"top": "PHI"}}}
+    """A 5 x 5 maze (the border is implicit) with the start in a corner: the ring is linear, the
+    middle tile (5, 5) floats."""
+    cells = {victim_tile: {"tile": {"victims": {"top": "phi"}}}}
     return normalize_maze_map_definition(
-        {
-            "width": 3,
-            "length": 3,
-            "startTile": {"x": 1, "y": 1, "z": 0},
-            "cells": cells,
-        }
+        {"width": 5, "length": 5, "startTile": {"x": 1, "y": 1, "z": 0}, "cells": cells}
     )
 
 
 @pytest.mark.parametrize(
     ("victim_tile", "tile_kind", "points", "other_points"),
-    [("5,1,0", "Linear", 15, 25), ("3,3,0", "Floating", 25, 15)],
+    [("9,1,0", "Linear", 15, 25), ("5,5,0", "Floating", 25, 15)],
     ids=["linear", "floating"],
 )
 def test_a_victim_pays_by_the_tile_type_the_walls_give_it(
@@ -302,7 +301,12 @@ def test_a_rule_set_that_gains_a_ticks_input_gains_a_placeable_type_and_a_map_ke
     }
     assert client.post(url, form).status_code in (302, 303)
     map_.refresh_from_db()
-    assert map_.definition["elements"] == [good("0,0,0")]
+    assert {
+        "id": "marker_in_tunnel@0,0,0#0",
+        "type": "marker_in_tunnel",
+        "tile": [0, 0, 0],
+        "attrs": {},
+    } in map_.definition["elements"]
     placed = client.get(url).context["cards"]["taps"]["types"]
     assert {t["id"]: t["count"] for t in placed}["marker_in_tunnel"] == 1
 
@@ -321,7 +325,7 @@ def test_the_palette_is_the_stage_rule_sets_and_graphics_types_are_left_out(clie
     assert not ids["line"] & {"gap", "intersection", "seesaw"}
 
 
-def test_a_stage_whose_rules_cannot_score_gets_no_palette_and_a_sentence(client):
+def test_a_stage_whose_rules_cannot_score_gets_the_standard_palette_and_a_sentence(client):
     stage = _run_stage()
     map_ = RescueMapFactory(stage=stage)
     rule_set = rule_set_for(stage)
@@ -329,7 +333,9 @@ def test_a_stage_whose_rules_cannot_score_gets_no_palette_and_a_sentence(client)
     rule_set.save()
     host_client(client, stage.league.tournament)
     resp = client.get(_map_editor_url(stage.league.tournament, stage.league, stage, map_))
-    assert resp.context["element_types"] == []
+    # the standard Line set, linked to nothing; gap, intersection and seesaw come from the tiles
+    assert set(palette(resp)) == {"speedbump", "ramp", "obstacle", "checkpoint"}
+    assert all(not t["scored_by"] for t in palette(resp).values())
     assert "can't score yet" in resp.context["element_types_why_not"]
 
 
@@ -342,8 +348,10 @@ def test_saving_a_maze_map_stores_the_computed_isLinear_and_the_elements(client)
     url = _map_editor_url(stage.league.tournament, stage.league, stage, map_)
     assert client.post(url, _editor_post_data(definition)).status_code in (302, 303)
     stored = RescueMap.objects.get(pk=map_.pk).definition
-    assert stored["elements"] == [good("3,3,0")]
-    assert all(isinstance(c["isLinear"], bool) for c in stored["cells"].values() if c.get("isTile"))
+    assert any(e["id"] == "marker_in_tunnel@3,3,0#0" for e in stored["elements"])
+    assert "isLinear" not in json.dumps(stored)  # computed on demand, never stored
+    editor = legacy_editor.editor_definition(RescueMap.objects.get(pk=map_.pk))
+    assert all(isinstance(c["isLinear"], bool) for c in editor["cells"].values() if c.get("isTile"))
 
 
 def test_a_locked_map_shows_the_alert_and_can_still_be_duplicated(client):

@@ -202,6 +202,10 @@ def test_a_map_that_breaks_the_shape_is_refused_naming_the_first_problem(data, p
         (lambda d: d["tiles"].append(dict(d["tiles"][0])), "is placed twice"),
         (lambda d: d["tiles"][0].update(level_up="up"), "level_up must be one of"),
         (lambda d: d["path"].update(count=-1), "count must be a whole number"),
+        (
+            lambda d: d["tiles"][0].update(index=list(range(65))),
+            "index must be a list of at most 64",
+        ),
         (lambda d: d["victims"].update(live=True), "live victims must be a whole number"),
     ],
 )

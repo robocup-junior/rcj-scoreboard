@@ -1,7 +1,7 @@
 """What the judge taps on a map: the element types the rules read from it with their placed counts,
 the Line stretches, and the Maze victims with the points each pays on its computed tile type.
 
-Read only: the left card of the map builder. Pure functions of a normalized definition, the
+Read only: the left card of the map builder. Pure functions of an editor definition (:mod:`rescue.maps.legacy_editor`), the
 layout and the graph of the stage's rule set.
 """
 
@@ -10,10 +10,10 @@ from __future__ import annotations
 from contextlib import suppress
 
 from rescue.judge.rows import line_stretches, maze_victims
-from rescue.maps import elements
+from rescue.maps import elements, legacy_editor
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.evaluate import NodeError, evaluate
-from rescue.rules.layout import model
+from rescue.rules.layout import element_types, model
 
 
 def tapped_types(definition: dict, layout: dict, kind: str) -> list[dict]:
@@ -89,14 +89,27 @@ def judge_taps(
     definition: dict, layout: dict, graph: dict, kind: str, *, entry: bool = False
 ) -> dict:
     """The card: ``{"types": [...], "stretches": [...] | None, "victims": [...] | None}``."""
+    document = legacy_editor.from_editor(definition)
+    types = element_types.types_in_force(kind, layout["element_types"])
     return {
         "types": tapped_types(definition, layout, kind),
         "stretches": [
-            {**s, "tiles": max(s["tiles"], 0)} for s in line_stretches(definition, entry=entry)
+            {**s, "tiles": max(s["tiles"], 0)} for s in line_stretches(document, entry=entry)
         ]
         if kind == elements.LINE
         else None,
-        "victims": victim_points(graph, layout, maze_victims(definition))
+        "victims": victim_points(
+            graph,
+            layout,
+            [
+                {
+                    **r,
+                    "tile": legacy_editor.lattice_key(r["tile"]),
+                    "edge": legacy_editor.CMS_SIDE[r["edge"]],
+                }
+                for r in maze_victims(document, types)
+            ],
+        )
         if kind == elements.MAZE
         else None,
     }

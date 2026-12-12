@@ -962,8 +962,7 @@
     "name": "PHI victim",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "PHI"
+     "kind": "victim"
     }
    },
    "op": "place",
@@ -995,8 +994,7 @@
     "name": "PHI victim",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "PHI"
+     "kind": "victim"
     }
    },
    "op": "place",
@@ -1027,7 +1025,7 @@
        "ramp": false,
        "steps": false,
        "victims": {
-        "top": "PSI",
+        "top": "psi",
         "right": "None",
         "bottom": "None",
         "left": "None"
@@ -1049,8 +1047,7 @@
     "name": "PHI victim",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "PHI"
+     "kind": "victim"
     }
    },
    "op": "place",
@@ -1103,8 +1100,7 @@
     "name": "PHI victim",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "PHI"
+     "kind": "victim"
     }
    },
    "op": "place",
@@ -1157,8 +1153,7 @@
     "name": "PHI victim",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "PHI"
+     "kind": "victim"
     }
    },
    "op": "place",
@@ -1189,7 +1184,7 @@
        "ramp": false,
        "steps": false,
        "victims": {
-        "top": "PHI",
+        "top": "phi",
         "right": "None",
         "bottom": "None",
         "left": "None"
@@ -1373,8 +1368,7 @@
     "name": "PHI victim",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "PHI"
+     "kind": "victim"
     }
    },
    "op": "place",
@@ -1400,9 +1394,33 @@
     "name": "Cognitive target",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "Cognitive"
-    }
+     "kind": "victim"
+    },
+    "attributes": [
+     {
+      "key": "rings",
+      "label": "Rings",
+      "kind": "rings",
+      "source": "map",
+      "decides": "state",
+      "rings": {
+       "colours": {
+        "K": -2,
+        "R": -1,
+        "Y": 0,
+        "G": 1,
+        "B": 2
+       },
+       "states": {
+        "harmed": 2,
+        "stable": 1,
+        "unharmed": 0
+       },
+       "other": "fake",
+       "count": 5
+      }
+     }
+    ]
    },
    "op": "place",
    "tile": "3,1,0",
@@ -1438,7 +1456,7 @@
        "ramp": false,
        "steps": false,
        "victims": {
-        "top": "PHI",
+        "top": "phi",
         "right": "None",
         "bottom": "None",
         "left": "None"
@@ -1460,8 +1478,7 @@
     "name": "PHI victim",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "PHI"
+     "kind": "victim"
     }
    },
    "op": "remove",
@@ -1492,7 +1509,7 @@
        "ramp": false,
        "steps": false,
        "victims": {
-        "top": "PSI",
+        "top": "psi",
         "right": "None",
         "bottom": "None",
         "left": "None"
@@ -1514,8 +1531,7 @@
     "name": "PHI victim",
     "place": "edge",
     "store": {
-     "kind": "victim",
-     "value": "PHI"
+     "kind": "victim"
     }
    },
    "op": "remove",

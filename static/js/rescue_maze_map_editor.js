@@ -18,26 +18,51 @@
 (function () {
   "use strict";
 
-  // 2026 ruleset (source: rcj-rescue-cms-1, NOT the older
-  // rcj-rescue-cms-migration snapshot): PHI/PSI/OMEGA letter victims plus
-  // 5-ring "Cognitive" targets replaced the retired H/S/U/Red/Yellow/Green
-  // markers as the editor's placement options. Legacy values are still
-  // accepted so an older CMS export round-trips without data loss.
-  const VICTIM_TYPES = ["None", "PHI", "PSI", "OMEGA", "Cognitive"];
-  const LEGACY_VICTIM_TYPES = ["H", "S", "U", "Red", "Yellow", "Green"];
-  const ALL_VICTIM_TYPES = VICTIM_TYPES.concat(LEGACY_VICTIM_TYPES);
+  // A victim marker on a tile edge is an element type of the stage's rule set (or the standard set):
+  // the marker is the type's id, "None" no victim. The types come with the page (#map-element-types);
+  // a marker the page does not know (a type the rules dropped) stays on the map as it is. A type with
+  // a rings attribute is a ring target: its colours, values and states are that type's rule, read
+  // from it, never named here. Deleted with this editor.
+  const PALETTE = (() => {
+    const el = document.getElementById("map-element-types");
+    try { return JSON.parse((el && el.textContent) || "[]"); } catch (e) { return []; }
+  })();
+  const EDGE_TYPES = PALETTE.filter((t) => t.place === "edge");
+  const VICTIM_TYPES = ["None"].concat(EDGE_TYPES.map((t) => t.id));
   const VICTIM_EDGES = ["top", "right", "bottom", "left"];
   const TILE_FLAGS = ["checkpoint", "black", "speedbump", "blue", "red", "ramp", "steps"];
   const RING_KEYS = ["ring1", "ring2", "ring3", "ring4", "ring5"];
-  const RING_COLORS = ["K", "R", "Y", "G", "B"];
-  const RING_COLOR_VALUES = { K: -2, R: -1, Y: 0, G: 1, B: 2 };
-  const RING_STATUS_BY_TOTAL = { 2: "harmed", 1: "stable", 0: "unharmed" };
-  const RING_STATUS_COLORS = {
-    harmed: "#dc3545",
-    stable: "#ffc107",
-    unharmed: "#28a745",
-    dummy: "#6c757d",
-  };
+  const RINGS = (() => {
+    for (const t of EDGE_TYPES) {
+      const attr = (t.attributes || []).find((a) => a.kind === "rings");
+      if (attr) return attr.rings;
+    }
+    return null;
+  })();
+  const RING_COLORS = RINGS ? Object.keys(RINGS.colours) : [];
+  const RING_COLOR_VALUES = RINGS ? RINGS.colours : {};
+  const RING_STATUS_BY_TOTAL = {};
+  if (RINGS) Object.keys(RINGS.states).forEach((state) => { RING_STATUS_BY_TOTAL[RINGS.states[state]] = state; });
+  const RING_OTHER = RINGS ? RINGS.other : "other";
+  const RING_STATUS_COLORS = { harmed: "#dc3545", stable: "#ffc107", unharmed: "#28a745" };
+
+  function typeOf(id) {
+    return EDGE_TYPES.find((t) => t.id === id);
+  }
+
+  function hasRings(id) {
+    const t = typeOf(id);
+    return !!(t && (t.attributes || []).some((a) => a.kind === "rings"));
+  }
+
+  function symbolOf(id) {
+    const t = typeOf(id);
+    return t ? t.symbol : id;
+  }
+
+  function statusColor(status) {
+    return RING_STATUS_COLORS[status] || "#6c757d";
+  }
 
   function key(x, y, z) {
     return x + "," + y + "," + z;
@@ -61,7 +86,8 @@
   }
 
   function emptyRings() {
-    return { ring1: "Y", ring2: "Y", ring3: "Y", ring4: "Y", ring5: "Y" };
+    const zero = RING_COLORS.find((c) => RING_COLOR_VALUES[c] === 0) || RING_COLORS[0];
+    return Object.fromEntries(RING_KEYS.map((k) => [k, zero]));
   }
 
   function ringTotal(rings) {
@@ -69,13 +95,14 @@
   }
 
   function ringStatus(rings) {
-    return RING_STATUS_BY_TOTAL[ringTotal(rings)] || "dummy";
+    return RING_STATUS_BY_TOTAL[ringTotal(rings)] || RING_OTHER;
   }
 
   function normalizeRings(raw) {
     raw = raw && typeof raw === "object" ? raw : {};
     const rings = {};
-    RING_KEYS.forEach((k) => { rings[k] = RING_COLORS.includes(raw[k]) ? raw[k] : "Y"; });
+    const zero = emptyRings();
+    RING_KEYS.forEach((k) => { rings[k] = RING_COLORS.includes(raw[k]) ? raw[k] : zero[k]; });
     return rings;
   }
 
@@ -152,11 +179,11 @@
         const victims = {};
         VICTIM_EDGES.forEach((edge) => {
           const value = rawVictims[edge];
-          victims[edge] = ALL_VICTIM_TYPES.includes(value) ? value : "None";
+          victims[edge] = typeof value === "string" && value ? value : "None";
         });
         const cognitiveTargets = {};
         VICTIM_EDGES.forEach((edge) => {
-          if (victims[edge] !== "Cognitive") { cognitiveTargets[edge] = null; return; }
+          if (!hasRings(victims[edge])) { cognitiveTargets[edge] = null; return; }
           const rawEdge = rawCognitive[edge] && typeof rawCognitive[edge] === "object" ? rawCognitive[edge] : {};
           cognitiveTargets[edge] = { rings: normalizeRings(rawEdge.rings) };
         });
@@ -341,21 +368,17 @@
       if (reachableStatusEl) reachableStatusEl.textContent = analysis.hasStart ? window.RCJMazeOverlay.summary(analysis) : "";
     }
 
-    const GREEK_LETTERS = { PHI: "\u03A6", PSI: "\u03A8", OMEGA: "\u03A9" };
-
     function victimBadge(type, edge, tile) {
       const span = document.createElement("span");
       span.className = "maze-victim " + edge + " maze-victim-" + type.toLowerCase();
-      if (type === "Cognitive") {
+      if (hasRings(type)) {
         const rings = (tile.cognitiveTargets[edge] && tile.cognitiveTargets[edge].rings) || emptyRings();
         const status = ringStatus(rings);
-        span.style.background = RING_STATUS_COLORS[status];
+        span.style.background = statusColor(status);
         span.textContent = "\u25CF";
-        span.title = "Cognitive target: " + status;
-      } else if (GREEK_LETTERS[type]) {
-        span.textContent = GREEK_LETTERS[type];
+        span.title = ((typeOf(type) || {}).name || type) + ": " + status;
       } else {
-        span.textContent = type === "H" || type === "S" || type === "U" ? type : type[0];
+        span.textContent = symbolOf(type);
       }
       return span;
     }
@@ -524,12 +547,12 @@
       sub.className = "map-editor-modal-backdrop";
       sub.innerHTML =
         '<div class="map-editor-modal" role="dialog" aria-modal="true">' +
-        '<div class="map-editor-modal-head"><strong>Cognitive target \u2014 ' + direction + '</strong><button type="button" data-close>&times;</button></div>' +
+        '<div class="map-editor-modal-head"><strong>Ring target \u2014 ' + direction + '</strong><button type="button" data-close>&times;</button></div>' +
         '<div class="map-editor-modal-body" style="grid-template-columns: 1fr;">' +
         '<div class="maze-cognitive-preview" data-preview></div>' +
         '<div data-rings></div>' +
         '<div class="maze-cognitive-quickset">' +
-        ["harmed", "stable", "unharmed", "dummy"].map((s) =>
+        Object.keys(RINGS.states).concat([RING_OTHER]).map((s) =>
           '<button type="button" class="btn btn-sm" data-autoset="' + s + '">Random ' + s + '</button>'
         ).join("") +
         "</div>" +
@@ -564,7 +587,7 @@
         previewEl.innerHTML =
           '<div class="maze-ring-chips">' +
           RING_KEYS.map((k) => '<span class="maze-ring-chip maze-ring-' + rings[k].toLowerCase() + '"></span>').join("") +
-          '</div><span class="maze-status-pill" style="background:' + RING_STATUS_COLORS[status] + '">' + status + "</span>";
+          '</div><span class="maze-status-pill" style="background:' + statusColor(status) + '">' + status + "</span>";
       }
 
       function close() { sub.remove(); }
@@ -606,16 +629,16 @@
             (h === z ? " (no transition)" : "") + "</label>"
           ).join("")
         : "";
-      const victimHeaderCells = VICTIM_TYPES.map((t) => "<th>" + (GREEK_LETTERS[t] || t) + "</th>").join("");
+      const victimHeaderCells = VICTIM_TYPES.map((t) => "<th>" + symbolOf(t) + "</th>").join("");
       const victimRows = VICTIM_EDGES.map((edge) => {
         const cellsHtml = VICTIM_TYPES.map((type) => {
           const checked = tile.victims[edge] === type ? " checked" : "";
-          if (type === "Cognitive") {
-            return '<td><label><input type="radio" name="maze-victim-' + edge + '" value="Cognitive" data-victim-option' + checked + '> ' +
+          if (hasRings(type)) {
+            return '<td><label><input type="radio" name="maze-victim-' + edge + '" value="' + type + '" data-victim-option' + checked + '> ' +
               '<button type="button" class="btn btn-sm" data-cognitive-config="' + edge + '" title="Configure rings">\u2699</button></label></td>';
           }
           return '<td><label><input type="radio" name="maze-victim-' + edge + '" value="' + type + '" data-victim-option' + checked + '> ' +
-            (GREEK_LETTERS[type] || type) + "</label></td>";
+            symbolOf(type) + "</label></td>";
         }).join("");
         return "<tr><th>" + edge + "</th>" + cellsHtml + "</tr>";
       }).join("");
@@ -660,7 +683,7 @@
         const btn = overlay.querySelector('[data-cognitive-config="' + edge + '"]');
         if (!btn) return;
         const rings = (tile.cognitiveTargets[edge] && tile.cognitiveTargets[edge].rings) || emptyRings();
-        btn.style.color = RING_STATUS_COLORS[ringStatus(rings)];
+        btn.style.color = statusColor(ringStatus(rings));
       }
 
       // Mirrors the CMS's mutual disabling: any special tile property
@@ -703,7 +726,7 @@
         const edge = btn.dataset.cognitiveConfig;
         updateCognitiveButton(edge);
         btn.addEventListener("click", () => {
-          const radio = overlay.querySelector('input[name="maze-victim-' + edge + '"][value="Cognitive"]');
+          const radio = btn.closest("label").querySelector("input");
           if (radio) radio.checked = true;
           const currentRings = (tile.cognitiveTargets[edge] && tile.cognitiveTargets[edge].rings) || emptyRings();
           openCognitiveModal(currentRings, edge, (newRings) => {
@@ -727,7 +750,7 @@
             // (pre-2026) victim value -- preserve it rather than wiping
             // it just because the modal was opened and closed.
             if (input) tile.victims[edge] = input.value;
-            if (tile.victims[edge] !== "Cognitive") tile.cognitiveTargets[edge] = null;
+            if (!hasRings(tile.victims[edge])) tile.cognitiveTargets[edge] = null;
           });
         } else {
           VICTIM_EDGES.forEach((edge) => {

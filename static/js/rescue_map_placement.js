@@ -4,7 +4,7 @@
  * The browser's twin of rescue/maps/elements.py (the same rules, the same words); the cases in
  * rescue/tests/fixtures/map_elements.json must give the same answer in both. An element type says
  * where its placements are kept (`store`): a count or a flag on a tile (a Line ramp is
- * `tile.items.rampPoints`), a victim marker on a Maze tile edge, or `definition.elements` for a
+ * `tile.items.rampPoints`), a victim marker on a Maze tile edge (the marker is the type's id), or `definition.elements` for a
  * type the rule set added (`{id: "<type>@x,y,z#<n>", type, tile, edge?}`).
  *
  * Browser: window.RCJMapPlacement. Node: require.
@@ -118,6 +118,18 @@
     return type.place === "edge" || type.place === "wall";
   }
 
+  // The rings a new placement of a type with a rings attribute starts with: every ring the colour
+  // worth nothing (the type's own rule), or null for a type without rings.
+  function defaultRings(type) {
+    const attr = (type.attributes || []).find((a) => a.kind === "rings");
+    if (!attr) return null;
+    const colours = attr.rings.colours;
+    const zero = Object.keys(colours).find((c) => colours[c] === 0) || Object.keys(colours)[0];
+    const rings = {};
+    for (let n = 1; n <= (attr.rings.count || 5); n++) rings["ring" + n] = zero;
+    return rings;
+  }
+
   function place(definition, kind, type, key, edge) {
     const store = type.store;
     const name = type.name;
@@ -148,10 +160,9 @@
       if (definition.leagueType === "entry") throw new PlacementError("Rescue Maze Entry has no victims on the map.");
       if (specialActive(tile, z)) throw new PlacementError(VICTIM_SHARE);
       if ((tile.victims[edge] || "None") !== "None") throw new PlacementError("There is already a victim on the " + edge + " edge.");
-      tile.victims[edge] = store.value;
-      if (store.value === "Cognitive") {
-        tile.cognitiveTargets[edge] = { rings: { ring1: "Y", ring2: "Y", ring3: "Y", ring4: "Y", ring5: "Y" } };
-      }
+      tile.victims[edge] = type.id;
+      const rings = defaultRings(type);
+      if (rings) tile.cognitiveTargets[edge] = { rings };
       return;
     }
     const [parent, last] = walk(tile, store.path, true);
@@ -178,7 +189,7 @@
     const tile = tileOf(definition, kind, key, false);
     if (!tile) throw nothing();
     if (store.kind === "victim") {
-      if (tile.victims[edge] !== store.value) throw nothing();
+      if (tile.victims[edge] !== type.id) throw nothing();
       tile.victims[edge] = "None";
       tile.cognitiveTargets[edge] = null;
       return;
@@ -210,7 +221,7 @@
       const tile = tiles[k];
       if (store.kind === "victim") {
         EDGES.forEach((edge) => {
-          if ((tile.victims || {})[edge] === store.value) found.push({ tile: k, edge, n: 1 });
+          if ((tile.victims || {})[edge] === type.id) found.push({ tile: k, edge, n: 1 });
         });
         return;
       }

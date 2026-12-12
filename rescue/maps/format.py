@@ -95,6 +95,15 @@ def _list(data, key, limit, what):
     return value
 
 
+def _short(value, what) -> list:
+    """``value`` (None: nothing) as a list of at most :data:`MAX_LIST` entries."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > MAX_LIST:
+        raise MapFormatError(f"{what} must be a list of at most {MAX_LIST}.")
+    return value
+
+
 def _dict(value, what):
     if not isinstance(value, dict):
         raise MapFormatError(f"{what} must be an object.")
@@ -219,10 +228,14 @@ def _line_tiles(data, size, designs):
         rotation = _int(raw.get("rotation", 0), f"{where}: rotation", 0, 359)
         if rotation % 90:
             raise MapFormatError(f"{where}: rotation must be 0, 90, 180 or 270.")
-        index = [_int(n, f"{where}: a path position", 0, MAX_TILES) for n in raw.get("index") or []]
-        follow = []
-        for step in raw.get("next") or []:
-            follow.append(list(_spot(step, size, f"{where}: next")))
+        index = [
+            _int(n, f"{where}: a path position", 0, MAX_TILES)
+            for n in _short(raw.get("index"), f"{where}: index")
+        ]
+        follow = [
+            list(_spot(step, size, f"{where}: next"))
+            for step in _short(raw.get("next"), f"{where}: next")
+        ]
         out[spot] = {
             "x": spot[0],
             "y": spot[1],
@@ -232,7 +245,8 @@ def _line_tiles(data, size, designs):
             "index": index,
             "next": follow,
             "next_dir": [
-                _side(d, f"{where}: next_dir", none=False) for d in raw.get("next_dir") or []
+                _side(d, f"{where}: next_dir", none=False)
+                for d in _short(raw.get("next_dir"), f"{where}: next_dir")
             ],
             "level_up": _side(raw.get("level_up"), f"{where}: level_up"),
             "level_down": _side(raw.get("level_down"), f"{where}: level_down"),

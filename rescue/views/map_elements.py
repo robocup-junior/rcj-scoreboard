@@ -8,7 +8,7 @@ from rescue.maps.checks import RULES_TODO, check_map
 from rescue.maps.taps import judge_taps
 from rescue.rules.layout import model as layout_model
 from rescue.rules.layout.check import MUST, NOTE, TODO
-from rescue.rules.layout.element_types import in_palette
+from rescue.rules.layout.element_types import in_palette, standard_types, types_in_force
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
 
 
@@ -18,13 +18,17 @@ def _stage_rules(stage):
     try:
         rule_set = rule_set_for(stage)
     except NoRuleSet:
-        return None, None, "This stage has no rule set yet, so there are no element types."
+        return (
+            None,
+            None,
+            "This stage has no rule set yet, so the element types are the standard ones.",
+        )
     reason = unusable_reason(rule_set.definition)
     if reason:
         return (
             None,
             None,
-            f"The rules of this stage can't score yet ({reason}), so there are no element types.",
+            f"The rules of this stage can't score yet ({reason}), so the element types are the standard ones.",
         )
     try:
         layout = rule_set.effective_layout()
@@ -32,9 +36,17 @@ def _stage_rules(stage):
         return (
             None,
             None,
-            "The judge screen of this stage's rules can't be read, so there are no element types.",
+            "The judge screen of this stage's rules can't be read, so the element types are the standard ones.",
         )
     return layout, rule_set.definition, ""
+
+
+def stage_types(stage) -> dict:
+    """The element types in force for a stage's maps: its rule set's, plus the map-only standard
+    ones; the standard set when it has no rule set (or none that can be read)."""
+    layout, _graph, _why = _stage_rules(stage)
+    league = stage.stage_type
+    return types_in_force(league, layout["element_types"] if layout else None)
 
 
 def _cards(stage, definition, kind, layout, graph):
@@ -70,8 +82,10 @@ def map_elements_context(stage, definition, kind) -> dict:
     """Template context of ``rescue/_map_elements.html`` for a normalized ``definition``."""
     layout, graph, why = _stage_rules(stage)
     cards = _cards(stage, definition, kind, layout, graph)
+    # Without usable rules the palette is the standard set, linked to nothing (spec D47).
+    types = layout["element_types"] if layout else list(standard_types(kind).values())
     return {
-        "element_types": [t for t in layout["element_types"] if in_palette(t)] if layout else [],
+        "element_types": [t for t in types if in_palette(t) and t["store"]["kind"] != "start"],
         "element_types_why_not": why,
         "elements_kind": kind,
         "cards": cards,

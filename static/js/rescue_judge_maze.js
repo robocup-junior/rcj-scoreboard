@@ -24,22 +24,9 @@
   const savedLog = JSON.parse(document.getElementById("judge-log-data").textContent) || {};
   const VICTIM_EDGES = ["top", "right", "bottom", "left"];
 
-  // Mirrors rescue.constants.RESCUE_MAZE_COGNITIVE_COLOR_VALUES /
-  // _STATUS_BY_TOTAL -- display-only (the server independently derives
-  // the authoritative status from the same static map data on submit).
-  const RING_VALUES = { K: -2, R: -1, Y: 0, G: 1, B: 2 };
-  const RING_KEYS = ["ring1", "ring2", "ring3", "ring4", "ring5"];
-  function cognitiveStatus(rings) {
-    if (!rings) return "dummy";
-    let total = 0;
-    for (const k of RING_KEYS) total += RING_VALUES[rings[k]] ?? 0;
-    if (total === 2) return "harmed";
-    if (total === 1) return "stable";
-    if (total === 0) return "unharmed";
-    return "dummy";
-  }
-
-  const MAX_KITS = { PHI: 2, PSI: 1, OMEGA: 0 };
+  // The rescue kits a victim of each state may take (rule 4.4.6): display only, the server
+  // applies the graph's own cap.
+  const MAX_KITS_BY_STATE = { harmed: 2, stable: 1, unharmed: 0 };
 
   const cells = Object.entries(mapDefinition.cells || {})
     .filter(([, cell]) => cell.isTile && cell.tile)
@@ -79,13 +66,10 @@
     for (const edge of VICTIM_EDGES) {
       const victimType = (tile.victims || {})[edge] || "None";
       if (victimType === "None") continue;
-      let label = victimType;
-      let maxKits = MAX_KITS[victimType] ?? 0;
-      if (victimType === "Cognitive") {
-        const rings = ((tile.cognitiveTargets || {})[edge] || {}).rings;
-        label = `Cognitive (${cognitiveStatus(rings)})`;
-        maxKits = 2;
-      }
+      // The editor definition's victimInfo (rescue.maps.legacy_editor) names the type and its state.
+      const info = (tile.victimInfo || {})[edge] || {};
+      const label = (info.name || victimType) + (info.state ? ` (${info.state})` : "");
+      const maxKits = MAX_KITS_BY_STATE[info.state] ?? 0;
       const checked = scoredVictims[edge] ? "checked" : "";
       const kits = rescueKits[edge] || 0;
       parts.push(`<div class="mb-1">

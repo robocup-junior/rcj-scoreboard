@@ -44,7 +44,10 @@ LINE_MAP = {
     "width": 3,
     "length": 2,
     "height": 1,
-    "tiles": {"0,0,0": {"tileType": "straight"}, "1,0,0": {"tileType": "corner"}},
+    "tiles": {
+        "0,0,0": {"tileType": {"_id": "straight", "image": "straight.png"}},
+        "1,0,0": {"tileType": {"_id": "corner", "image": "corner.png"}},
+    },
 }
 
 
@@ -150,33 +153,33 @@ def test_a_victim_goes_on_the_clicked_edge_unless_the_tile_cannot_hold_it(host_p
 
 
 def test_the_maze_overlay_hatches_floating_tiles_and_follows_a_wall(host_page, smoke):
-    """Outer walls only: the middle tile floats. A wall next to the start tile joins the wall chain."""
+    """Border walls only (the border is implicit): the start tile counts as walled, so its diagonal
+    neighbour is linear and 8 of the 25 tiles float. A wall that joins the start tile's walls makes
+    the tiles beside it linear."""
     page = host_page
     stage = _maze_stage(smoke.tournament)
-    outer = [f"0,{y},0" for y in (1, 3, 5)] + [f"6,{y},0" for y in (1, 3, 5)]
-    outer += [f"{x},0,0" for x in (1, 3, 5)] + [f"{x},6,0" for x in (1, 3, 5)]
     map_ = RescueMapFactory(
         stage=stage,
-        width=3,
-        length=3,
+        width=5,
+        length=5,
         definition={
-            "width": 3,
-            "length": 3,
+            "width": 5,
+            "length": 5,
             "startTile": {"x": 1, "y": 1, "z": 0},
-            "cells": {key: {"isWall": True} for key in outer},
+            "cells": {},
         },
     )
     open_editor(page, stage, map_)
     floating = page.locator(".maze-editor-tile.is-floating")
-    expect(floating).to_have_count(1)
-    expect(floating.locator(".maze-floating-label")).to_have_text("Floating")
+    expect(floating).to_have_count(8)
+    expect(floating.first.locator(".maze-floating-label")).to_have_text("Floating")
     expect(page.locator("[data-maze-reachable-status]")).to_have_text(
-        "8 linear \u00b7 1 floating \u00b7 0 black"
+        "17 linear \u00b7 8 floating \u00b7 0 black"
     )
-    page.locator("[data-maze-grid] > button").nth(1 * 7 + 2).click()  # the wall at (2, 1)
-    expect(floating).to_have_count(0)
+    page.locator("[data-maze-grid] > button").nth(3 * 11 + 2).click()  # the wall at (2, 3)
+    expect(floating).to_have_count(7)
     expect(page.locator("[data-maze-reachable-status]")).to_have_text(
-        "9 linear \u00b7 0 floating \u00b7 0 black"
+        "18 linear \u00b7 7 floating \u00b7 0 black"
     )
 
 

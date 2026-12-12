@@ -26,11 +26,11 @@ from rescue.forms import (
     RescueMapEditorForm,
     RescueMapImportForm,
     RescueMazeMapEditorForm,
-    RescueMazeMapImportForm,
-    normalize_line_map_definition,
-    normalize_maze_map_definition,
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
+from rescue.maps import format as map_format
+from rescue.maps import legacy_editor
+from rescue.maps import model as map_model
 from rescue.maps.elements import LINE, MAZE
 from rescue.models import RescueMap, RescueRun
 from rescue.views.guards import (
@@ -39,7 +39,7 @@ from rescue.views.guards import (
     _require_rescue_league,
     _require_rescue_stage,
 )
-from rescue.views.map_elements import map_cards, map_elements_context
+from rescue.views.map_elements import map_cards, map_elements_context, stage_types
 
 
 def _map_has_locked_runs(map_):
@@ -138,7 +138,6 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         course = get_object_or_404(RescueMap, stage=stage, pk=kwargs["map_pk"])
         maze = _is_maze_stage(stage)
-        normalize = normalize_maze_map_definition if maze else normalize_line_map_definition
         return super().get_context_data(
             **kwargs,
             tournament=self.tournament,
@@ -146,7 +145,7 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             stage=stage,
             map=course,
             maze=maze,
-            map_definition=normalize(course.definition or {}, instance=course),
+            map_definition=legacy_editor.editor_definition(course),
         )
 
 
@@ -251,27 +250,25 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     def _elements_cards(self, request, stage, map_):
         is_maze = _is_maze_stage(stage)
-        normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
         try:
-            definition = normalizer(
-                json.loads(request.POST.get("definition_json") or ""), instance=map_
+            document = legacy_editor.from_editor(
+                json.loads(request.POST.get("definition_json") or ""), map_
             )
-        except ValueError, TypeError, ValidationError:
+        except ValueError, TypeError, ValidationError:  # MapFormatError is a ValueError
             return HttpResponse("The map on screen could not be read.", status=400)
+        definition = legacy_editor.to_editor(document, stage_types(stage))
         context = {"cards": map_cards(stage, definition, MAZE if is_maze else LINE)}
         return render(request, "rescue/_map_elements_cards.html", context)
 
     def _context(self, stage, map_, form):
         is_maze = _is_maze_stage(stage)
-        normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
-        import_form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
         caps = self.staff.caps(stage.league)
         save_as = (
             _eligible_save_as_stages(self.request.user, stage.stage_type)
             if Cap.TOURNAMENT_MAPS_COPY in caps
             else Stage.objects.none()
         )
-        definition = normalizer(map_.definition or {}, instance=map_)
+        definition = legacy_editor.editor_definition(map_, stage_types(stage))
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -281,7 +278,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "map_definition": definition,
             "locked": _map_has_locked_runs(map_),
             **map_elements_context(stage, definition, MAZE if is_maze else LINE),
-            "import_form": import_form_class(instance=map_),
+            "import_form": RescueMapImportForm(instance=map_),
             "caps": caps,
             "save_as_stages": save_as,
             # The Save As target pick list: the stages under their tournament.
@@ -293,29 +290,20 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
 
 
 class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Download a map's tile/cell definition as JSON (mirrors the CMS
-    editor's "Export JSON" toolbar button)."""
+    """Download a map as a map file (``rcj-rescue-map``, the format the Import button reads)."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
-        common = {
+        document = {
+            **map_model.load(map_),
             "name": map_.name,
-            "width": map_.width,
-            "length": map_.length,
-            "height": map_.height,
             "duration": map_.duration_seconds,
             "finished": map_.is_finished,
         }
-        is_maze = _is_maze_stage(stage)
-        normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
-        payload = normalizer(map_.definition or {}, instance=map_)
-        payload.update(common)
-        if not is_maze:
-            payload["victims"] = {"live": map_.live_victims, "dead": map_.dead_victims}
-        response = HttpResponse(json.dumps(payload, indent=2), content_type="application/json")
+        response = HttpResponse(map_format.export(document), content_type="application/json")
         # Host-typed names: the helper quotes or RFC 5987-encodes them, so quotes, line
         # breaks and non-ASCII letters cannot break the header.
         response["Content-Disposition"] = content_disposition_header(
@@ -325,8 +313,7 @@ class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
 
 
 class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Import a previously exported map JSON into an existing map row
-    (mirrors the CMS editor's "Import JSON" toolbar button)."""
+    """Import a map file into an existing map row of the same league."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
@@ -340,42 +327,15 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be imported after a run has started.")
         else:
-            is_maze = _is_maze_stage(stage)
-            form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
-            form = form_class(request.POST, request.FILES, instance=map_)
+            form = RescueMapImportForm(
+                request.POST, request.FILES, instance=map_, types=stage_types(stage)
+            )
             if not form.is_valid():
-                messages.error(request, "Could not import that file.")
+                messages.error(
+                    request, f"Could not import that file. {' '.join(form.errors.get('file', []))}"
+                )
             else:
-                data = form.cleaned_data["file"]
-                imported_name = data.get("name") or map_.name
-                if imported_name != map_.name:
-                    unique_name = _unique_map_name(stage, imported_name, exclude_pk=map_.pk)
-                    if unique_name != imported_name:
-                        messages.info(
-                            request,
-                            f'A map named "{imported_name}" already exists in this stage; '
-                            f'imported as "{unique_name}".',
-                        )
-                    imported_name = unique_name
-                map_.name = imported_name
-                map_.width = int(data.get("width") or map_.width)
-                map_.length = int(data.get("length") or map_.length)
-                map_.height = int(data.get("height") or map_.height)
-                map_.duration_seconds = int(data.get("duration") or map_.duration_seconds)
-                map_.is_finished = bool(data.get("finished"))
-                if not is_maze:
-                    map_.live_victims = int(data.get("victims", {}).get("live", map_.live_victims))
-                    map_.dead_victims = int(data.get("victims", {}).get("dead", map_.dead_victims))
-                map_.definition = data
-                try:
-                    with import_context("rescue_map_json"), transaction.atomic():
-                        map_.save()
-                except IntegrityError:
-                    messages.error(
-                        request, f'A map named "{imported_name}" already exists in this stage.'
-                    )
-                else:
-                    messages.success(request, "Map imported.")
+                self._import(request, stage, map_, form.cleaned_data["file"])
         return redirect(
             "rescue:stage_map_editor",
             slug=self.tournament.slug,
@@ -383,6 +343,35 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
             pk=stage.pk,
             map_pk=map_.pk,
         )
+
+    def _import(self, request, stage, map_, document):
+        imported_name = document["name"] or map_.name
+        if imported_name != map_.name:
+            unique_name = _unique_map_name(stage, imported_name, exclude_pk=map_.pk)
+            if unique_name != imported_name:
+                messages.info(
+                    request,
+                    f'A map named "{imported_name}" already exists in this stage; '
+                    f'imported as "{unique_name}".',
+                )
+            imported_name = unique_name
+        size = document["size"]
+        map_.name = imported_name[: RescueMap._meta.get_field("name").max_length]
+        map_.width, map_.length, map_.height = size["width"], size["length"], size["floors"]
+        map_.duration_seconds = max(document["duration"], 1)
+        map_.is_finished = document["finished"]
+        if document["league"] == "line":
+            map_.live_victims, map_.dead_victims = (
+                document["victims"][k] for k in ("live", "dead")
+            )
+        map_.definition = document
+        try:
+            with import_context("rescue_map_json"), transaction.atomic():
+                map_.save()
+        except IntegrityError:
+            messages.error(request, f'A map named "{imported_name}" already exists in this stage.')
+        else:
+            messages.success(request, "Map imported.")
 
 
 class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):

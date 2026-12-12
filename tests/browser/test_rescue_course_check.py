@@ -19,7 +19,10 @@ def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
     page = host_page
     definition = {
         "height": 2,
-        "tiles": {"0,0,0": {"tileType": "straight"}, "1,0,1": {"tileType": "corner"}},
+        "tiles": {
+            "0,0,0": {"tileType": {"_id": "straight", "image": "straight.png"}},
+            "1,0,1": {"tileType": {"_id": "corner", "image": "corner.png"}},
+        },
     }
     course = open_check(page, _run_stage(smoke.tournament), definition)
     tiles = page.locator("[data-check-tile]")
@@ -34,8 +37,9 @@ def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
     expect(tiles.first).to_have_attribute("data-mark", "flagged")
     tiles.first.click()
     expect(page.locator("progress")).to_have_js_property("value", 2)
+    stored = course.definition
     course.refresh_from_db()
-    assert course.definition == definition
+    assert course.definition == stored
     course.save()
     page.reload()
     expect(page.locator("progress")).to_have_js_property("value", 0)
