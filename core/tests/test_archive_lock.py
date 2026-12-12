@@ -324,6 +324,8 @@ LOCKED = frozenset(
         "rescue:ranking_documents",
         "soccer:ranking_interviews",
         "rescue:ranking_interviews",
+        "rescue:ranking_graph",
+        "soccer:ranking_graph",
         "interviews:assignments",
         "interviews:schedule",
         "interviews:templates",
@@ -443,6 +445,9 @@ ROOT = {
     "rescue_rules:library": R_NONE,  # the site Rescue rule set library, not tournament rows
     "rescue_rules:library_edit": R_NONE,
     "rescue_rules:library_copy": R_NONE,
+    "documents:scoring_library": R_NONE,  # the site scoring graph library, not tournament rows
+    "documents:scoring_library_edit": R_NONE,
+    "documents:scoring_library_copy": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,

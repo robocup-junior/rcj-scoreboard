@@ -1,7 +1,7 @@
-{% load picklist_tags %}{# The filters of the Scoring graphs tab and the site library, inside templates/_saved_filter_bar.html. #}
+{% load picklist_tags %}{# The filters of the site library of scoring graphs, inside templates/_saved_filter_bar.html. #}
 <div>
-  <span class="fbar-label">Kind</span>
-  {% picklist "kind" kind_choices selected=selected_kinds popover="Kinds" noun="kinds selected" id="scoring-graphs-kind" %}
+  <span class="fbar-label">League</span>
+  {% picklist "catalog" catalog_choices selected=selected_catalog popover="Leagues" noun="leagues selected" id="scoring-graphs-league" %}
 </div>
 <div>
   <label for="f-scoring-graph-q">Name</label>

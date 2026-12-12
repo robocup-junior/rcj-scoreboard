@@ -11,6 +11,7 @@ from django.views.generic import TemplateView
 
 from core.models import League
 from core.roles import Sport
+from documents.graphs.tab import ScoringGraphTabMixin
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
 from rescue.forms import RescuePublishingForm, RescueRankingConfigForm
@@ -31,6 +32,7 @@ TABS = (
     ("runs", "Runs", "rescue:ranking_runs"),
     ("documents", "Documents", "rescue:ranking_documents"),
     ("interviews", "Interviews", "rescue:ranking_interviews"),
+    ("graph", "Scoring graph", "rescue:ranking_graph"),
 )
 
 
@@ -38,6 +40,10 @@ class _RescueRanking(RankingPageMixin, TemplateView):
     sport = League.Type.RESCUE
     capability_sport = Sport.RESCUE
     tabs = TABS
+
+
+class GraphView(ScoringGraphTabMixin, _RescueRanking):
+    """The Scoring graph tab: the editor of one league's graph."""
 
 
 class OverallView(_RescueRanking):
@@ -52,7 +58,7 @@ class OverallView(_RescueRanking):
                 {
                     "league": league,
                     "overall": compute_overall(league),
-                    "graph": self.overall_graph_card(league),
+                    "summary": self.overall_summary(league),
                     "published": overall_published(league),
                 }
             )

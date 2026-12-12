@@ -1,7 +1,7 @@
 """The Rescue Overall ranking of a league.
 
-The totals come from the league's Overall graph (``documents.graphs.overall``): its parts (each run
-stage, each Technical Challenge stage, the counting documents and the interviews) are wired and
+The totals come from the league's scoring graph (``documents.graphs.overall``): its parts (each run
+stage, each Technical Challenge stage, each counting document and interview) are wired and
 weighted there. This module orders the teams: by total, then the rules' tie-breakers. A team the
 graph flags incomplete (no runs in a stage, no Technical Challenge score, no scored document or
 interview score, for a part that counts) or with a total of 0 has no rank.
@@ -36,21 +36,24 @@ class Overall:
 
 
 def compute_overall(league) -> Overall:
-    """The league's Overall ranking, best first; every team of the league has a row."""
+    """The league's Overall ranking, best first; every team of the league has a row. A part's
+    value is the stage's score (0 to 100) or the points of a document or interview."""
     result = overall.evaluate(league)
-    rows = []
-    for team in league.teams.order_by("name"):
-        rows.append(
-            OverallRow(
-                team=team,
-                values={
-                    part.key: overall.decimal_of(result.values.scores[part.key].get(team.pk))
-                    for part in result.parts
-                },
-                total=result.totals[team.pk],
-                incomplete=result.incomplete[team.pk],
-            )
+    values = {
+        part.key: result.points(part.key) if part.judged else result.values.scores[part.key]
+        for part in result.parts
+    }
+    rows = [
+        OverallRow(
+            team=team,
+            values={
+                key: overall.decimal_of((found or {}).get(team.pk)) for key, found in values.items()
+            },
+            total=result.totals[team.pk],
+            incomplete=result.incomplete[team.pk],
         )
+        for team in league.teams.order_by("name")
+    ]
     _rank(rows, run_tiebreaks(result.parts))
     return Overall(result.parts, rows)
 

@@ -1,27 +1,23 @@
-"""A document's or interview's scores through its scoring graph.
+"""A document's or interview's scores, read from the league's scoring graph.
 
-The providers read each team's judges' scores and penalty; the graph (``core.rule_graph``)
-combines them.
+A counting document's or interview's score is the value of its Part score node in the league graph
+(``documents.graphs.overall``). A document or interview the graph has no chain for (review-only,
+or added since the graph was saved) is scored by the bundled chain on its own, so every item has
+the same score everywhere. One evaluation covers the whole league: callers that score several
+items of a league pass the one ``Evaluated`` (``overall.evaluate``) along.
 """
 
-from collections import defaultdict
 from decimal import Decimal
 from fractions import Fraction
 
-from core.rule_graph import model
-from core.rule_graph.check import check, errors
 from core.rule_graph.evaluate import evaluate_scores
-from documents.graphs import bundled
+from documents.graphs import bundled, overall
+from documents.graphs.adopt import carriers_of
+from documents.graphs.parts import DOCUMENT, INTERVIEW, Part, judged_input, question_rows
 from documents.models import Document
-from documents.scoring import is_scored, question_top, rubric_questions, submitted_reviews
-from interviews.models import InterviewQuestion
-from interviews.scoring import counting_scores_qs
+from documents.scoring import document_max_points
 
 COMBINE = ("avg", "trim", "median")
-
-
-def _fraction(value) -> Fraction:
-    return Fraction(str(value))
 
 
 def points(value: Fraction) -> Decimal:
@@ -29,126 +25,105 @@ def points(value: Fraction) -> Decimal:
     return Decimal(f"{round(value * 100)}E-2")  # exact: a quantize would fail from 1e26 on
 
 
-def kind_of(item) -> str:
-    return "document" if isinstance(item, Document) else "interview"
+def part_of(item) -> Part:
+    if isinstance(item, Document):
+        return Part(f"document:{item.pk}", item.name, DOCUMENT, item=item)
+    return Part(f"interview:{item.pk}", item.name, INTERVIEW, item=item)
 
 
-def usable_definition(item, graph=None) -> dict:
-    """``graph``, else the item's own graph, else the bundled one; a stored graph that does not
-    pass the check falls back to the bundled one so judging never fails on a bad graph."""
-    definition = graph
-    if definition is None and item.scoring_graph_id:
-        definition = item.scoring_graph.definition
-    if definition is not None:
-        try:
-            if not errors(check(model.read(definition))):
-                return definition
-        except model.GraphFormatError:
-            pass
-    return bundled.default_definition(kind_of(item))
+def _alone(part, team_ids):
+    """The bundled chain of one item as a graph of its own, evaluated for ``team_ids``; returns
+    ``(graph, outputs)``."""
+    graph = bundled.new_graph(part.label)
+    chain = bundled.chain_for(part, question_rows(part.item), prefix="item")
+    bundled.add_chain(graph, chain)
+    graph["nodes"].append(bundled.node_of("result", "result", 9, 0))
+    bundled.connect(graph, chain["score"] + ".score", "result.score")
+    judged = judged_input(part, team_ids)
+    runs = {t: {"item_form": judged.forms[t], "item_percent": judged.percents[t]} for t in team_ids}
+    outputs: dict = {}
+    evaluate_scores(graph, runs, node_outputs=outputs)
+    return graph, outputs, judged
 
 
-def _runs(definition, form_of, percent_of, team_ids) -> dict:
-    """``{team id: {input node id: value}}`` for the form and penalty nodes of the graph."""
-    inputs = {"form": [], "penalty_percent": []}
-    for node in definition["nodes"]:
-        if node["type"] in inputs:
-            inputs[node["type"]].append(node["id"])
+def _source(item, evaluation):
+    """``(graph, outputs, scored team ids, part)`` for ``item``: the league graph's when it has a
+    Part score node for the item, else the item's own bundled chain."""
+    part = part_of(item)
+    evaluation = evaluation or overall.evaluate(item.league)
+    judged = evaluation.values.judged.get(part.key)
+    if judged is not None and evaluation.points(part.key) is not None:
+        return evaluation.graph, evaluation.outputs, judged.scored, part
+    team_ids = list(item.league.teams.values_list("pk", flat=True))
+    graph, outputs, judged = _alone(part, team_ids)
+    return graph, outputs, judged.scored, part
+
+
+def _rows(item, flag, source) -> dict:
+    graph, outputs, scored, part = source
+    node = next(n for n in carriers_of(graph, part.key) if n["type"] == "part_score")
+    maximum = document_max_points(item)
     return {
-        team_id: {
-            **dict.fromkeys(inputs["form"], form_of(team_id)),
-            **dict.fromkeys(inputs["penalty_percent"], percent_of(team_id)),
-        }
-        for team_id in team_ids
-    }
-
-
-def _form(tops, maximum, score_maps) -> dict:
-    """The judges' scores of one team: per question the filled-in scores and the question's top."""
-    return {
-        "questions": [
-            {
-                "ratings": [_fraction(s[q]) for s in score_maps if is_scored(s.get(q))],
-                "top": _fraction(top),
-            }
-            for q, top in tops.items()
-        ],
-        "max": _fraction(maximum),
-    }
-
-
-def scores_for_document(document, graph=None, node_outputs=None) -> dict:
-    """``{team_id: {"score", "reviewed", "max_points"}}`` for every team of the league.
-    ``node_outputs``: an empty dict the evaluation fills with every node's outputs per team
-    (``evaluate_scores``), for ``read_breakdown``."""
-    questions = rubric_questions(document)
-    tops = {str(q.id): question_top(q) for q in questions}
-    maximum = sum(tops.values(), Decimal(0))
-    reviewed = submitted_reviews(document)
-    teams = list(document.league.teams.values_list("pk", flat=True))
-
-    def entry(team_id):
-        return reviewed.get(team_id, (None, []))
-
-    form = {
-        team_id: _form(tops, maximum, [r.scores for r in entry(team_id)[1]]) for team_id in teams
-    }
-    definition = usable_definition(document, graph)
-    runs = _runs(
-        definition,
-        form.__getitem__,
-        lambda team_id: _fraction(getattr(entry(team_id)[0], "penalty_percent", 0)),
-        teams,
-    )
-    return _results(
-        definition, runs, maximum, "reviewed", lambda t: bool(entry(t)[1]), node_outputs
-    )
-
-
-def scores_for_interview(interview, graph=None) -> dict:
-    """``{team_id: {"score", "scored", "max_points"}}`` for every team of the league."""
-    tops = {
-        str(q.pk): question_top(q)
-        for q in InterviewQuestion.objects.filter(review_block__interview=interview)
-    }
-    maximum = sum((question_top(q) for q in rubric_questions(interview)), Decimal(0))
-    by_team = defaultdict(list)
-    for score in counting_scores_qs(interview):
-        by_team[score.team_id].append(score.scores)
-    teams = list(interview.league.teams.values_list("pk", flat=True))
-    definition = usable_definition(interview, graph)
-    runs = _runs(
-        definition,
-        lambda team_id: _form(tops, maximum, by_team.get(team_id, [])),
-        lambda team_id: Fraction(0),
-        teams,
-    )
-    return _results(definition, runs, maximum, "scored", lambda t: bool(by_team.get(t)))
-
-
-def _results(definition, runs, maximum, flag, has_scores, node_outputs=None) -> dict:
-    scores = evaluate_scores(definition, runs, node_outputs=node_outputs)
-    return {
-        team_id: {
-            "score": points(scores[team_id]),
-            flag: has_scores(team_id),
+        team: {
+            "score": points(out[node["id"]]["score"]),
+            flag: team in scored,
             "max_points": maximum,
         }
-        for team_id in runs
+        for team, out in outputs.items()
+        if node["id"] in out
     }
 
 
-def read_breakdown(definition, outputs) -> dict:
-    """What one team's evaluation of ``definition`` (``outputs``: its entry of ``node_outputs``)
-    shows besides the score: ``averages``, the combined value of each rubric question in rubric
-    order (from the first ``avg``, ``trim`` or ``median`` node), and ``before_penalty``, the score
-    the ``penalty`` node was given. Each is ``None`` when the graph has no such node."""
-    combine = next((n for n in definition["nodes"] if n["type"] in COMBINE), None)
+def scores_for_document(document, evaluation=None) -> dict:
+    """``{team_id: {"score", "reviewed", "max_points"}}`` for every team of the league.
+    ``evaluation``: ``overall.evaluate(league)`` when the caller already has it."""
+    return _rows(document, "reviewed", _source(document, evaluation))
+
+
+def scores_for_interview(interview, evaluation=None) -> dict:
+    """``{team_id: {"score", "scored", "max_points"}}`` for every team of the league."""
+    return _rows(interview, "scored", _source(interview, evaluation))
+
+
+def _wired_from(graph, node_id, port, into):
+    """The node ids that ``node_id.port`` feeds at their input ``into``."""
+    return [
+        link["to"]["node"]
+        for link in graph["links"]
+        if link["from"] == {"node": node_id, "port": port} and link["to"]["port"] == into
+    ]
+
+
+def read_breakdown(graph, key, outputs) -> dict:
+    """What one team's evaluation shows of the chain of part ``key`` besides the score
+    (``outputs``: the team's entry of the evaluation's outputs): ``averages``, the combined value
+    of each rubric question in rubric order (the first Average, Trimmed average or Median the form
+    feeds), and ``before_penalty``, the score the Late penalty node was given. ``None`` when the
+    chain has no such node."""
+    form = next((n for n in carriers_of(graph, key) if n["type"] == "form"), None)
+    combine = (
+        next(
+            (
+                node
+                for node_id in _wired_from(graph, form["id"], "scores", "scores")
+                if (node := next(n for n in graph["nodes"] if n["id"] == node_id))["type"]
+                in COMBINE
+            ),
+            None,
+        )
+        if form
+        else None
+    )
     column = outputs.get(combine["id"], {}).get("value") if combine else None
-    penalty = next((n for n in definition["nodes"] if n["type"] == "penalty"), None)
+    percent = next((n for n in carriers_of(graph, key) if n["type"] == "penalty_percent"), None)
+    penalty = (
+        next(iter(_wired_from(graph, percent["id"], "percent", "percent")), None)
+        if percent
+        else None
+    )
     before = None
-    for link in definition["links"] if penalty else []:
-        if link["to"] == {"node": penalty["id"], "port": "score"}:
+    for link in graph["links"] if penalty else []:
+        if link["to"] == {"node": penalty, "port": "score"}:
             before = outputs.get(link["from"]["node"], {}).get(link["from"]["port"])
     return {
         "averages": [points(v) for v in column.values] if column is not None else None,
@@ -156,24 +131,12 @@ def read_breakdown(definition, outputs) -> dict:
     }
 
 
-def breakdowns(document, graph=None) -> dict:
+def breakdowns(document, evaluation=None) -> dict:
     """``{team_id: {"score", "reviewed", "max_points", "averages", "before_penalty"}}`` for every
-    team of the league: ``scores_for_document`` and ``read_breakdown`` from one evaluation."""
-    outputs = {}
-    scores = scores_for_document(document, graph, outputs)
-    definition = usable_definition(document, graph)
+    team of the league."""
+    source = _source(document, evaluation)
+    graph, outputs, _scored, part = source
     return {
-        team_id: {**row, **read_breakdown(definition, outputs[team_id])}
-        for team_id, row in scores.items()
+        team: {**row, **read_breakdown(graph, part.key, outputs[team])}
+        for team, row in _rows(document, "reviewed", source).items()
     }
-
-
-def preview(item, graph=None) -> list[dict]:
-    """``[{"team", "score"}]`` for the league's teams, by name, if the item used ``graph`` (a draft
-    definition; ``None``: the one it has now)."""
-    compute = scores_for_document if kind_of(item) == "document" else scores_for_interview
-    scores = compute(item, graph)
-    return [
-        {"team": team, "score": scores[team.pk]["score"]}
-        for team in item.league.teams.order_by("name")
-    ]

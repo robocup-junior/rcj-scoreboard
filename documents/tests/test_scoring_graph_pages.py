@@ -1,4 +1,4 @@
-"""The Scoring graphs pages: the library, a tournament's copies, the editor and the pickers."""
+"""The scoring graph library and the Scoring graph tab of the Ranking page."""
 
 import copy
 import json
@@ -7,38 +7,43 @@ import pytest
 from django.urls import reverse
 
 from core.rule_graph.model import content_hash
+from core.tests.factories import LeagueFactory
 from documents.graphs import bundled, library
-from documents.models import ScoringGraph
-from documents.tests.factories import DocumentFactory
-from interviews.tests.factories import InterviewFactory
+from documents.models import RankingSettings, ScoringGraph
 
 pytestmark = pytest.mark.django_db
 
-
-@pytest.fixture
-def site_graph():
-    """The default document graph, as a site library row."""
-    library.load_bundled()
-    return library.default_for("document")
+KIND = "soccer_infrared"
 
 
 @pytest.fixture
-def graph_copy(tournament, site_graph):
-    return library.copy_one(site_graph, tournament)
-
-
-def list_url(tournament):
-    return reverse("documents:scoring_graphs", kwargs={"slug": tournament.slug})
-
-
-def edit_url(graph):
-    return reverse(
-        "documents:scoring_graph_edit", kwargs={"slug": graph.tournament.slug, "pk": graph.pk}
+def ir_league(tournament):
+    """A league of the catalog league the bundled Soccer graph is for."""
+    return LeagueFactory(
+        tournament=tournament, league_type="soccer", abbrev="SIR", catalog_key=KIND
     )
 
 
-def post_list(client, tournament, **data):
-    return client.post(list_url(tournament), data)
+@pytest.fixture
+def row(ir_league):
+    """The library graph of the league's kind."""
+    library.load_bundled()
+    return library.rows_for(ir_league)[0]
+
+
+def tab_url(tournament, league=None, sport="soccer"):
+    url = reverse(f"{sport}:ranking_graph", kwargs={"slug": tournament.slug})
+    return f"{url}?league={league.pk}" if league else url
+
+
+def own_graph(league):
+    return RankingSettings.objects.get(league=league).scoring_graph
+
+
+def save(client, url, graph, base):
+    return client.post(
+        url, {"action": "save", "graph": json.dumps(graph), "base_hash": content_hash(base)}
+    )
 
 
 def test_loading_the_bundled_graphs_fills_the_library(admin_client):
@@ -47,126 +52,107 @@ def test_loading_the_bundled_graphs_fills_the_library(admin_client):
     assert library.library_rows().count() == len(bundled.LIBRARY)
 
 
-def test_the_first_listing_of_a_fresh_site_loads_the_bundled_graphs(host_client, tournament):
-    assert not library.library_rows().exists()
+def test_a_league_start_replaces_its_graph(ir_league, row):
+    first = library.copy_to_league(row, ir_league)
 
-    host_client.get(list_url(tournament))
+    second = library.copy_to_league(row, ir_league)
 
-    assert library.library_rows().count() == len(bundled.LIBRARY)
-
-
-def test_copy_to_tournament_keeps_the_library_row_as_source(host_client, tournament, site_graph):
-    post_list(host_client, tournament, action="copy_library", graph=site_graph.pk)
-
-    copy_row = ScoringGraph.objects.get(tournament=tournament)
-    assert (copy_row.source, copy_row.definition) == (site_graph, site_graph.definition)
+    mine = ScoringGraph.objects.filter(tournament=ir_league.tournament)
+    assert (list(mine), own_graph(ir_league), second.source) == ([second], second, row)
+    assert not ScoringGraph.objects.filter(pk=first.pk).exists()
 
 
-def test_update_from_library_replaces_the_copys_graph(
-    host_client, tournament, site_graph, graph_copy
-):
-    site_graph.definition = {**site_graph.definition, "name": "Changed in the library"}
-    site_graph.save()
+def test_the_first_visit_makes_the_leagues_graph(host_client, tournament, ir_league, row):
+    host_client.get(tab_url(tournament, ir_league))
 
-    post_list(host_client, tournament, action="update", graph=graph_copy.pk)
-
-    graph_copy.refresh_from_db()
-    assert graph_copy.definition["name"] == "Changed in the library"
+    graph = own_graph(ir_league)
+    assert (graph.tournament, graph.source) == (tournament, row)
 
 
-def test_a_graph_in_use_is_not_deleted(host_client, tournament, league, graph_copy):
-    DocumentFactory(league=league, scoring_graph=graph_copy)
+def test_update_from_library_pulls_in_the_library_graph(host_client, tournament, ir_league, row):
+    library.ensure_graph(ir_league)
+    row.definition = {**row.definition, "name": "Changed in the library"}
+    row.save()
 
-    post_list(host_client, tournament, action="delete", graph=graph_copy.pk)
+    host_client.post(tab_url(tournament, ir_league), {"action": "update_library"})
 
-    assert ScoringGraph.objects.filter(pk=graph_copy.pk).exists()
-
-
-def test_an_unused_graph_is_deleted(host_client, tournament, graph_copy):
-    post_list(host_client, tournament, action="delete", graph=graph_copy.pk)
-
-    assert not ScoringGraph.objects.filter(pk=graph_copy.pk).exists()
+    assert own_graph(ir_league).definition["name"] == "Changed in the library"
 
 
-def save(client, graph, definition):
-    return client.post(
-        edit_url(graph),
-        {
-            "action": "save",
-            "graph": json.dumps(definition),
-            "base_hash": content_hash(graph.definition),
-        },
-    )
+def test_saving_the_editor_stores_the_graph(host_client, tournament, ir_league):
+    stored = library.ensure_graph(ir_league)
+    edited = copy.deepcopy(stored.definition)
+    edited["nodes"][0]["label"] = "Renamed in the editor"
+
+    save(host_client, tab_url(tournament, ir_league), edited, stored.definition)
+
+    stored.refresh_from_db()
+    assert stored.definition["nodes"][0]["label"] == "Renamed in the editor"
 
 
-def test_saving_the_editor_stores_the_graph(host_client, graph_copy):
-    edited = copy.deepcopy(graph_copy.definition)
-    next(n for n in edited["nodes"] if n["type"] == "trim")["settings"]["drop"] = 2
-
-    save(host_client, graph_copy, edited)
-
-    graph_copy.refresh_from_db()
-    trim = next(n for n in graph_copy.definition["nodes"] if n["type"] == "trim")
-    assert trim["settings"]["drop"] == 2
-
-
-def test_a_graph_with_errors_is_not_stored(host_client, graph_copy):
-    before = graph_copy.definition
+def test_a_graph_with_errors_is_not_stored(host_client, tournament, ir_league):
+    stored = library.ensure_graph(ir_league)
+    before = stored.definition
     unwired = {**copy.deepcopy(before), "links": []}
 
-    response = save(host_client, graph_copy, unwired)
+    response = save(host_client, tab_url(tournament, ir_league), unwired, before)
 
-    graph_copy.refresh_from_db()
-    assert (response.status_code, graph_copy.definition) == (400, before)
-
-
-def test_the_document_picker_saves_the_chosen_graph(host_client, tournament, league, graph_copy):
-    document = DocumentFactory(league=league)
-    url = reverse(
-        "documents:settings",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": document.pk},
-    )
-    form = host_client.get(url).context["form"]
-    data = {n: ("" if form[n].value() is None else form[n].value()) for n in form.fields}
-    data.update(blocks_editor="json", blocks_json="[]", scoring_graph=graph_copy.pk)
-
-    host_client.post(url, data)
-
-    document.refresh_from_db()
-    assert document.scoring_graph == graph_copy
+    stored.refresh_from_db()
+    assert (response.status_code, stored.definition) == (400, before)
 
 
-def test_edit_graph_makes_and_links_the_default_copy(host_client, tournament, league):
-    interview = InterviewFactory(league=league)
-    url = reverse(
-        "documents:scoring_graph_open",
-        kwargs={"slug": tournament.slug, "kind": "interview", "pk": interview.pk},
+def test_add_the_missing_parts_puts_a_removed_part_node_back(host_client, tournament, ir_league):
+    stored = library.ensure_graph(ir_league)
+    draft = copy.deepcopy(stored.definition)
+    gone = next(n for n in draft["nodes"] if n["type"] == "part")
+    draft["nodes"].remove(gone)
+    draft["links"] = [x for x in draft["links"] if gone["id"] not in (x["from"], x["to"])]
+
+    response = host_client.post(
+        tab_url(tournament, ir_league),
+        {"action": "sync_parts", "graph": json.dumps(draft), "base_hash": content_hash(draft)},
     )
 
-    response = host_client.post(url)
+    nodes = json.loads(response.context["graph_text"])["nodes"]
+    assert any(
+        n["type"] == "part" and n["settings"]["part"] == gone["settings"]["part"] for n in nodes
+    )
 
-    interview.refresh_from_db()
-    assert interview.scoring_graph.tournament == tournament
-    assert response.url == edit_url(interview.scoring_graph)
+
+def test_another_sports_committee_gets_a_404_for_the_league(client_for, tournament, ir_league):
+    response = client_for("rescue.committee").get(tab_url(tournament, ir_league, sport="rescue"))
+
+    assert response.status_code == 404
 
 
-def test_a_committee_of_another_sport_cannot_open_or_edit_a_leagues_graph(
-    client_for, tournament, league, graph_copy
+def test_a_new_library_graph_starts_from_the_bundled_graph_of_its_league(admin_client):
+    admin_client.post(
+        reverse("documents:scoring_library"),
+        {"action": "create", "name": "My graph", "catalog": KIND},
+    )
+
+    made = ScoringGraph.objects.get(name="My graph")
+    assert (made.tournament, made.league_kind) == (None, KIND)
+
+
+def test_copy_and_delete_in_the_site_library(admin_client, row):
+    admin_client.post(reverse("documents:scoring_library_copy", kwargs={"pk": row.pk}))
+    made = ScoringGraph.objects.get(name=f"Copy of {row.name}")
+
+    admin_client.post(reverse("documents:scoring_library"), {"action": "delete", "graph": made.pk})
+
+    assert not ScoringGraph.objects.filter(pk=made.pk).exists()
+
+
+def test_an_archived_tournament_shows_the_graph_without_writing_one(
+    host_client, tournament, ir_league
 ):
-    """The default league is Soccer's: a Rescue committee must not change its scores."""
-    interview = InterviewFactory(league=league, scoring_graph=graph_copy)
-    rescue = client_for("rescue.committee")
-    soccer = client_for("soccer.committee")
-    open_url = reverse(
-        "documents:scoring_graph_open",
-        kwargs={"slug": tournament.slug, "kind": "interview", "pk": interview.pk},
-    )
+    tournament.is_archived = True
+    tournament.save()
 
-    assert rescue.post(open_url).status_code == 404
-    assert rescue.get(edit_url(graph_copy)).status_code == 404
-    assert (
-        rescue.post(list_url(tournament), {"action": "delete", "graph": graph_copy.pk}).status_code
-        == 404
+    response = host_client.get(tab_url(tournament, ir_league))
+
+    assert (response.status_code, ScoringGraph.objects.filter(tournament=tournament).count()) == (
+        200,
+        0,
     )
-    assert soccer.post(open_url).status_code == 302
-    assert soccer.get(edit_url(graph_copy)).status_code == 200

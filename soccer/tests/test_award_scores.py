@@ -157,19 +157,19 @@ def test_archive_that_lands_after_dispatch_is_caught_on_the_locked_row(client, l
 
 
 def test_the_highest_score_is_the_typed_in_nodes_maximum_in_the_leagues_graph(
-    client, league, teams, own_graph
+    client, league, teams, edit_graph
 ):
     _host(client, league)
-    own_graph(league, maxima={"interviews": Decimal(10)})
+    edit_graph(league, hand={"interview": 10})
     assert _save(client, league, teams, **{"0_interview": "11"}).status_code == 302
     assert not AwardScore.objects.exists()  # 11 is above 10
     assert _save(client, league, teams, **{"0_interview": "7"}).status_code == 302
     assert AwardScore.objects.get(team=teams[0], criterion="interview").points == 7
 
 
-def test_a_lowered_maximum_does_not_block_saving_other_cells(client, league, teams, own_graph):
+def test_a_lowered_maximum_does_not_block_saving_other_cells(client, league, teams, edit_graph):
     AwardScore.objects.create(team=teams[0], criterion="interview", points=5)
-    own_graph(league, maxima={"interviews": Decimal(4)})
+    edit_graph(league, hand={"interview": 4})
     data = _form(league, teams, **{"1_interview": "4"})
     data[f"orig_{teams[0].pk}_interview"] = "5"
     data[f"score_{teams[0].pk}_interview"] = "5"

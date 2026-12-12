@@ -298,37 +298,29 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
 
 
-def test_scoring_graphs_are_copied_and_the_interview_follows_its_graph_to_the_copy():
-    from documents.graphs import bundled
+def test_a_copied_league_has_no_graph_row_and_still_ranks():
+    from documents.graphs import overall
     from documents.models import RankingSettings, ScoringGraph
+    from rescue.league_provisioning import provision_rescue_league
 
     src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
     league = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
+    provision_rescue_league(league, "line")
     graph = ScoringGraph.objects.create(
         tournament=src,
-        kind="interview",
+        league_kind="rescue_line",
         year=2025,
-        name="Our interview scoring",
-        definition=bundled.default_definition("interview"),
+        name="Line graph",
+        definition=overall.default_graph(league),
     )
-    interview = InterviewFactory(league=league, scoring_graph=graph)
-    overall = ScoringGraph.objects.create(
-        tournament=src, kind="overall", year=2025, name="Line overall", definition={}
-    )
-    RankingSettings.objects.create(league=league, scoring_graph=overall)
+    RankingSettings.objects.create(league=league, scoring_graph=graph)
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     copy_setup(src, target)
-    copied = ScoringGraph.objects.get(tournament=target, kind="interview")
-    assert (copied.name, copied.definition, copied.source_id) == (
-        graph.name,
-        graph.definition,
-        graph.source_id,
-    )
-    assert Interview.objects.get(league__tournament=target).scoring_graph == copied
-    # An Overall graph is built from the league's own parts, so the copy starts with the bundled one.
-    assert not ScoringGraph.objects.filter(tournament=target, kind="overall").exists()
+    assert not ScoringGraph.objects.filter(tournament=target).exists()
     assert not RankingSettings.objects.filter(league__tournament=target).exists()
-    assert Interview.objects.get(pk=interview.pk).scoring_graph == graph
+    copy = target.leagues.get(abbrev="LINE")
+    team = TeamFactory(league=copy)
+    assert overall.evaluate(copy).totals == {team.pk: 0}
 
 
 def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):

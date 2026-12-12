@@ -56,31 +56,29 @@ def advanceable(tournament, league):
 
 @pytest.fixture
 def places(monkeypatch):
-    """Set the gameplay places the Overall graph reads: ``places({team.pk: place})``."""
-    from documents.graphs import overall
+    """Set the gameplay places the scoring graph reads: ``places({team.pk: place})``."""
+    from soccer.results import gameplay
 
     def set_places(by_team):
-        monkeypatch.setattr(overall, "gameplay_places", lambda league: dict(by_team))
+        monkeypatch.setattr(gameplay, "gameplay_places", lambda league: dict(by_team))
 
     return set_places
 
 
 @pytest.fixture
-def own_graph():
-    """Save the league's own Soccer Overall graph, built from its parts now (so make its
-    documents first): ``own_graph(league, maxima=..., scoring=...)`` as ``bundled.overall_graph``."""
-    from documents.graphs import bundled, overall
-    from documents.models import RankingSettings, ScoringGraph
+def edit_graph():
+    """Change the league's own scoring graph (made now from the bundled one, so make its documents
+    and interviews first): ``edit_graph(league, hand={"interview": 10}, places=("10, 5", "20"))``
+    sets the typed-in scores' maxima and Table 1's listed points and base."""
+    from documents.graphs.library import ensure_graph
 
-    def save(league, **kwargs):
-        graph = bundled.overall_graph("soccer", overall.parts_of(league), **kwargs)
-        row = ScoringGraph.objects.create(
-            tournament=league.tournament,
-            kind=ScoringGraph.Kind.OVERALL,
-            year=bundled.YEAR,
-            name=f"{league.abbrev} Overall",
-            definition=graph,
-        )
-        RankingSettings.objects.update_or_create(league=league, defaults={"scoring_graph": row})
+    def edit(league, *, hand=None, places=None):
+        row = ensure_graph(league)
+        for node in row.definition["nodes"]:
+            if node["type"] == "hand" and node["settings"]["key"] in (hand or {}):
+                node["settings"]["max"] = str(hand[node["settings"]["key"]])
+            if node["type"] == "places" and places:
+                node["settings"]["top"], node["settings"]["base"] = places
+        row.save()
 
-    return save
+    return edit

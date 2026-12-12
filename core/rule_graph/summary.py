@@ -87,6 +87,15 @@ def _hand(s) -> str:
     return f"0{DASH}{m}" if (m := _decimal(s.get("max"))) else ""
 
 
+def _round(s) -> str:
+    decimals = whole(s.get("decimals"), 0)
+    even = s.get("mode") == "even"
+    if not decimals and not even:
+        return "half up"
+    places = "whole number" if not decimals else f"{decimals} decimal{'s' if decimals != 1 else ''}"
+    return f"{places}, half to even" if even else f"{places}, half up"
+
+
 def _text(line):
     return lambda s: line
 
@@ -104,7 +113,11 @@ _SUMMARIES = {
     "power": _text("base ^ exponent"),
     "min": _text("lowest"),
     "max": _text("highest"),
-    "round": _text("half up"),
+    "round": _round,
+    "mean": _text("average"),
+    "part_score": lambda s: p if isinstance(p := s.get("part"), str) else "",
+    "form": lambda s: p if isinstance(p := s.get("part"), str) else "",
+    "penalty_percent": lambda s: p if isinstance(p := s.get("part"), str) else "",
     "compare": _compare,
     "if": _text("if / then / else"),
     "and": _text("all yes"),

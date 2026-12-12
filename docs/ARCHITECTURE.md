@@ -12,7 +12,7 @@ terms mean see [GLOSSARY.md](GLOSSARY.md); for the UI rules see
 | `soccer` | Soccer fixtures, scheduling, results, standings, referees and the referee app API. |
 | `rescue` | Rescue runs, judging, maps and ranking. |
 | `inspection` | Robot inspection, shared by soccer and rescue. |
-| `documents` | Documents teams hand in, and their review. Its `graphs/` package holds the scoring graphs: how a document's or interview's reviews become points (`rubric`), the Overall graph of a league that makes its ranking total (`overall`), the bundled graphs and the library (`bundled`, `library`), and their pages (`views`). |
+| `documents` | Documents teams hand in, and their review. Its `graphs/` package holds the one scoring graph of each league: `bundled` (the bundled graphs and the library rows), `adopt` (a library graph rebound to a league's parts), `parts` (the league's parts and what the graph's input nodes read), `overall` (the league's graph, its evaluation, totals, incomplete flags, part problems, weights), `rubric` (a document's or interview's points read from the graph), `library` (site library, a league's copy, Update from library), `tab`, `views` and `urls` (the Scoring graph tab of the Ranking pages and the site library pages). |
 | `rcj_scoreboard` | Django settings and the root URL configuration. |
 
 The sport apps build on `core`. `core` also reaches into the sport apps in

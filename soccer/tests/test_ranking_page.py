@@ -138,3 +138,13 @@ def test_the_interviews_tab_lists_each_teams_result(client, league):
 def test_reviewers_and_interviewers_cannot_open_the_interviews_tab(client, league, role):
     _login(client, league, role)
     assert client.get(_url(league, "soccer:ranking_interviews")).status_code == 403
+
+
+def test_only_the_overall_tab_says_how_the_score_is_made(client, league):
+    _login(client, league, "soccer.committee")
+    TeamFactory(league=league)
+    assert "How the overall score is made" in client.get(_url(league)).content.decode()
+    for name in ("soccer:ranking_matches", "soccer:ranking_documents", "soccer:ranking_interviews"):
+        assert (
+            "How the overall score is made" not in client.get(_url(league, name)).content.decode()
+        )

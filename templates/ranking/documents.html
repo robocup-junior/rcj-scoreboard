@@ -1,5 +1,5 @@
 {% extends "ranking/base.html" %}
-{% load ui %}{# The Documents tab of a Ranking page: per league the team x document table and the Overall graph card. #}
+{% load ui %}{# The Documents tab of a Ranking page: per league the team x document table. #}
 
 {% block ranking_title %}Documents{% endblock %}
 
@@ -7,7 +7,7 @@
 {% for card in ranked %}
 {% with pk=card.league.pk|stringformat:"s" %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-docs-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">The points each counting document gives a team, from the document's scoring graph. How the documents count in the Overall ranking is set in the Overall graph.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">The points each counting document gives a team.</p>{% endif %}
   {% if card.rows %}
   <div class="table-responsive">
     <table class="table table-sm" data-sortable id="rank-docs-{{ card.league.abbrev|slugify }}" aria-label="Documents of {{ card.league.abbrev }}">
@@ -28,7 +28,6 @@
   {% else %}
     {% card_empty "This league has no teams." %}
   {% endif %}
-  {% include "ranking/_scoring_graph_card.html" with graph=card.graph %}
 {% endcard %}
 {% endwith %}
 {% endfor %}

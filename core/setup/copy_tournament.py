@@ -4,9 +4,8 @@ What is copied is the *setup*, never the people or the results: leagues (with th
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
-reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the tournament's
-scoring graphs of documents and interviews (a copy of each, linked to the same library row), the
-interview templates and each league's interview (settings, rubric and scoring graph), and the role
+reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
+interview templates and each league's interview (settings and rubric), and the role
 list (names, sports, leagues, permission sets, the referee mark, which roles are defaults).
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
@@ -16,9 +15,9 @@ requests, who holds which role, memberships, matches, runs, maps, submissions, s
 documents' uploaded content, interview assignments, scores and comments, and anything else
 personal or recorded during the event. Rescue maps stay behind: they belong to a year's field
 layout (a separate "Save maps as" exists for them). Documents are not copied either (their
-deadlines need shifting by the start date). A league's Overall graph is not copied: its parts
-(stages, documents) are new rows, so the copy starts with the bundled Overall graph built from
-its own parts.
+deadlines need shifting by the start date). A league's scoring graph is not copied: its parts
+(stages, documents, interviews) are new rows, so a copied league starts from the library graph of
+its kind (``documents.graphs.library``) when its graph is first edited or used.
 
 Every row is saved one at a time, so each reaches the audit log; the caller holds the target's
 lock (``core.archive.lock_tournament``) inside its transaction.
@@ -33,7 +32,6 @@ from core import audience, audience_readers
 from core.mail.models import MailTemplate
 from core.models import Field, FieldType, League, Role, Stage, TeamEvent
 from core.team_events.models import VENUE_KINDS
-from documents.models import ScoringGraph
 from inspection.checklists import copy_checklist
 from inspection.models import (
     ChecklistTemplate,
@@ -421,15 +419,8 @@ def _copy_inspection(source, target, leagues, report) -> None:
 
 
 def _copy_interviews(source, target, leagues, report) -> None:
-    """The tournament's scoring graphs of documents and interviews, its interview templates and
-    each league's interview with its settings, rubric and scoring graph. Never assignments,
-    scores or comments."""
-    graphs: dict[int, ScoringGraph] = {}
-    for graph in ScoringGraph.objects.filter(
-        tournament=source, kind__in=[ScoringGraph.Kind.DOCUMENT, ScoringGraph.Kind.INTERVIEW]
-    ).order_by("pk"):
-        graphs[graph.pk] = ScoringGraph.objects.create(**_values(graph, tournament_id=target.pk))
-        report.add("scoring graphs")
+    """The tournament's interview templates and each league's interview with its settings and
+    rubric. Never assignments, scores or comments."""
     templates: dict[int, InterviewTemplate] = {}
     for template in InterviewTemplate.objects.filter(tournament=source).order_by("pk"):
         templates[template.pk] = InterviewTemplate.objects.create(
@@ -440,10 +431,9 @@ def _copy_interviews(source, target, leagues, report) -> None:
         copy = Interview.objects.create(
             **_values(
                 interview,
-                skip={"league", "template", "scoring_graph"},
+                skip={"league", "template"},
                 league_id=leagues[interview.league_id].pk,
                 template=templates.get(interview.template_id),
-                scoring_graph=graphs.get(interview.scoring_graph_id),
             )
         )
         sync_interview_rubric(copy, rubric_payload(interview))

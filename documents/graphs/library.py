@@ -1,40 +1,40 @@
-"""The site library of scoring graphs (bundled) and the tournaments' copies of it.
+"""The site library of scoring graphs (bundled) and the leagues' copies of it.
 
-A copy is a starting point: it gets the library row's graph once and keeps ``source`` pointing at
-it. Editing either side never touches the other; "Update from library" is the way back. Overall
-graphs have no library rows: they are built from a league's parts (``documents.graphs.overall``).
+A library row is tagged with the catalog league it is for (``league_kind``). A league starts from the
+row of its kind: the copy is the row's graph adopted to the league's real parts
+(``documents.graphs.adopt``), kept in the league's ``RankingSettings`` with ``source`` pointing at
+the row. Editing either side never touches the other; "Update from library" is the way back.
 """
 
 import datetime
 
 from django.db import transaction
 
-from core.models import League
+from core.league_catalog import catalog_entry_for
 from core.rule_graph import check as graph_check
 from core.rule_graph import dryrun
 from core.web.library_copy import library_copy_name
-from documents.graphs import bundled, overall
-from documents.models import Document, RankingSettings, ScoringGraph
+from documents.graphs import adopt, bundled
+from documents.models import RankingSettings, ScoringGraph
 
-COPY_FIELDS = ("kind", "year", "notes", "definition")
+COPY_FIELDS = ("league_kind", "year", "notes", "definition")
 NAME_MAX = ScoringGraph._meta.get_field("name").max_length
 
 
 def bundled_names() -> list[str]:
-    """The names the bundled graphs have: ``load_bundled`` and ``default_for`` find library rows
-    by them, so a row a site admin makes must not take one."""
+    """The names the bundled graphs have: ``load_bundled`` finds library rows by them, so a row a
+    site admin makes must not take one."""
     return [e["name"] for e in bundled.LIBRARY]
 
 
-def library_rows(kind: str | None = None):
-    rows = ScoringGraph.objects.filter(tournament__isnull=True, archived=False)
-    return rows.filter(kind=kind) if kind else rows
+def library_rows():
+    return ScoringGraph.objects.filter(tournament__isnull=True, archived=False)
 
 
 @transaction.atomic
 def load_bundled(only: str = "") -> int:
     """Add or update the bundled graphs in the site library (matched by name). Returns how many
-    rows were written (``only``: just the one named so). Tournament copies are never touched."""
+    rows were written (``only``: just the one named so). Leagues' copies are never touched."""
     written = 0
     for entry in bundled.LIBRARY:
         if only and entry["name"] != only:
@@ -56,17 +56,16 @@ def load_bundled(only: str = "") -> int:
     return written
 
 
-def default_for(kind: str) -> ScoringGraph | None:
-    """The library graph a document or an interview starts from when edited: the first bundled
-    graph of its kind, loaded when that row is missing."""
-    entry = next((e for e in bundled.LIBRARY if e["kind"] == kind), None)
-    if entry is None:
-        return None
-    row = library_rows(kind).filter(name=entry["name"]).first()
-    if row is None:
-        load_bundled(only=entry["name"])
-        row = library_rows(kind).filter(name=entry["name"]).first()
-    return row
+def kind_of(league) -> str:
+    """The catalog key the league's graph is tagged with (its sport when it has no catalog row)."""
+    entry = catalog_entry_for(league)
+    return entry.key if entry else league.league_type
+
+
+def rows_for(league) -> list[ScoringGraph]:
+    """The library graphs a league may start from: those of its catalog league. Empty when there is
+    none: the league then starts from the bundled graph of its sport."""
+    return list(library_rows().filter(league_kind=kind_of(league)).order_by("-year", "name"))
 
 
 def free_name(tournament, name: str) -> str:
@@ -83,86 +82,76 @@ def free_name(tournament, name: str) -> str:
     return candidate
 
 
+def _own_name(league) -> str:
+    return f"{league.name} · scoring graph"[:NAME_MAX]
+
+
+@transaction.atomic
+def _store(league, definition, *, source, year, notes) -> ScoringGraph:
+    """Make ``definition`` the league's own graph, replacing (and deleting) the previous copy."""
+    settings, _ = RankingSettings.objects.select_for_update().get_or_create(league=league)
+    old = settings.scoring_graph
+    if old is not None:
+        settings.scoring_graph = None
+        settings.save(update_fields=["scoring_graph"])
+        if not old.ranking_settings.exists():
+            old.delete()
+    graph = ScoringGraph.objects.create(
+        tournament=league.tournament,
+        source=source,
+        league_kind=kind_of(league),
+        year=year,
+        notes=notes,
+        name=free_name(league.tournament, _own_name(league)),
+        definition=definition,
+    )
+    settings.scoring_graph = graph
+    settings.save(update_fields=["scoring_graph"])
+    return graph
+
+
+def copy_to_league(row: ScoringGraph, league) -> ScoringGraph:
+    """The league's graph made from library ``row``, adopted to the league's parts."""
+    return _store(
+        league,
+        adopt.adopt(row.definition, league),
+        source=row,
+        year=row.year,
+        notes=row.notes,
+    )
+
+
+def ensure_graph(league) -> ScoringGraph:
+    """The league's own graph; else a copy of the first library graph of its kind (the bundled
+    library is loaded when it is empty), else one of the bundled graph of its sport."""
+    settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
+    if settings is not None and settings.scoring_graph_id:
+        return settings.scoring_graph
+    if not library_rows().exists():
+        load_bundled()
+    rows = rows_for(league)
+    if rows:
+        return copy_to_league(rows[0], league)
+    return _store(
+        league,
+        adopt.adopt(bundled.default_definition(league), league),
+        source=None,
+        year=datetime.date.today().year,
+        notes="",
+    )
+
+
+def update_from_library(league) -> ScoringGraph:
+    """Reset the league's graph to its library graph's current definition."""
+    graph = ensure_graph(league)
+    if graph.source_id is None:
+        raise ValueError("This graph was not made from a library graph.")
+    return copy_to_league(graph.source, league)
+
+
 def copy_in_library(site: ScoringGraph) -> ScoringGraph:
     """A new site library row "Copy of <name>" with ``site``'s graph, linked to nothing: its name
     is never a bundled one, so loading the bundled graphs never touches it."""
     name = library_copy_name(library_rows().values_list("name", flat=True), site.name, NAME_MAX)
-    return copy_one(site, None, name=name, link=False)
-
-
-def copy_one(source: ScoringGraph, tournament, *, name: str = "", link=True) -> ScoringGraph:
-    """An editable copy of ``source`` in ``tournament``; ``link`` keeps ``source`` as its origin."""
-    fields = {f: getattr(source, f) for f in COPY_FIELDS}
-    return ScoringGraph.objects.create(
-        tournament=tournament,
-        source=source if link else None,
-        name=name or free_name(tournament, source.name),
-        **fields,
-    )
-
-
-@transaction.atomic
-def copy_to_tournament(site_rows, tournament) -> list[ScoringGraph]:
-    return [copy_one(site, tournament) for site in site_rows]
-
-
-def update_from_library(copy: ScoringGraph) -> None:
-    """Reset ``copy`` to its library row's current graph (nothing is merged). An Overall copy has
-    no library row: it is rebuilt from its league's parts."""
-    if copy.kind == ScoringGraph.Kind.OVERALL:
-        league = League.objects.get(ranking_settings__scoring_graph=copy)
-        copy.definition = overall.default_graph(league)
-    else:
-        for f in COPY_FIELDS:
-            setattr(copy, f, getattr(copy.source, f))
-    copy.save()
-
-
-def used_by(graph: ScoringGraph) -> list[str]:
-    """Names of the documents, interviews and Ranking pages that score with ``graph`` (empty:
-    free to delete)."""
-    names = [f"{d.league.abbrev}: {d.name}" for d in graph.documents.select_related("league")]
-    names += [f"{i.league.abbrev}: {i.name}" for i in graph.interviews.select_related("league")]
-    names += [
-        f"{s.league.abbrev}: Ranking" for s in graph.ranking_settings.select_related("league")
-    ]
-    return names
-
-
-def league_ids_of(graph: ScoringGraph) -> set[int]:
-    """The leagues whose scores ``graph`` decides: those of the documents and interviews that use it
-    and of the Ranking pages. Editing it needs ``league.configure`` in all of them."""
-    return {
-        *graph.documents.values_list("league_id", flat=True),
-        *graph.interviews.values_list("league_id", flat=True),
-        *graph.ranking_settings.values_list("league_id", flat=True),
-    }
-
-
-@transaction.atomic
-def ensure_copy(item) -> ScoringGraph:
-    """The tournament's graph for a document, an interview or a league's Overall ranking: the one
-    linked, else a new copy of the default library graph (an Overall one is built from the league's
-    parts), linked."""
-    if isinstance(item, League):
-        settings, _ = RankingSettings.objects.get_or_create(league=item)
-        if settings.scoring_graph_id:
-            return settings.scoring_graph
-        graph = ScoringGraph.objects.create(
-            tournament=item.tournament,
-            kind=ScoringGraph.Kind.OVERALL,
-            year=datetime.date.today().year,
-            name=free_name(item.tournament, f"{item.name} overall"[:NAME_MAX]),
-            definition=overall.default_graph(item),
-        )
-        settings.scoring_graph = graph
-        settings.save(update_fields=["scoring_graph"])
-        return graph
-    if item.scoring_graph_id:
-        return item.scoring_graph
-    kind = ScoringGraph.Kind.DOCUMENT if isinstance(item, Document) else ScoringGraph.Kind.INTERVIEW
-    site = default_for(kind)
-    graph = copy_one(site, item.league.tournament)
-    item.scoring_graph = graph
-    item.save(update_fields=["scoring_graph"])
-    return graph
+    fields = {f: getattr(site, f) for f in COPY_FIELDS}
+    return ScoringGraph.objects.create(name=name, **fields)

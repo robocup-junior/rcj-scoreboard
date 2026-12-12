@@ -20,7 +20,14 @@ from core.rule_graph.catalogue import (
     ports_of,
     weighted_entries,
 )
-from core.rule_graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal, whole
+from core.rule_graph.units import (
+    INT_MAX,
+    MAX_DECIMALS,
+    MAX_ROWS,
+    decimal_text,
+    parse_decimal,
+    whole,
+)
 
 
 @dataclass
@@ -248,7 +255,7 @@ def check(graph: object) -> list[Problem]:
                 )
             else:
                 problem(
-                    "error",
+                    "note" if scoring else "error",  # a part added later arrives unwired
                     "dangling",
                     f"{_name(n)} does not lead to the {final_name}; wire it in or remove it.",
                     [node_id],
@@ -303,6 +310,10 @@ _SETTING_TYPES: dict[str, dict] = {
     "normalize": {"mode": ("none", "max", "best"), "maximum": _DEC, "to": _DEC},
     "places": {"top": _TEXT, "base": _DEC},
     "weighted": {"mode": ("percent", "points"), "entries": "list"},
+    "form": {"part": _TEXT, "questions": "list"},
+    "penalty_percent": {"part": _TEXT},
+    "part_score": {"part": _TEXT},
+    "round": {"decimals": _NUM, "mode": ("up", "even")},
     "part": {"part": _TEXT, "unit": _TEXT},
     "hand": {"key": _TEXT, "max": _DEC},
     "allstages": {"combine": ("average", "sum")},
@@ -446,31 +457,50 @@ def _check_places(n, s, problem):
                 )
 
 
-def _check_weighted(n, s, problem):
-    entries = s.get("entries")
-    if not isinstance(entries, list):
+def _check_keyed_rows(n, s, problem, setting, number_key, noun):
+    """Rows with a port-safe, unique key and a number (``entries``: weight; ``questions``: top)."""
+    rows = s.get(setting)
+    if not isinstance(rows, list):
         return
-    if len(entries) > MAX_ROWS:
-        return _setting_problem(problem, n, "entries", f"at most {MAX_ROWS} entries.")
+    if len(rows) > MAX_ROWS:
+        return _setting_problem(problem, n, setting, f"at most {MAX_ROWS} {noun}s.")
     keys = set()
-    for i, e in enumerate(entries, 1):
+    for i, e in enumerate(rows, 1):
         key = e.get("key") if isinstance(e, dict) else None
         if not isinstance(key, str) or not key:
-            _setting_problem(problem, n, "entries", f"entry {i} has no key.")
+            _setting_problem(problem, n, setting, f"{noun} {i} has no key.")
         elif _bad_key(key):
             _setting_problem(
-                problem, n, "entries", _KEY_CHARS.format(f"the key “{key}”"), "key-chars"
+                problem, n, setting, _KEY_CHARS.format(f"the key “{key}”"), "key-chars"
             )
         elif key in keys:
-            _setting_problem(problem, n, "entries", f"two entries share the key “{key}”.")
+            _setting_problem(problem, n, setting, f"two {noun}s share the key “{key}”.")
         else:
             keys.add(key)
         try:
-            parse_decimal(e.get("weight") if isinstance(e, dict) else None)
+            parse_decimal(e.get(number_key) if isinstance(e, dict) else None)
         except ValueError:
             _setting_problem(
-                problem, n, "entries", f"the weight of entry {i} is not a number.", "number-value"
+                problem,
+                n,
+                setting,
+                f"the {number_key} of {noun} {i} is not a number.",
+                "number-value",
             )
+
+
+def _check_weighted(n, s, problem):
+    _check_keyed_rows(n, s, problem, "entries", "weight", "entry")
+
+
+def _check_form(n, s, problem):
+    _check_keyed_rows(n, s, problem, "questions", "top", "question")
+
+
+def _check_round(n, s, problem):
+    decimals = s.get("decimals")
+    if _is_number(decimals) and whole(decimals) not in range(MAX_DECIMALS + 1):
+        _setting_problem(problem, n, "decimals", f"“decimals” must be from 0 to {MAX_DECIMALS}.")
 
 
 #: What a typed-in score may hold at most: the column that stores them takes 9999.99.
@@ -495,6 +525,8 @@ _SCORING_SETTINGS = {
     "normalize": _check_normalize,
     "places": _check_places,
     "weighted": _check_weighted,
+    "form": _check_form,
+    "round": _check_round,
     "hand": _check_hand,
 }
 
@@ -623,8 +655,10 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
         ports = list(sources) if port_ids is None else port_ids
         if kind == "number":
             out_frac = _decimals(n["settings"].get("value"))
-        elif kind == "divide":
+        elif kind in ("divide", "mean"):
             out_frac = True
+        elif kind == "round":
+            out_frac = whole(n["settings"].get("decimals")) not in (None, 0)
         elif kind == "lookup":
             values = n["settings"].get("values")
             out_frac = isinstance(values, list) and any(_decimals(v) for v in values)
@@ -648,7 +682,7 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
                 order.append(target)
 
 
-_SCALAR_ONLY = ("penalty", "normalize", "places", "weighted")
+_SCALAR_ONLY = ("penalty", "normalize", "places", "weighted", "mean", "part_score", "hand")
 
 
 def _check_scalar_inputs(n, ports, into, shape, problem):

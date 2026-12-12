@@ -7,7 +7,7 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" ranking=card.ranking %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-matches-"|add:pk collapsible=True remember=True flush=True %}
-  {% if forloop.first %}<p class="card-intro">The gameplay place of each team and its points. Table 1 (the points of each place) is set in the Overall graph.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">The gameplay place of each team and its points.</p>{% endif %}
   {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no place and no gameplay points.</p>{% endif %}
   <div class="table-responsive">
     <table class="table table-sm" data-sortable id="rank-matches-{{ card.league.abbrev|slugify }}" aria-label="Gameplay of {{ card.league.abbrev }}">
@@ -38,7 +38,6 @@
       </tbody>
     </table>
   </div>
-  {% include "ranking/_scoring_graph_card.html" with graph=card.graph %}
 {% endcard %}
 {% endwith %}
 {% endfor %}

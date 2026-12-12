@@ -27,8 +27,44 @@ from core.web.saved_filters import (
 )
 from core.web.ui import tab_items
 from documents.graphs import overall, rubric
-from documents.models import ScoringGraph
 from documents.scoring import counting_documents
+
+#: How the documents and the interviews are named in the one-line summary of the overall score.
+GROUPS = {"document": "documents", "interview": "interviews"}
+
+
+def _base_weight(text: str) -> str:
+    """``"20%"`` of ``"20% shared by 3 parts"``."""
+    return text.split(" shared by ")[0]
+
+
+def _summary_line(parts, rows) -> str:
+    """``Main competition 80%, documents 20% (to the maximum, shared by 3), interviews 0%``: each
+    stage or gameplay part by its weight, documents and interviews together when they weigh the
+    same."""
+    pieces, grouped = [], {}
+    for part, row in zip(parts, rows, strict=False):
+        group = GROUPS.get(part.kind)
+        if group:
+            grouped.setdefault(group, []).append(row)
+        else:
+            pieces.append(_piece(row["label"], row, 1))
+    for group, members in grouped.items():
+        same = len({(_base_weight(r["weight"]), r["normalize"]) for r in members}) == 1
+        if same:
+            pieces.append(_piece(group, members[0], len(members)))
+        else:
+            pieces += [_piece(r["label"], r, 1) for r in members]
+    return ", ".join(pieces) or "No part counts yet"
+
+
+def _piece(name, row, count) -> str:
+    if not row["weight"]:
+        return f"{name} ({row['status'] or 'not counted'})"
+    notes = [row["normalize"]] if row["normalize"] else []
+    if count > 1:
+        notes.append(f"shared by {count}")
+    return f"{name} {_base_weight(row['weight'])}" + (f" ({', '.join(notes)})" if notes else "")
 
 
 class RankingPageMixin(CapabilityRequiredMixin):
@@ -92,34 +128,31 @@ class RankingPageMixin(CapabilityRequiredMixin):
         adds its own actions."""
         raise Http404
 
-    def overall_graph_card(self, league) -> dict:
-        """What ``ranking/_scoring_graph_card.html`` shows of the league's Overall graph: its
-        parts with their status, weight and normalization, the problems of the graph and the
-        button that opens its editor."""
+    def graph_tab_url(self, league) -> str:
+        """The Scoring graph tab of this sport's Ranking page, on ``league``."""
+        name = next(name for key, _label, name in self.tabs if key == "graph")
+        return reverse(name, kwargs={"slug": self.tournament.slug}) + f"?league={league.pk}"
+
+    def overall_summary(self, league) -> dict:
+        """What ``ranking/_overall_summary.html`` shows of how the league's overall score is made:
+        a one-line summary, then the parts with their status, weight and normalization, the problems
+        of the graph and the link to the Scoring graph tab."""
         parts = overall.parts_of(league)
-        graph = overall.graph_of(league)
+        graph = overall.graph_of(league, parts)
         weights = overall.part_weights(graph, parts)
-        status = overall.part_status(league, graph, parts)
+        status = overall.part_status(league, graph, parts)  # the parts in order, then removed ones
         rows = [
-            {
-                "label": label,
-                "status": text,
-                **vars(weights[parts[i].key] if i < len(parts) else overall.PartWeight()),
-            }
+            {"label": label, "status": text, **vars(weights[parts[i].key])}
+            if i < len(parts)
+            else {"label": label, "status": text, "weight": "", "normalize": ""}
             for i, (label, text) in enumerate(status)
         ]
         return {
             "league": league,
+            "summary": _summary_line(parts, rows),
             "rows": rows,
             "problems": [p.message for p in overall.part_problems(graph, parts)],
-            "open_url": reverse(
-                "documents:scoring_graph_open",
-                kwargs={
-                    "slug": self.tournament.slug,
-                    "kind": ScoringGraph.Kind.OVERALL,
-                    "pk": league.pk,
-                },
-            ),
+            "graph_url": self.graph_tab_url(league),
         }
 
     @locks_tournament
@@ -139,9 +172,8 @@ class RankingPageMixin(CapabilityRequiredMixin):
 
 
 class DocumentsTabMixin(RankingPageMixin):
-    """The Documents tab: per league the team x counting document table (the points each
-    document's scoring graph gives) and the card of the Overall graph, which decides how the
-    documents count in the Overall ranking."""
+    """The Documents tab: per league the team x counting document table, with the points each
+    document's score gives."""
 
     template_name = "ranking/documents.html"
     active_tab = "documents"
@@ -151,12 +183,12 @@ class DocumentsTabMixin(RankingPageMixin):
         cards = []
         for league in self.filtered(ctx):
             documents = counting_documents(league)
-            scores = {d.pk: rubric.scores_for_document(d) for d in documents}
+            evaluation = overall.evaluate(league) if documents else None
+            scores = {d.pk: rubric.scores_for_document(d, evaluation) for d in documents}
             cards.append(
                 {
                     "league": league,
                     "documents": documents,
-                    "graph": self.overall_graph_card(league),
                     "rows": [
                         {
                             "team": team,

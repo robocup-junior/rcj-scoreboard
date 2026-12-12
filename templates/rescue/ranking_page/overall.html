@@ -1,5 +1,5 @@
 {% extends "ranking/base.html" %}
-{% load ui %}{# The Overall tab of the Rescue Ranking page: per league the Overall graph and the ranking. #}
+{% load ui %}{# The Overall tab of the Rescue Ranking page: per league how the score is made and the ranking. #}
 
 {% block ranking_title %}Overall{% endblock %}
 
@@ -7,8 +7,8 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" overall=card.overall %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">The Overall graph weighs the league's parts (run stages, Technical Challenge, documents, interviews) into one total per team. A team with no runs, score, scored document or interview score in a part that counts gets 0 for it and is marked incomplete.</p>{% endif %}
-  {% include "ranking/_scoring_graph_card.html" with graph=card.graph %}
+  {% if forloop.first %}<p class="card-intro">A team with no runs, score, scored document or interview score in a part that counts gets 0 for it and is marked incomplete.</p>{% endif %}
+  {% include "ranking/_overall_summary.html" with summary=card.summary %}
   <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3" aria-label="Publish the overall ranking of {{ card.league.abbrev }}">{% csrf_token %}
     <input type="hidden" name="action" value="{% if card.published %}unpublish_overall{% else %}publish_overall{% endif %}">
     <input type="hidden" name="league" value="{{ card.league.pk }}">

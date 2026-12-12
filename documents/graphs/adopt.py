@@ -1,0 +1,211 @@
+"""Starting a league from a library graph: bind the graph's role keys to the league's real parts.
+
+A library graph is written for a typical league (``run#1``, ``document#1``..``#3``, ``interview#1``,
+``gameplay``). ``adopt`` gives each role the league's part of that kind in order, renames the nodes
+to the part names, takes out the chains of roles the league has no part for (and what only they
+fed), adds unwired chains for league parts the graph lacks and reads the rubric questions into the
+forms.
+"""
+
+import copy
+
+from core.rule_graph import model
+from core.rule_graph.catalogue import ports_of
+from documents.graphs import bundled
+from documents.graphs.bundled import ROLE, ROW, slug
+from documents.graphs.parts import (
+    CARRIERS,
+    CHALLENGE,
+    DOCUMENT,
+    GAMEPLAY,
+    GAMEPLAY_KEY,
+    INTERVIEW,
+    RUN,
+    parts_of,
+    question_rows,
+)
+
+
+def carriers_of(graph, key) -> list[dict]:
+    """The nodes that stand for the part ``key``: its form, penalty, part score or part node."""
+    return [n for n in graph["nodes"] if n["type"] in CARRIERS and n["settings"].get("part") == key]
+
+
+def _roles(graph) -> set[str]:
+    return {
+        n["settings"]["part"]
+        for n in graph["nodes"]
+        if n["type"] in CARRIERS
+        and isinstance(n["settings"].get("part"), str)
+        and (ROLE.match(n["settings"]["part"]) or n["settings"]["part"] == GAMEPLAY_KEY)
+    }
+
+
+def _bindings(roles, parts) -> dict:
+    """``{role: Part | None}``: the n-th ``kind#n`` role is the league's n-th part of that kind."""
+    by_kind = {
+        kind: [p for p in parts if p.kind == kind] for kind in (RUN, CHALLENGE, DOCUMENT, INTERVIEW)
+    }
+    gameplay = next((p for p in parts if p.kind == GAMEPLAY), None)
+    out = {}
+    for role in roles:
+        match = ROLE.match(role)
+        if match:
+            ofkind = by_kind[match[1]]
+            number = int(match[2])
+            out[role] = ofkind[number - 1] if number <= len(ofkind) else None
+        else:
+            out[role] = gameplay
+    return out
+
+
+def _ids_of(graph, prefix) -> list[str]:
+    return [
+        n["id"] for n in graph["nodes"] if n["id"] == prefix or n["id"].startswith(prefix + "_")
+    ]
+
+
+def _rebind(graph, bindings) -> None:
+    """Make the nodes of each bound role the nodes of its part (all at once, so roles may swap
+    numbers): the ``part`` setting, the labels, the ids and the weights entries."""
+    moves = {role: part for role, part in bindings.items() if part is not None and part.key != role}
+    ids, entries = {}, {}
+    for role, part in moves.items():
+        old, new = slug(role), slug(part.key)
+        entries[old] = (new, part.label)
+        role_label = next(
+            (n["label"] for n in carriers_of(graph, role) if n["type"] in ("form", "part")), ""
+        )
+        for node in graph["nodes"]:
+            carrier = node["type"] in CARRIERS and node["settings"].get("part") == role
+            owned = node["id"] == old or node["id"].startswith(old + "_")
+            if owned:
+                ids[node["id"]] = new + node["id"][len(old) :]
+            if (carrier or owned) and role_label:
+                node["label"] = node["label"].replace(role_label, part.label)
+    for node in graph["nodes"]:
+        for role, part in moves.items():
+            if node["type"] in CARRIERS and node["settings"].get("part") == role:
+                node["settings"]["part"] = part.key
+        if node["type"] == "weighted":
+            for entry in node["settings"].get("entries", []):
+                if entry["key"] in entries:
+                    entry["key"], entry["label"] = entries[entry["key"]]
+    for node in graph["nodes"]:
+        node["id"] = ids.get(node["id"], node["id"])
+    for link in graph["links"]:
+        for end in (link["from"], link["to"]):
+            end["node"] = ids.get(end["node"], end["node"])
+            if end["port"].startswith("in.") and end["port"][3:] in entries:
+                end["port"] = "in." + entries[end["port"][3:]][0]
+
+
+def _cascade(graph, doomed: set[str]) -> set[str]:
+    """``doomed`` and every node then left with fewer links on an input than the port needs."""
+    doomed = set(doomed)
+    while True:
+        fed: dict = {}
+        for link in graph["links"]:
+            if link["from"]["node"] not in doomed and link["to"]["node"] not in doomed:
+                key = (link["to"]["node"], link["to"]["port"])
+                fed[key] = fed.get(key, 0) + 1
+        more = {
+            n["id"]
+            for n in graph["nodes"]
+            if n["id"] not in doomed
+            and n["type"] != "result"
+            and any(p.dir == "in" and p.min > fed.get((n["id"], p.id), 0) for p in ports_of(n))
+        }
+        if not more:
+            return doomed
+        doomed |= more
+
+
+def _remove(graph, doomed: set[str]) -> None:
+    """Delete ``doomed`` and the weights entries that only they fed."""
+    lost = {
+        (link["to"]["node"], link["to"]["port"])
+        for link in graph["links"]
+        if link["from"]["node"] in doomed and link["to"]["node"] not in doomed
+    }
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in doomed]
+    graph["links"] = [
+        link
+        for link in graph["links"]
+        if link["from"]["node"] not in doomed and link["to"]["node"] not in doomed
+    ]
+    still = {(link["to"]["node"], link["to"]["port"]) for link in graph["links"]}
+    for node in graph["nodes"]:
+        if node["type"] == "weighted":
+            node["settings"]["entries"] = [
+                e
+                for e in node["settings"].get("entries", [])
+                if (node["id"], f"in.{e['key']}") not in lost - still
+            ]
+
+
+def _next_row(graph) -> int:
+    """The first free grid row under every node."""
+    lowest = max((n.get("pos", {}).get("y", 40) for n in graph["nodes"]), default=-ROW)
+    return int((lowest - 40) // ROW) + 1
+
+
+def _free_prefix(graph, key) -> str:
+    base, number = slug(key), 1
+    prefix = base
+    while _ids_of(graph, prefix):
+        number += 1
+        prefix = f"{base}_{number}"
+    return prefix
+
+
+def add_missing(graph, parts) -> None:
+    """Add, unwired, a chain (document, interview) or a node for each of ``parts`` the graph has
+    no node for."""
+    for part in parts:
+        if carriers_of(graph, part.key):
+            continue
+        row = _next_row(graph)
+        if part.judged:
+            chain = bundled.chain_for(
+                part, question_rows(part.item), prefix=_free_prefix(graph, part.key), x=0, y=row
+            )
+            bundled.add_chain(graph, chain)
+        else:
+            node = bundled.part_node(part, 0, row)
+            node["id"] = _free_prefix(graph, part.key)
+            graph["nodes"].append(node)
+
+
+def merge_questions(graph, parts) -> None:
+    """Bring each form's ``questions`` in step with its rubric: a question the form lacks is added
+    (its port unwired), the label and top of a known one are updated, and a question the rubric
+    no longer has stays (its links stay valid)."""
+    items = {p.key: p.item for p in parts if p.judged}
+    for node in graph["nodes"]:
+        item = items.get(node["settings"].get("part")) if node["type"] == "form" else None
+        if item is None:
+            continue
+        rows = {row["key"]: row for row in question_rows(item)}
+        kept = [
+            {**q, **{k: rows[q["key"]][k] for k in ("label", "top")}} if q["key"] in rows else q
+            for q in node["settings"].get("questions", [])
+        ]
+        known = {q["key"] for q in kept}
+        node["settings"]["questions"] = kept + [r for k, r in rows.items() if k not in known]
+
+
+def adopt(definition, league, parts=None) -> dict:
+    """A copy of the library graph ``definition`` for ``league``'s parts (``parts_of(league)``)."""
+    graph = copy.deepcopy(definition)
+    parts = parts_of(league) if parts is None else parts
+    bindings = _bindings(_roles(graph), parts)
+    doomed = set()
+    for role, part in bindings.items():
+        if part is None:
+            doomed |= {n["id"] for n in carriers_of(graph, role)}
+    _remove(graph, _cascade(graph, doomed))
+    _rebind(graph, bindings)
+    add_missing(graph, parts)
+    merge_questions(graph, parts)
+    return model.read(graph)

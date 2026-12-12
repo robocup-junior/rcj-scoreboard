@@ -1,192 +1,188 @@
-"""The bundled scoring graphs: each loads, passes the check and the dry run, and gives a few
-hand-computed scores. The numbers are by hand, not from the old formulas."""
+"""The bundled scoring graphs: each library row loads and passes the check and the dry run, and the
+chains and totals give hand-computed scores. The numbers are by hand, not from the old formulas."""
 
 from fractions import Fraction
-from types import SimpleNamespace
 
 import pytest
 
 from core.rule_graph import check, dryrun, model
 from core.rule_graph.evaluate import evaluate_scores
 from documents.graphs import bundled
-from documents.graphs.rubric import read_breakdown
+from documents.graphs.parts import DOCUMENT, INTERVIEW, Part
 
 F = Fraction
 
 
-def part(key, kind="run", label=None):
-    return SimpleNamespace(key=key, kind=kind, label=label or key)
-
-
-RESCUE_PARTS = [
-    part("stage:1", "run", "Main"),
-    part("stage:2", "challenge", "Challenge"),
-    part("document:1", "document", "Poster"),
-    part("document:2", "document", "Paper"),
-    part("interviews", "interviews", "Interviews"),
-]
-SOCCER_PARTS = [
-    part("gameplay", "gameplay"),
-    part("document:1", "document", "Poster"),
-    part("document:2", "document", "Paper"),
-    part("interviews", "interviews", "Interviews"),
-]
-GRAPHS = {entry["name"]: entry["definition"] for entry in bundled.LIBRARY} | {
-    "rescue": bundled.overall_graph("rescue", RESCUE_PARTS),
-    "soccer": bundled.overall_graph("soccer", SOCCER_PARTS),
-    "soccer without interviews": bundled.overall_graph("soccer", SOCCER_PARTS[:3]),
-    "rescue one document": bundled.overall_graph("rescue", RESCUE_PARTS[:3] + RESCUE_PARTS[4:]),
-}
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_a_bundled_graph_loads_and_passes_check_and_dry_run(name):
-    graph = model.read(GRAPHS[name])
+@pytest.mark.parametrize("row", bundled.LIBRARY, ids=lambda row: row["league_kind"])
+def test_a_library_graph_loads_and_passes_check_and_dry_run(row):
+    graph = model.read(row["definition"])
     assert check.errors(check.check(graph)) == []
     assert dryrun.problems(graph) == []
+
+
+def test_the_library_has_a_row_per_selectable_catalog_league_with_its_sports_graph():
+    kinds = {row["league_kind"]: row for row in bundled.LIBRARY}
+    assert len(kinds) == 10  # 5 soccer + 5 rescue
+    assert "gameplay" in {
+        n["settings"].get("part") for n in kinds["soccer_vision"]["definition"]["nodes"]
+    }
+    assert "run#1" in {
+        n["settings"].get("part") for n in kinds["rescue_maze"]["definition"]["nodes"]
+    }
 
 
 def form(*questions, maximum=None):
     """``questions``: ``(ratings, top)``."""
     return {
         "questions": [
-            {"ratings": [F(r) for r in ratings], "top": F(top)} for ratings, top in questions
+            {"key": f"q{i}", "ratings": [F(r) for r in ratings], "top": F(top)}
+            for i, (ratings, top) in enumerate(questions)
         ],
         "max": F(maximum if maximum is not None else sum(top for _r, top in questions)),
     }
 
 
-def rubric_score(kind_name, form_value, percent=0):
-    run = {"form": form_value}
-    if "percent" in {n["id"] for n in GRAPHS[kind_name]["nodes"]}:
-        run["percent"] = F(percent)
-    return evaluate_scores(GRAPHS[kind_name], {1: run})[1]
-
-
-TRIMMED = "Document · trimmed average per question, late penalty"
-PLAIN = "Document · plain average, late penalty"
-ALWAYS = "Document · drop highest and lowest, always"
-INTERVIEW = "Interview · trimmed average per question"
+def chain_score(kind, form_value, percent=0):
+    """A lone chain's part score (to 0.01) and its normalized value."""
+    part = Part(f"{kind}:1", "Item", kind)
+    chain = bundled.chain_for(part, prefix="item")
+    graph = bundled.new_graph("Item")
+    bundled.add_chain(graph, chain)
+    graph["nodes"].append(bundled.node_of("result", "result", 9, 0))
+    bundled.connect(graph, "item_score.score", "result.score")
+    outputs = {}
+    run = {"item_form": form_value, "item_percent": F(percent)}
+    total = evaluate_scores(graph, {1: run}, node_outputs=outputs)[1]
+    return total, outputs[1]["item_norm"]["normalized"]
 
 
 @pytest.mark.parametrize(
-    ("name", "form_value", "percent", "expected"),
+    ("kind", "form_value", "percent", "score", "share"),
     [
-        # 5 reviewers trim the 1 and the 10: (2 + 3 + 4) / 3.
-        (TRIMMED, form(([1, 2, 3, 4, 10], 10)), 0, F(3)),
-        # 4 reviewers are not trimmed: (1 + 2 + 3 + 10) / 4.
-        (TRIMMED, form(([1, 2, 3, 10], 10)), 0, F(4)),
-        # 6 + 6 = 12, less 25%: 12 * 75 / 100.
-        (TRIMMED, form(([6, 6], 10), ([6, 6], 10)), 25, F(9)),
-        # 10 + 10 = 20, but the rubric maximum is 15.
-        (TRIMMED, form(([10], 10), ([10], 10), maximum=15), 0, F(15)),
+        # 5 reviewers trim the 1 and the 10: (2 + 3 + 4) / 3 = 3; 3 of 10 is 30%.
+        (DOCUMENT, form(([1, 2, 3, 4, 10], 10)), 0, F(3), F(30)),
+        # 4 reviewers are not trimmed: (1 + 2 + 3 + 10) / 4 = 4.
+        (DOCUMENT, form(([1, 2, 3, 10], 10)), 0, F(4), F(40)),
+        # 6 + 6 = 12, less 25%: 12 * 75 / 100 = 9 of 20.
+        (DOCUMENT, form(([6, 6], 10), ([6, 6], 10)), 25, F(9), F(45)),
+        # 10 + 10 = 20 but the rubric maximum is 15.
+        (DOCUMENT, form(([10], 10), ([10], 10), maximum=15), 0, F(15), F(100)),
         # nobody scored: 0.
-        (TRIMMED, form(([], 10)), 0, F(0)),
-        # the plain average keeps the 1 and the 10: 20 / 5.
-        (PLAIN, form(([1, 2, 3, 4, 10], 10)), 0, F(4)),
-        # always drops the lowest and the highest, even with 3 reviewers: the 5.
-        (ALWAYS, form(([1, 5, 9], 10)), 0, F(5)),
-        # 3 interviewers do not trim: (3 + 4 + 5) / 3 = 4, plus 5 from one: 9, no penalty.
-        (INTERVIEW, form(([3, 4, 5], 5), ([5], 5)), 0, F(9)),
+        (DOCUMENT, form(([], 10)), 0, F(0), F(0)),
+        # (1 + 1 + 1 + 2) / 4 = 1.25; * 98 / 100 = 1.225, a tie: rounds half to even, 1.22.
+        (DOCUMENT, form(([1, 1, 1, 2], 10)), 2, F(122, 100), F(122, 10)),
+        # An interview has no penalty: (3 + 4 + 5) / 3 = 4, plus 5 from one interviewer = 9 of 10.
+        (INTERVIEW, form(([3, 4, 5], 5), ([5], 5)), 0, F(9), F(90)),
+        # No rubric at all: the share of a maximum of 0 is 0.
+        (INTERVIEW, form(maximum=0), 0, F(0), F(0)),
     ],
 )
-def test_rubric_graph_scores(name, form_value, percent, expected):
-    assert rubric_score(name, form_value, percent) == expected
+def test_a_judged_chain(kind, form_value, percent, score, share):
+    assert chain_score(kind, form_value, percent) == (score, share)
 
 
-def test_the_breakdown_reads_each_questions_combined_score_and_the_score_before_the_penalty():
-    run = {
-        # Five reviewers trim the 1 and the 10: (2 + 3 + 4) / 3; two reviewers: (6 + 6) / 2.
-        "form": form(([1, 2, 3, 4, 10], 10), ([6, 6], 10)),
-        "percent": F(50),
+def test_a_form_has_a_port_per_rubric_question_for_a_rule_about_one_question():
+    graph = bundled.new_graph("One question")
+    questions = [{"key": "a", "label": "A", "top": "10"}, {"key": "b", "label": "B", "top": "10"}]
+    graph["nodes"] = [
+        bundled.node_of("form", "form", 0, 0, part="document:1", questions=questions),
+        bundled.node_of("avg", "avg", 1, 0),
+        bundled.node_of("sum", "sum", 2, 0),
+        bundled.node_of("result", "result", 3, 0),
+    ]
+    bundled.connect(graph, "form.q.a", "avg.scores")
+    bundled.connect(graph, "avg.value", "sum.in")
+    bundled.connect(graph, "sum.out", "result.score")
+    assert check.errors(check.check(model.read(graph))) == []
+    value = {
+        "questions": [
+            {"key": "a", "ratings": [F(4), F(6)], "top": F(10)},
+            {"key": "b", "ratings": [F(10)], "top": F(10)},
+        ],
+        "max": F(20),
     }
-    outputs = {}
-    score = evaluate_scores(GRAPHS[TRIMMED], {1: run}, node_outputs=outputs)[1]
-    assert score == F(9, 2)  # (3 + 6) less 50%
-    assert read_breakdown(GRAPHS[TRIMMED], outputs[1]) == {
-        "averages": [3, 6],
-        "before_penalty": 9,
+    # Only question a counts: (4 + 6) / 2 = 5; the 10 of question b is not wired.
+    assert evaluate_scores(graph, {1: {"form": value}})[1] == 5
+
+
+def library(kind):
+    return next(r["definition"] for r in bundled.LIBRARY if r["league_kind"] == kind)
+
+
+def judged(role, *ratings, top=10):
+    """The run values of one role's form and penalty: one reviewer per rating."""
+    slug = bundled.slug(role)
+    return {
+        f"{slug}_form": form((list(ratings), top)),
+        f"{slug}_percent": F(0),
     }
-    # The interview graph has no penalty.
-    outputs = {}
-    evaluate_scores(GRAPHS[INTERVIEW], {1: {"form": run["form"]}}, node_outputs=outputs)
-    assert read_breakdown(GRAPHS[INTERVIEW], outputs[1])["before_penalty"] is None
 
 
-def overall(graph, **parts):
-    """The total of one team; ``parts``: ``{node id: {"score", "max"} or a hand value}``."""
-    return evaluate_scores(graph, {1: parts, 2: {k: v for k, v in parts.items()}})[1]
+def rescue_runs(**over):
+    runs = {
+        "run_1": {"score": F(90), "max": None},
+        "challenge_1": {"score": F(40), "max": None},
+        # documents 8, 7, 9 of 10; the interview 6 of 10
+        **judged("document#1", 8),
+        **judged("document#2", 7),
+        **judged("document#3", 9),
+        **judged("interview#1", 6),
+    }
+    return {**runs, **over}
 
 
-DOCS = {
-    "part_document_1": {"score": F(8), "max": F(10)},
-    "part_document_2": {"score": F(10), "max": F(20)},
-}
+def test_rescue_total_is_80_percent_run_and_20_percent_documents():
+    total = evaluate_scores(library("rescue_line"), {1: rescue_runs()})[1]
+    # documents 80%, 70%, 90% -> mean 80; 0.8 * 90 + 0.2 * 80 = 72 + 16. The challenge and the
+    # interview weigh 0.
+    assert total == 88
 
 
-def test_rescue_overall_defaults_to_80_20():
-    total = overall(
-        GRAPHS["rescue"],
-        part_stage_1={"score": F(70), "max": F(0)},
-        part_stage_2={"score": F(40), "max": F(0)},
-        part_interviews={"score": F(90), "max": F(0)},
-        **DOCS,
-    )
-    # documents: (8/10 = 80% + 10/20 = 50%) / 2 = 65; 0.8 * 70 + 0.2 * 65 = 56 + 13.
-    assert total == 69
+def test_rescue_total_with_other_weights():
+    graph = library("rescue_line")
+    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
+    for entry, weight in zip(weights["settings"]["entries"], ("50", "30", "10", "10"), strict=True):
+        entry["weight"] = weight
+    total = evaluate_scores(graph, {1: rescue_runs()})[1]
+    # 0.5 * 90 + 0.3 * 40 + 0.1 * 80 + 0.1 * 60 (the interview 6 of 10) = 45 + 12 + 8 + 6.
+    assert total == 71
 
 
-def test_rescue_overall_with_weights():
-    graph = bundled.overall_graph(
-        "rescue",
-        RESCUE_PARTS,
-        {"stage:1": 50, "stage:2": 30, "documents": 10, "interviews": 10},
-    )
-    total = overall(
-        graph,
-        part_stage_1={"score": F(70), "max": F(0)},
-        part_stage_2={"score": F(40), "max": F(0)},
-        part_interviews={"score": F(90), "max": F(0)},
-        **DOCS,
-    )
-    # 0.5 * 70 + 0.3 * 40 + 0.1 * 65 + 0.1 * 90 = 35 + 12 + 6.5 + 9.
-    assert total == F(125, 2)
+def soccer_runs(place, *, interview=4, typed_interview=None):
+    return {
+        "gameplay": {"score": None if place is None else F(place), "max": None},
+        **judged("document#1", 8),
+        **judged("document#2", 7),
+        **judged("document#3", 9),
+        **judged("interview#1", interview, top=5),
+        "hand_interview": typed_interview,
+        "hand_sportsmanship": F(2),
+        "hand_community": F(4),
+    }
 
 
 @pytest.mark.parametrize(
-    ("place", "points"),
+    ("place", "gameplay"),
     [(1, 30), (2, 27), (3, 25), (4, 24), (27, 1), (28, 0), (40, 0), (None, 0)],
 )
-def test_soccer_overall_gameplay_points(place, points):
-    total = overall(
-        GRAPHS["soccer without interviews"],
-        part_gameplay={"score": None if place is None else F(place), "max": None},
-        part_document_1={"score": F(0), "max": F(10)},
-        part_document_2={"score": F(0), "max": F(20)},
-        hand_interview=F(0),
-        hand_sportsmanship=F(0),
-        hand_community=F(0),
-    )
-    assert total == points
+def test_soccer_gameplay_points(place, gameplay):
+    total = evaluate_scores(library("soccer_vision"), {1: soccer_runs(place)})[1]
+    # Besides the gameplay: documents mean 80% of 13 = 10.4; the interview 4 of 5 = 80% of 5 = 4;
+    # sportsmanship 2; community 4.
+    assert total == F(gameplay) + F(104, 10) + 4 + 2 + 4
 
 
-def test_soccer_overall_adds_documents_interview_and_hand_scores():
-    total = overall(
-        GRAPHS["soccer"],
-        part_gameplay={"score": F(2), "max": None},
-        part_interviews={"score": F(80), "max": F(0)},
-        hand_sportsmanship=F(2),
-        hand_community=F(4),
-        **DOCS,
-    )
-    # 27 (second place) + 65% of 13 = 8.45 + 80% of 5 = 4 + 2 + 4.
-    assert total == F(4545, 100)
+def test_soccer_typed_interview_score_replaces_the_computed_one():
+    graph = library("soccer_vision")
+    computed = evaluate_scores(graph, {1: soccer_runs(2)})[1]
+    typed = evaluate_scores(graph, {1: soccer_runs(2, typed_interview=F(3))})[1]
+    # 27 + 10.4 + (4 computed | 3 typed) + 2 + 4
+    assert (computed, typed) == (F(4740, 100), F(4640, 100))
 
 
-def test_a_score_beyond_26_digits_is_kept_exactly():
-    from decimal import Decimal
-
-    from documents.graphs.rubric import points
-
-    assert points(F(10**30)) == Decimal(10**30)
-    assert points(F(2675, 1000)) == Decimal("2.68")  # half to even: 2.675 -> 2.68 (7 is odd)
+def test_a_league_without_documents_or_interviews_is_just_its_parts():
+    parts = [Part("gameplay", "Gameplay", "gameplay")]
+    graph = bundled.soccer_graph(parts)
+    assert check.errors(check.check(model.read(graph))) == []
+    run = {"gameplay": {"score": F(1), "max": None}, "hand_sportsmanship": F(3)}
+    assert evaluate_scores(graph, {1: run})[1] == 33  # 30 + 3

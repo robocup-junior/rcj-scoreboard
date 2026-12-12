@@ -69,6 +69,7 @@ WEIGHT_MODES = [
     ("percent", "Percent (weights of 100 in all)"),
     ("points", "Points (plain factors)"),
 ]
+ROUND_MODES = [("up", "up (toward the higher number)"), ("even", "to the even number")]
 COMBINES = [("average", "Average of the stages"), ("sum", "Sum of the stages")]
 
 
@@ -116,6 +117,28 @@ def _scoring_fields(t: str) -> list[Field] | None:
                     Field("weight", "Weight", "decimal"),
                 ),
             ),
+        ]
+    if t == "form":
+        return [
+            Field("part", "Part", "text", help="Which document or interview this form reads."),
+            Field(
+                "questions",
+                "Questions",
+                "rows",
+                help="Each question gets an output of its own.",
+                columns=(
+                    Field("key", "Key", "text"),
+                    Field("label", "Name", "text"),
+                    Field("top", "Highest score", "decimal"),
+                ),
+            ),
+        ]
+    if t in ("penalty_percent", "part_score"):
+        return [Field("part", "Part", "text", help="Which document or interview this is for.")]
+    if t == "round":
+        return [
+            _int("decimals", "Decimals (0 to 6)"),
+            _select("mode", "A half goes", ROUND_MODES),
         ]
     if t == "part":
         return [
@@ -226,12 +249,13 @@ def _load(settings: dict, key: str):
         return [{"value": _number_text(v)} for v in value] if isinstance(value, list) else []
     if key == "value":
         return _number_text(value)
-    if key == "entries":
+    if key in ("entries", "questions"):
+        number = "weight" if key == "entries" else "top"
         return [
             {
                 "key": _text(e.get("key")),
                 "label": _text(e.get("label")),
-                "weight": _number_text(e.get("weight")),
+                number: _number_text(e.get(number)),
             }
             for e in (value if isinstance(value, list) else [])
             if isinstance(e, dict)
@@ -243,6 +267,8 @@ def current_values(node: dict) -> dict:
     """The form's starting values, one per field key."""
     settings = node.get("settings") if isinstance(node.get("settings"), dict) else {}
     out = {"label": node.get("label", "")}
+    if node.get("type") == "round":  # stored without settings before they existed
+        settings = {"decimals": 0, "mode": "up", **settings}
     for f in _fields(node):
         out[f.key] = _load(settings, f.key)
     return out
@@ -346,7 +372,7 @@ def _read_rows(raw, field: Field):
                 out[col.key] = _read_value(row.get(col.key), col)
             except ValueError as error:
                 raise ValueError(f"Row {number}: {error}") from None
-        if field.key in ("fields", "options", "entries"):
+        if field.key in ("fields", "options", "entries", "questions"):
             if not out["key"]:
                 raise ValueError(f"Row {number} needs a key.")
             if "/" in out["key"] or "." in out["key"]:
@@ -383,6 +409,8 @@ def read_settings(item: dict, values: dict) -> tuple[dict, dict[str, str]]:
                 raise ValueError("Enter a highest value of at least 1.")
             if item.get("type") == "trim" and f.key in ("drop", "from") and value < 1:
                 raise ValueError("Enter a whole number of at least 1.")
+            if item.get("type") == "round" and f.key == "decimals" and not 0 <= value <= 6:
+                raise ValueError("Enter a number from 0 to 6.")
         except ValueError as error:
             errors[f.key] = str(error)
             continue

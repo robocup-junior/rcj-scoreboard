@@ -244,35 +244,67 @@ _def("final", "final", "Final score", "Final", "The number the run gets. Exactly
      ])  # fmt: skip
 
 
-# Scoring graphs (documents, interviews, a league's Overall) ----------------------------------------
-DOCUMENT, INTERVIEW, OVERALL = "document", "interview", "overall"
-SCORING = model.SCORING_SCOPES
-JUDGED = (DOCUMENT, INTERVIEW)
+# Scoring graphs: one per league, scope ``ranking`` ------------------------------------------------
+RANKING = "ranking"
+SCORING = (RANKING,)
 ROW_PER_QUESTION = Port("value", "out", "number", "per question", 0, None, "row")
 
 for _t in ("number", "add", "subtract", "multiply", "divide", "min", "max", "round", "sum"):
     NODE_TYPES[_t] = replace(NODE_TYPES[_t], scopes=(*JUDGING_SCOPES, *SCORING))
+NODE_TYPES["round"] = replace(NODE_TYPES["round"], defaults={"decimals": 0, "mode": "up"})
 
 
-def _scoring_input(type, label, blurb, ports, scopes, defaults=None):
-    _def(type, "input", label, "Input", blurb, INPUT_COLOR, defaults or {}, ports, scopes)
+def keyed_rows(node, setting) -> list[dict]:
+    """The rows of a list setting (``entries``, ``questions``) that can make ports: dicts with a text
+    key (no ``.`` or ``/``), the first of each key."""
+    rows, seen, out = _setting(node, setting), set(), []
+    for e in rows if isinstance(rows, list) else []:
+        key = e.get("key") if isinstance(e, dict) else None
+        if isinstance(key, str) and key and "." not in key and "/" not in key and key not in seen:
+            seen.add(key)
+            out.append(e)
+    return out
 
 
-_scoring_input("form", "Judges' form", "The rubric as the judges filled it in.",
-               lambda n: [_out("scores", "scores", "judges' scores"), _out("max", "number", "rubric total")],
-               JUDGED)  # fmt: skip
+def weighted_entries(node) -> list[dict]:
+    return keyed_rows(node, "entries")
+
+
+def form_questions(node) -> list[dict]:
+    return keyed_rows(node, "questions")
+
+
+def _row_label(row) -> str:
+    return row["label"] if isinstance(row.get("label"), str) and row["label"] else row["key"]
+
+
+def _scoring_input(type, label, blurb, ports, defaults=None):
+    _def(type, "input", label, "Input", blurb, INPUT_COLOR, defaults or {}, ports, SCORING)
+
+
+def _form_ports(node):
+    return [
+        _out("scores", "scores", "all questions"),
+        _out("max", "number", "rubric total"),
+        *(_out(f"q.{q['key']}", "scores", _row_label(q)) for q in form_questions(node)),
+    ]
+
+
+_scoring_input("form", "Judges' form",
+               "The rubric of one document or interview as its judges filled it in.",
+               _form_ports, {"part": "", "questions": []})  # fmt: skip
 _scoring_input("penalty_percent", "Penalty percent",
-               "The team's penalty percent (late hand-in, or set by the host); 0 without a hand-in.",
-               lambda n: [_out("percent", "number", "percent")], (DOCUMENT,))  # fmt: skip
-_scoring_input("part", "Part", "The final score of one part of the league: a document, the interviews, a run stage…",
+               "The team's penalty percent for a document (late hand-in, or set by the host).",
+               lambda n: [_out("percent", "number", "percent")], {"part": ""})  # fmt: skip
+_scoring_input("part", "Part", "The final score of a run stage, the Technical Challenge or the gameplay place.",
                lambda n: [_out("score", "number", "score"), _out("max", "number", "maximum")],
-               (OVERALL,), {"part": "", "unit": ""})  # fmt: skip
-_scoring_input("hand", "Typed-in score", "A score the organizer types in per team.",
-               lambda n: [_out("value", "number", "score")], (OVERALL,),
+               {"part": "", "unit": ""})  # fmt: skip
+_scoring_input("hand", "Typed-in score",
+               "A score the organizer types in per team; the wired value when none is typed.",
+               lambda n: [_in("else", "number", "when none typed", 0, 1), _out("value", "number", "score")],
                {"key": "", "max": "5"})  # fmt: skip
 _scoring_input("allstages", "All run stages", "The average or sum of the score of every run stage.",
-               lambda n: [_out("score", "number", "score")], (OVERALL,),
-               {"combine": "average"})  # fmt: skip
+               lambda n: [_out("score", "number", "score")], {"combine": "average"})  # fmt: skip
 
 
 def _judge_ports(node):
@@ -281,17 +313,24 @@ def _judge_ports(node):
 
 _calc("avg", "Average", "Combine judges",
       "Per question the plain average of the judges' scores, at most the question's top.",
-      ROWS_COLOR, _judge_ports, scopes=JUDGED)  # fmt: skip
+      ROWS_COLOR, _judge_ports, scopes=SCORING)  # fmt: skip
 _calc("trim", "Trimmed average", "Combine judges",
       "Per question the average without the highest and lowest scores, when enough judges scored.",
-      ROWS_COLOR, _judge_ports, {"drop": 1, "from": 5}, JUDGED)  # fmt: skip
+      ROWS_COLOR, _judge_ports, {"drop": 1, "from": 5}, SCORING)  # fmt: skip
 _calc("median", "Median", "Combine judges", "Per question the middle score of the judges.",
-      ROWS_COLOR, _judge_ports, scopes=JUDGED)  # fmt: skip
+      ROWS_COLOR, _judge_ports, scopes=SCORING)  # fmt: skip
 COMBINE_TYPES = ("avg", "trim", "median")
 
 _calc("penalty", "Late penalty", "Numbers", "score x (100 - percent) / 100.", NUMBER_COLOR,
       lambda n: [_num("score", "score"), _num("percent", "percent"), _out("result", "number", "result")],
-      scopes=(DOCUMENT,))  # fmt: skip
+      scopes=SCORING)  # fmt: skip
+_one("mean", "Mean", "Numbers", "The average of the numbers wired in; 0 for none.",
+     [_num("terms", "terms", 1, None)])  # fmt: skip
+NODE_TYPES["mean"] = replace(NODE_TYPES["mean"], scopes=SCORING)
+_one("part_score", "Part score", "Numbers",
+     "Marks a number as the score of one document or interview, as its pages show it.",
+     [_num("value", "score")], "score")  # fmt: skip
+NODE_TYPES["part_score"] = replace(NODE_TYPES["part_score"], scopes=SCORING, defaults={"part": ""})
 _calc("normalize", "Normalize", "Overall",
       "Scales a value to the maximum or to the best team's value; 0 when that is 0.",
       NUMBER_COLOR,
@@ -300,34 +339,20 @@ _calc("normalize", "Normalize", "Overall",
           _num("maximum", "maximum", 0, 1),
           _out("normalized", "number", "normalized"),
       ],
-      {"mode": "max", "maximum": "100", "to": "100"}, (OVERALL,))  # fmt: skip
+      {"mode": "max", "maximum": "100", "to": "100"}, SCORING)  # fmt: skip
 _calc("places", "Places to points", "Overall",
       "Points for the first places, then the base minus the place; no place gives 0.", NUMBER_COLOR,
       lambda n: [_num("place", "place"), _out("points", "number", "points")],
-      {"top": "30, 27, 25", "base": "28"}, (OVERALL,))  # fmt: skip
-
-
-def weighted_entries(node) -> list[dict]:
-    """The entries of a Weighted node that can make ports: dicts with a text key (no ``.`` or ``/``)."""
-    entries, seen, out = _setting(node, "entries"), set(), []
-    for e in entries if isinstance(entries, list) else []:
-        key = e.get("key") if isinstance(e, dict) else None
-        if isinstance(key, str) and key and "." not in key and "/" not in key and key not in seen:
-            seen.add(key)
-            out.append(e)
-    return out
+      {"top": "30, 27, 25", "base": "28"}, SCORING)  # fmt: skip
 
 
 def _weighted_ports(node):
-    ports = []
-    for e in weighted_entries(node):
-        label = e["label"] if isinstance(e.get("label"), str) and e["label"] else e["key"]
-        ports.append(_in(f"in.{e['key']}", "number", label, 0, 1))
+    ports = [_in(f"in.{e['key']}", "number", _row_label(e), 0, 1) for e in weighted_entries(node)]
     return [*ports, _out("total", "number", "total")]
 
 
 _calc("weighted", "Weighted", "Overall", "The weighted sum of the parts wired in.", NUMBER_COLOR,
-      _weighted_ports, {"mode": "percent", "entries": []}, (OVERALL,))  # fmt: skip
+      _weighted_ports, {"mode": "percent", "entries": []}, SCORING)  # fmt: skip
 _def("result", "final", "Score", "Final", "The number the team gets. Exactly one per graph.",
      "#2c1a10", {}, lambda n: [_num("score", "score")], SCORING)  # fmt: skip
 

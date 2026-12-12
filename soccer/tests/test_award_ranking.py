@@ -1,7 +1,5 @@
 """The soccer award ranking: rows from the league's Overall graph, ties, ranks and hand overrides."""
 
-from decimal import Decimal
-
 import pytest
 from django.urls import reverse
 
@@ -172,14 +170,10 @@ def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, places):
     ]
 
 
-def test_the_leagues_own_graph_sets_table_1_and_the_hand_score_maxima(league, places, own_graph):
+def test_the_leagues_edit_graph_sets_table_1_and_the_hand_score_maxima(league, places, edit_graph):
     near, far = TeamFactory(league=league, name="Near"), TeamFactory(league=league, name="Far")
     places({near.pk: 1, far.pk: 3})
-    own_graph(
-        league,
-        scoring={"top_points": [Decimal(10), Decimal(5)], "base": Decimal(20)},
-        maxima={"interviews": Decimal(8)},
-    )
+    edit_graph(league, hand={"interview": 8}, places=("10, 5", "20"))
     ranking = ar.award_ranking(league)
     gameplay = {r.team.name: r.gameplay for r in ranking.rows}
     assert gameplay == {"Near": 10, "Far": 17}  # first place; 20 - 3

@@ -88,9 +88,6 @@ class EditorMixin:
             ),
             "next_url": safe_next_url(self.request),
             "cancel_url": self.return_url(),
-            "graph_open_url": self.url("documents:scoring_graph_open", kind="interview", pk=obj.pk)
-            if self.kind == "interview" and obj.pk
-            else "",
             **rubric.context(seed, points_line(payload_max_points(seed))),
         }
 

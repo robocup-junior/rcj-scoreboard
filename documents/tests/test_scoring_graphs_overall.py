@@ -1,71 +1,134 @@
-"""The league's parts against its Overall graph: new parts are added unwired, unwired and removed
-parts are flagged."""
+"""A league's graph against its parts: the added or removed parts and rubric questions are flagged,
+and one evaluation gives a team's total and what it lacks."""
 
-from types import SimpleNamespace
+from decimal import Decimal
 
-from documents.graphs import bundled, overall
+import pytest
 
+from core.models import Stage
+from core.tests.factories import StageFactory, TeamFactory, make_rescue_league
+from documents.graphs import adopt, bundled, overall, rubric
+from documents.graphs.parts import parts_of
+from documents.models import ReviewQuestion
+from documents.tests.factories import ReviewQuestionFactory
+from documents.tests.scoring_helpers import _scored_document
 
-def part(key, kind="run", label=None):
-    return SimpleNamespace(key=key, kind=kind, label=label or key)
-
-
-PARTS = [part("stage:1", "run", "Main"), part("document:1", "document", "Poster")]
-
-
-def codes(graph, parts):
-    return [(p.code, p.nodes) for p in overall.part_problems(graph, parts)]
-
-
-def test_a_graph_built_from_the_parts_has_nothing_to_flag():
-    graph = bundled.overall_graph("rescue", PARTS)
-    assert codes(graph, PARTS) == []
+pytestmark = pytest.mark.django_db
 
 
-def test_a_new_stage_is_added_unwired_and_flagged_not_counted():
-    graph = bundled.overall_graph("rescue", PARTS)
-    parts = [*PARTS, part("stage:2", "run", "Final")]
-    assert codes(graph, parts) == [("part-not-counted", [])]  # no node yet
+@pytest.fixture
+def rescue(tournament):
+    league = make_rescue_league(tournament)
+    StageFactory(league=league, league_app="rescue", stage_type="line", name="Main", order=1)
+    return league
+
+
+@pytest.fixture
+def graph(rescue):
+    """The league's graph with one document, adopted."""
+    team = TeamFactory(league=rescue)
+    _scored_document(rescue, "Poster", {team: 8})
+    return adopt.adopt(bundled.default_definition(rescue), rescue)
+
+
+def codes(graph, league):
+    return [(p.code, p.nodes) for p in overall.part_problems(graph, parts_of(league))]
+
+
+def test_a_graph_built_from_the_parts_has_nothing_to_flag(rescue, graph):
+    assert codes(graph, rescue) == []
+
+
+def test_a_new_stage_gets_an_unwired_node_flagged_not_counted(rescue, graph):
+    stage = StageFactory(
+        league=rescue, league_app="rescue", stage_type="maze", name="Final", order=2
+    )
+    parts = parts_of(rescue)
+    assert codes(graph, rescue) == [("part-not-counted", [])]  # no node yet
 
     synced = overall.sync_parts(graph, parts)
-    assert [n["id"] for n in synced["nodes"]][-1] == "part_stage_2"
-    assert codes(synced, parts) == [("part-not-counted", ["part_stage_2"])]
-    assert overall.sync_parts(synced, parts) == synced
-    assert len(graph["nodes"]) == len(synced["nodes"]) - 1  # the input is not changed
+    assert codes(synced, rescue) == [("part-not-counted", [f"stage_{stage.pk}"])]
+    assert overall.sync_parts(synced, parts) == synced  # nothing more to add
+    assert len(synced["nodes"]) == len(graph["nodes"]) + 1  # the input graph is not changed
 
 
-def test_a_part_of_a_removed_stage_is_flagged_and_counts_nothing():
-    graph = bundled.overall_graph("rescue", PARTS)
-    assert codes(graph, PARTS[1:]) == [("part-removed", ["part_stage_1"])]
+def test_a_removed_stage_is_flagged_and_counts_nothing(rescue, graph):
+    Stage.objects.filter(league=rescue).delete()
+    assert [c for c, _ in codes(graph, rescue)] == ["part-removed"]
+    assert overall.part_status(rescue, graph) == [
+        ("Poster", "counts"),
+        ("Main", "removed from the league"),
+    ]
 
 
-def test_a_part_with_weight_zero_still_leads_to_the_final_score():
-    graph = bundled.overall_graph("rescue", PARTS, {"stage:1": 0, "documents": 100})
-    assert codes(graph, PARTS) == []
-    assert overall.counted_keys(graph, PARTS, nonzero=True) == {"document:1"}
+def test_a_question_added_to_a_rubric_is_a_note_and_sync_adds_its_port(rescue, graph):
+    document = next(p.item for p in parts_of(rescue) if p.kind == "document")
+    added = ReviewQuestionFactory(
+        review_block=document.review_blocks.get(), scale_least=0, scale_most=4, title="Extra"
+    )
+    problems = overall.part_problems(graph, parts_of(rescue))
+    assert [p.code for p in problems] == ["question-added"]
+    synced = overall.sync_parts(graph, parts_of(rescue))
+    form = next(n for n in synced["nodes"] if n["type"] == "form")
+    assert [(q["key"], q["top"]) for q in form["settings"]["questions"]][-1] == (str(added.pk), "4")
+    assert overall.part_problems(synced, parts_of(rescue)) == []
 
 
-def test_a_part_weight_is_read_through_the_normalize_chain_to_its_weights_entry():
-    graph = bundled.overall_graph("rescue", PARTS, {"stage:1": 60, "documents": 40})
-    weights = overall.part_weights(graph, PARTS)
-    assert weights["stage:1"] == overall.PartWeight("60%", "")
-    assert weights["document:1"] == overall.PartWeight("40%", "to the maximum")
-    assert overall.part_weights(graph, [part("stage:9")])["stage:9"] == overall.PartWeight()
+def test_a_question_taken_out_of_a_rubric_keeps_its_port_and_is_flagged(rescue, graph):
+    ReviewQuestion.objects.filter(review_block__document__league=rescue).delete()
+    problems = overall.part_problems(graph, parts_of(rescue))
+    assert [p.code for p in problems] == ["question-removed"]
+    form = next(
+        n for n in overall.sync_parts(graph, parts_of(rescue))["nodes"] if n["type"] == "form"
+    )
+    assert len(form["settings"]["questions"]) == 1
 
 
-def test_documents_that_share_one_weight_say_so():
-    parts = [*PARTS, part("document:2", "document", "Video")]
-    graph = bundled.overall_graph("rescue", parts, {"stage:1": 80, "documents": 20})
-    weights = overall.part_weights(graph, parts)
-    assert weights["document:1"] == overall.PartWeight("20% shared by 2 parts", "to the maximum")
-    assert weights["document:2"] == weights["document:1"]
+def test_one_evaluation_gives_the_total_the_flags_and_the_documents_score(rescue):
+    reviewed, unreviewed = TeamFactory(league=rescue), TeamFactory(league=rescue)
+    document = _scored_document(rescue, "Poster", {reviewed: 8})
+    result = overall.evaluate(rescue)
+    # Poster 8 of 10 = 80%, the only document, weighing 20%: 16. The run stage has no runs.
+    assert result.totals == {reviewed.pk: Decimal(16), unreviewed.pk: Decimal(0)}
+    assert result.incomplete == {
+        reviewed.pk: ["no runs in Main"],
+        unreviewed.pk: ["no runs in Main", "no scored document"],
+    }
+    scores = rubric.scores_for_document(document, result)
+    assert scores[reviewed.pk] == {
+        "score": Decimal("8.00"),
+        "reviewed": True,
+        "max_points": Decimal(10),
+    }
+    assert scores[unreviewed.pk]["reviewed"] is False
 
 
-def test_a_weight_typed_with_a_comma_does_not_break_the_counted_parts():
-    graph = bundled.overall_graph("rescue", PARTS, {"stage:1": 80, "documents": 20})
-    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
-    weights["settings"]["entries"][0]["weight"] = "80,5"
-    for node in graph["nodes"]:
-        node.pop("settings") if node["type"] == "number" else None  # a node without settings
+def test_a_review_only_document_is_scored_by_its_own_bundled_chain(rescue):
+    team = TeamFactory(league=rescue)
+    document = _scored_document(rescue, "Optional", {team: 7}, counts=False)
+    assert rubric.scores_for_document(document)[team.pk]["score"] == Decimal("7.00")
 
-    assert overall.counted_keys(graph, PARTS, nonzero=True) == {"stage:1", "document:1"}
+
+def test_soccer_total_and_flags_with_a_computed_and_a_typed_in_interview_score(league):
+    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+    from soccer.models import AwardScore
+
+    scored, typed = TeamFactory(league=league), TeamFactory(league=league)
+    _scored_document(league, "Poster", {scored: 8})
+    interview = InterviewFactory(league=league)
+    score_by_title(
+        interview,
+        scored,
+        interviewer_user(league.tournament),
+        {"Design": 3, "Code": 3, "Teamwork": 5},
+    )
+    AwardScore.objects.create(team=typed, criterion="interview", points=Decimal(3))
+
+    result = overall.evaluate(league)
+    # No gameplay place. scored: documents 80% of 13 = 10.4; the interview 11 of 22 = 50% of 5 = 2.5.
+    # typed: the typed-in 3 instead of a computed score.
+    assert result.totals == {scored.pk: Decimal("12.9"), typed.pk: Decimal(3)}
+    assert result.incomplete == {
+        scored.pk: ["no gameplay place"],
+        typed.pk: ["no gameplay place", "no scored document"],
+    }

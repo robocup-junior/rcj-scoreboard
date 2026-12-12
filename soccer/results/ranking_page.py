@@ -1,12 +1,12 @@
 """The Soccer Ranking page: Overall, Matches, Documents and Interviews, per league.
 
 Committee and host only (``league.configure``). Overall is the award total in points, from the
-league's Overall graph (gameplay Table 1 points + documents + the interview, sportsmanship and
-community scores, which are entered here; the interview is computed from the league's interview,
-and a score entered here overrides it); Matches is the gameplay place and its Table 1 points;
-Table 1 and the highest scores are set in the Overall graph. Documents and Interviews are the
-shared tabs (``documents.ranking_page``, ``interviews.ranking_page``). One ranking:
-``soccer.results.award_ranking``.
+league's scoring graph (gameplay Table 1 points + documents + the interview, sportsmanship and
+community scores, which are entered here; the interview is computed from the league's interviews,
+and a score entered here overrides it), with a short summary of how it is made; Matches is the
+gameplay place and its points; Documents and Interviews are the shared tabs
+(``documents.ranking_page``, ``interviews.ranking_page``) and show plain results. The graph is
+edited on the Scoring graph tab. One ranking: ``soccer.results.award_ranking``.
 """
 
 from contextlib import nullcontext
@@ -23,6 +23,7 @@ from core.models import League
 from core.roles import Sport
 from documents.conflicts import conflict_reasons
 from documents.graphs import overall
+from documents.graphs.tab import ScoringGraphTabMixin
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
 from soccer.models import AwardScore
@@ -33,6 +34,7 @@ TABS = (
     ("matches", "Matches", "soccer:ranking_matches"),
     ("documents", "Documents", "soccer:ranking_documents"),
     ("interviews", "Interviews", "soccer:ranking_interviews"),
+    ("graph", "Scoring graph", "soccer:ranking_graph"),
 )
 
 
@@ -67,6 +69,10 @@ class _SoccerRanking(RankingPageMixin, TemplateView):
 def _plain(value) -> str:
     """A saved score as typed: ``2.5``, ``3``, empty for none."""
     return "" if value is None else format(Decimal(value).normalize(), "f")
+
+
+class GraphView(ScoringGraphTabMixin, _SoccerRanking):
+    """The Scoring graph tab: the editor of one league's graph."""
 
 
 class OverallView(_SoccerRanking):
@@ -112,7 +118,7 @@ class OverallView(_SoccerRanking):
                     "ranking": ranking,
                     "rows": rows,
                     "maxima": maxima,
-                    "graph": self.overall_graph_card(league),
+                    "summary": self.overall_summary(league),
                 }
             )
         ctx["cards"] = cards
@@ -206,12 +212,7 @@ class MatchesView(_SoccerRanking):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["cards"] = [
-            {
-                "league": league,
-                "ranking": award_ranking(league),
-                "graph": self.overall_graph_card(league),
-            }
-            for league in self.filtered(ctx)
+            {"league": league, "ranking": award_ranking(league)} for league in self.filtered(ctx)
         ]
         return ctx
 

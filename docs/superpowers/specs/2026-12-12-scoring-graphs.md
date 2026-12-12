@@ -55,7 +55,7 @@ Graph scope is `graph["league"] == "ranking"`; a node type lists the scopes it m
 | `avg` / `median` | in `scores` 1..1; out `value` (number, row) | none | per question the plain average / median of the judges' scores, at most the question's top |
 | `trim` | same | `drop` (>= 1), `from` (>= 1) | per question the average without the `drop` highest and lowest when there are at least `from` judges (and more than `2 * drop`), else the plain average. Today: drop 1, from 5 |
 | `penalty` | in `score`, in `percent`; out `result` | none | `score * (100 - percent) / 100` |
-| `part_score` | in `value` 1..1; out `value` | `part` | passes its input on; its value is *the score of that document or interview*, the number the Documents and Interviews pages and the review pages show |
+| `part_score` | in `value` 1..1; out `score` | `part` | passes its input on; its value is *the score of that document or interview*, the number the Documents and Interviews pages and the review pages show |
 | `part` | out `score`, out `max` | `part` (`stage:<pk>`, `gameplay`), `unit` | the final score of a run stage, the Technical Challenge or the Soccer gameplay place; `max` is 0 |
 | `hand` | in `else` 0..1; out `value` | `key`, `max` | a score typed in per team; when none is typed, the wired `else` value (Soccer's interview), else 0 |
 | `allstages` | out `score` | `combine` | the average or sum of every run stage's score |

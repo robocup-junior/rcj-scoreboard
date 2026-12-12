@@ -8,8 +8,8 @@ import math
 FORMAT = "rcj-rule-graph"
 VERSION = 4
 
-#: The ``league`` of a scoring graph (documents, interviews, a league's Overall); judging graphs use their league.
-SCORING_SCOPES = ("document", "interview", "overall")
+#: The ``league`` of a scoring graph (one per league); judging graphs use their league.
+SCORING_SCOPES = ("ranking",)
 
 
 #: Per graph scope (``graph["league"]``): ``{binds name: node type}``, the judge-screen fields a node can

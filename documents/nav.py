@@ -18,6 +18,5 @@ DOCUMENTS_TABS = (
     ("reviewers", "Reviewers", "documents:reviewers"),
     ("answers", "Answers", "documents:answers"),
     ("types", "Templates", "documents:tournament_types"),
-    ("scoring", "Scoring graphs", "documents:scoring_graphs"),
 )
 DOCUMENTS_TAB_VIEWS = frozenset(name for _, _, name in DOCUMENTS_TABS)

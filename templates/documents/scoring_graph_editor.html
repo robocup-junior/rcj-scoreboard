@@ -1,32 +1,8 @@
 {% extends "rule_graph/editor.html" %}
-{% load ui %}
-{% block editor_intro %}<p class="muted">{{ rule_set.get_kind_display }} &middot; {{ rule_set.year }}.
-  {% if rule_set.is_library %}This is the library original: saving changes it only. The {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own graph until an organizer uses Update from library.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}nothing yet{% endif %}.
-  Saving changes the scores from now on.{% endif %}</p>
+{# The editor of a site library graph. #}
+{% block page_title %}{{ rule_set.name }} · Scoring graphs · {% endblock %}
+{% block topbar_crumbs_extra %}{% endblock %}
+{% block editor_intro %}<p class="muted">{{ league_name }} &middot; {{ rule_set.year }}.
+  This is a library graph: saving changes it only. The {{ copies }} league{{ copies|pluralize }} started from it keep their own graph until an organizer uses Update from library. Its part nodes name roles (the first run stage, the first document); a league that starts from it gets them bound to its own parts.</p>
 {% if rule_set.notes %}<p class="muted">{{ rule_set.notes }}</p>{% endif %}
-{% endblock %}
-{% block canvas_inputs %}Inputs on the left are what the reviewers, interviewers and the league give; they flow through calculations into the score.{% endblock %}
-
-{% block editor_extra %}
-{% if league_parts %}
-{% card title="League parts" id="rg-parts-card" %}
-  <p class="card-intro">What {{ league.abbrev }}'s ranking is made of: its documents, interviews and run stages. A part the graph lacks is not counted.</p>
-  <ul class="list-unstyled mb-2">{% for label, status in league_parts %}<li>{{ label }} <span class="muted">&middot; {{ status }}</span></li>{% endfor %}</ul>
-  <button type="submit" name="action" value="sync_parts" class="btn btn-sm btn-outline-secondary">Add the missing parts</button>
-{% endcard %}
-{% endif %}
-{% if can_preview %}
-{% card title="Try these changes" id="rg-try-card" %}
-  <p class="muted">Score this tournament's teams with the changes on this page, before you save them. Nothing is stored.</p>
-  <button type="submit" name="action" value="try" class="btn btn-outline-secondary">Try these changes</button>
-  {% if tried %}
-    {% if tried.error %}<p class="mt-3 mb-0">{{ tried.error }}</p>{% else %}
-    <div class="table-wrap mt-3"><table class="table table-sm table-borderless mb-0" aria-label="Score by team">
-      <thead><tr><th>Team</th><th class="text-end">With these changes</th><th class="text-end">Saved graph</th></tr></thead>
-      <tbody>{% for r in tried.rows %}<tr{% if r.changed %} class="rg-changed"{% endif %}><td>{{ r.team }}{% if r.changed %} <span class="pill warn">changed</span>{% endif %}</td><td class="text-end mono">{{ r.after|default:"–" }}</td><td class="text-end mono">{{ r.before|default:"–" }}</td></tr>{% endfor %}</tbody>
-    </table></div>
-    {% endif %}
-  {% endif %}
-{% endcard %}
-{% endif %}
 {% endblock %}

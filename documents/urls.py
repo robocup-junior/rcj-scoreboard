@@ -45,7 +45,6 @@ documents_urls = [
         type_views.TournamentTypeUpdateView.as_view(),
         name="tournament_type_update",
     ),
-    *graph_urls.tournament_urls,
     path(
         "documents/images/<str:key>/",
         answer_images.AnswerImageView.as_view(),

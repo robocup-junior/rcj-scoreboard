@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from core.rule_graph import catalogue
-from core.rule_graph.units import INT_MAX, MAX_DIGITS, parse_decimal, whole
+from core.rule_graph.units import INT_MAX, MAX_DECIMALS, MAX_DIGITS, parse_decimal, whole
 
 NODE_FUNCS: dict[str, Callable] = {}
 ELEMENTWISE: dict[str, Callable] = {}
@@ -263,7 +263,16 @@ def _max(settings, ins):
 
 @elementwise("round")
 def _round(settings, ins):
-    return Fraction(round_half_up(_first(ins, "in")))
+    scale = 10 ** min(max(to_int(settings.get("decimals", 0)), 0), MAX_DECIMALS)
+    shifted = _first(ins, "in") * scale
+    whole_part = round(shifted) if settings.get("mode") == "even" else round_half_up(shifted)
+    return Fraction(whole_part, scale)
+
+
+@elementwise("mean")
+def _mean_of(settings, ins):
+    terms = ins.get("terms") or []
+    return sum(terms, _ZERO) / len(terms) if terms else _ZERO
 
 
 # Compare and choose -----------------------------------------------------------------------------
@@ -401,16 +410,23 @@ def _dict(value) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _question_rows(value) -> list[dict]:
+    questions = _dict(value).get("questions")
+    return [q for q in (questions if isinstance(questions, list) else []) if isinstance(q, dict)]
+
+
 @register("form")
 def _form(settings, ins, run_value):
-    value = _dict(run_value)
-    questions = value.get("questions")
-    return {
-        "scores": [
-            q for q in (questions if isinstance(questions, list) else []) if isinstance(q, dict)
-        ],
-        "max": _frac(value.get("max")),
-    }
+    """``scores`` is every question of the rubric; ``q.<key>`` one question (none: no ratings)."""
+    rows = _question_rows(run_value)
+    out = {"scores": rows, "max": _frac(_dict(run_value).get("max"))}
+    node = {"settings": settings}
+    for q in catalogue.form_questions(node):
+        key = q["key"]
+        out[f"q.{key}"] = [
+            next((r for r in rows if r.get("key") == key), {"key": key, "ratings": [], "top": None})
+        ]
+    return out
 
 
 @register("penalty_percent")
@@ -426,7 +442,13 @@ def _part(settings, ins, run_value):
 
 @register("hand")
 def _hand(settings, ins, run_value):
-    return {"value": _frac(run_value)}
+    """What was typed; when nothing was, the wired ``else`` value (else 0)."""
+    return {"value": _scalar_in(ins, "else") if run_value is None else _frac(run_value)}
+
+
+@register("part_score")
+def _part_score(settings, ins, run_value):
+    return {"score": _scalar_in(ins, "value")}
 
 
 @register("allstages")

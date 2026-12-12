@@ -172,12 +172,6 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             league=self.league,
             config=config,
             read_only=self.tournament.is_archived,
-            graph_open_url=reverse(
-                "documents:scoring_graph_open",
-                kwargs={"slug": self.tournament.slug, "kind": "document", "pk": config.pk},
-            )
-            if saved
-            else "",
             type_name=config.type.name if saved and config.type_id else "",
             update_parts=[(part, PART_NAMES[part]) for part in PARTS],
             picker_url=self.item_url("files") if saved else self.url("documents:add_files"),

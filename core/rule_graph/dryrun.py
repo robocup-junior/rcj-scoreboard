@@ -8,12 +8,12 @@ import logging
 from fractions import Fraction
 from itertools import islice, product
 
-from core.rule_graph import model
+from core.rule_graph import catalogue, model
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.check import Problem, check, errors
 from core.rule_graph.evaluate import NodeError, evaluate, evaluate_scores
 from core.rule_graph.nodes import RuleError
-from core.rule_graph.units import whole
+from core.rule_graph.units import parse_decimal, whole
 
 logger = logging.getLogger(__name__)
 
@@ -94,18 +94,42 @@ def sample_runs(graph) -> list[dict]:
     return [{n["id"]: _fill(n, full=True, index=i) for i, n in enumerate(inputs)}, {}, mixed]
 
 
+_SYNTHETIC_QUESTIONS = 3
+
+
+def _top(question) -> Fraction:
+    try:
+        return parse_decimal(question.get("top"))
+    except ValueError:
+        return Fraction(_SYNTHETIC_QUESTIONS)
+
+
+def _synthetic_form(node, team: int) -> dict:
+    """The form's own questions (else three) filled by 3 judges, 5 judges, none for team 0, 1, 2."""
+    rows = catalogue.form_questions(node) or [
+        {"key": f"q{i}", "top": _SYNTHETIC_QUESTIONS} for i in range(_SYNTHETIC_QUESTIONS)
+    ]
+    judges = (3, 5, 0)[team]
+    questions = [
+        {
+            "key": row["key"],
+            "ratings": [min(Fraction(1 + (q + j) % 3), _top(row)) for j in range(judges)],
+            "top": _top(row),
+        }
+        for q, row in enumerate(rows)
+    ]
+    return {"questions": questions, "max": sum((q["top"] for q in questions), Fraction(0))}
+
+
 def _synthetic_value(node, team: int):
-    """What one input holds for team 0, 1 or 2 of the scoring dry run: 3 judges, 5 judges, none."""
+    """What one input holds for team 0, 1 or 2 of the scoring dry run."""
     kind = node["type"]
     if kind == "form":
-        judges = (3, 5, 0)[team]
-        questions = [
-            {"ratings": [Fraction(1 + (q + j) % 3) for j in range(judges)], "top": Fraction(3)}
-            for q in range(3)
-        ]
-        return {"questions": questions, "max": Fraction(9)}
+        return _synthetic_form(node, team)
     if kind == "part":
         return {"score": Fraction(team * 40), "max": Fraction(100)}
+    if kind == "hand":
+        return None if team == 2 else Fraction(team + 1)  # one team without a typed score
     return Fraction((0, 25, 100)[team]) if kind == "penalty_percent" else Fraction(team + 1)
 
 

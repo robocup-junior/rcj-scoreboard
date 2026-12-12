@@ -1,4 +1,4 @@
-"""Node kinds of the scoring graphs (documents, interviews, Overall): evaluation, check, fields, summaries.
+"""Node kinds of the scoring graphs (scope `ranking`): evaluation, check, fields, summaries.
 
 Pure tests with hand-computed numbers; no database.
 """
@@ -42,7 +42,8 @@ def codes(graph, level=None):
 def form(*rating_lists, top=10, maximum=0):
     return {
         "questions": [
-            {"ratings": [F(r) for r in ratings], "top": F(top)} for ratings in rating_lists
+            {"key": f"q{i}", "ratings": [F(r) for r in ratings], "top": F(top)}
+            for i, ratings in enumerate(rating_lists, 1)
         ],
         "max": F(maximum),
     }
@@ -51,7 +52,7 @@ def form(*rating_lists, top=10, maximum=0):
 def judged(kind, settings=None):
     """form -> <kind> -> sum -> result."""
     return make(
-        "document",
+        "ranking",
         [("f", "form", None), ("c", kind, settings), ("s", "sum", None), ("r", "result", None)],
         "f.scores > c.scores",
         "c.value > s.in",
@@ -87,9 +88,97 @@ def test_questions_add_up_and_missing_form_is_zero():
     assert one(judged("avg"), None) == 0
 
 
+def questions_form(*keys):
+    return (
+        "f",
+        "form",
+        {"part": "document:1", "questions": [{"key": k, "top": "10"} for k in keys]},
+    )
+
+
+def test_per_question_port_gives_one_question_and_a_removed_question_counts_zero():
+    g = make(
+        "ranking",
+        [questions_form("q1", "gone"), ("t", "trim", {"drop": 1, "from": 5}), ("s", "sum", None),
+         ("r", "result", None)],
+        "f.q.q1 > t.scores", "t.value > s.in", "s.out > r.score",
+    )  # fmt: skip
+    ratings = form([1, 2, 3, 4, 10], [9, 9, 9, 9, 9])
+    assert one(g, ratings) == 3  # q1: (2+3+4)/3; the second question is not read
+    g["nodes"][0]["settings"]["questions"] = [{"key": "gone", "top": "10"}]
+    g["links"][0]["from"]["port"] = "q.gone"
+    assert one(g, ratings) == 0  # the rubric has no such question: no ratings
+
+
+def test_form_ports_follow_the_questions_and_skip_unusable_keys():
+    questions = [
+        {"key": "a", "label": "Aim"}, {"key": "a"}, {"key": ""}, {"key": "x.y"}, {"key": "b/c"}, {"key": "b"},
+    ]  # fmt: skip
+    node = {"type": "form", "settings": {"questions": questions}}
+    ports = {p.id: p.label for p in catalogue.ports_of(node)}
+    assert ports == {
+        "scores": "all questions", "max": "rubric total", "q.a": "Aim", "q.b": "b",
+    }  # fmt: skip
+
+
+def test_mean_averages_the_wired_numbers():
+    g = make(
+        "ranking",
+        [("a", "number", {"value": "1"}), ("b", "number", {"value": "2"}),
+         ("c", "number", {"value": "6"}), ("m", "mean", None), ("r", "result", None)],
+        "a.value > m.terms", "b.value > m.terms", "c.value > m.terms", "m.out > r.score",
+    )  # fmt: skip
+    assert evaluate_scores(g, {"t": {}}) == {"t": 3}  # (1+2+6)/3
+    g["links"] = g["links"][3:]
+    assert evaluate_scores(g, {"t": {}}) == {"t": 0}  # nothing wired: 0
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({}, 9),  # 9.025 with no settings: whole number, half up (as before)
+        ({"decimals": 2, "mode": "up"}, F("9.03")),  # 902.5 goes up to 903
+        ({"decimals": 2, "mode": "even"}, F("9.02")),  # 902.5 goes to the even 902
+        ({"decimals": 0, "mode": "even"}, 9),
+    ],
+)
+def test_round_decimals_and_mode(settings, expected):
+    g = make(
+        "ranking",
+        [("n", "number", {"value": "9.025"}), ("o", "round", settings), ("r", "result", None)],
+        "n.value > o.in", "o.out > r.score",
+    )  # fmt: skip
+    assert evaluate_scores(g, {"t": {}}) == {"t": expected}
+
+
+@pytest.mark.parametrize(("typed", "expected"), [(F(4), 4), (None, 7), (F(0), 0)])
+def test_hand_falls_back_to_else_only_when_nothing_is_typed(typed, expected):
+    g = make(
+        "ranking",
+        [("n", "number", {"value": "7"}), ("h", "hand", {"key": "k", "max": "10"}),
+         ("r", "result", None)],
+        "n.value > h.else", "h.value > r.score",
+    )  # fmt: skip
+    assert evaluate_scores(g, {"t": {"h": typed}}) == {"t": expected}
+    g["links"].pop(0)
+    assert evaluate_scores(g, {"t": {"h": None}}) == {"t": 0}  # no else wired: 0
+
+
+def test_part_score_passes_the_value_on_and_can_be_read_back():
+    g = make(
+        "ranking",
+        [("n", "number", {"value": "7"}), ("p", "part_score", {"part": "document:1"}),
+         ("r", "result", None)],
+        "n.value > p.value", "p.score > r.score",
+    )  # fmt: skip
+    outputs = {}
+    assert evaluate_scores(g, {"t": {}}, node_outputs=outputs) == {"t": 7}
+    assert outputs["t"]["p"] == {"score": 7}
+
+
 def test_penalty_takes_percent_off():
     g = make(
-        "document",
+        "ranking",
         [("n", "number", {"value": "80"}), ("p", "penalty_percent", None),
          ("x", "penalty", None), ("r", "result", None)],
         "n.value > x.score", "p.percent > x.percent", "x.result > r.score",
@@ -100,7 +189,7 @@ def test_penalty_takes_percent_off():
 def overall(node_type, settings, extra=()):
     """part a (and b) -> <node> -> result; ``extra`` adds wires."""
     return make(
-        "overall",
+        "ranking",
         [("a", "part", None), ("b", "part", None), ("n", node_type, settings), ("r", "result", None)],
         "a.score > n.value", "n.normalized > r.score", *extra,
     )  # fmt: skip
@@ -142,7 +231,7 @@ def test_normalize_best_is_zero_when_nobody_scored():
 )  # first three listed, then 28 - place, never below 0
 def test_places_points(place, points):
     g = make(
-        "overall",
+        "ranking",
         [("h", "hand", None), ("p", "places", {"top": "30, 27, 25", "base": "28"}), ("r", "result", None)],
         "h.value > p.place", "p.points > r.score",
     )  # fmt: skip
@@ -160,7 +249,7 @@ def test_weighted_percent_and_points(mode, expected):
         {"key": "b", "label": "B", "weight": weights[1]},
     ]
     g = make(
-        "overall",
+        "ranking",
         [("a", "part", None), ("b", "part", None), ("w", "weighted", {"mode": mode, "entries": entries}),
          ("r", "result", None)],
         "a.score > w.in.a", "b.score > w.in.b", "w.total > r.score",
@@ -174,7 +263,7 @@ def test_weighted_ports_follow_entries_and_unwired_entry_counts_zero():
     node = {"type": "weighted", "settings": {"entries": entries}}
     assert [p.id for p in catalogue.ports_of(node)] == ["in.a", "in.b", "total"]
     g = make(
-        "overall",
+        "ranking",
         [("a", "part", None), ("w", "weighted", {"mode": "percent", "entries": entries}),
          ("r", "result", None)],
         "a.score > w.in.a", "w.total > r.score",
@@ -192,10 +281,10 @@ def test_all_teams_are_scored_and_none_input_is_zero():
 
 
 def test_wrong_scope_both_ways():
-    doc = judged("avg")
-    doc["nodes"].append({"id": "p", "type": "places", "settings": {}})
+    ranking = judged("avg")
+    ranking["nodes"].append({"id": "p", "type": "final", "settings": {}})
     rescue = make("line", [("f", "final", None), ("x", "form", None)])
-    assert "wrong-scope" in codes(doc, "error")
+    assert "wrong-scope" in codes(ranking, "error")
     assert "wrong-scope" in codes(rescue, "error")
     assert [p.message for p in check(rescue) if p.code == "wrong-scope"] == [
         "“Judges' form” cannot be used in this kind of graph; take it out."
@@ -209,9 +298,30 @@ def test_a_valid_scoring_graph_has_no_problems_and_one_result_rule():
     assert "final-count" in codes(g, "error")
 
 
+def test_questions_of_a_form_must_have_clean_keys_and_numbers():
+    questions = [{"key": "a", "top": "x"}, {"key": "a", "top": "1"}]
+    g = make("ranking", [("n", "form", {"questions": questions}), ("r", "result", None)])
+    found = [p for p in check(g) if p.level == "error" and p.field == "questions"]
+    assert sorted(p.code for p in found) == [
+        "number-value",
+        "setting-type",
+    ]  # top "x"; key "a" twice
+
+
+def test_link_to_a_question_port_that_is_gone_is_port_missing():
+    g = make(
+        "ranking",
+        [questions_form("q1"), ("a", "avg", None), ("s", "sum", None), ("r", "result", None)],
+        "f.q.q1 > a.scores", "a.value > s.in", "s.out > r.score",
+    )  # fmt: skip
+    assert check(g) == []
+    g["nodes"][0]["settings"]["questions"] = []
+    assert "port-missing" in codes(g, "error")
+
+
 def test_column_into_result_is_refused():
     g = make(
-        "document",
+        "ranking",
         [("f", "form", None), ("c", "avg", None), ("r", "result", None)],
         "f.scores > c.scores", "c.value > r.score",
     )  # fmt: skip
@@ -225,12 +335,14 @@ def test_column_into_result_is_refused():
         ("normalize", "value", "normalized"),
         ("places", "place", "points"),
         ("weighted", "in.a", "total"),
+        ("mean", "terms", "out"),
+        ("part_score", "value", "score"),
     ],
 )
 def test_per_question_column_into_a_one_number_node_is_refused(node, port, out):
     settings = {"entries": [{"key": "a", "weight": "1"}]} if node == "weighted" else {}
     g = make(
-        "document",
+        "ranking",
         [("f", "form", None), ("c", "avg", None), ("x", node, settings), ("r", "result", None)],
         "f.scores > c.scores", f"c.value > x.{port}", f"x.{out} > r.score",
     )  # fmt: skip
@@ -240,7 +352,7 @@ def test_per_question_column_into_a_one_number_node_is_refused(node, port, out):
 
 
 def test_result_graphs_say_score_not_final_score():
-    g = make("document", [("f", "form", None)])
+    g = make("ranking", [("f", "form", None)])
     assert [p.message for p in check(g) if p.code == "final-count"] == [
         "There is no Score; add exactly one."
     ]
@@ -259,7 +371,7 @@ def _weighted(weights, mode="percent", wired=("a", "b")):
         {"key": k, "label": k.upper(), "weight": w} for k, w in zip("ab", weights, strict=False)
     ]
     return make(
-        "overall",
+        "ranking",
         [("a", "part", None), ("b", "part", None), ("w", "weighted", {"mode": mode, "entries": entries}),
          ("r", "result", None)],
         *[f"{k}.score > w.in.{k}" for k in wired], "w.total > r.score",
@@ -293,6 +405,8 @@ def test_weighted_notes(weights, mode, wired, notes):
     [
         ("trim", {"drop": 0, "from": 5}, "setting-type"),
         ("normalize", {"mode": "weird"}, "setting-type"),
+        ("round", {"decimals": 7}, "setting-type"),
+        ("round", {"mode": "down"}, "setting-type"),
         ("normalize", {"mode": "max", "to": "abc"}, "number-value"),
         ("places", {"top": "30, x", "base": "28"}, "number-value"),
         ("weighted", {"mode": "percent", "entries": [{"key": "a", "weight": "1"}, {"key": "a", "weight": "1"}]}, "setting-type"),
@@ -303,7 +417,7 @@ def test_weighted_notes(weights, mode, wired, notes):
     ],
 )  # fmt: skip
 def test_scoring_settings_are_validated(node, settings, code):
-    g = make("overall", [("n", node, settings), ("r", "result", None)])
+    g = make("ranking", [("n", node, settings), ("r", "result", None)])
     assert code in codes(g, "error")
 
 
@@ -311,16 +425,16 @@ def test_scoring_settings_are_validated(node, settings, code):
 
 
 def test_palette_holds_only_the_scope_of_the_graph():
-    doc, line = catalogue.describe("document"), catalogue.describe("line")
+    doc, line = catalogue.describe("ranking"), catalogue.describe("line")
     assert {"form", "trim", "penalty", "result", "sum"} <= set(doc["types"])
-    assert not {"part", "places", "final"} & set(doc["types"])
+    assert "final" not in doc["types"] and "result" not in line["types"]
     assert "scores" in doc["linkTypes"]
     assert "scores" not in line["linkTypes"] and "form" not in line["types"]
     assert "Overall" not in line["groups"] and "Combine judges" in doc["groups"]
 
 
 def test_wire_of_judges_scores_only_fits_a_combine_node():
-    g = make("document", [("f", "form", None), ("s", "sum", None)])
+    g = make("ranking", [("f", "form", None), ("s", "sum", None)])
     assert not catalogue.can_connect(g, "f", "scores", "s", "in")[0]
 
 
@@ -346,6 +460,20 @@ def test_pop_up_fields_read_and_refuse():
     assert "entries" in dup
 
 
+def test_form_and_round_pop_ups():
+    questions = [{"key": "q1", "label": "Aim", "top": "10"}]
+    out, errs = _read("form", {"part": "document:3", "questions": questions})
+    assert (out["settings"], errs) == ({"part": "document:3", "questions": questions}, {})
+    assert "questions" in _read("form", {"questions": questions + questions})[1]  # a key twice
+    assert "questions" in _read("form", {"questions": [{"key": "q1", "top": ""}]})[1]
+    out, errs = _read("round", {"decimals": "2", "mode": "even"})
+    assert (out["settings"], errs) == ({"decimals": 2, "mode": "even"}, {})
+    assert "decimals" in _read("round", {"decimals": "7"})[1]
+    assert (
+        fields.current_values({"type": "round"})["decimals"] == 0
+    )  # a Round stored without settings
+
+
 def test_pop_up_shows_stored_weights_as_text():
     node = {"type": "weighted", "settings": {"entries": [{"key": "a", "label": "A", "weight": 50}]}}
     assert fields.current_values(node)["entries"] == [{"key": "a", "label": "A", "weight": "50"}]
@@ -364,6 +492,10 @@ def test_pop_up_shows_stored_weights_as_text():
             "80 / 20 %",
         ),
         ("allstages", {"combine": "sum"}, "sum of stages"),
+        ("round", {}, "half up"),
+        ("round", {"decimals": 2, "mode": "even"}, "2 decimals, half to even"),
+        ("round", {"decimals": 0, "mode": "even"}, "whole number, half to even"),
+        ("part_score", {"part": "document:3"}, "document:3"),
         ("normalize", {"mode": ["x"]}, ""),
     ],
 )
@@ -375,10 +507,29 @@ def test_dry_run_names_the_node_that_cannot_score():
     ok = judged("avg")
     assert dryrun.problems(ok) == []
     bad = make(
-        "document",
+        "ranking",
         [("n", "number", {"value": "1"}), ("p", "penalty_percent", None),
          ("d", "divide", None), ("r", "result", None)],
         "n.value > d.a", "p.percent > d.b", "d.out > r.score",
     )  # fmt: skip
     found = dryrun.problems(bad)  # the first synthetic team has penalty percent 0
     assert [(p.code, p.nodes) for p in found] == [("dry-run", ["d"])]
+
+
+def test_dry_run_fills_the_forms_own_questions_and_leaves_one_team_without_a_typed_score():
+    g = make(
+        "ranking",
+        [questions_form("q1", "q2"), ("t", "trim", {"drop": 1, "from": 5}), ("s", "sum", None),
+         ("h", "hand", {"key": "k", "max": "5"}), ("d", "divide", None), ("r", "result", None)],
+        "f.q.q2 > t.scores", "t.value > s.in", "s.out > d.a", "h.value > d.b", "d.out > r.score",
+    )  # fmt: skip
+    found = dryrun.problems(g)  # team 2 has no typed score and no `else`: the divisor is 0
+    assert [(p.code, p.nodes) for p in found] == [("dry-run", ["d"])]
+
+
+@pytest.mark.parametrize(("scope", "level"), [("ranking", "note"), ("line", "error")])
+def test_a_node_that_leads_nowhere_is_a_note_only_in_scoring_graphs(scope, level):
+    final = "result" if scope == "ranking" else "final"
+    g = make(scope, [("n", "number", {"value": "1"}), ("a", "add", None), (final, final, None)])
+    found = {p.code: p.level for p in check(g) if p.code == "dangling"}
+    assert found == {"dangling": level}

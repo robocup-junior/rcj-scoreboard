@@ -23,6 +23,7 @@ from core.web.saved_filters import (
     sport_key,
 )
 from documents.conflicts import conflict_reasons
+from documents.graphs import overall
 from documents.graphs.rubric import breakdowns
 from documents.hub import DocumentsTabMixin
 from documents.models import (
@@ -312,7 +313,13 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
     scored_configs = {
         config_pk for (config_pk, _team), d in documents.items() if counted_reviews[d.pk]
     }
-    graph_scores = {c.pk: breakdowns(c) for c in configs if c.pk in scored_configs}
+    evaluations = {}  # one evaluation per league, for all its documents
+    graph_scores = {}
+    for c in configs:
+        if c.pk in scored_configs:
+            if c.league_id not in evaluations:
+                evaluations[c.league_id] = overall.evaluate(c.league)
+            graph_scores[c.pk] = breakdowns(c, evaluations[c.league_id])
     index = _ReviewerProgressIndex(configs, teams, reviews) if with_reviewers else None
     rows = []
     for config in configs:

@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from documents.graphs import bundled, overall
+from documents.graphs import overall
 from documents.models import RankingSettings, ScoringGraph
 from documents.tests.scoring_helpers import _scored_document
 from rescue.league_provisioning import provision_rescue_league
@@ -52,17 +52,34 @@ def _url(tournament, name="rescue:ranking_overall"):
 
 
 def _weigh(league, weights):
-    """The league's Overall graph with ``weights`` (percent by part key)."""
-    graph = ScoringGraph.objects.create(
+    """Store the league's graph with ``weights`` (percent by part key, or ``documents``) in its
+    weights node; a stage the library graph has no role for is wired in too."""
+    parts = overall.parts_of(league)
+    graph = overall.sync_parts(overall.default_graph(league, parts), parts)
+    node = next(n for n in graph["nodes"] if n["type"] == "weighted")
+    entries = node["settings"]["entries"]
+    for part in parts:
+        key = part.key.replace(":", "_")
+        if part.stage and key not in {e["key"] for e in entries}:
+            entries.append({"key": key, "label": part.label, "weight": "0"})
+            graph["links"].append(
+                {
+                    "id": f"l_{key}",
+                    "type": "number",
+                    "from": {"node": key, "port": "score"},
+                    "to": {"node": node["id"], "port": f"in.{key}"},
+                }
+            )
+    for entry in entries:
+        entry["weight"] = str(weights.get(entry["key"].replace("_", ":"), 0))
+    row = ScoringGraph.objects.create(
         tournament=league.tournament,
-        kind=ScoringGraph.Kind.OVERALL,
+        league_kind="rescue_line",
         year=2026,
-        name=f"{league.abbrev} overall",
-        definition=bundled.overall_graph(
-            "rescue", overall.parts_of(league), {k: Decimal(v) for k, v in weights.items()}
-        ),
+        name=f"{league.abbrev} graph",
+        definition=graph,
     )
-    RankingSettings.objects.update_or_create(league=league, defaults={"scoring_graph": graph})
+    RankingSettings.objects.update_or_create(league=league, defaults={"scoring_graph": row})
 
 
 def test_main_and_documents_are_weighted_80_20_by_default(world):
@@ -146,18 +163,24 @@ def test_a_weighted_challenge_without_a_score_is_incomplete(world):
     assert "no Technical Challenge score" in _rows(league)["A"].incomplete
 
 
-def test_the_overall_page_shows_each_part_with_its_weight_and_status(client, world):
+def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(client, world):
     tournament, league, main, challenge, _a, _b = world
     _scored_document(league, "TDP", {})
     _weigh(league, {f"stage:{main.pk}": 100, f"stage:{challenge.pk}": 0, "documents": 0})
     client.force_login(_staff(tournament, "rescue.committee"))
-    graph = client.get(_url(tournament)).context["cards"][0]["graph"]
+    graph = client.get(_url(tournament)).context["cards"][0]["summary"]
+    assert graph["summary"].startswith("Main competition 100%")
     assert [(r["label"], r["status"], r["weight"]) for r in graph["rows"]] == [
         ("Main competition", "counts", "100%"),
         ("Technical Challenge", "counts", "0%"),
         ("TDP", "counts", "0%"),
     ]
     assert graph["problems"] == []
+    # Only the Overall tab describes the graph.
+    page = client.get(_url(tournament)).content.decode()
+    assert "Open the Scoring graph" in page
+    for name in ("rescue:ranking_runs", "rescue:ranking_documents", "rescue:ranking_interviews"):
+        assert "Open the Scoring graph" not in client.get(_url(tournament, name)).content.decode()
 
 
 def test_the_runs_tab_sets_how_runs_count(client, world):
