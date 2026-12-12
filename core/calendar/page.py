@@ -387,21 +387,16 @@ def venue_only(data: dict) -> dict:
 
 def league_only(data: dict, league_id: int) -> dict:
     """The calendar data cut to a league's page: that league's matches, runs, teams and stages,
-    the calendar items for it (for everyone, its discipline, the league or one of its teams, as
-    the Leagues filter reads them) and the locations it plays on or those use; no Show by copies
-    (``base``). A league the caller does not see leaves nothing. Its refreshes ask the data
-    endpoint for the same cut (``?league_page=<pk>``)."""
+    the calendar items its calendar draws (``drawnFor``: for everyone, its discipline, the league,
+    one of its teams or its referees or volunteers) and the locations it plays on or those use;
+    no Show by copies (``base``). A league the caller does not see leaves nothing. Its refreshes
+    ask the data endpoint for the same cut (``?league_page=<pk>``)."""
     league = next((lg for lg in data["leagues"] if lg["id"] == league_id), None)
     team_ids = {t["id"] for t in data["teams"] if t["league"] == league_id}
 
     def ours(event) -> bool:
-        scope = event["scope"]
-        return league is not None and (
-            scope["kind"] == "competition"
-            or league_id in scope["leagues"]
-            or league["discipline"] in scope["disciplines"]
-            or bool(team_ids.intersection(scope["teams"]))
-        )
+        drawn = event["drawnFor"]
+        return league is not None and (drawn is None or league_id in drawn)
 
     matches = [m for m in data["matches"] if m["league"] == league_id]
     events = [e for e in data["events"] if ours(e)]

@@ -204,6 +204,16 @@ def scope_league_ids(event: TeamEvent, leagues) -> frozenset[int] | None:
     return frozenset(ids)
 
 
+def calendar_league_ids(event: TeamEvent, leagues, team_league_ids) -> set[int] | None:
+    """The leagues whose calendar draws the item (``core.team_events.feed``): ``None`` for a
+    whole-competition item, which every calendar draws, else the leagues of its scope and of its
+    single teams (``team_league_ids``). Empty for an audience of people only: no calendar draws
+    it. ``leagues`` are the tournament's."""
+    if event.is_competition_wide:
+        return None
+    return set(scope_league_ids(event, leagues) or ()) | set(team_league_ids)
+
+
 def venue_events(tournament, kinds) -> list[tuple[TeamEvent, int | None]]:
     """``(event, league id or None)`` for every venue-level event of ``kinds``: an event
     for two leagues is two entries, one for the whole competition has league ``None``. What

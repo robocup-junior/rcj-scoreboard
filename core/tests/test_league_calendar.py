@@ -7,6 +7,7 @@ import re
 import pytest
 from django.urls import reverse
 
+from core.audience import empty
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from soccer.tests.scheduling_helpers import at, scheduled_match
@@ -78,6 +79,28 @@ def test_staff_league_page_shows_the_calendar_cut_to_that_league(host_client, to
     assert [m["id"] for m in refreshed["matches"]] == [mine.pk]
     assert sorted(e["name"] for e in refreshed["events"]) == expected
     assert refreshed["urls"]["data"] == data["urls"]["data"]
+
+
+def test_a_briefing_for_one_league_s_referees_stays_on_that_league_s_page(host_client, tournament):
+    """Its scope columns name no league (they record team sections only): the audience does."""
+    ours = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    other = LeagueFactory(tournament=tournament, abbrev="OT", league_type="soccer")
+    start = at(tournament, 12)
+    referees = {"kind": "referees", "discipline": "soccer", "all": False, "leagues": [other.pk]}
+    TeamEvent.objects.create(
+        tournament=tournament,
+        name="OT referee briefing",
+        starts_at=start,
+        ends_at=start + datetime.timedelta(hours=1),
+        audience={**empty(), "sections": [referees]},
+    )
+
+    def names(league):
+        data = _calendar_data(host_client.get(_league_url(league)).content.decode())
+        return [e["name"] for e in data["events"]]
+
+    assert names(ours) == []
+    assert names(other) == ["OT referee briefing"]
 
 
 @pytest.mark.parametrize(
