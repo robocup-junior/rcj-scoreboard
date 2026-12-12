@@ -285,7 +285,7 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
 
     provision_rescue_league(league, "line")
     main = league.stages.get(name="Main competition")
-    RescueRankingConfig.objects.create(stage=main, count_mode="mean", best_n=7)
+    RescueRankingConfig.objects.filter(stage=main).update(count_mode="sum", best_n=5)
     RescuePublishing.objects.create(league=league, score_display="normalized", rerun_rule="last")
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     copy_setup(src, target)
@@ -293,7 +293,7 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     assert RescueLeagueConfig.objects.get(league=copy).subleague == "line"
     assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
     ranking = copy.stages.get(name="Main competition").rescue_ranking_config
-    assert (ranking.best_n, ranking.count_mode) == (7, "mean")
+    assert (ranking.best_n, ranking.count_mode) == (5, "sum")
     publishing = RescuePublishing.objects.get(league=copy)
     assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
 
@@ -524,8 +524,8 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
 
     src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
     maze, line = create_catalog_leagues(src, [BY_KEY["rescue_maze_entry"], BY_KEY["rescue_line"]])
-    RescueRankingConfig.objects.create(
-        stage=maze.stages.get(name="Main competition"), count_mode="mean", best_n=3
+    RescueRankingConfig.objects.filter(stage=maze.stages.get(name="Main competition")).update(
+        best_n=3
     )
     RescueRoundFactory(stage=maze.stages.get(name="Main competition"), name="Round 1")
     RescueRoundFactory(stage=line.stages.get(name="Main competition"), name="Round 1")

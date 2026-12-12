@@ -3,8 +3,8 @@
 The Overall ranking weighs the league's parts against each other, in percent adding up to 100
 (``documents.RankingSettings.overall``, set on the Ranking page): each run stage (Main
 competition, ...), each Technical Challenge stage, the documents and, when the league's
-interview counts toward the ranking, the interviews. Without settings: the first run stage
-80 %, documents 20 %, the rest 0 %.
+interview counts toward the ranking, the interviews. Without settings the weights are
+``default_weights``: 60/20/20 for Line and Maze with a Technical Challenge.
 
 Every part is a number from 0 to 100 per team:
 
@@ -37,11 +37,10 @@ from documents.scoring import check_weights
 from interviews.ranking import interview_counts, interview_values
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 from rescue.models import RUN_STAGE_TYPES, RescueRankingConfig, RescueTechnicalChallengeScore
-from rescue.ranking import compute_ranking
+from rescue.ranking import MEAN_DEFAULT_STAGE_TYPES, compute_ranking
 
 DOCUMENTS, INTERVIEWS = "documents", "interviews"
 RUN, CHALLENGE = "run", "challenge"
-DEFAULT_MAIN, DEFAULT_DOCUMENTS = Decimal(80), Decimal(20)
 
 
 @dataclass(frozen=True)
@@ -92,6 +91,22 @@ def stage_key(stage) -> str:
     return f"stage:{stage.pk}"
 
 
+def default_weights(stages) -> dict[str, Decimal]:
+    """``{part key: percent}``, the Overall weights of a league with the Rescue ``stages`` and no
+    saved settings; a part not named weighs 0. Line and Maze (and their Entry leagues): the
+    first run stage 60, the documents 20 and the first Technical Challenge 20, the rules'
+    ranking; without a Technical Challenge stage its 20 stay with the runs (80). Simulation:
+    the first run stage 80, the documents 20. Without a run stage: the documents 100."""
+    runs = [s for s in stages if s.stage_type in RUN_STAGE_TYPES]
+    if not runs:
+        return {DOCUMENTS: HUNDRED}
+    main = stage_key(runs[0])
+    challenges = [s for s in stages if s.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE]
+    if runs[0].stage_type in MEAN_DEFAULT_STAGE_TYPES and challenges:
+        return {main: Decimal(60), stage_key(challenges[0]): Decimal(20), DOCUMENTS: Decimal(20)}
+    return {main: Decimal(80), DOCUMENTS: Decimal(20)}
+
+
 def parts_of(league, settings=None, stages=None) -> list[Part]:
     """The Overall parts of ``league`` with their weights, in display order: the stages, the
     documents, then the interviews when the league's interview counts toward the ranking or
@@ -99,36 +114,26 @@ def parts_of(league, settings=None, stages=None) -> list[Part]:
     settings = settings or settings_of(league)
     stages = stages_of(league) if stages is None else stages
     stored = settings.overall or {}
-    run_stages = [s for s in stages if s.stage_type in RUN_STAGE_TYPES]
+    defaults = default_weights(stages)
 
-    def weight_of(key, default):
+    def weight_of(key):
         if not stored:
-            return default
+            return defaults.get(key, Decimal(0))
         value = parse_amount(stored.get(key, 0), high=HUNDRED)
         return Decimal(0) if value is None else value
 
-    parts = []
-    for stage in stages:
-        is_run = stage.stage_type in RUN_STAGE_TYPES
-        default = DEFAULT_MAIN if is_run and stage is run_stages[0] else Decimal(0)
-        parts.append(
-            Part(
-                stage_key(stage),
-                stage.name,
-                RUN if is_run else CHALLENGE,
-                weight_of(stage_key(stage), default),
-                stage,
-            )
-        )
-    parts.append(
+    parts = [
         Part(
-            DOCUMENTS,
-            "Documents",
-            DOCUMENTS,
-            weight_of(DOCUMENTS, DEFAULT_DOCUMENTS if run_stages else HUNDRED),
+            stage_key(stage),
+            stage.name,
+            RUN if stage.stage_type in RUN_STAGE_TYPES else CHALLENGE,
+            weight_of(stage_key(stage)),
+            stage,
         )
-    )
-    counts, weight = interview_counts(league), weight_of(INTERVIEWS, Decimal(0))
+        for stage in stages
+    ]
+    parts.append(Part(DOCUMENTS, "Documents", DOCUMENTS, weight_of(DOCUMENTS)))
+    counts, weight = interview_counts(league), weight_of(INTERVIEWS)
     if counts or weight > 0:
         parts.append(Part(INTERVIEWS, "Interviews", INTERVIEWS, weight, counting=counts))
     return parts

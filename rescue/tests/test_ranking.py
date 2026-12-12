@@ -157,8 +157,8 @@ def test_compute_ranking_defaults_when_no_config():
     _played_run(stage=stage, team=team, score=10)
 
     rows, mode, best_n = compute_ranking(stage, config=None)
-    assert mode == RescueRankingConfig.Counting.SUM
-    assert best_n == 20
+    assert mode == RescueRankingConfig.Counting.MEAN
+    assert best_n == 7
     assert len(rows) == 1
 
 

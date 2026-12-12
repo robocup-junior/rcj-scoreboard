@@ -231,13 +231,13 @@ def _copy_rescue(source, target, leagues, report) -> None:
                 )
         twins = {s.name: s for s in copy.stages.all()}
         rule_pairs.append((config.league, copy))
+        # The source's saved counting wins over the one provisioning gave the Main competition.
         for ranking in RescueRankingConfig.objects.filter(stage__league=config.league):
             twin = twins.get(ranking.stage.name)
-            if twin is not None and not hasattr(twin, "rescue_ranking_config"):
-                RescueRankingConfig.objects.create(
+            if twin is not None:
+                RescueRankingConfig.objects.update_or_create(
                     stage=twin,
-                    count_mode=ranking.count_mode,
-                    best_n=ranking.best_n,
+                    defaults={"count_mode": ranking.count_mode, "best_n": ranking.best_n},
                 )
         for row in RescueRound.objects.filter(stage__league=config.league).select_related("stage"):
             twin = twins.get(row.stage.name)
