@@ -13,7 +13,7 @@
         <span class="dash-task-icon" aria-hidden="true">◷</span>
         <a href="{{ nav_my_matches_url }}">My matches</a>
         {% with a=my_tasks.next_match %}
-          {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
+          {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"DATETIME_FORMAT" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
           {% else %}<span class="muted">no upcoming matches</span>{% endif %}
         {% endwith %}
       </li>

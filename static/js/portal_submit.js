@@ -141,9 +141,7 @@
   const SIGN_IN = "Your session ended, so nothing was changed. Sign in again, then try again; your answers on this page are kept.";
 
   function whenText(iso) {
-    return new Date(iso).toLocaleString([], {
-      weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-    });
+    return root.RCJLocalTime.stamp(new Date(iso));
   }
 
   function init(form) {
@@ -167,10 +165,10 @@
     const unsubmitted = function () { return !submittedAt || changed; };
     const serverNow = function () { return Date.now() + (serverNowMs - loadedAt); };
     const loadedAt = Date.now();
-    // "Fri 7 Nov 23:59 AoE · Sat 8 Nov 12:59 your time" reads "Fri 7 Nov 23:59 AoE (Sat 8 Nov 12:59 your time)".
+    // "2025-11-07 23:59 AoE · 2025-11-08 12:59 your time" reads "2025-11-07 23:59 AoE (2025-11-08 12:59 your time)".
     const deadlineText = function () {
       const span = form.querySelector(".portal-form-intro .deadline");
-      const text = span ? span.textContent.trim() : new Date(deadlineMs).toLocaleString();
+      const text = span ? span.textContent.trim() : whenText(deadlineMs);
       return text.replace(/ · (.*)$/, " ($1)");
     };
     const isLate = function () { return !isNaN(deadlineMs) && deadlineMs < serverNow(); };

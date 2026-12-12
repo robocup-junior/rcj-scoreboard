@@ -309,7 +309,7 @@
       {% timezone tournament.timezone %}
       {% for m in upcoming_matches %}
         {% ifchanged m.scheduled_start|date:"Y-m-d" %}
-          <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:"l j M" }}{% else %}Time to be scheduled{% endif %}</li>
+          <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:"l Y-m-d" }}{% else %}Time to be scheduled{% endif %}</li>
         {% endifchanged %}
         <li class="upnext-row">
           {% if "results.enter" in caps %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">{% else %}<div class="upnext-link">{% endif %}

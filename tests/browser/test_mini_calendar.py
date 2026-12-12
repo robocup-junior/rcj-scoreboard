@@ -151,8 +151,7 @@ def test_multiple_times_shows_every_planned_item_at_once(host_page, smoke, width
     expect(mini.locator(".cal2-prop")).to_have_count(4)
     items = json.loads(page.locator('[name="items_json"]').input_value())
     for day in sorted({i["start"][:10] for i in items}):
-        d = datetime.date.fromisoformat(day)  # in full, or short when the day is narrow
-        expect(mini).to_contain_text(re.compile(f"{d:%A} {d.day} {d:%B}|{d:%a} {d.day} {d:%b}"))
+        expect(mini).to_contain_text(day)
     # Each is draggable where it is: the last one 30 minutes later.
     page.wait_for_load_state("networkidle")
     last = mini.locator(".cal2-prop").filter(has_text="4/4")

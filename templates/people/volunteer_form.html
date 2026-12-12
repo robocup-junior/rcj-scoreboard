@@ -108,7 +108,7 @@
     {% else %}
       {% if not approved_request %}
       <p>
-        {{ tournament.start_date|date:"j M" }} – {{ tournament.end_date|date:"j M Y" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
+        {{ tournament.start_date|date }} – {{ tournament.end_date|date }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
         Ask the organizers of {{ tournament.name }} to add you as a volunteer. You are signed in as
         <strong>{{ request.user.email }}</strong>; you will get an email there once they decide.
       </p>

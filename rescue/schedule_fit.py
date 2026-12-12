@@ -71,7 +71,7 @@ def calendar_fit(stage, teams, fields):
         raise ValueError(
             "The runs do not fit before the end of the tournament: "
             f"no free time for {len(pairs)} run(s) of {int(length.total_seconds() // 60)} minutes "
-            f"from {start.astimezone(tz):%a %d %b %H:%M}."
+            f"from {start.astimezone(tz):%Y-%m-%d %H:%M}."
         )
 
     return fit

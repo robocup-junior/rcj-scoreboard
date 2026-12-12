@@ -23,9 +23,9 @@ def test_previous_local_day_is_yesterday():
     assert when(NOW - datetime.timedelta(hours=14)) == "from yesterday, 23:00"  # 22:00 UTC
 
 
-def test_older_shows_day_and_month():
+def test_older_shows_iso_date():
     assert when(datetime.datetime(2026, 3, 5, 17, 40, tzinfo=zoneinfo.ZoneInfo("UTC"))) == (
-        "from 5 Mar, 17:40"
+        "from 2026-03-05 17:40"
     )
 
 

@@ -114,7 +114,7 @@ def zone_groups(tournament) -> list:
 def deadline_text(deadline, zone, tournament) -> str:
     """``Fri 7 Nov 23:59 AoE`` (or ``... Europe/Berlin``): the deadline in the zone it was set in."""
     local = dj_timezone.localtime(deadline, zone_tz(zone, tournament))
-    return f"{local:%a} {local.day} {local:%b %H:%M} {zone_label(zone, tournament)}"
+    return f"{local:%Y-%m-%d %H:%M} {zone_label(zone, tournament)}"
 
 
 def deadline_html(deadline, zone, tournament):

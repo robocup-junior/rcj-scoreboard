@@ -1,7 +1,7 @@
 /**
  * Adds the viewer's own reading to every `.deadline[data-deadline]` span when their zone
- * differs from the zone the deadline is shown in (P-M13): "Fri 7 Nov 23:59 AoE" becomes
- * "Fri 7 Nov 23:59 AoE · Sat 8 Nov 12:59 your time". `data-zone-offset` is the shown zone's
+ * differs from the zone the deadline is shown in (P-M13): "2025-11-07 23:59 AoE" becomes
+ * "2025-11-07 23:59 AoE · 2025-11-08 12:59 your time". `data-zone-offset` is the shown zone's
  * UTC offset in minutes at that instant; nothing changes when it equals the browser's.
  */
 (function () {
@@ -14,10 +14,7 @@
       if (isNaN(when.getTime())) return;
       var shown = parseInt(node.dataset.zoneOffset, 10);
       if (-when.getTimezoneOffset() === shown) return;
-      var text = when.toLocaleString("en-GB", {
-        weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false,
-      });
-      node.appendChild(document.createTextNode(" · " + text.replace(",", "") + " your time"));
+      node.appendChild(document.createTextNode(" · " + window.RCJLocalTime.stamp(when) + " your time"));
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

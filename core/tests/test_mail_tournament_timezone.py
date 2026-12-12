@@ -14,8 +14,8 @@ pytestmark = pytest.mark.django_db
 
 INSTANT = dt.datetime(2030, 3, 14, 23, 30, tzinfo=dt.UTC)
 ZONES = [
-    ("Europe/Bratislava", "2030-03-15", "Fri 15 Mar 00:30"),
-    ("UTC", "2030-03-14", "Thu 14 Mar 23:30"),
+    ("Europe/Bratislava", "2030-03-15", "2030-03-15 00:30"),
+    ("UTC", "2030-03-14", "2030-03-14 23:30"),
 ]
 
 

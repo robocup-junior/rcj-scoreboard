@@ -436,14 +436,14 @@ def _due_text(item: TodoItem, now: datetime) -> str:
         return ""
     local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
     if local.date() < today:
-        return f"overdue since {local:%a} {local.day} {local:%b}"
+        return f"overdue since {local.date()}"
     if local.date() == today:
         if local.time() != time.min and local < now.astimezone(item.tz):
             return f"overdue since today {local:%H:%M}"
         return f"due today {local:%H:%M}"
     if local.time() == time.min:
-        return f"due {local:%a} {local.day} {local:%b}"
-    return f"due {local:%a} {local.day} {local:%b %H:%M}"
+        return f"due {local.date()}"
+    return f"due {local:%Y-%m-%d %H:%M}"
 
 
 def build_panel(

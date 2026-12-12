@@ -44,10 +44,7 @@ def event_days(tournament) -> list[datetime.date]:
 
 def day_list(days) -> list[dict]:
     """The days as the calendar's script reads them (``data["days"]``)."""
-    return [
-        {"date": d.isoformat(), "short": f"{d:%a} {d.day} {d:%b}", "full": f"{d:%A} {d.day} {d:%B}"}
-        for d in days
-    ]
+    return [{"date": d.isoformat(), "short": d.isoformat(), "full": f"{d:%A} {d}"} for d in days]
 
 
 def league_hue(index: int) -> int:

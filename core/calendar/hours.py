@@ -45,8 +45,8 @@ def tournament_days(tournament) -> list[datetime.date]:
 
 
 def day_label(day: datetime.date) -> str:
-    """``Sat 14 Mar``: a tournament day as the volunteer pages name it."""
-    return f"{day:%a} {day.day} {day:%b}"
+    """Keep the weekday visible when choosing availability."""
+    return f"{day:%a} {day}"
 
 
 class TournamentHours:

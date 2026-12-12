@@ -6,8 +6,8 @@
     {% include "people/_person_link.html" %}
     {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
     {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
-    {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
-    {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
+    {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
+    {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
   </td>
   <td data-label="Wishes"><div class="stack-cell">
     {% if person.ranked_wishes %}

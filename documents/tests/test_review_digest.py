@@ -123,7 +123,7 @@ def test_digest_one_email_per_reviewer_listing_team_document_time_and_link(world
     assert row.payload["link_path"] == reverse(
         "documents:my_reviews", kwargs={"slug": world.tournament.slug}
     )
-    assert "Sat 14 Mar" in row.payload["heading"]
+    assert "2026-03-14" in row.payload["heading"]
     assert row.subject
     assert rows[other.email].payload["lines"] == ["Charlie · TDP · 20:00"]
 
@@ -225,7 +225,7 @@ def test_a_change_just_after_2359_lands_in_the_next_digest(world, pass_comes_fir
     assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 1
 
     newest = world.digests().order_by("-id").first()
-    assert newest.payload["lines"] == ["Bravo · Poster · Sat 14 Mar 23:59"]
+    assert newest.payload["lines"] == ["Bravo · Poster · 2026-03-14 23:59"]
     assert plan_review_digest(at(DAY + timedelta(days=2), 23, 59)) == 0  # told exactly once
 
 
@@ -253,7 +253,7 @@ def test_changes_of_days_without_a_digest_are_listed_once_with_their_date(world)
     assert plan_review_digest(NOW) == 1
 
     assert world.digests().get().payload["lines"] == [
-        "Alpha · TDP · Thu 12 Mar 14:05",
+        "Alpha · TDP · 2026-03-12 14:05",
         "Bravo · Poster · 09:30",
     ]
     assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 0

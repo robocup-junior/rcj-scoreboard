@@ -177,7 +177,7 @@ def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
             EventWarning(
                 OUTSIDE_DATES,
                 f"This is outside the tournament's dates "
-                f"({tournament.start_date:%d %b} to {tournament.end_date:%d %b}).",
+                f"({tournament.start_date} to {tournament.end_date}).",
             )
         ]
     return []

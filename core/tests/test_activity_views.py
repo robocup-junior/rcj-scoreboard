@@ -271,8 +271,8 @@ def test_when_renders_in_tournament_time_zone(host_client, tournament, team):
 
     html = host_client.get(activity_url(tournament)).content.decode()
 
-    assert "Sat 20 Mar 11:00" in html
-    assert "Sat 20 Mar 15:00" not in html
+    assert "2027-03-20 11:00" in html
+    assert "2027-03-20 15:00" not in html
 
 
 def _created_match_entries(team, count):
@@ -324,11 +324,11 @@ def test_datetime_diffs_render_in_tournament_time_zone(host_client, tournament, 
     match.save()  # EDT is UTC-4
 
     html = host_client.get(activity_url(tournament)).content.decode()
-    assert '<span class="diff-old">Sat 20 Mar 11:00</span>' in html
-    assert '<span class="diff-new">Sat 20 Mar 12:00</span>' in html
+    assert '<span class="diff-old">2027-03-20 11:00</span>' in html
+    assert '<span class="diff-new">2027-03-20 12:00</span>' in html
 
     (_, row) = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
-    assert "Sat 20 Mar 11:00 → Sat 20 Mar 12:00" in row[5]
+    assert "2027-03-20 11:00 → 2027-03-20 12:00" in row[5]
 
 
 def test_blank_values_show_as_dashes(host_client, tournament, team):
@@ -526,7 +526,7 @@ def test_change_rows_read_non_text_values(tournament, stage):
     rows = change_rows(entry, {}, tz=datetime.UTC)
 
     assert ("field", "—", "Field 3") in rows
-    assert ("scheduled start", "—", "Wed 3 Mar 13:00") in rows
+    assert ("scheduled start", "—", "2027-03-03 13:00") in rows
     assert ("version", "2", "3") in rows
     assert ("referees", "—", "1: main, 2: assistant") in rows
     assert entry.changes["version"] == [2, 3]  # the stored entry is left as it is

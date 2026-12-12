@@ -145,7 +145,7 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     config.save()
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
     html = client.get(hub_url).content.decode()
-    assert "Sat 20 Nov 18:00 Europe/Berlin" in html
+    assert "2027-11-20 18:00 Europe/Berlin" in html
 
 
 def test_any_document_can_be_switched_off_including_video(client, host, league):

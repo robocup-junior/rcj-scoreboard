@@ -73,11 +73,10 @@
     if (line && items[0]) line.textContent = editLine(items[0]);
     if (items.length === 1) fillWhen(items[0]);
   }
-  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function editLine(i) {
-    const d = new Date(i.day + 'T12:00:00'), names = cal() ? cal().data().tables : [];
+    const names = cal() ? cal().data().tables : [];
     const where = (i.tables || []).map((t) => (names.find((x) => x.id === +t) || {}).name).filter(Boolean);
-    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s) + '–' + hh(i.e)
+    return i.day + ' ' + hh(i.s) + '–' + hh(i.e)
       + ' · ' + (where.length ? where.join(', ') : 'no location') + ' · or drag or resize it in the small calendar';
   }
   function fromCalendar() { // the user dragged or resized something

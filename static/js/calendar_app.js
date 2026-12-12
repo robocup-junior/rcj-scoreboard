@@ -568,7 +568,7 @@
     const tpl = (LW ? LW + 'px ' : '') + cols.map((c) => c.w + 'px').join(' ');
     let at = 0;
     g.append(h('div', { class: 'cal2-dhead' },
-      h('div', { class: 'cal2-dtitle' }, WINDOW && total < 180 && day.short ? day.short : day.full), // a narrow small-calendar day: "Sat 10 Apr"
+      h('div', { class: 'cal2-dtitle' }, WINDOW && total < 180 && day.short ? day.short : day.full), // omit the weekday on narrow days
       h('div', { class: 'cal2-grow', style: 'grid-template-columns:' + tpl },
         LW ? h('div', { class: 'cal2-gh' }) : null,
         groupRuns(cols).map((r) => {

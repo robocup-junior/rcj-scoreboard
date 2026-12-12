@@ -389,7 +389,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             inspection, self.tournament, self.profile.category, self.request.GET
         )
         entry["label"] = self.entry_label(inspection)
-        entry["title"] = f"{entry['label']} · {date_format(inspection.inspection_date, 'j M Y')}"
+        entry["title"] = f"{entry['label']} · {date_format(inspection.inspection_date)}"
         context = self.common_context(
             robot=robot,
             words=self.robot_words(robot),

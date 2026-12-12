@@ -17,7 +17,7 @@ from django.db.models import Count, Q
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
-from django.utils import dateformat
+from django.utils.formats import date_format
 from django.views.generic import View
 
 from core.activity.audit import log_change
@@ -53,7 +53,6 @@ _UNPLACED_REASON_LABELS = {
 
 
 SESSION_KEY_PREFIX = "autoplace_report_"
-TIME_FORMAT = "D j M H:i"  # as on Progress: "Fri 1 May 10:30"
 
 # ``action`` values the confirm page can post besides a plain Auto-place.
 ACTION_RESET = "reset"
@@ -79,7 +78,7 @@ class _ProposedRow(NamedTuple):
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
-    return dateformat.format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), TIME_FORMAT)
+    return date_format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), "DATETIME_FORMAT")
 
 
 def _no_referees_yet(tournament) -> bool:

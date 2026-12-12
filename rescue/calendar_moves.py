@@ -167,8 +167,8 @@ def _place_checks(run, start, end, location, tz, when, amber):
     if start < first or end > last:
         amber(
             OUTSIDE_DATES,
-            f"The run at {when} on {start.astimezone(tz):%a %d %b} would not fit inside the "
-            f"tournament's dates ({days[0]:%a %d %b}-{days[-1]:%a %d %b}).",
+            f"The run at {when} on {start.astimezone(tz):%Y-%m-%d} would not fit inside the "
+            f"tournament's dates ({days[0]} to {days[-1]}).",
         )
     hours = TournamentHours(tournament, [location])
     windows = open_windows(hours, location, league, days, tz)

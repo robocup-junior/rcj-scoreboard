@@ -570,7 +570,7 @@ def _item_due(due, tz="UTC"):
 def test_due_text_says_overdue_since_when_the_date_has_passed():
     now = datetime.datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
     assert _due_text(_item_due(datetime.datetime(2026, 11, 3, 0, 0, tzinfo=UTC)), now) == (
-        "overdue since Tue 3 Nov"
+        "overdue since 2026-11-03"
     )
     assert _due_text(_item_due(datetime.datetime(2026, 11, 5, 9, 30, tzinfo=UTC)), now) == (
         "overdue since today 09:30"
@@ -579,7 +579,7 @@ def test_due_text_says_overdue_since_when_the_date_has_passed():
         "due today 15:00"
     )
     assert _due_text(_item_due(datetime.datetime(2026, 11, 7, 0, 0, tzinfo=UTC)), now) == (
-        "due Sat 7 Nov"
+        "due 2026-11-07"
     )
 
 

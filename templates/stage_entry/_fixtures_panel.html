@@ -51,7 +51,7 @@
                   </td>
                 {% else %}
                   <td class="mono">
-                    {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}{% else %}—{% endif %}
+                    {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"DATETIME_FORMAT" }}{% endtimezone %}{% else %}—{% endif %}
                   </td>
                   <td class="mono">{{ r.field_name|default:"—" }}</td>
                 {% endif %}

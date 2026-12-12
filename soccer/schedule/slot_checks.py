@@ -37,9 +37,9 @@ def _open_hours_hint(pitch, windows, start) -> str:
     day = start.astimezone(tz).date()
     same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
     if not same_day:
-        return f" {pitch.name} has no hours on {day:%a %d %b}."
+        return f" {pitch.name} has no hours on {day:%Y-%m-%d}."
     spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
-    return f" {pitch.name} is open {day:%a %d %b} {spans} ({pitch.tournament.timezone})."
+    return f" {pitch.name} is open {day:%Y-%m-%d} {spans} ({pitch.tournament.timezone})."
 
 
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
@@ -110,8 +110,8 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
                 OUTSIDE_TOURNAMENT_DATES,
                 registry.sentence(
                     OUTSIDE_TOURNAMENT_DATES,
-                    first=f"{tournament.start_date:%a %d %b}",
-                    last=f"{tournament.end_date:%a %d %b}",
+                    first=f"{tournament.start_date:%Y-%m-%d}",
+                    last=f"{tournament.end_date:%Y-%m-%d}",
                     zone=tournament.timezone,
                 ),
             )

@@ -85,9 +85,9 @@ def _deadline_post(config, zone, local="2027-03-29T23:59"):
 @pytest.mark.parametrize(
     "zone,stored,utc,shown",
     [
-        ("aoe", "aoe", (3, 30, 11, 59), "Mon 29 Mar 23:59 AoE"),
-        ("Europe/Berlin", "", (3, 29, 21, 59), "Mon 29 Mar 23:59 Europe/Berlin"),
-        ("Asia/Tokyo", "Asia/Tokyo", (3, 29, 14, 59), "Mon 29 Mar 23:59 Asia/Tokyo"),
+        ("aoe", "aoe", (3, 30, 11, 59), "2027-03-29 23:59 AoE"),
+        ("Europe/Berlin", "", (3, 29, 21, 59), "2027-03-29 23:59 Europe/Berlin"),
+        ("Asia/Tokyo", "Asia/Tokyo", (3, 29, 14, 59), "2027-03-29 23:59 Asia/Tokyo"),
     ],
 )
 def test_a_zone_is_stored_read_back_and_shown_on_the_hub(

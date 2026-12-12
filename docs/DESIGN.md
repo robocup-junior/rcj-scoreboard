@@ -546,6 +546,10 @@ No icon library is loaded. Use unicode characters for semantic icons:
   templates use; don't paraphrase.
 - Ellipsis (`…`) on actions that open a confirmation or secondary
   dialog (`Unlock the team list…`).
+- Show dates as `YYYY-MM-DD` and timestamps as `YYYY-MM-DD HH:mm`.
+  Keep the weekday on full calendar headings and the zone on deadlines.
+  Django templates can use `|date` or `|date:"DATETIME_FORMAT"`.
+  For browser-local times, use `RCJLocalTime.stamp(date)`.
 - Geist Mono for any identifier (slug, code, timezone, ISO date,
   ordering, kbd).
 

@@ -7,7 +7,7 @@
 {% block tournament_heading %}
   {{ tournament.name }} · Schedule
   {% for abbrev in filters.league %}<span class="lg-code">{{ abbrev }}</span>{% endfor %}
-  {% if filters.date %}<span class="text-muted">{{ filters.date|date:"D j M" }}</span>{% endif %}
+  {% if filters.date %}<span class="text-muted">{{ filters.date|date }}</span>{% endif %}
   {% for f in fields %}{% if f.pk in filters.field %}<span class="text-muted">{{ f.name }}</span>{% endif %}{% endfor %}
 {% endblock %}
 
@@ -27,12 +27,12 @@
     <div class="panel">
       <div class="panel-head">
         <div class="panel-title schedule-day">
-          {% if day %}{{ day|date:"l j F" }}{% else %}Time to be scheduled{% endif %}
+          {% if day %}{{ day|date:"l Y-m-d" }}{% else %}Time to be scheduled{% endif %}
         </div>
         <span class="text-muted">{{ matches|length }} match{{ matches|length|pluralize:"es" }}</span>
       </div>
       <div class="table-wrap progress-table-wrap">
-        <table class="table table-sm progress-table schedule-table" aria-label="{% if day %}{{ day|date:'l j F' }}{% else %}Unscheduled{% endif %} matches">
+        <table class="table table-sm progress-table schedule-table" aria-label="{% if day %}{{ day|date:'l Y-m-d' }}{% else %}Unscheduled{% endif %} matches">
           <thead>
             <tr>
               <th scope="col">Kickoff</th><th scope="col">Match</th><th scope="col">League</th>

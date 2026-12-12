@@ -20,7 +20,7 @@ from django.core.exceptions import FieldDoesNotExist
 from django.db import connection
 from django.db.models import BooleanField, Q, QuerySet
 from django.db.models.expressions import RawSQL
-from django.utils import dateformat
+from django.utils.formats import date_format
 
 from core.activity.tags import ACCESS, EVENTS, GAMEPLAY, ID_KEYS, SETUP, SOURCES
 from core.models import Team, Tournament
@@ -36,8 +36,6 @@ ACTIONS = {
 
 #: How an unset value (``None``, stored as ``"None"``, or blank) reads in a diff.
 BLANK = "—"
-#: Same format as the When column on the Activity page.
-DATETIME_FORMAT = "D j M H:i"
 #: How many of a created object's values the Change column shows.
 SUMMARY_FIELDS = 3
 #: Values that say nothing about a created / deleted object (empty JSON included).
@@ -563,7 +561,7 @@ def _local_datetime(value, tz) -> str:
         return value  # "None", blank, or not a timestamp: shown as stored
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=datetime.UTC)
-    return dateformat.format(moment.astimezone(tz), DATETIME_FORMAT)
+    return date_format(moment.astimezone(tz), "DATETIME_FORMAT")
 
 
 def _blank(value):
