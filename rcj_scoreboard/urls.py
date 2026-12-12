@@ -2,6 +2,8 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
+from django.views.decorators.http import require_safe
+from django_prometheus.exports import ExportToDjangoView
 
 from core.health import healthz
 from documents import urls as documents_urls
@@ -16,6 +18,7 @@ from soccer.views.referee_app import (
 
 urlpatterns = [
     path("healthz/", healthz, name="healthz"),
+    path("metrics/", admin.site.admin_view(require_safe(ExportToDjangoView)), name="metrics"),
     path("admin/", admin.site.urls),
     path("api/v1/soccer/", include("soccer.urls_api")),
     path("accounts/", include("core.auth_urls")),

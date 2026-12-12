@@ -306,6 +306,26 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
+## Prometheus metrics
+
+Sign in with an active Django staff account and open `/metrics/`. A scraper
+needs a valid staff session cookie over HTTPS. Treat it as a staff credential
+and renew it when the session expires. Anonymous and non-staff requests go
+to the admin login page. Keep using `/healthz/` for the public database probe.
+
+Gunicorn loads `gunicorn.conf.py` from the project root. Each master creates
+a fresh temporary directory for its workers' metrics. A scrape combines all
+workers in that container. Scrape each replica separately. Restarting the
+master resets the counters.
+
+In addition to Django request counts and latencies, use these PromQL queries.
+
+| Measure | Query |
+| --- | --- |
+| Committed soccer result writes, including reopens, per minute | `sum(rate(rcj_match_writes_total[5m])) * 60` |
+| Referee app retries served from stored results over five minutes | `sum(increase(rcj_idempotency_replays_total[5m]))` |
+| 95th percentile of soccer auto-placement time in seconds, excluding previews | `histogram_quantile(0.95, sum by (le) (rate(rcj_autoplace_duration_seconds_bucket[5m])))` |
+
 ## Operational notes
 
 - **Logs** are structured JSON on stdout (`docker logs`-friendly;

@@ -742,6 +742,7 @@ G_JOIN_CODE = "join code"
 
 GLOBAL = {
     "healthz": G_PUBLIC,
+    "metrics": G_DJANGO_ADMIN,
     "core:home": G_PUBLIC,
     "core:ical_feed": G_PUBLIC,  # the export token in the URL is the credential
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL

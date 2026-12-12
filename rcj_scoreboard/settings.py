@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.forms",  # FORM_RENDERER resolves form templates through app loading
     "django_countries",
+    "django_prometheus",
     "auditlog",
     "core.apps.CoreConfig",
     "soccer.apps.SoccerConfig",
@@ -51,6 +52,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     # First, so the probe's loopback Host is answered before host validation.
     "core.health.HealthCheckMiddleware",
+    "django_prometheus.middleware.PrometheusBeforeMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -63,6 +65,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Answers ``core.sign_in.SignInRequired`` with the sign-in page (or a 401 for fetch).
     "core.sign_in.SignInRequiredMiddleware",
+    "django_prometheus.middleware.PrometheusAfterMiddleware",
     # Innermost, so it sees the messages a view queued (the wizard's background save).
     "core.setup.middleware.WizardSaveMiddleware",
 ]

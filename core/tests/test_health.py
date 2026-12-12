@@ -19,3 +19,20 @@ def test_healthz_db_failure_returns_503(client, monkeypatch):
     response = client.get("/healthz/")
     assert response.status_code == 503
     assert response.json()["status"] == "unhealthy"
+
+
+def test_staff_scrape_exposes_prometheus_metrics(client, user):
+    user.is_staff = True
+    user.save(update_fields=["is_staff"])
+    client.force_login(user)
+    response = client.get("/metrics/")
+    assert response.status_code == 200
+    assert "no-store" in response["Cache-Control"]
+    assert response["Content-Type"].startswith("text/plain")
+    for name in (
+        "django_http_requests_before_middlewares_total",
+        "rcj_match_writes_total",
+        "rcj_idempotency_replays_total",
+        "rcj_autoplace_duration_seconds_count",
+    ):
+        assert f"\n{name} ".encode() in response.content
