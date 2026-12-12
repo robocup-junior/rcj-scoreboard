@@ -199,6 +199,16 @@ and the app then fails on the missing columns and table. Such a database (the Po
 stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
 entered in it before are not carried over.
 
+## Notes for the map builder release (#666)
+
+Rule sets keep the judge-screen layout: `RescueRuleSet.layout` and `RescueRuleSetVersion.layout`
+(JSON). Until the first production deploy they live in rescue `0001_initial`, so `migrate` does
+nothing on a database that already has rescue `0001`, and the app then fails on
+`rescue_rescueruleset.layout`. Wipe such a database (`down -v`) or, to keep its data, run
+`ALTER TABLE rescue_rescueruleset ADD COLUMN layout jsonb NOT NULL DEFAULT '{}'` and the same for
+`rescue_rescuerulesetversion` (then `ALTER COLUMN layout DROP DEFAULT`). An empty layout is fine:
+the layout is generated from the rules (`rescue.rules.layout.starter`) until somebody stores one.
+
 ## Notes for the rounds-per-stage release (#582)
 
 Rescue rounds belong to a stage now (`RescueRound.stage`, unique per stage). Until the first

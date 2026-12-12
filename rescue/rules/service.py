@@ -170,7 +170,7 @@ def compute_from_inputs(run, log: dict) -> dict:
         raise RulesCannotScore(run.stage, reason)
     version = rule_set.current_version()
     try:
-        layout = layout_model.read(version.layout)
+        layout = layout_model.effective(version.definition, version.layout)
     except layout_model.LayoutFormatError as error:
         raise RulesCannotScore(run.stage, error) from error
     cleaned = judge_log.clean(log)

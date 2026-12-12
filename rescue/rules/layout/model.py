@@ -77,13 +77,16 @@ def scoring_part(layout: dict) -> dict:
         for t in layout.get("element_types", [])
     ]
     controls = {
-        cid: [
-            {
-                "is": rule.get("is"),
-                "do": [a for a in rule.get("do", []) if a.get("op") != "advance"],
-            }
-            for rule in (c.get("when") or [])
-        ]
+        cid: {
+            "fills": c.get("fills"),  # a fill sets an input from the control: it changes scores
+            "when": [
+                {
+                    "is": rule.get("is"),
+                    "do": [a for a in rule.get("do", []) if a.get("op") != "advance"],
+                }
+                for rule in (c.get("when") or [])
+            ],
+        }
         for cid, c in (layout.get("controls") or {}).items()
     }
     return {"element_types": types, "controls": controls, "inputs": layout.get("inputs", {})}

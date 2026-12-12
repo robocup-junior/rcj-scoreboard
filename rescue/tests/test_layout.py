@@ -149,3 +149,9 @@ def test_only_the_score_affecting_part_of_a_stored_layout_makes_a_new_rule_versi
     rule_set.layout = renamed
     rule_set.save()
     assert rule_set.current_version() not in (first, stored)
+
+
+def test_a_control_that_fills_a_missing_field_is_a_must_fix():
+    layout = starter(maze())
+    layout["controls"] = {"c": {"fills": {"input": "in_victims"}, "when": []}}
+    assert "control-fills" in codes(layout, maze(), MUST)

@@ -218,6 +218,21 @@ def _limits(node, action):
 def _check_controls(layout, nodes) -> list[Problem]:
     out, setters = [], {}
     for cid, control in layout.get("controls", {}).items():
+        if fills := control.get("fills"):
+            node = nodes.get(fills.get("input")) if isinstance(fills, dict) else None
+            if (
+                node is None
+                or node["type"] != "list"
+                or fills.get("field") not in _list_fields(node)
+            ):
+                out.append(
+                    Problem(
+                        MUST,
+                        "control-fills",
+                        f"“{control.get('label', cid)}” fills a field the rules do not have.",
+                        "",
+                    )
+                )
         for rule in control.get("when") or []:
             for action in rule.get("do") or []:
                 op = action.get("op")
