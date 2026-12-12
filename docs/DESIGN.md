@@ -195,7 +195,14 @@ field: `<details class="info-tip"><summary aria-label="About …" title="About �
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
-The tournament sidebar has three sections, in this order (#284).
+A signed-in user can star a tournament link, league, stage or setup wizard
+to put it in **Pinned**, above Quick access (#286). Show the star on hover,
+keyboard focus and touch screens. A filled star removes the pin. Pins follow
+the account within one tournament, in the order chosen. Build the shortcuts
+from the current sidebar so a change of role also changes what is available.
+Archived tournaments show existing pins read-only.
+
+The tournament sidebar has three main sections, in this order (#284).
 
 1. **Quick access** puts Dashboard, Enter results for soccer and the caller’s
    own assignments and application first.

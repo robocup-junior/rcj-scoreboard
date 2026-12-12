@@ -790,3 +790,27 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .btn-group .btn:last-child { border-radius: 0 6px 6px 0; }
 .btn-group .btn + .btn { border-left-width: 0; }
 .btn-group .btn + .btn:hover { border-left-width: 1px; margin-left: -1px; }
+
+/* Personal shortcuts. Keep the star outside the link and its click target. */
+.side-pin-row { display: flex; align-items: center; min-width: 0; }
+.side-pin-row > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.side-pin {
+  flex: none;
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--ink-2);
+  font-size: 16px;
+  cursor: pointer;
+}
+.side-pin[aria-pressed="true"], .side-pin:hover { color: var(--accent); }
+.side-pin:hover { background: var(--accent-soft); }
+.side-pin[aria-disabled="true"] { cursor: progress; color: var(--ink-3); }
+.side-pin-tool .side-pin { width: 20px; font-size: 14px; }
+@media (hover: hover) and (pointer: fine) {
+  .side-pin[aria-pressed="false"] { opacity: 0; }
+  :is(.side-pin-row, .side-group-head, .side-fold-head, .side-league-head):is(:hover, :focus-within) > .side-pin { opacity: 1; }
+}

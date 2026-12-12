@@ -429,6 +429,7 @@ EXPECTED_GATES = {
         "core:sport_order",
     },
     "LoginRequiredVisibleMixin": {
+        "tournament:sidebar_pin",
         "tournament:my_matches",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
