@@ -155,6 +155,14 @@ production deploy they live in core `0001_initial`, not in a new migration, so `
 nothing on a database that already has core `0001` applied, and the Screens page then fails on the
 missing tables. Wipe such a database (`down -v`) and migrate fresh. Nothing is deployed yet.
 
+To go back to a version without screens on a database you keep, empty the saved screens first:
+code from before #642 never reads these tables, but their rows stop it from deleting a league or a
+tournament they point to. In `psql`:
+
+```sql
+TRUNCATE core_screen, core_screengroup, core_screenconfig CASCADE;
+```
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy

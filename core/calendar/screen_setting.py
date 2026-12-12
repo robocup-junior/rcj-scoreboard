@@ -90,7 +90,7 @@ ALL_SHAPES = tuple(Shape(s, o) for o, _ in ORIENTATIONS for s, _ in SIZES)
 @dataclass(frozen=True)
 class Setting:
     """``leagues``: League instances in the tournament's order; empty means none was chosen
-    (the view refuses that). ``panels`` keep ``PANELS`` order."""
+    (the view refuses that) unless ``every_league``. ``panels`` keep ``PANELS`` order."""
 
     leagues: tuple = ()
     mode: str = ROTATE
@@ -103,6 +103,8 @@ class Setting:
     qr: bool = True
     # Leagues asked for by abbreviation that do not exist (the view answers 404, as before).
     unknown: tuple = field(default=(), compare=False)
+    # The link named no league and no mode: every league, including ones added later.
+    every_league: bool = field(default=False, compare=False)
 
     @classmethod
     def from_query(cls, query, leagues) -> Setting:
@@ -124,19 +126,20 @@ class Setting:
 
         def number(key, choices, default):
             value = query.get(key, "")
-            return int(value) if value.isdigit() and int(value) in choices else default
+            return int(value) if value.isdecimal() and int(value) in choices else default
 
         return cls(
             leagues=tuple(lg for lg in leagues if everything or lg.abbrev in asked),
             mode=_choice(query.get("mode", ""), MODES, ROTATE),
             panels=tuple(p for p, _ in PANELS if p in shown) or DEFAULT_PANELS,
             now_mark=query.get("now", "1") != "0",
-            seconds=number("every", SECONDS, 15),
-            per_location=number("next", PER_LOCATION, 2),
-            results_per_location=number("results", RESULTS_PER_LOCATION, 1),
-            standings_top=number("top", STANDINGS_TOP, 8),
+            seconds=number("every", SECONDS, cls.seconds),
+            per_location=number("next", PER_LOCATION, cls.per_location),
+            results_per_location=number("results", RESULTS_PER_LOCATION, cls.results_per_location),
+            standings_top=number("top", STANDINGS_TOP, cls.standings_top),
             qr=query.get("qr", "1") != "0",
             unknown=tuple(sorted(asked - known)),
+            every_league=everything,
         )
 
     @classmethod
@@ -170,9 +173,13 @@ class Setting:
 
     def query(self) -> dict:
         """The query string values that give this setting back: ``leagues`` always (an absent one
-        would mean every league), the rest only where they differ from the default."""
+        means every league) unless ``every_league``, the rest only where they differ from the
+        default."""
         default = _DEFAULT_VALUES
-        return {k: v for k, v in self._values().items() if k == "leagues" or v != default[k]}
+        values = self._values()
+        if self.every_league:
+            del values["leagues"]
+        return {k: v for k, v in values.items() if k == "leagues" or v != default[k]}
 
     def only(self, panel) -> Setting:
         """The same setting showing one panel (the screen's own panel links)."""

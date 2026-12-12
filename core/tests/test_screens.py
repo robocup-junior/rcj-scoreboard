@@ -194,8 +194,11 @@ def test_a_screen_with_two_configurations_cycles_through_both(
     # The cycle is 30 s from midnight: 0-9 the first configuration, 10-29 the second.
     for second in (5, 15, 31):
         _at(monkeypatch, t, 0, 0, second)
-        context = _show(client, screen).context
+        response = _show(client, screen)
+        context = response.context
         seen.append((context["number"], context["setting"].seconds, context["refresh_seconds"]))
+        # The footer gives the page length, not the seconds left of it.
+        assert f"Every {context['setting'].seconds}s" in response.content.decode()
     assert seen == [(1, 10, 5), (2, 20, 15), (1, 10, 9)]
 
 

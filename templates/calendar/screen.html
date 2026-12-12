@@ -78,7 +78,7 @@
       {# One dot per page, the current one filled, and the count on the same element. #}
       <a class="venue-dots"{% if next_url %} href="{{ next_url }}"{% endif %}>
         <span aria-hidden="true">{% for n in dots %}<span class="dot{% if n == number %} on{% endif %}"></span>{% endfor %}</span>
-        Page {{ number }} of {{ total }} · Every {{ refresh_seconds }}s{% if next_url and total > 1 %} →{% endif %}
+        Page {{ number }} of {{ total }} · Every {{ setting.seconds }}s{% if next_url and total > 1 %} →{% endif %}
       </a>
     </div>
   </footer>

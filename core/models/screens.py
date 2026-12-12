@@ -21,6 +21,7 @@ from core.calendar.screen_setting import (
     SIZE_42,
     SIZES,
     STANDINGS_TOP,
+    Setting,
     Shape,
 )
 from core.models.league import League
@@ -50,16 +51,22 @@ class ScreenConfig(models.Model):
     panels = models.JSONField(default=default_panels)
     now_mark = models.BooleanField("Mark what is playing now", default=True)
     seconds = models.PositiveSmallIntegerField(
-        "Seconds per page", choices=[(s, f"{s} s") for s in SECONDS], default=15
+        "Seconds per page", choices=[(s, f"{s} s") for s in SECONDS], default=Setting.seconds
     )
     per_location = models.PositiveSmallIntegerField(
-        "Up next per location", choices=[(n, str(n)) for n in PER_LOCATION], default=2
+        "Up next per location",
+        choices=[(n, str(n)) for n in PER_LOCATION],
+        default=Setting.per_location,
     )
     results_per_location = models.PositiveSmallIntegerField(
-        "Results per location", choices=[(n, str(n)) for n in RESULTS_PER_LOCATION], default=1
+        "Results per location",
+        choices=[(n, str(n)) for n in RESULTS_PER_LOCATION],
+        default=Setting.results_per_location,
     )
     standings_top = models.PositiveSmallIntegerField(
-        "Standings rows per league", choices=[(n, str(n)) for n in STANDINGS_TOP], default=8
+        "Standings rows per league",
+        choices=[(n, str(n)) for n in STANDINGS_TOP],
+        default=Setting.standings_top,
     )
     qr = models.BooleanField("Show the QR code", default=True)
     order = models.PositiveIntegerField(default=0)

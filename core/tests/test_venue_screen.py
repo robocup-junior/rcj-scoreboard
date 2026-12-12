@@ -103,12 +103,34 @@ def test_a_link_with_no_league_is_refused_with_a_message(client, public_tourname
         assert "<ol>" not in html
 
 
+def test_a_link_with_no_league_named_keeps_every_league_when_it_refreshes(
+    client, public_tournament
+):
+    t = public_tournament
+    path = reverse("tournament:venue_screen", args=[t.slug])
+    # No league yet: the bare link shows nothing and looks again, never "No league chosen".
+    empty = client.get(path)
+    assert empty.status_code == 200
+    again = client.get(empty.context["next_url"])
+    assert again.status_code == 200
+    assert "No league chosen" not in again.content.decode()
+    # A league added later shows on the next refresh and through the panel links.
+    LeagueFactory(tournament=t, abbrev="IR")
+    later = client.get(again.context["next_url"]).context
+    assert [lg.abbrev for lg in later["setting"].leagues] == ["IR"]
+    for link in later["panel_links"]:
+        assert "leagues" not in link["url"], link["label"]
+
+
 def test_an_unknown_league_is_not_found_and_an_unknown_mode_rotates(
     client, public_tournament, league
 ):
     assert _screen(client, public_tournament, "?mode=rotate&leagues=IR,XX").status_code == 404
     sideways = _screen(client, public_tournament, "?mode=sideways&leagues=IR")
     assert sideways.context["setting"].mode == "rotate"
+    # A digit that is not a decimal (a superscript two) takes the default, as any odd value does.
+    odd = _screen(client, public_tournament, "?leagues=IR&every=%C2%B2")
+    assert (odd.status_code, odd.context["setting"].seconds) == (200, 15)
 
 
 def test_combined_shows_every_chosen_league_in_one_list_naming_each_row(
