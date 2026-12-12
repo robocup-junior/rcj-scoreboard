@@ -12,7 +12,7 @@
   {% include "soccer/_match_edit_meta.html" %}
   {% if conflict %}
     <div class="alert alert-danger" role="alert">
-      This match changed. Check the latest comment below before confirming again.
+      The match or its review changed. Check the latest comment and decisions before confirming again.
     </div>
   {% endif %}
   <section class="panel mb-3">
@@ -31,6 +31,7 @@
   {% endif %}
   <form method="post" novalidate>
     {% csrf_token %}
+    <input type="hidden" name="review_revision" value="{{ review_revision }}">
     <input type="hidden" name="version" value="{{ match.version }}">
     <div class="row row-cols-1 row-cols-md-2 g-3">
       {% for form in decisions %}

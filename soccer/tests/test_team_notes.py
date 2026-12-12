@@ -72,9 +72,24 @@ def test_revising_a_decision_can_clear_a_note(host_client, result, stage):
     upcoming = MatchFactory(stage=stage, home_team=result.home_team)
     url = match_url("match_note_review", result)
     host_client.post(url, decision(result, "note", "Check bumper"))
-    host_client.post(url, decision(result))
+    page = host_client.get(url)
+    host_client.post(url, decision(result) | {"review_revision": page.context["review_revision"]})
     assert not referee_notes(upcoming)
     assert result.note_reviews.count() == 2
+
+
+def test_stale_review_cannot_clear_another_managers_warning(host_client, result):
+    url = match_url("match_note_review", result)
+    stale = decision(result, away="note") | {f"{result.away_team_id}-note": "Check wheels"}
+    stale["review_revision"] = host_client.get(url).context["review_revision"]
+    host_client.post(url, decision(result, "note", "Check bumper"))
+
+    response = host_client.post(url, stale)
+    assert response.status_code == 409
+    home, away = response.context["decisions"]
+    assert home["note"].value() == "Check bumper"
+    assert away["decision"].value() == "none"
+    assert result.note_reviews.get(team=result.home_team).note == "Check bumper"
 
 
 def test_corrected_comment_needs_review_again(host_client, result, tournament, stage):

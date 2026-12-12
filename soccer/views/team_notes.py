@@ -87,13 +87,23 @@ class MatchNoteReviewView(TournamentLockedPostMixin, MatchMixin, CapabilityRequi
         reviews = {
             r.team_id: r for r in match.note_reviews.select_related("reviewed_by", "condition")
         }
+        # Reviewing a comment leaves the score's version alone. Check both team
+        # decisions under the tournament lock because the form replaces both.
+        revision = "|".join(
+            reviews[team.pk].reviewed_at.isoformat() for team in teams if team.pk in reviews
+        )
+        conflict = data is not None and (
+            parse_version(data) != match.version or data.get("review_revision", "") != revision
+        )
         forms = [
             TeamDecision(
-                data, team=team, conditions=conditions.get(team.pk, []), review=reviews.get(team.pk)
+                None if conflict else data,
+                team=team,
+                conditions=conditions.get(team.pk, []),
+                review=reviews.get(team.pk),
             )
             for team in teams
         ]
-        conflict = data is not None and parse_version(data) != match.version
         if data is not None and not conflict and all([form.is_valid() for form in forms]):
             for form in forms:
                 form.save(match, request.user)
@@ -104,7 +114,11 @@ class MatchNoteReviewView(TournamentLockedPostMixin, MatchMixin, CapabilityRequi
             request,
             "soccer/match_note_review.html",
             self.get_context_data(
-                match=match, decisions=forms, inspection_setup=setup, conflict=conflict
+                match=match,
+                decisions=forms,
+                inspection_setup=setup,
+                conflict=conflict,
+                review_revision=revision,
             ),
             status=409 if conflict else 200,
         )
