@@ -246,8 +246,7 @@ def test_an_archived_tournament_reads_but_refuses_every_save(client, world):
     docs = {"action": "save_documents", "league": league.pk, "mode": "sum"}
     assert client.post(_url(tournament, "rescue:ranking_documents"), docs).status_code == 423
     assert not RankingSettings.objects.exists()
-    config = RescueRankingConfig.objects.get()  # the one provisioning made, unchanged
-    assert (config.count_mode, config.best_n) == ("mean", 7)
+    assert not RescueRankingConfig.objects.exists()
 
 
 def _main_only(league, main):
@@ -293,7 +292,7 @@ def test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time(world):
     _t, league, main, _challenge, a, b = world
     c = TeamFactory(league=league, name="C")
     _main_only(league, main)
-    RescueRankingConfig.objects.filter(stage=main).update(count_mode="sum", best_n=20)
+    RescueRankingConfig.objects.create(stage=main, count_mode="sum", best_n=20)
     # The stage sums its runs: every team totals 100. Run part: the mean share of
     # each run's best in its group; A 1.0 in g1, B 0.5 and 0.5 in g2, C 1.0 in g2.
     RescueRunFactory(

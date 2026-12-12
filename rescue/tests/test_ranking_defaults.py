@@ -98,21 +98,6 @@ def test_saved_settings_win_over_the_default():
 @pytest.mark.parametrize(
     "subleague", [Subleague.LINE, Subleague.LINE_ENTRY, Subleague.MAZE, Subleague.MAZE_ENTRY]
 )
-def test_a_new_line_or_maze_league_gets_a_best_7_mean_ranking_config(subleague):
-    league, main, _tc, _a, _b = _league(subleague, challenge=False)
-    provision_rescue_league(league, subleague)  # a retry creates no second config
-    config = RescueRankingConfig.objects.get(stage__league=league)
-    assert (config.stage, config.count_mode, config.best_n) == (main, MEAN, 7)
-
-
-def test_a_new_simulation_league_gets_no_ranking_config():
-    league, _main, _tc, _a, _b = _league(Subleague.SIMULATION, challenge=False)
-    assert not RescueRankingConfig.objects.filter(stage__league=league).exists()
-
-
-@pytest.mark.parametrize(
-    "subleague", [Subleague.LINE, Subleague.LINE_ENTRY, Subleague.MAZE, Subleague.MAZE_ENTRY]
-)
 def test_line_and_maze_weigh_runs_documents_and_the_challenge_60_20_20(subleague):
     league, main, tc, _a, _b = _league(subleague)
     assert _weights(league) == {

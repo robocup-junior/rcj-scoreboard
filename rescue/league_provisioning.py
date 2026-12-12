@@ -5,9 +5,7 @@ hand: the source CMS's own catalogue (`leagues.json`) is exactly five
 leagues (Line, Line Entry, Maze, Maze Entry, Simulation/Erebus), each
 tied to precisely one run discipline. Creating a Rescue league records
 that choice in `RescueLeagueConfig` and provisions its Main competition
-stage; a Line or Maze league's stage gets its ranking config (the mean of
-the normalized best 7, `rescue.ranking.default_config`). Technical
-Challenges (any number) are added from the league page.
+stage. Technical Challenges (any number) are added from the league page.
 
 The subleague is fixed at creation: changing it later would leave the
 provisioned stages, maps and runs on the old discipline, so the league
@@ -26,8 +24,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
-from rescue.models import RescueLeagueConfig, RescueRankingConfig
-from rescue.ranking import MEAN_DEFAULT_STAGE_TYPES, default_config
+from rescue.models import RescueLeagueConfig
 
 Subleague = RescueLeagueConfig.Subleague
 
@@ -63,9 +60,8 @@ def free_stage_name(name: str, taken) -> str:
 
 def provision_rescue_league(league, subleague):
     """Record `subleague` for the Rescue `league` and create its Main
-    competition stage, with its ranking config in Line and Maze leagues.
-    Idempotent: the configs and the stage are keyed so a retry creates no
-    duplicates. Raises
+    competition stage. Idempotent: the config and the stage are keyed so a
+    retry creates no duplicates. Raises
     `ValueError` if the league is not Rescue or already has a different
     subleague -- the subleague is immutable once set.
 
@@ -82,14 +78,9 @@ def provision_rescue_league(league, subleague):
         raise ValueError(
             f"League {league.pk} is already {config.subleague!r}; the subleague cannot change."
         )
-    main, _ = Stage.objects.get_or_create(
+    Stage.objects.get_or_create(
         league=league,
         name=MAIN_STAGE_NAME,
         defaults={"league_app": RESCUE_APP_LABEL, "stage_type": stage_type, "order": 1},
     )
-    if main.stage_type in MEAN_DEFAULT_STAGE_TYPES:
-        default = default_config(main)
-        RescueRankingConfig.objects.get_or_create(
-            stage=main, defaults={"count_mode": default.count_mode, "best_n": default.best_n}
-        )
     return config
