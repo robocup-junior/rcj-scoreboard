@@ -8,7 +8,7 @@
 <form class="screen-chooser" action="{% url 'tournament:venue_screen' slug=tournament.slug %}" method="get" target="_blank" data-checks data-pl-no-submit>
   <div data-check="picked" data-check-name="leagues" data-check-message="Tick at least one league.">
     <span class="form-label">Leagues</span>
-    {% picklist "leagues" leagues|league_abbrev_choices label="Leagues" noun="leagues selected" select_all=True id=chooser_id %}
+    {% picklist "leagues" league_choices label="Leagues" noun="leagues selected" select_all=True id=chooser_id %}
   </div>
   <div>
     <span class="form-label">Show</span>

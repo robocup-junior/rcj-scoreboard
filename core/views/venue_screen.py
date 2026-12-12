@@ -12,15 +12,10 @@ from django.utils import timezone
 from django.views.generic import TemplateView
 
 from core.calendar.public import public_items
-from core.calendar.screen import slides
+from core.calendar.screen import MODES, REFRESH_SECONDS, ROTATE, slides
 from core.mixins import PublicOrMemberMixin
 from core.models import ShortLink, tournament_tz
 from core.views.join import qr_svg
-
-REFRESH_SECONDS = 20
-ROTATE, COMBINED = "rotate", "combined"
-# The chooser's Show list (calendar/_screen_chooser.html), the default first.
-MODES = ((ROTATE, f"Rotate, {REFRESH_SECONDS} s each"), (COMBINED, "One combined list"))
 
 
 def _share(request, title, path):

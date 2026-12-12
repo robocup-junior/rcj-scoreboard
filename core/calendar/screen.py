@@ -7,6 +7,10 @@ from core.calendar.page import hhmm, list_days
 from core.models import TeamEvent
 
 ROWS = 5
+REFRESH_SECONDS = 20
+ROTATE, COMBINED = "rotate", "combined"
+# The chooser's Show list (calendar/_screen_chooser.html), the default first.
+MODES = ((ROTATE, f"Rotate, {REFRESH_SECONDS} s each"), (COMBINED, "One combined list"))
 
 
 def _interview_details(data, days):
