@@ -52,6 +52,7 @@ from soccer.services.stage_source import (
 )
 from soccer.stages.fixtures_page import build_page, continue_checks, next_destination
 from soccer.stages.withdrawals import open_matches_of
+from soccer.templatetags.clash_notices import notices_html
 from soccer.views.fixture_preview import parse_edits
 from soccer.views.fixtures import build_plan
 from soccer.views.progress import rerunnable_count, stage_match_sections, unplaced_count
@@ -724,7 +725,9 @@ class StageUnfreezeView(_EntryPageMixin, View):
 
 class StageContinueChecksView(CapabilityRequiredMixin, StageScopedMixin, View):
     """What Continue lists before leaving the fixtures page, as of now (``schedule.view``): the
-    page asks when the host presses Continue, after any number of moves it did not reload for."""
+    page asks when the host presses Continue, after any number of moves it did not reload for,
+    and after each calendar write, with ``?notices=1``: then the stage's clash notices above the
+    page come too, as HTML (``notices_html``, empty for someone who may not schedule)."""
 
     required_caps = Cap.SCHEDULE_VIEW
     http_method_names = ["get", "head", "options"]
@@ -733,8 +736,11 @@ class StageContinueChecksView(CapabilityRequiredMixin, StageScopedMixin, View):
         if self.stage.league_app != "soccer":  # other sports keep their plain pages
             return JsonResponse({"checks": [], "next": {"label": "", "url": ""}})
         label, url = next_destination(self.stage)
-        response = JsonResponse(
-            {"checks": continue_checks(self.stage), "next": {"label": label, "url": url}}
-        )
+        reply = {"checks": continue_checks(self.stage), "next": {"label": label, "url": url}}
+        if request.GET.get("notices"):
+            league = self.stage.league
+            editable = {league.pk} if Cap.SCHEDULE_EDIT in self.staff.caps(league) else set()
+            reply["notices_html"] = notices_html(self.tournament, editable, stage=self.stage)
+        response = JsonResponse(reply)
         response["Cache-Control"] = "no-store"
         return response

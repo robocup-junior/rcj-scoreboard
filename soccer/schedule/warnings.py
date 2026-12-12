@@ -76,6 +76,8 @@ class WarningKind:
     placement: bool = True
     #: The reason after "... anyway" on the red button (red kinds only).
     button_reason: str = ""
+    #: The clash notice's words after "1 match" / "N matches" (``clash_notice``), one and many.
+    notice: tuple[str, str] = ("", "")
 
 
 REGISTRY: dict[str, WarningKind] = {
@@ -99,6 +101,7 @@ REGISTRY: dict[str, WarningKind] = {
             detail="a team plays in both matches at the same time",
             collision="has a team that also plays in",
             button_reason="a team is in two places at once",
+            notice=("puts a team in two places at once", "put a team in two places at once"),
         ),
         WarningKind(
             REFEREE_OVERLAP,
@@ -129,6 +132,10 @@ REGISTRY: dict[str, WarningKind] = {
             collision="puts a team dangerously close to its other match around",
             unplaced="A team would be dangerously close to its other match",
             only_fits="only fits if a team is dangerously close to its other match",
+            notice=(
+                "is dangerously close to a team's other schedule items",
+                "are dangerously close to a team's other schedule items",
+            ),
         ),
         WarningKind(
             SHORT_NOTICE,
@@ -310,6 +317,24 @@ def referee_moves(moves: int) -> str:
         s="" if moves == 1 else "s",
         are="is" if moves == 1 else "are",
     )
+
+
+def _clash_words(key: str, count: int) -> tuple[str, str]:
+    one, many = REGISTRY[key].notice
+    return ("match", one) if count == 1 else ("matches", many)
+
+
+def clash_notice(key: str, count: int, where: str) -> str:
+    """The shared clash notice (Q5-5, Q6-5): "3 matches are dangerously close to a team's other
+    schedule items: SIR Swiss." ``where`` is the league and stage."""
+    noun, words = _clash_words(key, count)
+    return f"{count} {noun} {words}: {where}."
+
+
+def clash_todo(key: str, count: int, where: str) -> str:
+    """The clash notice as a to-do title: "Resolve 3 matches of SIR Swiss that are ..."."""
+    noun, words = _clash_words(key, count)
+    return f"Resolve {count} {noun} of {where} that {words}"
 
 
 def detail(key: str, **values) -> str:

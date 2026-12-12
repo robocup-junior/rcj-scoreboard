@@ -312,7 +312,8 @@
   }
 
   function init(root) {
-    const form = root.querySelector("[data-map-form]");
+    const checking = root.hasAttribute("data-course-check");
+    const form = checking ? root : root.querySelector("[data-map-form]");
     const gridEl = root.querySelector("[data-map-grid]");
     const paletteEl = root.querySelector("[data-map-palette]");
     const hiddenInput = root.querySelector("[data-map-definition-input]");
@@ -476,8 +477,8 @@
       if (tile.items && tile.items.obstacles > 0) badges.push(["obstacle", "▣" + tile.items.obstacles]);
       if (tile.items && tile.items.speedbumps > 0) badges.push(["speedbump", "═" + tile.items.speedbumps]);
       if (tile.items && tile.items.rampPoints) badges.push(["ramp", "▲"]);
-      if (tile.levelUp) badges.push(["level-up", "↑" + tile.levelUp[0].toUpperCase()]);
-      if (tile.levelDown) badges.push(["level-down", "↓" + tile.levelDown[0].toUpperCase()]);
+      if (tile.levelUp) badges.push(["level-up", "↑" + (tile.levelUp[0] || "").toUpperCase()]);
+      if (tile.levelDown) badges.push(["level-down", "↓" + (tile.levelDown[0] || "").toUpperCase()]);
       if (tile.index && tile.index.length) badges.push(["index", tile.index.map((i) => i + 1).join(",")]);
       badges.forEach(([kind, label]) => {
         const badge = document.createElement("span");
@@ -501,13 +502,18 @@
           cell.dataset.y = y;
           cell.dataset.z = currentFloor;
           renderTile(cell, tile, x, y, currentFloor);
+          gridEl.appendChild(cell);
+          if (checking) {
+            if (tile) cell.dataset.checkTile = tileKey;
+            else cell.disabled = true;
+            continue;
+          }
           cell.addEventListener("mouseenter", () => { lastHover = { x, y }; if (pasteMode) renderGrid(); });
           cell.addEventListener("contextmenu", (event) => {
             event.preventDefault();
             if (tile) openTileModal(tileKey);
           });
           cell.addEventListener("click", (event) => onCellClick(event, x, y, currentFloor));
-          gridEl.appendChild(cell);
         }
       }
       if (selectedCountEl) selectedCountEl.textContent = selected.size;
@@ -738,6 +744,15 @@
       link.download = (data.name || "line-map") + "-F" + currentFloor + ".png";
       link.href = canvas.toDataURL("image/png");
       link.click();
+    }
+
+    // The check page shares the grid, but never installs editing shortcuts or save handlers.
+    if (checking) {
+      window.rcjCourseCheck(root, definition, (floor) => {
+        currentFloor = floor;
+        renderGrid();
+      });
+      return;
     }
 
     root.querySelector("[data-map-undo]").addEventListener("click", () => {

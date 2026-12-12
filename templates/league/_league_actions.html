@@ -1,5 +1,5 @@
-{# Edit and Delete of one league on the Leagues page; both come back here (next). Delete is off with the reason while the league has data; a league with setup is confirmed first (LeagueDeleteView). #}
-{% url 'tournament:league_list' slug=tournament.slug as back %}
+{# Edit and Delete of one league on the dashboard; both come back here (next). Delete is off with the reason while the league has data; a league with setup is confirmed first (LeagueDeleteView). #}
+{% url 'tournament:dashboard' slug=tournament.slug as back %}
 <span class="row-actions">
   <a class="btn btn-sm" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}?next={{ back|urlencode }}">Edit</a>
   {% if league.in_use %}

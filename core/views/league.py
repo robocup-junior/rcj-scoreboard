@@ -1,4 +1,4 @@
-"""League list / detail / CRUD / reorder views, plus the catalog league picker."""
+"""League detail / CRUD / reorder views, plus the catalog league picker."""
 
 import datetime
 import math
@@ -15,7 +15,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views import View
-from django.views.generic import ListView, TemplateView
+from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive import TournamentArchived, lock_tournament
@@ -107,20 +107,24 @@ class _LeagueOrderMixin:
         return self.tournament.leagues.all()
 
 
-class LeagueListView(PublicOrMemberMixin, ListView):
-    template_name = "league/list.html"
-    context_object_name = "leagues"
+class LeagueListRedirect(PublicOrMemberMixin, View):
+    def get(self, request, **kwargs):
+        return redirect("tournament:dashboard", slug=self.tournament.slug)
 
-    def get_queryset(self):
-        leagues = list(
-            _with_usage(self.tournament.leagues.all())
-            .annotate(stage_count=Count("stages", distinct=True))
-            .order_by("order", "name")
-        )
-        for league in leagues:
-            league.sport = SPORTS_BY_KEY.get(league.league_type)
-            league.in_use = _in_use(league)  # why Delete is off, shown in the row
-        return leagues
+
+def dashboard_leagues(tournament, *, manage):
+    """Only hosts need the usage counts that explain why Delete is disabled."""
+    leagues = tournament.leagues.order_by("order", "name")
+    if manage:
+        leagues = _with_usage(leagues)
+    else:
+        leagues = leagues.annotate(team_count=Count("teams", distinct=True))
+    rows = list(leagues.annotate(stage_count=Count("stages", distinct=True)))
+    for league in rows:
+        league.sport = SPORTS_BY_KEY.get(league.league_type)
+        if manage:
+            league.in_use = _in_use(league)
+    return rows
 
 
 class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
@@ -138,7 +142,7 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
         return self.url("tournament:league_detail", abbrev=self.object.abbrev)
 
     def get_cancel_url(self):
-        return reverse("tournament:league_list", kwargs={"slug": self.tournament.slug})
+        return reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug})
 
 
 # Create and reorder lock the tournament (the order parent): they re-check the archive
@@ -547,9 +551,9 @@ class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         return self.request.POST.get("confirm") != "1" and bool(_setup_summary(self.object))
 
     def get_success_url(self):
-        # ``next``: opened from the Leagues page or a sport overview, the user goes back there.
+        # ``next``: opened from the dashboard or a sport overview, the user goes back there.
         return self.get_next_url() or reverse(
-            "tournament:league_list", kwargs={"slug": self.tournament.slug}
+            "tournament:dashboard", kwargs={"slug": self.tournament.slug}
         )
 
     def get_cancel_url(self):
@@ -585,7 +589,7 @@ class _PickerRow:
     def note(self) -> str:
         """Why the box is locked, shown under it."""
         if self.league is not None and not self.entry.selectable:
-            return "Can't be changed here yet. Edit or delete it from the league list."
+            return "Edit or delete this league on the dashboard."
         return self.blocked
 
     @property
@@ -665,12 +669,19 @@ def _with_usage(leagues):
         stages__matches__home_team__isnull=True,
         stages__matches__away_team__isnull=True,
     )
+
+    # Use one subquery per count. A single join would pair each team with
+    # every stage entry and match on each dashboard visit.
+    def count_rows(path, *, where=None):
+        league = League.objects.filter(pk=OuterRef("pk")).values("pk")
+        return league.annotate(total=Count(path, filter=where)).values("total")
+
     return leagues.annotate(
-        team_count=Count("teams", distinct=True),
-        entry_count=Count("stages__entries", distinct=True),
-        match_count=Count("stages__matches", distinct=True, filter=~planned),
-        run_count=Count("stages__rescue_runs", distinct=True),
-        map_count=Count("stages__rescue_maps", distinct=True),
+        team_count=count_rows("teams"),
+        entry_count=count_rows("stages__entries"),
+        match_count=count_rows("stages__matches", where=~planned),
+        run_count=count_rows("stages__rescue_runs"),
+        map_count=count_rows("stages__rescue_maps"),
     )
 
 
@@ -727,9 +738,8 @@ def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League
 
 
 class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
-    """The setup wizard's Leagues step: tick catalog leagues to create them; untick an unused
-    one to delete it. Outside the wizard, Add league and Delete on the Leagues page do this,
-    so the page sends the host there.
+    """Choose catalog leagues from the dashboard or the setup wizard's Leagues step.
+    Tick leagues to create them and untick unused leagues to remove them.
 
     Disabled rows (other apps, leagues in use, taken names) never change, so a
     tampered POST for them is ignored. Custom leagues are listed read-only.
@@ -761,11 +771,6 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
     def _template_label(self) -> str:
         template = setup_templates.load(self.tournament.setup_template)
         return template.label if template else ""
-
-    def get(self, request, *args, **kwargs):
-        if not wizard.bar_open(self.tournament):
-            return redirect("tournament:league_list", slug=self.tournament.slug)
-        return super().get(request, *args, **kwargs)
 
     @cached_property
     def deadline_form(self):
@@ -850,7 +855,7 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
         if wizard.on_step(request, self.tournament, "leagues"):
             # In the wizard, saving goes on: to the settings of the first ticked league.
             return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
-        return redirect("tournament:league_list", slug=self.tournament.slug)
+        return redirect("tournament:dashboard", slug=self.tournament.slug)
 
     def _removal_to_confirm(self, rows, ticked, shown, removable):
         """The unticked leagues that carry setup (stages, eligibilities, ...) and would be
