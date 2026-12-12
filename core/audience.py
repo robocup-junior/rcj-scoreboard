@@ -306,13 +306,6 @@ class Directory:
         ids |= {v["user_id"] for v in self.volunteers.values() if v["user_id"]}
         return ids
 
-    @cached_property
-    def user_emails(self) -> dict:
-        from core.models import User
-
-        ids = set().union(*self.grants.values()) if self.grants else set()
-        return dict(User.objects.filter(pk__in=ids).values_list("pk", "email"))
-
 
 def resolve(
     tournament,
@@ -649,10 +642,6 @@ def from_values(
 
 
 # --- The category defaults: the audience without ids -----------------------------------------
-
-#: The ticks of the category page and what each one means: team members, team mentors, the
-#: soccer referees (referees are a soccer model) and the volunteers of every discipline.
-WHO_TICKS = ("teams", "mentors", "referees", "volunteers")
 
 
 def from_who(values) -> dict:

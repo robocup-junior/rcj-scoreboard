@@ -39,7 +39,7 @@ class Tournament(models.Model):
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
     # The roles people added to the tournament get by default (#413): the built-in roles
-    # (``core.people.service.ensure_builtin_roles``) a host left ticked. Host is a membership, never a
+    # (``core.people.builtin_roles.ensure_builtin_roles``) a host left ticked. Host is a membership, never a
     # role, so it is never a default.
     default_roles = models.ManyToManyField("core.Role", blank=True, related_name="+")
     default_roles_for_self_added = models.BooleanField(default=True)

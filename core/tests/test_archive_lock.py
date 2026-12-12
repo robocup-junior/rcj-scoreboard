@@ -297,6 +297,9 @@ LOCKED = frozenset(
         "tournament:setup_modules",
         "soccer:module_edit",
         "soccer:module_delete",
+        "rescue:rule_set_edit",
+        "rescue:stage_rules",
+        "rescue:stage_rescore",
         "rescue:stage_create",
         "rescue:stage_maps",
         "rescue:stage_map_editor",
@@ -344,6 +347,7 @@ LOCKED = frozenset(
         "tournament:person_create",
         "tournament:person_edit",
         "tournament:person_delete",
+        "tournament:application_delete",
         "tournament:people_import",
         "tournament:people_import_confirm",
         "tournament:people_inline_assign",
@@ -427,11 +431,15 @@ ROOT = {
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
+    "core:shortlink_qr": R_NONE,
     "documents:types": R_NONE,  # the site template library, not tournament rows
     "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,
     "inspection:library": R_NONE,  # the site checklist library, not tournament rows
     "inspection:library_edit": R_NONE,
+    "rescue_rules:library": R_NONE,  # the site Rescue rule set library, not tournament rows
+    "rescue_rules:library_edit": R_NONE,
+    "rescue_rules:library_copy": R_NONE,
     "interviews:library": R_NONE,  # the site interview template library, not tournament rows
     "interviews:library_new": R_NONE,
     "interviews:library_edit": R_NONE,

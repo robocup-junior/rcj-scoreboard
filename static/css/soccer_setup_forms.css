@@ -28,55 +28,13 @@
   margin: 0 0 18px;
   color: var(--ink-2);
 }
-.soccer-setup .form-text, .soccer-setup .setup-note {
+.soccer-setup .form-text {
   color: var(--ink-2);
   font-size: 12px;
   max-width: 64ch;
 }
-.soccer-setup .setup-note { margin: 0 0 16px; grid-column: 1 / -1; }
-.soccer-setup .setup-choice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  margin-bottom: 12px;
-}
-.soccer-setup .setup-choice input { flex: none; margin: 0; }
 .soccer-setup input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
 .soccer-setup .form-check-input:checked { background-color: var(--accent); border-color: var(--accent); }
-.soccer-setup .setup-choice label { padding: 10px 0; cursor: pointer; }
-.soccer-setup .setup-leagues { margin-bottom: 12px; }
-.soccer-setup .setup-leagues > div {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
-}
-.soccer-setup .setup-leagues .form-check {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding-left: 0;
-  margin-bottom: 0;
-}
-.soccer-setup .setup-leagues .form-check input { float: none; flex: none; margin: 0; }
-.soccer-setup .setup-leagues .form-check label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  padding: 10px 0;
-  cursor: pointer;
-}
-.soccer-setup .setup-conflicts { max-height: 24rem; overflow-y: auto; }
-.soccer-setup .setup-conflict-search { margin-bottom: 8px; }
-.soccer-setup .setup-conflict-search .setup-note { margin: 4px 0 0; }
-.soccer-setup .setup-conflicts .form-label { margin: 8px 0 0; font-weight: 600; }
-.soccer-setup .setup-window[hidden] { display: none; }
-.soccer-setup .referee-setup-grid .setup-leagues > div { grid-template-columns: 1fr; }
-@media (min-width: 1100px) {
-  .soccer-setup .referee-setup-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
-  .soccer-setup .referee-setup-grid .setup-window { grid-template-columns: 1fr; }
-}
 .soccer-setup .btn { min-height: 40px; padding: 8px 12px; font-size: 13px; }
 .soccer-setup :is(a, button, input, select, textarea):focus-visible {
   outline: 3px solid var(--accent);
@@ -85,7 +43,7 @@
 .soccer-setup form > .d-flex { margin-top: 24px; }
 @media (max-width: 760px) {
   .soccer-setup .setup-section { padding: 16px 16px 4px; }
-  .soccer-setup .setup-grid, .soccer-setup .setup-leagues > div { grid-template-columns: 1fr; }
+  .soccer-setup .setup-grid { grid-template-columns: 1fr; }
   .soccer-setup :is(.form-control, .form-select) { font-size: 16px; min-height: 44px; }
   .soccer-setup .btn { min-height: 44px; }
   .soccer-setup form > .d-flex { flex-wrap: wrap; }

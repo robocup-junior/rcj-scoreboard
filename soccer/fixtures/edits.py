@@ -67,10 +67,6 @@ class FixtureEdits:
             ),
         )
 
-    @property
-    def roster_changed(self) -> bool:
-        return bool(self.bench or self.bring)
-
 
 @dataclass
 class EditReview:

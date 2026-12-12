@@ -27,7 +27,6 @@ class Seed:
 
 #: In display order. The sending code speaks of mentors, so both are built in.
 SEED = (Seed("member", "Member"), Seed("mentor", "Mentor"))
-DEFAULT_KEYS = tuple(s.key for s in SEED)
 
 
 class KindError(Exception):

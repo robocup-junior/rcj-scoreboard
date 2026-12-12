@@ -80,8 +80,6 @@ ACCESS_EVENTS = frozenset(
 #: The keys of ``involves``. Id lists are sorted and never empty; an empty one is left out.
 ID_KEYS = ("league_ids", "team_ids", "referee_ids", "field_ids")
 MATCH_ID, MATCH_CODE = "match_id", "match_code"
-#: Who submitted a result: the account, or the referee-app link (its id, never its secret).
-SUBMITTER_KEYS = ("user_ids", "link_ids")
 #: Events that are result lines; they carry their submitter.
 RESULT_EVENTS = frozenset({"result_entered", "result_corrected"})
 
@@ -307,6 +305,9 @@ TAGS: dict[str, Tags] = {
     "inspection.ChecklistItem": _none(SETUP, "an item of a shared checklist"),
     "inspection.ChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),
     "rescue.RescueRound": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueRuleSet": _none(SETUP, "a rule set is shared by the stages that score with it"),
+    "rescue.RescueRuleSetVersion": _none(SETUP, "a frozen snapshot of a rule set"),
+    "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "rescue.RunPerson": Tags(

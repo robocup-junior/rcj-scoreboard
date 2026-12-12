@@ -28,7 +28,15 @@ NO_SHOW_LOG = {"no_show": True}
 
 
 #: What a status move or a judge's no-show writes.
-_RESULT_FIELDS = ["status", "score", "raw_score", "time_seconds", "judge_log", "updated_at"]
+_RESULT_FIELDS = [
+    "status",
+    "score",
+    "raw_score",
+    "time_seconds",
+    "judge_log",
+    "rule_version",
+    "updated_at",
+]
 
 
 def set_no_show(run, *, save=True):
@@ -38,6 +46,7 @@ def set_no_show(run, *, save=True):
     run.status = RescueRun.Status.NO_SHOW
     run.score = run.raw_score = run.time_seconds = 0
     run.judge_log = dict(NO_SHOW_LOG)
+    run.rule_version = None
     if save:
         run.save(update_fields=_RESULT_FIELDS)
 
@@ -56,11 +65,12 @@ def has_result(run) -> bool:
 
 
 def reset_result(run) -> None:
-    """Clear what judging wrote: score, raw score, time and the judge log. The run's place on the
-    schedule (time, field, map, judges), its team and round, the adjustment and the comment stay
-    (staff set them, not the judge)."""
+    """Clear what judging wrote: score, raw score, time, the judge log and the rule version. The
+    run's place on the schedule (time, field, map, judges), its team and round, the adjustment and
+    the comment stay (staff set them, not the judge)."""
     run.score = run.raw_score = run.time_seconds = 0
     run.judge_log = {}
+    run.rule_version = None
 
 
 #: Moving a run to Not started wipes its result.

@@ -2,81 +2,34 @@
 
 import datetime as dt
 import json
-from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
+from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import Mailing
-from core.models import NotificationSettings, NotifiedItemState, OutboundEmail
-from core.notifications import optin as optins
+from core.models import NotificationSettings, NotifiedItemState, OutboundEmail, TeamFollow
+from core.notifications.archive import purge_for_archive
 from core.notifications.planner import plan_tournament
 from core.tests.factories import (
     LeagueFactory,
-    StageFactory,
     TeamFactory,
-    TournamentFactory,
     UserFactory,
 )
-from core.tests.test_notifications_planner import raw, set_rule
+from core.tests.notification_held_helpers import hold_a_change
+from core.tests.notification_held_helpers import world as world
+from core.tests.notification_planner_helpers import raw
 from soccer.models import Match
-from soccer.tests.factories import FieldFactory, MatchFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def world(client):
-    now = timezone.now().replace(microsecond=0)
-    today = now.date()
-    tournament = TournamentFactory(
-        timezone="UTC", start_date=today - dt.timedelta(1), end_date=today + dt.timedelta(1)
-    )
-    NotificationSettings.objects.create(tournament=tournament, enabled=True, batch_minutes=30)
-    set_rule(tournament, "match", [15])
-    league = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
-    stage = StageFactory(league=league, status="open")
-    home = TeamFactory(league=league, name="Home FC")
-    away = TeamFactory(league=league, name="Away")
-    for email in ("h1@example.test", "h2@example.test"):
-        home.contacts.create(email=email, kind="mentor")
-        optins.record_optin(tournament, email, source="host")
-    match = MatchFactory(
-        stage=stage,
-        home_team=home,
-        away_team=away,
-        scheduled_start=now + dt.timedelta(hours=2),
-        field=FieldFactory(tournament=tournament),
-    )
-    host = make_caller("host", tournament)
-    client.force_login(host)
-    w = SimpleNamespace(
-        client=client,
-        now=now,
-        tournament=tournament,
-        league=league,
-        home=home,
-        away=away,
-        match=match,
-        host=host,
-        url=reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug}),
-        act=reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug}),
-    )
-    return w
-
-
 def html(w, **params):
     return w.client.get(w.url, params).content.decode()
-
-
-def hold_a_change(w):
-    plan_tournament(w.tournament, w.now - dt.timedelta(minutes=10))
-    raw(Match.objects.filter(pk=w.match.pk)).update(scheduled_start=w.now + dt.timedelta(hours=3))
-    plan_tournament(w.tournament, w.now - dt.timedelta(minutes=5))
 
 
 def stored(w, **kw):
@@ -438,3 +391,78 @@ def test_the_old_log_kind_is_mapped_to_type(client, world):
     response = client.get(url + "?type=reminder&kind=change")
     assert response["Location"] == world.url + "?type=reminder&type=change"
     assert "kind" not in client.get(url + "?kind=reminder")["Location"]
+
+
+@pytest.fixture(autouse=True)
+def _clean_cache():
+    cache.clear()
+
+
+def _detail(world, delivery):
+    return reverse(
+        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": delivery.pk}
+    )
+
+
+def test_committee_keeps_the_dropped_record_of_an_in_scope_held_change(world):
+    LeagueFactory(tournament=world.tournament, league_type="rescue")
+    hold_a_change(world)
+    world.client.force_login(make_caller("soccer.committee", world.tournament))
+    key = "held-h1@example.test"
+    before = world.client.get(world.url)
+    assert key in {row.key for row in before.context["future"]}
+
+    response = world.client.post(world.act, {"row": key, "do": "dont_send"})
+
+    assert response.status_code == 302
+    dropped = OutboundEmail.objects.get(to_email="h1@example.test", kind="change")
+    assert dropped.status == "dropped"
+    assert not NotifiedItemState.objects.filter(
+        email="h1@example.test", pending_since__isnull=False
+    ).exists()
+    lookup = reverse("tournament:notification_lookup", kwargs={"slug": world.tournament.slug})
+    for role in ("host", "soccer.committee", "rescue.committee"):
+        world.client.force_login(make_caller(role, world.tournament))
+        page = world.client.get(world.url, {"type": "change", "status": "dropped"})
+        history = world.client.get(lookup, {"email": "h1@example.test"})
+        visible = role != "rescue.committee"
+        assert (dropped.pk in {row.pk for row in page.context["past"]}) is visible
+        assert (dropped.pk in {row.pk for row in history.context["deliveries"]}) is visible
+        assert world.client.get(_detail(world, dropped)).status_code == (200 if visible else 404)
+
+
+def test_a_hosts_dropped_held_visitor_record_stays_private_and_is_purged_on_archive(world):
+    conf = NotificationSettings.objects.get(tournament=world.tournament)
+    conf.public_follow_enabled = True
+    conf.save(update_fields=["public_follow_enabled"])
+    email = "visitor@example.test"
+    follow_url = reverse(
+        "tournament:team_follow",
+        kwargs={
+            "slug": world.tournament.slug,
+            "abbrev": world.league.abbrev,
+            "team_pk": world.home.pk,
+        },
+    )
+    assert world.client.post(follow_url, {"email": email}).status_code == 302
+    follow = TeamFollow.objects.get(email=email)
+    assert world.client.post(reverse("core:notify_confirm", args=[follow.token])).status_code == 200
+    hold_a_change(world)
+
+    response = world.client.post(world.act, {"row": f"held-{email}", "do": "dont_send"})
+
+    assert response.status_code == 302
+    dropped = OutboundEmail.objects.get(to_email=email, kind="change")
+    assert dropped.status == "dropped"
+    assert world.client.get(_detail(world, dropped)).status_code == 200
+    world.client.force_login(make_caller("soccer.committee", world.tournament))
+    page = world.client.get(world.url, {"status": "dropped"})
+    assert dropped.pk not in {row.pk for row in page.context["past"]}
+    assert world.client.get(_detail(world, dropped)).status_code == 404
+
+    world.match.delete()
+    world.home.delete()
+    assert not TeamFollow.objects.filter(email=email).exists()
+    purge_for_archive(world.tournament)
+    dropped.refresh_from_db()
+    assert dropped.to_email == ""
