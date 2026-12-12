@@ -83,7 +83,8 @@ def test_clean_accepts(stage_type, fields, entries):
         (SWISS, {"swiss_rounds": 3, "se_bracket_size": 4}, 4, {"se_bracket_size"}),
         (SE, {"rr_legs": 1}, 0, {"rr_legs", "se_bracket_size"}),
         ("drivetrain", {"rr_legs": 1}, 0, {"__all__"}),
-        (RR, {"rr_legs": 3}, 0, {"rr_legs"}),
+        (RR, {"rr_legs": 0}, 0, {"rr_legs"}),
+        (RR, {"rr_legs": 11}, 0, {"rr_legs"}),
         *[(SE, {"se_bracket_size": size}, 0, {"se_bracket_size"}) for size in (0, 3, 12)],
         # A bracket never takes 3; the other formats have their own sizes.
         (SE, {"se_bracket_size": 8, "knockout_format": "page_playoff"}, 0, {"se_bracket_size"}),
@@ -200,7 +201,7 @@ def test_seed_source_is_restricted_but_a_tournament_delete_sweeps_everything():
         (RR, {"rr_legs": 1, "se_bracket_size": 4}),
         (RR, {"swiss_rounds": 3, "se_bracket_size": 4}),
         (RR, {"rr_legs": 1, "swiss_rounds": 3, "se_bracket_size": 4}),
-        (RR, {"rr_legs": 3}),
+        (RR, {"rr_legs": 0}),
         (SWISS, {"swiss_rounds": 0}),
         *[(SE, {"se_bracket_size": size}) for size in (1, 3, 255, 512)],
         (SE, {"se_bracket_size": 8, "knockout_format": "page_playoff"}),

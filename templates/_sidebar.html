@@ -149,7 +149,7 @@
   {% if nav_is_staff and not nav_low_role or nav_people or "tournament.settings" in nav_caps or "tournament.activity.view" in nav_caps %}
   <div data-nav-node="setup">
     <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-setup">
-      Tournament setup
+      Tournament management
       {% if nav_application_count %}<span class="side-badge" title="Waiting for approval ({{ nav_application_count }})">{{ nav_application_count }}</span>{% endif %}
     </button>
     <div id="nav-setup">

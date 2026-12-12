@@ -209,7 +209,7 @@ The tournament sidebar has three main sections, in this order (#284).
    follow so an organizer can check the schedule and contact teams during play.
 2. **Leagues** holds the sport tree, including each sport's tools. Hosts
    choose, reorder, edit and delete leagues on the dashboard (#261).
-3. **Tournament setup** holds the setup wizard, settings, the team list,
+3. **Tournament management** holds the setup wizard, settings, the team list,
    the referee roster, People, Activity and the tournament-wide tools.
    The folded header shows pending applications.
 

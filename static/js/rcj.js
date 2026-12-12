@@ -352,7 +352,10 @@
     var replacement = selector ? parsed.querySelector(selector) : target.id ? parsed.getElementById(target.id) : null;
     if (!replacement) { await rcj.dialog.info({ body: "The saved page could not be displayed. Reload to see it." }); return; }
     parsed.querySelectorAll(".messages-wrap .alert").forEach(function (message) {
-      rcj.toast(message.textContent.trim(), { level: message.classList.contains("alert-danger") ? "error" : "success" });
+      var classes = message.classList;
+      // A warning stays until clicked, like a success; only an error opens a dialog.
+      var level = classes.contains("alert-danger") ? "error" : classes.contains("alert-warning") ? "warning" : "success";
+      rcj.toast(message.textContent.trim(), { level: level, timeout: level === "warning" ? 0 : undefined });
     });
     target.replaceWith(replacement);
     rcj.init(replacement);

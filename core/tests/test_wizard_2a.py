@@ -163,17 +163,23 @@ def test_add_stage_keeps_a_row_typed_before_its_name(host_client, started):
     assert "Stage 2" in html
 
 
-def test_a_knockouts_team_count_is_still_shown_after_save(host_client, started):
-    """W-13: "best N" = 4 on the Finals stage is not blank again after Save."""
+def test_only_a_knockout_row_has_no_intake_choice(host_client, started):
+    """S04: a knockout takes its size tier by tier; another receiving stage keeps "best N / top
+    K" and its count after Save (W-13)."""
     league = LeagueFactory(tournament=started, abbrev="SV")
     data = {
         **_row("SV", 0, name="Swiss", kind="swiss", rounds="4"),
-        **_row("SV", 1, name="Finals", kind="knockout", size="4", intake="best_n", n="4"),
+        **_row("SV", 1, name="Places", kind="round_robin", intake="best_n", n="6"),
+        **_row("SV", 2, name="Finals", kind="knockout", size="4", intake="best_n", n="4"),
     }
     assert host_client.post(_url("stage_series", started), data).status_code == 302
-    assert league.stages.count() == 2
+    assert league.stages.count() == 3
     html = host_client.get(_url("stage_series", started)).content.decode()
-    assert 'name="s.SV.1.n" type="number" min="1" value="4"' in html
+    _first, places, finals = html.split("data-stage-row")[1:4]  # the page's script names it too
+    assert "data-intake>" in places and 'data-for="knockout" hidden>' in places
+    assert 'name="s.SV.1.n" type="number" min="1" value="6"' in places
+    assert "data-intake hidden>" in finals and 'data-for="knockout">' in finals
+    assert 'name="s.SV.2.n" type="number" min="1" value=""' in finals
 
 
 def test_saving_the_series_creates_the_stages_and_the_fixtures(host_client, started):
@@ -211,7 +217,7 @@ def test_a_series_that_does_not_fit_shows_the_problem_and_saves_nothing(host_cli
     league = LeagueFactory(tournament=started, abbrev="SV")
     data = {
         **_row("SV", 0, name="Swiss", kind="swiss"),
-        **_row("SV", 1, name="Finals", kind="knockout", size="4", intake="group_top", n="2"),
+        **_row("SV", 1, name="Places", kind="round_robin", intake="group_top", n="2"),
     }
     response = host_client.post(_url("stage_series", started), data)
     assert response.status_code == 200 and "group phase just before" in response.content.decode()

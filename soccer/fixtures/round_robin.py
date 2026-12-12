@@ -19,7 +19,7 @@ from soccer.fixtures.proposal import (
     load_roster,
     match_code,
 )
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, SUPPORTED_RR_LEGS
+from soccer.models import STAGE_TYPE_ROUND_ROBIN
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,7 @@ def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
 def generate_round_robin(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
     """Generate every round-robin match for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
-        stage, config = lock_stage(stage, STAGE_TYPE_ROUND_ROBIN, supported=SUPPORTED_RR_LEGS)
+        stage, config = lock_stage(stage, STAGE_TYPE_ROUND_ROBIN)
         assert_no_existing_matches(stage)
         result = review(stage, config, plan_round_robin, load_roster(stage, for_update=True), edits)
         matches = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
@@ -121,7 +121,8 @@ def _berger_pairings_for_group(entries, *, rr_legs):
     Seat 0 is fixed and its pair flips home/away every round; inner pairs orient by
     ``i % 2``, which keeps every team within +/-1 home/away for even n. Odd n puts the
     phantom in seat 0, so the bye rotates and every team alternates home/away exactly
-    within each leg.
+    within each leg. Every later leg repeats the first one's rounds, mirrored in legs
+    2, 4, ...: two legs are a mirrored double round robin, three a triple.
     """
     if len(entries) <= 1:
         return []
@@ -143,6 +144,8 @@ def _berger_pairings_for_group(entries, *, rr_legs):
             first_leg.append((round_index, b, a) if flip else (round_index, a, b))
         rotating = [rotating[-1], *rotating[:-1]]
 
-    if rr_legs == 1:
-        return first_leg
-    return first_leg + [(rnd + n - 1, away, home) for rnd, home, away in first_leg]
+    return [
+        (rnd + leg * (n - 1), *((away, home) if leg % 2 else (home, away)))
+        for leg in range(rr_legs)
+        for rnd, home, away in first_leg
+    ]
