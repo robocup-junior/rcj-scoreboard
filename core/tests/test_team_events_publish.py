@@ -8,7 +8,7 @@ from core.publish import state as publish_state
 from core.team_events.display import events_for_team, public_events
 from core.team_events.notify import team_event_items
 from core.team_events.writes import publish_events, save_team_event
-from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.team_events_publish_helpers import at, make
 from core.tests.team_events_publish_helpers import team as team
 from tests.helpers import publish_keys
