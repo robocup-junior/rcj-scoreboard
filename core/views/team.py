@@ -90,6 +90,10 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
 
     template_name = "team/list_all.html"
 
+    def wants_badges(self) -> bool:
+        """The badge preview (``?badges=1``) in place of the list."""
+        return self.request.GET.get("badges") == "1"
+
     @cached_property
     def affiliation_league_ids(self) -> set[int]:
         """The leagues whose teams' regions this user may see (they are not public)."""
@@ -218,9 +222,11 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             for team in league_teams
         ]
         _load_roster_contacts(self.tournament, roster)
-        if self.request.GET.get("badges") == "1" and Cap.TEAMS_PII_VIEW in ctx["caps"]:
+        if self.wants_badges() and Cap.TEAMS_PII_VIEW in ctx["caps"]:
             self.template_name = "badges/preview.html"
-            return {**ctx, **badge_context(team_badges(roster, self.tournament), "Teams")}
+            badges = team_badges(roster, self.tournament)
+            route = "tournament:team_badges_pdf"
+            return {**ctx, **badge_context(self, badges, "Teams", route, self.request.GET)}
         total = all_teams.count()
         region_names = {slug: REGIONS[slug].name for slug in self.region_slugs}
         ctx.update(

@@ -128,6 +128,14 @@ CAPABILITIES = {
         Cap.SCHEDULE_VIEW, None, post=Cap.TOURNAMENT_SETTINGS
     ),
     "tournament:event_category_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_setup": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_sample": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_kind_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_kind_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:badge_kind_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:custom_badge_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:custom_badge_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:custom_badge_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:contact_kinds": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:contact_kind_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -233,6 +241,8 @@ CAPABILITIES = {
     "tournament:people": CapabilityRule(
         Cap.VOLUNTEERS_MANAGE, None, post=Cap.TOURNAMENT_HOSTS_MANAGE
     ),
+    # The PDF of the picked badges: the same rows as the GET (a committee's own sport).
+    "tournament:people_badges_pdf": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:person_create": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:people_inline_assign": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
@@ -408,6 +418,7 @@ MEMBERS = frozenset(
         "tournament:entry_list",
         "tournament:team_list",
         "tournament:team_list_all",
+        "tournament:team_badges_pdf",
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
@@ -420,7 +431,10 @@ MEMBERS = frozenset(
 # (they do not use ``required_caps``). Anyone lacking it, a visitor included, gets a 403 (or the
 # 404 of a closed page). A value may be
 # ``(cap, sport)`` when the cap is read in one sport.
-PUBLIC_POST: dict[str, tuple[Cap, str]] = {}
+PUBLIC_POST: dict[str, Cap | tuple[Cap, str]] = {
+    # The PDF of the Teams badges: contact names, in the leagues where the caller reads them.
+    "tournament:team_badges_pdf": Cap.TEAMS_PII_VIEW,
+}
 
 # Views that, once the gate lets a caller in, look up an object named in the POST body and 404
 # when an empty POST names none. For them "allowed" is a 404 on POST; a denied caller still sees
