@@ -238,3 +238,41 @@ def test_ripple_and_auto_place_name_an_event_overlap_the_same_way(host_client, t
         },
     ).content.decode()
     assert flag in page and "this overlaps a calendar item: Lunch" in page
+
+
+def _json(client, name, query, **kwargs):
+    return client.get(reverse(name, kwargs=kwargs) + query).json()
+
+
+def test_the_calendar_refresh_brings_the_notices_as_they_are_now(
+    host_client, clash, tournament, stage
+):
+    """The box above the Calendar is filled again after each write, so a resolved clash
+    loses its notice and a new one gets it without a reload."""
+    _first, second = clash
+    (notice,) = clash_notices(tournament)
+    slug = tournament.slug
+    assert "notices_html" not in _json(host_client, "tournament:calendar_data", "", slug=slug)
+    fresh = _json(host_client, "tournament:calendar_data", "?notices=1", slug=slug)
+    assert fresh["notices_html"] == _notice_html(notice)
+
+    second.scheduled_start = at(tournament, 10)
+    second.save()
+    again = _json(host_client, "tournament:calendar_data", "?notices=1", slug=slug)
+    assert again["notices_html"] == ""
+    # Without a clash the empty box still stands, for the next refresh to fill.
+    assert "data-clash-host" in _page(host_client, "tournament:calendar", slug=slug)
+
+
+def test_the_fixtures_page_refresh_brings_its_stage_notices_to_schedulers_only(
+    host_client, schedule_viewer_for, clash, tournament, stage
+):
+    (notice,) = clash_notices(tournament)
+    kw = {"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    checks = _json(host_client, "tournament:stage_continue_checks", "?notices=1", **kw)
+    assert checks["notices_html"] == _notice_html(notice)
+    assert "notices_html" not in _json(host_client, "tournament:stage_continue_checks", "", **kw)
+    viewer = schedule_viewer_for(tournament)
+    assert (
+        _json(viewer, "tournament:stage_continue_checks", "?notices=1", **kw)["notices_html"] == ""
+    )
