@@ -2,8 +2,8 @@
 <div class="table-wrap">
   <table class="table table-sm table-borderless mb-1 rg-rows" aria-label="{{ r.label }}">
     <thead><tr>{% for c in r.columns %}<th scope="col">{{ c.label }}</th>{% endfor %}<th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
-    <tbody data-rows data-token="{{ r.token }}">{% for row in r.rows %}{% include "rescue/_graph_row.html" %}{% endfor %}</tbody>
+    <tbody data-rows data-token="{{ r.token }}">{% for row in r.rows %}{% include "rule_graph/_graph_row.html" %}{% endfor %}</tbody>
   </table>
 </div>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-rows-add>Add row</button>
-<template data-row-template>{% include "rescue/_graph_row.html" with row=r.template_row %}</template>
+<template data-row-template>{% include "rule_graph/_graph_row.html" with row=r.template_row %}</template>

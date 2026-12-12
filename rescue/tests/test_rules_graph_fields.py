@@ -1,10 +1,10 @@
 import pytest
 
-from rescue.rules.graph import fields as graph_fields
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.fields import current_values, fields_for, link_fields, read_settings
-from rescue.rules.graph.units import INT_MAX
+from core.rule_graph import fields as graph_fields
+from core.rule_graph import model
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.fields import current_values, fields_for, link_fields, read_settings
+from core.rule_graph.units import INT_MAX
 from rescue.tests.graph_builder import new_node, one_list
 
 

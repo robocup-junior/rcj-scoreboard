@@ -1,6 +1,8 @@
 """The rule graph editor's page and its actions.
 
-``EditorMixin`` serves ``RuleSetEditView`` and ``LibraryEditView``. The browser keeps the draft
+``EditorMixin`` serves every page that edits one graph (a Rescue rule set, a scoring graph); the
+page supplies the item (``rule_set()``: a row with ``definition``, ``name``, ``notes``, ``is_library``)
+and the hooks below. The browser keeps the draft
 graph and posts it with every action; the server owns every rule (check, wiring, reading a
 pop-up's values), and nothing reaches the stored rules until ``save``. Actions, decided by the
 posted ``action``: ``check``, ``node_form``, ``link_form``, ``apply``, ``connect``, ``save``,
@@ -20,17 +22,17 @@ from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 
+from core.rule_graph import changes as graph_changes
+from core.rule_graph import editor_forms
+from core.rule_graph import model as graph_model
+from core.rule_graph.catalogue import NODE_TYPES, can_connect, describe, ports_of
+from core.rule_graph.check import Problem, errors
+from core.rule_graph.dryrun import graph_problems
+from core.rule_graph.fields import read_settings
+from core.rule_graph.model import content_hash
+from core.rule_graph.summary import summaries_json
+from core.rule_graph.units import MAX_ROWS
 from core.web.nav import safe_next_url
-from rescue.rules import editor_forms, library, preview
-from rescue.rules.graph import changes as graph_changes
-from rescue.rules.graph import model as graph_model
-from rescue.rules.graph.catalogue import NODE_TYPES, can_connect, describe, ports_of
-from rescue.rules.graph.check import Problem, errors
-from rescue.rules.graph.dryrun import graph_problems
-from rescue.rules.graph.fields import read_settings
-from rescue.rules.graph.summary import summaries_json
-from rescue.rules.graph.units import MAX_ROWS
-from rescue.rules.models import RescueRuleSet, content_hash
 
 MAX_CHARS = 1_000_000
 MAX_NODES = 400
@@ -73,7 +75,7 @@ def _finite_float(text):
     return value
 
 
-def read_posted(raw, rule_set: RescueRuleSet) -> dict:
+def read_posted(raw, scope: str, name: str) -> dict:
     """The graph the browser posted, as a dict this editor can work on, or ``Garbled``."""
     if not isinstance(raw, str) or not raw.strip():
         raise Garbled("The graph was not sent. Reload the editor and try again.")
@@ -104,9 +106,9 @@ def read_posted(raw, rule_set: RescueRuleSet) -> dict:
         graph = graph_model.read(data)
     except graph_model.GraphFormatError as error:
         raise Garbled(str(error)) from None
-    graph["league"] = rule_set.league_type  # a draft cannot move a rule set to another league
+    graph["league"] = scope  # a draft cannot move a graph to another league or kind
     if not isinstance(graph.get("name"), str):
-        graph["name"] = rule_set.name
+        graph["name"] = name
     return graph
 
 
@@ -132,11 +134,36 @@ def _problem_line(problem: Problem) -> dict:
 class EditorMixin:
     """One rule set as a graph: the page, and the actions the page's script posts."""
 
-    template_name = "rescue/rule_set_editor.html"
+    template_name = "rule_graph/editor.html"
     can_try = False
 
-    def rule_set(self) -> RescueRuleSet:
+    def rule_set(self):
         raise NotImplementedError
+
+    # ---- hooks a page overrides ------------------------------------------------------------
+
+    def scope_of(self, item) -> str:
+        """What the graph is for (``graph["league"]``): decides which node types it may hold."""
+        return item.league_type
+
+    def problems_of(self, item, graph) -> list[Problem]:
+        """Every problem of ``graph``: the graph check, plus what only the page knows."""
+        return graph_problems(graph)
+
+    def used_by_names(self, item) -> list[str]:
+        return []
+
+    def copies_count(self, item) -> int:
+        return item.copies.count() if item.is_library else 0
+
+    def try_choices(self, item) -> list:
+        return []
+
+    def try_it(self, item, graph, run: str) -> dict | None:
+        return None
+
+    def saved_message(self) -> str:
+        return "Saved."
 
     def list_url(self) -> str:
         raise NotImplementedError
@@ -146,7 +173,7 @@ class EditorMixin:
         return safe_next_url(self.request) or self.list_url()
 
     @staticmethod
-    def stored_graph(rule_set: RescueRuleSet) -> dict | None:
+    def stored_graph(rule_set: object) -> dict | None:
         try:
             return graph_model.read(rule_set.definition)
         except graph_model.GraphFormatError:
@@ -161,7 +188,7 @@ class EditorMixin:
         if action not in ACTIONS:
             return HttpResponseBadRequest("Unknown action.")
         try:
-            graph = read_posted(request.POST.get("graph"), rule_set)
+            graph = read_posted(request.POST.get("graph"), self.scope_of(rule_set), rule_set.name)
         except Garbled as error:
             if action in ("save", "try"):
                 return self.page(rule_set, status=400, page_errors=[str(error)])
@@ -185,9 +212,9 @@ class EditorMixin:
     ):
         """The editor showing ``graph`` (default: the stored rules) with its problems."""
         stored = self.stored_graph(rule_set)
-        graph = graph or stored or graph_model.empty_graph(rule_set.league_type, rule_set.name)
-        baseline = stored or graph_model.empty_graph(rule_set.league_type, rule_set.name)
-        found = graph_problems(graph) if found is None else found
+        graph = graph or stored or graph_model.empty_graph(self.scope_of(rule_set), rule_set.name)
+        baseline = stored or graph_model.empty_graph(self.scope_of(rule_set), rule_set.name)
+        found = self.problems_of(rule_set, graph) if found is None else found
         found = sorted(found, key=lambda p: p.level != "error")
         changes = graph_changes.sentences(baseline, graph)
         lines = [_problem_line(p) for p in found if p.level == "error"] if status == 400 else []
@@ -210,13 +237,13 @@ class EditorMixin:
             summary_more=max(0, len(lines) - SUMMARY_LINES),
             page_errors=list(page_errors),
             can_try=self.can_try,
-            try_choices=preview.run_choices(rule_set) if self.can_try else [],
+            try_choices=self.try_choices(rule_set) if self.can_try else [],
             try_run=try_run,
             tried=tried,
             back_url=self.back_url(),
             next_url=safe_next_url(self.request),
-            used_by=library.used_by(rule_set),
-            copies=rule_set.copies.count() if rule_set.is_library else 0,
+            used_by=self.used_by_names(rule_set),
+            copies=self.copies_count(rule_set),
         )
         return self.render_to_response(ctx, status=status)
 
@@ -225,11 +252,11 @@ class EditorMixin:
     def do_check(self, request, rule_set, graph):
         """Problems, ports, summaries and the changes saving would make. Never stores."""
         stored = self.stored_graph(rule_set) or graph_model.empty_graph(
-            rule_set.league_type, rule_set.name
+            self.scope_of(rule_set), rule_set.name
         )
         return JsonResponse(
             {
-                "problems": [p.as_json() for p in graph_problems(graph)],
+                "problems": [p.as_json() for p in self.problems_of(rule_set, graph)],
                 "ports": ports_json(graph),
                 "summaries": summaries_json(graph),
                 "changes": graph_changes.sentences(stored, graph),
@@ -240,8 +267,8 @@ class EditorMixin:
         node = graph_model.node(graph, request.POST.get("node"))
         if node is None:
             return JsonResponse({"error": "That node is not in the graph."}, status=400)
-        popup = editor_forms.node_popup(node, graph, graph_problems(graph))
-        return render(request, "rescue/_graph_node_form.html", popup)
+        popup = editor_forms.node_popup(node, graph, self.problems_of(rule_set, graph))
+        return render(request, "rule_graph/_graph_node_form.html", popup)
 
     def do_link_form(self, request, rule_set, graph):
         link = next((x for x in graph["links"] if x["id"] == request.POST.get("link")), None)
@@ -249,8 +276,8 @@ class EditorMixin:
             return JsonResponse({"error": "That link is not in the graph."}, status=400)
         return render(
             request,
-            "rescue/_graph_link_form.html",
-            editor_forms.link_popup(link, graph, graph_problems(graph)),
+            "rule_graph/_graph_link_form.html",
+            editor_forms.link_popup(link, graph, self.problems_of(rule_set, graph)),
         )
 
     def do_apply(self, request, rule_set, graph):
@@ -282,12 +309,12 @@ class EditorMixin:
         with transaction.atomic():
             # The library editor has no tournament lock: two Saves at the same moment must not both
             # pass the check against the row they read, so the row is locked and read again here.
-            current = RescueRuleSet.objects.select_for_update().get(pk=rule_set.pk)
+            current = type(rule_set).objects.select_for_update().get(pk=rule_set.pk)
             if posted != content_hash(current.definition):
                 refusal = {"page_errors": [STALE], "base_hash": posted}
             else:
                 graph_model.normalize_binds(graph)
-                found = graph_problems(graph)
+                found = self.problems_of(rule_set, graph)
                 refusal = {"found": found} if errors(found) else None
             if refusal is None:
                 self.store(request, current, graph)
@@ -300,9 +327,7 @@ class EditorMixin:
         if stored is None or graph_model.canonical(stored) != graph_model.canonical(graph):
             rule_set.definition = graph
             rule_set.save(update_fields=["definition", "updated_at"])
-            messages.success(
-                request, "Saved. Runs already scored keep the rules they were scored with."
-            )
+            messages.success(request, self.saved_message())
         else:
             if stored != graph:  # only moved nodes: keep the layout, no new version
                 rule_set.definition = graph
@@ -311,7 +336,7 @@ class EditorMixin:
 
     def do_try(self, request, rule_set, graph):
         graph_model.normalize_binds(graph)
-        found = graph_problems(graph)
+        found = self.problems_of(rule_set, graph)
         opened_with = request.POST.get(
             "base_hash", ""
         )  # a later Save still sees another editor's save
@@ -326,7 +351,7 @@ class EditorMixin:
             )
         run = request.POST.get("try_run", "")
         run = run if run.isascii() and run.isdigit() else ""
-        tried = preview.try_it(rule_set, graph, run) if self.can_try else None
+        tried = self.try_it(rule_set, graph, run) if self.can_try else None
         return self.page(
             rule_set,
             graph=graph,

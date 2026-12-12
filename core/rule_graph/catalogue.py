@@ -6,7 +6,7 @@ is worked out by the check and the evaluator, not by the wire type (see the 2026
 
 from dataclasses import asdict, dataclass, field
 
-from rescue.rules.graph import model
+from core.rule_graph import model
 
 GROUPS = ["Input", "Numbers", "Compare and choose", "Rows", "Final"]
 COMPARE_OPS = ("gt", "gte", "lt", "lte", "eq")

@@ -8,7 +8,7 @@
   {% picklist f.key f.choices selected=f.value single=True label=f.label submit=False empty="Choose" id=f.id %}
 {% elif f.kind == "rows" %}
   <span class="form-label d-block">{{ f.label }}</span>
-  {% include "rescue/_graph_rows.html" with r=f %}
+  {% include "rule_graph/_graph_rows.html" with r=f %}
 {% else %}
   <label class="form-label" for="{{ f.id }}">{{ f.label }}</label>
   <input class="form-control{% if f.error %} is-invalid{% endif %}" type="text" id="{{ f.id }}" name="{{ f.key }}" value="{{ f.value }}"{% if f.kind == "int" %} inputmode="numeric"{% elif f.kind == "decimal" %} inputmode="decimal"{% endif %}{% if f.error %} aria-invalid="true" aria-describedby="{{ f.id }}-error"{% endif %}>

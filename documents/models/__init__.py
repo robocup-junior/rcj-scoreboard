@@ -35,6 +35,7 @@ from documents.models.review import (
     reviewer_league_ids,
     sync_reviewer_rows,
 )
+from documents.models.scoring_graph import ScoringGraph
 from documents.models.submission import (
     Submission,
     SubmissionFile,
@@ -64,6 +65,7 @@ __all__ = [
     "ReviewOffer",
     "ReviewQuestion",
     "Reviewer",
+    "ScoringGraph",
     "Submission",
     "SubmissionFile",
     "SubmissionImage",

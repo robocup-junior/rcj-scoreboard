@@ -45,7 +45,17 @@ class Document(models.Model):
     league = models.ForeignKey("core.League", on_delete=models.CASCADE, related_name="documents")
     #: Percent of the league's document score this document gives when it counts toward the
     #: ranking; the counting documents of a league add up to 100 (``documents.scoring``).
+    #: Removed with the old scoring code once the graphs are proven equal.
     ranking_weight = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    #: How its reviewers' scores and the late penalty give the document's points: the tournament's
+    #: own copy of a library graph, or none (the bundled graph, ``documents.graphs.bundled``).
+    scoring_graph = models.ForeignKey(
+        "documents.ScoringGraph",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="documents",
+    )
     #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
     name = models.CharField(max_length=120, blank=True, default="")
     #: What the team reads on its form (sanitized rich text, ``core.richtext``).
@@ -221,9 +231,10 @@ class DocumentSettings(models.Model):
 
 
 class RankingSettings(models.Model):
-    """One league's ranking settings, set on the sport's Ranking page: how its documents count
-    (``documents_mode``, ``normalize_to_best``; the weight of each document is
-    ``Document.ranking_weight``) and the parts of its Overall ranking (``overall``)."""
+    """One league's ranking settings: the Overall graph that turns its documents, interviews and
+    stages into one ranking score (``documents.graphs.overall``). No row, or no graph: the bundled
+    graph of the sport, built from the league's parts. ``documents_mode``, ``normalize_to_best``
+    and ``overall`` are the old fixed settings, removed once the graphs are proven equal."""
 
     class DocumentsMode(models.TextChoices):
         WEIGHTED = "weighted", "Weighted"
@@ -235,12 +246,15 @@ class RankingSettings(models.Model):
     documents_mode = models.CharField(
         max_length=10, choices=DocumentsMode.choices, default=DocumentsMode.WEIGHTED
     )
-    #: Weighted mode: count each document against the league's best team, not its rubric maximum.
     normalize_to_best = models.BooleanField(default=False)
-    #: The Overall parts as the sport defines them (Rescue: the percent of each run stage, key
-    #: ``stage:<pk>``, and of ``documents``; Soccer: the maximum points of ``documents``,
-    #: ``interview``, ``sportsmanship`` and ``community``). A missing key is the sport's default.
     overall = models.JSONField(default=dict, blank=True)
+    scoring_graph = models.ForeignKey(
+        "documents.ScoringGraph",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="ranking_settings",
+    )
 
     def __str__(self):
         return f"Ranking settings of {self.league}"

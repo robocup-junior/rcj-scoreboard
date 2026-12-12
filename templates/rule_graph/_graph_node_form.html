@@ -5,7 +5,7 @@
   <p class="muted">{{ blurb }}</p>
   {% if errors %}<div class="alert alert-danger" role="alert"><ul class="mb-0">{% for p in errors %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
   {% if notes %}<div class="alert alert-info" role="status"><ul class="mb-0">{% for p in notes %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
-  {% for f in fields %}{% include "rescue/_graph_field.html" %}{% endfor %}
+  {% for f in fields %}{% include "rule_graph/_graph_field.html" %}{% endfor %}
   <section class="mb-3" data-connections aria-labelledby="rg-connections-title">
     <h3 class="h6" id="rg-connections-title">Connections</h3>
     <ul class="list-unstyled mb-2">

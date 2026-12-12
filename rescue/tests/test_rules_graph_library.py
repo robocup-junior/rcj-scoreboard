@@ -7,11 +7,11 @@ import json
 import pytest
 from django.urls import reverse
 
+from core.rule_graph import model
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.dryrun import graph_problems
 from core.tests.factories import UserFactory
 from rescue.rules import library
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.dryrun import graph_problems
 from rescue.rules.models import RescueRuleSet
 from rescue.rules.service import rule_set_for, unusable_reason
 from rescue.tests.graph_builder import set_node

@@ -11,7 +11,7 @@ a column may itself be ``rows``, and may show only for some value of an earlier 
 import re
 from dataclasses import dataclass
 
-from rescue.rules.graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal, whole
+from core.rule_graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal, whole
 
 _WHOLE = re.compile(r"-?\d+")
 

@@ -3,7 +3,7 @@
 // with "apply" and puts the answer into the draft through RuleGraph.update. In a node pop-up,
 // "Connect to…" wires an output port to a legal input (and the reverse) without a mouse, and each
 // wire can be opened or disconnected. The server decides every rule; this reads and shows.
-// Hooks it reads are documented in templates/rescue/_graph_node_form.html and _graph_field.html.
+// Hooks it reads are documented in templates/rule_graph/_graph_node_form.html and _graph_field.html.
 (function () {
   "use strict";
   var RG = window.RuleGraph;

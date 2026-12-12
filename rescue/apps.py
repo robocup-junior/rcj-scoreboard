@@ -14,6 +14,7 @@ class RescueConfig(AppConfig):
             calendar_moves,  # noqa: F401  (registers the runs' calendar mover)
             inspection_gate,
         )
+        from rescue.rules.adapters import binds  # noqa: F401  (registers the judge-screen binds)
         from rescue.rules.service import stage_saved
 
         post_save.connect(stage_saved, sender=Stage, dispatch_uid="rescue_stage_rules")

@@ -4,8 +4,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from fractions import Fraction
 
-from rescue.rules.graph import catalogue, model
-from rescue.rules.graph.nodes import (
+from core.rule_graph import catalogue, model
+from core.rule_graph.nodes import (
     ELEMENTWISE,
     NODE_FUNCS,
     STRICT,

@@ -10,9 +10,9 @@ from pathlib import Path
 
 from django.db import transaction
 
+from core.rule_graph import check as graph_check
+from core.rule_graph import dryrun
 from core.web.library_copy import library_copy_name
-from rescue.rules.graph import check as graph_check
-from rescue.rules.graph import dryrun
 from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"

@@ -1,8 +1,8 @@
 import pytest
 
+from core.rule_graph import model
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
-from rescue.rules.graph import model
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.views_helpers import (

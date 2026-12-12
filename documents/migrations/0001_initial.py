@@ -288,4 +288,41 @@ class Migration(migrations.Migration):
             model_name='review',
             constraint=models.UniqueConstraint(fields=('submission', 'reviewer'), name='documents_review_one_per_reviewer'),
         ),
+        migrations.CreateModel(
+            name='ScoringGraph',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('kind', models.CharField(choices=[('document', 'Document'), ('interview', 'Interview'), ('overall', 'Overall ranking')], max_length=10)),
+                ('year', models.PositiveSmallIntegerField()),
+                ('name', models.CharField(max_length=120)),
+                ('notes', models.TextField(blank=True)),
+                ('definition', models.JSONField(default=dict)),
+                ('archived', models.BooleanField(default=False)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('updated_at', models.DateTimeField(auto_now=True)),
+                ('source', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='copies', to='documents.scoringgraph')),
+                ('tournament', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='scoring_graphs', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['kind', '-year', 'name'],
+            },
+        ),
+        migrations.AddField(
+            model_name='document',
+            name='scoring_graph',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='documents', to='documents.scoringgraph'),
+        ),
+        migrations.AddField(
+            model_name='rankingsettings',
+            name='scoring_graph',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='ranking_settings', to='documents.scoringgraph'),
+        ),
+        migrations.AddConstraint(
+            model_name='scoringgraph',
+            constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', False)), fields=('tournament', 'name'), name='documents_scoringgraph_tournament_name_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='scoringgraph',
+            constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', True)), fields=('name',), name='documents_scoringgraph_library_name_uniq'),
+        ),
     ]

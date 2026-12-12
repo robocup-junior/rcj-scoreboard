@@ -9,10 +9,10 @@ from __future__ import annotations
 import json
 from collections import Counter
 
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES, port_of, ports_of
-from rescue.rules.graph.check import Problem
-from rescue.rules.graph.fields import Field, current_values, fields_for, link_fields
+from core.rule_graph import model
+from core.rule_graph.catalogue import NODE_TYPES, port_of, ports_of
+from core.rule_graph.check import Problem
+from core.rule_graph.fields import Field, current_values, fields_for, link_fields
 
 TYPE_WORDS = {"number": "number", "yesno": "yes / no"}
 SHAPE_WORDS = {"row": "per row"}

@@ -8,15 +8,15 @@ import copy
 import math
 from dataclasses import dataclass, field
 
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import (
+from core.rule_graph import model
+from core.rule_graph.catalogue import (
     COMPARE_OPS,
     FIELD_KINDS,
     LINK_TYPES,
     NODE_TYPES,
     ports_of,
 )
-from rescue.rules.graph.units import INT_MAX, MAX_ROWS, parse_decimal, whole
+from core.rule_graph.units import INT_MAX, MAX_ROWS, parse_decimal, whole
 
 
 @dataclass

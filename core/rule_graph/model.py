@@ -1,10 +1,17 @@
 """The stored rule graph: constants, reading, accessors and the content form."""
 
 import copy
+import hashlib
+import json
 import math
 
 FORMAT = "rcj-rule-graph"
 VERSION = 4
+
+
+#: Per graph scope (``graph["league"]``): ``{binds name: node type}``, the judge-screen fields a node can
+#: be filled from. The sport that has a judge screen registers its own at start-up (``rescue.apps``).
+BINDS: dict[str, dict[str, str]] = {}
 
 
 class GraphFormatError(ValueError):
@@ -133,8 +140,6 @@ def canonical(graph) -> object:
 
 def normalize_binds(graph: dict) -> list[str]:
     """Clear each ``binds`` that is unknown for the league or fits another node type; one sentence each."""
-    from rescue.rules.adapters.binds import BINDS
-
     league = BINDS.get(graph.get("league"), {})
     notes = []
     for n in graph["nodes"]:
@@ -147,3 +152,11 @@ def normalize_binds(graph: dict) -> list[str]:
             "it does not fit this node."
         )
     return notes
+
+
+def content_hash(definition) -> str:
+    """Hash of the rules; a graph's node positions do not count, so moving a node is no change."""
+    if is_graph(definition):
+        definition = canonical(definition)
+    text = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()

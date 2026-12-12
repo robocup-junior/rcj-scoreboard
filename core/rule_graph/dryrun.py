@@ -7,12 +7,12 @@ naming the node when the evaluator knows it.
 import logging
 from itertools import islice, product
 
-from rescue.rules.graph import model
-from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.check import Problem, check, errors
-from rescue.rules.graph.evaluate import NodeError, evaluate
-from rescue.rules.graph.nodes import RuleError
-from rescue.rules.graph.units import whole
+from core.rule_graph import model
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.check import Problem, check, errors
+from core.rule_graph.evaluate import NodeError, evaluate
+from core.rule_graph.nodes import RuleError
+from core.rule_graph.units import whole
 
 logger = logging.getLogger(__name__)
 

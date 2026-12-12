@@ -18,8 +18,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 
-from rescue.rules.graph import catalogue
-from rescue.rules.graph.units import INT_MAX, MAX_DIGITS, parse_decimal, whole
+from core.rule_graph import catalogue
+from core.rule_graph.units import INT_MAX, MAX_DIGITS, parse_decimal, whole
 
 NODE_FUNCS: dict[str, Callable] = {}
 ELEMENTWISE: dict[str, Callable] = {}

@@ -4,8 +4,8 @@ Built on the server beside the rules; the canvas only displays it, in the check 
 Total: a garbled setting gives no line instead of an error.
 """
 
-from rescue.rules.graph.catalogue import NODE_TYPES
-from rescue.rules.graph.units import decimal_text, parse_decimal, whole
+from core.rule_graph.catalogue import NODE_TYPES
+from core.rule_graph.units import decimal_text, parse_decimal, whole
 
 MINUS, DASH, TIMES, DIVIDE = "\u2212", "\u2013", "\u00d7", "\u00f7"  # typographic
 SHOWN_VALUES = 4

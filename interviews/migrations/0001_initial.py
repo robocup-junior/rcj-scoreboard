@@ -12,6 +12,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0001_initial'),
+        ('documents', '0001_initial'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
@@ -136,5 +137,10 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='interviewscore',
             constraint=models.UniqueConstraint(fields=('interview', 'team', 'interviewer'), name='interviews_score_once'),
+        ),
+        migrations.AddField(
+            model_name='interview',
+            name='scoring_graph',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='interviews', to='documents.scoringgraph'),
         ),
     ]
