@@ -247,6 +247,36 @@ def test_edit_duplicate_abbrev_re_renders(host_client, league):
     assert host_client.post(url, _soccer(name="Renamed", abbrev="VIS")).status_code == 400
 
 
+def test_add_league_asks_what_it_plays_before_name_and_code(host_client, tournament):
+    text = host_client.get(_create_url(tournament)).content.decode()
+    question = text.index("What does this league play?")
+    assert question < text.index('name="name"') and question < text.index('name="abbrev"')
+    assert question < text.index('value="soccer_vision"')  # "Start from" follows the answer
+    # Each answer offers only its own standard leagues, shown with it, and keeps the answer when
+    # "Own league (empty)" reloads the form.
+    soccer = text[text.index("data-league-type-soccer-config data-pl-no-submit") :]
+    soccer = soccer[: soccer.index('id="id_template_soccer_help"')]
+    assert 'value="soccer_vision"' in soccer and "rescue_maze" not in soccer
+    assert '<input type="hidden" name="league_type" value="soccer" form="league-template">' in (
+        soccer
+    )
+    initial = host_client.get(f"{_create_url(tournament)}?league_type=rescue&template=")
+    assert initial.context["form"]["league_type"].value() == "rescue"
+
+
+def test_edit_keeps_the_code_of_a_league_in_use(host_client, league):
+    url = _league_url("league_edit", league)
+    assert host_client.post(url, _soccer(name=league.name, abbrev="IR2")).status_code == 302
+    league.refresh_from_db()
+    assert league.abbrev == "IR2"  # nothing hangs off it yet: the code may still change
+    TeamFactory(league=league)
+    url = _league_url("league_edit", league)
+    assert "In use: 1 team." in host_client.get(url).content.decode()
+    assert host_client.post(url, _soccer(name="Renamed", abbrev="XX")).status_code == 302
+    league.refresh_from_db()
+    assert (league.name, league.abbrev) == ("Renamed", "IR2")
+
+
 def test_edit_cannot_turn_a_soccer_league_with_matches_into_rescue(host_client, stage):
     league = stage.league
     report_match(MatchFactory(stage=stage), 1, 0)

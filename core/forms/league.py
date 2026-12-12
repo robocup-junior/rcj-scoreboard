@@ -195,6 +195,14 @@ class TiebreakOrderField(forms.Field):
         validate_tiebreak_order(value)
 
 
+#: The answers to "What does this league play?": the sport and how it is ranked (LF-004).
+_PLAYS_LABELS = {
+    League.Type.RESCUE: "Rescue (score-based)",
+    League.Type.ONSTAGE: "OnStage (score-based)",
+    League.Type.SOCCER: "Soccer (head-to-head)",
+}
+
+
 class LeagueForm(forms.ModelForm):
     """Create or edit a league; ``tournament`` and ``order`` are set by the view.
 
@@ -204,16 +212,23 @@ class LeagueForm(forms.ModelForm):
     ``Upper(abbrev)`` unique index.
     """
 
-    abbrev = forms.CharField(max_length=10, label="Short code")
+    abbrev = forms.CharField(
+        max_length=10,
+        label="Short code",
+        help_text=(
+            "Part of this league's URLs, match codes and QR codes, so it cannot be changed "
+            "once the league is in use."
+        ),
+    )
     league_type = forms.ChoiceField(
-        choices=League.Type.ordered_choices(),
-        initial=League.Type.SOCCER,
+        choices=[(key, _PLAYS_LABELS[key]) for key, _label in League.Type.ordered_choices()],
         label="What does this league play?",
         help_text=(
-            "Soccer, Rescue or OnStage: choose before setting league-specific options. "
-            "Cannot be changed after the league is created."
+            "Score-based: each team plays on its own and is ranked by its score. Head-to-head: "
+            "two teams play a match against each other. Cannot be changed after the league is "
+            "created."
         ),
-        widget=PickList(single=True, label="What does this league play?"),
+        widget=PickList(single=True, start_empty=True, label="What does this league play?"),
     )
     points_win = forms.IntegerField(
         initial=SOCCER_POINTS_WIN_DEFAULT,
@@ -300,14 +315,31 @@ class LeagueForm(forms.ModelForm):
         labels = _DAY_WINDOW_LABELS
         widgets = _DAY_WINDOW_WIDGETS
 
-    def __init__(self, *args, tournament=None, sport=None, **kwargs):
-        """``sport``: a new league opened from that sport's overview plays it, no other."""
+    def __init__(self, *args, tournament=None, sport=None, in_use="", **kwargs):
+        """``sport``: a new league opened from that sport's overview plays it, no other.
+
+        ``in_use``: why the league counts as in use (the views' ``_in_use``), blank when nothing
+        hangs off it. A league in use keeps its code.
+        """
+        answered = "league_type" in (kwargs.get("initial") or {})
         super().__init__(*args, **kwargs)
         if sport and not self.instance.pk:
             field = self.fields["league_type"]
             field.choices = [(key, label) for key, label in field.choices if key == sport]
             self.initial["league_type"] = sport  # the model default (soccer) would win otherwise
             field.help_text = "Cannot be changed after the league is created."
+        elif not self.instance.pk and not answered:
+            # A new league asks what it plays first: no answer is picked for the host (the model
+            # default would pick Soccer).
+            self.initial["league_type"] = None
+        if in_use:
+            # The code is in URLs, match codes and printed QR codes: it never changes once used.
+            field = self.fields["abbrev"]
+            field.disabled = True
+            field.help_text = (
+                f"{in_use} The code is part of this league's URLs, match codes and QR codes, "
+                "so it stays as it is."
+            )
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
         self.initial.setdefault(

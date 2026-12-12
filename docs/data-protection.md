@@ -99,7 +99,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   team form needs a second tick ("the contact, or their guardian for a minor, agreed"), and
   the record keeps the source, who recorded it, a note and the time. Each such address gets
   one welcome mail with a one-click opt-out when notifications are switched on. People can
-  also opt in or out themselves (team portal, My matches) and through the link in every mail.
+  also opt in or out themselves (team portal, My schedule) and through the link in every mail.
   The opt-in is keyed by address and survives a contact re-import. Its secret manage token is
   never written to the audit log; opt-outs through the link are logged without an actor and
   marked `via: manage_link`. Withdrawing consent works on archived tournaments; switching it

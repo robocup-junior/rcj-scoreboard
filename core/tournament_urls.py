@@ -464,11 +464,17 @@ urlpatterns = [
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("people/", include(people_patterns)),
-    path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path("my-schedule/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
-        "my-matches/calendar/",
+        "my-schedule/calendar/",
         ical_views.MyMatchesCalendarView.as_view(),
         name="my_matches_calendar",
+    ),
+    # The page used to be called "My matches"; old links and bookmarks keep working.
+    path(
+        "my-matches/",
+        referee.MyMatchesOldRedirect.as_view(),
+        name="my_matches_old",
     ),
     path("activity/", activity.ActivityListView.as_view(), name="activity"),
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),

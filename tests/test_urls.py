@@ -85,6 +85,7 @@ EXPECTED_GATES = {
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",
+        "rescue:stage_status",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",
         "rescue:stage_map_check",
@@ -433,6 +434,7 @@ EXPECTED_GATES = {
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",
         "tournament:my_matches",
+        "tournament:my_matches_old",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
     },

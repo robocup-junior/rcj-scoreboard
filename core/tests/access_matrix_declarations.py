@@ -360,6 +360,7 @@ CAPABILITIES = {
     "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_status": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -684,6 +685,11 @@ EXCEPTIONS: dict[str, Rule] = {
         lambda c, w: c.referee_linked,
         "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
+    ),
+    # The old "My matches" address: a redirect to My schedule, which gates the page, for whoever
+    # sees the tournament.
+    "tournament:my_matches_old": Rule(
+        lambda c, w: True, "whoever sees the tournament: a redirect to My schedule, which gates it"
     ),
     "tournament:application_decide": Rule(
         lambda c, w: (
