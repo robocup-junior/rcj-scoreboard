@@ -76,3 +76,30 @@ def test_field_types_filter_on_the_calendar_and_on_fields_and_rooms(host_page, s
     expect(page.locator('.cal2-lhname b[title="Single field"]')).to_have_count(0)
     expect(page).to_have_url(re.compile(r"field_type=(2v2%2Cline|line%2C2v2)"))
     assert_no_console_errors(page)
+
+
+def test_select_area_over_a_round_takes_only_the_matches_the_filter_shows(host_page, smoke):
+    """A block drawn for the 1v1 field must not select the round's 2v2 matches with it."""
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    t = smoke.tournament
+    single = FieldFactory(tournament=t, name="Single field", table_type="1v1")
+    double = FieldFactory(tournament=t, name="Double field", table_type="2v2")
+    first, second, third = smoke.matches
+    for match, field, hour in ((first, single, 10), (second, double, 10), (third, double, 11)):
+        match.field, match.scheduled_start = field, _at(t, hour)
+        match.save()
+
+    page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}&field_type=1v1&detail=blocks")
+    block = page.locator("[data-calendar-host] .cal2-gb")
+    expect(block).to_have_count(1)
+    page.locator("[data-select-area]").click()
+    box = block.bounding_box()
+    # From the empty grid below the block: a press on the block itself would zoom in on it.
+    page.mouse.move(box["x"] + 4, box["y"] + box["height"] + 20)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 4, box["y"] + 4, steps=4)
+    page.mouse.up()
+    expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
+    expect(block).to_have_class(re.compile(r"\bsel\b"))
+    assert_no_console_errors(page)

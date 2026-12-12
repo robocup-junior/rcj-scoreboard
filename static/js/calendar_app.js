@@ -1007,8 +1007,8 @@
       if (k.startsWith('block:')) continue;
       el.classList.toggle('sel', S.sel.has(k));
     }
-    for (const el of $$('.cal2-gb')) {
-      const g = (D.matches.filter((m) => m.groupKey === el.dataset.block && m.day));
+    for (const el of $$('.cal2-gb')) { // selected: every match of it the filters show is
+      const g = D.matches.filter((m) => m.groupKey === el.dataset.block && m.day && matchState(m) === 'show');
       el.classList.toggle('sel', g.length > 0 && g.every((m) => S.sel.has(realKey(m))));
     }
     for (const li of $$('[data-item]')) {
@@ -1459,7 +1459,7 @@
         const b = el.getBoundingClientRect();
         if (b.right < L || b.left > R || b.bottom < T || b.top > B || b.right < hr.left) continue;
         const k = el.dataset.key;
-        if (k.startsWith('block:')) { realMatches().filter((m) => m.groupKey === el.dataset.block && m.day && m.edit).forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
+        if (k.startsWith('block:')) { realMatches().filter((m) => m.groupKey === el.dataset.block && m.day && m.edit && matchState(m) === 'show').forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
         const item = k.startsWith('event:') ? EVENT[k.slice(6)] : MATCH[k];
         if (item && item.edit && itemState(item) === 'show') { S.sel.add(k); n++; }
       }
