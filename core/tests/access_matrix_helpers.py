@@ -17,7 +17,7 @@ from django.urls import URLPattern, URLResolver, get_resolver
 from core.fields.types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import JoinLink, League, Mailing, TeamEvent
+from core.models import BadgeKind, CustomBadge, JoinLink, League, Mailing, TeamEvent
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.team_events.categories import add_category
 from core.teams.contact_kinds import add_kind
@@ -313,6 +313,8 @@ class World:
     event_category: object  # a custom (deletable) event category
     field_type: object  # a custom (deletable) field type
     contact_kind: object  # a custom (deletable) contact kind
+    badge_kind: object  # a custom (deletable) badge kind
+    custom_badge: object  # an other badge of that kind
     item: dict  # sport -> a document of that sport's league (soccer's has a choice question)
     doc_type: object  # a tournament copy of a site template (for soccer)
     site_type: object  # a template of the site library
@@ -452,6 +454,8 @@ def build_world(public: bool) -> World:
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
         contact_kind=add_kind(tournament, "Coach"),
+        badge_kind=BadgeKind.objects.create(tournament=tournament, key="press", name="Press"),
+        custom_badge=CustomBadge.objects.create(tournament=tournament, name="Robin", kind="press"),
         item=item,
         doc_type=doc_type,
         site_type=doc_type.source,
@@ -486,6 +490,8 @@ _PK_KINDS = [
     ("/event-categories/<int:pk>/", "event_category"),
     ("/field-types/<int:pk>/", "field_type"),
     ("/contact-kinds/<int:pk>/", "contact_kind"),
+    ("/badges/kinds/<int:pk>/", "badge_kind"),
+    ("/badges/other/<int:pk>/", "custom_badge"),
     ("/people/roles/<int:pk>/", "volunteer_role"),
     ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
     ("/people/<int:pk>/", "volunteer"),
@@ -537,6 +543,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
                 world.rescue_checklist if sport == RESCUE else world.inspection_checklist
             ),
             "contact_kind": world.contact_kind,
+            "badge_kind": world.badge_kind,
+            "custom_badge": world.custom_badge,
             "item": world.item[sport],
             "doc_type": world.doc_type,
             "interview": world.interview[sport],

@@ -10,11 +10,11 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.timezone import now
 
+from core import site_address
 from core.ical.models import CalendarExportLink, new_token
 
 
@@ -67,12 +67,9 @@ def revoke_link(link: CalendarExportLink) -> CalendarExportLink:
 
 
 def feed_url(link: CalendarExportLink, request=None) -> str:
-    """The absolute feed URL (a secret: show it only to people allowed to hold the link)."""
-    path = reverse("core:ical_feed", args=[link.token])
-    base = getattr(settings, "PUBLIC_BASE_URL", "")
-    if base:
-        return base + path
-    return request.build_absolute_uri(path) if request is not None else path
+    """The absolute feed URL (a secret: show it only to people allowed to hold the link), on
+    the same address as the links in mail (``core.site_address``)."""
+    return site_address.base_url(request) + reverse("core:ical_feed", args=[link.token])
 
 
 def webcal_url(url: str) -> str:

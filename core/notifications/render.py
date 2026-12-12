@@ -17,6 +17,7 @@ from django.conf import settings
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from core import site_address
 from core.models import OutboundEmail
 
 
@@ -25,11 +26,12 @@ class BaseUrlMissing(Exception):
 
 
 def base_url() -> str:
-    """The site's public address; in test mode a localhost fallback, never an error."""
+    """The site's public address. In test mode without ``PUBLIC_BASE_URL``, the address its
+    pages are served on (OUT-014); the localhost fallback only before the first page."""
     if settings.PUBLIC_BASE_URL:
         return settings.PUBLIC_BASE_URL
     if settings.MAIL_TEST_MODE:
-        return settings.MAIL_TEST_BASE_URL
+        return site_address.served() or settings.MAIL_TEST_BASE_URL
     raise BaseUrlMissing("PUBLIC_BASE_URL is not set")
 
 
