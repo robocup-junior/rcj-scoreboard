@@ -31,7 +31,7 @@ from sesame.utils import get_query_string, get_user
 
 from core.people.service import link_people
 from core.ratelimit import client_ip
-from core.web.landing import landing_tournament_url, mark_landed, post_login_url
+from core.web.landing import post_login_url
 from core.web.nav import safe_next_url
 
 User = get_user_model()
@@ -174,7 +174,8 @@ def login_view(request):
                 logger.warning("login account not created: new-account hourly ceiling reached")
             else:
                 user = _create_user(email)
-        if user is not None and _send_login_link(request, user, email):
+        # A deactivated account gets no mail, the same as an unknown address.
+        if user is not None and user.is_active and _send_login_link(request, user, email):
             _remember_next(request)
     return HttpResponseRedirect(reverse("accounts:login_sent"))
 
@@ -223,15 +224,8 @@ def verify_view(request):
     login(request, user)
     link_people(user)
     if next_url:
-        response = HttpResponseRedirect(next_url)
-        if urlsplit(next_url).path == reverse("core:home") and (
-            landing_url := landing_tournament_url(user)
-        ):
-            return mark_landed(response, landing_url)
-        return response
-    # Where sign-in lands counts as the one landing: a ``/`` right after it stays on Home.
-    url = post_login_url(user)
-    return mark_landed(HttpResponseRedirect(url), landing_tournament_url(user) or url)
+        return HttpResponseRedirect(next_url)
+    return HttpResponseRedirect(post_login_url(user))
 
 
 @require_http_methods(["POST"])

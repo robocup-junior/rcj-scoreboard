@@ -20,6 +20,8 @@ dependencies = [
     "segno>=1.6.6",
     "ortools>=9.15,<10",
     "icalendar>=7.3.0",
+    "django-prometheus>=2.5.0",
+    "prometheus-client>=0.26.0",
 ]
 
 [dependency-groups]

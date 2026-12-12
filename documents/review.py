@@ -150,7 +150,7 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
     a ``Reviewer`` row for, one row per team to review with their own progress
     (``documents.review_todo``).
 
-    Like "My matches", a user with nothing to list gets a 404, hosts included: theirs is the
+    Like "My schedule", a user with nothing to list gets a 404, hosts included: theirs is the
     Documents hub. A reviewer row counts as visibility on a private tournament."""
 
     template_name = "documents/my_reviews.html"

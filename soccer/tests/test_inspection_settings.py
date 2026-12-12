@@ -15,6 +15,7 @@ from inspection.tests.factories import (
     InspectionPointFactory,
     LeagueInspectionFactory,
     RobotFactory,
+    passing_answers,
     plain_checklist,
     robot_url,
 )
@@ -140,7 +141,8 @@ class TestAddingAPoint:
         )
         assert hub.status_code == 200 and team.name in hub.content.decode()
         assert host_client.get(robot_url(team)).status_code == 200
-        assert host_client.post(robot_url(team), {"result": "pass"}).status_code == 302
+        body = {**passing_answers("rescue_line"), "result": "pass"}
+        assert host_client.post(robot_url(team), body).status_code == 302
         inspection = Inspection.objects.get(robot__team=team)
         assert inspection.point == InspectionPoint.objects.get(league=rescue)
         assert inspection.checklist_version.checklist == checklist

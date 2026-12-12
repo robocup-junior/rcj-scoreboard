@@ -19,10 +19,10 @@ class Section(NamedTuple):
 
 
 _DASHBOARD = Section("dashboard", "Dashboard", "tournament:dashboard")
-_LEAGUES = Section("leagues", "Leagues", "tournament:league_list")
+_LEAGUES = Section("leagues", "Leagues", "tournament:dashboard")
 _TEAMS = Section("teams", "Teams", "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
-_MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
+_MY_MATCHES = Section("my_matches", "My schedule", "tournament:my_matches")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
 _MY_INTERVIEWS = Section("my_interviews", "My interviews", "interviews:my_interviews")
 _PEOPLE = Section("people", "People", "tournament:people")

@@ -148,6 +148,20 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the round-robin legs release
+
+A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy
+the change lives in soccer `0001_initial`, not in a new migration, so `migrate` does nothing on a
+database that already has soccer `0001` applied. That database keeps the old check that allows
+only 1 or 2 legs, and saving a stage with 3 fails. Wipe it (`down -v`) and migrate fresh, or run
+once:
+
+```sql
+ALTER TABLE soccer_soccerstageconfig DROP CONSTRAINT soccer_stageconfig_rr_legs_valid;
+ALTER TABLE soccer_soccerstageconfig ADD CONSTRAINT soccer_stageconfig_rr_legs_valid
+    CHECK (rr_legs IS NULL OR rr_legs >= 1);
+```
+
 ## Notes for the rescue rule set release (#595)
 
 Rescue scoring runs on rule sets stored as graphs. Until the first production deploy the change
@@ -306,6 +320,47 @@ pytest once with `--create-db`.
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
+## Prometheus metrics
+
+Staff can sign in to Django and open `/metrics/`. Other visitors go to the
+admin login page. Keep using `/healthz/` for the public database probe.
+
+For Prometheus, generate a dedicated token with `openssl rand -hex 32`.
+Set `PROMETHEUS_METRICS_TOKEN` in the web environment and redeploy. Store the
+same token in a file readable only by Prometheus. Add this job to
+[`scrape_configs`](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#scrape_config)
+with your own hostname and file path.
+
+```yaml
+scrape_configs:
+  - job_name: rcj-scoreboard
+    scheme: https
+    metrics_path: /metrics/
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/rcj_metrics_token
+    static_configs:
+      - targets: ["scores.example.org"]
+```
+
+The proxy must forward the `Authorization` header. The token grants access
+only to `/metrics/`. Invalid credentials return HTTP 401. Leave the variable
+empty to allow only staff sessions. To revoke a token, clear or replace the
+variable and redeploy.
+
+Gunicorn loads `gunicorn.conf.py` from the project root. Each master creates
+a fresh temporary directory for its workers' metrics. A scrape combines all
+workers in that container. Scrape each replica separately. Restarting the
+master resets the counters.
+
+In addition to Django request counts and latencies, use these PromQL queries.
+
+| Measure | Query |
+| --- | --- |
+| Committed soccer result writes, including reopens, per minute | `sum(rate(rcj_match_writes_total[5m])) * 60` |
+| Referee app retries served from stored results over five minutes | `sum(increase(rcj_idempotency_replays_total[5m]))` |
+| 95th percentile of soccer auto-placement time in seconds, excluding previews | `histogram_quantile(0.95, sum by (le) (rate(rcj_autoplace_duration_seconds_bucket[5m])))` |
+
 ## Operational notes
 
 - **Logs** are structured JSON on stdout (`docker logs`-friendly;
@@ -334,8 +389,12 @@ pytest once with `--create-db`.
   discussed on #184) and no worker is deployed yet: until something calls the command,
   messages stay queued and the Notifications settings page shows "Not running".
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
-  marked sent with the reason "would have been sent (test mode)", links fall back to
-  `http://localhost:8000` and every signed-in user sees a "Test mode" strip. Production
+  marked sent with the reason "would have been sent (test mode)" and every signed-in user
+  sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
+  the address the instance's pages are served on (for example `http://localhost:8040`),
+  which the notifier command finds in the shared cache (`CACHE_URL`); only before the first
+  page was served, or with the default per-process cache, do they fall back to
+  `http://localhost:8000`. Production
   **must** set `RCJ_PRODUCTION=1` (the variable name is to be confirmed with mrshu).
   `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
   mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the
@@ -356,8 +415,7 @@ pytest once with `--create-db`.
   WSGI workers, not gunicorn+uvicorn — the app is WSGI
   (`rcj_scoreboard.wsgi`), has no async views, and the sibling
   projects deploy the same way. Revisit if/when something needs ASGI.
-- **Metrics** (`/metrics/`, issue #44) and **Sentry** are Phase 2 /
-  opt-in items, not included here.
+- **Sentry** remains an opt-in item for Phase 2.
 
 - **iCal export** (issue #411). Team, referee, league and event calendars are served from
   private bearer URLs (`/ical/<token>.ics`); the app fetches nothing from outside. Setting:

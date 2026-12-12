@@ -14,143 +14,85 @@
 {% if tournament %}
   <div class="side-sep"></div>
   <div class="side-section">{{ tournament.name }}</div>
-  <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
-    <span class="icon">◈</span><span>Dashboard</span>
-  </a>
-  {% if "tournament.settings" in nav_caps and not tournament.is_archived %}
-    {% wizard_pending tournament as wizard_open %}
-    <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}" class="side-form">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="open">
-      <button type="submit" class="side-item" title="Go back to the Setup Wizard">
-        <span class="icon">✎</span><span>Setup wizard</span>{% if wizard_open %}<span class="side-badge" title="{{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (steps you skipped count)">{{ wizard_open }}</span>{% endif %}
-      </button>
-    </form>
-  {% endif %}
-  {% if "tournament.settings" in nav_caps %}
-    <a class="side-item{% if nav_section_key == 'settings' %} active{% endif %}" href="{% url 'tournament:edit' slug=tournament.slug %}">
-      <span class="icon">&#9881;&#xFE0E;</span><span>Settings</span>
-    </a>
-  {% endif %}
-  {% if "schedule.view" in nav_caps %}
-    <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
-      <span class="icon">▤</span><span>Calendar</span>
-    </a>
-  {% endif %}
-  {% if nav_is_staff and not nav_low_role %}
-  {# A page inside a league is marked in the tree below instead (nav_in_sport_tree). #}
-  <a class="side-item{% if nav_section_key == 'leagues' and not nav_in_sport_tree %} active{% endif %}" href="{% url 'tournament:league_list' slug=tournament.slug %}">
-    <span class="icon">◎</span><span>Leagues</span><span class="count">{{ nav_tournament_leagues|length }}</span>
-  </a>
-  <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
-    <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>{% if "teams" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
-  </a>
-
-  {% if "schedule.view" in nav_caps %}
-  <a class="side-item{% if nav_section_key == 'fields' %} active{% endif %}" href="{% url 'tournament:locations' slug=tournament.slug %}">
-    <span class="icon">▦</span><span>Fields &amp; rooms</span>
-  </a>
-  {% endif %}
-
-  {% endif %}
-
-  {# People and Messages fold like the sport groups (nav.js); the folded People row shows the applications badge. #}
-  {% if nav_people %}
-    <div class="side-fold" data-nav-node="people"{% if nav_section_key == 'people' %} data-nav-current{% endif %}>
-      <div class="side-fold-head">
-        <button type="button" class="side-toggle" aria-expanded="true" aria-controls="nav-people"
-                aria-label="People: show or hide its pages"></button>
-        <a class="side-item{% if nav_section_key == 'people' %} active{% endif %}" href="{{ nav_people.0.url }}">
-          <span class="icon">☺</span><span>People</span>{% for item in nav_people %}{% if item.badge %}<span class="side-badge side-fold-badge" title="Waiting for approval ({{ item.badge }})">{{ item.badge }}</span>{% endif %}{% endfor %}
-        </a>
-      </div>
-      <div class="side-fold-body" id="nav-people">
-        {% for item in nav_people %}
-          <a class="side-item nested{% if item.active %} active{% endif %}" href="{{ item.url }}"><span>{{ item.label }}</span>{% if item.badge %}<span class="side-badge" title="Waiting for approval ({{ item.badge }})">{{ item.badge }}</span>{% endif %}</a>
-        {% endfor %}
-      </div>
-    </div>
-  {% endif %}
-  {% if "mail.send" in nav_caps %}
-    <div class="side-fold" data-nav-node="mail"{% if nav_section_key == 'mail' %} data-nav-current{% endif %}>
-    <div class="side-fold-head">
-      <button type="button" class="side-toggle" aria-expanded="true" aria-controls="side-mail-group"
-              aria-label="Messages: show or hide its pages"></button>
-      <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">
-        <span class="icon">&#9993;</span><span>Messages</span>
+  {{ nav_pins|json_script:"nav-pin-keys" }}
+  <div id="nav-pinned" hidden{% if not tournament.is_archived %} data-url="{% url 'tournament:sidebar_pin' slug=tournament.slug %}"{% endif %}>
+    <div class="side-section">Pinned</div>
+    <div data-pin-list></div>
+  </div>
+  <div data-nav-node="quick">
+    <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-quick">Quick access</button>
+    <div id="nav-quick">
+      <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
+        <span class="icon">◈</span><span>Dashboard</span>
       </a>
+      {% if nav_quick_results %}
+        <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
+          <span class="icon">✎</span><span>Enter results</span>
+        </a>
+      {% endif %}
+      {% if nav_my_matches_url %}
+        <a class="side-item{% if nav_section_key == 'my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">
+          <span class="icon">◷</span><span>My schedule</span>
+        </a>
+      {% endif %}
+      {% if nav_my_reviews_url %}
+        <a class="side-item{% if nav_section_key == 'my_reviews' %} active{% endif %}" href="{{ nav_my_reviews_url }}">
+          <span class="icon">✓</span><span>My reviews</span>
+        </a>
+      {% endif %}
+      {% if nav_my_inspections_url %}
+        <a class="side-item{% if view_name == 'inspection:hub' %} active{% endif %}" href="{{ nav_my_inspections_url }}" data-pin-key="my-inspections">
+          <span class="icon">▢</span><span>My inspections</span>
+        </a>
+      {% endif %}
+      {% if nav_my_interviews_url %}
+        <a class="side-item{% if nav_section_key == 'my_interviews' %} active{% endif %}" href="{{ nav_my_interviews_url }}">
+          <span class="icon">✎</span><span>My interviews</span>
+        </a>
+      {% endif %}
+      {% if nav_my_application_url %}
+        <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
+          <span class="icon">☺</span><span>Your application</span>
+        </a>
+      {% endif %}
+      {% if nav_low_role and "inspection.record" in nav_soccer_caps %}
+        <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
+          <span class="icon">📡</span><span>Modules</span>
+        </a>
+      {% endif %}
+      {% if "schedule.view" in nav_caps %}
+        <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
+          <span class="icon">▤</span><span>Calendar</span>
+        </a>
+      {% endif %}
+      {% if "mail.send" in nav_caps %}
+        <div class="side-fold" data-nav-node="mail"{% if nav_section_key == 'mail' %} data-nav-current{% endif %}>
+          <div class="side-fold-head">
+            <button type="button" class="side-toggle" aria-expanded="true" aria-controls="side-mail-group"
+                    aria-label="Messages: show or hide its pages"></button>
+            <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">
+              <span class="icon">&#9993;</span><span>Messages</span>
+            </a>
+          </div>
+          <div class="side-mail-group side-fold-body" id="side-mail-group">
+            <a class="side-item nested{% if view_name == 'tournament:mail_compose' %} active{% endif %}" href="{% url 'tournament:mail_compose' slug=tournament.slug %}"><span>Send a message</span></a>
+            <a class="side-item nested{% if view_name == 'tournament:mail_outgoing' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}"><span>Outgoing messages</span></a>
+            <a class="side-item nested{% if view_name == 'tournament:mail_drafts' %} active{% endif %}" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}"><span>Drafts{% if nav_draft_count %} ({{ nav_draft_count }}){% endif %}</span></a>
+            {% if "mail.templates.manage" in nav_caps %}<a class="side-item nested{% if 'mail_template' in view_name %} active{% endif %}" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}"><span>Templates</span></a>{% endif %}
+            {% if "tournament.settings" in nav_caps %}<a class="side-item nested{% if view_name == 'tournament:notification_settings' %} active{% endif %}" href="{% url 'tournament:notification_settings' slug=tournament.slug %}"><span>Notification settings</span></a>{% endif %}
+          </div>
+        </div>
+      {% endif %}
     </div>
-    <div class="side-mail-group side-fold-body" id="side-mail-group">
-      <a class="side-item nested{% if view_name == 'tournament:mail_compose' %} active{% endif %}" href="{% url 'tournament:mail_compose' slug=tournament.slug %}"><span>Send a message</span></a>
-      <a class="side-item nested{% if view_name == 'tournament:mail_outgoing' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}"><span>Outgoing messages</span></a>
-      <a class="side-item nested{% if view_name == 'tournament:mail_drafts' %} active{% endif %}" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}"><span>Drafts{% if nav_draft_count %} ({{ nav_draft_count }}){% endif %}</span></a>
-      {% if "mail.templates.manage" in nav_caps %}<a class="side-item nested{% if 'mail_template' in view_name %} active{% endif %}" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}"><span>Templates</span></a>{% endif %}
-      {% if "tournament.settings" in nav_caps %}<a class="side-item nested{% if view_name == 'tournament:notification_settings' %} active{% endif %}" href="{% url 'tournament:notification_settings' slug=tournament.slug %}"><span>Notification settings</span></a>{% endif %}
-    </div>
-    </div>
-  {% endif %}
-  {% if "tournament.activity.view" in nav_caps %}
-    <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
-      <span class="icon">☰</span><span>Activity</span>
-    </a>
-  {% endif %}
-  {% if nav_is_host %}
-    <a class="side-item{% if nav_section_key == 'documents' %} active{% endif %}" href="{% url 'documents:hub' slug=tournament.slug %}">
-      <span class="icon">▤</span><span>Documents</span>
-    </a>
-    <a class="side-item{% if nav_section_key == 'cabinet' %} active{% endif %}" href="{% url 'cabinet:browse' slug=tournament.slug %}">
-      <span class="icon">▥</span><span>Cabinet</span>
-    </a>
-    <a class="side-item{% if nav_section_key == 'inspection' %} active{% endif %}" href="{% url 'inspection:hub' slug=tournament.slug %}">
-      <span class="icon">▢</span><span>Inspection</span>
-    </a>
-    <a class="side-item{% if nav_section_key == 'interviews' %} active{% endif %}" href="{% url 'interviews:hub' slug=tournament.slug %}">
-      <span class="icon">✎</span><span>Interviews</span>
-    </a>
-  {% endif %}
-  {% if nav_my_matches_url %}
-    <a class="side-item{% if nav_section_key == 'my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">
-      <span class="icon">◷</span><span>My matches</span>
-    </a>
-  {% endif %}
-  {% if nav_my_reviews_url %}
-    <a class="side-item{% if nav_section_key == 'my_reviews' %} active{% endif %}" href="{{ nav_my_reviews_url }}">
-      <span class="icon">✓</span><span>My reviews</span>
-    </a>
-  {% endif %}
-  {% if nav_my_inspections_url %}
-    <a class="side-item{% if view_name == 'inspection:hub' %} active{% endif %}" href="{{ nav_my_inspections_url }}">
-      <span class="icon">▢</span><span>My inspections</span>
-    </a>
-  {% endif %}
-  {% if nav_my_interviews_url %}
-    <a class="side-item{% if nav_section_key == 'my_interviews' %} active{% endif %}" href="{{ nav_my_interviews_url }}">
-      <span class="icon">✎</span><span>My interviews</span>
-    </a>
-  {% endif %}
-  {% if nav_my_application_url %}
-    <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
-      <span class="icon">☺</span><span>Your application</span>
-    </a>
-  {% endif %}
-  {% if nav_low_role and "results.enter" in nav_soccer_caps %}
-    <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
-      <span class="icon">✎</span><span>Enter results</span>
-    </a>
-  {% endif %}
-  {% if nav_low_role and "inspection.record" in nav_soccer_caps %}
-    <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
-      <span class="icon">📡</span><span>Modules</span>
-    </a>
-  {% endif %}
+  </div>
 
   {% if nav_sports and nav_is_staff and not nav_low_role %}
-    <div class="side-sep"></div>
-    <div class="side-section">Leagues</div>
+  <div data-nav-node="leagues"{% if nav_in_sport_tree %} data-nav-current{% endif %}>
+    <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-leagues">Leagues</button>
     {# One group per sport: its overview, its shared tools, then its leagues and their stages. #}
     {# Groups and leagues fold; nav.js remembers the choice, the current page's branch stays open. #}
     {# Groups drag by their grip (reorder.js); the order is saved on the user, see core.sports. #}
-    <div class="side-sports" data-reorder-url="{% url 'core:sport_order' %}">
+    <div id="nav-leagues" class="side-sports" data-reorder-url="{% url 'core:sport_order' %}">
     {% for group in nav_sports %}
       {% with sport=group.sport %}
       <div class="side-group" data-key="{{ sport.key }}" data-nav-node="sport-{{ sport.key }}"{% if group.current %} data-nav-current{% endif %}>
@@ -171,7 +113,7 @@
           {% if group.tools %}
             <div class="side-tools">
               {% for tool in group.tools %}
-                <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}">{{ tool.label }}{% if tool.filter_key and tool.filter_key in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}</a>
+                <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}" data-pin-key="tool-{{ sport.key }}-{{ tool.label }}" data-pin-prefix="{{ sport.label }} · ">{{ tool.label }}{% if tool.filter_key and tool.filter_key in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}</a>
               {% endfor %}
             </div>
           {% endif %}
@@ -191,7 +133,7 @@
               </div>
               <div class="side-league-body" id="nav-league-{{ league.pk }}"{% if not league.nav_current %} hidden{% endif %}>
                 {% for stage in league.nav_stages %}
-                  <a class="side-item nested-2{% if stage.nav_active %} active{% endif %}" href="{{ stage.nav_url }}">{{ stage.name }}</a>
+                  <a class="side-item nested-2{% if stage.nav_active %} active{% endif %}" href="{{ stage.nav_url }}" data-pin-key="stage-{{ stage.pk }}" data-pin-prefix="{{ league.abbrev }} · ">{{ stage.name }}</a>
                 {% endfor %}
               </div>
             </div>
@@ -201,6 +143,87 @@
       {% endwith %}
     {% endfor %}
     </div>
+  </div>
+  {% endif %}
+
+  {% if nav_is_staff and not nav_low_role or nav_people or "tournament.settings" in nav_caps or "tournament.activity.view" in nav_caps %}
+  <div data-nav-node="setup">
+    <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-setup">
+      Tournament management
+      {% if nav_application_count %}<span class="side-badge" title="Waiting for approval ({{ nav_application_count }})">{{ nav_application_count }}</span>{% endif %}
+    </button>
+    <div id="nav-setup">
+      {% if "tournament.settings" in nav_caps and not tournament.is_archived %}
+        {% wizard_pending tournament as wizard_open %}
+        <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}" class="side-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="open">
+          <button type="submit" class="side-item" title="Go back to the Setup Wizard">
+            <span class="icon">✎</span><span>Setup wizard</span>{% if wizard_open %}<span class="side-badge" title="{{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (steps you skipped count)">{{ wizard_open }}</span>{% endif %}
+          </button>
+        </form>
+      {% endif %}
+      {% if "tournament.settings" in nav_caps %}
+        <a class="side-item{% if nav_section_key == 'settings' %} active{% endif %}" href="{% url 'tournament:edit' slug=tournament.slug %}">
+          <span class="icon">&#9881;&#xFE0E;</span><span>Settings</span>
+        </a>
+      {% endif %}
+      {% if nav_is_staff and not nav_low_role %}
+      <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
+        <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>{% if "teams" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
+      </a>
+      {% if nav_has_soccer %}
+        <a class="side-item{% if nav_section_key == 'referees' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
+          <span class="icon">⚑</span><span>All referees</span>{% if "referees" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
+        </a>
+      {% endif %}
+
+      {% if "schedule.view" in nav_caps %}
+      <a class="side-item{% if nav_section_key == 'fields' %} active{% endif %}" href="{% url 'tournament:locations' slug=tournament.slug %}">
+        <span class="icon">▦</span><span>Fields &amp; rooms</span>
+      </a>
+      {% endif %}
+
+      {% endif %}
+
+      {# The folded People row shows the applications badge. #}
+      {% if nav_people %}
+        <div class="side-fold" data-nav-node="people"{% if nav_section_key == 'people' %} data-nav-current{% endif %}>
+          <div class="side-fold-head">
+            <button type="button" class="side-toggle" aria-expanded="true" aria-controls="nav-people"
+                    aria-label="People: show or hide its pages"></button>
+            <a class="side-item{% if nav_section_key == 'people' %} active{% endif %}" href="{{ nav_people.0.url }}">
+              <span class="icon">☺</span><span>People</span>{% for item in nav_people %}{% if item.badge %}<span class="side-badge side-fold-badge" title="Waiting for approval ({{ item.badge }})">{{ item.badge }}</span>{% endif %}{% endfor %}
+            </a>
+          </div>
+          <div class="side-fold-body" id="nav-people">
+            {% for item in nav_people %}
+              <a class="side-item nested{% if item.active %} active{% endif %}" href="{{ item.url }}"><span>{{ item.label }}</span>{% if item.badge %}<span class="side-badge" title="Waiting for approval ({{ item.badge }})">{{ item.badge }}</span>{% endif %}</a>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+      {% if "tournament.activity.view" in nav_caps %}
+        <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
+          <span class="icon">☰</span><span>Activity</span>
+        </a>
+      {% endif %}
+      {% if nav_is_host %}
+        <a class="side-item{% if nav_section_key == 'documents' %} active{% endif %}" href="{% url 'documents:hub' slug=tournament.slug %}">
+          <span class="icon">▤</span><span>Documents</span>
+        </a>
+        <a class="side-item{% if nav_section_key == 'cabinet' %} active{% endif %}" href="{% url 'cabinet:browse' slug=tournament.slug %}">
+          <span class="icon">▥</span><span>Cabinet</span>
+        </a>
+        <a class="side-item{% if nav_section_key == 'inspection' %} active{% endif %}" href="{% url 'inspection:hub' slug=tournament.slug %}">
+          <span class="icon">▢</span><span>Inspection</span>
+        </a>
+        <a class="side-item{% if nav_section_key == 'interviews' %} active{% endif %}" href="{% url 'interviews:hub' slug=tournament.slug %}">
+          <span class="icon">✎</span><span>Interviews</span>
+        </a>
+      {% endif %}
+    </div>
+  </div>
   {% endif %}
 
 {% elif nav_tournaments or can_create_tournament %}

@@ -211,8 +211,9 @@ def _template_pool(tournament):
 
 
 def template_groups(tournament) -> list[dict]:
-    """The three groups of the compose picker and the template list (MAIL-F note): the saved
-    texts by purpose, the tournament's own templates, the system templates. Each group is
+    """The two groups of the compose picker and the template list (ML-002): the message
+    templates the app uses (one per purpose), and the other message templates (the
+    tournament's own, then the built-in ones). Each group is
     ``{"key", "label", "templates"}``; empty groups are left out, so a picker never shows a
     heading with nothing under it."""
     pool = _template_pool(tournament)
@@ -222,18 +223,14 @@ def template_groups(tournament) -> list[dict]:
         key=lambda t: order.get(t.purpose, len(order)),
     )
     groups = [
-        {"key": "saved", "label": "Saved texts", "templates": saved},
+        {"key": "app", "label": "Message templates the app uses", "templates": saved},
         {
-            "key": "own",
-            "label": "Your templates",
-            "templates": list(
-                pool.filter(tournament=tournament, purpose="").select_related("created_by")
-            ),
-        },
-        {
-            "key": "system",
-            "label": "System templates",
-            "templates": list(pool.filter(tournament__isnull=True)),
+            "key": "other",
+            "label": "Other message templates",
+            "templates": [
+                *pool.filter(tournament=tournament, purpose="").select_related("created_by"),
+                *pool.filter(tournament__isnull=True),
+            ],
         },
     ]
     return [g for g in groups if g["templates"]]

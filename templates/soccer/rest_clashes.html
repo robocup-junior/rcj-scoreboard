@@ -13,7 +13,7 @@
   {% include "soccer/_warning_confirm.html" with part="banner" errors=clash_errors stale=False needs_confirm=confirmation.needs_confirm level=confirmation.level verb_phrase="schedule it" refused_title="Nothing was placed" refused_help="Choose another option, or schedule the match by hand on its schedule form." %}
 
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Matches that only fit dangerously close to a team's other match · {{ clashes|length }}</div></div>
+    <div class="panel-head"><div class="panel-title">Matches that only fit dangerously close to a team's other schedule items · {{ clashes|length }}</div></div>
     {% for clash in clashes %}
       {% with m=clash.match %}
       <div class="panel-subhead">{{ m.code }}: {{ m.home_team|default:m.home_placeholder }} vs {{ m.away_team|default:m.away_placeholder }}</div>
@@ -57,7 +57,7 @@
     {% endfor %}
   </div>
 
-  <div class="panel">
+  <div class="panel" id="schedule-problems">
     <div class="panel-head"><div class="panel-title">Schedule problems in this stage · {{ problems|length }}</div></div>
     {% if problems %}
       <div class="table-wrap">
