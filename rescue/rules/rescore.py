@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from rescue.models import RescueRun
-from rescue.rules.models import content_hash
+from rescue.rules.models import version_hash
 from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,
@@ -50,7 +50,8 @@ def stale_count(stage) -> int:
 def older_counts(stage) -> int:
     """How many scored runs were scored with other rules than the current ones, whether or not
     re-scoring can change them (no scoring is done: versions are compared by hash)."""
-    current = content_hash(rule_set_for(stage).definition)
+    rule_set = rule_set_for(stage)
+    current = version_hash(rule_set.definition, rule_set.layout)
     runs = _runs(stage).exclude(rule_version=None)
     return sum(1 for run in runs if run.rule_version.content_hash != current)
 
@@ -69,7 +70,7 @@ def _corrected_by_hand(run) -> bool:
 def plan(stage) -> list[Row]:
     """What re-scoring would do, per run that was scored with other rules or cannot be re-scored."""
     rule_set = rule_set_for(stage)
-    current = content_hash(rule_set.definition)
+    current = version_hash(rule_set.definition, rule_set.layout)
     reason = unusable_reason(rule_set.definition)
     rows = []
     for run in _runs(stage):

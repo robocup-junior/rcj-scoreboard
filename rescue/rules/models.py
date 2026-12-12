@@ -11,6 +11,7 @@ from django.db import IntegrityError, models, transaction
 from django.db.models import Max, Q
 
 from rescue.rules.graph import model as graph_model
+from rescue.rules.layout import model as layout_model
 
 
 def content_hash(definition) -> str:
@@ -19,6 +20,19 @@ def content_hash(definition) -> str:
         definition = graph_model.canonical(definition)
     canonical = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def version_hash(definition, layout) -> str:
+    """Hash of what makes a rule version: the graph, plus the score-affecting part of a stored
+    layout (element types and control rules). A rule set with no stored layout hashes as its graph."""
+    if not layout:
+        return content_hash(definition)
+    canonical = {
+        "graph": content_hash(definition),
+        "layout": layout_model.scoring_part(layout),
+    }
+    text = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 class RescueRuleSet(models.Model):
@@ -49,6 +63,11 @@ class RescueRuleSet(models.Model):
     variant = models.CharField(max_length=20, blank=True)
     notes = models.TextField(blank=True)
     definition = models.JSONField(default=dict)
+    layout = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="The judge-screen layout (element types, entries); empty: generated from the rules.",
+    )
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -75,10 +94,14 @@ class RescueRuleSet(models.Model):
     def is_library(self) -> bool:
         return self.tournament_id is None
 
+    def effective_layout(self) -> dict:
+        """The layout in force: the stored one, or the starter generated from the graph."""
+        return layout_model.effective(self.definition, self.layout)
+
     def current_version(self):
         """The version holding today's definition, written on first use. Safe to call from
         several requests at once: the unique (rule_set, content_hash) decides, the loser re-reads."""
-        digest = content_hash(self.definition)
+        digest = version_hash(self.definition, self.layout)
         version = self.versions.filter(content_hash=digest).first()
         if version:
             return version
@@ -87,7 +110,10 @@ class RescueRuleSet(models.Model):
             try:
                 with transaction.atomic():
                     return self.versions.create(
-                        number=number, content_hash=digest, definition=self.definition
+                        number=number,
+                        content_hash=digest,
+                        definition=self.definition,
+                        layout=self.effective_layout(),
                     )
             except IntegrityError:
                 version = self.versions.filter(content_hash=digest).first()
@@ -103,6 +129,9 @@ class RescueRuleSetVersion(models.Model):
     number = models.PositiveIntegerField()
     content_hash = models.CharField(max_length=64)
     definition = models.JSONField()
+    layout = models.JSONField(
+        default=dict, blank=True
+    )  # frozen with the graph; never empty once written
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
