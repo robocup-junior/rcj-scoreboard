@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from core.models import League
+from core.views.jump import JumpView
 from core.views.people import SoccerPeopleListView
 from core.views.sport import SportOverviewView
 from soccer.results import ranking_page
@@ -213,7 +214,7 @@ urlpatterns = [
     ),
     path(
         "enter-result/",
-        results_entry.DashboardJumpToMatchView.as_view(),
+        JumpView.as_view(),
         name="dashboard_jump_to_match",
     ),
     path("leagues/<str:abbrev>/", include(league_patterns)),

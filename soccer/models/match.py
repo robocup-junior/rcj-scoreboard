@@ -642,8 +642,13 @@ class Match(models.Model):
         )
         if self.pk is not None:
             qs = qs.exclude(pk=self.pk)
-        if qs.exists():
-            err("number", f"Match number {self.number} already exists in this tournament.")
+        from rescue.models import RescueRun
+
+        runs = RescueRun.objects.filter(
+            stage__league__tournament_id=stage.league.tournament_id, number=self.number
+        )
+        if qs.exists() or runs.exists():
+            err("number", f"Number {self.number} already exists in this tournament.")
 
     @property
     def label(self) -> str:

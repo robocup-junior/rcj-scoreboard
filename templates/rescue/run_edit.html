@@ -7,7 +7,8 @@
   <span class="cur">Edit</span>
 {% endblock %}
 
-{% block tournament_heading %}Edit run{% endblock %}
+{% block page_title %}Edit run {{ run.number }} · {% endblock %}
+{% block tournament_heading %}Edit run {{ run.number }}{% endblock %}
 
 {% block tournament_content %}
 {% include "inspection/_gate_panel.html" %}

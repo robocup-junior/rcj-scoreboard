@@ -133,7 +133,7 @@ def test_a_double_booked_judge_warns(host_client, w):
     r = move(host_client, w.run, w.f1, "10:00")
     assert r.status_code == 409
     assert r.json()["warnings"] == [
-        f"Run {w.run.pk}: Jo Judge is already on run {w.other.pk} then."
+        f"Run {w.run.number}: Jo Judge is already on run {w.other.number} (Bob) then."
     ]
 
 
@@ -301,8 +301,8 @@ def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(
     text = r.content.decode()
     assert "Bob has a Rescue run at 10:00" in text
     if warned:
-        assert warned.format(run=w.other.pk) in text
-    assert not_warned.format(run=w.other.pk) not in text
+        assert warned.format(run=w.other.number) in text
+    assert not_warned.format(run=w.other.number) not in text
     assert not TeamEvent.objects.exists()
     again = _add(
         host_client,

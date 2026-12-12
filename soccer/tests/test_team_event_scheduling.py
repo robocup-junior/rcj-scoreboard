@@ -305,4 +305,4 @@ def test_a_hand_assignment_over_a_run_the_referee_judges_warns(setup):
     change = ScheduleChange(match, match.version, at(tournament, 10, 5), pitch, referees=[ref])
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule([change], persist=False)
-    assert error.value.needs_confirm and f"Rita runs run {run.pk}" in error.value.errors[0]
+    assert error.value.needs_confirm and f"Rita runs run {run.number}" in error.value.errors[0]

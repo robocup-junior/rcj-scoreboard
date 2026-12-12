@@ -1,15 +1,21 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static tz %}
-{% block title %}{% if run.team %}{{ run.team.name }}{% else %}Run {{ run.pk }}{% endif %} · {{ league.abbrev }} run · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}Run {{ run.number }}{% if run.team %} · {{ run.team.name }}{% endif %} · {{ league.abbrev }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
   <a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Runs</a>
   <span class="sep">/</span>
-  <span class="cur">Run {{ run.pk }}</span>
+  <span class="cur">Run {{ run.number }}</span>
 {% endblock %}
 {% block tournament_heading %}<span class="run-kicker">{{ league.abbrev }} · {{ stage.name }}{% if run.round %} · Round {{ run.round.name }}{% endif %}</span>{% if run.team %}{{ run.team.name }}{% else %}No team{% endif %} <span class="pill big {{ status_pill }} item-state" data-run-status>{{ run.get_status_display }}</span>{% endblock %}
 
+{% block tournament_actions %}
+<button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print score sheet</button>
+{% endblock %}
+
 {% block tournament_content %}
+<link rel="stylesheet" media="print" href="{% static 'css/rescue-print.css' %}">
+{% include "rescue/_score_sheet.html" %}
 <link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
 {# The run page (rescue.run_page): one column of cards. The run card holds the time, field, map and judge and the small calendar (calendar/_mini.html, following the Time and Field inputs; a drag there fills them); the team's day below; the action row at the bottom left. Saving runs the calendar's run move check. #}
 {% if errors or ask %}
@@ -26,7 +32,7 @@
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <div class="item-main">
     <section class="panel item-card" aria-labelledby="card-run">
-      <div class="panel-head"><h2 class="panel-title" id="card-run">Run {{ run.pk }}</h2></div>
+      <div class="panel-head"><h2 class="panel-title" id="card-run">Run {{ run.number }}</h2></div>
       <div class="panel-body">
         <fieldset{% if not can_edit %} disabled{% endif %} class="run-fields">
           {% include "tournament/_form_field.html" with field=form.start_time %}
@@ -38,7 +44,7 @@
             <div class="form-text">{{ form.judge.help_text }}</div>
           </fieldset>
         </fieldset>
-        <div hidden data-mini-bind data-start="#{{ form.start_time.id_for_label }}" data-location="#{{ form.field.auto_id }}" data-default-length="{{ run_minutes }}" data-name="{% if run.team %}{{ run.team.name }}{% else %}Run {{ run.pk }}{% endif %}"></div>
+        <div hidden data-mini-bind data-start="#{{ form.start_time.id_for_label }}" data-location="#{{ form.field.auto_id }}" data-default-length="{{ run_minutes }}" data-name="{% if run.team %}{{ run.team.name }}{% else %}Run {{ run.number }}{% endif %}"></div>
         {% include "calendar/_mini.html" %}
       </div>
     </section>

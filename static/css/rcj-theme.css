@@ -284,6 +284,12 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   font-family: 'Geist Mono', monospace;
   font-size: 12px;
 }
+.side-jump { display: none; }
+@media screen and (max-width: 760px) {
+  .side-jump { display: flex; margin: 8px; min-height: 36px; }
+  .side-jump input { min-width: 0; flex: 1; }
+  .side-jump .kbar-prefix { white-space: nowrap; }
+}
 .kbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(242, 98, 35, 0.15); }
 .kbar .kbar-prefix { display: inline-flex; align-items: center; padding: 0 4px 0 10px; }
 .kbar input {

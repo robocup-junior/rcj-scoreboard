@@ -166,7 +166,7 @@ def team_day(run, staff) -> list[dict]:
                 "start": other.start_time,
                 "end": other.start_time + other.length,
                 "kind": "Run",
-                "title": f"{other.stage.name}"
+                "title": f"#{other.number} · {other.stage.name}"
                 + (f" · Round {other.round.name}" if other.round_id else ""),
                 "where": other.field.name,
                 "url": run_url(other),

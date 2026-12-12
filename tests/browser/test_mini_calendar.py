@@ -372,7 +372,7 @@ def test_the_item_match_and_run_pages_are_one_column(host_page, smoke, width):
         )
     )
     expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
-    assert_one_column(page, f"Run {run.pk}", ["Line Bot that day"])
+    assert_one_column(page, f"Run {run.number}", ["Line Bot that day"])
 
 
 def test_the_match_page_lists_picked_referees_first(host_page, smoke):

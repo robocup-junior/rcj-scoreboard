@@ -35,9 +35,11 @@ GATES = (
     mixins.RegionAdminRequiredMixin,
     SiteAdminRequiredMixin,
     LoginRequiredMixin,
+    mixins.RoleRequiredMixin,
 )
 
 EXPECTED_GATES = {
+    "RoleRequiredMixin(has_required_role=JumpView)": {"soccer:dashboard_jump_to_match"},
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=TOURNAMENT_SETTINGS)": {
         "tournament:event_categories",
     },
@@ -189,7 +191,6 @@ EXPECTED_GATES = {
         "rescue:stage_run_judge_simulation",
     },
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer)": {
-        "soccer:dashboard_jump_to_match",
         "soccer:results_entry",
     },
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer; capability_league=MatchResultJSONView)": {

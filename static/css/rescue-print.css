@@ -1,0 +1,13 @@
+/* Only the saved run sheet or the current page of the filtered Runs list. */
+.page > :not(.run-sheet, #runs), .main-head, #runs .panel-head, #runs .fbar,
+#runs .bulk-hint, #runs .bulk-bar { display: none !important; }
+#runs { border: 0; }
+#runs .table { font-size: 9pt; }
+#runs th, #runs td { padding: 2mm 1mm; overflow-wrap: anywhere; }
+.run-sheet { color: #111; font-size: 12pt; }
+.run-sheet dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5mm; margin: 8mm 0; }
+.run-sheet dl.run-totals { grid-template-columns: repeat(3, 1fr); }
+.run-sheet dl > div { min-height: 20mm; border-bottom: 1px solid; overflow-wrap: anywhere; }
+.run-sheet dt, .run-notes { font-size: 10pt; font-weight: 600; }
+.run-sheet dd { font-size: 15pt; }
+.run-notes { border: 1px solid; padding: 3mm; min-height: 60mm; }

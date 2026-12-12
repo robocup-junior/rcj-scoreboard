@@ -150,10 +150,10 @@ def test_staff_export_marks_pending_cancellation_and_draft_run(host_page, smoke)
     stage = StageFactory(
         league=league, league_app="rescue", stage_type="line", status=Stage.Status.DRAFT
     )
-    RescueRunFactory(stage=stage, team=TeamFactory(league=league), start_time=start)
+    run = RescueRunFactory(stage=stage, team=TeamFactory(league=league), start_time=start)
     host_page.goto(f"/t/{t.slug}/calendar/")
     host_page.locator("[data-export-open]").click()
     assert {row["Item"]: row["Status"] for row in _download(host_page)} == {
         "Interview": "Cancelled · Changed since published",
-        "Run": "Draft",
+        f"#{run.number}": "Draft",
     }

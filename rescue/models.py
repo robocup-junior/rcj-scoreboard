@@ -179,6 +179,8 @@ class RescueRun(models.Model):
         NO_SHOW = "no_show", "No show"
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_runs")
+    # Shared with soccer matches. Only allocation and the backfill set the number.
+    number = models.PositiveIntegerField(editable=False, blank=True, db_index=True)
     round = models.ForeignKey(
         RescueRound,
         on_delete=models.PROTECT,
@@ -247,7 +249,11 @@ class RescueRun(models.Model):
         return f"{self.stage}: {team}"
 
     def save(self, *args, **kwargs):
-        if self.pk is not None:
+        if self._state.adding:
+            from soccer.match_numbers import next_number
+
+            self.number = next_number(self.stage.league.tournament_id)
+        else:
             self.version = (self.version or 0) + 1
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = list({*kwargs["update_fields"], "version", "updated_at"})

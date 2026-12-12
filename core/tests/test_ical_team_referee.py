@@ -172,9 +172,9 @@ def test_team_feed_has_rescue_runs(world):
         status=Stage.Status.OPEN,
     )
     team = TeamFactory(league=stage.league, name="Rescuers")
-    RescueRunFactory(stage=stage, team=team, start_time=world["start"])
+    run = RescueRunFactory(stage=stage, team=team, start_time=world["start"])
     _, events = feed(team_link(world, team))
-    assert [str(e["SUMMARY"]) for e in events] == ["Rescue run"]
+    assert [str(e["SUMMARY"]) for e in events] == [f"Rescue run {run.number}"]
     assert events[0]["DTEND"].dt > events[0]["DTSTART"].dt
 
 

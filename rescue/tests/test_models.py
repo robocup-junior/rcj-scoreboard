@@ -8,7 +8,13 @@ from django.db import IntegrityError
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueMap, RescueRound, RescueRun
-from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
+from rescue.tests.factories import (
+    RescueFieldFactory,
+    RescueMapFactory,
+    RescueRoundFactory,
+    RescueRunFactory,
+)
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -67,6 +73,22 @@ class TestRescueMap:
 
 
 class TestRescueRun:
+    def test_matches_and_runs_share_the_counter(self, tournament, stage):
+        first = MatchFactory(stage=stage)
+        run = RescueRunFactory(stage=_run_stage(tournament))
+        run.score = 10
+        run.save()
+        run.refresh_from_db()
+        assert (first.number, run.number) == (1, 2)
+        run.delete()
+        assert MatchFactory(stage=stage).number == 3
+
+    def test_a_manual_match_number_cannot_claim_a_run(self, tournament, stage):
+        run = RescueRunFactory(stage=_run_stage(tournament))
+        with pytest.raises(ValidationError) as caught:
+            MatchFactory(stage=stage, number=run.number)
+        assert "number" in caught.value.message_dict
+
     def test_round_must_belong_to_the_runs_stage(self):
         stage = _run_stage()
         other_round = RescueRoundFactory(stage=_run_stage(stage.league.tournament))

@@ -1,0 +1,20 @@
+{# Print the saved run, independent of any unsaved changes in the form. #}
+<section class="run-sheet d-none d-print-block">
+  <h2>Run {{ run.number }} · Score sheet</h2>
+  <p>{{ tournament.name }} · {{ league.name }} · {{ stage.name }}</p>
+  <dl>
+    <div><dt>Team</dt><dd>{{ run.team.name|default:"No team" }}</dd></div>
+    <div><dt>Round</dt><dd>{{ run.round.name|default:"—" }}</dd></div>
+    <div><dt>Field</dt><dd>{{ run.field.name }}</dd></div>
+    <div><dt>Scheduled start</dt><dd>{% if run.start_time %}{{ run.start_time|date:"Y-m-d H:i" }} · {{ tournament.timezone }}{% else %}No time yet{% endif %}</dd></div>
+    {% if run.map %}<div><dt>Map</dt><dd>{{ run.map.name }}</dd></div>{% endif %}
+    <div><dt>Status</dt><dd>{{ run.get_status_display }}</dd></div>
+  </dl>
+  <dl class="run-totals">
+    <div><dt>Score</dt><dd>{% if run.status in run.FINISHED_STATUSES %}{{ run.score }}{% endif %}</dd></div>
+    <div><dt>Adjustment</dt><dd>{% if run.status in run.FINISHED_STATUSES %}{{ run.adjustment }}%{% endif %}</dd></div>
+    <div><dt>Time (mm:ss)</dt><dd>{% if run.status in run.FINISHED_STATUSES %}{{ run.time_display }}{% endif %}</dd></div>
+  </dl>
+  <div class="run-notes">Notes</div>
+  <dl><div><dt>Judge signature</dt></div><div><dt>Team signature</dt></div></dl>
+</section>

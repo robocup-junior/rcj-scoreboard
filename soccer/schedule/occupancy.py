@@ -316,7 +316,7 @@ def _run_seat_spans(tournament) -> dict[int, list]:
             (
                 seat.run.start_time,
                 seat.run.start_time + seat.run.length,
-                f"run {seat.run.pk} ({seat.run.team.name if seat.run.team_id else 'no team'})",
+                f"run {seat.run.number} ({seat.run.team.name if seat.run.team_id else 'no team'})",
             ),
         )
         for seat in seats

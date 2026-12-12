@@ -19,9 +19,7 @@ from rescue.models import RescueRun
 
 
 def run_labels(runs) -> dict[int, str]:
-    """``{run pk: "run 2"}``: a run's place among its team's runs of the stage, by start time;
-    "Line run 2" with the stage's name when the team has runs in more than one stage. Two
-    queries however many runs are asked for."""
+    """Show the tournament number alongside the team's position in the stage."""
     runs = list(runs)
     mine: dict[int, dict[int, list[int]]] = {}
     for team_id, stage_id, pk in (
@@ -35,7 +33,7 @@ def run_labels(runs) -> dict[int, str]:
         stages = mine.get(run.team_id, {})
         in_stage = stages.get(run.stage_id, [])
         number = in_stage.index(run.pk) + 1 if run.pk in in_stage else len(in_stage) + 1
-        label = f"run {number}"
+        label = f"run #{run.number} (team run {number})"
         if any(stage_id != run.stage_id for stage_id in stages):
             label = f"{run.stage.name} {label}"
         out[run.pk] = label
@@ -43,7 +41,7 @@ def run_labels(runs) -> dict[int, str]:
 
 
 def run_label(run) -> str:
-    """ "run 2" (see ``run_labels``)."""
+    """The inspection label for one run."""
     return run_labels([run])[run.pk]
 
 

@@ -250,7 +250,7 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
         team = run.team
         for other in others:
             if other.team_id == team.pk:
-                amber(TEAM, f"{team.name} already has run {other.pk} on {other.field.name}.")
+                amber(TEAM, f"{team.name} already has run {other.number} on {other.field.name}.")
         for match in matches:
             if team.pk in (match.home_team_id, match.away_team_id):
                 amber(TEAM, f"{team.name} already plays {match.code} then.")
@@ -272,7 +272,7 @@ def judge_lines(tournament, users, start, end, held) -> list[str]:
         for user_id in sorted(hold.user_ids & set(users)):
             name = _name(users[user_id])
             if hold.kind == "run":
-                lines.append(f"{name} is already on run {hold.pk} then.")
+                lines.append(f"{name} is already on {hold.label} then.")
             else:
                 lines.append(f"{name} referees {hold.label} then.")
     for name, user_id in seats_overlapping(tournament, users, start, end):
@@ -367,7 +367,7 @@ def _write(request, run, version, start, location, confirm):
         return refuse(verdict.refused)
     if ask:
         return ask_confirm(
-            [f"Run {run.pk}: {line}" for line in ask["lines"]],
+            [f"Run {run.number}: {line}" for line in ask["lines"]],
             strong=ask["strong"],
             kinds=ask["kinds"],
         )
@@ -378,8 +378,8 @@ def _write(request, run, version, start, location, confirm):
     except ValidationError as exc:
         return refuse(exc.messages)
     if start is None:
-        return json_reply({"ok": True, "message": f"Run {run.pk} is unscheduled."})
-    return json_reply({"ok": True, "message": f"Moved run {run.pk}."})
+        return json_reply({"ok": True, "message": f"Run {run.number} is unscheduled."})
+    return json_reply({"ok": True, "message": f"Moved run {run.number}."})
 
 
 def move(api, request, body):
@@ -429,9 +429,9 @@ def shift(api, request, body, minutes):
         if run.pk in versions:
             raise BadRequest("Each run only once.")
         if not _may_move(api, run):
-            return json_reply({"error": f"You may not move run {run.pk}."}, 403)
+            return json_reply({"error": "You may not move this run."}, 403)
         if run.start_time is None:
-            raise BadRequest(f"Run {run.pk} has no start to shift.")
+            raise BadRequest(f"Run {run.number} has no start to shift.")
         versions[run.pk] = row["version"]
         runs.append(run)
     # Every changed run is named at once (``run:<id>`` tokens), nothing is written.
@@ -441,7 +441,7 @@ def shift(api, request, body, minutes):
         run.pk: evaluate_run_move(run, run.start_time + delta, run.field, moving=versions)
         for run in runs
     }
-    refused = [f"Run {pk}: {line}" for pk, v in verdicts.items() for line in v.refused]
+    refused = [f"Run {run.number}: {line}" for run in runs for line in verdicts[run.pk].refused]
     if refused:
         return refuse(refused)
     if body.get("preview"):
@@ -450,7 +450,7 @@ def shift(api, request, body, minutes):
             for pk, v in verdicts.items()
         }
         return json_reply({"ok": True, "levels": levels})
-    warnings = [f"Run {pk}: {line}" for pk, v in verdicts.items() for line in v.lines]
+    warnings = [f"Run {run.number}: {line}" for run in runs for line in verdicts[run.pk].lines]
     strong = any(v.played for v in verdicts.values())
     token = hashlib.sha256(
         json.dumps([minutes, sorted(versions.items()), warnings]).encode()
