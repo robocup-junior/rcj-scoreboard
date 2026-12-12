@@ -6,8 +6,9 @@ As for soccer, the computed ranking is never touched: the Overall still weighs t
 results. An override only changes the place shown, next to an "overridden" mark, and has a
 required reason, an audit entry and "Reset to computed". Both are set on the Ranking page.
 
-Stage rankings are internal. The public sees the Overall ranking while it is published, as it is
-now, so with the places set by hand and the mark, never the reason.
+Stage rankings are internal. The overrides are too, for now: the published Overall ranking shows
+the computed places until publishing the places set by hand is built (the Ranking page and its
+PDF exports show them to the staff).
 """
 
 from core.activity.audit import audit_context
@@ -46,11 +47,10 @@ def stage_overrides(stage) -> dict[int, tuple[int, str]]:
     return {team_id: (place, reason) for team_id, place, reason in rows}
 
 
-def apply(rows, overrides: dict[int, tuple[int, str]], *, reasons: bool = True):
+def apply(rows, overrides: dict[int, tuple[int, str]]):
     """``rows`` (a stage's or the Overall ranking's, best first) with the places set by hand in,
     in display order: by place, a hand-set place before a computed one of the same number, teams
-    without a place last. Sorts and returns ``rows`` itself. ``reasons`` False leaves the reasons
-    out (they are for organizers)."""
+    without a place last. Sorts and returns ``rows`` itself."""
     if not overrides:
         return rows
     for row in rows:
@@ -59,7 +59,7 @@ def apply(rows, overrides: dict[int, tuple[int, str]], *, reasons: bool = True):
             continue
         row.computed_place, row.rank = row.rank, over[0]
         row.overridden = True
-        row.override_reason = over[1] if reasons else ""
+        row.override_reason = over[1]
     rows.sort(key=lambda r: (r.rank is None, r.rank or 0, not r.overridden))
     return rows
 

@@ -192,9 +192,10 @@ finds its default set missing loads that one itself.
 Organizers can set a team's place in a Rescue league's Overall ranking by hand, which adds the
 table `rescue_rescueoveralloverride`. Until the first production deploy the table lives in rescue
 `0001_initial`, not in a new migration, so `migrate` does nothing on a database that already has
-rescue `0001` applied, and the Rescue Ranking page and the public standings of a Rescue league
-then fail on the missing table. Such a database (the Portainer test stack, local demos) is wiped
-(`down -v`) and migrated fresh. Nothing is deployed yet.
+rescue `0001` applied, and the Rescue Ranking page then fails on the missing table. Such a
+database (the Portainer test stack, local demos) is wiped (`down -v`) and migrated fresh. Nothing
+is deployed yet. The places set by hand are for the staff only; the public standings keep the
+computed places.
 
 ## Notes for the CMS import removal (#612)
 

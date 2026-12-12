@@ -1,5 +1,6 @@
 """Organizer overrides of Rescue places (RNK-021): the Overall ranking and a run stage's ranking,
-set on the Ranking page with a reason, audit-logged, marked "overridden" and reset to computed."""
+set on the Ranking page with a reason, audit-logged, marked "overridden" and reset to computed.
+For the staff only: the public standings keep the computed places."""
 
 import pytest
 from auditlog.models import LogEntry
@@ -7,6 +8,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import PlaceOverride
+from core.roles import Cap
+from core.standings_pdf.tables import standings_tables
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueOverallOverride, RescueRun
@@ -129,15 +132,33 @@ def test_a_team_of_another_league_is_refused(client_for, world):
     assert not RescueOverallOverride.objects.exists()
 
 
-def test_the_public_sees_the_overall_place_and_the_mark_but_not_the_reason(
+def test_the_public_and_the_all_standings_pdf_keep_the_computed_overall_place(
     client, client_for, world
 ):
     committee = client_for("rescue.committee")
     _set(committee, world, "overall")
     _post(committee, world, "overall", action="publish_overall")
     html = _public(client, world)
-    assert "data-overridden" in html and REASON not in html
-    assert _bravo_first(html)
+    assert "data-overridden" not in html and REASON not in html
+    assert not _bravo_first(html)
+    world["league"].refresh_from_db()
+    overall = standings_tables(world["league"], None, frozenset(Cap))[0]
+    assert [row[:2] for row in overall.rows] == [["1", "Alpha"], ["2", "Bravo"]]
+
+
+def test_the_staff_pdf_exports_show_the_places_set_by_hand(client_for, world):
+    committee = client_for("rescue.committee")
+    _set(committee, world, "overall")
+    _set(committee, world, "runs", stage=world["stage"].pk)
+    caps = frozenset(Cap)
+    (overall,) = standings_tables(world["league"], None, caps, overall=True)
+    (stage,) = standings_tables(world["league"], world["stage"], caps)
+    for table in (overall, stage):
+        assert [row[:2] for row in table.rows] == [
+            ["1 (overridden, computed 2)", "Bravo"],
+            ["1", "Alpha"],
+        ]
+        assert REASON not in str(table)
 
 
 def test_the_stage_place_is_set_on_the_runs_tab_and_shown_on_the_stage_ranking(client_for, world):
@@ -196,7 +217,11 @@ def test_an_archived_tournament_refuses_overrides(client_for, world):
 def test_a_place_set_by_hand_goes_before_a_computed_one_and_places_an_unranked_team():
     first, second, unranked = (OverallRow(team=TeamFactory.build(pk=pk)) for pk in (1, 2, 3))
     first.rank, second.rank = 1, 2
-    rows = apply([first, second, unranked], {3: (1, "late document")}, reasons=False)
+    rows = apply([first, second, unranked], {3: (1, "late document")})
     assert rows == [unranked, first, second]
-    assert (unranked.rank, unranked.computed_place, unranked.override_reason) == (1, None, "")
+    assert (unranked.rank, unranked.computed_place, unranked.override_reason) == (
+        1,
+        None,
+        "late document",
+    )
     assert first.overridden is False and unranked.overridden is True

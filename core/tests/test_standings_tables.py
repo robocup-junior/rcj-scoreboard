@@ -75,7 +75,8 @@ def test_only_the_stage_ranking_includes_unpublished_rounds(rescue_league):
     (internal,) = standings_tables(rescue_league, stage, HOST)
     assert published.headers == ["Team", "R1"]
     assert published.rows == [["Alpha", "90"]]
-    assert internal.rows[0][:3] == ["1", "Alpha", "290.00"]
+    # The default Line counting: the mean of the normalized best 7, R2 included: (1 + 0.45) / 2.
+    assert internal.rows[0][:3] == ["1", "Alpha", "0.73"]
 
 
 def test_rescue_league_overall_omits_internal_breakdown(rescue_league):

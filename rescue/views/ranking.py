@@ -88,8 +88,17 @@ def _league_tables(league):
         )
 
 
+def _rank(row):
+    """A staff table's place, with the computed one next to a place set by hand."""
+    place = str(row.rank or "—")
+    if row.overridden:
+        place += f" (overridden, computed {row.computed_place or '—'})"
+    return place
+
+
 def _internal_overall(league):
     ranking = compute_overall(league)
+    place_overrides.apply(ranking.rows, place_overrides.overall_overrides(league))
     return Table(
         f"{league.name} · Overall ranking · Internal",
         [
@@ -100,7 +109,7 @@ def _internal_overall(league):
         ],
         [
             [
-                str(row.rank or "—"),
+                _rank(row),
                 row.team.name,
                 *(floatformat(row.values[p.key], 2) for p in ranking.parts),
                 floatformat(row.total, 2) + (" (incomplete)" if row.incomplete else ""),
@@ -133,7 +142,7 @@ def pdf_tables(league, stage, caps, *, overall):
             ["Rank", "Team", "Score", "Time", "Games used"],
             [
                 [
-                    str(row.rank),
+                    _rank(row),
                     row.team.name,
                     floatformat(row.final_score, 2),
                     f"{row.total_time_seconds}s",
