@@ -61,7 +61,7 @@ def test_review_on_the_calendar_selects_highlights_and_shows_the_waiting_items(h
 
     expect(page).to_have_url(re.compile(r"/calendar/\?.*pub="))
     expect(chip(page, "Not published")).to_have_attribute("aria-pressed", "true")
-    expect(chip(page, "Changed since published")).to_have_attribute("aria-pressed", "true")
+    expect(chip(page, "Published, changed since")).to_have_attribute("aria-pressed", "true")
     expect(chip(page, "Published")).to_have_attribute("aria-pressed", "false")
     # The most urgent item: selected, blinking and on screen; the published one greyed.
     card = page.locator(f'[data-calendar-host] [data-key="match:{m.pk}"]')

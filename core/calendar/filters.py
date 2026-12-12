@@ -5,16 +5,16 @@ Three states per chip: shown, greyed, hidden. A discipline chip (``d:soccer``) a
 teams to focus on: what does not involve one of them is greyed, or hidden when "hide the
 others" is on. A match is judged by its own teams; an event by the teams in its scope, so the
 team filter keeps every event tied to the team or to its league, its discipline or the whole
-tournament. The published chips (``Not published``, ``Published``, ``Changed since published``)
-grey what is in none of the states switched on; an item without a publish state (a run) is in
+tournament. The published chips (the publish-state words of ``core.publish.state``: ``Not
+published``, ``Published``, ``Published, changed since``) grey what is in none of the states switched on; an item without a publish state (a run) is in
 none. The field type filter keeps what is on a location of one of the picked types (an item
 on several locations: on one of them); what has no location stays, a room has no type. The
 browser applies the same rules (``static/js/calendar_app.js``): keep the two in step.
 
 Query string: ``hide=d:rescue,l:3``, ``grey=l:4``, ``team=5&team=6``, ``others=hide``,
 ``pub=not,changed``, ``field_type=1v1,line``. ``review=1`` (the publish bar's "Review on the
-calendar") switches on the states that wait for Publish: ``Not published`` and ``Changed since
-published``.
+calendar") switches on the states that wait for Publish: ``Not published`` and ``Published,
+changed since``.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from core.ids import parse_pk
+from core.publish.state import CHANGED, DRAFT, PUBLISHED, STATE_LABELS
 
 SHOW, GREY, HIDE = "show", "grey", "hide"
 _ORDER = {SHOW: 0, GREY: 1, HIDE: 2}
@@ -33,9 +34,9 @@ PUB_CHIPS = {
     "changed": ("changed",),
 }
 PUB_LABELS = {
-    "not": "Not published",
-    "published": "Published",
-    "changed": "Changed since published",
+    "not": STATE_LABELS[DRAFT],
+    "published": STATE_LABELS[PUBLISHED],
+    "changed": STATE_LABELS[CHANGED],
 }
 #: What "Review on the calendar" switches on.
 REVIEW_PUB = ("not", "changed")
