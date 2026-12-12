@@ -1,5 +1,5 @@
 {# Context comes from core.web.context_processors.nav; `tournament` from the scoped view. #}
-{% load wizard_extras nav_extras %}
+{% load wizard_extras %}
 {% with view_name=request.resolver_match.view_name %}
 <div class="side-section">Workspace</div>
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
@@ -59,6 +59,29 @@
         <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
           <span class="icon">📡</span><span>Modules</span>
         </a>
+      {% endif %}
+      {% if "schedule.view" in nav_caps %}
+        <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
+          <span class="icon">▤</span><span>Calendar</span>
+        </a>
+      {% endif %}
+      {% if "mail.send" in nav_caps %}
+        <div class="side-fold" data-nav-node="mail"{% if nav_section_key == 'mail' %} data-nav-current{% endif %}>
+          <div class="side-fold-head">
+            <button type="button" class="side-toggle" aria-expanded="true" aria-controls="side-mail-group"
+                    aria-label="Messages: show or hide its pages"></button>
+            <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">
+              <span class="icon">&#9993;</span><span>Messages</span>
+            </a>
+          </div>
+          <div class="side-mail-group side-fold-body" id="side-mail-group">
+            <a class="side-item nested{% if view_name == 'tournament:mail_compose' %} active{% endif %}" href="{% url 'tournament:mail_compose' slug=tournament.slug %}"><span>Send a message</span></a>
+            <a class="side-item nested{% if view_name == 'tournament:mail_outgoing' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}"><span>Outgoing messages</span></a>
+            <a class="side-item nested{% if view_name == 'tournament:mail_drafts' %} active{% endif %}" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}"><span>Drafts{% if nav_draft_count %} ({{ nav_draft_count }}){% endif %}</span></a>
+            {% if "mail.templates.manage" in nav_caps %}<a class="side-item nested{% if 'mail_template' in view_name %} active{% endif %}" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}"><span>Templates</span></a>{% endif %}
+            {% if "tournament.settings" in nav_caps %}<a class="side-item nested{% if view_name == 'tournament:notification_settings' %} active{% endif %}" href="{% url 'tournament:notification_settings' slug=tournament.slug %}"><span>Notification settings</span></a>{% endif %}
+          </div>
+        </div>
       {% endif %}
     </div>
   </div>
@@ -123,8 +146,8 @@
   </div>
   {% endif %}
 
-  {% if nav_is_staff and not nav_low_role or nav_people or "schedule.view" in nav_caps or "mail.send" in nav_caps %}
-  <div data-nav-node="setup"{% if tournament|is_live %} data-nav-folded{% endif %}>
+  {% if nav_is_staff and not nav_low_role or nav_people or "tournament.settings" in nav_caps or "tournament.activity.view" in nav_caps %}
+  <div data-nav-node="setup">
     <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-setup">
       Tournament setup
       {% if nav_application_count %}<span class="side-badge" title="Waiting for approval ({{ nav_application_count }})">{{ nav_application_count }}</span>{% endif %}
@@ -145,11 +168,6 @@
           <span class="icon">&#9881;&#xFE0E;</span><span>Settings</span>
         </a>
       {% endif %}
-      {% if "schedule.view" in nav_caps %}
-        <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
-          <span class="icon">▤</span><span>Calendar</span>
-        </a>
-      {% endif %}
       {% if nav_is_staff and not nav_low_role %}
       <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
         <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>{% if "teams" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
@@ -168,7 +186,7 @@
 
       {% endif %}
 
-      {# People and Messages fold like the sport groups (nav.js); the folded People row shows the applications badge. #}
+      {# The folded People row shows the applications badge. #}
       {% if nav_people %}
         <div class="side-fold" data-nav-node="people"{% if nav_section_key == 'people' %} data-nav-current{% endif %}>
           <div class="side-fold-head">
@@ -183,24 +201,6 @@
               <a class="side-item nested{% if item.active %} active{% endif %}" href="{{ item.url }}"><span>{{ item.label }}</span>{% if item.badge %}<span class="side-badge" title="Waiting for approval ({{ item.badge }})">{{ item.badge }}</span>{% endif %}</a>
             {% endfor %}
           </div>
-        </div>
-      {% endif %}
-      {% if "mail.send" in nav_caps %}
-        <div class="side-fold" data-nav-node="mail"{% if nav_section_key == 'mail' %} data-nav-current{% endif %}>
-        <div class="side-fold-head">
-          <button type="button" class="side-toggle" aria-expanded="true" aria-controls="side-mail-group"
-                  aria-label="Messages: show or hide its pages"></button>
-          <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">
-            <span class="icon">&#9993;</span><span>Messages</span>
-          </a>
-        </div>
-        <div class="side-mail-group side-fold-body" id="side-mail-group">
-          <a class="side-item nested{% if view_name == 'tournament:mail_compose' %} active{% endif %}" href="{% url 'tournament:mail_compose' slug=tournament.slug %}"><span>Send a message</span></a>
-          <a class="side-item nested{% if view_name == 'tournament:mail_outgoing' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}"><span>Outgoing messages</span></a>
-          <a class="side-item nested{% if view_name == 'tournament:mail_drafts' %} active{% endif %}" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}"><span>Drafts{% if nav_draft_count %} ({{ nav_draft_count }}){% endif %}</span></a>
-          {% if "mail.templates.manage" in nav_caps %}<a class="side-item nested{% if 'mail_template' in view_name %} active{% endif %}" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}"><span>Templates</span></a>{% endif %}
-          {% if "tournament.settings" in nav_caps %}<a class="side-item nested{% if view_name == 'tournament:notification_settings' %} active{% endif %}" href="{% url 'tournament:notification_settings' slug=tournament.slug %}"><span>Notification settings</span></a>{% endif %}
-        </div>
         </div>
       {% endif %}
       {% if "tournament.activity.view" in nav_caps %}

@@ -210,7 +210,8 @@ def test_tournament_sidebar_for_host(client, tournament, league, stage):
     tree, setup = rest.split('id="nav-setup"', 1)
     assert reverse("soccer:results_entry", kwargs=slug) in quick
     assert reverse("tournament:referee_list", kwargs=slug) in setup
-    assert reverse("tournament:mail_outgoing", kwargs=slug) in setup
+    assert reverse("tournament:mail_outgoing", kwargs=slug) in quick
+    assert reverse("tournament:calendar", kwargs=slug) in quick
     assert reverse("soccer:dashboard_jump_to_match", kwargs=slug) not in aside
     detail = reverse("tournament:league_detail", kwargs={**slug, "abbrev": league.abbrev})
     assert detail in tree

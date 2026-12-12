@@ -17,7 +17,7 @@ def test_pin_stage_and_unpin_after_reloading(host_page, smoke):
     pins = page.locator("#nav-pinned")
     page.locator(f'[aria-controls="nav-league-{smoke.league.pk}"]').click()
     label = f"{smoke.league.abbrev} · {smoke.stage.name}"
-    stage = page.locator(f'[data-pin-key="stage-{smoke.stage.pk}"]')
+    stage = page.locator(f'#nav-leagues [data-pin-key="stage-{smoke.stage.pk}"]')
     stage.hover()
     page.get_by_role("button", name=f"Pin {label}", exact=True).click()
     expect(pins.get_by_role("link")).to_have_attribute("href", stage.get_attribute("href"))

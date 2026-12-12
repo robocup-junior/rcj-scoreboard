@@ -54,27 +54,20 @@ def tournament_timezone(parser, token):
     return _TournamentTimezoneNode(nodelist)
 
 
-@register.filter
-def is_live(tournament):
-    """The tournament's dates in its own time zone."""
-    from datetime import datetime
-
-    from core.models import tournament_tz
-    from core.web.landing import tournament_status
-
-    today = datetime.now(tournament_tz(tournament)).date()
-    return tournament_status(tournament, today)[0] == "live"
-
-
 @register.inclusion_tag("tournament/_running_banner.html", takes_context=True)
 def running_banner(context, tournament):
     """Names the other active tournaments (``live_tournaments``) the caller may see, so they
     notice working in the wrong one. Only for a caller who can change something here (any
     staff capability, the shell's ``nav_caps``); none for the public or read-only view, and
     none in an archived tournament: it is read-only."""
-    from core.web.landing import live_tournaments
+    from datetime import datetime
+
+    from core.models import tournament_tz
+    from core.web.landing import live_tournaments, tournament_status
 
     if tournament.is_archived or not context.get("nav_caps"):
         return {}
     others = [t for t in live_tournaments(context["request"].user) if t.pk != tournament.pk]
-    return {"tournament": tournament, "others": others, "here_live": is_live(tournament)}
+    today = datetime.now(tournament_tz(tournament)).date()
+    here_live = tournament_status(tournament, today)[0] == "live"
+    return {"tournament": tournament, "others": others, "here_live": here_live}

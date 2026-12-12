@@ -204,18 +204,19 @@ Archived tournaments show existing pins read-only.
 
 The tournament sidebar has three main sections, in this order (#284).
 
-1. **Quick access** puts Dashboard, Enter results for soccer and the caller’s
-   own assignments and application first.
-2. **Leagues** holds the sport tree, including each sport’s tools. Hosts
+1. **Quick access** puts Dashboard, Enter results for soccer and the caller's
+   own assignments and application first. Calendar and Messages (D-NAV-02-1)
+   follow so an organizer can check the schedule and contact teams during play.
+2. **Leagues** holds the sport tree, including each sport's tools. Hosts
    choose, reorder, edit and delete leagues on the dashboard (#261).
-3. **Tournament setup** holds the setup wizard, settings, Calendar, the
-   team list, the referee roster, People and Messages (D-NAV-02-1), Activity
-   and the tournament-wide tools. It starts folded on tournament days in the
-   tournament’s time zone. The folded header shows pending applications.
+3. **Tournament setup** holds the setup wizard, settings, the team list,
+   the referee roster, People, Activity and the tournament-wide tools.
+   The folded header shows pending applications.
 
-Each section uses the sport tree’s fold controls and browser memory. A saved
-choice takes precedence over the default. The current page opens its section
-and any enclosing group. Omit sections with no links for the caller.
+All three sections start open, including on tournament days. Each uses the
+sport tree's fold controls and remembers the choice in the browser. The
+current page opens its section and any enclosing group. Omit sections with
+no links for the caller.
 
 The People and Messages groups fold like the sport groups below
 (`.side-fold`, a `.side-toggle` beside the parent link, `data-nav-node`,

@@ -37,7 +37,7 @@ def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke):
         expect(sidebar.get_by_role("link", name=name, exact=False)).to_have_count(0)
 
 
-def test_live_setup_remembers_the_fold_and_opens_to_the_current_page(host_page, smoke):
+def test_live_setup_only_folds_by_choice_and_keeps_messages_accessible(host_page, smoke):
     """The browser remembers section choices and reveals the current nested link on load."""
     tournament = smoke.tournament
     tournament.start_date = tournament.end_date = timezone.localdate(
@@ -50,13 +50,14 @@ def test_live_setup_remembers_the_fold_and_opens_to_the_current_page(host_page, 
     host_page.goto(reverse("tournament:dashboard", kwargs=slug))
     toggle = host_page.locator('[aria-controls="nav-setup"]')
     setup = host_page.locator("#nav-setup")
-    expect(setup).to_be_hidden()
-    expect(toggle.locator(".side-badge")).to_be_visible()
+    expect(setup).to_be_visible()
     toggle.click()
     host_page.reload()
-    expect(setup).to_be_visible()
+    expect(setup).to_be_hidden()
+    expect(toggle.locator(".side-badge")).to_be_visible()
 
     host_page.locator('[aria-controls="side-mail-group"]').click()
-    toggle.click()
+    host_page.locator('[aria-controls="nav-quick"]').click()
     host_page.goto(reverse("tournament:mail_outgoing", kwargs=slug))
-    expect(setup.locator("#side-mail-group a.active")).to_be_visible()
+    expect(host_page.locator("#side-mail-group a.active")).to_be_visible()
+    expect(setup).to_be_hidden()
