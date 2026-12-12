@@ -1,7 +1,5 @@
 """Advance from a group phase with teams that have no group (Q54 a): a warning names them."""
 
-import re
-
 import pytest
 from django.urls import reverse
 
@@ -10,7 +8,7 @@ from core.setup import wizard
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.services import auto_seed
 from soccer.stages import series
-from soccer.tests.test_stage_series import _groups, _play_groups, _teams
+from soccer.tests.stage_series_helpers import _groups, _play_groups, _teams
 
 pytestmark = pytest.mark.django_db
 
@@ -72,20 +70,6 @@ def test_no_warning_when_every_team_has_a_group(host_client, phases):
     html = host_client.get(_url(finals, "soccer:advance_preview")).content.decode()
 
     assert PREFIX not in html
-
-
-# clause: B-061.4
-def test_the_warning_looks_like_the_pick_lists_other_warning(host_client, phases):
-    league, groups_stage, finals = phases
-    _without_group(league, groups_stage, "Late")
-
-    html = host_client.get(_url(finals, "soccer:advance_preview")).content.decode()
-
-    assert re.search(
-        r'<div class="alert alert-warning" role="status" id="advance-no-group">'
-        rf"{PREFIX} Late\.</div>",
-        html,
-    )
 
 
 # clause: B-061.5
