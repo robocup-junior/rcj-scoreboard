@@ -218,7 +218,8 @@ def _counted_items(tournament) -> dict:
 
     Notifications only concern published matches, but a reminder rule is set up before the
     schedule is published: placed matches that are not published yet count too, so a league
-    with 72 placed matches does not read "(0)"."""
+    with 72 placed matches does not read "(0)". A match with no team yet counts for nobody, as
+    after Publish."""
     from core.visibility import Visibility
     from soccer.models import Match
 
@@ -232,6 +233,7 @@ def _counted_items(tournament) -> dict:
         Match.objects.filter(
             stage__league__tournament=tournament, is_bye=False, scheduled_start__isnull=False
         )
+        .exclude(home_team__isnull=True, away_team__isnull=True)
         .exclude(visibility=Visibility.PUBLISHED)
         .select_related("stage__league")
     )
@@ -241,7 +243,7 @@ def _counted_items(tournament) -> dict:
             rule_key,
             item_providers.Item(
                 key=rule_key,
-                scope=("team", match.home_team_id or match.away_team_id or 0),
+                scope=("team", match.home_team_id or match.away_team_id),
                 title="",
                 start=match.scheduled_start,
                 fp={},

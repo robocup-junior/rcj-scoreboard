@@ -79,6 +79,16 @@ def test_the_count_includes_placed_matches_that_are_not_published(host_client, s
         for _ in range(3)
     ]
     MatchFactory(stage=stage, scheduled_start=None, visibility="internal")  # not placed
+    # A placed match with no team yet (a knockout slot): no team gets a notice for it, before
+    # Publish or after, so it does not count.
+    MatchFactory(
+        stage=stage,
+        scheduled_start=start,
+        field=field,
+        visibility="internal",
+        home_team=None,
+        away_team=None,
+    )
     data = _get(host_client, started, category="match", level=f"l:teams:{league.pk}")
     assert data["line"] == "every Match of Soccer Infrared (3)"
     assert data["count"] == 3
