@@ -43,6 +43,9 @@ table in step with that test's expectations by hand when either changes.
 - **Event blocks** keep their yes/no `public` flag: *public* means published here. Only
   information blocks depend on it; lunch and Avoid events always show on team calendars.
 - **Standings and results are public** and never hidden by visibility (live updates come later).
+  One exception: a soccer knockout stage's ranking (its places) stays internal until the
+  league's final ranking is published; until then the public pages say it shows once published,
+  and only the people who may publish it see it (decided 2026-12-11, S08b).
 - **Stage completion is derived** from the matches (`core.stage_summary`, the award ranking).
   `Stage.status` is no longer read for Soccer. Rescue still reads it (V6), so the column stays.
 - **Staff** (organizers and committees) see everything on their pages.

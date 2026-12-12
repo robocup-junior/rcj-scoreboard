@@ -349,14 +349,20 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         if featured is not None:
             ctx["featured_stage"] = featured
             if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
+                ctx.update(final_ranking_context(self.league, self.staff.caps(self.league)))
                 featured_ranking = ranking.final_ranking(featured)
                 featured_ranking = place_overrides.apply_to_ranking(
                     featured_ranking,
                     place_overrides.shown_for(featured, self.staff.caps(self.league)),
                 )
-                ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None
-                ctx["final_ready"] = bool(featured_ranking.complete and featured is stages[-1])
-                ctx.update(final_ranking_context(self.league, self.staff.caps(self.league)))
+                # Internal until the final ranking is published (S08b): the panel says so.
+                if not ctx["final_visible"]:
+                    ctx["ranking_hidden"] = featured_ranking.has_results
+                else:
+                    ctx["featured_ranking"] = (
+                        featured_ranking if featured_ranking.has_results else None
+                    )
+                    ctx["final_ready"] = bool(featured_ranking.complete and featured is stages[-1])
                 ctx["unpublished_ranking_change"] = (
                     ctx["can_publish_overall"]
                     and featured is stages[-1]
