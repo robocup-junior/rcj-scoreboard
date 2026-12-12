@@ -148,6 +148,18 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the badges release
+
+Badges have kinds (with a colour band or artwork), hosts add other badges for people with no
+role, and the badge size is set per tournament. Until the first production deploy the change
+lives in core `0001_initial`, not in a new migration: it creates `BadgeKind`, `CustomBadge` and
+`BadgeLayout`. `migrate` does nothing on a database that already has core `0001` applied, and the
+badge pages then fail on the missing tables. Wipe it (`down -v`) and migrate fresh.
+
+The PDF is drawn on the server with ReportLab, in Source Sans Pro (from the
+`font-source-sans-pro` package) and the built-in CJK fonts; the image has no extra system
+packages to install.
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy

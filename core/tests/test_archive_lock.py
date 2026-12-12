@@ -59,6 +59,7 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        "tournament:badge_sample",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:referee_detail",  # forwards to the person's page, or the read-only page
@@ -378,6 +379,13 @@ LOCKED = frozenset(
         "tournament:event_category_delete",
         "tournament:contact_kinds",
         "tournament:contact_kind_delete",
+        "tournament:badge_setup",
+        "tournament:badge_kind_create",
+        "tournament:badge_kind_edit",
+        "tournament:badge_kind_delete",
+        "tournament:custom_badge_create",
+        "tournament:custom_badge_edit",
+        "tournament:custom_badge_delete",
         "tournament:team_event_edit",
         "tournament:team_event_cancel",
         "tournament:team_event_reinstate",
@@ -404,6 +412,8 @@ ALLOWED = {
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
     "tournament:event_plan": "computes where calendar items would go; writes nothing",
     "tournament:event_probe": "computes the warnings of proposed calendar items; writes nothing",
+    "tournament:team_badges_pdf": "renders a PDF of the picked badges; writes nothing",
+    "tournament:people_badges_pdf": "renders a PDF of the picked badges; writes nothing",
 }
 
 # What each root-mounted route does to an archived tournament's data.

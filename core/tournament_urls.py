@@ -11,6 +11,8 @@ from core.views import (
     application_retract,
     applications,
     audience,
+    badge_pdfs,
+    badge_setup,
     calendar,
     calendar_api,
     catigoal_import,
@@ -207,6 +209,7 @@ referee_patterns = [
 # (``applications*``).
 people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
+    path("badges.pdf", badge_pdfs.PeopleBadgesPdfView.as_view(), name="people_badges_pdf"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
@@ -408,6 +411,32 @@ urlpatterns = [
         event_categories.EventCategoryDeleteView.as_view(),
         name="event_category_delete",
     ),
+    path("badges/", badge_setup.BadgeSetupView.as_view(), name="badge_setup"),
+    path("badges/sample.pdf", badge_setup.BadgeSampleView.as_view(), name="badge_sample"),
+    path("badges/kinds/new/", badge_setup.BadgeKindCreateView.as_view(), name="badge_kind_create"),
+    path(
+        "badges/kinds/<int:pk>/edit/",
+        badge_setup.BadgeKindUpdateView.as_view(),
+        name="badge_kind_edit",
+    ),
+    path(
+        "badges/kinds/<int:pk>/delete/",
+        badge_setup.BadgeKindDeleteView.as_view(),
+        name="badge_kind_delete",
+    ),
+    path(
+        "badges/other/new/", badge_setup.CustomBadgeCreateView.as_view(), name="custom_badge_create"
+    ),
+    path(
+        "badges/other/<int:pk>/edit/",
+        badge_setup.CustomBadgeUpdateView.as_view(),
+        name="custom_badge_edit",
+    ),
+    path(
+        "badges/other/<int:pk>/delete/",
+        badge_setup.CustomBadgeDeleteView.as_view(),
+        name="custom_badge_delete",
+    ),
     path(
         "contact-kinds/",
         contact_kinds.ContactKindsView.as_view(),
@@ -461,6 +490,7 @@ urlpatterns = [
         name="team_event_people",
     ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
+    path("teams/badges.pdf", badge_pdfs.TeamBadgesPdfView.as_view(), name="team_badges_pdf"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("people/", include(people_patterns)),

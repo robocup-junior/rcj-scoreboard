@@ -301,6 +301,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
         "tournament:person_create",
         "tournament:people_inline_assign",
+        "tournament:people_badges_pdf",
     },
     "CapabilityRequiredMixin(STAFF_GRANT)": {
         "tournament:applications",
@@ -374,6 +375,14 @@ EXPECTED_GATES = {
         "tournament:join_link_new",
         "tournament:join_link_edit",
         "tournament:contact_kinds",
+        "tournament:badge_setup",
+        "tournament:badge_sample",
+        "tournament:badge_kind_create",
+        "tournament:badge_kind_edit",
+        "tournament:badge_kind_delete",
+        "tournament:custom_badge_create",
+        "tournament:custom_badge_edit",
+        "tournament:custom_badge_delete",
         "tournament:contact_kind_delete",
         "tournament:archive",
         "tournament:delete",
@@ -482,6 +491,7 @@ EXPECTED_GATES = {
         "tournament:referee_matches",
         "tournament:team_list",
         "tournament:team_list_all",
+        "tournament:team_badges_pdf",
     },
     "RegionAdminRequiredMixin": {
         "core:catigoal_import",
