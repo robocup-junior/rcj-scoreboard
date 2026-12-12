@@ -171,6 +171,25 @@ def test_a_copy_preview_marks_the_form_unsaved_only_when_the_host_changed_it(
     assert not mine.stages.exists()
 
 
+@pytest.mark.parametrize(("typed", "marked"), [(False, False), (True, True)])
+def test_add_stage_then_remove_marks_the_form_unsaved_only_when_the_host_changed_it(
+    host_client, two_leagues, typed, marked
+):
+    # Add stage, then Remove on the new row: SR's untouched pre-filled "Swiss" is back as it was,
+    # and the wizard bar's Continue must not save it.
+    mine, _ = two_leagues
+    data = _posted_by(host_client.get(_url(mine.tournament)).content.decode(), mine)
+    if typed:
+        data["s.SR.0.name"] = "Opening"
+    added = host_client.post(_url(mine.tournament), {**data, "add_stage": "SR"}).content.decode()
+    data = _posted_by(added, mine)
+    page = host_client.post(_url(mine.tournament), {**data, "remove_row": "SR.1"}).content.decode()
+    assert "s.SR.1.name" not in _posted_by(page, mine)
+    form = re.search(rf'<form [^>]*id="series-form-{mine.pk}"[^>]*>', page).group(0)
+    assert ("data-wizard-unsaved" in form) is marked
+    assert not mine.stages.exists()
+
+
 def test_finals_follow_the_entries_of_a_populated_first_stage(host_client, tournament):
     # 16 league teams, but the saved Swiss plays with 4 entries: "Add stage" suggests the Final
     # (up to 5 teams), not the bracket of 4 for 16.

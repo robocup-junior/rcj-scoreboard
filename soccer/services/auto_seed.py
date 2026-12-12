@@ -184,23 +184,34 @@ def _detect_cut_tie(rows, *, n, fallback="resolved_by_fallback"):
     return [r.team for r in rows[start:end]]
 
 
-def _detect_group_cut_ties(rows, group_of, *, cut):
+def _detect_group_cut_ties(rows, group_of, *, cut, across=()):
     """The tie at the cut *inside* a group phase: in some group, the last team above the cut
     and the first below it are level on the configured criteria and the fallback ordered them.
 
     The merged ranking of a group phase lists the groups' firsts, then their seconds, so
     ``_detect_cut_tie`` never sees two teams of one group side by side; this looks at each
     group on its own, cut after the teams it has above the cut (``cut / groups`` each, or one
-    more for the groups whose next place makes it, e.g. 3 groups into 4). Returns the teams of
-    every such run, or ``[]``.
+    more for the groups whose next place makes it, e.g. 3 groups into 4).
+
+    ``across`` is the tie between groups at the cut (``_detect_cut_tie`` on the merged
+    ranking). Each of its teams stands for its group's place, so a team level with it inside
+    its group is in the tie too, in the groups whose place falls below the cut as well (3 groups
+    into 4, the runners-up level across groups: each group's runner-up may be the next team).
+    Returns the teams of every such run, or ``[]``.
     """
     by_group: dict = {}
     for row in rows:
         by_group.setdefault(group_of[row.team.pk], []).append(row)
     above_cut = Counter(group_of[row.team.pk] for row in rows[:cut])
+    level = {team.pk for team in across}
     tied = []
     for group, members in by_group.items():
-        tied += _detect_cut_tie(members, n=above_cut[group], fallback="group_fallback")
+        cuts = {above_cut[group]}
+        for i, row in enumerate(members):
+            if row.team.pk in level:
+                cuts |= {i, i + 1}  # the places just above and below it in its group
+        for n in sorted(cuts - {0}):
+            tied += _detect_cut_tie(members, n=n, fallback="group_fallback")
     return tied
 
 
@@ -344,7 +355,7 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     if cut and _is_grouped(source) and _group_first(target):
         # The tie between groups and the one inside a group can overlap: show both.
         group_of = dict(source.entries.values_list("team_id", "group"))
-        inside = _detect_group_cut_ties(rows, group_of, cut=cut)
+        inside = _detect_group_cut_ties(rows, group_of, cut=cut, across=tied)
         rank = {row.team.pk: row.rank for row in rows}
         tied = sorted({t.pk: t for t in [*tied, *inside]}.values(), key=lambda t: rank[t.pk])
     snapshot = None

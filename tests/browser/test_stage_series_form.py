@@ -46,6 +46,12 @@ def test_top_k_of_each_group_is_offered_only_after_a_group_phase(host_page, smok
         re.compile(r"\bd-none\b")
     )
     expect(best).to_be_checked()
+    # Add stage, then Remove: the page is drawn again from the post, and the row still knows.
+    host_page.locator("#add-stage-SER").click()
+    remove = block.locator('button[name="remove_row"][value="SER.2"]')
+    remove.click()
+    expect(remove).to_have_count(0)
+    expect(best).to_be_checked()
     pick(block.locator('[id="s.SER.0.kind"]'), value="group")
     expect(top).to_be_enabled()
     # Back after a group phase, the row takes the top 2 of each group again, also on Save.
@@ -54,19 +60,6 @@ def test_top_k_of_each_group_is_offered_only_after_a_group_phase(host_page, smok
     league.tournament.refresh_from_db()
     meta = wizard.series_meta(league.tournament)[str(league.stages.get(name="Next").pk)]
     assert (meta["intake"], meta["k"]) == (series.GROUP_TOP, 2)
-
-
-def test_add_stage_then_remove_keeps_the_last_round_tick(host_page, smoke):
-    league = LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series", order=9)
-    series.apply_series(league, [series.Row(name="Swiss", kind=series.SWISS, last=True)])
-    block = _open(host_page, smoke)
-    box = block.locator('input[type="checkbox"][name="s.SER.0.last"]')
-    expect(box).to_be_checked()
-    host_page.locator("#add-stage-SER").click()
-    remove = block.locator('button[name="remove_row"][value="SER.1"]')
-    remove.click()
-    expect(remove).to_have_count(0)
-    expect(box).to_be_checked()
 
 
 @pytest.mark.ledger("H-N63")

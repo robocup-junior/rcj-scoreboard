@@ -123,7 +123,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                     # league's form is marked: the wizard bar posts marked forms on Continue, and
                     # an untouched league must not save its pre-filled first row.
                     "unsaved": league.abbrev
-                    in (self.posted or {} if self.unsaved is None else self.unsaved),
+                    in ((self.posted or {}) if self.unsaved is None else self.unsaved),
                 }
             )
         ctx.update(
@@ -168,7 +168,12 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 # "Remove" drops a new row from the page only; nothing is saved until Save.
                 del rows[int(index)]
             self.focus = f"add-stage-{abbrev}"
-            return self._show({a: r for a, r in posted.items() if r}, {})
+            shown = {a: r for a, r in posted.items() if r}
+            # Back to what the page shows untouched (Add stage, then Remove): not marked unsaved,
+            # or the wizard bar's Continue would save a first row nobody confirmed.
+            league = next(lg for lg in leagues if lg.abbrev == abbrev)
+            self.unsaved = {a for a in shown if a != abbrev or series.edited(league, shown[a])}
+            return self._show(shown, {})
         selected = request.POST.get("save_league")
         if selected:
             leagues = [lg for lg in leagues if lg.abbrev == selected]

@@ -234,7 +234,6 @@ def test_add_then_remove_keeps_the_last_round_tick_of_the_row_before(host_client
 # -- the finals suggested after Swiss or round robin follow the teams (F06, X03) ---------------
 
 
-@pytest.mark.parametrize("kind", [series.SWISS, series.ROUND_ROBIN])
 @pytest.mark.parametrize(
     ("teams", "expected"),
     [
@@ -246,11 +245,21 @@ def test_add_then_remove_keeps_the_last_round_tick_of_the_row_before(host_client
         (9, ("4", True)),  # more: Semi-finals, Final and third-place match
     ],
 )
-def test_add_stage_after_swiss_or_round_robin_suggests_the_finals_for_the_teams(
-    kind, teams, expected
-):
-    row = series.next_row([series.Row(name="First", kind=kind)], teams)
+def test_add_stage_after_swiss_suggests_the_finals_for_the_teams(teams, expected):
+    row = series.next_row([series.Row(name="Swiss", kind=series.SWISS)], teams)
     assert (row.kind, row.size, series.third_for(row)) == (series.KNOCKOUT, *expected)
+
+
+def test_add_stage_after_a_round_robin_suggests_the_finals_a_swiss_would():
+    # X03: 5 teams the Final, 6 the Final and the third-place match, 9 the bracket of 4.
+    for teams in (5, 6, 9):
+        rr = series.next_row([series.Row(name="RR", kind=series.ROUND_ROBIN)], teams)
+        swiss = series.next_row([series.Row(name="Swiss", kind=series.SWISS)], teams)
+        assert (rr.kind, rr.size, series.third_for(rr)) == (
+            series.KNOCKOUT,
+            swiss.size,
+            series.third_for(swiss),
+        )
 
 
 def test_add_stage_after_a_group_phase_still_suggests_the_bracket_of_4():

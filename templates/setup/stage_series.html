@@ -94,6 +94,8 @@
             {% if not item.first %}
               {# A knockout has no intake choice: it takes its size, tier by tier (S04). #}
               <div class="row g-2 mt-1" data-for="swiss round_robin group" data-intake{% if row.kind == "knockout" %} hidden{% endif %}>
+                {# Set by the page script when it switched "the top K of each group" to "the best N"; posted so Add stage, Remove and a refused Save keep it. #}
+                <input type="hidden" name="{{ prefix }}group_top_was" value="{% if row.group_top_was %}1{% endif %}">
                 <div class="col-md-5">
                   <div class="form-label">Teams come from the stage before</div>
                   {% picklist prefix|add:"intake" intakes selected=row.intake single=True submit=False label="Teams come from the stage before" id=prefix|add:"intake" %}
@@ -174,7 +176,9 @@
     }
     // "The top K of each group" is offered only after a group phase; otherwise "the best N".
     // A row switched to "the best N" that way goes back to "the top K" when the group phase
-    // returns, unless the host picked an intake in between.
+    // returns, unless the host picked an intake in between. The mark is a hidden field, so it
+    // survives the page being redrawn by Add stage, Remove or a refused Save.
+    function topWas(row) { return row.querySelector('[name$=".group_top_was"]'); }
     function syncIntake(row) {
       var top = row && row.querySelector('[name$=".intake"][value="group_top"]');
       if (!top) { return; }
@@ -188,12 +192,12 @@
         best.checked = true;
         best.dispatchEvent(new Event('change', {bubbles: true}));
         // After the event: the row's own listener drops the mark on any intake change.
-        row.dataset.groupTopWas = '1';
-      } else if (offered && row.dataset.groupTopWas && best.checked) {
+        topWas(row).value = '1';
+      } else if (offered && topWas(row).value && best.checked) {
         top.checked = true;
         top.dispatchEvent(new Event('change', {bubbles: true}));
       }
-      if (offered) { delete row.dataset.groupTopWas; }
+      if (offered) { topWas(row).value = ''; }
     }
     function nextRow(row) {
       var rows = Array.prototype.slice.call(row.form.querySelectorAll('[data-stage-row]'));
@@ -215,7 +219,7 @@
         if (/\.kind$/.test(name)) { sync(row); syncThird(row); syncName(row); syncIntake(nextRow(row)); syncLast(row); }
         else if (/\.size$/.test(name)) { syncThird(row); syncLast(row); }
         else if (/\.last$/.test(e.target.name)) { e.target.removeAttribute('data-auto'); }
-        else if (/\.intake$/.test(name)) { delete row.dataset.groupTopWas; }
+        else if (/\.intake$/.test(name)) { var was = topWas(row); if (was) { was.value = ''; } }
       });
       var nameInput = row.querySelector('[data-stage-name-default]');
       if (nameInput) { nameInput.addEventListener('input', function () { nameInput.dataset.typed = '1'; }); }

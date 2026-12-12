@@ -290,9 +290,7 @@ def test_next_stage_after_swiss_suggests_the_finals_for_its_teams(
 @pytest.mark.parametrize(
     ("teams", "groups", "expected"),
     [
-        (5, 0, ("2", False)),  # round robin of 5: the Final, 1st v 2nd only
-        (6, 0, ("2", True)),  # of 6: the Final and the third-place match
-        (9, 0, ("4", True)),  # of 9: Semi-finals, Final and third-place match
+        (6, 0, ("2", True)),  # round robin of 6: the Final and the third-place match
         (6, 2, ("4", True)),  # a group phase still suggests the bracket of 4
     ],
 )

@@ -118,6 +118,10 @@ class Row:
     #: A saved stage's active entries, when it has any: the teams it plays with. Not posted; read
     #: by ``count_entries``.
     entered: int | None = None
+    #: The page switched this row's "top K of each group" to "the best N" when the stage before
+    #: stopped being a group phase, and switches it back if it becomes one again. Page state
+    #: only: posted and shown again, never saved.
+    group_top_was: bool = False
     errors: list[str] = field(default_factory=list)
 
 
@@ -223,6 +227,7 @@ def parse_rows(post, abbrev: str) -> list[Row]:
             last=(get("last") == "1") if get("last_seen") == "1" else None,
             intake=get("intake", BEST_N),
             n=number("n"),
+            group_top_was=get("group_top_was") == "1",
         )
         if row.kind == KNOCKOUT:
             # A knockout has no intake choice and takes exactly its size (the boxes are hidden).
