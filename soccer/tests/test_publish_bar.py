@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.publish import bar as publish_bar
 from core.publish import items as publish_items
 from core.setup.todo import tournament_todo
-from soccer.tests import test_publish_changes as _base
+from soccer.tests import publish_changes_helpers as _base
 
 world = _base.world  # the fixture of the publish tests
 publish, resave = _base.publish, _base.resave

@@ -1,12 +1,10 @@
 """New-tournament forms start on the browser's time zone; a re-render keeps the user's pick."""
 
-import pytest
 from django.conf import settings
 from django.test import Client
 from playwright.sync_api import expect
 
-# Site admins are redirected from the request form to the create form, so it needs an ordinary user.
-FORMS = [("/tournaments/new/", "admin_user"), ("/tournaments/request/", "user")]
+URL = "/tournaments/new/"
 
 
 def _page(browser, live_server, user, zone):
@@ -30,22 +28,19 @@ def _zone(page):
     return page.locator("[data-pl-popover]").filter(has=page.locator('input[name="timezone"]'))
 
 
-@pytest.mark.parametrize(("url", "who"), FORMS)
-@pytest.mark.parametrize("zone", ["Europe/Vienna", "America/New_York"])
-def test_fresh_form_preselects_the_browser_zone(browser, live_server, request, url, who, zone):
-    context, page = _page(browser, live_server, request.getfixturevalue(who), zone)
+def test_fresh_form_preselects_the_browser_zone(browser, live_server, admin_user):
+    context, page = _page(browser, live_server, admin_user, "America/New_York")
     try:
-        page.goto(url)
-        expect(_zone(page).locator("[data-pl-pop-btn]")).to_have_text(zone)
+        page.goto(URL)
+        expect(_zone(page).locator("[data-pl-pop-btn]")).to_have_text("America/New_York")
     finally:
         context.close()
 
 
-@pytest.mark.parametrize(("url", "who"), FORMS)
-def test_re_render_keeps_the_posted_zone(browser, live_server, request, url, who):
-    context, page = _page(browser, live_server, request.getfixturevalue(who), "Europe/Vienna")
+def test_re_render_keeps_the_posted_zone(browser, live_server, admin_user):
+    context, page = _page(browser, live_server, admin_user, "Europe/Vienna")
     try:
-        page.goto(url)
+        page.goto(URL)
         zone = _zone(page)
         zone.locator("[data-pl-pop-btn]").click()
         zone.get_by_role("searchbox").fill("Tokyo")

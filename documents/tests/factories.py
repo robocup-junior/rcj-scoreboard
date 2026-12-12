@@ -235,19 +235,6 @@ def first_document(league):
     return Document.objects.filter(league=league).order_by("order", "id").first()
 
 
-def first_document_pk(league):
-    """The pk of the league's first document, or 0 (no such document) when it has none."""
-    from documents.models import Document
-
-    return (
-        Document.objects.filter(league=league)
-        .order_by("order", "id")
-        .values_list("pk", flat=True)
-        .first()
-        or 0
-    )
-
-
 REQUIRED_TEXT_QUESTION = {
     "question_id": "q_text",
     "type": "input",

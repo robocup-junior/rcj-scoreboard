@@ -436,9 +436,8 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
         (today's tick, now in the dialog)."""
         event = self.event
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        lead = (
-            f"{event.starts_at.astimezone(tz):%A %-d %B, %H:%M} \u00b7 {event.get_kind_display()}"
-        )
+        starts = event.starts_at.astimezone(tz)
+        lead = f"{starts:%A} {starts.day} {starts:%B, %H:%M} \u00b7 {event.get_kind_display()}"
         if event.place_label:
             lead += f" \u00b7 {event.place_label}"
         foreign = unschedulable_leagues(

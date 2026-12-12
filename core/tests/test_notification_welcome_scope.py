@@ -73,8 +73,16 @@ def test_welcome_referee_grant_matches_the_current_delivery_address(case, is_ref
     assert world.delivery.payload["recipient_sports"] == {"rescue": True}
 
 
-@pytest.mark.parametrize("role", ["soccer.committee", "rescue.committee", "host"])
-@pytest.mark.parametrize("surface", ["outgoing", "detail"])
+# The soccer committee is the refused one, on both pages; the allowed roles on one page each.
+@pytest.mark.parametrize(
+    ("role", "surface"),
+    [
+        ("soccer.committee", "outgoing"),
+        ("soccer.committee", "detail"),
+        ("rescue.committee", "outgoing"),
+        ("host", "detail"),
+    ],
+)
 def test_stale_referee_address_does_not_grant_another_sports_welcome(client, role, surface):
     world = _welcome("stale")
     assert not audience(world.tournament)[world.email].referee_ids

@@ -7,12 +7,12 @@ from django.urls import reverse
 
 from core.forms.volunteer import VolunteerRoleCreateForm, VolunteerRoleForm
 from core.models import League, Person, Role, RoleAssignment, TournamentMembership
+from core.people.builtin_roles import ensure_builtin_roles
 from core.people.default_roles import default_roles_for
 from core.people.service import (
     assign_role,
     assign_roles,
     assignable_roles,
-    ensure_builtin_roles,
     link_people,
     may_edit_roles,
     permission_role,

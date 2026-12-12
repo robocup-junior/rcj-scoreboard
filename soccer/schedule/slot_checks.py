@@ -26,8 +26,6 @@ from soccer.schedule.warnings import (
     OUTSIDE_WINDOW,
     REFEREE_CONFLICT,
     REFEREE_OVERLAP,
-    SOFT_BLOCK,
-    TEAM_EVENT_OVERLAP,
     TEAM_OVERLAP,
     WRONG_LEAGUE_TABLE,
 )
@@ -286,20 +284,6 @@ def _staffing_changes(placement) -> bool:
         return True
     current = {row.referee_id for row in match.match_referees.all()}
     return any(ref.pk not in current for ref, _role in placement.assignments)
-
-
-def event_overlap_labels(placement, state, tz) -> list[str]:
-    """Everything the ripple preview calls "overlaps an event" for a proposed slot: the events of
-    a team, table or referee, a lunch window and a soft block. All of them warn, none refuses."""
-    found = [
-        registry.sentence(TEAM_EVENT_OVERLAP, what=what)
-        for what in team_event_overlaps(placement, state, tz)
-    ]
-    found += [
-        registry.sentence(SOFT_BLOCK, label=_block_label(b, tz))
-        for b in soft_blocked_overlaps(placement, state)
-    ]
-    return found
 
 
 def _block_label(block, tz):

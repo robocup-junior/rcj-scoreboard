@@ -39,10 +39,6 @@ _TD_RE = re.compile(r"(?s)<td[^>]*>(.*?)</td>")
 _TEAM_LINK_RE = re.compile(r"team=(\d+)")
 
 
-class ReplayInputError(ValueError):
-    pass
-
-
 def _text(fragment):
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", fragment))).strip()
 

@@ -9,12 +9,12 @@ from django.db import connection
 
 from core.models import TeamEvent
 from core.tests.factories import UserFactory
-from core.tests.test_archive_under_lock_pg import race
 from soccer.catigoal.committer import commit_plan
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import build_plan
 from soccer.catigoal.snapshot import load_snapshot
 from soccer.tests.catigoal_fixtures import feed
+from tests.helpers import race
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -26,7 +26,7 @@ SLUG = "RCJI25"
 
 def _import(**edits):
     params = ImportParams(region_slug="germany", slug=SLUG, default_country="BR")
-    plan = build_plan(feed(SLUG, **edits), params, load_snapshot(SLUG))
+    plan = build_plan(feed(SLUG, keep=(216,), **edits), params, load_snapshot(SLUG))
     return commit_plan(plan, params, actor=UserFactory())
 
 

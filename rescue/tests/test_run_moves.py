@@ -284,7 +284,7 @@ def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(
     """The other direction of the run move's check: an item at 10:00-10:30 on Line 2 (where
     Bob's run is at 10:00) or seating Bob's run's judge warns before it saves; on a free room
     with nobody seated only Bob's own run is in the way (the item is for the league's teams)."""
-    from core.tests.test_item_people import _add, _volunteer
+    from core.tests.item_people_helpers import _add, _volunteer
 
     jo = _volunteer(w.t, "", "", "Interviewer")
     jo.user.email = "jo@example.test"

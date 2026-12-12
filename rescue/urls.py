@@ -18,6 +18,7 @@ from rescue import (
     run_page,
     technical_challenge,
 )
+from rescue.rules import views as rules_views
 from rescue.views import maps as map_views
 from rescue.views import ranking as ranking_views
 from rescue.views import runs as run_views
@@ -59,6 +60,11 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/",
         map_views.RescueMapListView.as_view(),
         name="stage_maps",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/check/",
+        map_views.RescueMapCheckView.as_view(),
+        name="stage_map_check",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/edit/",
@@ -139,5 +145,20 @@ urlpatterns = [
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-maze/",
         judging_maze.RescueRunJudgeMazeView.as_view(),
         name="stage_run_judge_maze",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/<int:rule_set>/",
+        rules_views.RuleSetEditView.as_view(),
+        name="rule_set_edit",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/",
+        rules_views.StageRulesView.as_view(),
+        name="stage_rules",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/rescore/",
+        rules_views.StageRescoreView.as_view(),
+        name="stage_rescore",
     ),
 ]

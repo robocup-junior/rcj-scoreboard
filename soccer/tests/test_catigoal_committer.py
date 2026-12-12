@@ -21,7 +21,6 @@ from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
-    UserFactory,
 )
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.params import ImportParams
@@ -35,37 +34,16 @@ from soccer.models import (
     RefereeLeagueEligibility,
 )
 from soccer.results import standings
+from soccer.tests.catigoal_committer_helpers import REPUBLISHED, _republish
+from soccer.tests.catigoal_committer_helpers import _import as _import
+from soccer.tests.catigoal_committer_helpers import actor as actor
 from soccer.tests.catigoal_fixtures import feed
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
-REPUBLISHED = "2099-01-01T10:00:00"
-
-
-@pytest.fixture
-def actor():
-    return UserFactory()
-
-
-def _import(actor, slug, fixture=None, **params):
-    """Plan ``fixture`` (default: the cached feed) against the current DB and commit it."""
-    params = ImportParams(
-        **{"region_slug": "germany", "slug": slug, "default_country": "BR", **params}
-    )
-    plan = build_plan(fixture or feed(slug), params, load_snapshot(slug))
-    return commit_plan(plan, params, actor=actor)
-
-
-def _republish(number, **fields):
-    """A matches-payload edit that re-publishes feed row ``number`` with ``fields``."""
-
-    def edit(payload):
-        for row in payload["matches"]:
-            if row["number"] == number:
-                row.update(fields, last_published=REPUBLISHED)
-
-    return edit
+#: A second round-robin group of the trimmed RCJE26 feed (it keeps one row per stage).
+GROUP_2_MATCH = (134,)
 
 
 def _add_stage(abbrev, name, position=None):
@@ -97,7 +75,7 @@ def _match(slug, sequence):
     ],
 )
 def test_first_import_creates_the_graph(actor, slug, leagues, stages, teams, matches, referees):
-    result = _import(actor, slug)
+    result = _import(actor, slug, feed(slug, full=True))  # the one full-size import
     t = Tournament.objects.get(slug=slug.lower())
     assert t.external_ref["catigoal"]["slug"] == slug
     assert League.objects.filter(tournament=t).count() == leagues
@@ -133,15 +111,15 @@ def test_imported_stages_are_first_class_soccer_stages(actor):
 
 
 def test_unchanged_reimport_is_a_noop(actor):
-    _import(actor, "RCJE26")
+    _import(actor, "RCJE26", feed("RCJE26", keep=GROUP_2_MATCH))
     group_phase = Stage.objects.get(league__abbrev="2V2IR", name="Group Phase")
     entries = StageEntry.objects.filter(stage=group_phase)
     assert set(entries.values_list("group", flat=True)) == {1, 2}
     knockout = Stage.objects.filter(stage_type="single_elim").first()
     assert set(StageEntry.objects.filter(stage=knockout).values_list("group", flat=True)) <= {None}
     matches, officials = Match.objects.count(), MatchReferee.objects.count()
-    result = _import(actor, "RCJE26")
-    assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
+    result = _import(actor, "RCJE26", feed("RCJE26", keep=GROUP_2_MATCH))
+    assert (result.updated["matches"], result.skipped["matches"]) == (0, matches)
     assert result.created["matches"] == 0
     assert (Match.objects.count(), MatchReferee.objects.count()) == (matches, officials)
 
@@ -238,7 +216,7 @@ def test_refresh_without_fixture_changes_keeps_every_version(actor):
     result = _import(
         actor, "RCJE26", feed("RCJE26", edit_matches=_republish_all), import_scores=True
     )
-    assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
+    assert (result.updated["matches"], result.skipped["matches"]) == (0, len(before))
     assert _versions() == before
     # The bookkeeping still lands, so the next refresh plans these rows as SKIP.
     assert set(Match.objects.values_list("external_ref__catigoal__last_published", flat=True)) == {
@@ -276,7 +254,7 @@ def test_scores_land_on_unplayed_fixtures_only(actor):
     assert result.updated["matches"] >= 1
     played_here.refresh_from_db()
     assert (played_here.home_goals, played_here.away_goals) == (7, 1)
-    fixture = _match("rcje26", 2)
+    fixture = _match("rcje26", 46)
     assert fixture.status == Match.Status.COMPLETED
     assert fixture.home_points is not None and fixture.away_points is not None
     assert (fixture.reported_by, fixture.reported_at is not None) == (actor, True)
@@ -305,7 +283,7 @@ class TestOfficials:
         result = _import(
             actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials))
         )
-        assert (result.updated["matches"], result.skipped["matches"]) == (1, 187)
+        assert (result.updated["matches"], result.skipped["matches"]) == (1, len(before) - 1)
         assert _officials(_match("rcji25", 1)) == {("Paulo", "Torda"): MatchReferee.Role.MAIN}
         assert _versions() == before
 
@@ -322,9 +300,9 @@ class TestOfficials:
         _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
         people = Person.objects.filter(tournament__slug="rcji25")
         names = [(p.first_name.strip().lower(), p.last_name.strip().lower()) for p in people]
-        assert len(names) == len(set(names)) == 32
+        assert len(names) == len(set(names)) == people.count()
         # Two e-mail-less people never collide on the e-mail constraint.
-        assert people.filter(email="").count() == 32
+        assert people.filter(email="").count() == people.count()
         assert all(p.status == Person.Status.APPROVED for p in people)
         assert all(p.referee.active for p in people)
         # Paulo keeps his stored, untrimmed name: the re-import matched him instead of adding one.
