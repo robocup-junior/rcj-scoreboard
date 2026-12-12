@@ -461,8 +461,12 @@ def test_organizers_get_displays_above_the_leagues(client_for, public_tournament
     t = public_tournament
     rescue = LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
     html = sidebar_html(client_for("host"), reverse("tournament:dashboard", args=[t.slug]))
-    assert html.index('side-section">Displays<') < html.index('side-section">Leagues<')
-    displays = html[html.index('side-section">Displays<') : html.index('side-section">Leagues<')]
+    assert html.index('side-section">Displays<') < html.index(
+        'aria-controls="nav-leagues">Leagues<'
+    )
+    displays = html[
+        html.index('side-section">Displays<') : html.index('aria-controls="nav-leagues">Leagues<')
+    ]
     screen = reverse("tournament:venue_screen", args=[t.slug])
     assert f'action="{screen}" method="get" target="_blank"' in displays
     assert f"Infrared ({league.abbrev})" in displays
@@ -480,7 +484,9 @@ def test_displays_group_the_leagues_by_sport_and_link_the_saved_screens(
     t = public_tournament
     LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
     html = sidebar_html(client_for("host"), reverse("tournament:dashboard", args=[t.slug]))
-    displays = html[html.index('side-section">Displays<') : html.index('side-section">Leagues<')]
+    displays = html[
+        html.index('side-section">Displays<') : html.index('aria-controls="nav-leagues">Leagues<')
+    ]
     soccer, rescue = displays.index(">Soccer<"), displays.index(">Rescue<")
     assert soccer < displays.index(f"Infrared ({league.abbrev})") < rescue
     assert rescue < displays.index("Rescue Line (RL)")
@@ -500,7 +506,9 @@ def test_a_committee_gets_no_saved_screens_link(client_for, public_tournament, l
 
 def test_displays_on_a_private_tournament_has_no_screen_chooser(client_for, tournament, league):
     html = sidebar_html(client_for("host"), reverse("tournament:dashboard", args=[tournament.slug]))
-    displays = html[html.index('side-section">Displays<') : html.index('side-section">Leagues<')]
+    displays = html[
+        html.index('side-section">Displays<') : html.index('aria-controls="nav-leagues">Leagues<')
+    ]
     assert "opens once the tournament is public" in displays
     assert reverse("tournament:venue_screen", args=[tournament.slug]) not in displays
     assert reverse("soccer:next_matches", args=[tournament.slug]) in displays
