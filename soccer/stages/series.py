@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.db import transaction
+from django.db.models import Count
 
 from core.activity.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry
@@ -114,6 +115,9 @@ class Row:
     intake: str = BEST_N
     n: int | None = None  # best N, or K per group
     locked: bool = False  # the stage has fixtures: only its name can change
+    #: A saved stage's active entries, when it has any: the teams it plays with. Not posted; read
+    #: by ``count_entries``.
+    entered: int | None = None
     errors: list[str] = field(default_factory=list)
 
 
@@ -131,6 +135,24 @@ def rows_for(league) -> list[Row]:
         row = _row(stage, info, _group_count(stage, info) if grouped else 0, first=not rows)
         row.locked = stage.matches.exists()
         rows.append(row)
+    return count_entries(league, rows)
+
+
+def count_entries(league, rows: list[Row]) -> list[Row]:
+    """Set each row's ``entered`` from its saved stage's active entries (``None`` for a new row
+    or a stage with no entries yet), so ``team_counts`` uses the teams a populated stage plays
+    with instead of the planned count. Returns ``rows``."""
+    ids = [row.stage_id for row in rows if row.stage_id is not None]
+    counts = dict(
+        StageEntry.objects.filter(
+            stage__league=league, stage_id__in=ids, status=StageEntry.Status.ACTIVE
+        )
+        .values_list("stage_id")
+        .order_by()
+        .annotate(n=Count("pk"))
+    )
+    for row in rows:
+        row.entered = counts.get(row.stage_id) or None
     return rows
 
 
@@ -257,13 +279,17 @@ def check(rows: list[Row], team_count: int = 0) -> None:
 
 
 def team_counts(rows: list[Row], team_count: int) -> list[int | None]:
-    """How many teams each row plays with, as far as the series tells: the first row the league's
-    ``team_count`` teams, a later row what it takes from the stage before (never more than that
-    stage has). ``None``: not known yet (no teams and the row takes every team, or a knockout
-    whose size is not chosen yet)."""
+    """How many teams each row plays with, as far as the series tells: a saved stage with
+    entries its active entries (``entered``), else the first row the league's ``team_count``
+    teams and a later row what it takes from the stage before (never more than that stage has).
+    ``None``: not known yet (no teams and the row takes every team, or a knockout whose size is
+    not chosen yet)."""
     valid_sizes = {value for value, _ in knockout_choices()}
     counts: list[int | None] = []
     for i, row in enumerate(rows):
+        if row.entered:
+            counts.append(row.entered)
+            continue
         if i == 0:
             counts.append(team_count or None)
             continue
@@ -349,6 +375,7 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
     writing anything when the series does not fit together.
     """
     teams_count = league.teams.count()
+    count_entries(league, rows)
     check(rows, teams_count)
     existing = {s.pk: s for s in league.stages.select_related("soccer_config")}
     for row in rows:
@@ -630,6 +657,32 @@ def row_label(row: Row) -> str:
     return row.name
 
 
+def edited(league, rows: list[Row]) -> bool:
+    """Whether posted ``rows`` differ from what the page shows for ``league`` untouched: its
+    saved stages, or the pre-filled first row of a league with none."""
+    return _plan(rows) != _plan(rows_for(league) or [next_row([])])
+
+
+def _plan(rows: list[Row]) -> tuple:
+    """What Save would store from ``rows``: each row's values for its type, and the tick."""
+    return (
+        [
+            (
+                row.stage_id,
+                row.name,
+                row.kind,
+                row.rounds if row.kind == SWISS else None,
+                row.legs if row.kind in (ROUND_ROBIN, GROUPS) else None,
+                row.groups if row.kind == GROUPS else None,
+                (row.size, third_for(row)) if row.kind == KNOCKOUT else None,
+                (row.intake, row.n) if i and row.kind != KNOCKOUT else None,
+            )
+            for i, row in enumerate(rows)
+        ],
+        last_round(rows),
+    )
+
+
 def copy_preview(source, target) -> CopyPreview:
     return CopyPreview(
         source=source,
@@ -782,6 +835,8 @@ __all__ = [
     "copy_preview",
     "copy_series",
     "copy_sources",
+    "count_entries",
+    "edited",
     "finals_after",
     "finals_for",
     "knockout_choices",

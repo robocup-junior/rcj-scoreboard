@@ -32,6 +32,8 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     #: Set by ``post`` when it shows the page again: ``{abbrev: rows}`` and ``{abbrev: error}``.
     posted: dict | None = None
     errors: dict | None = None
+    #: The leagues whose shown rows are not saved yet (``None``: every league in ``posted``).
+    unsaved: set | None = None
     #: Id of the field to focus (and scroll to) after "Add stage".
     focus: str = ""
     #: Set by ``post`` for "Copy from league": ``{abbrev: CopyPreview}``, shown before it replaces.
@@ -120,7 +122,8 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                     # Rows added with "Add stage" (or a refused save) are not saved yet. Only that
                     # league's form is marked: the wizard bar posts marked forms on Continue, and
                     # an untouched league must not save its pre-filled first row.
-                    "unsaved": league.abbrev in (self.posted or {}),
+                    "unsaved": league.abbrev
+                    in (self.posted or {} if self.unsaved is None else self.unsaved),
                 }
             )
         ctx.update(
@@ -142,7 +145,10 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         leagues = self.soccer_leagues()
         add = request.POST.get("add_stage")
-        posted = {lg.abbrev: series.parse_rows(request.POST, lg.abbrev) for lg in leagues}
+        posted = {
+            lg.abbrev: series.count_entries(lg, series.parse_rows(request.POST, lg.abbrev))
+            for lg in leagues
+        }
         copy = request.POST.get("copy_preview") or request.POST.get("copy_confirm")
         if copy:
             return self._copy(request, leagues, copy, posted)
@@ -216,8 +222,12 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             return redirect("tournament:stage_series", slug=self.tournament.slug)
         self.copy_previews = {abbrev: series.copy_preview(source, target)}
         self.copy_source = source.abbrev
-        # What was typed stays on the page; the copy replaces it only when confirmed.
-        return self._show({a: rows for a, rows in posted.items() if rows}, {})
+        # What was typed stays on the page; the copy replaces it only when confirmed. The form
+        # is marked unsaved only if the host changed it: the untouched first row of an empty
+        # league must not be saved by the wizard bar's Continue.
+        shown = {a: rows for a, rows in posted.items() if rows}
+        self.unsaved = {a for a in shown if a != abbrev or series.edited(target, shown[a])}
+        return self._show(shown, {})
 
     def _show(self, posted, errors):
         self.posted, self.errors = posted, errors
