@@ -153,12 +153,12 @@ House style matches `rcj-slot-manager`.
 The optional deadline for new documents lives on each league. Before the first production
 deploy we keep these columns in core `0001_initial`. On databases that already applied it,
 run this once before starting the new code. Existing documents keep their deadlines.
+Keep the blank zone default so the previous version can still create leagues after a rollback.
 
 ```sql
 ALTER TABLE core_league
     ADD COLUMN document_deadline timestamp with time zone,
     ADD COLUMN document_deadline_zone varchar(64) NOT NULL DEFAULT '';
-ALTER TABLE core_league ALTER COLUMN document_deadline_zone DROP DEFAULT;
 ```
 
 ## Notes for the round-robin legs release

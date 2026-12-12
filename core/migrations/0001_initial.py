@@ -114,7 +114,7 @@ class Migration(migrations.Migration):
                 ('order', models.PositiveIntegerField()),
                 ('league_type', models.CharField(choices=[('soccer', 'Soccer'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], default='soccer', help_text='Competition family this league belongs to.', max_length=16, verbose_name='what the league plays')),
                 ('document_deadline', models.DateTimeField(blank=True, null=True)),
-                ('document_deadline_zone', models.CharField(blank=True, default='', max_length=64)),
+                ('document_deadline_zone', models.CharField(blank=True, db_default='', default='', max_length=64)),
                 ('points_win', models.PositiveSmallIntegerField(blank=True, null=True)),
                 ('points_draw', models.PositiveSmallIntegerField(blank=True, null=True)),
                 ('points_loss', models.PositiveSmallIntegerField(blank=True, null=True)),

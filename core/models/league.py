@@ -98,7 +98,7 @@ class League(models.Model):
 
     # The Documents bar can prefill new documents. Each document keeps its own deadline.
     document_deadline = models.DateTimeField(null=True, blank=True)
-    document_deadline_zone = models.CharField(max_length=64, blank=True, default="")
+    document_deadline_zone = models.CharField(max_length=64, blank=True, default="", db_default="")
 
     # Soccer-only scoring; Rescue/OnStage leagues keep these NULL.
     points_win = models.PositiveSmallIntegerField(null=True, blank=True)
