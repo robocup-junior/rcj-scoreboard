@@ -149,7 +149,7 @@ def test_list_day_tab_shows_only_that_day_and_whole_tournament_shows_every_day(
 def test_list_shows_another_editors_move_after_the_page_reloads_its_data(
     host_page, smoke, hour, minute, new_table
 ):
-    """Make internal on one row makes the page re-read its data: the list then shows where and
+    """Unpublish on one row makes the page re-read its data: the list then shows where and
     when another editor put a second match, not the time and field it showed before."""
     page = host_page
     t = smoke.tournament
@@ -174,7 +174,7 @@ def test_list_shows_another_editors_move_after_the_page_reloads_its_data(
 
     page.locator(f'[data-item="match:{mine.pk}"]').get_by_role("checkbox").check()
     page.locator("[data-pub-open]").click()
-    page.get_by_role("menuitem", name="Make the selected internal").click()
+    page.get_by_role("menuitem", name="Unpublish the selected").click()
     page.locator('.rcj-dialog [data-rcj="action"]').click()
 
     end = at(t, 0, hour, minute) + HALF_HOUR

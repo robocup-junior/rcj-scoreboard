@@ -258,3 +258,51 @@ def test_ck_dialog_25_deleting_a_category_is_a_red_dialog_on_the_same_page(
     dialog.locator('[data-rcj="action"]').click()
     expect(row).to_have_count(0)
     assert not smoke.tournament.event_categories.filter(pk=cat.pk).exists()
+
+
+# clause: DW7-L22.5
+@pytest.mark.parametrize("page_name", ["stage_progress", "stage_publish"])
+@pytest.mark.parametrize("publish", [True, False])
+@pytest.mark.parametrize("count", [1, 2])
+def test_publishing_uses_shared_dialog_and_posts_the_answer(
+    host_page, smoke, page_name, publish, count
+):
+    from soccer.tests.factories import MatchFactory
+
+    pending = [
+        MatchFactory(stage=smoke.stage, visibility="internal", publish_prompt_pending=True)
+        for _ in range(count)
+    ]
+    kwargs = {"slug": smoke.tournament.slug, "abbrev": smoke.league.abbrev, "pk": smoke.stage.pk}
+    host_page.goto(reverse(f"soccer:{page_name}", kwargs=kwargs))
+    dialog = host_page.locator(".rcj-dialog")
+    expect(dialog).to_be_visible()
+    assert host_page.evaluate("rcj.dialog.current.node === document.querySelector('.rcj-dialog')")
+    assert dialog.evaluate("node => node.matches(':modal')")
+    expect(host_page.locator("#publish-prompt")).to_be_hidden()  # the no-JavaScript question
+    # Preserve the existing template's title, including for several pending matches.
+    expect(dialog.locator('[data-rcj="title"]')).to_have_text("Publish this one too?")
+    expect(dialog.locator('[data-rcj="body"]')).to_have_text(
+        "Everything else in this round is published. "
+        + ("Publish this one too?" if count == 1 else f"Publish these {count} too?")
+    )
+    expect(dialog.locator('[data-rcj="lines"] li')).to_have_count(count)
+    for match in pending:
+        expect(dialog).to_contain_text(f"{match.home_label} vs {match.away_label}")
+    host_page.keyboard.press("Escape")
+    expect(dialog).to_be_visible()
+    # Tab stays inside the blocking shared dialog; neither key answers the question.
+    host_page.keyboard.press("Tab")
+    assert dialog.evaluate("node => node.contains(document.activeElement)")
+    for match in pending:
+        match.refresh_from_db()
+        assert match.publish_prompt_pending and not match.is_published
+    with host_page.expect_navigation():
+        dialog.get_by_role(
+            "button", name="Yes, publish" if publish else "No, keep internal"
+        ).click()
+    expect(host_page.locator(".rcj-dialog")).to_have_count(0)
+    for match in pending:
+        match.refresh_from_db()
+        assert match.is_published is publish
+        assert not match.publish_prompt_pending

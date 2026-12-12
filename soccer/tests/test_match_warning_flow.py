@@ -8,7 +8,7 @@ from auditlog.models import LogEntry
 
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from soccer.tests.test_match_edit_view import _post, _write_elsewhere
+from soccer.tests.match_edit_view_helpers import _post, _write_elsewhere
 
 pytestmark = pytest.mark.django_db
 

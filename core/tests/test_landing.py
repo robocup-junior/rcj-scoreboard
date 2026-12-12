@@ -18,6 +18,7 @@ from core.tests.factories import (
     make_applicant,
     make_rescue_league,
 )
+from core.tests.landing_helpers import _my_reviews, _reviewer
 from core.web.landing import post_login_url
 from documents.models import Reviewer
 from documents.tests.factories import (
@@ -33,16 +34,6 @@ from soccer.tests.factories import RefereeFactory
 from tests.helpers import get_home, give_permission
 
 pytestmark = pytest.mark.django_db
-
-
-def _reviewer(tournament=None):
-    tournament = tournament or TournamentFactory(is_public=False)
-    league = make_rescue_league(tournament)
-    return ReviewerFactory(league=league).user, tournament, league
-
-
-def _my_reviews(tournament):
-    return reverse("documents:my_reviews", kwargs={"slug": tournament.slug})
 
 
 def _dashboard(tournament):
@@ -163,7 +154,7 @@ def test_who_does_not_land_in_the_portal(case):
 
 
 def test_verify_lands_on_my_reviews_and_next_wins(client):
-    from core.tests.test_auth_views import LOGIN_URL, _challenge, _verify
+    from core.tests.auth_views_helpers import LOGIN_URL, _challenge, _verify
 
     user, tournament, _ = _reviewer()
     client.post(LOGIN_URL, {"email": user.email})

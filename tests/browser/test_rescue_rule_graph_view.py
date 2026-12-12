@@ -274,6 +274,9 @@ def test_full_width_keeps_the_middle_of_the_view_in_the_middle(editor):
     page.wait_for_function(
         f"document.getElementById('rg-canvas').getBoundingClientRect().width > {width + 100}"
     )
+    # That read forces the new layout before any frame is drawn; the canvas's ResizeObserver, which
+    # moves the view to keep its middle, only runs in the next frame.
+    _settled(page)
     after = page.evaluate("RuleGraph.view.centre()")
     _near(after["x"], before["x"], 2)
     _near(after["y"], before["y"], 2)

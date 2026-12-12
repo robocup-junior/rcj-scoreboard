@@ -13,8 +13,8 @@ from django.utils import timezone
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail, TeamFollow
 from core.notifications.planner import plan_tournament
 from core.tests.factories import FieldFactory
-from core.tests.test_outgoing_mails import hold_a_change
-from core.tests.test_outgoing_mails import world as world
+from core.tests.notification_held_helpers import hold_a_change
+from core.tests.notification_held_helpers import world as world
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db

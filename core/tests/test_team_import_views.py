@@ -6,36 +6,23 @@ import io
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 
 from core.models import Team, TeamContact
 from core.teams.csv_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.team_import_views_helpers import (
+    _confirm,
+    _contacts_body,
+    _csv,
+    _messaging_row,
+    _reupload,
+    _seed_consented_pat,
+    _stash_key,
+    _upload,
+    _url,
+)
 
 pytestmark = pytest.mark.django_db
-
-HEADER = "name,country,seed,start_number,mentor_name,mentor_email,members"
-
-
-def _url(name, league):
-    return reverse(
-        f"tournament:{name}", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
-
-
-def _csv(*rows: str, body: bytes | None = None) -> SimpleUploadedFile:
-    if body is None:
-        body = (HEADER + "\n" + "\n".join(rows) + "\n").encode()
-    return SimpleUploadedFile("teams.csv", body, content_type="text/csv")
-
-
-def _stash_key(league):
-    return f"team_import:{league.pk}"
-
-
-def _upload(client, league, *rows, **kwargs):
-    return client.post(_url("team_import", league), {"csv_file": _csv(*rows, **kwargs)})
 
 
 def _import(client, league, *rows):
@@ -46,15 +33,6 @@ def _import(client, league, *rows):
 
 def _flash(response):
     return [m.message for m in response.context["messages"]]
-
-
-def _contacts_body(*rows: dict, columns=COLUMNS) -> bytes:
-    """A file with every column; ``rows`` give the nonblank cells."""
-    out = io.StringIO()
-    writer = csv.DictWriter(out, columns, restval="")
-    writer.writeheader()
-    writer.writerows(rows)
-    return out.getvalue().encode()
 
 
 def _contacts(team):
@@ -304,16 +282,6 @@ def test_one_address_may_be_a_contact_of_several_teams(host_client, league):
     assert sorted(teams) == ["Elsewhere", "One", "Two"]
 
 
-# Discord / phone / consent columns (#384).
-def _messaging_row(**cells):
-    return {
-        "name": "Team",
-        "contact_kind": "mentor",
-        "contact_email": "pat@example.org",
-        **cells,
-    }
-
-
 def test_messaging_columns_are_accepted_and_consent_recorded(host_client, host, league):
     body = _contacts_body(
         _messaging_row(
@@ -487,29 +455,6 @@ def test_import_audit_log_never_holds_the_values(host_client, league):
     assert dump and "secretpat" not in dump and "1512345678" not in dump
 
 
-def _seed_consented_pat(host_client, league):
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(
-            _messaging_row(contact_name="Pat Old", contact_discord="pat.m", contact_consent="yes")
-        ),
-    )
-    host_client.post(_url("team_import_confirm", league))
-    return TeamContact.objects.get()
-
-
-def _reupload(host_client, league, **cells):
-    narrow = tuple(
-        c
-        for c in COLUMNS
-        if c not in {"contact_discord", "contact_phone", "contact_consent", "contact_keep"}
-    )
-    return _upload(
-        host_client, league, body=_contacts_body(_messaging_row(**cells), columns=narrow)
-    )
-
-
 def test_preview_counts_contacts_that_lose_consent_and_offers_choices(host_client, league):
     _seed_consented_pat(host_client, league)
     response = _reupload(host_client, league, contact_name="pat old ")
@@ -519,14 +464,6 @@ def test_preview_counts_contacts_that_lose_consent_and_offers_choices(host_clien
     assert "Skip" in body and "Change" in body and "Replace" in body
     response = _reupload(host_client, league, contact_name="Pat Old")
     assert "lose consent" not in response.content.decode()  # an exact match loses nothing
-
-
-def _confirm(host_client, league, choice):
-    stash = host_client.session[_stash_key(league)]
-    [row] = [r for r in stash["rows"] if r["decisions"]]
-    return host_client.post(
-        _url("team_import_confirm", league), {f"decision-{row['row_number']}-0": choice}
-    )
 
 
 def test_choice_change_keeps_consent_and_takes_the_new_name(host_client, league):

@@ -34,7 +34,7 @@ def final_ranking_context(league, caps) -> dict:
 
 
 def set_final_ranking_published(league, published: bool) -> bool:
-    """Publish, republish or take back the league's final ranking; True when something changed.
+    """Publish, republish or unpublish the league's final ranking; True when something changed.
 
     Publishing takes a snapshot of the place overrides, which is what the public sees; publishing
     again while published takes a new one (the "publish the changes" button)."""

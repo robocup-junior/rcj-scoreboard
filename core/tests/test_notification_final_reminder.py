@@ -7,16 +7,16 @@ from django.core import mail
 from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives
 from django.test import override_settings
-from django.urls import reverse
 
-from core.models import NotificationOptIn, NotificationSettings, NotifiedItemState, OutboundEmail
+from core.models import NotificationSettings, OutboundEmail
 from core.notifications import outbox
 from core.notifications.passes import run_pass
 from core.notifications.planner import plan_tournament
 from core.tests.factories import FieldFactory
+from core.tests.notification_consent_helpers import _world
+from core.tests.notification_reminder_helpers import _queue_final_reminder
 from core.tests.notification_review_helpers import at
 from core.tests.notification_review_helpers import schedule as schedule
-from core.tests.test_notification_delivery_consent import _world
 
 pytestmark = pytest.mark.django_db
 BASE_URL = "https://scoreboard.example.test"
@@ -29,26 +29,19 @@ def _delivery_settings(settings):
     settings.MAIL_TEST_MODE = False
 
 
-def _queue_final_reminder(schedule, client):
-    NotificationSettings.objects.create(tournament=schedule.tournament, enabled=True)
-    optin = NotificationOptIn.objects.get(tournament=schedule.tournament)
-    manage = reverse("core:notify_manage", args=[optin.manage_token])
-    assert client.post(manage, {"reminders": "on"}).status_code == 200
-    optin.refresh_from_db()
-    assert optin.reminders and not optin.changes and optin.active
-    plan_tournament(schedule.tournament, at(8))
-    plan_tournament(schedule.tournament, at(13, 55))
-    reminder = OutboundEmail.objects.get(kind="reminder")
-    state = NotifiedItemState.objects.get(item_key=reminder.item_key)
-    assert set(state.reminded_points["sent"]) == {"m15", "m10", "m5"}
-    assert reminder.types == ["reminder"] and reminder.status == "queued"
-    assert reminder.payload["expires_at"] == at(14).isoformat()
-    return reminder, manage
-
-
-@pytest.mark.parametrize("delay", ["base_url", "smtp"])
+# One axis at a time from the baseline (held back by the missing base URL, field changed): what
+# changed while it waited, and how the first drain was delayed (SMTP error, then a retry).
 @pytest.mark.parametrize(
-    "change", ["field", "unchanged", "cancelled", "expired", "optout", "reminders_off"]
+    ("delay", "change"),
+    [
+        ("base_url", "field"),
+        ("base_url", "unchanged"),
+        ("base_url", "cancelled"),
+        ("base_url", "expired"),
+        ("base_url", "optout"),
+        ("base_url", "reminders_off"),
+        ("smtp", "field"),
+    ],
 )
 def test_delayed_final_reminder_keeps_current_details_and_delivery_checks(
     schedule, client, monkeypatch, delay, change
@@ -136,4 +129,6 @@ def test_refreshing_a_mixed_reminder_keeps_its_original_change_baseline(monkeypa
     current, changed = reminder.payload["lines"]
     assert "Table updated" in current and previous_field not in current
     assert "14:00" in changed and "15:00" in changed and "Table updated" in changed
+    assert changed.startswith("Changed since your last notice: ")
+    assert reminder.payload["parts"][1]["change"]["lead"] == "Changed since your last notice"
     assert "Table updated" in mail.outbox[0].body

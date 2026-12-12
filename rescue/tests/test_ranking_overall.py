@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from documents.models import RankingSettings
-from documents.tests.test_scoring import _scored_document
+from documents.tests.scoring_helpers import _scored_document
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking_overall import compute_overall, parts_of, save_weights

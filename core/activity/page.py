@@ -357,6 +357,14 @@ def who_label(entry: LogEntry) -> str:
     return email
 
 
+def removed_with_label(entry: LogEntry) -> str:
+    """ "removed with the robot" (team, match, run) for a row deleted along with that parent,
+    as its entry's ``removed_with`` marker says (inspection/removal.py); "" otherwise."""
+    data = entry.additional_data if isinstance(entry.additional_data, dict) else {}
+    kind = data.get("removed_with")
+    return f"removed with the {kind}" if isinstance(kind, str) and kind else ""
+
+
 def change_rows(
     entry: LogEntry, fk_names: dict | None = None, *, tz: datetime.tzinfo
 ) -> list[tuple[str, str, str]]:

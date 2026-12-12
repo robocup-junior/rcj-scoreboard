@@ -60,7 +60,7 @@ MAX_SHIFT_MINUTES = 14 * 1440  # a shift beyond two weeks is a typo, not a sched
 #: The publish verbs (the match mover's ``publish``), each with its toast word.
 PUBLISH_LABELS = {
     "publish": "Published",
-    "unpublish": "Made internal",
+    "unpublish": "Unpublished",
     "republish": "Republished",
 }
 PUBLISH, REPUBLISH = "publish", "republish"
@@ -130,7 +130,8 @@ class CalendarDataView(_Api):
     (``schedule.view``), with the page's query string: the same as the page opened with it, plus
     the list and the Show by bar as HTML. ``?venue=1`` is the Fields & rooms page's cut
     (``core.calendar.page.venue_only``); ``?window=<day>`` the small calendar's
-    (``core.calendar.page.window_only``: the data only)."""
+    (``core.calendar.page.window_only``: the data only). ``?notices=1`` (the Calendar page, which
+    shows them) adds the clash notices above it as HTML (``notices_html``)."""
 
     required_caps = Cap.SCHEDULE_VIEW
 
@@ -138,7 +139,7 @@ class CalendarDataView(_Api):
         from django.template.loader import render_to_string
 
         from core.calendar.component import app_page_context, list_html
-        from core.views.calendar import show_by
+        from core.views.calendar import clash_notices_html, show_by
 
         query = request.GET
         if query.get("window"):
@@ -166,7 +167,10 @@ class CalendarDataView(_Api):
         by_html = render_to_string(
             "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}, request
         )
-        return json_reply({**data, "list_html": list_html(context, request), "by_html": by_html})
+        reply = {**data, "list_html": list_html(context, request), "by_html": by_html}
+        if query.get("notices"):
+            reply["notices_html"] = clash_notices_html(self.tournament, self.staff)
+        return json_reply(reply)
 
 
 class CalendarMarksView(_Api):
@@ -274,7 +278,7 @@ class CalendarPublishView(_Api):
         body = self.body()
         verb = body.get("verb")
         if verb not in self.verbs:
-            raise BadRequest("Choose Publish, Make internal or a placeholder setting.")
+            raise BadRequest("Choose Publish, Unpublish or a placeholder setting.")
         ids, event_ids = self.items(body)
         matches = self.mover({"kind": "match"}, "publish")
         mine = matches.publish_rows(self, ids) if ids else []

@@ -56,39 +56,40 @@ def _rescue(subleague="line"):
     }
 
 
-def _list_url(tournament):
-    return reverse("tournament:league_list", kwargs={"slug": tournament.slug})
+def _dashboard_url(tournament):
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
 def _create_url(tournament):
     return reverse("tournament:league_create", kwargs={"slug": tournament.slug})
 
 
-# --- list ------------------------------------------------------------------
+# --- dashboard -------------------------------------------------------------
 
 
-# The league list is for linked people only (core.mixins.PUBLIC_PAGES): a referee is the low role.
-@pytest.mark.parametrize(("role", "chrome"), [("referee", False), ("host", True)])
-def test_list_shows_leagues_and_host_chrome(client_for, public_tournament, league, role, chrome):
-    body = client_for(role).get(_list_url(public_tournament)).content
-    assert b"Infrared" in body
-    assert (b"Add league" in body) is chrome
+def test_old_league_list_redirects_to_the_dashboard(host_client, tournament):
+    url = reverse("tournament:league_list", kwargs={"slug": tournament.slug})
+    assert host_client.get(url).url == _dashboard_url(tournament)
 
 
-def test_list_orders_leagues_by_order_field(host_client, public_tournament):
+@pytest.mark.parametrize(("role", "manage"), [("soccer.committee", False), ("host", True)])
+def test_dashboard_league_controls_are_for_hosts(client_for, tournament, league, role, manage):
+    body = client_for(role).get(_dashboard_url(tournament)).content.decode()
+    panel = body.split('id="leagues-card"', 1)[1].split("</section>", 1)[0]
+    assert _league_url("league_detail", league) in panel
+    for name in ("league_create", "league_select", "league_reorder"):
+        url = reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+        assert (url in panel) is manage
+    assert (_league_url("league_edit", league) in panel) is manage
+    assert (_league_url("league_delete", league) in panel) is manage
+
+
+def test_dashboard_orders_leagues_by_order_field(host_client, public_tournament):
     for abbrev, name, order in [("Z", "Zed", 3), ("A", "Alpha", 1), ("M", "Mid", 2)]:
         LeagueFactory(tournament=public_tournament, abbrev=abbrev, name=name, order=order)
-    body = host_client.get(_list_url(public_tournament)).content.decode()
+    body = host_client.get(_dashboard_url(public_tournament)).content.decode()
+    body = body.split('id="leagues-card"', 1)[1]
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
-
-
-def test_add_league_is_the_one_way_to_add_and_the_picker_is_not_linked(client_for, tournament):
-    url = reverse("tournament:league_list", kwargs={"slug": tournament.slug})
-    body = client_for("host").get(url).content.decode()
-    primary = re.findall(r'<a class="[^"]*\bbtn-primary\b[^"]*"\s+href="([^"?]+)', body)
-    assert _create_url(tournament) in primary
-    assert reverse("tournament:league_select", kwargs={"slug": tournament.slug}) not in body
-    assert _create_url(tournament) not in client_for("scorer").get(url).content.decode()
 
 
 # --- host-only pages -------------------------------------------------------
@@ -192,7 +193,7 @@ def test_a_rescue_template_fills_in_its_subleague(host_client, tournament):
 
 
 def test_add_league_as_an_own_league_starts_empty_and_returns_to_next(host_client, tournament):
-    back = _list_url(tournament)
+    back = _dashboard_url(tournament)
     url = f"{_create_url(tournament)}?next={back}"
     assert "name" not in host_client.get(url).context["form"].initial
     response = host_client.post(url, _soccer(name="Junior Cup", abbrev="JC"))
@@ -225,11 +226,14 @@ def test_a_standard_league_already_in_the_tournament_cannot_be_added_twice(host_
     assert tournament.leagues.get(abbrev="JC").catalog_key == ""
 
 
-@pytest.mark.parametrize("origin", ["league_list", "league_detail"])
+@pytest.mark.parametrize("origin", ["dashboard", "league_detail"])
 def test_edit_cancel_and_save_return_to_the_page_it_was_opened_from(host_client, league, origin):
-    back = _list_url(league.tournament) if origin == "league_list" else _league_url(origin, league)
+    back = (
+        _dashboard_url(league.tournament) if origin == "dashboard" else _league_url(origin, league)
+    )
     page = host_client.get(back).content.decode()
-    link = html.unescape(re.search(r'href="([^"]*/edit/\?next=[^"]*)"', page).group(1))
+    edit_url = re.escape(_league_url("league_edit", league))
+    link = html.unescape(re.search(rf'href="({edit_url}\?next=[^"]*)"', page).group(1))
     edit = host_client.get(link).content.decode()
     assert f'href="{back}">Cancel</a>' in edit
     assert "&larr; Back" not in edit  # Cancel already goes back: no second Back link
@@ -275,16 +279,16 @@ def test_edit_keeps_rescue_subleague_and_stage_types(host_client, tournament):
 
 
 def _row_html(html, league):
-    """The Leagues page row of ``league`` (up to the next row)."""
+    """The dashboard row of ``league`` (up to the next row)."""
     return html.split(f'data-pk="{league.pk}"', 1)[1].split("data-pk=", 1)[0]
 
 
-def test_the_leagues_page_turns_delete_off_with_the_reason_while_a_league_has_teams(
+def test_the_dashboard_turns_delete_off_with_the_reason_while_a_league_has_teams(
     host_client, league
 ):
     TeamFactory(league=league)
     free = LeagueFactory(tournament=league.tournament, abbrev="SV", name="Vision")
-    html = host_client.get(_list_url(league.tournament)).content.decode()
+    html = host_client.get(_dashboard_url(league.tournament)).content.decode()
     busy = _row_html(html, league)
     assert re.search(r"<button[^>]*disabled[^>]*>Delete</button>", busy)
     assert "In use: 1 team." in busy
@@ -292,11 +296,9 @@ def test_the_leagues_page_turns_delete_off_with_the_reason_while_a_league_has_te
     assert f'action="{_league_url("league_delete", free)}"' in _row_html(html, free)
 
 
-def test_deleting_an_empty_league_takes_one_click_and_returns_to_the_leagues_page(
-    host_client, league
-):
-    back = _list_url(league.tournament)
-    response = host_client.post(_league_url("league_delete", league), {"next": back})
+def test_deleting_an_empty_league_takes_one_click_and_returns_to_the_dashboard(host_client, league):
+    back = _dashboard_url(league.tournament)
+    response = host_client.post(_league_url("league_delete", league))
     assert response["Location"] == back
     assert not league.tournament.leagues.exists()
 
@@ -304,14 +306,14 @@ def test_deleting_an_empty_league_takes_one_click_and_returns_to_the_leagues_pag
 def test_deleting_a_league_with_setup_asks_first_and_lists_what_goes(host_client, league):
     StageFactory(league=league)
     url = _league_url("league_delete", league)
-    asked = host_client.post(url, {"next": _list_url(league.tournament)})
+    asked = host_client.post(url, {"next": _dashboard_url(league.tournament)})
     assert asked.status_code == 200
     page = asked.content.decode()
     assert "<li>1 stage</li>" in page
     assert '<input type="hidden" name="confirm" value="1">' in page
     assert league.tournament.leagues.exists()
-    response = host_client.post(url, {"next": _list_url(league.tournament), "confirm": "1"})
-    assert response["Location"] == _list_url(league.tournament)
+    response = host_client.post(url, {"next": _dashboard_url(league.tournament), "confirm": "1"})
+    assert response["Location"] == _dashboard_url(league.tournament)
     assert not league.tournament.leagues.exists()
 
 
@@ -319,7 +321,7 @@ def test_setup_added_after_the_delete_page_loaded_is_asked_about(host_client, le
     url = _league_url("league_delete", league)
     assert 'name="confirm"' not in host_client.get(url).content.decode()  # no setup shown
     StageFactory(league=league)  # another organizer adds a stage before the click
-    asked = host_client.post(url, {"next": _list_url(league.tournament)})
+    asked = host_client.post(url, {"next": _dashboard_url(league.tournament)})
     assert "<li>1 stage</li>" in asked.content.decode()
     assert league.tournament.leagues.exists()
 
@@ -365,6 +367,11 @@ def test_detail_lists_stages_in_order_with_links(host_client, public_tournament,
         kwargs={"slug": public_tournament.slug, "abbrev": "IR", "pk": groups.pk},
     )
     assert entries_url in body
+    progress_url = reverse(
+        "soccer:stage_progress",
+        kwargs={"slug": public_tournament.slug, "abbrev": "IR", "pk": groups.pk},
+    )
+    assert re.search(rf'href="{progress_url}"[^>]*>\s*Progress\s*</a>', body)
 
 
 @pytest.mark.parametrize("with_fixtures", [False, True])

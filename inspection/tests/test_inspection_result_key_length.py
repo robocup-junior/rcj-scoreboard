@@ -40,7 +40,8 @@ def test_supported_item_key_records_with_blank_or_answered_value(
     if key_kind == "duplicate":
         assert keys[1] == keys[0] + "_2"
     team = TeamFactory(league=league)
-    data = {"result": "pass", "notes": "Recording a supported custom item"}
+    # Pass needs every item answered; a blank item is recorded with Fail.
+    data = {"result": "pass" if answered else "fail", "notes": "Recording a supported custom item"}
     if answered:
         data.update({f"crit_{key}": "true" for key in keys})
     response = host_client.post(robot_url(team), data)

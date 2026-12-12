@@ -20,56 +20,21 @@ from core.tests.factories import (
     LeagueFactory,
     StageFactory,
     TeamFactory,
-    TournamentFactory,
 )
-from core.tests.test_notifications_planner import set_rule
+from core.tests.notification_follow_helpers import _clean as _clean
+from core.tests.notification_follow_helpers import follow
+from core.tests.notification_follow_helpers import world as world
+from core.tests.notification_planner_helpers import set_rule
 from soccer.tests.factories import MatchFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture(autouse=True)
-def _clean():
-    cache.clear()
-    with override_settings(PUBLIC_BASE_URL="https://x.example.test"):
-        yield
-
-
-@pytest.fixture
-def world():
-    tournament = TournamentFactory(
-        timezone="UTC",
-        start_date=dt.date(2030, 3, 14),
-        end_date=dt.date(2030, 3, 16),
-        is_public=True,
-    )
-    NotificationSettings.objects.create(
-        tournament=tournament, enabled=True, public_follow_enabled=True
-    )
-    league = LeagueFactory(tournament=tournament)
-    team = TeamFactory(league=league)
-
-    class W:
-        pass
-
-    w = W()
-    w.tournament, w.league, w.team = tournament, league, team
-    w.url = reverse(
-        "tournament:team_follow",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
-    )
-    return w
-
-
 def set_follow(on):
     conf = NotificationSettings.objects.get()
     conf.public_follow_enabled = on
     conf.save()
-
-
-def follow(client, w, email="v@example.test", **extra):
-    return client.post(w.url, {"email": email}, **extra)
 
 
 def test_follow_queues_one_confirmation_and_says_nothing_specific(client, world):

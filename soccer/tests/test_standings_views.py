@@ -8,34 +8,13 @@ from core.tests.factories import (
     StageEntryFactory,
     StageFactory,
     TeamFactory,
-    UserFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.standings_views_helpers import completed, entered_teams, leaf_url
 
 pytestmark = pytest.mark.django_db
-
-
-def completed(stage, home, away, home_goals, away_goals, **kwargs):
-    return MatchFactory(
-        stage=stage,
-        home_team=home,
-        away_team=away,
-        status=Match.Status.COMPLETED,
-        home_goals=home_goals,
-        away_goals=away_goals,
-        reported_by=UserFactory(),
-        reported_at=timezone.now(),
-        **kwargs,
-    )
-
-
-def entered_teams(stage, *names, group=None):
-    teams = [TeamFactory(league=stage.league, name=name) for name in names]
-    for team in teams:
-        StageEntryFactory(stage=stage, team=team, group=group)
-    return teams
 
 
 def stage_url(stage):
@@ -43,12 +22,6 @@ def stage_url(stage):
     return reverse(
         "soccer:stage_standings",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-
-
-def leaf_url(league):
-    return reverse(
-        "soccer:league_standings", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
     )
 
 

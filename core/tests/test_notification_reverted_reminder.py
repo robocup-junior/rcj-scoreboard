@@ -12,9 +12,9 @@ from core.models import NotificationOptIn, NotificationSettings, NotifiedItemSta
 from core.notifications import outbox
 from core.notifications.passes import run_pass
 from core.notifications.planner import plan_tournament
+from core.tests.notification_reminder_helpers import _queue_final_reminder
 from core.tests.notification_review_helpers import at
 from core.tests.notification_review_helpers import schedule as schedule
-from core.tests.test_notification_final_reminder import _queue_final_reminder
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db

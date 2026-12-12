@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.publish import bar as publish_bar
 from core.publish import items as publish_items
 from core.setup.todo import tournament_todo
-from soccer.tests import test_publish_changes as _base
+from soccer.tests import publish_changes_helpers as _base
 
 world = _base.world  # the fixture of the publish tests
 publish, resave = _base.publish, _base.resave
@@ -107,3 +107,6 @@ def test_events_count_with_the_real_publish_state(world):
     moved.fields.set([room(world.t, "Room C")])
     moved.save()
     assert publish_items.event_counts(world.t) == (1, 1)
+    from core.publish.bar import PublishBar
+
+    assert PublishBar(draft_events=1).parts == ["1 calendar item not published"]

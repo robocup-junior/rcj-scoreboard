@@ -20,8 +20,8 @@ from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
-from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _maze_stage
-from rescue.tests.views_helpers import _member, _staff
+from rescue.tests.maze_map_editor_helpers import _maze_stage
+from rescue.tests.views_helpers import _cms_maze_map_definition, _member, _staff
 
 pytestmark = pytest.mark.django_db
 
