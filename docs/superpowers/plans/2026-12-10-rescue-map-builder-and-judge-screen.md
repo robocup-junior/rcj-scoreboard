@@ -175,15 +175,15 @@ F1 own map format + element attributes + victims Smiley / Cognitive
 
 ### F1. The map format, element attributes, Smiley and Cognitive
 
-**Goal.** One map document for Line and Maze (`rcj-rescue-map` v1), element types that carry attributes and flags, and the victim kinds of Maze 2026 (spec D38, D40 to D43, D47, D51, D52).
+**Goal.** One map document for Line and Maze (`rcj-rescue-map` v1), element types that carry attributes and flags, and the victim kinds as element types of each year (spec D38, D40 to D44, D47, D51, D52).
 
-**Adds.** `rescue/maps/format.py` (read, validate, canonicalize, export; refuses what breaks the shape with a sentence; keeps unknown types and attributes), `rescue/maps/rings.py` (`rings_state`, `ring_pattern`: the rings rule and the generator's pure core), the `attributes` and `flags` of an element type in `rescue/rules/layout/element_types.py` and `check.py` (an attribute of an unknown kind is a Note; a victim type must give every map-side field of its list), the starter's Maze victim types `smiley` and `cognitive` (S1's `phi`, `psi`, `omega` removed), the standard set for a map with no rule set (`standard_types()`), `maze_linear.recalculate(definition, types)` reading the `virtual_wall` flag.
+**Adds.** `rescue/maps/format.py` (read, validate, canonicalize, export; refuses what breaks the shape with a sentence; keeps unknown types and attributes), `rescue/maps/rings.py` (`rings_state`, `ring_pattern`: the rings rule and the generator's pure core), the `attributes` and `flags` of an element type in `rescue/rules/layout/element_types.py` and `check.py` (an attribute of an unknown kind is a Note; a victim type must give every map-side field of its list), the Maze 2026 starter with `phi`, `psi`, `omega` as plain element types and the bundled set **Rescue Maze 2027** (same graph, year 2027, layout with `smiley` and `cognitive`), the standard set for a map with no rule set (`standard_types()`), `maze_linear.recalculate(definition, types)` reading the `virtual_wall` flag.
 
-**Removes.** `normalize_line_map_definition` and `normalize_maze_map_definition`, `RESCUE_MAZE_VICTIM_*` (PHI, PSI, OMEGA, the legacy letters), the CMS import forms and the CMS export view, the `PHI/PSI/OMEGA` option of the maze editor, victim rows keyed by letter in `rescue/judge/rows.py` and `rescue/rules/adapters/maze.py` (the adapters read the new model through a small accessor; they go at S12). Stored demo maps are not converted (D52).
+**Removes.** `normalize_line_map_definition` and `normalize_maze_map_definition`, the hard-coded `RESCUE_MAZE_VICTIM_*` lists (PHI, PSI, OMEGA, the legacy letters), the CMS import forms and the CMS export view, the `PHI/PSI/OMEGA` option of the maze editor, victim rows keyed by letter in `rescue/judge/rows.py` and `rescue/rules/adapters/maze.py` (the adapters read the new model through a small accessor; they go at S12). Stored demo maps are not converted (D52).
 
 **Tests.** Format: a map round-trips unchanged for Line and Maze; each refusal; unknown types and attributes survive; a fixture of all 3,125 ring patterns gives the same state in Python and JavaScript; `ring_pattern` for each state sums right and Fake sums to none; the Black tile flag decides the linear / floating answer and a type with the flag off does not (the 70 M1 fixtures still pass with the standard flags); a victim type that declares no `tile_kind` stores none; judge rows (S2) for Smiley and Cognitive, parity with the old path adapted to the new model.
 
-**Acceptance.** A Maze map saved and exported and imported again is equal; no PHI, PSI or OMEGA left in the repository (a search for the three names finds only the rules' own citations); `rescue` tests green.
+**Acceptance.** A Maze map saved and exported and imported again is equal; no victim marker is named in code outside the layouts and the rules' citations; both Maze years score through element types; `rescue` tests green.
 
 **Size.** Large. **Depends on** S1, S2, M1.
 
@@ -201,7 +201,7 @@ F1 own map format + element attributes + victims Smiley / Cognitive
 
 **Goal.** Spec "Line builder: elements and a tile editor" (D45, D46).
 
-**Adds.** `RescueTileDesign` (per stage, folded into rescue `0001_initial`), the standard tile set as read-only image designs with the attributes the tiles carry today, `static/js/rescue_tile_editor.js` and `templates/rescue/tile_editor.html` (the drawing area: pen, line, arc, polyline, eraser, grid snap, mirror, rotate, undo, redo; strokes stored, rendered by the builder and the PNG export), the attribute list on a design from the rule set's tile-level types, designs embedded in the map file, the edge-wall tool on evacuation-zone edges (shared with B1), the Line checks.
+**Adds.** a **site tile library** (`RescueTileDesign` with rule-set tags and a Tile sets admin page, folded into rescue `0001_initial`), the standard tile set as read-only image designs with the attributes the tiles carry today, **picking a tile set on a map** (in a tournament: links checked against the stage's rule set, the note "not available with the current rule set"; in the public builder: any set, no check), `static/js/rescue_tile_editor.js` and `templates/rescue/tile_editor.html` (the drawing area: pen, line, arc, polyline, eraser, grid snap, mirror, rotate, undo, redo; strokes stored, rendered by the builder and the PNG export), the attribute list on a design from the rule set's tile-level types, designs embedded in the map file, the edge-wall tool on evacuation-zone edges (shared with B1), the Line checks.
 
 **Tests.** Unit: a stroke document renders the same size and round-trips; the attribute list of a design follows the rule set (add a `ticks` tile type: a line appears); a design's attributes reach the Line rows (S2) and the stretch counts; walls outside the zone are refused. Browser: draw a tile, place it, see its attribute count change the card; undo; the evacuation walls.
 
@@ -214,6 +214,8 @@ F1 own map format + element attributes + victims Smiley / Cognitive
 ## P1. Public map builders (`/service/`)
 
 **Goal.** Shape 23: pick Line or Maze and build, with no login, no rule set and nothing stored on the server (spec D47, D48).
+
+**Also (D53).** The PDF export of a map's cognitive targets with a state label each (`map_render.py`), for Maze maps in tournaments and the public builder.
 
 **Adds.** The public route group `service/` (`rescue/public/views.py`, `templates/rescue/public/service_home.html`): the landing page with the two builders and a link to https://world.erebus.rcj.cloud/ for Simulation; the **same builder code** as the tournament editors on a map model in the browser, with the standard palette and no rule set; Export and Import of `rcj-rescue-map` JSON; the last map kept in `localStorage` with a leave warning (a call, spec open question 7); PNG and scoresheet PDF where `map_render.py` has them. A stage's Maps page imports a file and links its elements to the stage's rule set by type id.
 
