@@ -519,7 +519,7 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         ),
         "GAP-entry_withdraw",
         "",
-        "Soccer's fixtures page sends Withdraw to the whole-tournament withdrawal (team_withdraw) instead; the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
+        "Soccer's fixtures page links it only from the row of an active entry (Withdraw pop-up); the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
     ),
     "tournament:person_edit": (
         (

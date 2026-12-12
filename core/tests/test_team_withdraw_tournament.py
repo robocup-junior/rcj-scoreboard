@@ -16,6 +16,7 @@ from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -120,7 +121,7 @@ def test_typing_the_team_code_withdraws_it_from_every_stage_and_nothing_else(hos
     assert list(world["event"].teams.all()) == [team]
 
 
-def test_withdrawing_from_the_fixtures_page_goes_back_to_it(host_client, world, stage):
+def test_a_next_link_brings_the_withdrawal_back_to_that_page(host_client, world, stage):
     team = world["team"]
     fixtures = reverse(
         "tournament:entry_list",
@@ -143,6 +144,32 @@ def test_a_team_active_in_no_stage_has_nothing_to_withdraw(host_client, league):
     page = host_client.get(_url("team_withdraw", team)).content.decode()
     assert "is not active in any stage, so there is nothing to withdraw" in page
     assert 'name="team_code"' not in page
+
+
+def test_an_unpublished_cancel_still_gets_reminders_until_it_is_published(host_client, league):
+    """Reminders read the published schedule: a match cancelled but not yet published is no
+    open match, but its reminders keep going out until the cancel is published."""
+    team = TeamFactory(league=league, name="Goners")
+    stage = StageFactory(league=league)
+    StageEntryFactory(stage=stage, team=team)
+    TeamContact.objects.create(team=team, email="a@example.org")
+    match = MatchFactory(
+        stage=stage,
+        home_team=team,
+        scheduled_start=timezone.now() + datetime.timedelta(days=1),
+        visibility="internal",
+    )
+    publishing.set_visibility(league.tournament, [match.pk], "publish")
+    match.refresh_from_db()
+    match.status = Match.Status.CANCELLED
+    match.save()
+    found = consequences(team)
+    assert found.matches == [] and found.reminder_count == 1
+    page = " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
+    assert "keeps getting reminders for 1 upcoming item on the published schedule" in page
+
+    publishing.publish_changes(league.tournament)
+    assert consequences(team).reminder_count == 0
 
 
 def test_open_rescue_runs_are_listed_and_played_ones_are_not():

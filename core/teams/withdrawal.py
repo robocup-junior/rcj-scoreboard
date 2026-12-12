@@ -31,16 +31,34 @@ class Consequences:
     runs: list
     #: Published calendar items the team is invited to that have not ended or been cancelled.
     events: list
-    #: The team's contacts: the people the reminders for the above go to.
+    #: The team's contacts: the people the reminders go to.
     contact_count: int
-
-    @property
-    def has_open_items(self) -> bool:
-        return bool(self.matches or self.runs or self.events)
+    #: Upcoming items the contacts still get reminders for. Reminders read the published
+    #: schedule, so an unpublished cancel or team change still counts until it is published.
+    reminder_count: int
 
 
 def _entries(team):
     return StageEntry.objects.filter(team=team).select_related("stage").order_by("stage__order")
+
+
+def _reminder_count(team, now) -> int:
+    """The team's items in the notification providers (what the reminder planner reads) that
+    start after ``now`` and are neither finished nor cancelled."""
+    from core.notifications.items import all_items
+
+    return len(
+        {
+            item.key
+            for item in all_items(team.league.tournament)
+            if item.scope[0].startswith("team")
+            and item.scope[1] == team.pk
+            and not item.finished
+            and not item.cancelled
+            and item.start
+            and item.start > now
+        }
+    )
 
 
 def consequences(team) -> Consequences:
@@ -70,6 +88,7 @@ def consequences(team) -> Consequences:
             if not event.is_cancelled and event.ends_at >= now
         ],
         contact_count=team.contacts.count(),
+        reminder_count=_reminder_count(team, now),
     )
 
 

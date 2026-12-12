@@ -573,8 +573,8 @@ class TeamWithdrawView(TournamentLockedPostMixin, NextUrlMixin, _TeamMixin, Temp
         return get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
 
     def back_url(self) -> str:
-        """Where Cancel and the withdrawal go back to: ``next`` (the fixtures page), else the
-        team page."""
+        """Where Cancel and the withdrawal go back to: ``next`` when the linking page sent one
+        (as on Delete), else the team page."""
         return self.get_next_url() or self.url("tournament:team_edit", pk=self.team.pk)
 
     def get_context_data(self, form=None, **kwargs):

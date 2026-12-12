@@ -77,12 +77,13 @@
   <p class="mb-0" id="withdraw-reminders">
     {% if not changes.contact_count %}
       {{ team.name }} has no contacts, so no reminders go out.
-    {% elif changes.has_open_items %}
+    {% elif changes.reminder_count %}
       The team's {{ changes.contact_count }} contact{{ changes.contact_count|pluralize }} keep{{ changes.contact_count|pluralize:"s," }}
-      getting reminders for the matches and calendar items above until they are forfeited, cancelled
-      or the team is taken out of them.
+      getting reminders for {{ changes.reminder_count }} upcoming item{{ changes.reminder_count|pluralize }} on the
+      published schedule. Reminders stop for an item once it is forfeited or cancelled, or the team
+      is taken out of it, and that change is published.
     {% else %}
-      No reminders are due: the team has no open matches or calendar items.
+      No reminders are due: the team has nothing upcoming on the published schedule.
     {% endif %}
   </p>
 {% endblock %}
