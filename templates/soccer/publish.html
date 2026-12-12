@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz ui %}
 {% comment %}
   The publish table. Context: sections [(title, rows)], published_count, internal_count, prompts.
   Visibility has two levels: internal (staff only) and published. Whether published matches reach
@@ -26,7 +26,7 @@
 {% block tournament_content %}
   {% include "soccer/_publish_prompt.html" %}
   <p class="text-muted">
-    <strong>{{ published_count }}</strong> published, <strong>{{ internal_count }}</strong> internal.
+    <strong>{{ published_count }}</strong> published, <strong>{{ internal_count }}</strong> not published.
     Teams, notifications and calendar feeds see published matches only{% if tournament.is_public %}, and so does the public schedule{% else %}; the public schedule needs the tournament to be public{% endif %}.
     Standings and results are public whatever is selected here.
   </p>
@@ -74,15 +74,15 @@
             {% with m=row.match %}
             <tr>
               <td>{% if row.publishable %}<input type="checkbox" name="match_ids" value="{{ m.pk }}" class="g{{ forloop.parentloop.counter }}" data-state="{{ row.state }}" data-label="{{ row.label }}" aria-label="Select {{ row.label }}">{% endif %}</td>
-              <td><span class="mono">{{ row.label }}</span> {{ row.home }} vs {{ row.away }}</td>
+              <td><span class="mono">{{ row.label }}</span> {{ row.home }} vs {{ row.away }}{% if row.public %}
+                <div class="small text-muted" data-public-matchup>Once published, teams and the public see {{ row.public }}</div>{% endif %}</td>
               <td>{% if m.scheduled_start %}{% timezone tournament.timezone %}{{ m.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}<span class="text-muted">no time yet</span>{% endif %}</td>
               <td>{% if m.field %}{{ m.field.name }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
               <td>
-                {% if row.state == "changed" %}<span class="pill warn" data-publish-state="changed" title="Differs from what teams see: {{ m.unpublished_changes|join:', ' }}">Published, with changes not published</span>
+                {% if row.state == "changed" %}{% with changes=m.unpublished_changes|join:", " %}{% publish_pill "changed" title="Differs from what teams see: "|add:changes %}{% endwith %}
                   <div class="small text-muted">Changed: {{ m.unpublished_changes|join:", " }}. Teams see
-                    {% with p=row.published %}{% if p.scheduled_start %}{% timezone tournament.timezone %}{{ p.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.home_label }} vs {{ p.away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
-                {% elif m.is_published %}<span class="pill ok" data-publish-state="published">Published</span>
-                {% else %}<span class="pill mute" data-publish-state="internal">Internal</span>{% endif %}
+                    {% with p=row.published %}{% if p.scheduled_start %}{% timezone tournament.timezone %}{{ p.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.public_home_label }} vs {{ p.public_away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
+                {% else %}{% publish_pill row.state %}{% endif %}
               </td>
               <td><span class="small text-muted">{% if m.hide_placeholders %}hidden{% else %}shown{% endif %}{% if row.open_slot %} (empty slot){% endif %}</span></td>
             </tr>

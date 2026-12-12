@@ -171,6 +171,12 @@ Small status tag. Variants: `.ok .accent .mute .warn .danger`.
 
 **Never invent a new color for a status — map to one of these.**
 
+The publish state of a match or calendar item is always `{% publish_pill state %}` (`{% load ui %}`;
+`state` is the item's `publish_state`, optional `title=` a tooltip): "Not published" (mute),
+"Published" (ok) or "Published, changed since" (warn). Never write these words or their pill by hand.
+A script that needs the words reads them from `{% publish_words %}` (a JSON script `#publish-words`
+keyed `draft`, `published`, `changed`), as the calendar does.
+
 ### `.lg-code`
 League abbreviation chip. Bigger than a pill; used beside league
 names on headings.
@@ -195,6 +201,29 @@ field: `<details class="info-tip"><summary aria-label="About …" title="About �
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
+A signed-in user can star a tournament link, league, stage or setup wizard
+to put it in **Pinned**, above Quick access (#286). Show the star on hover,
+keyboard focus and touch screens. A filled star removes the pin. Pins follow
+the account within one tournament, in the order chosen. Build the shortcuts
+from the current sidebar so a change of role also changes what is available.
+Archived tournaments show existing pins read-only.
+
+The tournament sidebar has three main sections, in this order (#284).
+
+1. **Quick access** puts Dashboard, Enter results for soccer and the caller's
+   own assignments and application first. Calendar and Messages (D-NAV-02-1)
+   follow so an organizer can check the schedule and contact teams during play.
+2. **Leagues** holds the sport tree, including each sport's tools. Hosts
+   choose, reorder, edit and delete leagues on the dashboard (#261).
+3. **Tournament management** holds the setup wizard, settings, the team list,
+   the referee roster, People, Activity and the tournament-wide tools.
+   The folded header shows pending applications.
+
+All three sections start open, including on tournament days. Each uses the
+sport tree's fold controls and remembers the choice in the browser. The
+current page opens its section and any enclosing group. Omit sections with
+no links for the caller.
+
 The People and Messages groups fold like the sport groups below
 (`.side-fold`, a `.side-toggle` beside the parent link, `data-nav-node`,
 `data-nav-current`); folded People shows the applications badge on its row.
@@ -306,7 +335,7 @@ A tab that lists a tournament's own copies of a site library, with the library u
 
 1. **New card** (`{% card title="New template" %}`): one inline form, Name + For (the sport) + a button. No "Create" menu in the page header.
 2. **Saved filter bar**: the League pick list (`_league_filter.html`) and a Name search (`q`); `?sport=` rides along as a `carry` parameter.
-3. **Tournament card** ("This tournament's templates", count, flush table): name with "(copy of X)", the item facts, "Used by", and the row actions Edit, Update from library (copies only), Copy and Delete. Delete is disabled with the reason beside it while something uses the row; a `data-confirm` dialog guards the rest.
+3. **Tournament card** ("This tournament's templates", count, flush table): name with "(copy of X)", the item facts, "Used by", and the row actions Edit, Update from library (copies only), Copy and Delete. On Documents, Delete is disabled with the reason beside it while something uses the row. On Checklists, Delete of a checklist that leagues use opens a red box in a row directly under it (`_checklist_delete.html`): it names the leagues and their inspection points and asks what they switch to, "No inspections" or another checklist of the same sport, in a choose-one pick list. A `data-confirm` dialog guards the rest.
 4. **Library card**: the site library rows (narrowed to the page's sport) with "Copy to tournament", or "Copied · Open the copy" once copied, and "Edit original" for site admins. Its intro says that nothing changes by itself: editing the library never changes a copy, and "Update from library" pulls the new version in.
 
 The **site library page** (`documents:types`, `inspection:library`, site admins only, no tournament) has the same shape with a "Library tools" card (new template, load the bundled templates) instead of the New card, a Name + For/Sport select in the filter bar, and one "Site library" card. Both pages share one list template for the two modes (`type_scope` is the tournament, or None on the site page). Each site row has Edit, **Copy** and Delete (a `data-confirm` dialog; no point or recorded inspection belongs to a library row, so it is never disabled: tournament copies stay as they are and only lose their "Update from library", their source being cleared, and are not re-linked if the template is loaded again; a rulebook category resolves to its bundled row, so deleting it makes the next league of that category rebuild it from the bundle (see below)): Copy is a plain POST (`core/web/library_copy.py`, `LibraryCopyView`; the row button is `templates/_library_copy_form.html`, one include with the route and the row's pk) that makes a new library row "Copy of <name>" ("Copy of <name> (2)" when taken) with every item, photo slot, rubric and setting, linked to no tournament copy, and opens its editor. It is harmless, so no confirm dialog. A checklist copy has no rulebook category (`template_key` is empty), so it can never become what a category resolves to (`library_row`: the oldest library row with the key, in practice the bundled template); a league needing a category with no row loads only that category's missing bundled templates (`load_missing`: a hand-made row of the same name and no category is taken over, its own items kept), never overwriting an edited row, and the checks an inspection without a checklist is read against come from the bundled file while the category has no row. A new library adds a `copy_in_library(row)` to its own module, a three-line `LibraryCopyView` subclass and the include.

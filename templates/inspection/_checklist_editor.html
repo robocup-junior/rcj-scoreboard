@@ -1,6 +1,6 @@
 {# The checklist editor: one form (name, photos and every item row), one Save bar. A tournament's own checklist (inspection/checklist_edit.html) or a site library row (inspection/library_edit.html, ``library`` set). Needs checklist, editor (ChecklistEditor), can_change, cancel_url; users and update_source on the tournament page. Same shape as documents/editor.html. #}
 {% load ui static %}
-{% if not can_change %}<p class="text-muted">You can read and copy this checklist. Changing it requires permission to configure every league using it.</p>{% endif %}
+{% if not can_change %}<p class="text-muted">You can read and copy this checklist. Changing it requires permission to configure its sport and every league using it.</p>{% endif %}
 <form method="post" id="checklist-form" data-checklist-editor novalidate>
   {% csrf_token %}
   <fieldset class="border-0 p-0 m-0"{% if not can_change %} disabled{% endif %}>

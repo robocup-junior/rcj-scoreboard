@@ -54,7 +54,7 @@
   mobile.addEventListener("change", function (e) { if (!e.matches) setOpen(false); });
 })();
 
-// Sidebar folds (templates/_sidebar.html: the Leagues tree, People, Messages): each toggle folds the node it
+// Sidebar folds (templates/_sidebar.html): each toggle folds the node it
 // controls. The choice is remembered per browser; the branch holding the current
 // page (data-nav-current) always starts open, as the server rendered it, and is
 // remembered open too, so leaving the page never folds a branch on its own.
@@ -80,8 +80,12 @@
     const node = toggle.closest("[data-nav-node]");
     if (!node) return;
     const saved = remembered(node.dataset.navNode);
-    if (node.hasAttribute("data-nav-current")) remember(node.dataset.navNode, true);
-    else if (saved !== null) setOpen(toggle, saved === "1");
+    // Open every section around the active link, including nested groups.
+    if (node.hasAttribute("data-nav-current") || node.querySelector(".active")) {
+      remember(node.dataset.navNode, true);
+    } else if (saved !== null) {
+      setOpen(toggle, saved === "1");
+    }
     toggle.addEventListener("click", function () {
       const open = toggle.getAttribute("aria-expanded") !== "true";
       setOpen(toggle, open);

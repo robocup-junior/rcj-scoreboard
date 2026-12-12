@@ -9,6 +9,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from django.utils import timezone
+from prometheus_client import REGISTRY
 
 from core.models import StageRound, Tournament
 from core.tests.factories import (
@@ -542,3 +543,12 @@ def test_retained_referee_window_keeps_the_tournament_local_grid(tournament, lea
         assert report.placed[0].start == at(tournament, 9, 25)
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 25)
+
+
+def test_duration_histogram_measures_placement_but_skips_previews(stage, field, ref):
+    pending_match(stage)
+    metric = "rcj_autoplace_duration_seconds_count"
+    before = REGISTRY.get_sample_value(metric)
+    scheduling.predict_autoplace(stage)
+    scheduling.autoplace_stage(stage)
+    assert REGISTRY.get_sample_value(metric) == before + 1

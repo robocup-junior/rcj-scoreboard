@@ -63,6 +63,9 @@ def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) 
         "tournament": delivery.tournament,
         "heading": payload.get("heading") or delivery.subject,
         "lines": payload.get("lines") or [],
+        # A schedule change e-mail's parts carry the changed values: the HTML strikes the old
+        # value through and puts the new one in bold. Other messages have lines only.
+        "entries": payload.get("parts") or [{"line": line} for line in payload.get("lines") or []],
         "link_url": link_url,
         "link_label": payload.get("link_label") or "Open the schedule",
         "manage_url": manage_url,

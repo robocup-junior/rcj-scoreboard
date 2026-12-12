@@ -343,6 +343,18 @@ def race(tournament, write, *, archive=True, while_blocked=None):
     it. ``while_blocked`` runs once the writer waits on a lock, before the lock is
     released. Returns what ``write`` returned.
     """
+
+    def lock_tournament():
+        locked = Tournament.objects.select_for_update().get(pk=tournament.pk)
+        if archive:
+            locked.is_archived = True
+            locked.save(update_fields=["is_archived", "updated_at"])
+
+    return race_writes(lock_tournament, write, while_blocked=while_blocked)
+
+
+def race_writes(first, second, *, while_blocked=None):
+    """Commit the first transaction only once the other writer waits for its lock."""
     started = threading.Event()
     pid = {}
 
@@ -352,16 +364,13 @@ def race(tournament, write, *, archive=True, while_blocked=None):
                 cursor.execute("SELECT pg_backend_pid()")
                 pid["writer"] = cursor.fetchone()[0]
             started.set()
-            return write()
+            return second()
         finally:
             connection.close()
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         with transaction.atomic():
-            locked = Tournament.objects.select_for_update().get(pk=tournament.pk)
-            if archive:
-                locked.is_archived = True
-                locked.save(update_fields=["is_archived", "updated_at"])
+            first()
             future = pool.submit(run)
             assert started.wait(timeout=5)
             _wait_until_blocked(pid["writer"])

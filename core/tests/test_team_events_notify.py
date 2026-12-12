@@ -12,6 +12,7 @@ from core.fields.locations import room
 from core.models import OutboundEmail, TeamEvent
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
+from core.notifications.render import render_delivery
 from core.team_events.notify import affected_recipients, team_event_items
 from core.team_events.writes import publish_events, set_cancelled
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
@@ -83,7 +84,8 @@ def test_publishing_150_slots_is_one_message_per_contact(world):
     assert deliveries("change").count() == 1
 
 
-def test_a_moved_event_is_one_batched_change_and_a_revert_sends_nothing(world):
+def test_a_moved_event_is_one_batched_change_and_a_revert_sends_nothing(world, settings):
+    settings.PUBLIC_BASE_URL = "https://scoreboard.example"
     row = make(world)
     plan(world, at(8))
     row.starts_at, row.ends_at = at(15), at(15, 15)
@@ -98,7 +100,11 @@ def test_a_moved_event_is_one_batched_change_and_a_revert_sends_nothing(world):
     plan(world, at(9, 30))
     plan(world, at(9, 41))
     (notice,) = deliveries("change")
-    assert "location changed from Room B to Room C" in notice.payload["lines"][0]
+    assert "Location: Room B → Room C" in notice.payload["lines"][0]
+    # The HTML e-mail strikes the old location through and puts the new one in bold.
+    rendered = render_delivery(notice)
+    assert "Location: Room B → Room C" in rendered.plain
+    assert '<s style="color: #777;">Room B</s> &rarr; <strong>Room C</strong>' in rendered.html
 
 
 def test_cancelling_gives_one_cancellation_line_and_no_reminder(world):
@@ -237,9 +243,7 @@ def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):
     plan(world, at(13, 45))
     notices = {d.to_email: d for d in deliveries("change")}
     assert set(notices) == {"a@example.test", "ref@example.test"}
-    assert (
-        "location changed from Room B to Room C" in notices["ref@example.test"].payload["lines"][0]
-    )
+    assert "Location: Room B → Room C" in notices["ref@example.test"].payload["lines"][0]
 
 
 def test_staff_without_an_opt_in_get_nothing(world):

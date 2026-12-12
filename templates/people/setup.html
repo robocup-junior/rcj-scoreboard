@@ -7,7 +7,7 @@
 <h3 class="h5 mt-4 mb-2">Leagues</h3>
 <p class="text-muted">
   Volunteer leagues are the tournament's own leagues — manage them under
-  <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>.
+  <a href="{% url 'tournament:dashboard' slug=tournament.slug %}#leagues-card">Leagues on the dashboard</a>.
 </p>
 {% if leagues %}
   <p>

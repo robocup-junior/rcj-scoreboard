@@ -12,6 +12,7 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
+from prometheus_client import Counter
 
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
@@ -40,6 +41,10 @@ from soccer.services.match_writes import (
     shadow_validate_match_payload,
 )
 from soccer.services.swiss_auto_pair import auto_pair_next_round
+
+IDEMPOTENCY_REPLAYS = Counter(
+    "rcj_idempotency_replays_total", "Stored referee app results returned for matching retries."
+)
 
 
 class _TokenRefused(Exception):
@@ -435,6 +440,7 @@ class MatchResultAPIView(View):
             return None
         if not sub.is_compatible_replay(prior):
             return _json(409, ok=False, reason="idempotency_key_reused")
+        IDEMPOTENCY_REPLAYS.inc()
         return JsonResponse(prior.response_body, status=prior.response_status)
 
     def _commit(self, match, payload, version, token):
@@ -480,12 +486,14 @@ class MatchResultAPIView(View):
         recorded = self._record(token, sub.idem, sub.request_hash, 200, out)
         if recorded is None:
             return None
-        status, body, submission = recorded
+        submission, replayed = recorded
         if not sub.is_compatible_replay(submission):
             return _json(409, ok=False, reason="idempotency_key_reused")
         if sub.actual_modules_present:
             try_reconcile_actual_modules(match, submission, sub.actual_modules)
-        return JsonResponse(body, status=status)
+        if replayed:
+            IDEMPOTENCY_REPLAYS.inc()
+        return JsonResponse(submission.response_body, status=submission.response_status)
 
     def _recover_after_cas_miss(self, token, match, sub):
         # A concurrent same-key request may have won between the replay check and the CAS.
@@ -525,7 +533,7 @@ class MatchResultAPIView(View):
     def _record(self, token, idem, req_hash, status, out):
         """Consume the token at most once and store the reply, under a token row lock.
 
-        ``(status, body, submission)`` (the stored one for a same-key replay), or None
+        ``(submission, replayed)`` for a new result or same-key replay, or None
         when a different submission already consumed the token. Revocation is not checked:
         callers either just won the commit against it (the accepted result is recorded, the
         revocation governs later use) or hold the token lock since checking it.
@@ -539,7 +547,7 @@ class MatchResultAPIView(View):
                     ).first()
                     if existing is None:
                         return None
-                    return existing.response_status, existing.response_body, existing
+                    return existing, True
                 locked.consumed_at = timezone.now()
                 locked.save(update_fields=["consumed_at"])
                 token.consumed_at = locked.consumed_at
@@ -550,11 +558,11 @@ class MatchResultAPIView(View):
                     response_status=status,
                     response_body=out,
                 )
-            return status, out, submission
+            return submission, False
         except IntegrityError:
             # Same-key race the lock did not serialise (SQLite): return the winner's
             # reply; any other integrity error is re-raised rather than masked.
             winner = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
             if winner is not None:
-                return winner.response_status, winner.response_body, winner
+                return winner, True
             raise
