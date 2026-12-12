@@ -1,4 +1,4 @@
-{% load static picklist_tags form_extras %}<link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
+{% load static picklist_tags form_extras ui %}<link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The read-only calendar (#178; core.calendar.public.page_context): the calendar component without its tools. Its items come from cal.data.urls.data; a click opens a pop-up with the facts and stays on the page. Nothing moves or opens a page here. #}
 <div class="cal2 cal2-ro" id="cal-app" data-readonly="1">
   <div class="cal2-bar" role="toolbar" aria-label="Calendar view">
@@ -17,5 +17,6 @@
   <p class="cal2-muted cal2-small m-0">Click an item for its details. All times in <strong>{{ tournament.timezone }}</strong>.</p>
 </div>
 {{ cal.data|json_script:"cal-data" }}
+{% publish_words %}
 {{ cal.state|json_script:"cal-state" }}
 <script src="{% static 'js/calendar_app.js' %}" defer></script>

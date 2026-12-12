@@ -186,7 +186,7 @@ def test_events_count_with_the_real_publish_state(world):
     moved.save()
     bar = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
     assert (bar.draft_events, bar.changed_events) == (1, 1)
-    assert bar.parts == ["1 change not published", "1 draft calendar item"]
+    assert bar.parts == ["1 change not published", "1 calendar item not published"]
     # Calendar items are urgent items too: the changed one starts first.
     assert bar.urgent.key == f"event:{moved.pk}" and bar.urgent_text == "Moved, Thu 11:00"
     draft.refresh_from_db()

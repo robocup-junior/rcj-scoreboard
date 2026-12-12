@@ -114,7 +114,7 @@ def test_a_draft_says_so_and_a_published_event_with_a_change_names_it(
     host_client, tournament, briefing
 ):
     page = lambda: host_client.get(url("team_event_edit", tournament, pk=briefing.pk))  # noqa: E731
-    assert "Draft" in page().content.decode()
+    assert "Not published" in page().content.decode()
     publish_events(tournament, [briefing])
     html = page().content.decode()
     assert "<strong>Published</strong>" in html and "Publish the change" not in html
@@ -134,7 +134,7 @@ def test_a_draft_says_so_and_a_published_event_with_a_change_names_it(
     assert "moved 08:15 -&gt; 08:30" in html
     assert "Referees still see 08:15" in html or "Teams and Referees still see 08:15" in html
     assert f"?event={briefing.pk}" in html and "Publish the change" in html
-    assert "Discard the change" in html and "Replaces:" in html
+    assert "Reset to published version" in html and "Replaces:" in html
     # The confirmation names each value as it is and as people see it.
     assert "start Sat 08:30" in html or "start " in html
 

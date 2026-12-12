@@ -129,7 +129,7 @@ def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament,
     client.force_login(user)
     mine = reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
     html = client.get(mine).content.decode()
-    assert "Jury slot" in html and "Draft" in html
+    assert "Jury slot" in html and "Not published" in html
     # Others (here the tournament host) opening the referee's page do not see a draft, and never the staff note.
     client.force_login(make_caller("host", tournament))
     listing = reverse(

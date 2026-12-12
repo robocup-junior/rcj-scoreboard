@@ -59,7 +59,7 @@ def test_review_on_the_calendar_selects_highlights_and_shows_the_waiting_items(h
     page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
     bar = page.locator("[data-publish-bar]")
     expect(bar).to_contain_text("1 change not published")
-    expect(bar).to_contain_text("1 draft calendar item")
+    expect(bar).to_contain_text("1 calendar item not published")
     expect(bar.locator("[data-publish-bar-newest]")).to_contain_text("newest came in")
     expect(bar.locator("[data-publish-bar-urgent]")).to_contain_text(
         m.code.partition(":")[2] or m.code
