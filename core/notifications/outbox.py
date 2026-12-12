@@ -246,7 +246,7 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
 
 def _refresh_waiting_reminder(delivery, item, tournament):
     """Update an unsent same-start reminder instead of losing its consumed reminder point."""
-    from core.notifications.planner import _describe_change, fmt_when
+    from core.notifications.planner import CHANGED_SINCE, _describe_change, fmt_when
 
     payload = dict(delivery.payload)
     tz = tournament_tz(tournament)
@@ -269,6 +269,9 @@ def _refresh_waiting_reminder(delivery, item, tournament):
             title=item.title, item_key=item.key, notified_fp=previous, current_fp=item.fp
         )
         line, change = _describe_change(state, tz)
+        if Kind.REMINDER in delivery.types:  # as the planner wrote it
+            line = f"{CHANGED_SINCE}: {line}"
+            change = change and {**change, "lead": CHANGED_SINCE}
         part = {"type": Kind.CHANGE, "scope": scope, "line": line}
         if change:
             part["change"] = change

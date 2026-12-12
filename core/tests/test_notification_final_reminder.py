@@ -136,4 +136,6 @@ def test_refreshing_a_mixed_reminder_keeps_its_original_change_baseline(monkeypa
     current, changed = reminder.payload["lines"]
     assert "Table updated" in current and previous_field not in current
     assert "14:00" in changed and "15:00" in changed and "Table updated" in changed
+    assert changed.startswith("Changed since your last notice: ")
+    assert reminder.payload["parts"][1]["change"]["lead"] == "Changed since your last notice"
     assert "Table updated" in mail.outbox[0].body
