@@ -207,14 +207,44 @@ def test_the_default_start_alone_leaves_league_starts_alone(tournament, league):
     assert LeagueScheduleOverrides.objects.get(league=league).grid_anchor == datetime.time(11)
 
 
-def test_the_settings_fill_in_nine_oclock_for_a_missing_grid_start(tournament):
+def test_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_opening(
+    tournament, league, stage
+):
     template = tournament.schedule_template
-    template.grid_anchor = None
+    template.grid_anchor = datetime.time(9)
     template.save()
-    assert ScheduleTemplateForm(instance=template).initial["grid_anchor"] == datetime.time(9)
-    template.grid_anchor = datetime.time(10, 15)
-    template.save()
-    assert ScheduleTemplateForm(instance=template).initial["grid_anchor"] == datetime.time(10, 15)
+    # The host empties Grid start and saves; later someone changes only the half-time.
+    for payload in (
+        _template_payload(template, grid_anchor=""),
+        _template_payload(template, grid_anchor="", default_half_time_duration_minutes=6),
+    ):
+        form = ScheduleTemplateForm(payload, instance=template)
+        assert form.is_valid(), form.errors
+        form.save()
+        template.refresh_from_db()
+        assert template.grid_anchor is None
+        assert ScheduleTemplateForm(instance=template)["grid_anchor"].value() is None
+    # Blank: each day's first slot is that day's earliest opening (10:00, then 08:30).
+    field = open_field(tournament, start=datetime.time(10), end=datetime.time(10, 40))
+    day2 = tournament.start_date + datetime.timedelta(days=1)
+    FieldAvailabilityFactory(
+        field=field, date=day2, starts_at=datetime.time(8, 30), ends_at=datetime.time(12)
+    )
+    matches = [pending_match(stage, duration=None) for _ in range(2)]
+    autoplace_stage(stage, n_referees_per_match=0)
+    second_day = datetime.datetime.combine(
+        day2, datetime.time(8, 30), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+    )
+    assert _starts(*matches) == [at(tournament, 10), second_day]
+
+
+def test_a_day_with_no_opening_gets_no_grid_start_in_the_calendar(league):
+    """Blank grid start and no field open that day: nothing to start from, so no anchor is sent
+    (the calendar then draws its plain 15-minute lines instead of guessing a start)."""
+    from soccer.calendar.feed import SoccerFeed
+
+    grid = SoccerFeed().grid(league, {"2026-11-28": [datetime.time(10)], "2026-11-29": []})
+    assert grid["anchors"] == {"2026-11-28": 600}
 
 
 # --- manual times and batch shifts ---------------------------------------------------

@@ -123,8 +123,10 @@
     const shown = D.leagues.filter((l) => worst([chip('d:' + l.discipline), chip('l:' + l.id)]) === 'show');
     return shown.length === 1 ? shown[0] : null;
   }
-  const gridFor = (league, day) => (league
-    ? { step: league.slot, anchor: league.anchors[day] != null ? league.anchors[day] : D.from }
+  // A league's grid on a day it has a start (its own, the tournament's, or its first field
+  // opening). A day with none has nothing to start from: the plain 15-minute grid, not a guess.
+  const gridFor = (league, day) => (league && league.anchors[day] != null
+    ? { step: league.slot, anchor: league.anchors[day] }
     : { step: 15, anchor: 0 });
   const snap = (t, g) => g.anchor + Math.round((t - g.anchor) / g.step) * g.step;
   // A run keeps its own minute: runs of a round are back to back off any league grid (9:12, 9:24),
@@ -593,7 +595,7 @@
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
     if (LW) body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));
-    // grid lines: the selected league's slot length, else 15 minutes
+    // grid lines: the selected league's slot length on a day it has a start, else 15 minutes
     const grid = gridFor(league, day.date);
     const first = grid.anchor + Math.ceil((D.from - grid.anchor) / grid.step) * grid.step;
     for (let t = first; t <= D.to; t += grid.step) {

@@ -5,7 +5,6 @@ import datetime
 from django import forms
 from django.db import transaction
 
-from core.calendar.default_hours import DEFAULT_DAY_START
 from core.forms.league import set_league_overrides
 from core.models import League
 from soccer.models import ScheduleTemplate
@@ -145,9 +144,6 @@ class ScheduleTemplateForm(forms.ModelForm):
                 self.data[name] = getattr(self.instance, name)
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
-        if not self.is_bound and self.instance.grid_anchor is None:
-            # No start yet: the usual first playing time is filled in, so slots start on it.
-            self.initial["grid_anchor"] = DEFAULT_DAY_START
         # Labels live here, not on the model: a verbose_name change would make a migration.
         for name, label in self.WARNING_LABELS.items():
             self.fields[name].label = label
