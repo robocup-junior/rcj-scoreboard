@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static ui %}
 {% block title %}{% if edit %}{{ event.name }}{% else %}Add Calendar Items{% endif %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
-{% block tournament_heading %}{% if edit %}{{ event.name }} <span class="badge item-state item-state-{{ status_line.state }}" data-state-badge>{% if status_line.state == "changed" %}Changed{% else %}{{ status_line.label }}{% endif %}</span>{% else %}Add calendar items{% endif %}{% endblock %}
+{% block tournament_heading %}{% if edit %}{{ event.name }} <span data-state-badge>{% publish_pill status_line.state %}</span>{% else %}Add calendar items{% endif %}{% endblock %}
 
 {% block tournament_content %}
 {# The calendar item page (core.views.team_event): one column of cards (What; When and where, with the small calendar; People; Who it is for; Checks; More), one action row at the bottom left. static/js/add_events.js places and draws the items. #}
@@ -53,7 +53,7 @@
             <div role="group" aria-labelledby="slot-teams-label" data-slot-pick>{{ form.slot_teams }}</div>
             {% if form.slot_teams.errors %}<div class="invalid-feedback d-block">{{ form.slot_teams.errors|join:" " }}</div>{% endif %}
           </div>
-          <p class="text-muted small mb-1 mt-2">The calendar items are scheduled for you and drawn in the small calendar; drag them there to the time and location you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
+          <p class="text-muted small mb-1 mt-2">The calendar items are scheduled for you and drawn in the small calendar; drag them there to the time and location you want, and drag the bottom edge to change a length. Every one is added not published.</p>
           <button type="button" class="btn btn-outline-primary btn-sm" data-place>Schedule the calendar items</button>
           <span class="small text-muted" data-place-status role="status"></span>
         </fieldset>
@@ -157,6 +157,7 @@
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
     {% if edit %}
     <a class="btn btn-outline-secondary" href="{{ status_line.publish_url }}" data-item-publish{% if status_line.state == "published" %} hidden{% endif %}>{% if status_line.state == "changed" %}Publish the change{% else %}Publish{% endif %}</a>
+    {% if status_line.may_publish %}<button type="submit" form="item-take-back" class="btn btn-outline-secondary" data-item-take-back{% if status_line.state == "draft" %} hidden{% endif %}>Unpublish&hellip;</button>{% endif %}
     {# Without JavaScript: Cancel and Delete lead to the confirmation page, Reinstate posts. #}
     <a class="btn btn-outline-secondary" href="{{ item_box.cancel_url }}" data-item-cmd="cancel" data-url="{{ item_box.cancel_url }}"{% if item_box.cancelled %} hidden{% endif %}>Cancel the calendar item&hellip;</a>
     <button type="submit" form="item-reinstate" class="btn btn-outline-secondary" data-item-cmd="reinstate" data-url="{{ item_box.reinstate_url }}"{% if not item_box.cancelled %} hidden{% endif %}>Reinstate the calendar item&hellip;</button>
@@ -166,6 +167,7 @@
 </form>
 {% if edit %}
 <form method="post" action="{{ item_box.reinstate_url }}" id="item-reinstate" hidden>{% csrf_token %}</form>
+{% if status_line.may_publish %}<form method="post" action="{{ status_line.take_back_url }}" id="item-take-back" hidden data-confirm="Unpublish {{ event.name }}? Teams and the public stop seeing it and its published version is dropped. Publish it again to show it." data-confirm-label="Unpublish">{% csrf_token %}<input type="hidden" name="token" value="{{ item_box.token }}" data-item-token></form>{% endif %}
 <script src="{% static 'js/item_commands.js' %}" defer></script>
 <script src="{% static 'js/reminder_rows.js' %}" defer></script>
 {% endif %}

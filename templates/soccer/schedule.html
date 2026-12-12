@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz ui %}
 
 {% block title %}Schedule · {{ tournament.name }}{% endblock %}
 
@@ -66,7 +66,7 @@
                 <td data-label="Status / result">
                   <span class="progress-status-result">
                     <span class="status-pill status-{{ m.status }}">{{ m.status_label }}</span>
-                    {% if m.is_internal %}<span class="pill mute" data-publish-state="internal">Internal</span>{% endif %}
+                    {% if m.is_internal %}{% publish_pill "internal" %}{% endif %}
                     {% if m.result_label %}{% include "soccer/_score.html" with label=m.result_label rule=m.result_rule css="progress-result mono" %}{% endif %}
                   </span>
                 </td>
