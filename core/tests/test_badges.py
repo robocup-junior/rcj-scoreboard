@@ -397,6 +397,15 @@ def test_a_new_tournament_has_the_four_built_in_kinds(tournament):
     ]
 
 
+def test_only_the_pdf_lookups_load_the_kind_artwork(tournament):
+    # Artwork can be a 2000 px PNG per kind; the pages that list kinds leave it in the database.
+    listed = badge_kinds.kinds_of(tournament)
+    drawn = badge_kinds.kinds_of(tournament, artwork=True)
+
+    assert all("artwork" in kind.get_deferred_fields() for kind in listed)
+    assert not any(kind.get_deferred_fields() for kind in drawn)
+
+
 def test_hosts_add_a_kind_with_artwork_and_an_other_badge(host_client, tournament):
     setup = reverse("tournament:badge_setup", kwargs={"slug": tournament.slug})
     upload = BytesIO(one_page_pdf())

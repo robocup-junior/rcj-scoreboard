@@ -12,7 +12,7 @@
 
   function refresh() {
     clearTimeout(timer);
-    // Hidden paper fields stay out of the check and the post; the server keeps the saved ones.
+    // One badge per page ignores paper and margin: leave them out of the check and the post.
     paperControls.hidden = paperControls.disabled = single.checked;
     const chosen = picks.value ? picks.value.split(',').length : 0;
     open.disabled = !chosen || !form.checkValidity();
