@@ -7,7 +7,15 @@ import pytest
 from django.utils import timezone
 
 from core.calendar.screen import pages
-from core.calendar.screen_setting import COMBINED, NEXT, RESULTS, STANDINGS, Setting, Shape
+from core.calendar.screen_setting import (
+    COMBINED,
+    INTERVIEWS,
+    NEXT,
+    RESULTS,
+    STANDINGS,
+    Setting,
+    Shape,
+)
 from core.models import Stage, Team, TeamEvent, tournament_tz
 from core.publish.state import set_published
 from core.tests.factories import (
@@ -186,6 +194,26 @@ def test_now_marks_the_slot_playing_and_finished_slots_drop_out(public_tournamen
     assert not any(row["now"] for row in page.sections[0]["rows"])
     (page,) = pages(t, setting, shape, now=_at(t, 13, 30))
     assert page.sections == []
+
+
+def test_an_interview_in_two_rooms_counts_in_each_room(public_tournament, league):
+    t = public_tournament
+    team = TeamFactory(league=league)
+    room_a = FieldFactory(tournament=t, group="room", name="Room A")
+    room_b = FieldFactory(tournament=t, group="room", name="Room B")
+    first = _event(t, "interview", "First", _at(t, 10), 20, team, room_a)
+    second = _event(t, "interview", "Second", _at(t, 10, 30), 20, team, room_b)
+    both = _event(t, "interview", "Both", _at(t, 11), 20, team, room_a)
+    both.fields.add(room_b)
+    set_published([first, second, both], "publish")
+    setting = Setting(leagues=(league,), panels=(INTERVIEWS,), per_location=1)
+    (page,) = pages(t, setting, Shape(), now=_at(t, 9))
+    assert [row["title"] for row in _lines([page], "Interviews")] == [
+        f"First · {team.name}",
+        f"Second · {team.name}",
+    ]
+    (page,) = pages(t, setting, Shape(), now=_at(t, 10, 55))
+    assert [row["title"] for row in _lines([page], "Interviews")] == [f"Both · {team.name}"]
 
 
 def test_results_show_a_rescue_score_only_of_a_published_round(public_tournament):

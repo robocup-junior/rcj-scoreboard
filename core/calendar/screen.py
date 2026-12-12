@@ -1,6 +1,7 @@
 """The venue screen's pages: panels of public data (``core.calendar.screen_setting``) as sections,
 packed onto pages of a screen's shape so small panels share a page."""
 
+from collections import Counter
 from dataclasses import dataclass
 from itertools import zip_longest
 
@@ -87,23 +88,25 @@ def _line(row, *, now=False, score="", after=""):
 
 def _upcoming(days, now, setting, interviews):
     """Per location (an item without one shares one group), the slot playing now and the next
-    ones, ``per_location`` in all, of the next day with slots; by time. ``(day, lines)``."""
+    ones, ``per_location`` in all, of the next day with slots; by time. An item held in several
+    locations counts in each of them and shows while one of them has room. ``(day, lines)``."""
     today, clock = now.date().isoformat(), minutes(now)
     for day in days:
         date = day["day"]["date"]
         if date < today:
             continue
-        kept = {}
+        kept, count = [], Counter()
         for row in day["rows"]:
             item = row["data"]
             if (item["kind"] == TeamEvent.Kind.INTERVIEW) != interviews or item.get("result"):
                 continue
             if date == today and row["end"] <= clock:
                 continue
-            at = kept.setdefault(row["where"], [])
-            if len(at) < setting.per_location:
-                at.append(row)
-        rows = sorted((row for at in kept.values() for row in at), key=lambda r: r["start"])
+            places = item.get("locations") or [item.get("table") or row["where"]]
+            if any(count[place] < setting.per_location for place in places):
+                kept.append(row)
+                count.update(places)
+        rows = sorted(kept, key=lambda r: r["start"])
         if rows:
             playing = setting.now_mark and date == today
             lines = [_line(r, now=playing and r["start"] <= clock) for r in rows]
