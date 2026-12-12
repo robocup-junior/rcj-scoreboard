@@ -51,7 +51,11 @@
     </div>
     <div class="rg-main">
       {% card title="Rules" id="rg-canvas-card" %}
-        <p class="card-intro">{% block canvas_inputs %}Inputs on the left are what the judge records; they flow through calculations into the Final score.{% endblock %} Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Drag the canvas's bottom-right corner to resize it; dragged wider than this card, it widens the card too, up to the window.</p>
+        <p class="card-intro">{% block canvas_inputs %}Inputs on the left are what the judge records; they flow through calculations into the Final score.{% endblock %}</p>
+        <details class="mb-2 small">
+          <summary>Mouse and keyboard</summary>
+          <p class="mb-0 mt-1">Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Drag the canvas's bottom-right corner to resize it; dragged wider than this card, it widens the card too, up to the window.</p>
+        </details>
         <div class="mb-2 d-flex flex-wrap gap-2 align-items-center">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-full aria-pressed="false">Full width</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button>

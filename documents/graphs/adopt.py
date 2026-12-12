@@ -14,28 +14,64 @@ from core.rule_graph.catalogue import form_questions, ports_of, weighted_entries
 from documents.graphs import bundled
 from documents.graphs.bundled import ROLE, ROW, slug
 from documents.graphs.parts import (
-    CARRIERS,
     CHALLENGE,
     DOCUMENT,
     GAMEPLAY,
     GAMEPLAY_KEY,
     INTERVIEW,
+    ITEMS,
     RUN,
     parts_of,
     question_rows,
 )
 
 
+def _upstream_assessed(graph, node_id) -> set[str]:
+    """The ids of the ``assessed`` nodes that feed ``node_id``, through any nodes."""
+    kinds = {n["id"]: n["type"] for n in graph["nodes"]}
+    feeders: dict = {}
+    for link in graph["links"]:
+        feeders.setdefault(link["to"]["node"], []).append(link["from"]["node"])
+    found, seen, stack = set(), set(), [node_id]
+    while stack:
+        for source in feeders.get(stack.pop(), []):
+            if source not in seen:
+                seen.add(source)
+                stack.append(source)
+                if kinds.get(source) == "assessed":
+                    found.add(source)
+    return found
+
+
+def item_nodes(graph, key) -> list[dict]:
+    """The ``assessed`` and ``competition`` nodes picked for the part ``key``."""
+    return [
+        n
+        for n in graph["nodes"]
+        if n["type"] in ITEMS
+        and isinstance(n["settings"], dict)
+        and n["settings"].get("part") == key
+    ]
+
+
 def carriers_of(graph, key) -> list[dict]:
-    """The nodes that stand for the part ``key``: its form, penalty, part score or part node."""
-    return [n for n in graph["nodes"] if n["type"] in CARRIERS and n["settings"].get("part") == key]
+    """The nodes that stand for the part ``key``: its ``assessed`` or ``competition`` nodes and the
+    Score on its pages nodes that follow one of them."""
+    items = item_nodes(graph, key)
+    assessed = {n["id"] for n in items if n["type"] == "assessed"}
+    scores = [
+        n
+        for n in graph["nodes"]
+        if n["type"] == "part_score" and assessed & _upstream_assessed(graph, n["id"])
+    ]
+    return items + scores
 
 
 def _roles(graph) -> set[str]:
     return {
         n["settings"]["part"]
         for n in graph["nodes"]
-        if n["type"] in CARRIERS
+        if n["type"] in ITEMS
         and isinstance(n["settings"].get("part"), str)
         and (ROLE.match(n["settings"]["part"]) or n["settings"]["part"] == GAMEPLAY_KEY)
     }
@@ -73,11 +109,9 @@ def _rebind(graph, bindings) -> None:
     for role, part in moves.items():
         old, new = slug(role), slug(part.key)
         entries[old] = (new, part.label)
-        role_label = next(
-            (n["label"] for n in carriers_of(graph, role) if n["type"] in ("form", "part")), ""
-        )
+        role_label = next((n["label"] for n in item_nodes(graph, role)), "")
         for node in graph["nodes"]:
-            carrier = node["type"] in CARRIERS and node["settings"].get("part") == role
+            carrier = node["type"] in ITEMS and node["settings"].get("part") == role
             owned = node["id"] == old or node["id"].startswith(old + "_")
             if owned:
                 ids[node["id"]] = new + node["id"][len(old) :]
@@ -85,7 +119,7 @@ def _rebind(graph, bindings) -> None:
                 node["label"] = node["label"].replace(role_label, part.label)
     for node in graph["nodes"]:
         for role, part in moves.items():
-            if node["type"] in CARRIERS and node["settings"].get("part") == role:
+            if node["type"] in ITEMS and node["settings"].get("part") == role:
                 node["settings"]["part"] = part.key
         if node["type"] == "weighted":
             for entry in weighted_entries(node):
@@ -175,10 +209,8 @@ def _kind_mean(graph, kind) -> str | None:
     feed, if there is one: a new chain of the kind joins it, so every counting document or
     interview counts in the average."""
     for node in graph["nodes"]:
-        if node["type"] == "part_score" and str(node["settings"].get("part")).startswith(
-            f"{kind}:"
-        ):
-            for norm in _targets(graph, node["id"], "score", "normalize"):
+        if node["type"] == "assessed" and str(node["settings"].get("part")).startswith(f"{kind}:"):
+            for norm in _targets(graph, node["id"], "max", "normalize"):
                 for mean in _targets(graph, norm, "normalized", "mean"):
                     return mean
     return None
@@ -212,7 +244,7 @@ def merge_questions(graph, parts) -> None:
     no longer has stays (its links stay valid)."""
     items = {p.key: p.item for p in parts if p.judged}
     for node in graph["nodes"]:
-        item = items.get(node["settings"].get("part")) if node["type"] == "form" else None
+        item = items.get(node["settings"].get("part")) if node["type"] == "assessed" else None
         if item is None:
             continue
         rows = {row["key"]: row for row in question_rows(item)}

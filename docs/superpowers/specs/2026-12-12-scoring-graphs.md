@@ -17,18 +17,18 @@ Code fixed how a team's score is built from reviews, interviews and ranking part
 
 | # | Must-have | Where |
 |---|---|---|
-| 1 | A graph for how reviewers' or interviewers' scores combine | per document / interview: `form` -> `avg` / `trim` / `median` chains inside the league graph |
+| 1 | A graph for how reviewers' or interviewers' scores combine | per document / interview: `assessed` -> `avg` / `trim` / `median` chains inside the league graph |
 | 4 | Reuses the editor of #595 with only the node kinds these scores need | editor moved to `core/rule_graph/`; node types carry `scopes`; the palette shows the scope's types |
 | 5 | Graphs replace today's fixed settings; bundled graphs compute today's formulas | old settings and code deleted; `documents/graphs/bundled.py`; one-off parity proof (PR body) |
 | 7 | Site library with copies per tournament | one site library, rows tagged with a league kind; a league's graph is its copy |
-| 9 | One node per part; stages can come and go; unwired or missing parts flagged | node `part` / `form` per part, the "League parts" card, `part_problems` |
+| 9 | One node per part; stages can come and go; unwired or missing parts flagged | node `competition` / `assessed` per part, the "League parts" card, `part_problems` |
 | 12 | Weight and normalization per part: none, to the maximum, to the best team or per group | nodes `weighted`, `normalize`. **Per group: see decision 5** |
-| 13 | Judges' inputs as nodes | `form`, `penalty_percent`, `hand` |
-| 14 | Forms into aggregation nodes | `form` into `avg` / `trim` / `median` |
+| 13 | Judges' inputs as nodes | `assessed` (incl. the on-time factor), `hand` |
+| 14 | Forms into aggregation nodes | `assessed` into `avg` / `trim` / `median` |
 
 ## Decisions
 
-1. **Judge form node: one port per rubric question, plus the whole rubric** (user, reverses my earlier default). A `form` node belongs to one document or interview (`settings.part`). Ports: `scores` (the whole rubric: one row of judges' scores per question), `max` (the rubric total) and one port `q.<key>` per rubric question (a one-question rubric, so a single question can get its own rule). The bundled graphs use `scores`, so they stay small and fit any rubric. The question list lives in the node (`settings.questions`: `key`, `label`, `top`, kept in step with the rubric by "Add the missing parts").
+1. **Judge form node (now `assessed`, decision 15): one port per rubric question, plus the whole rubric** (user, reverses my earlier default). An `assessed` node belongs to one document or interview (`settings.part`). Ports: `scores` (the whole rubric: one row of judges' scores per question), `max` (the rubric total) and one port `q.<key>` per rubric question (a one-question rubric, so a single question can get its own rule). The bundled graphs use `scores`, so they stay small and fit any rubric. The question list lives in the node (`settings.questions`: `key`, `label`, `top`, kept in step with the rubric by "Add the missing parts").
 2. **A question added to or removed from a rubric** is handled like a part: a question the node lacks is a note ("not in the graph"; "Add the missing parts" adds its port, unwired); a question the rubric no longer has keeps its port (links stay valid), gives no scores, counts 0 and is a flagged note until the host takes it out.
 3. **A removed part counts 0 and is flagged**, not an error: its nodes stay until taken out.
 4. **Documents and interviews are one part each** (user). The bundled graphs wire the interviews into a Mean node, which is today's rule (the average of the counting interviews' shares); a host can wire them separately. Typed-in scores are `hand` nodes.
@@ -50,13 +50,11 @@ Graph scope is `graph["league"] == "ranking"`; a node type lists the scopes it m
 
 | type | ports | settings | what it does |
 |---|---|---|---|
-| `form` | out `scores` (scores), out `max` (number), out `q.<key>` (scores) per question | `part` (`document:<pk>` / `interview:<pk>`), `questions` rows `{key, label, top}` | the rubric of one document or interview as its judges filled it in, for the team |
-| `penalty_percent` | out `percent` | `part` | the team's penalty percent for that document (late hand-in, or set by the host); 0 for an interview |
+| `assessed` | out `scores` (scores, "all questions"), out `max` (number, "maximum"), out `factor` (number, "on-time factor"), out `q.<key>` (scores) per question, folded on the canvas | `part` (`document:<pk>` / `interview:<pk>`, picked by name), `questions` rows `{key, label, top}` (filled by the server from the picked rubric, not typed) | one document or interview as its judges filled it in, for the team: the judges' scores per question, the rubric total, and the document's late factor `(100 - penalty %) / 100` (1 for an interview and for an on-time document) |
 | `avg` / `median` | in `scores` 1..1; out `value` (number, row) | none | per question the plain average / median of the judges' scores, at most the question's top |
 | `trim` | same | `drop` (>= 1), `from` (>= 1) | per question the average without the `drop` highest and lowest when there are at least `from` judges (and more than `2 * drop`), else the plain average. Today: drop 1, from 5 |
-| `penalty` | in `score`, in `percent`; out `result` | none | `score * (100 - percent) / 100` |
-| `part_score` | in `value` 1..1; out `score` | `part` | passes its input on; its value is *the score of that document or interview*, the number the Documents and Interviews pages and the review pages show |
-| `part` | out `score`, out `max` | `part` (`stage:<pk>`, `gameplay`), `unit` | the final score of a run stage, the Technical Challenge or the Soccer gameplay place; `max` is 0 |
+| `part_score` | in `value` 1..1; out `score` | none | passes its input on; marks it as *the score of the document or interview* it follows (the one `assessed` node upstream; exactly one, else a check error), the number the Documents and Interviews pages and the review pages show |
+| `competition` | out `score`, out `max` | `part` (`stage:<pk>` or `gameplay`, picked by name) | the final score of a run stage, the Technical Challenge or the Soccer gameplay place; `max` is 0 |
 | `hand` | in `else` 0..1; out `value` | `key`, `max` | a score typed in per team; when none is typed, the wired `else` value (Soccer's interview), else 0 |
 | `allstages` | out `score` | `combine` | the average or sum of every run stage's score |
 | `mean` | in `terms` 1..*; out `out` | none | the average of the wired numbers |
@@ -72,8 +70,8 @@ Graph scope is `graph["league"] == "ranking"`; a node type lists the scopes it m
 
 `core.rule_graph.evaluate.evaluate_scores(graph, runs, *, strict=False, node_outputs=None) -> {team key: Fraction}`. `runs` is `{team key: {input node id: value}}`:
 
-- `form`: `{"questions": [{"key": str, "ratings": [Fraction, ...], "top": Fraction}, ...], "max": Fraction}` (rubric order; a port `q.<key>` for a key not in `questions` is an empty question)
-- `penalty_percent`: `Fraction`; `part`: `{"score": Fraction | None, "max": Fraction | None}`; `hand`: `Fraction | None`; `allstages`: `Fraction | None`. `None` is 0.
+- `assessed`: `{"factor": Fraction, "questions": [{"key": str, "ratings": [Fraction, ...], "top": Fraction}, ...], "max": Fraction}` (rubric order; a port `q.<key>` for a key not in `questions` is an empty question)
+- `competition`: `{"score": Fraction | None, "max": Fraction | None}`; `hand`: `Fraction | None`; `allstages`: `Fraction | None`. `None` is 0.
 
 All teams are evaluated together (Normalize to the best team compares them). `node_outputs` pins and returns node values (used for gameplay overrides, the review breakdown and `part_score`).
 
@@ -89,7 +87,25 @@ All teams are evaluated together (Normalize to the best team compares them). `no
 | `library.py` | the library, `load_bundled`, `copy_to_league`, `update_from_library`, `ensure_graph(league)` |
 | `tab.py`, `views.py`, `urls.py` | the Scoring graph tab (editor of one league's graph, "Try these changes", League parts card, Start from a library graph / Update from library) and the site library pages |
 
-The bundled graphs (document chain: `form.scores -> trim(drop 1, from 5) -> sum -> min(form.max) -> penalty(percent) -> round(2, even) -> part_score -> normalize(max = form.max, to 100)`; interview chain: the same without the penalty): Rescue: documents' normalized values into a `mean`, interviews' into a `mean` then `round(2, even)`, run stages and the Challenge straight, all into one percent `weighted` (today's defaults: the first run stage 80, the documents 20, the rest 0) -> `result`. Soccer: `part gameplay -> places`; documents' mean -> `normalize(max 100, to 13)`; interviews' mean -> `round(2)` -> `normalize(max 100, to 5)` -> `round(2)` feeding a `hand` interview's `else`; `hand` sportsmanship (3) and community (5); one points `weighted` (factors 1) -> `result`.
+The bundled graphs (document chain: `assessed.scores -> trim(drop 1, from 5) -> sum -> min(assessed.max) -> multiply(assessed.factor), named "Late penalty" -> round(2, even) -> part_score -> normalize(max = assessed.max, to 100)`; interview chain: the same without the late-penalty multiply): Rescue: documents' normalized values into a `mean`, interviews' into a `mean` then `round(2, even)`, run stages and the Challenge straight, all into one percent `weighted` (today's defaults: the first run stage 80, the documents 20, the rest 0) -> `result`. Soccer: `competition gameplay -> places`; documents' mean -> `normalize(max 100, to 13)`; interviews' mean -> `round(2)` -> `normalize(max 100, to 5)` -> `round(2)` feeding a `hand` interview's `else`; `hand` sportsmanship (3) and community (5); one points `weighted` (factors 1) -> `result`.
+
+## Round 3: the nodes (user, 2026-12-12, after seeing the demo)
+
+The user's points, with what was built. Each point was checked against the Shape 12 must-haves: none contradicts one. Must-have 9 (one node per part) is met better than before: one `assessed` node *is* the part. Must-have 13 (the judges' parameters as nodes) is met by the `assessed` node's outputs, among them the late factor.
+
+15. **One general input node for documents and interviews: `assessed`.** The host picks what it stands for from a searchable pick list in its pop-up (the standard picklist; grouped Documents / Interviews; names, never ids). A stored pick whose item no longer exists still shows, as "(removed from the league)", and is flagged; nothing is cleared silently. `judges' form` (`form`) is gone.
+16. **The node fills itself from the pick.** On Apply the server sets the node's rubric questions (`questions`), and its name (when it still had the previous pick's name or none), from the picked document or interview: the question ports, the maximum and the summary line (`6 questions · max 30`) follow. The question list is no longer typed by hand. When the pick changes, wires on question ports that the new rubric does not have are dropped (question keys of two rubrics are unrelated), and the pop-up's reply says how many.
+17. **The late penalty is an output of the item, not a node.** `assessed` has `factor`: `(100 - penalty %) / 100` as an exact fraction (1 for an interview and for an on-time document). The bundled chain multiplies the capped sum by it with a plain Multiply node named "Late penalty" (`score x (100 - percent) / 100` is the same exact fraction). `penalty_percent` and `penalty` are removed: two node kinds fewer. Alternatives not taken: a "score after penalty" output (a through-port; the item would need an input from its own downstream, which is a loop) and baking combine, sum, cap and penalty into the item (a UX reviewer's idea; it would hide how reviewers' scores combine, which is must-have 1 and 14).
+18. **Port naming.** `all questions`, `maximum`, `on-time factor` (not "late factor": that reads as the size of the penalty; its tooltip says "1 when handed in on time, 0.8 after a 20 % late penalty") and then one port per question. The cardinality marks `1..1` / `0..1` / `1..*` are gone from node faces (an optional port says "optional", a many-port "several").
+19. **Question ports are folded** on the card: `Questions (n) >` row; a question port with a wire is always shown; the open/closed state is kept in the node (not in the content hash). A question label is the rubric's own text, cut to about 20 characters on the card with the full text in the tooltip.
+20. **`part_score` has no setting**: it is the score of the one `assessed` node upstream of it. No id anywhere in the graph is typed or shown.
+21. **`competition`** (was `part`): the stage, the Technical Challenge or the gameplay place, picked by name; its `unit` is derived (a place for the gameplay). It stays a separate node from `assessed`. `allstages` stays as it is (UX reviewer: make it a choice of `competition`; not done, it is a bigger change for little gain).
+22. **Weighted** labels each port with its weight (`Documents · 20 %`), and its face shows the total (`= 100 %`). "Add the missing parts" and the League parts card use "counts", "in the graph, weight 0" and "missing from the graph"; each row selects its node.
+23. **Node face**: the title is the picked name; the type line is "Document" or "Interview"; the summary line is `6 questions · max 30`.
+
+### UX review (ui-ux-designer, from screenshots of the demo's Rescue and Soccer graphs)
+
+Main points and what was taken: free-text ids on faces and fields are the worst problem (taken: points 15, 20, 21); the item node should pick by name with a grouped list (taken); keep question wires by key when the pick changes is wrong (taken: drop and say so); "late factor" reads wrongly (taken: on-time factor); fold the question ports (taken); cardinality marks are noise (taken); weights on ports (taken); status wording of the parts card (taken). Not taken: baking the chain into one `points` output (see 17), dropping Round (parity needs the explicit 2-decimal rounding), a `points`-output instead of `part_score` (same loop reason as 17; `part_score` stays but is now derived), column captions on the canvas and titles-only drawing below 50 % zoom (a canvas feature, listed as open), merging `allstages` into `competition` (21).
 
 ## Tests
 

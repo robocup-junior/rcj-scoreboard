@@ -21,13 +21,15 @@ from core.rule_graph import model as graph_model
 from core.rule_graph.check import errors
 from core.rule_graph.editor_views import STALE, EditorMixin
 from core.rule_graph.model import content_hash
-from documents.graphs import library, overall
+from documents.graphs import choices, library, overall
 from documents.models import ScoringGraph
 from documents.ranking_page import RankingPageMixin
 
 SCOPE = "ranking"
 #: Posted actions that write the league's graph (they take the tournament lock).
 WRITES = ("save", "update_library", "start_from")
+#: ``overall.part_status`` of a league part the graph has no node for.
+MISSING = "missing from the graph"
 
 
 class ScoringEditorMixin(EditorMixin):
@@ -45,6 +47,23 @@ class ScoringEditorMixin(EditorMixin):
     def league_of_item(self, item):
         """The league a graph scores (``None`` for a library graph, which has no parts)."""
         return None
+
+    def field_choices(self, item, node, graph):
+        """The pick list of an ``assessed`` or ``competition`` node: the league's own items."""
+        league = self.league_of_item(item)
+        if league is None:
+            return None
+        if node["type"] == "assessed":
+            return {"part": choices.assessed_choices(league, node, graph)}
+        if node["type"] == "competition":
+            return {"part": choices.competition_choices(league, node, graph)}
+        return None
+
+    def after_apply(self, item, node, graph, before):
+        league = self.league_of_item(item)
+        if league is None or node["type"] != "assessed":
+            return []
+        return choices.apply_pick(league, node, graph, before)
 
     def problems_of(self, item, graph):
         found = super().problems_of(item, graph)
@@ -206,6 +225,10 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
         if item is None:
             return ctx
         league = self.graph_league
+        parts = [
+            {"label": label, "status": status, "node": node, "ok": status == "counts"}
+            for label, status, node in overall.part_status(league, json.loads(kwargs["graph_text"]))
+        ]
         ctx.update(
             base_template="tournament/_base_tournament.html",
             start_full=True,
@@ -220,7 +243,8 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
             ]
             if len(self.leagues) > 1
             else [],
-            league_parts=overall.part_status(league, json.loads(kwargs["graph_text"])),
+            league_parts=parts,
+            missing_parts=[p["label"] for p in parts if p["status"] == MISSING],
             can_preview=not self.tournament.is_archived,
             source=item.source,
             other_rows=[

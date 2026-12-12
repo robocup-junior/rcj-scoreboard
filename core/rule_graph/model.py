@@ -79,6 +79,8 @@ def _shape_problem(graph: dict) -> str:
             return f"Node {number} has a name or link to the judge screen that is not text."
         if not isinstance(n.get("pos", {}), dict):
             return f"Node {number} has no valid position."
+        if not isinstance(n.get("open", False), bool):
+            return f"Node {number} has a folded state that is not yes or no."
     for number, link in enumerate(graph["links"], 1):
         ends = (link.get("from"), link.get("to"))
         if not isinstance(link.get("id"), str) or not isinstance(link.get("type", ""), str):
@@ -134,13 +136,14 @@ def links_from(graph: dict, node_id) -> list[dict]:
 
 
 def canonical(graph) -> object:
-    """A deep copy without any node ``pos``: moving a node must not change the content hash. It
-    reads nothing, so a stored graph of any shape has one."""
+    """A deep copy without any node ``pos`` or ``open`` (UI state): moving a node or folding its ports
+    must not change the content hash. It reads nothing, so a stored graph of any shape has one."""
     out = copy.deepcopy(graph)
     nodes = out.get("nodes") if isinstance(out, dict) else None
     for n in nodes if isinstance(nodes, list) else []:
         if isinstance(n, dict):
             n.pop("pos", None)
+            n.pop("open", None)
     return out
 
 

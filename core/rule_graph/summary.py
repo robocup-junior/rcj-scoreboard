@@ -4,6 +4,8 @@ Built on the server beside the rules; the canvas only displays it, in the check 
 Total: a garbled setting gives no line instead of an error.
 """
 
+from fractions import Fraction
+
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.units import decimal_text, parse_decimal, whole
 
@@ -79,8 +81,43 @@ def _weighted(s) -> str:
     ]
     if not weights:
         return ""
+    if s.get("mode") != "points":
+        try:
+            total = sum((parse_decimal(w) for w in weights), Fraction(0))
+        except ValueError:
+            return ""
+        return f"= {decimal_text(total)} %"
     shown = " / ".join(weights[:SHOWN_VALUES]) + (" / …" if len(weights) > SHOWN_VALUES else "")
-    return f"{shown} %" if s.get("mode") != "points" else f"{TIMES} {shown}"
+    return f"{TIMES} {shown}"
+
+
+def _assessed(s) -> str:
+    questions = s.get("questions")
+    rows = [q for q in (questions if isinstance(questions, list) else []) if isinstance(q, dict)]
+    if not rows:
+        return ""
+    top = sum((parse_decimal(t) for q in rows if (t := _decimal(q.get("top")))), Fraction(0))
+    return f"{len(rows)} question{'s' if len(rows) != 1 else ''} \u00b7 max {decimal_text(top)}"
+
+
+def _competition(s) -> str:
+    part = s.get("part")
+    if not isinstance(part, str) or not part:
+        return ""
+    return "place" if part == "gameplay" else "score"
+
+
+PART_KINDS = {"document": "Document", "interview": "Interview"}
+
+
+def type_line_of(node: dict) -> str:
+    """The line under an ``assessed`` node's name: what it stands for. Empty for every other type."""
+    if node.get("type") != "assessed":
+        return ""
+    settings = node.get("settings") if isinstance(node.get("settings"), dict) else {}
+    part = settings.get("part")
+    kind = part.partition(":")[0] if isinstance(part, str) else ""
+    return PART_KINDS.get(kind, "Pick a document or interview")
 
 
 def _hand(s) -> str:
@@ -115,9 +152,8 @@ _SUMMARIES = {
     "max": _text("highest"),
     "round": _round,
     "mean": _text("average"),
-    "part_score": lambda s: p if isinstance(p := s.get("part"), str) else "",
-    "form": lambda s: p if isinstance(p := s.get("part"), str) else "",
-    "penalty_percent": lambda s: p if isinstance(p := s.get("part"), str) else "",
+    "assessed": _assessed,
+    "competition": _competition,
     "compare": _compare,
     "if": _text("if / then / else"),
     "and": _text("all yes"),
@@ -132,7 +168,6 @@ _SUMMARIES = {
     "avg": _text("plain average"),
     "trim": _trim,
     "median": _text("median"),
-    "penalty": _text(f"score {TIMES} (100 {MINUS} percent) / 100"),
     "normalize": _normalize,
     "places": _places,
     "weighted": _weighted,
@@ -154,4 +189,13 @@ def summaries_json(graph: dict) -> dict:
     """``{node id: summary}`` for the nodes that have one."""
     return {
         n["id"]: line for n in graph["nodes"] if n["type"] in NODE_TYPES and (line := summary_of(n))
+    }
+
+
+def type_lines_json(graph: dict) -> dict:
+    """``{node id: type line}`` for the nodes whose face says more than their type's name."""
+    return {
+        n["id"]: line
+        for n in graph["nodes"]
+        if n["type"] in NODE_TYPES and (line := type_line_of(n))
     }

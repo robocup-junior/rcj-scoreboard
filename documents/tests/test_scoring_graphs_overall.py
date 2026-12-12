@@ -55,7 +55,7 @@ def test_a_new_stage_gets_an_unwired_node_flagged_not_counted(rescue, graph):
 def test_a_removed_stage_is_flagged_and_counts_nothing(rescue, graph):
     Stage.objects.filter(league=rescue).delete()
     assert [c for c, _ in codes(graph, rescue)] == ["part-removed"]
-    assert overall.part_status(rescue, graph) == [
+    assert [row[:2] for row in overall.part_status(rescue, graph)] == [
         ("Poster", "counts"),
         ("Main", "removed from the league"),
     ]
@@ -69,7 +69,7 @@ def test_a_question_added_to_a_rubric_is_a_note_and_sync_adds_its_port(rescue, g
     problems = overall.part_problems(graph, parts_of(rescue))
     assert [p.code for p in problems] == ["question-added"]
     synced = overall.sync_parts(graph, parts_of(rescue))
-    form = next(n for n in synced["nodes"] if n["type"] == "form")
+    form = next(n for n in synced["nodes"] if n["type"] == "assessed")
     assert [(q["key"], q["top"]) for q in form["settings"]["questions"]][-1] == (str(added.pk), "4")
     assert overall.part_problems(synced, parts_of(rescue)) == []
 
@@ -79,7 +79,7 @@ def test_a_question_taken_out_of_a_rubric_keeps_its_port_and_is_flagged(rescue, 
     problems = overall.part_problems(graph, parts_of(rescue))
     assert [p.code for p in problems] == ["question-removed"]
     form = next(
-        n for n in overall.sync_parts(graph, parts_of(rescue))["nodes"] if n["type"] == "form"
+        n for n in overall.sync_parts(graph, parts_of(rescue))["nodes"] if n["type"] == "assessed"
     )
     assert len(form["settings"]["questions"]) == 1
 
@@ -182,13 +182,14 @@ def test_a_graph_that_passes_the_check_but_grows_too_large_falls_back_and_says_s
 
 
 def test_a_forged_question_list_is_ignored_not_raised_on(rescue, graph):
-    form = next(n for n in graph["nodes"] if n["type"] == "form")
+    form = next(n for n in graph["nodes"] if n["type"] == "assessed")
     form["settings"]["questions"] = ["junk", {"key": 7}, {"label": "no key"}]
     parts = parts_of(rescue)
     assert [p.code for p in overall.part_problems(graph, parts)] == ["question-added"]
     synced = overall.sync_parts(graph, parts)
     assert (
-        len(next(n for n in synced["nodes"] if n["type"] == "form")["settings"]["questions"]) == 1
+        len(next(n for n in synced["nodes"] if n["type"] == "assessed")["settings"]["questions"])
+        == 1
     )
 
 
@@ -218,3 +219,51 @@ def test_a_bug_in_the_inputs_is_not_taken_for_a_broken_graph(league, monkeypatch
     monkeypatch.setattr(overall, "runs_of", broken)
     with pytest.raises(KeyError):
         overall.evaluate(league)
+
+
+def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescue):
+
+    StageFactory(
+        league=rescue,
+        league_app="rescue",
+        stage_type="technical_challenge",
+        name="Challenge",
+        order=5,
+    )
+    StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Second", order=6)
+    graph = adopt.adopt(bundled.default_definition(rescue), rescue)
+    main, _challenge, second = parts_of(rescue)
+    rows = {label: (status, node) for label, status, node in overall.part_status(rescue, graph)}
+    assert rows["Main"][0] == "counts"
+    assert rows["Challenge"][0] == "in the graph, weight 0"
+    assert rows["Second"][0] == "missing from the graph"  # added unwired: no wire to the result
+    assert rows["Second"][1] == f"stage_{second.stage.pk}"
+    assert rows["Main"][1] == f"stage_{main.stage.pk}"
+
+
+def test_breakdowns_show_the_averages_and_the_score_before_the_late_penalty(rescue):
+    from documents.models import Submission
+
+    team = TeamFactory(league=rescue)
+    document = _scored_document(rescue, "Poster", {team: 8})
+    submission = Submission.objects.get(team=team, document=document)
+    submission.penalty_percent = 25
+    submission.save()
+    row = rubric.breakdowns(document)[team.pk]
+    # One question: the average 8; 8 * 75 / 100 = 6 after the 25 % late penalty.
+    assert (row["averages"], row["before_penalty"], row["score"]) == (
+        [Decimal("8.00")],
+        Decimal("8.00"),
+        Decimal("6.00"),
+    )
+
+
+def test_the_question_rows_of_a_part_key_come_from_its_rubric(rescue):
+    from documents.graphs.parts import rubric_questions_of
+
+    document = _scored_document(rescue, "Poster", {})
+    question = document.review_blocks.get().questions.get()
+    assert rubric_questions_of(f"document:{document.pk}") == [
+        {"key": str(question.pk), "label": question.title, "top": "10"}
+    ]
+    assert rubric_questions_of("stage:1") == rubric_questions_of("document:0") == []

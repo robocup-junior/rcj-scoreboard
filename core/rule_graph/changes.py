@@ -1,6 +1,6 @@
 """What differs between two rule graphs, as short sentences for the editor's "Not saved yet" note.
 
-Moving a node (``pos``) is not a change. Both graphs have been through the editor's shape check,
+Moving a node (``pos``) or folding its ports (``open``) is not a change. Both graphs have been through the editor's shape check,
 so nodes and links are dicts with string ids.
 """
 
@@ -11,7 +11,7 @@ def _name(node: dict | None) -> str:
 
 
 def _content(item: dict) -> dict:
-    return {k: v for k, v in item.items() if k != "pos"}
+    return {k: v for k, v in item.items() if k not in ("pos", "open")}
 
 
 def _ends(link: dict, nodes: dict) -> str:

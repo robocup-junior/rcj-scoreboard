@@ -50,16 +50,16 @@ def test_roles_are_rebound_to_the_leagues_parts_in_order(rescue):
     graph = adopted(rescue)
 
     stage = rescue.stages.get()
-    assert parts_of_type(graph, "part_score") == [
+    assert parts_of_type(graph, "assessed") == [
         f"document:{a.pk}",
         f"document:{b.pk}",
         f"document:{c.pk}",
         f"interview:{interview.pk}",
     ]
-    assert f"stage_{stage.pk}" in ids(graph, "part")
+    assert f"stage_{stage.pk}" in ids(graph, "competition")
     assert f"document_{b.pk}_trim" in ids(graph)
     labels = {n["label"] for n in graph["nodes"]}
-    assert {"Main", "Paper", "Paper points", "Paper in %"} <= labels
+    assert {"Main", "Paper", "Paper in %"} <= labels
     assert not any("Document 1" in label for label in labels)
     # No Technical Challenge in the league: its node and its weights entry are gone. Today's
     # defaults stay: the first run stage 80, the documents 20.
@@ -72,7 +72,7 @@ def test_roles_are_rebound_to_the_leagues_parts_in_order(rescue):
 def test_a_league_with_two_documents_loses_the_third_chain_and_the_mean_still_works(rescue):
     a, b = documents(rescue, "Poster", "Paper")
     graph = adopted(rescue)
-    assert [p for p in parts_of_type(graph, "part_score")] == [
+    assert [p for p in parts_of_type(graph, "assessed")] == [
         f"document:{a.pk}",
         f"document:{b.pk}",
     ]
@@ -95,7 +95,7 @@ def test_a_fourth_document_joins_the_documents_mean_and_reads_its_rubric(rescue)
     form = next(
         n
         for n in graph["nodes"]
-        if n["type"] == "form" and n["settings"]["part"] == f"document:{fourth.pk}"
+        if n["type"] == "assessed" and n["settings"]["part"] == f"document:{fourth.pk}"
     )
     question = fourth.review_blocks.get().questions.get()
     assert [(q["label"], q["top"]) for q in form["settings"]["questions"]] == [
@@ -137,7 +137,7 @@ def test_adopt_keeps_the_result_node_even_when_nothing_feeds_it(league):
     bundled.connect(graph, "document_1_score.score", "result.score")
 
     adopted_graph = adopt.adopt(graph, league)  # the league has no document
-    assert [n["type"] for n in adopted_graph["nodes"] if n["type"] != "part"] == ["result"]
+    assert [n["type"] for n in adopted_graph["nodes"] if n["type"] != "competition"] == ["result"]
     assert [p.code for p in check.check(adopted_graph) if p.level == "error"] == ["needs-input"]
 
 
@@ -149,7 +149,7 @@ def test_a_soccer_league_without_an_interview_keeps_the_typed_in_interview_score
         link for link in graph["links"] if link["to"] == {"node": hand["id"], "port": "else"}
     ]
     assert "interview" in entry_keys(graph)
-    assert "gameplay" in ids(graph, "part")
+    assert "gameplay" in ids(graph, "competition")
 
 
 def test_a_league_of_a_kind_without_a_library_row_starts_from_its_sports_graph(tournament):

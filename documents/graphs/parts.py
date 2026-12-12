@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 
+from documents.models import Document
 from documents.scoring import (
     counting_documents,
     is_scored,
@@ -29,8 +30,9 @@ RUN, CHALLENGE, DOCUMENT, INTERVIEW, GAMEPLAY = (
     "gameplay",
 )
 GAMEPLAY_KEY = "gameplay"
-#: The node types that carry a part's key in ``settings.part``.
-CARRIERS = ("form", "penalty_percent", "part_score", "part")
+#: The node types that carry a part's key in ``settings.part``; a Score on its pages node has none,
+#: it belongs to the one ``assessed`` node upstream of it.
+ITEMS = ("assessed", "competition")
 
 
 @dataclass(frozen=True)
@@ -89,12 +91,26 @@ def parts_of(league) -> list[Part]:
 
 
 def question_rows(item) -> list[dict]:
-    """The rubric of a document or interview for a ``form`` node's ``questions`` setting:
+    """The rubric of a document or interview for an ``assessed`` node's ``questions`` setting:
     ``{key, label, top}`` per question, in rubric order. The key is the question's id."""
     return [
         {"key": str(q.pk), "label": q.title, "top": str(question_top(q))}
         for q in rubric_questions(item)
     ]
+
+
+def item_of(part_key):
+    """The Document or Interview a part key (``document:<pk>``, ``interview:<pk>``) names, else
+    ``None``."""
+    kind, _, pk = str(part_key).partition(":")
+    model = {DOCUMENT: Document, INTERVIEW: Interview}.get(kind)
+    return model.objects.filter(pk=pk).first() if model and pk.isdigit() else None
+
+
+def rubric_questions_of(part_key) -> list[dict]:
+    """``question_rows`` of the document or interview ``part_key`` names; ``[]`` for any other key."""
+    item = item_of(part_key)
+    return question_rows(item) if item is not None else []
 
 
 def _fraction(value) -> Fraction:
@@ -103,33 +119,34 @@ def _fraction(value) -> Fraction:
 
 @dataclass
 class JudgedInput:
-    """What the judges gave one document or interview: the ``form`` value and the penalty percent
-    per team, and which teams have a counting review or score."""
+    """What the judges gave one document or interview: the ``assessed`` value per team, and which
+    teams have a counting review or score."""
 
-    forms: dict  # {team id: form run value}
-    percents: dict  # {team id: Fraction}
+    forms: dict  # {team id: assessed run value}
     scored: set  # team ids with at least one counting review or interview score
 
 
 def judged_input(part_or_item, team_ids) -> JudgedInput:
     """The input of a document or interview (a ``Part`` or the item itself), read exactly as the
     old scores read it: the counting reviews of the teams that handed in, the counting interview
-    scores; the penalty is the submission's."""
+    scores. ``factor`` is the late-penalty factor ``(100 - percent) / 100`` of the team's
+    submission (1 for an interview and for a team that did not hand in)."""
     item = getattr(part_or_item, "item", part_or_item)
     questions = rubric_questions(item)
     tops = {str(q.pk): _fraction(question_top(q)) for q in questions}
     maximum = sum(tops.values(), Fraction(0))
     score_maps: dict = defaultdict(list)
-    percents = {}
+    factors = {}
     if isinstance(item, Interview):
         for score in counting_scores_qs(item):
             score_maps[score.team_id].append(score.scores)
     else:
         for team_id, (submission, reviews) in submitted_reviews(item).items():
             score_maps[team_id] = [r.scores for r in reviews]
-            percents[team_id] = Fraction(submission.penalty_percent)
+            factors[team_id] = Fraction(100 - submission.penalty_percent, 100)
     forms = {
         team_id: {
+            "factor": factors.get(team_id, Fraction(1)),
             "questions": [
                 {
                     "key": qid,
@@ -146,5 +163,4 @@ def judged_input(part_or_item, team_ids) -> JudgedInput:
         }
         for team_id in team_ids
     }
-    scored = {team_id for team_id, maps in score_maps.items() if maps}
-    return JudgedInput(forms, {t: percents.get(t, Fraction(0)) for t in team_ids}, scored)
+    return JudgedInput(forms, {team_id for team_id, maps in score_maps.items() if maps})

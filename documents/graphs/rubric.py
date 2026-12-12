@@ -12,7 +12,7 @@ from fractions import Fraction
 
 from core.rule_graph.evaluate import evaluate_scores
 from documents.graphs import bundled, overall
-from documents.graphs.adopt import carriers_of
+from documents.graphs.adopt import carriers_of, item_nodes
 from documents.graphs.parts import DOCUMENT, INTERVIEW, Part, judged_input, question_rows
 from documents.models import Document
 from documents.scoring import document_max_points
@@ -35,12 +35,12 @@ def _alone(part, team_ids):
     """The bundled chain of one item as a graph of its own, evaluated for ``team_ids``; returns
     ``(graph, outputs)``."""
     graph = bundled.new_graph(part.label)
-    chain = bundled.chain_for(part, question_rows(part.item), prefix="item")
+    chain = bundled.chain_for(part, question_rows(part.item), prefix="x")
     bundled.add_chain(graph, chain)
     graph["nodes"].append(bundled.node_of("result", "result", 9, 0))
     bundled.connect(graph, chain["score"] + ".score", "result.score")
     judged = judged_input(part, team_ids)
-    runs = {t: {"item_form": judged.forms[t], "item_percent": judged.percents[t]} for t in team_ids}
+    runs = {t: {"x_item": judged.forms[t]} for t in team_ids}
     outputs: dict = {}
     evaluate_scores(graph, runs, node_outputs=outputs)
     return graph, outputs, judged
@@ -97,33 +97,35 @@ def _wired_from(graph, node_id, port, into):
 def read_breakdown(graph, key, outputs) -> dict:
     """What one team's evaluation shows of the chain of part ``key`` besides the score
     (``outputs``: the team's entry of the evaluation's outputs): ``averages``, the combined value
-    of each rubric question in rubric order (the first Average, Trimmed average or Median the form
-    feeds), and ``before_penalty``, the score the Late penalty node was given. ``None`` when the
-    chain has no such node."""
-    form = next((n for n in carriers_of(graph, key) if n["type"] == "form"), None)
-    combine = (
-        next(
-            (
-                node
-                for node_id in _wired_from(graph, form["id"], "scores", "scores")
-                if (node := next(n for n in graph["nodes"] if n["id"] == node_id))["type"]
-                in COMBINE
-            ),
-            None,
-        )
-        if form
-        else None
+    of each rubric question in rubric order (the first Average, Trimmed average or Median the
+    ``assessed`` node feeds), and ``before_penalty``, the value the Multiply fed by its on-time
+    factor (the late penalty) was given before that. ``None`` when the chain has no such node."""
+    item = next((n for n in item_nodes(graph, key) if n["type"] == "assessed"), None)
+    by_id = {n["id"]: n for n in graph["nodes"]}
+    combine = next(
+        (
+            by_id[node_id]
+            for node_id in _wired_from(graph, item["id"], "scores", "scores")
+            if item
+            if by_id[node_id]["type"] in COMBINE
+        ),
+        None,
     )
     column = outputs.get(combine["id"], {}).get("value") if combine else None
-    percent = next((n for n in carriers_of(graph, key) if n["type"] == "penalty_percent"), None)
-    penalty = (
-        next(iter(_wired_from(graph, percent["id"], "percent", "percent")), None)
-        if percent
-        else None
+    penalty = next(
+        (
+            node_id
+            for node_id in (_wired_from(graph, item["id"], "factor", "factors") if item else [])
+            if by_id[node_id]["type"] == "multiply"
+        ),
+        None,
     )
     before = None
     for link in graph["links"] if penalty else []:
-        if link["to"] == {"node": penalty, "port": "score"}:
+        if (
+            link["to"] == {"node": penalty, "port": "factors"}
+            and link["from"]["node"] != item["id"]
+        ):
             before = outputs.get(link["from"]["node"], {}).get(link["from"]["port"])
     return {
         "averages": [points(v) for v in column.values] if column is not None else None,

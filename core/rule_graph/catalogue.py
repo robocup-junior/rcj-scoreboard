@@ -7,6 +7,7 @@ is worked out by the check and the evaluator, not by the wire type (see the 2026
 from dataclasses import asdict, dataclass, field, replace
 
 from core.rule_graph import model
+from core.rule_graph.units import decimal_text, parse_decimal
 
 GROUPS = [
     "Input",
@@ -37,6 +38,8 @@ class Port:
     min: int = 0
     max: int | None = None  # None: unbounded
     shape: str = ""  # "row": one value per row of a List (column outputs of a List)
+    fold: str = ""  # a group name: the card hides these ports unless wired or the node is open
+    hint: str = ""  # a sentence for the port's tooltip
 
 
 @dataclass(frozen=True)
@@ -282,23 +285,28 @@ def _scoring_input(type, label, blurb, ports, defaults=None):
     _def(type, "input", label, "Input", blurb, INPUT_COLOR, defaults or {}, ports, SCORING)
 
 
-def _form_ports(node):
+FACTOR_HINT = "1 when handed in on time; 0.8 after a 20 % late penalty."
+
+
+def _assessed_ports(node):
     return [
         _out("scores", "scores", "all questions"),
-        _out("max", "number", "rubric total"),
-        *(_out(f"q.{q['key']}", "scores", _row_label(q)) for q in form_questions(node)),
+        _out("max", "number", "maximum"),
+        Port("factor", "out", "number", "on-time factor", 0, None, hint=FACTOR_HINT),
+        *(
+            Port(f"q.{q['key']}", "out", "scores", _row_label(q), 0, None, fold="questions")
+            for q in form_questions(node)
+        ),
     ]
 
 
-_scoring_input("form", "Judges' form",
-               "The rubric of one document or interview as its judges filled it in.",
-               _form_ports, {"part": "", "questions": []})  # fmt: skip
-_scoring_input("penalty_percent", "Penalty percent",
-               "The team's penalty percent for a document (late hand-in, or set by the host).",
-               lambda n: [_out("percent", "number", "percent")], {"part": ""})  # fmt: skip
-_scoring_input("part", "Part", "The final score of a run stage, the Technical Challenge or the gameplay place.",
+_scoring_input("assessed", "Document or interview",
+               "A document or an interview and what its judges scored, picked by name.",
+               _assessed_ports, {"part": "", "questions": []})  # fmt: skip
+_scoring_input("competition", "Competition",
+               "A run stage, the Technical Challenge or the gameplay place, picked by name.",
                lambda n: [_out("score", "number", "score"), _out("max", "number", "maximum")],
-               {"part": "", "unit": ""})  # fmt: skip
+               {"part": ""})  # fmt: skip
 _scoring_input("hand", "Typed-in score",
                "A score the organizer types in per team; the wired value when none is typed.",
                lambda n: [_in("else", "number", "when none typed", 0, 1), _out("value", "number", "score")],
@@ -321,16 +329,13 @@ _calc("median", "Median", "Combine judges", "Per question the middle score of th
       ROWS_COLOR, _judge_ports, scopes=SCORING)  # fmt: skip
 COMBINE_TYPES = ("avg", "trim", "median")
 
-_calc("penalty", "Late penalty", "Numbers", "score x (100 - percent) / 100.", NUMBER_COLOR,
-      lambda n: [_num("score", "score"), _num("percent", "percent"), _out("result", "number", "result")],
-      scopes=SCORING)  # fmt: skip
 _one("mean", "Mean", "Numbers", "The average of the numbers wired in; 0 for none.",
      [_num("terms", "terms", 1, None)])  # fmt: skip
 NODE_TYPES["mean"] = replace(NODE_TYPES["mean"], scopes=SCORING)
-_one("part_score", "Part score", "Numbers",
-     "Marks a number as the score of one document or interview, as its pages show it.",
+_one("part_score", "Score on its pages", "Numbers",
+     "Marks a number as the score of the document or interview it follows, as its pages show it.",
      [_num("value", "score")], "score")  # fmt: skip
-NODE_TYPES["part_score"] = replace(NODE_TYPES["part_score"], scopes=SCORING, defaults={"part": ""})
+NODE_TYPES["part_score"] = replace(NODE_TYPES["part_score"], scopes=SCORING)
 _calc("normalize", "Normalize", "Overall",
       "Scales a value to the maximum or to the best team's value; 0 when that is 0.",
       NUMBER_COLOR,
@@ -346,8 +351,27 @@ _calc("places", "Places to points", "Overall",
       {"top": "30, 27, 25", "base": "28"}, SCORING)  # fmt: skip
 
 
+def _weight_text(e) -> str:
+    try:
+        return decimal_text(parse_decimal(e.get("weight")))
+    except ValueError:
+        return "?"
+
+
 def _weighted_ports(node):
-    ports = [_in(f"in.{e['key']}", "number", _row_label(e), 0, 1) for e in weighted_entries(node)]
+    percent = _setting(node, "mode") != "points"
+    ports = [
+        _in(
+            f"in.{e['key']}",
+            "number",
+            f"{_row_label(e)} \u00b7 {_weight_text(e)} %"
+            if percent
+            else f"{_row_label(e)} \u00b7 x {_weight_text(e)}",
+            0,
+            1,
+        )
+        for e in weighted_entries(node)
+    ]
     return [*ports, _out("total", "number", "total")]
 
 
@@ -364,6 +388,25 @@ def ports_of(node: dict) -> list[Port]:
 
 def port_of(node: dict, port_id) -> Port | None:
     return next((p for p in ports_of(node) if p.id == port_id), None)
+
+
+def drop_vanished_links(graph: dict, node_id) -> int:
+    """Remove the links of ``node_id`` whose port the node no longer has (a changed setting changed its
+    ports); returns how many."""
+    node = model.node(graph, node_id)
+    ports = {p.id for p in ports_of(node)} if node else set()
+
+    def vanished(link):
+        for side in ("from", "to"):
+            end = link.get(side) or {}
+            if end.get("node") == node_id and end.get("port") not in ports:
+                return True
+        return False
+
+    kept = [link for link in graph["links"] if not vanished(link)]
+    count = len(graph["links"]) - len(kept)
+    graph["links"] = kept
+    return count
 
 
 def _reaches(graph: dict, start, goal) -> bool:

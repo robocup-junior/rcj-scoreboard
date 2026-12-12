@@ -211,12 +211,19 @@
         showErrors(root, result.errors || {});
         return;
       }
+      var gone = result.removed_links || [];
       RG.update(function (graph) {
         var list = isNode ? graph.nodes : graph.links;
         for (var i = 0; i < list.length; i += 1) {
           if (list[i].id === id) list[i] = result.item;
         }
+        if (gone.length) graph.links = graph.links.filter(function (l) { return gone.indexOf(l.id) === -1; });
       });
+      if (result.notes && result.notes.length) {
+        var text = result.notes.join(" ");
+        RG.say(text);
+        if (window.rcjToast) window.rcjToast(text, { level: "warning" });
+      }
       if (onScreen) closeDialog();
     }).catch(function (error) {
       showErrors(root, { "": error.message });

@@ -98,8 +98,17 @@
     return linkTypes[type] || { label: type, color: "#6b6361" };
   }
 
+  // What an input says about how many wires it takes: nothing when exactly one is needed.
   function cardinality(port) {
-    return port.min + ".." + (port.max == null ? "*" : port.max);
+    var words = [];
+    if (port.min === 0) words.push("optional");
+    if (port.max == null) words.push("several");
+    return words.join(", ");
+  }
+
+  var LABEL_CHARS = 20;
+  function shortLabel(text) {
+    return text.length > LABEL_CHARS ? text.slice(0, LABEL_CHARS - 1).trimEnd() + "…" : text;
   }
 
   // ---- what each node shows --------------------------------------------------------------------
@@ -118,6 +127,8 @@
     graph.links.forEach(function (link) {
       var key = link.to.node + "\n" + link.to.port;
       used[key] = (used[key] || 0) + 1;
+      var out = ">" + link.from.node + "\n" + link.from.port;
+      used[out] = (used[out] || 0) + 1;
     });
     return used;
   }
@@ -133,11 +144,13 @@
     button.dataset.type = port.type;
     button.style.setProperty("--c", linkInfo(port.type).color);
     var unmet = port.dir === "in" && (used[node.id + "\n" + port.id] || 0) < port.min;
+    var count = port.dir === "in" ? cardinality(port) : "";
     button.setAttribute("aria-label", port.label + ", " + (port.dir === "in" ? "input" : "output") + ", " +
-      linkInfo(port.type).label.toLowerCase() + (port.dir === "in" ? ", takes " + cardinality(port) + " links" : ""));
+      linkInfo(port.type).label.toLowerCase() + (count ? ", " + count : ""));
+    button.title = port.label + (port.hint ? ": " + port.hint : "");
     var dot = span("rg-dot", "");
-    var label = span("rg-port-label", port.label);
-    var card = span("rg-card" + (unmet ? " is-unmet" : ""), port.dir === "in" ? cardinality(port) : "");
+    var label = span("rg-port-label", shortLabel(port.label));
+    var card = span("rg-card" + (unmet ? " is-unmet" : ""), count);
     card.setAttribute("aria-hidden", "true");
     button.appendChild(dot);
     button.appendChild(label);
@@ -152,6 +165,20 @@
     return button;
   }
 
+  // The row that opens and closes a group of folded ports: "Questions (6) >".
+  function foldRow(node, folded) {
+    var group = folded[0].fold;
+    var name = group.charAt(0).toUpperCase() + group.slice(1);
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "rg-fold";
+    button.dataset.rgFold = node.id;
+    button.setAttribute("aria-expanded", node.open ? "true" : "false");
+    button.textContent = name + " (" + folded.length + ") " + (node.open ? "▾" : "▸");
+    button.title = (node.open ? "Hide the " : "Show the ") + group + " of " + (node.label || typeInfo(node.type).label);
+    return button;
+  }
+
   function build(el, node, ports, found, used, line) {
     var info = typeInfo(node.type);
     el.textContent = "";
@@ -159,7 +186,7 @@
     el.style.setProperty("--c", info.color);
     var head = div("rg-node-head");
     head.appendChild(span("rg-node-title", node.label || info.label));
-    var sub = info.label;
+    var sub = (RG.state.typeLines && RG.state.typeLines[node.id]) || info.label;
     if (found.errors) sub += " · " + plural(found.errors, "problem");
     else if (found.notes) sub += " · " + plural(found.notes, "note");
     var kind = div("rg-node-type");
@@ -167,14 +194,23 @@
     if (line) kind.appendChild(span("rg-node-sum", line));
     head.appendChild(kind);
     el.appendChild(head);
-    var ins = ports.filter(function (p) { return p.dir === "in"; });
-    var outs = ports.filter(function (p) { return p.dir === "out"; });
+    // Ports of a fold group (a rubric's questions) stay hidden until wired or the node is opened.
+    var folded = ports.filter(function (p) { return p.fold; });
+    var shown = ports.filter(function (p) {
+      return !p.fold || node.open || (used[(p.dir === "in" ? "" : ">") + node.id + "\n" + p.id] || 0) > 0;
+    });
+    var ins = shown.filter(function (p) { return p.dir === "in"; });
+    var outs = shown.filter(function (p) { return p.dir === "out"; });
+    var fold = folded.length ? foldRow(node, folded) : null;
+    var foldAt = outs.filter(function (p) { return !p.fold; }).length;
     for (var i = 0; i < Math.max(ins.length, outs.length); i += 1) {
+      if (fold && i === foldAt) el.appendChild(fold);
       var row = div("rg-port-row");
       row.appendChild(ins[i] ? portButton(el, node, ins[i], used) : div("rg-port-gap"));
       if (outs[i]) row.appendChild(portButton(el, node, outs[i], used));
       el.appendChild(row);
     }
+    if (fold && !fold.parentNode) el.appendChild(fold);
     var problems = found.errors + found.notes;
     el._label = (node.label || info.label) + ", " + info.label + ", " + (line ? line + ", " : "") +
       (problems ? plural(problems, "problem") : "no problems");
@@ -185,8 +221,8 @@
     var ports = RG.state.ports[node.id] || [];
     var found = flags(node.id);
     var line = RG.state.summaries[node.id] || "";
-    var sign = JSON.stringify([node.label, node.type, line, ports, found, ports.map(function (p) {
-      return used[node.id + "\n" + p.id] || 0;
+    var sign = JSON.stringify([node.label, node.type, node.open === true, line, (RG.state.typeLines || {})[node.id], ports, found, ports.map(function (p) {
+      return (used[node.id + "\n" + p.id] || 0) + "/" + (used[">" + node.id + "\n" + p.id] || 0);
     })]);
     if (el._sign !== sign) {
       el._sign = sign;
@@ -449,7 +485,7 @@
 
   inner.addEventListener("pointerdown", function (ev) {
     suppressClick = false;
-    if (ev.button !== 0 || ev.isPrimary === false) return;
+    if (ev.button !== 0 || ev.isPrimary === false || ev.target.closest(".rg-fold")) return;
     var port = ev.target.closest(".rg-port");
     var node = ev.target.closest(".rg-node");
     if (port) drag = { kind: "wire", src: portInfo(port), x: ev.clientX, y: ev.clientY, active: false };
@@ -592,7 +628,24 @@
     });
   });
 
+  // Folding is view state kept in the node (like its position); it is no change to the rules.
+  function toggleFold(id) {
+    RG.update(function (graph) {
+      var node = findNode(graph, id);
+      if (!node) return;
+      if (node.open) delete node.open;
+      else node.open = true;
+    });
+    var again = nodeEls[id] && nodeEls[id].querySelector(".rg-fold");
+    if (again) again.focus({ preventScroll: true });
+  }
+
   canvas.addEventListener("click", function (ev) {
+    var fold = ev.target.closest && ev.target.closest(".rg-fold");
+    if (fold) {
+      toggleFold(fold.dataset.rgFold);
+      return;
+    }
     var swallowed = suppressClick || RG.view.swallowClick;
     suppressClick = false;
     RG.view.swallowClick = false;
@@ -609,6 +662,7 @@
   });
 
   canvas.addEventListener("dblclick", function (ev) {
+    if (ev.target.closest(".rg-fold")) return;
     var item = itemOf(ev.target);
     if (item) RG.open(item.dataset.rgKind, item.dataset.rgId);
   });

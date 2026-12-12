@@ -1,7 +1,7 @@
 // The rule graph editor's client state (templates/rescue/rule_set_editor.html). Rule logic stays on
 // the server: this keeps the draft graph in the hidden field, asks the server to check it after each
 // change, and draws the problem list. Later scripts (canvas, pop-ups) build on window.RuleGraph:
-//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, summaries}
+//   RuleGraph.state            {graph, selection: {kind, id}, selected: [{kind, id}], problems, ports, summaries, typeLines}
 //                              (selection is the last of selected: the item Enter opens)
 //   RuleGraph.update(fn)       fn(graph) edits state.graph in place (or returns a new graph)
 //   RuleGraph.on(name, fn)     events: "change" (graph), "problems" (state), "select" (selection),
@@ -44,6 +44,7 @@
       problems: data.problems || [],
       ports: data.ports || {},
       summaries: data.summaries || {},
+      typeLines: data.typeLines || {},
     },
     palette: data.palette || { groups: [], types: {}, linkTypes: {} },
     DRAG_AFTER: 4, // px a pointer moves before a press becomes a drag
@@ -138,6 +139,7 @@
       RG.state.problems = result.problems || [];
       RG.state.ports = result.ports || {};
       RG.state.summaries = result.summaries || {};
+      RG.state.typeLines = result.type_lines || {};
       renderProblems();
       renderChanges(result.changes || []);
       emit("problems", RG.state);
@@ -236,12 +238,11 @@
     else RG.select(kind, id, false, "page");
   }
 
-  if (list) {
-    list.addEventListener("click", function (event) {
-      var button = event.target.closest("[data-rg-problem]");
-      if (button) pick(button, event.detail === 0);
-    });
-  }
+  // Any [data-rg-problem] button in the form selects its node: the Problems list's, the League parts card's.
+  form.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-rg-problem]");
+    if (button) pick(button, event.detail === 0);
+  });
   var summary = document.getElementById("rg-not-saved");
   if (summary) {
     summary.addEventListener("click", function (event) {

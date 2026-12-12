@@ -13,6 +13,7 @@ garbled is a 400 with one sentence and stores nothing. ``save`` also needs the
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import math
@@ -25,12 +26,18 @@ from django.shortcuts import redirect, render
 from core.rule_graph import changes as graph_changes
 from core.rule_graph import editor_forms
 from core.rule_graph import model as graph_model
-from core.rule_graph.catalogue import NODE_TYPES, can_connect, describe, ports_of
+from core.rule_graph.catalogue import (
+    NODE_TYPES,
+    can_connect,
+    describe,
+    drop_vanished_links,
+    ports_of,
+)
 from core.rule_graph.check import Problem, errors
 from core.rule_graph.dryrun import graph_problems
 from core.rule_graph.fields import read_settings
 from core.rule_graph.model import content_hash
-from core.rule_graph.summary import summaries_json
+from core.rule_graph.summary import summaries_json, type_lines_json
 from core.rule_graph.units import MAX_ROWS
 from core.web.nav import safe_next_url
 
@@ -121,6 +128,10 @@ def ports_json(graph: dict) -> dict:
     }
 
 
+def _wires(count: int) -> str:
+    return f"{count} wire{'' if count == 1 else 's'}"
+
+
 def _problem_line(problem: Problem) -> dict:
     node = problem.nodes[0] if problem.nodes else ""
     return {
@@ -151,6 +162,16 @@ class EditorMixin:
     def problems_of(self, item, graph) -> list[Problem]:
         """Every problem of ``graph``: the graph check, plus what only the page knows."""
         return graph_problems(graph)
+
+    def field_choices(self, rule_set, node, graph) -> dict | None:
+        """``{field key: grouped select choices}`` for ``node``'s pop-up (read from the DRAFT ``graph``):
+        today the ``part`` of an ``assessed`` or ``competition`` node. ``None``: plain fields."""
+        return None
+
+    def after_apply(self, rule_set, node, graph, before) -> list[str]:
+        """Called after a node's pop-up values were stored in ``node`` (``before``: a copy of the node as
+        it was). May change ``node`` and ``graph`` in place; returns sentences for the editor to show."""
+        return []
 
     def used_by_names(self, item) -> list[str]:
         return []
@@ -231,6 +252,7 @@ class EditorMixin:
                 "problems": [p.as_json() for p in found],
                 "ports": ports_json(graph),
                 "summaries": summaries_json(graph),
+                "typeLines": type_lines_json(graph),
             },
             changes=changes[:CHANGE_LINES],
             more_changes=max(0, len(changes) - CHANGE_LINES),
@@ -261,6 +283,7 @@ class EditorMixin:
                 "problems": [p.as_json() for p in self.problems_of(rule_set, graph)],
                 "ports": ports_json(graph),
                 "summaries": summaries_json(graph),
+                "type_lines": type_lines_json(graph),
                 "changes": graph_changes.sentences(stored, graph),
             }
         )
@@ -269,7 +292,12 @@ class EditorMixin:
         node = graph_model.node(graph, request.POST.get("node"))
         if node is None:
             return JsonResponse({"error": "That node is not in the graph."}, status=400)
-        popup = editor_forms.node_popup(node, graph, self.problems_of(rule_set, graph))
+        popup = editor_forms.node_popup(
+            node,
+            graph,
+            self.problems_of(rule_set, graph),
+            self.field_choices(rule_set, node, graph),
+        )
         return render(request, "rule_graph/_graph_node_form.html", popup)
 
     def do_link_form(self, request, rule_set, graph):
@@ -296,10 +324,24 @@ class EditorMixin:
             item = graph_model.node(graph, request.POST.get("node"))
         if item is None:
             return JsonResponse({"error": "That item is not in the graph."}, status=400)
-        changed, found = read_settings(item, values)
+        is_node = not request.POST.get("link")
+        choices = self.field_choices(rule_set, item, graph) if is_node else None
+        changed, found = read_settings(item, values, choices)
         if found:
             return JsonResponse({"ok": False, "errors": found})
-        return JsonResponse({"ok": True, "item": {**item, **changed}})
+        if not is_node:
+            return JsonResponse({"ok": True, "item": {**item, **changed}})
+        before = copy.deepcopy(item)
+        item.update(changed)
+        link_ids = [x["id"] for x in graph["links"]]
+        notes = list(self.after_apply(rule_set, item, graph, before))
+        gone = drop_vanished_links(graph, item["id"])
+        if gone:
+            notes.append(
+                f"Removed {_wires(gone)} that no longer fit “{item.get('label') or item['type']}”."
+            )
+        removed = [i for i in link_ids if i not in {x["id"] for x in graph["links"]}]
+        return JsonResponse({"ok": True, "item": item, "notes": notes, "removed_links": removed})
 
     def do_connect(self, request, rule_set, graph):
         ends = [request.POST.get(k, "") for k in ("from_node", "from_port", "to_node", "to_port")]

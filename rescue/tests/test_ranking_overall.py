@@ -172,8 +172,8 @@ def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(client
     assert graph["summary"].startswith("Main competition 100%")
     assert [(r["label"], r["status"], r["weight"]) for r in graph["rows"]] == [
         ("Main competition", "counts", "100%"),
-        ("Technical Challenge", "counts", "0%"),
-        ("TDP", "counts", "0%"),
+        ("Technical Challenge", "in the graph, weight 0", "0%"),
+        ("TDP", "in the graph, weight 0", "0%"),
     ]
     assert graph["problems"] == []
     # Only the Overall tab describes the graph.

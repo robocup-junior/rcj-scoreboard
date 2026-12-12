@@ -87,50 +87,45 @@ def add_chain(graph: dict, chain: dict) -> None:
 
 
 def chain_for(part, questions=None, *, prefix=None, x=0, y=0) -> dict:
-    """The nodes of one document's or interview's chain, placed from column ``x``, row ``y`` (two
-    rows high): ``form.scores -> trim(drop 1, from 5) -> sum -> min(form.max) -> [penalty ->]
-    round(2, even) -> part_score -> normalize(max = form.max, to 100)``. A document has its penalty
-    percent, an interview none.
+    """The nodes of one document's or interview's chain, placed from column ``x``, row ``y``:
+    ``assessed.scores -> trim(drop 1, from 5) -> sum -> min(assessed.max) -> [multiply(assessed.factor),
+    "Late penalty" ->] round(2, even) -> part_score -> normalize(max = assessed.max, to 100)``. A
+    document has the late penalty, an interview none.
 
     ``part``: a ``Part`` (kind ``document`` or ``interview``); ``questions``: the rubric's
-    ``{key, label, top}`` rows (``parts.question_rows``) for the form node. Returns ``{"nodes",
-    "wires", "id": the prefix, "score": the part score node id, "out": the ``node.port`` of the
-    normalized value}``; ``add_chain`` puts it in a graph."""
+    ``{key, label, top}`` rows (``parts.question_rows``) for the ``assessed`` node. Returns
+    ``{"nodes", "wires", "id": the prefix, "score": the part score node id, "out": the
+    ``node.port`` of the normalized value}``; ``add_chain`` puts it in a graph."""
     prefix = prefix or slug(part.key)
     label = part.label
     penalty = part.kind == DOCUMENT
     n = lambda suffix: f"{prefix}_{suffix}"  # noqa: E731
     nodes = [
-        node_of(n("form"), "form", x, y, label, part=part.key, questions=list(questions or [])),
+        node_of(n("item"), "assessed", x, y, label, part=part.key, questions=list(questions or [])),
         node_of(n("trim"), "trim", x + 1, y),
         node_of(n("sum"), "sum", x + 2, y),
         node_of(n("cap"), "min", x + 3, y, "At most the rubric maximum"),
         node_of(n("round"), "round", x + 5, y, "Round to 0.01", decimals=2, mode="even"),
-        node_of(n("score"), "part_score", x + 6, y, f"{label} points", part=part.key),
+        node_of(n("score"), "part_score", x + 6, y, "Score on its pages"),
         node_of(
             n("norm"), "normalize", x + 7, y, f"{label} in %", mode="max", maximum="100", to="100"
         ),
     ]
     wires = [
-        (n("form") + ".scores", n("trim") + ".scores"),
+        (n("item") + ".scores", n("trim") + ".scores"),
         (n("trim") + ".value", n("sum") + ".in"),
         (n("sum") + ".out", n("cap") + ".values"),
-        (n("form") + ".max", n("cap") + ".values"),
+        (n("item") + ".max", n("cap") + ".values"),
         (n("round") + ".out", n("score") + ".value"),
         (n("score") + ".score", n("norm") + ".value"),
-        (n("form") + ".max", n("norm") + ".maximum"),
+        (n("item") + ".max", n("norm") + ".maximum"),
     ]
     if penalty:
-        nodes += [
-            node_of(
-                n("percent"), "penalty_percent", x + 3, y + 1, f"{label} penalty", part=part.key
-            ),
-            node_of(n("penalty"), "penalty", x + 4, y),
-        ]
+        nodes.append(node_of(n("penalty"), "multiply", x + 4, y, "Late penalty"))
         wires += [
-            (n("cap") + ".out", n("penalty") + ".score"),
-            (n("percent") + ".percent", n("penalty") + ".percent"),
-            (n("penalty") + ".result", n("round") + ".in"),
+            (n("cap") + ".out", n("penalty") + ".factors"),
+            (n("item") + ".factor", n("penalty") + ".factors"),
+            (n("penalty") + ".out", n("round") + ".in"),
         ]
     else:
         wires.append((n("cap") + ".out", n("round") + ".in"))
@@ -145,15 +140,7 @@ def chain_for(part, questions=None, *, prefix=None, x=0, y=0) -> dict:
 
 def part_node(part, x, y) -> dict:
     """The input node of a run stage, a Technical Challenge or the gameplay place."""
-    return node_of(
-        slug(part.key),
-        "part",
-        x,
-        y,
-        part.label,
-        part=part.key,
-        unit="place" if part.kind == GAMEPLAY else "%",
-    )
+    return node_of(slug(part.key), "competition", x, y, part.label, part=part.key)
 
 
 def _add_chains(graph, parts, row, questions) -> tuple[int, list[str]]:
@@ -319,9 +306,7 @@ def build(sport: str, parts, *, name=None, questions=None) -> dict:
         if interview_source:
             connect(graph, interview_source, "hand_interview.else")
         mode, x = "points", 14
-    _weighted(
-        graph, "weighted", "Ranking score" if sport == "soccer" else "Weights", mode, entries, x, 0
-    )
+    _weighted(graph, "weighted", "Weights", mode, entries, x, 0)
     graph["nodes"].append(node_of("result", "result", x + 1, 0))
     connect(graph, "weighted.total", "result.score")
     return graph

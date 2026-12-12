@@ -266,6 +266,7 @@ def check(graph: object) -> list[Problem]:
     _check_shapes(known, port_map, finals, into, feeders, outgoing, problem)
     _check_divisors(known, into, problem)
     _check_weighted_wiring(known, into, problem)
+    _check_part_scores(known, feeders, problem)
     if not scoring:
         _check_binds(graph, known, problem)
     return out
@@ -310,11 +311,9 @@ _SETTING_TYPES: dict[str, dict] = {
     "normalize": {"mode": ("none", "max", "best"), "maximum": _DEC, "to": _DEC},
     "places": {"top": _TEXT, "base": _DEC},
     "weighted": {"mode": ("percent", "points"), "entries": "list"},
-    "form": {"part": _TEXT, "questions": "list"},
-    "penalty_percent": {"part": _TEXT},
-    "part_score": {"part": _TEXT},
+    "assessed": {"part": _TEXT, "questions": "list"},
+    "competition": {"part": _TEXT},
     "round": {"decimals": _NUM, "mode": ("up", "even")},
-    "part": {"part": _TEXT, "unit": _TEXT},
     "hand": {"key": _TEXT, "max": _DEC},
     "allstages": {"combine": ("average", "sum")},
 }
@@ -493,7 +492,7 @@ def _check_weighted(n, s, problem):
     _check_keyed_rows(n, s, problem, "entries", "weight", "entry")
 
 
-def _check_form(n, s, problem):
+def _check_assessed(n, s, problem):
     _check_keyed_rows(n, s, problem, "questions", "top", "question")
 
 
@@ -525,7 +524,7 @@ _SCORING_SETTINGS = {
     "normalize": _check_normalize,
     "places": _check_places,
     "weighted": _check_weighted,
-    "form": _check_form,
+    "assessed": _check_assessed,
     "round": _check_round,
     "hand": _check_hand,
 }
@@ -682,7 +681,7 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
                 order.append(target)
 
 
-_SCALAR_ONLY = ("penalty", "normalize", "places", "weighted", "mean", "part_score", "hand")
+_SCALAR_ONLY = ("normalize", "places", "weighted", "mean", "part_score", "hand")
 
 
 def _check_scalar_inputs(n, ports, into, shape, problem):
@@ -748,6 +747,29 @@ def _check_divisors(known, into, problem):
                         [link.get("id")],
                         "port:b",
                     )
+
+
+def _check_part_scores(known, feeders, problem):
+    """A Score on its pages must follow exactly one document or interview (any nodes between)."""
+    for node_id, n in known.items():
+        if n["type"] != "part_score":
+            continue
+        seen, stack, items = {node_id}, [node_id], []
+        while stack:
+            for source in feeders.get(stack.pop(), ()):
+                if source in seen:
+                    continue
+                seen.add(source)
+                if known[source]["type"] == "assessed":
+                    items.append(source)
+                stack.append(source)
+        if len(items) != 1:
+            problem(
+                "error",
+                "part-score-item",
+                f"{_name(n)}: Score on its pages must follow exactly one document or interview.",
+                [node_id, *items],
+            )
 
 
 def _check_weighted_wiring(known, into, problem):

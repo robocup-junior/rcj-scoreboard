@@ -19,14 +19,14 @@ from core.rule_graph.evaluate import NodeError, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from documents.graphs import adopt as adopting
 from documents.graphs import bundled
-from documents.graphs.adopt import add_missing, carriers_of, merge_questions
+from documents.graphs.adopt import add_missing, carriers_of, item_nodes, merge_questions
 from documents.graphs.parts import (
-    CARRIERS,
     CHALLENGE,
     DOCUMENT,
     GAMEPLAY,
     GAMEPLAY_KEY,
     INTERVIEW,
+    ITEMS,
     RUN,
     Part,
     judged_input,
@@ -36,7 +36,7 @@ from documents.graphs.parts import (
 from documents.models import RankingSettings, ScoringGraph
 from soccer.models import AwardScore
 
-EMPTY_FORM = {"questions": [], "max": Fraction(0)}
+EMPTY_FORM = {"factor": Fraction(1), "questions": [], "max": Fraction(0)}
 MISSING = {
     DOCUMENT: "no scored document",
     INTERVIEW: "no interview score",
@@ -100,11 +100,9 @@ def runs_of(graph, pv, team_ids) -> dict:
         key = settings.get("part")
         judged = pv.judged.get(key)
         for team_id in team_ids:
-            if kind == "form":
+            if kind == "assessed":
                 value = judged.forms[team_id] if judged else EMPTY_FORM
-            elif kind == "penalty_percent":
-                value = judged.percents[team_id] if judged else Fraction(0)
-            elif kind == "part":
+            elif kind == "competition":
                 value = {"score": pv.scores.get(key, {}).get(team_id), "max": None}
             elif kind == "hand":
                 value = pv.hand[team_id].get(settings.get("key"))
@@ -365,15 +363,14 @@ def _removed(graph, parts) -> dict[str, list[dict]]:
     keys = {p.key for p in parts}
     out: dict = {}
     for node in graph["nodes"]:
-        key = node["settings"].get("part") if node["type"] in CARRIERS else None
-        if isinstance(key, str) and key not in keys:
+        key = node["settings"].get("part") if node["type"] in ITEMS else None
+        if isinstance(key, str) and key and key not in keys:
             out.setdefault(key, []).append(node)
     return out
 
 
 def _removed_label(nodes) -> str:
-    main = next((n for n in nodes if n["type"] in ("form", "part")), nodes[0])
-    return main.get("label") or main["id"]
+    return nodes[0].get("label") or nodes[0]["id"]
 
 
 def part_problems(graph, parts) -> list[Problem]:
@@ -385,9 +382,12 @@ def part_problems(graph, parts) -> list[Problem]:
     for part in parts:
         nodes = carriers_of(graph, part.key)
         if not nodes:
-            message = f"{part.label} has no node in this graph, so it adds nothing."
+            message = f"{part.label} is missing from the graph, so it adds nothing."
         elif part.key not in counted:
-            message = f"{part.label} is not counted: no wire leads from it to the final score."
+            message = (
+                f"{part.label} is in the graph but not counted: no wire leads from it to the "
+                "final score."
+            )
         else:
             message = ""
         if message:
@@ -412,7 +412,9 @@ def part_problems(graph, parts) -> list[Problem]:
 def _question_problems(graph, part) -> list[Problem]:
     rubric = {row["key"]: row for row in question_rows(part.item)}
     out = []
-    for form in (n for n in carriers_of(graph, part.key) if n["type"] == "form"):
+    for form in item_nodes(graph, part.key):
+        if form["type"] != "assessed":
+            continue
         known = {q["key"]: q for q in form_questions(form)}
         for key, row in rubric.items():
             if key not in known:
@@ -439,23 +441,32 @@ def _question_problems(graph, part) -> list[Problem]:
     return out
 
 
-def part_status(league, graph, parts=None) -> list[tuple[str, str]]:
-    """``[(label, status)]`` for the League parts card: each league part, then removed ones."""
+def part_status(league, graph, parts=None) -> list[tuple[str, str, str]]:
+    """``[(label, status, node id)]`` for the League parts card: each league part, then removed
+    ones. Status: ``counts``, ``in the graph, weight 0`` (wired to the result only through a weight
+    of 0), ``missing from the graph`` (no node, or not wired to the result) or ``removed from the
+    league``. The node id is the part's ``assessed`` or ``competition`` node (``""`` without)."""
     parts = parts_of(league) if parts is None else parts
-    counted = counted_keys(graph, parts)
+    reaches = counted_keys(graph, parts)
+    counts = counted_keys(graph, parts, nonzero=True)
+
+    def node_id(key):
+        return next((n["id"] for n in item_nodes(graph, key)), "")
+
     rows = [
         (
             p.label,
             "counts"
-            if p.key in counted
-            else "not counted"
-            if carriers_of(graph, p.key)
-            else "no node",
+            if p.key in counts
+            else "in the graph, weight 0"
+            if p.key in reaches
+            else "missing from the graph",
+            node_id(p.key),
         )
         for p in parts
     ]
     rows += [
-        (_removed_label(nodes), "removed from the league")
+        (_removed_label(nodes), "removed from the league", nodes[0]["id"])
         for nodes in _removed(graph, parts).values()
     ]
     return rows
@@ -480,7 +491,8 @@ def part_weights(graph, parts) -> dict[str, PartWeight]:
     for part in parts:
         nodes = carriers_of(graph, part.key)
         node = next(
-            (n for t in ("part_score", "part", "form") for n in nodes if n["type"] == t), None
+            (n for t in ("part_score", "competition", "assessed") for n in nodes if n["type"] == t),
+            None,
         )
         found[part.key] = _weight_of(graph, node["id"]) if node else (PartWeight(), "")
     feeders = Counter(entry for _weight, entry in found.values() if entry)

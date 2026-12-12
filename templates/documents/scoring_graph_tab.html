@@ -13,7 +13,7 @@
   {% for link in league_links %}<a class="btn btn-sm {% if link.active %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.league.abbrev }}</a>{% endfor %}
 </nav>
 {% endif %}
-<p class="muted">How every source of scores in {{ graph_league.name }} (documents, interviews, run stages, typed-in scores) becomes the ranking score. Saving changes the scores from now on.</p>
+<p class="muted">One graph turns every score source of {{ graph_league.name }} into its ranking score; saving changes scores from now on.</p>
 {% card title="Library graph" id="rg-library-card" %}
   <p class="mb-2">{% if source %}{% if rule_set.pk %}Based on{% else %}{{ graph_league.abbrev }} has no graph of its own yet: it is scored like{% endif %} <strong>{{ source.name }}</strong> ({{ source.year }}). Editing this graph never changes the library, and the library changing never changes this graph.{% else %}Not made from a library graph: it is the bundled graph of its sport.{% endif %}{% if not rule_set.pk %} The first Save keeps it as {{ graph_league.abbrev }}'s own graph.{% endif %}</p>
   {% if writable %}
@@ -41,8 +41,9 @@
 {% block editor_extra %}
 {% card title="League parts" id="rg-parts-card" %}
   <p class="card-intro">What {{ graph_league.abbrev }}'s ranking is made of. A part the graph lacks adds nothing to the score.</p>
-  <ul class="list-unstyled mb-2">{% for label, status in league_parts %}<li>{{ label }} <span class="pill {% if status == 'counts' %}ok{% else %}warn{% endif %}">{{ status }}</span></li>{% endfor %}</ul>
-  {% if writable %}<button type="submit" name="action" value="sync_parts" class="btn btn-sm btn-outline-secondary">Add the missing parts</button>{% endif %}
+  <ul class="list-unstyled mb-2">{% for part in league_parts %}<li>{% if part.node %}<button type="button" class="btn btn-sm btn-link text-start p-0" data-rg-problem data-node="{{ part.node }}">{{ part.label }}</button>{% else %}{{ part.label }}{% endif %} <span class="pill {% if part.ok %}ok{% else %}warn{% endif %}">{{ part.status }}</span></li>{% endfor %}</ul>
+  {% if writable %}<button type="submit" name="action" value="sync_parts" class="btn btn-sm btn-outline-secondary">Add the missing parts</button>
+  <span class="muted small">{% if missing_parts %}Adds: {{ missing_parts|join:", " }}.{% else %}Nothing is missing.{% endif %}</span>{% endif %}
 {% endcard %}
 {% if can_preview %}
 {% card title="Try these changes" id="rg-try-card" %}

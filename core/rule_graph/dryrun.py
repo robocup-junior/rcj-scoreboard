@@ -104,7 +104,7 @@ def _top(question) -> Fraction:
         return Fraction(_SYNTHETIC_QUESTIONS)
 
 
-def _synthetic_form(node, team: int) -> dict:
+def _synthetic_assessed(node, team: int) -> dict:
     """The form's own questions (else three) filled by 3 judges, 5 judges, none for team 0, 1, 2."""
     rows = catalogue.form_questions(node) or [
         {"key": f"q{i}", "top": _SYNTHETIC_QUESTIONS} for i in range(_SYNTHETIC_QUESTIONS)
@@ -118,19 +118,23 @@ def _synthetic_form(node, team: int) -> dict:
         }
         for q, row in enumerate(rows)
     ]
-    return {"questions": questions, "max": sum((q["top"] for q in questions), Fraction(0))}
+    return {
+        "factor": (Fraction(1), Fraction(3, 4), Fraction(0))[team],  # on time, 25 % late, all lost
+        "questions": questions,
+        "max": sum((q["top"] for q in questions), Fraction(0)),
+    }
 
 
 def _synthetic_value(node, team: int):
     """What one input holds for team 0, 1 or 2 of the scoring dry run."""
     kind = node["type"]
-    if kind == "form":
-        return _synthetic_form(node, team)
-    if kind == "part":
+    if kind == "assessed":
+        return _synthetic_assessed(node, team)
+    if kind == "competition":
         return {"score": Fraction(team * 40), "max": Fraction(100)}
     if kind == "hand":
         return None if team == 2 else Fraction(team + 1)  # one team without a typed score
-    return Fraction((0, 25, 100)[team]) if kind == "penalty_percent" else Fraction(team + 1)
+    return Fraction(team + 1)
 
 
 def scoring_runs(graph) -> list[dict]:

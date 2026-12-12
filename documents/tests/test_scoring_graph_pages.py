@@ -8,8 +8,10 @@ from django.urls import reverse
 
 from core.rule_graph.model import content_hash
 from core.tests.factories import LeagueFactory
-from documents.graphs import bundled, library
+from documents.graphs import bundled, choices, library
 from documents.models import RankingSettings, ScoringGraph
+from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewQuestionFactory
+from interviews.tests.factories import InterviewFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -124,9 +126,11 @@ def test_a_graph_with_errors_is_not_stored(host_client, tournament, ir_league):
 def test_add_the_missing_parts_puts_a_removed_part_node_back(host_client, tournament, ir_league):
     stored = library.ensure_graph(ir_league)
     draft = copy.deepcopy(stored.definition)
-    gone = next(n for n in draft["nodes"] if n["type"] == "part")
+    gone = next(n for n in draft["nodes"] if n["type"] == "competition")
     draft["nodes"].remove(gone)
-    draft["links"] = [x for x in draft["links"] if gone["id"] not in (x["from"], x["to"])]
+    draft["links"] = [
+        x for x in draft["links"] if gone["id"] not in (x["from"]["node"], x["to"]["node"])
+    ]
 
     response = host_client.post(
         tab_url(tournament, ir_league),
@@ -135,7 +139,8 @@ def test_add_the_missing_parts_puts_a_removed_part_node_back(host_client, tourna
 
     nodes = json.loads(response.context["graph_text"])["nodes"]
     assert any(
-        n["type"] == "part" and n["settings"]["part"] == gone["settings"]["part"] for n in nodes
+        n["type"] == "competition" and n["settings"]["part"] == gone["settings"]["part"]
+        for n in nodes
     )
 
 
@@ -183,7 +188,7 @@ def test_a_library_graph_the_league_cannot_use_is_refused(tournament, ir_league,
     broken = copy.deepcopy(row.definition)
     result = next(n for n in broken["nodes"] if n["type"] == "result")
     broken["links"] = [x for x in broken["links"] if x["to"]["node"] != result["id"]]
-    broken["nodes"].append(bundled.node_of("lone", "part", 0, 0, "Run", part="run#1"))
+    broken["nodes"].append(bundled.node_of("lone", "competition", 0, 0, "Run", part="run#1"))
     bundled.connect(broken, "lone.score", f"{result['id']}.score")
     row.definition = broken
     row.save()
@@ -192,3 +197,90 @@ def test_a_library_graph_the_league_cannot_use_is_refused(tournament, ir_league,
         library.copy_to_league(row, ir_league)
 
     assert not ScoringGraph.objects.filter(tournament=tournament).exists()
+
+
+def judged_document(league, name, *titles, counts=True):
+    """A document whose rubric has one question per title."""
+    document = DocumentFactory(league=league, name=name, counts_toward_ranking=counts)
+    block = ReviewBlockFactory(document=document)
+    for title in titles:
+        ReviewQuestionFactory(review_block=block, title=title)
+    return document
+
+
+def assessed_node(node_id, part, label=""):
+    return bundled.node_of(node_id, "assessed", 0, 0, label, part=part)
+
+
+def test_the_pick_list_groups_names_and_flags_what_does_not_count_or_is_taken(ir_league):
+    poster = judged_document(ir_league, "Poster", "Look")
+    judged_document(ir_league, "Essay", "Text", counts=False)
+    InterviewFactory(league=ir_league, name="Talk")
+    graph = {"nodes": [assessed_node("a", ""), assessed_node("b", f"document:{poster.pk}")]}
+
+    groups = choices.assessed_choices(ir_league, graph["nodes"][0], graph)
+
+    assert [(str(title), [label for _, label in options]) for title, options in groups] == [
+        ("Documents", ["Essay (not counting)", "Poster (in the graph)"]),
+        ("Interviews", ["Talk"]),
+    ]
+
+
+def test_a_stored_pick_the_league_lost_still_shows(ir_league):
+    node = assessed_node("a", "document:999999", "Old poster")
+
+    options = choices.assessed_choices(ir_league, node, {"nodes": [node]})
+
+    assert options[0] == ("document:999999", "Old poster (removed from the league)")
+
+
+def test_the_parts_card_says_what_counts_and_what_the_graph_lacks(
+    host_client, tournament, ir_league
+):
+    library.ensure_graph(ir_league)
+    judged_document(ir_league, "Poster", "Look")
+
+    page = host_client.get(tab_url(tournament, ir_league))
+
+    rows = {r["label"]: (r["status"], bool(r["node"])) for r in page.context["league_parts"]}
+    assert rows == {"Gameplay": ("counts", True), "Poster": ("missing from the graph", False)}
+
+
+@pytest.mark.parametrize(
+    ("typed", "name"),
+    [("Poster", "Essay"), ("My poster", "My poster")],
+    ids=["its own name follows the pick", "a name the host chose stays"],
+)
+def test_picking_another_document_takes_its_questions_and_drops_stale_wires(
+    host_client, tournament, ir_league, typed, name
+):
+    """The Poster's second question has a wire; Essay's rubric has one question of its own."""
+    poster = judged_document(ir_league, "Poster", "Look", "Feel")
+    essay = judged_document(ir_league, "Essay", "Text", counts=False)
+    graph = library.ensure_graph(ir_league).definition
+    node = next(
+        n
+        for n in graph["nodes"]
+        if n["type"] == "assessed" and n["settings"]["part"] == f"document:{poster.pk}"
+    )
+    feel = node["settings"]["questions"][1]["key"]
+    graph["nodes"].append(bundled.node_of("extra", "sum", 0, 0))
+    bundled.connect(graph, f"{node['id']}.q.{feel}", "extra.in")
+
+    reply = host_client.post(
+        tab_url(tournament, ir_league),
+        {
+            "action": "apply",
+            "graph": json.dumps(graph),
+            "node": node["id"],
+            "values": json.dumps({"label": typed, "part": f"document:{essay.pk}"}),
+        },
+    ).json()
+
+    item = reply["item"]
+    assert (
+        item["label"],
+        [q["label"] for q in item["settings"]["questions"]],
+        len(reply["removed_links"]),
+        len(reply["notes"]),
+    ) == (name, ["Text"], 1, 1)

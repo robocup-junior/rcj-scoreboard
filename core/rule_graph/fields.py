@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 
 from core.rule_graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal, whole
+from core.web.widgets import PickGroup
 
 _WHOLE = re.compile(r"-?\d+")
 
@@ -25,7 +26,7 @@ class Field:
     help: str = ""
     shows: dict | None = None  # rows column only: {earlier column key: [values]}
     columns: tuple = ()  # rows: the Fields of one row
-    nullable: bool = False  # int: empty means "none"
+    nullable: bool = False  # int, select: empty means "none"
     min_rows: int = 0  # rows: at least this many
 
 
@@ -73,7 +74,34 @@ ROUND_MODES = [("up", "up (toward the higher number)"), ("even", "to the even nu
 COMBINES = [("average", "Average of the stages"), ("sum", "Sum of the stages")]
 
 
-def _scoring_fields(t: str) -> list[Field] | None:
+PART_FIELDS = {
+    "assessed": (
+        "Document or interview",
+        "Its questions, maximum and name follow the one you pick.",
+    ),
+    "competition": ("Competition", "A run stage, the Technical Challenge or the gameplay place."),
+}
+
+
+def flat_choices(choices) -> list[str]:
+    """The values of a grouped choice list: ``(value, label)`` pairs and ``(PickGroup, [pairs])`` groups."""
+    values = []
+    for value, label in choices:
+        if isinstance(value, PickGroup):
+            values.extend(flat_choices(label))
+        else:
+            values.append(value)
+    return values
+
+
+def _part_field(label, help, choices) -> Field:
+    """The pick of a document, interview or competition; plain text where no choices are given."""
+    if choices is None or "part" not in choices:
+        return Field("part", label, "text", help=help)
+    return _select("part", label, choices["part"], help=help, nullable=True)
+
+
+def _scoring_fields(t: str, choices=None) -> list[Field] | None:
     """The pop-up fields of the scoring-graph node types, or ``None`` for any other type."""
     if t == "trim":
         return [
@@ -118,33 +146,14 @@ def _scoring_fields(t: str) -> list[Field] | None:
                 ),
             ),
         ]
-    if t == "form":
-        return [
-            Field("part", "Part", "text", help="Which document or interview this form reads."),
-            Field(
-                "questions",
-                "Questions",
-                "rows",
-                help="Each question gets an output of its own.",
-                columns=(
-                    Field("key", "Key", "text"),
-                    Field("label", "Name", "text"),
-                    Field("top", "Highest score", "decimal"),
-                ),
-            ),
-        ]
-    if t in ("penalty_percent", "part_score"):
-        return [Field("part", "Part", "text", help="Which document or interview this is for.")]
     if t == "round":
         return [
             _int("decimals", "Decimals (0 to 6)"),
             _select("mode", "A half goes", ROUND_MODES),
         ]
-    if t == "part":
-        return [
-            Field("part", "Part", "text", help="The key of the part."),
-            Field("unit", "Unit", "text"),
-        ]
+    if t in PART_FIELDS:
+        label, help = PART_FIELDS[t]
+        return [_part_field(label, help, choices)]
     if t == "hand":
         return [Field("key", "Key", "text"), Field("max", "Maximum", "decimal")]
     if t == "allstages":
@@ -152,9 +161,9 @@ def _scoring_fields(t: str) -> list[Field] | None:
     return None
 
 
-def _fields(node: dict) -> list[Field]:
+def _fields(node: dict, choices=None) -> list[Field]:
     t = node.get("type")
-    if (scoring := _scoring_fields(t)) is not None:
+    if (scoring := _scoring_fields(t, choices)) is not None:
         return scoring
     if t == "count":
         return [
@@ -200,8 +209,10 @@ def _fields(node: dict) -> list[Field]:
     return []  # every other node: only the name
 
 
-def fields_for(node: dict) -> list[Field]:
-    return [Field("label", "Name", "text"), *_fields(node)]
+def fields_for(node: dict, choices=None) -> list[Field]:
+    """The pop-up's fields; ``choices`` (``{"part": grouped choices}``) turns the part field of
+    ``assessed`` and ``competition`` into a pick list."""
+    return [Field("label", "Name", "text"), *_fields(node, choices)]
 
 
 def link_fields(link: dict) -> list[Field]:
@@ -349,7 +360,9 @@ def _read_value(raw, field: Field):
         return "" if raw is None else str(raw).strip()
     if kind == "select":
         value = "" if raw is None else str(raw)
-        if value not in {c[0] for c in field.choices}:
+        if value == "" and field.nullable:
+            return value
+        if value not in flat_choices(field.choices):
             raise ValueError("Choose one of the options.")
         return value
     return _read_rows(raw, field)
@@ -386,7 +399,7 @@ def _read_rows(raw, field: Field):
     return rows
 
 
-def read_settings(item: dict, values: dict) -> tuple[dict, dict[str, str]]:
+def read_settings(item: dict, values: dict, choices=None) -> tuple[dict, dict[str, str]]:
     """Read the pop-up's ``values`` for a node or a link.
 
     Returns ``({"label", "settings"}, errors)`` for a node and ``({"settings"}, errors)`` for a
@@ -394,7 +407,7 @@ def read_settings(item: dict, values: dict) -> tuple[dict, dict[str, str]]:
     """
     is_link = "from" in item
     old = item.get("settings") if isinstance(item.get("settings"), dict) else {}
-    fields = link_fields(item) if is_link else fields_for(item)
+    fields = link_fields(item) if is_link else fields_for(item, choices)
     errors: dict[str, str] = {}
     settings = dict(old)
     label = item.get("label", "")

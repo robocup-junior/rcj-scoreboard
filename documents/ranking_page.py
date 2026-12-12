@@ -60,7 +60,7 @@ def _summary_line(parts, rows) -> str:
 
 def _piece(name, row, count) -> str:
     if not row["weight"]:
-        return f"{name} ({row['status'] or 'not counted'})"
+        return f"{name} ({row['status']})"
     notes = [row["normalize"]] if row["normalize"] else []
     if count > 1:
         notes.append(f"shared by {count}")
@@ -145,7 +145,7 @@ class RankingPageMixin(CapabilityRequiredMixin):
             {"label": label, "status": text, **vars(weights[parts[i].key])}
             if i < len(parts)
             else {"label": label, "status": text, "weight": "", "normalize": ""}
-            for i, (label, text) in enumerate(status)
+            for i, (label, text, _node) in enumerate(status)
         ]
         return {
             "league": league,

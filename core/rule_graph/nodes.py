@@ -415,13 +415,18 @@ def _question_rows(value) -> list[dict]:
     return [q for q in (questions if isinstance(questions, list) else []) if isinstance(q, dict)]
 
 
-@register("form")
-def _form(settings, ins, run_value):
-    """``scores`` is every question of the rubric; ``q.<key>`` one question (none: no ratings)."""
+@register("assessed")
+def _assessed(settings, ins, run_value):
+    """``scores``: every question of the rubric; ``q.<key>``: one question (none: no ratings);
+    ``factor``: the on-time factor (1 when the run value has none)."""
+    value = _dict(run_value)
     rows = _question_rows(run_value)
-    out = {"scores": rows, "max": _frac(_dict(run_value).get("max"))}
-    node = {"settings": settings}
-    for q in catalogue.form_questions(node):
+    out = {
+        "scores": rows,
+        "max": _frac(value.get("max")),
+        "factor": _frac(value["factor"]) if "factor" in value else Fraction(1),
+    }
+    for q in catalogue.form_questions({"settings": settings}):
         key = q["key"]
         out[f"q.{key}"] = [
             next((r for r in rows if r.get("key") == key), {"key": key, "ratings": [], "top": None})
@@ -429,13 +434,8 @@ def _form(settings, ins, run_value):
     return out
 
 
-@register("penalty_percent")
-def _penalty_percent(settings, ins, run_value):
-    return {"percent": _frac(run_value)}
-
-
-@register("part")
-def _part(settings, ins, run_value):
+@register("competition")
+def _competition(settings, ins, run_value):
     value = _dict(run_value)
     return {"score": _frac(value.get("score")), "max": _frac(value.get("max"))}
 
@@ -501,11 +501,6 @@ def _median(settings, ins, run_value):
         return ratings[mid] if len(ratings) % 2 else (ratings[mid - 1] + ratings[mid]) / 2
 
     return _per_question(ins, combine)
-
-
-@elementwise("penalty")
-def _penalty(settings, ins):
-    return _first(ins, "score") * (100 - _first(ins, "percent")) / 100
 
 
 def _scalar_in(ins, port) -> Fraction:

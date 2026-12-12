@@ -31,9 +31,10 @@ def test_the_library_has_a_row_per_selectable_catalog_league_with_its_sports_gra
     }
 
 
-def form(*questions, maximum=None):
-    """``questions``: ``(ratings, top)``."""
+def form(*questions, maximum=None, factor=1):
+    """The run value of an assessed node; ``questions``: ``(ratings, top)``."""
     return {
+        "factor": F(factor),
         "questions": [
             {"key": f"q{i}", "ratings": [F(r) for r in ratings], "top": F(top)}
             for i, (ratings, top) in enumerate(questions)
@@ -45,15 +46,15 @@ def form(*questions, maximum=None):
 def chain_score(kind, form_value, percent=0):
     """A lone chain's part score (to 0.01) and its normalized value."""
     part = Part(f"{kind}:1", "Item", kind)
-    chain = bundled.chain_for(part, prefix="item")
+    chain = bundled.chain_for(part, prefix="x")
     graph = bundled.new_graph("Item")
     bundled.add_chain(graph, chain)
     graph["nodes"].append(bundled.node_of("result", "result", 9, 0))
-    bundled.connect(graph, "item_score.score", "result.score")
+    bundled.connect(graph, "x_score.score", "result.score")
     outputs = {}
-    run = {"item_form": form_value, "item_percent": F(percent)}
+    run = {"x_item": {**form_value, "factor": F(100 - percent, 100)}}
     total = evaluate_scores(graph, {1: run}, node_outputs=outputs)[1]
-    return total, outputs[1]["item_norm"]["normalized"]
+    return total, outputs[1]["x_norm"]["normalized"]
 
 
 @pytest.mark.parametrize(
@@ -81,16 +82,16 @@ def test_a_judged_chain(kind, form_value, percent, score, share):
     assert chain_score(kind, form_value, percent) == (score, share)
 
 
-def test_a_form_has_a_port_per_rubric_question_for_a_rule_about_one_question():
+def test_an_assessed_node_has_a_port_per_rubric_question_for_a_rule_about_one_question():
     graph = bundled.new_graph("One question")
     questions = [{"key": "a", "label": "A", "top": "10"}, {"key": "b", "label": "B", "top": "10"}]
     graph["nodes"] = [
-        bundled.node_of("form", "form", 0, 0, part="document:1", questions=questions),
+        bundled.node_of("item", "assessed", 0, 0, part="document:1", questions=questions),
         bundled.node_of("avg", "avg", 1, 0),
         bundled.node_of("sum", "sum", 2, 0),
         bundled.node_of("result", "result", 3, 0),
     ]
-    bundled.connect(graph, "form.q.a", "avg.scores")
+    bundled.connect(graph, "item.q.a", "avg.scores")
     bundled.connect(graph, "avg.value", "sum.in")
     bundled.connect(graph, "sum.out", "result.score")
     assert check.errors(check.check(model.read(graph))) == []
@@ -102,7 +103,7 @@ def test_a_form_has_a_port_per_rubric_question_for_a_rule_about_one_question():
         "max": F(20),
     }
     # Only question a counts: (4 + 6) / 2 = 5; the 10 of question b is not wired.
-    assert evaluate_scores(graph, {1: {"form": value}})[1] == 5
+    assert evaluate_scores(graph, {1: {"item": value}})[1] == 5
 
 
 def library(kind):
@@ -110,11 +111,10 @@ def library(kind):
 
 
 def judged(role, *ratings, top=10):
-    """The run values of one role's form and penalty: one reviewer per rating."""
+    """The run values of one role's assessed node: one reviewer per rating."""
     slug = bundled.slug(role)
     return {
-        f"{slug}_form": form((list(ratings), top)),
-        f"{slug}_percent": F(0),
+        f"{slug}_item": form((list(ratings), top)),
     }
 
 

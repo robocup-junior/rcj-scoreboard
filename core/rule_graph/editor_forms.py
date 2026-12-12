@@ -322,9 +322,9 @@ def _targets(node: dict, graph: dict, index: PortIndex | None = None) -> Targets
     return blocks
 
 
-def node_popup(node: dict, graph: dict, found: list[Problem]) -> dict:
+def node_popup(node: dict, graph: dict, found: list[Problem], choices: dict | None = None) -> dict:
     spec = NODE_TYPES.get(node["type"])
-    fields = fields_for(node)
+    fields = fields_for(node, choices)
     fields_view, general = _field_views(fields, current_values(node), found, node["id"])
     index = PortIndex()
     connections, hidden_ports = _connections(node, graph, found, index)
