@@ -78,15 +78,6 @@ def held_permissions(*q, **where):
     ).exclude(role__permission="")
 
 
-def permission_keys(user, tournament) -> frozenset[str]:
-    """The permission keys ``user`` holds in ``tournament`` through their roles."""
-    return frozenset(
-        held_permissions(person__user=user, person__tournament=tournament).values_list(
-            "role__permission", flat=True
-        )
-    )
-
-
 # -- people -------------------------------------------------------------------------
 
 
@@ -358,15 +349,6 @@ def referee_role(tournament) -> Role:
             tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
         )
     return role
-
-
-def ensure_builtin_roles(tournament) -> dict[str, Role]:
-    """The tournament's built-in roles, created where missing: the role carrying each permission
-    set (keyed by its key, :func:`permission_role`) and the soccer referee role (keyed
-    :data:`REFEREE_ROLE`, :func:`referee_role`)."""
-    roles = {key: permission_role(tournament, key) for key in ROLES}
-    roles[REFEREE_ROLE] = referee_role(tournament)
-    return roles
 
 
 # -- the referee add-on ---------------------------------------------------------------

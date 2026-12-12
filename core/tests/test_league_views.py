@@ -395,6 +395,11 @@ def test_detail_lists_stages_in_order_with_links(host_client, public_tournament,
         kwargs={"slug": public_tournament.slug, "abbrev": "IR", "pk": groups.pk},
     )
     assert entries_url in body
+    progress_url = reverse(
+        "soccer:stage_progress",
+        kwargs={"slug": public_tournament.slug, "abbrev": "IR", "pk": groups.pk},
+    )
+    assert re.search(rf'href="{progress_url}"[^>]*>\s*Progress\s*</a>', body)
 
 
 @pytest.mark.parametrize("with_fixtures", [False, True])

@@ -7,7 +7,7 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.models import JoinLink
+from core.models import JoinLink, TeamContact
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
@@ -37,17 +37,38 @@ def public_t(tournament):
     return tournament
 
 
-@pytest.mark.parametrize("role", ["viewer", "soccer.inspector", "anon"])
+ADMIN_ENTRIES = (">Leagues<", ">Teams<", ">Fields &amp; rooms<", ">People<")
+
+
+@pytest.mark.parametrize("role", ["viewer", "soccer.inspector", "anon", "referee"])
 def test_below_committee_see_no_admin_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
-    for entry in (">Leagues<", ">Teams<", ">Fields &amp; rooms<", ">People<"):
+    assert ">Dashboard<" in body or role == "anon"
+    for entry in ADMIN_ENTRIES:
         assert entry not in body, (role, entry)
+
+
+@pytest.mark.parametrize("kind", ["applicant", "mentor", "member"])
+def test_applicants_and_team_contacts_see_no_admin_sidebar(client, public_t, kind):
+    user = UserFactory()
+    if kind == "applicant":
+        make_applicant(tournament=public_t, user=user, first_name="Ada", last_name="Applicant")
+    else:
+        team = TeamFactory(league=public_t.leagues.get(abbrev="SO"))
+        TeamContact.objects.create(team=team, email=user.email, kind=kind)
+    client.force_login(user)
+    body = _sidebar(_dash(client, public_t))
+    assert ">Dashboard<" in body
+    for entry in ADMIN_ENTRIES:
+        assert entry not in body, (kind, entry)
 
 
 @pytest.mark.parametrize("role", ["host", "soccer.committee"])
 def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
     assert ">Teams<" in body and ">Fields &amp; rooms<" in body
+    if role == "host":
+        assert ">Leagues<" in body and ">People<" in body
 
 
 @pytest.mark.parametrize("role", ["anon", "soccer.inspector"])

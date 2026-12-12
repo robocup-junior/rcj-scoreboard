@@ -15,8 +15,6 @@ from core.people.service import permission_role
 from core.roles import ROLES, Sport
 from core.scopes import is_linked_referee
 
-NO_ROLES_WARNING = "No roles: whoever joins gets nothing to do."
-
 
 def discipline_label(league_type: str) -> str:
     return f"{League.Type(league_type).label} volunteers"

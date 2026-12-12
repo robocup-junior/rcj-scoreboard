@@ -22,21 +22,16 @@ from core.roles import Cap
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
+from rescue.rules.service import NoRuleSet, RulesCannotScore, score_run
 from rescue.run_writes import (
     LOCKED_JUDGE_RUN_STATUSES,
+    InvalidJudgeLog,
     JudgeRunLocked,
     lock_run_for_judging,
     plan_status,
     set_no_show,
 )
 from rescue.views.guards import _require_rescue_stage
-
-
-def _map_count(value):
-    try:
-        return max(int(value or 0), 0)
-    except TypeError, ValueError, OverflowError:
-        return 0
 
 
 class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
@@ -135,6 +130,24 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         except TypeError, ValueError:
             return None
         return payload if isinstance(payload, dict) else None
+
+    def _score_with_rules(self, request, stage, run, payload):
+        """Score ``run`` with its stage's rule set and save it; a refused payload or a stage
+        without rules goes back to the judge page with a message."""
+        try:
+            fields = score_run(run, payload)
+        except InvalidJudgeLog:
+            messages.error(request, "Judge log was not valid for this map.")
+            return self._judge_redirect(stage, run)
+        except RulesCannotScore as error:
+            messages.error(request, f"The rules cannot score this run: {error.reason}")
+            return self._judge_redirect(stage, run)
+        except NoRuleSet:
+            messages.error(
+                request, "This stage has no scoring rules yet. Choose them on the stage page."
+            )
+            return self._judge_redirect(stage, run)
+        return self._save_scored(request, stage, run, **fields)
 
     def _save_scored(self, request, stage, run, **fields):
         """Set ``fields`` on ``run``, mark it SCORED and redirect to the run list (a seated judge

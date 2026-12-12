@@ -1,7 +1,6 @@
 """View-layer tests for the Rescue Line tile-by-tile judge scoring page
-(rescue/judging_line.py). Scoring-formula correctness is covered
-separately in rescue/tests/test_judging.py (pure-function, no DB);
-these tests exercise the view's HTTP contract (permission gating,
+(rescue/judging_line.py). The expected scores are hand-computed from the
+bundled Rescue Line 2026 rules (the arithmetic is in each test). These tests exercise the view's HTTP contract (permission gating,
 locked-run rejection, persisted score/raw_score/judge_log/status) and the
 server-side rebuild of the scorable path from the stored map.
 """
@@ -17,7 +16,14 @@ from core.tests.factories import TournamentFactory, UserFactory
 from rescue.judging_line import build_line_path_tiles
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from rescue.tests.views_helpers import _cms_map_definition, _member, _run_stage, _staff
+from rescue.tests.views_helpers import (
+    _cms_map_definition,
+    _line_tile,
+    _map_with_two_checkpoints,
+    _member,
+    _run_stage,
+    _staff,
+)
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -33,138 +39,6 @@ def _judge_url(tournament, league, stage, run):
             "run_pk": run.pk,
         },
     )
-
-
-def _map_with_two_checkpoints():
-    """5 tiles on the path (index 0-4), checkpoints at index 1 and 4 --
-    same layout as test_judging.py's
-    test_line_clean_run_two_checkpoints_no_lops_no_victims, reused here
-    so the view test's expected score is independently hand-verifiable
-    against that already-verified pure-function scenario."""
-    definition = _cms_map_definition(
-        tiles={
-            "0,0,0": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t0",
-                    "image": "t0.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": [],
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": False,
-                "index": [0],
-                "next": [],
-                "next_dir": [],
-            },
-            "1,0,0": {
-                "x": 1,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t1",
-                    "image": "t1.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": [],
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": True,
-                "index": [1],
-                "next": [],
-                "next_dir": [],
-            },
-            "2,0,0": {
-                "x": 2,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t2",
-                    "image": "t2.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": [],
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": False,
-                "index": [2],
-                "next": [],
-                "next_dir": [],
-            },
-            "3,0,0": {
-                "x": 3,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t3",
-                    "image": "t3.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": [],
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": False,
-                "index": [3],
-                "next": [],
-                "next_dir": [],
-            },
-            "4,0,0": {
-                "x": 4,
-                "y": 0,
-                "z": 0,
-                "rot": 0,
-                "tileType": {
-                    "_id": "t4",
-                    "image": "t4.png",
-                    "gaps": 0,
-                    "intersections": 0,
-                    "seesaw": 0,
-                    "paths": [],
-                },
-                "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
-                "checkPoint": True,
-                "index": [4],
-                "next": [],
-                "next_dir": [],
-            },
-        },
-        victims={"live": 0, "dead": 0},
-        EvacuationAreaLoPIndex=1,
-    )
-    return definition
-
-
-def _line_tile(x, index, *, checkpoint=False, intersections=0, ramp=False):
-    return {
-        "x": x,
-        "y": 0,
-        "z": 0,
-        "rot": 0,
-        "tileType": {
-            "_id": f"t{x}",
-            "image": f"t{x}.png",
-            "gaps": 0,
-            "intersections": intersections,
-            "seesaw": 0,
-            "paths": [],
-        },
-        "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": ramp},
-        "checkPoint": checkpoint,
-        "index": index,
-        "next": [],
-        "next_dir": [],
-    }
 
 
 def _post(client, tournament, stage, run, payload):
@@ -223,8 +97,9 @@ def test_judge_line_unscored_checkpoint_still_advances_segment(client):
 
     _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [0, 0]})
     run.refresh_from_db()
-    # CP1 -> 0; CP2: (4-1)*5 = 15; +5 -> 20.
-    assert run.raw_score == 20
+    # Rescue Line 2026 pays every stretch, reached or not: stretch 1 = 1 tile * 5,
+    # stretch 2 = (4-1) = 3 tiles * 5 -> 20; showed up +5 -> 25.
+    assert run.raw_score == 25
 
 
 def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
@@ -232,7 +107,7 @@ def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
 
     _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [3, 0]})
     run.refresh_from_db()
-    # CP1's 3 LoPs do not reduce CP2's segment: 15 + 5.
+    # CP1's 3 LoPs pay 0 per tile on stretch 1 and do not touch stretch 2: 0 + 15, +5 showed up.
     assert run.raw_score == 20
 
 
@@ -251,11 +126,13 @@ def test_judge_line_tile_crossed_twice_scores_per_visit(client):
 
     _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"], "3": ["intersection"]}})
     run.refresh_from_db()
-    assert run.raw_score == 25  # 2 x 10 + 5
+    # 2 intersections x 10 = 20; the one stretch (path index 4, 0 -> 4 = 4 tiles) pays 4 * 5 = 20
+    # although its checkpoint is not ticked; showed up +5 -> 45.
+    assert run.raw_score == 45
 
     _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"]}})
     run.refresh_from_db()
-    assert run.raw_score == 15
+    assert run.raw_score == 35  # 1 x 10 + 20 + 5
 
 
 @pytest.mark.parametrize(
@@ -286,7 +163,8 @@ def test_judge_line_malformed_lops_do_not_error(client):
     resp = _post(client, tournament, stage, run, {"tiles": {"1": ["checkpoint"]}, "LoPs": {"0": 1}})
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
-    assert run.raw_score == 10
+    # No usable LoPs read as 0: stretches 1 * 5 + 3 * 5 = 20, showed up +5.
+    assert run.raw_score == 25
 
 
 def test_judge_line_caps_rescues_at_map_victim_counts(client):
@@ -308,9 +186,11 @@ def test_judge_line_caps_rescues_at_map_victim_counts(client):
         },
     )
     run.refresh_from_db()
-    # Only 1 LIVE + 1 DEAD count: 5 * 1.4 * 1.4 = 9.8 -> 10.
-    assert run.raw_score == 5
-    assert run.score == 10
+    # Capped to 1 LIVE + 1 DEAD, in that order. The live victim counts (x1.4); the dead one
+    # counts only after 2 live ones (the graph assumes 2 per field), so it does not.
+    # Raw: stretches (1 + 3 tiles) * 5 = 20, showed up +5 = 25; 25 * 1.4 = 35.
+    assert run.raw_score == 25
+    assert run.score == 35
     assert len(run.judge_log["rescueOrder"]) == 2
 
 

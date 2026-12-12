@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from django.db import transaction
 
 from core import audience
-from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.calendar.default_hours import DEFAULT_DAY_START
 from core.models import Field, League, TeamEvent
 from core.team_events.categories import default_scheduling
 from core.team_events.models import AVOID
@@ -30,7 +30,6 @@ TAG = "setup_line"
 
 #: The day when the tournament gives no hours.
 FALLBACK_START = DEFAULT_DAY_START
-FALLBACK_END = DEFAULT_DAY_END
 
 #: The one closing line (DW7-L40): the Award / closing ceremony. Anyone who wants more adds
 #: calendar items with the ordinary form. Its default start, on the last day (SRC-WIZ-2).

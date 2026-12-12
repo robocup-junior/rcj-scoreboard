@@ -41,9 +41,6 @@ SERVED_SCOPES = frozenset({"event", "league", "team", "referee"})
 STAFF_SCOPES = frozenset({"event", "league"})
 #: Public-facing links a host may rotate or revoke from the links page.
 MANAGED_SCOPES = frozenset({"event", "league", "team"})
-NEW_LINK_WARNING = (
-    "Everyone subscribed to the old link stops getting updates until they add the new one."
-)
 TOKEN_RATE = "120/h"  # generous for a calendar app that polls every 15 minutes
 ADDRESS_RATE = "600/h"  # bounds the lookups an unauthenticated flood can cause
 BODY_CACHE_SECONDS = 60

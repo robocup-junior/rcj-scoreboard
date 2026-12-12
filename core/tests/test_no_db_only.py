@@ -100,6 +100,8 @@ WRITERS: dict[str, str] = {
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
+    "rescue.RescueRuleSet": "rescue:rule_set_edit",
+    "rescue.RescueStageRules": "rescue:stage_rules",
 }
 
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.
@@ -111,6 +113,7 @@ ADMIN_ONLY: dict[str, str] = {
     "core.RoleAssignment": "given and taken through core.people.service (assign_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
     "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
+    "rescue.RescueRuleSetVersion": "immutable snapshot written when a run is scored; its rule set's editor is the screen",
 }
 
 #: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the wave-3 task that removes the

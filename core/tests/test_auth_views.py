@@ -12,19 +12,17 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from django.test import Client, override_settings
 from django.urls import reverse
-from sesame.utils import get_query_string
 
+from core.tests.auth_views_helpers import LOGIN_URL, _challenge, _verify
 from core.tests.factories import UserFactory
-from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
+from core.views.auth import SESSION_NEXT_KEY
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
 User = get_user_model()
 
-LOGIN_URL = "/accounts/login/"
 SENT_URL = "/accounts/login/sent/"
-VERIFY_URL = "/accounts/login/verify/"
 LOGOUT_URL = "/accounts/logout/"
 
 
@@ -46,14 +44,6 @@ def _freeze_ratelimit_window(monkeypatch):
 
 def _post(client, email):
     return client.post(LOGIN_URL, {"email": email})
-
-
-def _challenge(client):
-    return client.session.get(SESSION_CHALLENGE_KEY)
-
-
-def _verify(client, user, challenge):
-    return client.get(f"{VERIFY_URL}{get_query_string(user)}&challenge={challenge}")
 
 
 @pytest.fixture

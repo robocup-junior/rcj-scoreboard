@@ -8,7 +8,7 @@ from core.models import PlaceOverride, QualifyOverride, TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, UserFactory
 from soccer.results import place_overrides
 from soccer.results.stage_ranking import FinalRanking, PlaceRow
-from soccer.tests.test_overall_results import _finished_stage, _items, _urls
+from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +39,7 @@ def _set(client, stage, name, place, reason="Referee error, replay agreed"):
 
 def _public(client, league):
     """The public view: the stage page is closed to anonymous callers, the full standings show it."""
-    from soccer.tests.test_standings_views import leaf_url
+    from soccer.tests.standings_views_helpers import leaf_url
 
     response = client.get(leaf_url(league))
     assert response.status_code == 200
@@ -186,7 +186,7 @@ def test_a_knockout_ranking_applies_the_override_in_display_order():
 def cut_stage(public_tournament, league, stage):
     from core.tests.factories import StageFactory
     from soccer.tests.factories import SoccerStageConfigFactory
-    from soccer.tests.test_standings_views import completed, entered_teams
+    from soccer.tests.standings_views_helpers import completed, entered_teams
 
     target = StageFactory(league=league, stage_type="single_elim")
     SoccerStageConfigFactory(stage=target, se_bracket_size=2)

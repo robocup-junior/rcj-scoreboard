@@ -1,7 +1,6 @@
 """Regression tests for the Mail slice (core/mail/models.py and its view
 modules views.py, compose_views.py, template_views.py) -- compose/send, sent log, template manager,
-click/open tracking. Mirrors rescue/tests/test_documents.py's structure
-and rigor.
+click/open tracking.
 """
 
 import smtplib

@@ -96,20 +96,6 @@ class SetupTemplate:
         return f"{self.key}@{self.version}"
 
 
-def day_numbers(day: str | int, day_count: int) -> list[int]:
-    """The 1-based days of an ``day_count``-day event a block's ``day`` names.
-
-    ``first`` / ``last`` / ``each`` or a number; a number beyond the event is dropped.
-    """
-    if day == "first":
-        return [1]
-    if day == "last":
-        return [day_count]
-    if day == "each":
-        return list(range(1, day_count + 1))
-    return [day] if isinstance(day, int) and 1 <= day <= day_count else []
-
-
 def available() -> list[SetupTemplate]:
     """Every template file, default first, then by label."""
     templates = [_load_file(path) for path in sorted(_DIR.glob("*.json"))]

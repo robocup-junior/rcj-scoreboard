@@ -1,0 +1,74 @@
+/* The rule graph editor (templates/rescue/rule_set_editor.html): palette and problems beside the canvas. */
+.rg-workspace { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .rg-workspace { grid-template-columns: minmax(0, 1fr); } .rg-main { order: -1; } } /* stacked: the canvas first */
+.rg-side, .rg-main { min-width: 0; }
+.rg-canvas { position: relative; height: max(70vh, 28rem); min-height: 12rem; min-width: 18rem; resize: both; overflow: hidden; touch-action: pan-y; border: 1px solid var(--line); border-radius: 8px; background-color: var(--surface); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px; cursor: grab; } /* a viewport: it never scrolls; one finger scrolls the page, two pan and pinch */
+.rg-view { position: absolute; inset: 0; overflow: hidden; overflow: clip; } /* clip, not hidden: nothing may scroll it, not even a focused node */
+.rg-zoom-pct { min-width: 4.2rem; font-variant-numeric: tabular-nums; }
+.rg-band { position: absolute; z-index: 5; box-sizing: border-box; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; }
+.rg-node.is-banded { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.rg-canvas.is-panning, .rg-canvas.is-panning * { cursor: grabbing !important; }
+.rg-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rg-problem { padding: 2px 0 2px 10px; border-left: 3px solid var(--line-2); margin: 0 0 4px; font-size: 13px; }
+.rg-problem.is-error { border-left-color: var(--danger); color: var(--danger); }
+.rg-problem.is-note { border-left-color: var(--warn); color: var(--warn); }
+.rg-problem .btn-link { padding: 0; color: inherit; text-decoration: underline; font-size: inherit; text-align: left; }
+.rg-changed { background: var(--warn-soft); outline: 2px solid var(--warn); }
+.rg-invalid { outline: 2px solid var(--danger); background: var(--danger-soft); }
+tr.rg-changed { outline: 0; }
+.rg-dialog { max-width: min(560px, calc(100vw - 1rem)); width: 100%; border: 1px solid var(--line-2); border-radius: 10px; padding: 16px; }
+.rg-dialog .table-wrap { position: relative; } /* so its scrolled-away visually-hidden labels do not widen the pop-up */
+/* Pop-up fields: a row of a list field is a block of cells that wrap, so no column is clipped */
+.rg-rows thead { display: none; }
+.rg-rows, .rg-rows tbody { display: block; }
+.rg-rows tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 8px; grid-auto-flow: row dense; align-items: end; padding: 8px 0; border-top: 1px solid var(--line); }
+.rg-rows td { display: block; min-width: 0; padding: 0; border: 0; }
+.rg-rows td[hidden] { display: none; }
+.rg-rows td[data-kind=rows] { grid-column: 1 / -1; } /* options of a choice: a block of its own under the row */
+.rg-rows td[data-kind=text], .rg-rows td[data-kind=select] { grid-column: span 2; } /* names, keys and kinds get two tracks: a whole sentence fits */
+.rg-dialog::backdrop { background: rgb(44 26 16 / 40%); }
+/* Palette */
+.rg-palette-title { margin: 10px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.rg-palette-group:first-child .rg-palette-title { margin-top: 0; }
+.rg-palette-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.rg-chip { border-left: 4px solid var(--c); text-align: left; }
+.rg-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 12px 0 0; font-size: 12px; color: var(--ink-2); }
+.rg-swatch { display: inline-block; width: 14px; height: 4px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
+/* Canvas: nodes over an SVG layer of links */
+.rg-inner { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; user-select: none; } /* moved and scaled by rule_graph_view.js */
+.rg-links { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; pointer-events: none; }
+.rg-link { outline: none; }
+.rg-link-line { fill: none; stroke-width: 2.4; }
+.rg-link.is-column .rg-link-line { stroke-dasharray: 2 5; stroke-linecap: round; } /* one value per row of a list */
+.rg-link-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.rg-link.is-selected .rg-link-line { stroke-width: 5; filter: drop-shadow(0 0 3px var(--emphasis)); }
+.rg-link.is-invalid .rg-link-line { stroke: var(--danger); stroke-dasharray: 6 4; }
+.rg-link:focus-visible .rg-link-hit { stroke: var(--accent); stroke-opacity: .4; }
+.rg-wire-temp { fill: none; stroke-width: 2.4; stroke-dasharray: 5 4; }
+.rg-node { position: absolute; z-index: 2; box-sizing: border-box; width: 200px; background: var(--surface); border: 1px solid var(--line-2); border-top: 4px solid var(--c); border-radius: 7px; box-shadow: 0 1px 3px rgb(44 26 16 / 14%); font-size: 12px; cursor: grab; touch-action: pan-y; }
+.rg-node.rg-invalid { border-color: var(--danger); border-top-color: var(--c); outline-offset: 1px; }
+.rg-node.rg-note { border-color: var(--warn); border-top-color: var(--c); }
+.rg-node.is-selected { box-shadow: 0 0 0 3px var(--emphasis); background: var(--emphasis-soft); }
+.rg-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rg-node-head { display: flex; flex-direction: column; justify-content: center; height: 36px; padding: 0 9px; overflow: hidden; }
+.rg-node-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rg-node-type { display: flex; gap: 6px; font-size: 10.5px; color: var(--ink-2); white-space: nowrap; }
+.rg-node-kind { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rg-node-sum { flex: 0 0 auto; max-width: 75%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+.rg-port-row { display: flex; justify-content: space-between; align-items: center; height: 24px; }
+.rg-port-gap { flex: 1; }
+.rg-port { position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; height: 24px; padding: 0 10px; border: 0; background: none; color: var(--ink-2); font: inherit; text-align: left; cursor: crosshair; touch-action: none; }
+.rg-port-out { margin-left: auto; flex-direction: row-reverse; text-align: right; }
+.rg-port:focus-visible { outline: 2px solid var(--accent); }
+.rg-port-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-dot { position: absolute; top: 6px; width: 11px; height: 11px; box-sizing: border-box; border: 2.5px solid var(--c); border-radius: 50%; background: var(--surface); }
+.rg-dot::after { content: ""; position: absolute; inset: -6px; }
+.rg-port-in .rg-dot { left: -6px; }
+.rg-port-out .rg-dot { right: -6px; }
+.rg-rowmark { flex: none; padding: 0 4px; border-radius: 3px; background: var(--surface-2, var(--line)); font: 9.5px "Geist Mono", monospace; color: var(--ink-2); }
+.rg-card { font: 10px "Geist Mono", monospace; color: var(--mute); }
+.rg-card.is-unmet { color: var(--danger); font-weight: 700; }
+.rg-port.is-dim { opacity: .3; }
+.rg-port.is-ok .rg-dot { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 35%, transparent); }
+.rg-hint { min-height: 1.5em; margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.rg-hint.is-bad { color: var(--danger); font-weight: 600; }

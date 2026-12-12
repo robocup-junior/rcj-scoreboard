@@ -19,7 +19,7 @@ from core.activity.page import ActivityFilter, involves_q
 from core.management.commands.backfill_activity_tags import Command  # noqa: F401
 from core.models import UserPreference
 from core.tests import factories
-from core.tests.test_activity_tags import _scheduled_match
+from core.tests.activity_tags_helpers import _scheduled_match
 from inspection.tests import factories as isf
 from soccer.tests import factories as soccer_factories
 from tests.helpers import make_caller

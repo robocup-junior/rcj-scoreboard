@@ -3,7 +3,6 @@
 import datetime as dt
 from zoneinfo import ZoneInfo
 
-import icalendar
 import pytest
 from auditlog.models import LogEntry
 from django.core import mail
@@ -22,6 +21,7 @@ from core.tests.factories import (
     UserFactory,
     make_event_block,
 )
+from core.tests.ical_team_referee_helpers import contact_client, feed
 from documents.portal import portal_url
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match, ScheduleTemplate
@@ -75,21 +75,6 @@ def world(tournament):
         "match": match,
         "unrelated": unrelated,
     }
-
-
-def feed(link):
-    response = Client().get(reverse("core:ical_feed", args=[link.token]))
-    return response, list(icalendar.Calendar.from_ical(response.content).walk("VEVENT")) if (
-        response.status_code == 200
-    ) else []
-
-
-def contact_client(team, email="mum@example.org"):
-    user = UserFactory(email=email)
-    TeamContact.objects.create(team=team, email=email, kind="mentor")
-    client = Client()
-    client.force_login(user)
-    return client, user
 
 
 def calendar_url(team):

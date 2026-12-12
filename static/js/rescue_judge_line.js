@@ -6,11 +6,11 @@
  * flags) as the judge works through the run, then serializes them into
  * the hidden `judge_log_json` field on submit. The server
  * (rescue.judging_line) recomputes the authoritative score from this raw
- * log via rescue.judging.calculate_line_score -- this file does NOT
+ * log with the stage's rule set (rescue.rules) -- this file does NOT
  * reimplement the scoring formula; there is no live client-side score
  * preview by design.
  *
- * The path rows come from the server (rescue.judging_line.
+ * The path rows come from the server (rescue.rules.adapters.line.
  * build_line_path_tiles): one row per path index, so a tile the path
  * crosses twice is scored once per visit. The payload's `tiles` maps a
  * path index to the list of item names scored there.
