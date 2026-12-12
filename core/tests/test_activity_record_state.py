@@ -11,6 +11,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import dateformat
 
 from core.activity.audit import LINKS_EXACT, created_changes, log_change
 from core.activity.record_states import UNKNOWN, record_states
@@ -94,7 +95,7 @@ def test_match_lifecycle_before_and_after(lifecycle):
     before, after, changed, rebuilt = states(scheduled)
     assert changed == {"scheduled start", "field"}
     assert (before["field"], after["field"]) == ("—", "Field 3")
-    start = match.scheduled_start.strftime("%Y-%m-%d %H:%M")
+    start = dateformat.format(match.scheduled_start, "D j M H:i")
     assert (before["scheduled start"], after["scheduled start"]) == ("—", start)
     assert before["home team"] == after["home team"] == home
     assert before["status"] == after["status"] == "Scheduled"

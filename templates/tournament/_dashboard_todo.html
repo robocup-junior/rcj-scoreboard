@@ -6,7 +6,7 @@
 {% if todo_groups %}
   {% if dates_in_past and not tournament.is_archived %}
     <p class="form-text" role="note" data-dates-in-past>
-      This tournament's dates are in the past ({{ tournament.start_date|date }} to {{ tournament.end_date|date }}), so dated to-dos show as overdue.
+      This tournament's dates are in the past ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so dated to-dos show as overdue.
       {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">Change the dates</a> to plan a new one.{% else %}Ask an organizer to change the dates to plan a new one.{% endif %}
     </p>
   {% endif %}

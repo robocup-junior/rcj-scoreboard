@@ -188,7 +188,7 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
     assert cell(html, "Status / result") == "Scheduled —"
     assert "status-scheduled" in html
     # Tournament timezone is Europe/London: 09:30 UTC is 10:30 BST.
-    assert cell(html, "Time") == "2026-05-01 10:30"
+    assert cell(html, "Time") == "Fri 1 May 10:30"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
     edit_url = reverse(

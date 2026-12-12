@@ -20,7 +20,7 @@
               <tr>
                 <td data-label="Team">{{ row.team.name }}</td>
                 <td data-label="Submitted">
-                  {% timezone tournament.timezone %}{{ row.submission.submitted_at|date:"DATETIME_FORMAT" }}{% endtimezone %}{% if row.late %} <span class="pill mute">submitted late</span>{% endif %}
+                  {% timezone tournament.timezone %}{{ row.submission.submitted_at|date:"j M H:i" }}{% endtimezone %}{% if row.late %} <span class="pill mute">submitted late</span>{% endif %}
                 </td>
                 <td data-label="Your review">
                   {% if row.state == "submitted" %}<span class="pill ok">Submitted</span>

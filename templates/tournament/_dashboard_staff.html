@@ -71,16 +71,14 @@
   {% endcard %}
 
   {% card title="Leagues" count=leagues|length id="leagues-card" heading=2 flush=True %}
+    {% card_actions %}
+      {% if manage_leagues %}
+        <a class="btn btn-sm" href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
+        <a class="btn btn-sm btn-primary" href="{% url 'tournament:league_create' slug=tournament.slug %}?next={{ request.path|urlencode }}">Add league</a>
+      {% endif %}
+    {% endcard_actions %}
     {% if leagues %}
-      <div class="leagues-list">
-        {% for league in leagues %}
-          <a class="league-row" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">
-            <span class="lg-code">{{ league.abbrev }}</span>
-            <span class="league-name">{{ league.name }}</span>
-            <span class="league-meta">{{ league.team_count }} team{{ league.team_count|pluralize }}</span>
-          </a>
-        {% endfor %}
-      </div>
+      {% include "league/_list_rows.html" %}
     {% else %}
       {% card_empty "No leagues yet." %}
     {% endif %}
@@ -119,7 +117,7 @@
         {% for event in next_events %}
           <li class="event-item">
             {% timezone tournament.timezone %}
-              <div class="event-when"><span class="event-day">{{ event.starts_at|date }}</span><span class="mono">{{ event.starts_at|date:"H:i" }}&ndash;{{ event.ends_at|date:"H:i" }}</span></div>
+              <div class="event-when"><span class="event-day">{{ event.starts_at|date:"D j M" }}</span><span class="mono">{{ event.starts_at|date:"H:i" }}&ndash;{{ event.ends_at|date:"H:i" }}</span></div>
             {% endtimezone %}
             <div class="event-what">
               <div class="event-name">{{ event.name }} <span class="pill mute">{{ event.get_kind_display }}</span></div>

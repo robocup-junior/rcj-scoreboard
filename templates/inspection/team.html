@@ -90,7 +90,7 @@
           <tbody>
             {% for h in s.history %}
               <tr data-inspection="{{ h.inspection.pk }}">
-                <td>{{ h.inspection.inspection_date|date }}{% if h.today %} <span class="muted">today</span>{% endif %}</td>
+                <td>{{ h.inspection.inspection_date|date:"j M" }}{% if h.today %} <span class="muted">today</span>{% endif %}</td>
                 <td>{{ h.label }}</td>
                 <td>{% if h.inspection.result == "conditional" and h.inspection.cleared_at %}Pass{% else %}{{ h.inspection.get_result_display }}{% if h.inspection.result == "conditional" %} (open){% endif %}{% endif %}</td>
                 <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="?robot={{ s.robot.number }}&amp;inspection={{ h.inspection.pk }}">View</a></td>

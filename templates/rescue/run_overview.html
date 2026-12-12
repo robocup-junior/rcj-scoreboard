@@ -144,7 +144,7 @@
         {% for run in runs %}
           <tr>
             {% if can_edit %}<td><input type="checkbox" name="run_id" value="{{ run.pk }}" form="runs-bulk" data-wipes="{{ run.wipes }}" aria-label="Tick {% if run.round %}{{ run.round.name }} {% endif %}{% if run.team %}{{ run.team.name }}{% else %}the run without a team{% endif %}"><input type="hidden" name="version_{{ run.pk }}" value="{{ run.version }}" form="runs-bulk"></td>{% endif %}
-            <td data-label="Start">{% if run.start_time %}{% timezone tournament.timezone %}{{ run.start_time|date:"DATETIME_FORMAT" }}{% endtimezone %}{% else %}<span class="muted">No time yet</span>{% endif %}</td>
+            <td data-label="Start">{% if run.start_time %}{% timezone tournament.timezone %}{{ run.start_time|date:"D j M H:i" }}{% endtimezone %}{% else %}<span class="muted">No time yet</span>{% endif %}</td>
             <td data-label="Round">{% if run.round %}{{ run.round.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
             <th scope="row" data-label="Team"><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% if run.team %}{{ run.team.name }}{% else %}No team{% endif %}</a></th>
             <td data-label="Field">{{ run.field.name }}</td>

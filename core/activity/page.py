@@ -20,7 +20,7 @@ from django.core.exceptions import FieldDoesNotExist
 from django.db import connection
 from django.db.models import BooleanField, Q, QuerySet
 from django.db.models.expressions import RawSQL
-from django.utils.formats import date_format
+from django.utils import dateformat
 
 from core.activity.tags import ACCESS, EVENTS, GAMEPLAY, ID_KEYS, SETUP, SOURCES
 from core.models import Team, Tournament
@@ -36,6 +36,8 @@ ACTIONS = {
 
 #: How an unset value (``None``, stored as ``"None"``, or blank) reads in a diff.
 BLANK = "—"
+#: Same format as the When column on the Activity page.
+DATETIME_FORMAT = "D j M H:i"
 #: How many of a created object's values the Change column shows.
 SUMMARY_FIELDS = 3
 #: Values that say nothing about a created / deleted object (empty JSON included).
@@ -355,6 +357,14 @@ def who_label(entry: LogEntry) -> str:
     return email
 
 
+def removed_with_label(entry: LogEntry) -> str:
+    """ "removed with the robot" (team, match, run) for a row deleted along with that parent,
+    as its entry's ``removed_with`` marker says (inspection/removal.py); "" otherwise."""
+    data = entry.additional_data if isinstance(entry.additional_data, dict) else {}
+    kind = data.get("removed_with")
+    return f"removed with the {kind}" if isinstance(kind, str) and kind else ""
+
+
 def change_rows(
     entry: LogEntry, fk_names: dict | None = None, *, tz: datetime.tzinfo
 ) -> list[tuple[str, str, str]]:
@@ -561,7 +571,7 @@ def _local_datetime(value, tz) -> str:
         return value  # "None", blank, or not a timestamp: shown as stored
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=datetime.UTC)
-    return date_format(moment.astimezone(tz), "DATETIME_FORMAT")
+    return dateformat.format(moment.astimezone(tz), DATETIME_FORMAT)
 
 
 def _blank(value):

@@ -36,8 +36,10 @@
     return isNaN(d) ? null : d;
   }
   function iso(d) { return d.toISOString().slice(0, 10); }
-  function dayLabel(d) {
-    return d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }) + ' ' + iso(d);
+  function pretty(d) {
+    return d.toLocaleDateString('en-GB', {
+      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
+    }).replace(',', '');
   }
 
   var first = parse(startInput.value);
@@ -135,7 +137,7 @@
         if (a && z && day > a && day < z) cls.push('in');
         if (a && +day === +a) cls.push('s');
         if (z && +day === +z) cls.push('e');
-        var cell = button(String(day.getUTCDate()), dayLabel(day), function () { click(day); }, 'd' + (+day));
+        var cell = button(String(day.getUTCDate()), pretty(day), function () { click(day); }, 'd' + (+day));
         cell.className = cls.join(' ');
         if (cls.indexOf('s') >= 0 || cls.indexOf('e') >= 0) cell.setAttribute('aria-pressed', 'true');
         grid.appendChild(cell);
@@ -149,8 +151,8 @@
     if (a) {
       var days = Math.round(((parse(endInput.value) || a) - a) / DAY) + 1;
       info.textContent = picking
-        ? 'First day ' + iso(a) + '. Click the last day.'
-        : iso(a) + (days > 1 ? ' to ' + iso(z) : '') + ' (' + days + ' day' + (days > 1 ? 's' : '') + ')';
+        ? 'First day ' + pretty(a) + '. Click the last day.'
+        : pretty(a) + (days > 1 ? ' to ' + pretty(z) : '') + ' (' + days + ' day' + (days > 1 ? 's' : '') + ')';
     } else {
       info.textContent = 'Type the dates as YYYY-MM-DD (or DD.MM.YYYY), or click the first day, then the last day. Any length works.';
     }

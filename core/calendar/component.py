@@ -281,7 +281,7 @@ def plan_item(tournament, start, end, location, label, level, reasons) -> dict:
         "label": label,
         "level": level,
         "reasons": reasons,
-        "when": f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}",
+        "when": f"{start:%a %d %b %H:%M}-{end:%H:%M}",
         "where": location.name,
     }
 

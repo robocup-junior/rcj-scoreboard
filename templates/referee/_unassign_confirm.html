@@ -16,7 +16,7 @@
         <li>
           <a href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">{{ m.code }}</a>:
           {{ m.home_label }} vs {{ m.away_label }}{% if m.scheduled_start %},
-          {% timezone tournament.timezone %}<time datetime="{{ m.scheduled_start|date:'c' }}">{{ m.scheduled_start|date:"DATETIME_FORMAT" }}</time>{% endtimezone %}{% endif %}
+          {% timezone tournament.timezone %}<time datetime="{{ m.scheduled_start|date:'c' }}">{{ m.scheduled_start|date:"D j M H:i" }}</time>{% endtimezone %}{% endif %}
         </li>
       {% endfor %}
     </ul>

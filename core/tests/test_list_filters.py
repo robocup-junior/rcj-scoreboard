@@ -327,9 +327,10 @@ def test_sidebar_dot(client_for, tournament, league, referees):
 
     assert dots(teams_url(tournament)) == 0
     client.get(referees_url(tournament), {"status": "active"})
-    assert dots(teams_url(tournament)) == 1  # referees only
-    client.get(teams_url(tournament), {"q": "x"})
+    # Soccer and Tournament management both link to the filtered referee list.
     assert dots(teams_url(tournament)) == 2
+    client.get(teams_url(tournament), {"q": "x"})
+    assert dots(teams_url(tournament)) == 3
     client.get(referees_url(tournament), {"clear": 1})
     assert dots(teams_url(tournament)) == 1
 

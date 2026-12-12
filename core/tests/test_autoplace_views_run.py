@@ -147,7 +147,7 @@ class TestPost:
         body = host_client.get(resp.url).content.decode()
         assert "Schedule automatically:" in body and "1 match scheduled" in body
         assert "Importance" in body and "Round-robin match" in body
-        assert placed["time_label"] in body  # e.g. "2026-05-01 09:00", in the tournament's zone
+        assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00", in the tournament's zone
         assert placed["time_label"].endswith("09:00")
         assert referee.person.full_name in body
         tournament = ready_stage.league.tournament

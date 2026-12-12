@@ -68,7 +68,7 @@ def fmt_when(value, tz: ZoneInfo) -> str:
         value = parse_datetime(value)
     if value is None:
         return "no time yet"
-    return value.astimezone(tz).strftime("%Y-%m-%d %H:%M")
+    return value.astimezone(tz).strftime("%a %d %b %H:%M")
 
 
 DEFAULT_SHORT_NOTICE_MINUTES = 60

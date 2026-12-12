@@ -10,7 +10,7 @@
     {% with next=schedule.upcoming.0 %}{% if next %}
     <div class="team-public-next">
       <span class="team-next-label">Next up</span>
-      <strong>{% if next.when %}{% timezone tournament.timezone %}{{ next.when|date:"DATETIME_FORMAT" }}{% endtimezone %}{% else %}Time not set{% endif %}</strong>
+      <strong>{% if next.when %}{% timezone tournament.timezone %}{{ next.when|date:"D j M, H:i" }}{% endtimezone %}{% else %}Time not set{% endif %}</strong>
       <span>{{ next.title }}{% if next.venue %} · {{ next.venue }}{% endif %}</span>
     </div>
     {% endif %}{% endwith %}

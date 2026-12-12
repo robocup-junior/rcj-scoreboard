@@ -5,7 +5,7 @@
 {% block tournament_heading %}{{ heading }}{% endblock %}
 {% block confirm_heading %}{{ heading }}: {{ event.name }}{% endblock %}
 {% block confirm_lead %}
-  <p>{% timezone tournament.timezone %}{{ event.starts_at|date:"DATETIME_FORMAT" }}{% endtimezone %} &middot; {{ event.get_kind_display }}{% if event.place_label %} &middot; {{ event.place_label }}{% endif %}</p>
+  <p>{% timezone tournament.timezone %}{{ event.starts_at|date:"l j F, H:i" }}{% endtimezone %} &middot; {{ event.get_kind_display }}{% if event.place_label %} &middot; {{ event.place_label }}{% endif %}</p>
 {% endblock %}
 {% block confirm_warning %}{{ warning }}{% endblock %}
 {% block confirm_submit %}<button type="submit" class="btn {% if danger %}btn-danger{% else %}btn-primary{% endif %}">{{ submit_label }}</button>{% endblock %}

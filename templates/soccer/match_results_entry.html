@@ -12,7 +12,7 @@
   <div>
     <h1>Enter results</h1>
     <div class="sub">
-      {% if effective_date %}{% timezone display_tz %}{{ effective_date|date }}{% endtimezone %}{% else %}All dates{% endif %}
+      {% if effective_date %}{% timezone display_tz %}{{ effective_date|date:"D j M Y" }}{% endtimezone %}{% else %}All dates{% endif %}
       · {{ tournament.timezone }}
     </div>
   </div>
@@ -90,10 +90,10 @@
     {% empty %}
       <div class="mre-empty">
         {% if next_match_day and next_match_day != effective_date %}
-          No matches scheduled for {{ effective_date|date }}.
+          No matches scheduled for {{ effective_date|date:"D j M" }}.
           Next scheduled match day:
           <a href="?date={{ next_match_day|date:'Y-m-d' }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}">
-            {{ next_match_day|date }}
+            {{ next_match_day|date:"D j M Y" }}
           </a>.
         {% elif total_count %}
           {% if total_count == 1 %}The only match here is scored{% else %}All {{ total_count }} matches here are scored{% endif %} ·

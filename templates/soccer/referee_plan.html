@@ -1,9 +1,10 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz clash_notices %}
 {% block title %}Referee Plan · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referee plan</h2>
+{% clash_notices %}
 <p><a href="{% url 'tournament:referee_plan_settings' slug=tournament.slug %}">Planning settings</a> (experienced levels and planner weights)</p>
 
 {% if not solver.available %}
@@ -39,7 +40,7 @@
   <h3 class="h5">Recent plans</h3>
   <ul>
     {% for draft in drafts %}
-      <li><a href="{% url 'soccer:referee_plan_preview' slug=tournament.slug draft_pk=draft.pk %}">{% timezone tournament.timezone %}{{ draft.created_at|date:"DATETIME_FORMAT" }}{% endtimezone %} · {{ draft.get_mode_display }}</a></li>
+      <li><a href="{% url 'soccer:referee_plan_preview' slug=tournament.slug draft_pk=draft.pk %}">{% timezone tournament.timezone %}{{ draft.created_at|date:"j M H:i" }}{% endtimezone %} · {{ draft.get_mode_display }}</a></li>
     {% endfor %}
   </ul>
 {% endif %}

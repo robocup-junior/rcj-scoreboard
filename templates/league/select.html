@@ -77,7 +77,7 @@
 
   {% if custom_leagues %}
     <h3 class="h6">Your own leagues</h3>
-    <p class="text-muted small mb-2">Added with Add league as own leagues, so they are not the catalog leagues above even when the name looks alike. Edit or delete them from the Leagues page.</p>
+    <p class="text-muted small mb-2">These custom leagues may share a name with a catalog league. Edit or delete them on the <a href="{% url 'tournament:dashboard' slug=tournament.slug %}#leagues-card">dashboard</a>.</p>
     <ul class="list-group mb-3">
       {% for league in custom_leagues %}
         <li class="list-group-item"><strong>{{ league.abbrev }}</strong> — {{ league.name }} <span class="pill mute">custom</span></li>
@@ -92,7 +92,7 @@
       <button type="submit" class="btn btn-primary">Save</button>
     {% endif %}
     <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:league_list' slug=tournament.slug %}">Cancel</a>
+       href="{% url 'tournament:dashboard' slug=tournament.slug %}">Cancel</a>
     <a class="btn btn-outline-secondary ms-auto"
        href="{% url 'tournament:league_create' slug=tournament.slug %}">Add league</a>
   </div>

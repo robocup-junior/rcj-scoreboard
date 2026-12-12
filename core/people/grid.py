@@ -1,7 +1,17 @@
-"""The grid layout of the People page: which role groups get columns."""
+"""Visible roles on the People list, its grid and printed badges."""
 
 from core.models import League
-from core.people.service import group_options
+from core.people.service import assigned_tokens, group_options
+
+
+def attach_role_summaries(people, options):
+    # Read off one query per source so the inline checkboxes can tick themselves.
+    tokens = assigned_tokens(people)
+    for person in people:
+        person.assigned_tokens = tokens[person.pk]
+        person.role_summary = [
+            option.label for option in options if option.token in person.assigned_tokens
+        ]
 
 
 def grid_groups(leagues, options, *, league_type="", people=()) -> list:

@@ -14,7 +14,7 @@
     {% if photos.newest %}
       {% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photos.newest.pk as full %}
       <a href="{{ full }}" target="_blank" rel="noopener"><img src="{{ full }}?variant=thumb" alt="{{ label }}" class="photo-thumb"></a>
-      <span class="muted small">{{ photos.newest.created_at|date:"DATETIME_FORMAT" }}</span>
+      <span class="muted small">{{ photos.newest.created_at|date:"j M H:i" }}</span>
       {% if can_write %}
         <form method="post" action="{% url 'inspection:photo_delete' slug=tournament.slug team_pk=team.pk photo_pk=photos.newest.pk %}">
           {% csrf_token %}
@@ -31,8 +31,8 @@
       {% for photo in photos.older %}
         {% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk as full %}
         <li class="photo-item">
-          <a href="{{ full }}" target="_blank" rel="noopener"><img src="{{ full }}?variant=thumb" alt="{{ label }}, {{ photo.created_at|date:'DATETIME_FORMAT' }}" class="photo-thumb"></a>
-          <span class="muted small">{{ photo.created_at|date:"DATETIME_FORMAT" }}</span>
+          <a href="{{ full }}" target="_blank" rel="noopener"><img src="{{ full }}?variant=thumb" alt="{{ label }}, {{ photo.created_at|date:'j M H:i' }}" class="photo-thumb"></a>
+          <span class="muted small">{{ photo.created_at|date:"j M H:i" }}</span>
           {% if can_write %}
             <form method="post" action="{% url 'inspection:photo_delete' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}">
               {% csrf_token %}

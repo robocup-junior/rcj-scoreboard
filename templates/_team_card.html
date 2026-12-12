@@ -20,7 +20,7 @@
     <span class="t-card-next">
       {% if item %}
         Next: {{ item.title }} ·
-        <time class="mono" datetime="{{ item.when|date:'c' }}">{% timezone t.timezone %}{{ item.when|date:"DATETIME_FORMAT" }}{% endtimezone %}</time>
+        <time class="mono" datetime="{{ item.when|date:'c' }}">{% timezone t.timezone %}{{ item.when|date:"D j M H:i" }}{% endtimezone %}</time>
       {% else %}
         <span class="muted">Nothing scheduled yet</span>
       {% endif %}

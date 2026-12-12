@@ -28,19 +28,19 @@
     <p class="form-text mt-0 mb-2">
       {% if object.email %}{{ object.email }}{% endif %}
       {% if object.join_link %}&middot; via {{ object.join_link.label }}{% endif %}
-      {% if object.applied_at %}&middot; applied {{ object.applied_at|date }}{% endif %}
-      {% if object.decided_at and object.status != "applied" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date }}{% endif %}
+      {% if object.applied_at %}&middot; applied {{ object.applied_at|date:"j M" }}{% endif %}
+      {% if object.decided_at and object.status != "applied" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
     </p>
     {% if object.retraction_requested_at %}
       <div class="alert alert-danger py-2" role="status" data-retraction-request>
-        <div>Asked on {{ object.retraction_requested_at|date:"DATETIME_FORMAT" }} to retract their application{% if is_organizer and not object.retraction_reason %}, with no reason given{% endif %}.</div>
+        <div>Asked on {{ object.retraction_requested_at|date:"j M, H:i" }} to retract their application{% if is_organizer and not object.retraction_reason %}, with no reason given{% endif %}.</div>
         {% if is_organizer and object.retraction_reason %}<div data-retraction-reason>Their reason: &ldquo;{{ object.retraction_reason }}&rdquo;</div>{% endif %}
         <div>{% if delete_application_url %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% else %}The organizers delete it.{% endif %}</div>
       </div>
     {% endif %}
     {% for marker in application_markers %}
       <div class="alert alert-warning py-2" role="status" data-application-marker>
-        {{ marker.verb }} on {{ marker.created_at|date }}.{% if marker.reason %} Reason: &ldquo;{{ marker.reason }}&rdquo;{% endif %}
+        {{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}.{% if marker.reason %} Reason: &ldquo;{{ marker.reason }}&rdquo;{% endif %}
       </div>
     {% endfor %}
     {% if object.status == "applied" %}
@@ -51,7 +51,7 @@
     {% endif %}
     {% if updated %}
       <div class="alert alert-warning py-2" role="status" id="updates">
-        Updated their application{% if object.wishes_changed_at %} on {{ object.wishes_changed_at|date:"DATETIME_FORMAT" }}{% endif %}.
+        Updated their application{% if object.wishes_changed_at %} on {{ object.wishes_changed_at|date:"j M, H:i" }}{% endif %}.
         {% if update_count %}{{ update_count }} field{{ update_count|pluralize }} below show{{ update_count|pluralize:"s," }} what changed.
           <a href="#{% if first_update %}{{ first_update.dom_id }}{% else %}note-update{% endif %}" class="alert-link">Go to the first</a>{% endif %}
       </div>

@@ -18,7 +18,7 @@
     </div>
     <h1 id="hero-title">{{ tournament.name }}</h1>
     <div class="pub-hero-facts">
-      <span><span aria-hidden="true">&#128197;</span> {{ tournament.start_date|date }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date }}{% endif %}</span>
+      <span><span aria-hidden="true">&#128197;</span> {{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
       <span><span aria-hidden="true">&#127757;</span> {{ tournament.get_region_display }}</span>
       {% if team_total %}<span><span aria-hidden="true">&#9673;</span> {{ team_total }} team{{ team_total|pluralize }}</span>{% endif %}
     </div>
@@ -37,7 +37,7 @@
       <div class="sub">
         {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
         {% if tournament.is_archived %}<span class="pill mute">archived</span>{% endif %}
-        <span class="mono">{{ tournament.start_date|date }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date }}{% endif %}</span>
+        <span class="mono">{{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
         · {{ tournament.get_region_display }} · {{ team_total }} team{{ team_total|pluralize }} · {{ leagues|length }} league{{ leagues|length|pluralize }}
       </div>
     </div>

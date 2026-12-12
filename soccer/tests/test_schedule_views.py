@@ -159,7 +159,7 @@ def test_groups_by_tournament_local_day_with_unscheduled_last(client, auckland, 
 
     html = get_html(client, schedule_url(auckland))
     heads = re.findall(r'class="panel-title schedule-day">\s*([^<]+?)\s*<', html)
-    assert heads == ["Friday 2026-06-12", "Saturday 2026-06-13", "Time to be scheduled"]
+    assert heads == ["Friday 12 June", "Saturday 13 June", "Time to be scheduled"]
     positions = [html.index(code) for code in ("FIRST", "LATE", "EARLY", "TBD-1")]
     assert positions == sorted(positions)
     assert "00:30" in html and "23:30" in html
@@ -361,7 +361,7 @@ def test_heading_names_the_active_filters_for_print(client, auckland, stage):
     MatchFactory(stage=stage, scheduled_start=local(12, 9), field=field)
     url = schedule_url(auckland, league="IR", date="2026-06-12", field=field.pk)
     heading = re.search(r"<h1>(.*?)</h1>", get_html(client, url), re.DOTALL).group(1)
-    for text in (auckland.name, "IR", "2026-06-12", "Field 05"):
+    for text in (auckland.name, "IR", "Fri 12 Jun", "Field 05"):
         assert text in heading
 
 
@@ -395,7 +395,7 @@ def test_unpublished_move_does_not_leak_into_rows_or_filters(
     public = client_for("anon")
     html = get_html(public, schedule_url(auckland))
     assert "09:00" in html and "15:00" not in html
-    assert "Friday 2026-06-12" in html and "Saturday 2026-06-13" not in html
+    assert "Friday 12 June" in html and "Saturday 13 June" not in html
     assert "Field Old" in " ".join(re.findall(r'<td data-label="Field">(.*?)</td>', html, re.S))
     assert "MOVED" not in get_html(public, schedule_url(auckland, date="2026-06-13"))
     assert "MOVED" not in get_html(public, schedule_url(auckland, field=new_field.pk))
@@ -404,7 +404,7 @@ def test_unpublished_move_does_not_leak_into_rows_or_filters(
     )
 
     staff = get_html(client_for("host"), schedule_url(auckland))
-    assert "15:00" in staff and "Saturday 2026-06-13" in staff
+    assert "15:00" in staff and "Saturday 13 June" in staff
 
 
 def test_unpublished_referee_swap_does_not_leak(client_for, auckland, stage):

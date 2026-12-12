@@ -6,7 +6,6 @@ import json
 from django import forms
 
 from core.calendar.availability import MODES
-from core.calendar.hours import day_label
 
 _TIME = ["%H:%M", "%H:%M:%S"]
 RESTORE = "restore"
@@ -40,7 +39,7 @@ class CalendarPaintForm(forms.Form):
             tournament.start_date + datetime.timedelta(days=n)
             for n in range((tournament.end_date - tournament.start_date).days + 1)
         ]
-        self.fields["dates"].choices = [(d.isoformat(), day_label(d)) for d in days]
+        self.fields["dates"].choices = [(d.isoformat(), f"{d:%a} {d.day} {d:%b}") for d in days]
 
     def clean_mode(self):
         mode = self.cleaned_data["mode"]

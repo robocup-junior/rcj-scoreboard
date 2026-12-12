@@ -17,7 +17,7 @@ from django.db.models import Count, Q
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
-from django.utils.formats import date_format
+from django.utils import dateformat
 from django.views.generic import View
 
 from core.activity.audit import log_change
@@ -53,6 +53,7 @@ _UNPLACED_REASON_LABELS = {
 
 
 SESSION_KEY_PREFIX = "autoplace_report_"
+TIME_FORMAT = "D j M H:i"  # as on Progress: "Fri 1 May 10:30"
 
 # ``action`` values the confirm page can post besides a plain Auto-place.
 ACTION_RESET = "reset"
@@ -78,7 +79,7 @@ class _ProposedRow(NamedTuple):
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
-    return date_format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), "DATETIME_FORMAT")
+    return dateformat.format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), TIME_FORMAT)
 
 
 def _no_referees_yet(tournament) -> bool:
@@ -254,7 +255,9 @@ class _AutoplaceReport:
     reset: bool = False
     # Who has no free meal slot in a lunch window after the run.
     lunch_missed: list[str] = field(default_factory=list)
-    # Event overlaps the run accepted or avoided, one line per match.
+    # Event overlaps the run accepted, one line per overlap (flagged like the ripple preview).
+    event_overlaps: list[str] = field(default_factory=list)
+    # Events the run kept a match clear of, one line per match.
     event_notes: list[str] = field(default_factory=list)
     # ``[name, match count]`` per referee used: the workload the run leaves.
     referee_loads: list[list] = field(default_factory=list)
@@ -637,6 +640,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 ],
                 reset=reset,
                 lunch_missed=list(result.lunch_missed),
+                event_overlaps=list(result.event_overlaps),
                 event_notes=list(result.event_notes),
                 referee_loads=[list(load) for load in result.referee_loads],
                 cancelled_remaining=Match.objects.filter(

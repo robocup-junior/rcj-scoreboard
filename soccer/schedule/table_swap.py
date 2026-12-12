@@ -143,7 +143,7 @@ def transfer_availability(source, target, since, mode, tz) -> list[str]:
         if not pieces:
             continue
         notes.append(
-            f"{day:%Y-%m-%d}: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in sorted(pieces))
+            f"{day:%a %d %b}: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in sorted(pieces))
         )
     verb = "moved to" if mode == AVAILABILITY_MOVE else "copied to"
     return [f"Hours {verb} {target.name}: " + "; ".join(notes)] if notes else []

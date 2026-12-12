@@ -47,7 +47,7 @@
         <ul class="team-event-list">
           {% for row in events %}
             <li>
-              <time datetime="{{ row.when|date:'c' }}">{% timezone tournament.timezone %}<strong>{{ row.when|date:"H:i" }}</strong> <span>{{ row.when|date }}</span>{% endtimezone %}</time>
+              <time datetime="{{ row.when|date:'c' }}">{% timezone tournament.timezone %}<strong>{{ row.when|date:"H:i" }}</strong> <span>{{ row.when|date:"D j M" }}</span>{% endtimezone %}</time>
               <div><h3>{{ row.title }}</h3><p>{{ row.venue }}{% if row.round %} · {{ row.round }}{% endif %}</p></div>
             </li>
           {% endfor %}

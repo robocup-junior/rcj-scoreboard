@@ -180,7 +180,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
                 ",".join(str(pk) for pk in filters["field"]),
             )
         if "date" in filters:
-            active["date"] = ("Day", date_format(filters["date"]), str(filters["date"]))
+            active["date"] = ("Day", date_format(filters["date"], "D j M"), str(filters["date"]))
         return super().get_context_data(
             day_groups=group_by_day(rows, tz),
             fields=fields,

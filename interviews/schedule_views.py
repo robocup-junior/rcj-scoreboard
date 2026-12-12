@@ -15,7 +15,7 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import plan_calendar
-from core.calendar.hours import day_label, tournament_days
+from core.calendar.hours import tournament_days
 from core.models import Field
 from core.team_events.service import TeamEventError
 from core.web.widgets import PickList
@@ -77,7 +77,7 @@ class ScheduleForm(forms.Form):
         )
         self.fields["interviews"].label_from_instance = lambda i: f"{i.name} · {i.league.abbrev}"
         self.fields["rooms"].queryset = rooms
-        self.fields["days"].choices = [(d.isoformat(), day_label(d)) for d in days]
+        self.fields["days"].choices = [(d.isoformat(), f"{d:%a %d %b}") for d in days]
 
     def clean(self):
         data = super().clean()

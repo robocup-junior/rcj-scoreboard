@@ -15,17 +15,12 @@ _RESULT_ORDERED_STAGE_TYPES = frozenset({STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELI
 
 
 def _stage_team_ends(stage) -> dict:
-    """Ends of the stage's placed matches, for ordering (#385).
-
-    ``{team_id: [(sequence, end), ...]}`` per team, ``{("round", index): [end, ...]}`` per
-    Swiss round, and ``{"source": [end, ...]}`` for the stage the stage is seeded from.
-    """
-    ends: dict = {}
+    """Ends of the stage's placed matches, for ordering (#385); see :func:`_team_ends`."""
     config = SoccerStageConfig.objects.filter(stage=stage).only("seed_source_stage").first()
+    source = None
     if config is not None and config.seed_source_stage_id is not None:
-        ends["source"] = [
-            _span(m)[1]
-            for m in Match.objects.filter(
+        source = (
+            Match.objects.filter(
                 stage_id=config.seed_source_stage_id, scheduled_start__isnull=False, is_bye=False
             )
             .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
@@ -33,7 +28,7 @@ def _stage_team_ends(stage) -> dict:
                 "stage__league__tournament__schedule_template",
                 "stage__league__schedule_overrides",
             )
-        ]
+        )
     placed = (
         Match.objects.filter(stage=stage, scheduled_start__isnull=False, is_bye=False)
         .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
@@ -43,6 +38,18 @@ def _stage_team_ends(stage) -> dict:
             "stage__league__schedule_overrides",
         )
     )
+    return _team_ends(placed, source)
+
+
+def _team_ends(placed, source=None) -> dict:
+    """Ends of a stage's placed matches, and of its seed stage's (``source``; None: not seeded).
+
+    ``{team_id: [(sequence, end), ...]}`` per team, ``{("round", index): [end, ...]}`` per
+    Swiss round, and ``{"source": [end, ...]}`` for the stage the stage is seeded from.
+    """
+    ends: dict = {}
+    if source is not None:
+        ends["source"] = [_span(m)[1] for m in source]
     for m in placed:
         _record_team_end(ends, m, m.scheduled_start)
     return ends

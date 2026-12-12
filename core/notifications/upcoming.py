@@ -77,7 +77,7 @@ def _reminder_reason(up) -> str:
 
 
 def _fmt(when, tz) -> str:
-    return when.astimezone(tz).strftime("%Y-%m-%d %H:%M")
+    return when.astimezone(tz).strftime("%a %d %b %H:%M")
 
 
 def stored_rows(emails, now, tz) -> list[MailRow]:
