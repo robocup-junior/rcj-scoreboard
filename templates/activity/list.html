@@ -40,7 +40,7 @@
         <tr>
           <td class="mono text-nowrap" data-label="When">{{ row.entry.timestamp|date:"D j M H:i" }}</td>
           <td data-label="Who">{{ row.who }}</td>
-          <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span></td>
+          <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span>{% if row.removed_with %} <span class="small text-muted text-nowrap">{{ row.removed_with }}</span>{% endif %}</td>
           <td data-label="Change"><span class="activity-change">
             {% if row.entry.action == 1 and row.changes %}
               {% for field, old, new in row.changes %}{% if old|length > 120 or new|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} changed (long text)</summary><div>Before: <span class="diff-old">{{ old }}</span></div><div>After: <span class="diff-new">{{ new }}</span></div></details>{% else %}{{ field }} <span class="diff-old">{{ old }}</span> → <span class="diff-new">{{ new }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}

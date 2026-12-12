@@ -37,7 +37,7 @@ from core.scopes import (
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from core.web import crumbs
 from core.web.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
-from core.web.saved_filters import preferences
+from core.web.saved_filters import PINS, preferences
 from inspection.nav import sports_holding
 
 logger = logging.getLogger(__name__)
@@ -287,7 +287,8 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             league.nav_public = not beyond_roles
 
     # Rows are deleted when emptied, but check the value so a stray empty row never badges.
-    filtered_lists = {key for key, value in preferences(request, slug).items() if value}
+    saved = preferences(request, slug)
+    filtered_lists = {key for key, value in saved.items() if value and key != PINS}
     is_referee = is_linked_referee(user, slug)
     if snapshot.everything:
         # A host's snapshot skips reviewer rows, but a host may hold one.
@@ -348,6 +349,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             else None
         ),
         "nav_filtered_lists": filtered_lists,
+        "nav_pins": saved.get(PINS, []),
         "nav_draft_count": draft_count(user, slug, snapshot),
     }
     ctx["nav_quick_results"] = Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] and (

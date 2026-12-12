@@ -14,6 +14,11 @@
 {% if tournament %}
   <div class="side-sep"></div>
   <div class="side-section">{{ tournament.name }}</div>
+  {{ nav_pins|json_script:"nav-pin-keys" }}
+  <div id="nav-pinned" hidden{% if not tournament.is_archived %} data-url="{% url 'tournament:sidebar_pin' slug=tournament.slug %}"{% endif %}>
+    <div class="side-section">Pinned</div>
+    <div data-pin-list></div>
+  </div>
   <div data-nav-node="quick">
     <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-quick">Quick access</button>
     <div id="nav-quick">
@@ -36,7 +41,7 @@
         </a>
       {% endif %}
       {% if nav_my_inspections_url %}
-        <a class="side-item{% if view_name == 'inspection:hub' %} active{% endif %}" href="{{ nav_my_inspections_url }}">
+        <a class="side-item{% if view_name == 'inspection:hub' %} active{% endif %}" href="{{ nav_my_inspections_url }}" data-pin-key="my-inspections">
           <span class="icon">▢</span><span>My inspections</span>
         </a>
       {% endif %}
@@ -108,7 +113,7 @@
           {% if group.tools %}
             <div class="side-tools">
               {% for tool in group.tools %}
-                <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}">{{ tool.label }}{% if tool.filter_key and tool.filter_key in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}</a>
+                <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}" data-pin-key="tool-{{ sport.key }}-{{ tool.label }}" data-pin-prefix="{{ sport.label }} · ">{{ tool.label }}{% if tool.filter_key and tool.filter_key in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}</a>
               {% endfor %}
             </div>
           {% endif %}
@@ -128,7 +133,7 @@
               </div>
               <div class="side-league-body" id="nav-league-{{ league.pk }}"{% if not league.nav_current %} hidden{% endif %}>
                 {% for stage in league.nav_stages %}
-                  <a class="side-item nested-2{% if stage.nav_active %} active{% endif %}" href="{{ stage.nav_url }}">{{ stage.name }}</a>
+                  <a class="side-item nested-2{% if stage.nav_active %} active{% endif %}" href="{{ stage.nav_url }}" data-pin-key="stage-{{ stage.pk }}" data-pin-prefix="{{ league.abbrev }} · ">{{ stage.name }}</a>
                 {% endfor %}
               </div>
             </div>
@@ -164,10 +169,6 @@
         </a>
       {% endif %}
       {% if nav_is_staff and not nav_low_role %}
-      {# A page inside a league is marked in the tree above instead (nav_in_sport_tree). #}
-      <a class="side-item{% if nav_section_key == 'leagues' and not nav_in_sport_tree %} active{% endif %}" href="{% url 'tournament:league_list' slug=tournament.slug %}">
-        <span class="icon">◎</span><span>Leagues</span><span class="count">{{ nav_tournament_leagues|length }}</span>
-      </a>
       <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
         <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>{% if "teams" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
       </a>

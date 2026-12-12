@@ -70,7 +70,7 @@ def test_ticked_round_shows_its_scores_with_team_names_and_unticked_rounds_stay_
     html = _standings(client, world)
     assert html.index("Alpha") < html.index("beta")
     assert ">R1<" in html and ">110<" in html and ">90<" in html
-    assert ">R2<" not in html and "777" not in html
+    assert ">R2<" not in html and ">777<" not in html
 
     _publish_rounds(client_for("rescue.committee"), world)
     assert "Alpha" not in _standings(client, world)

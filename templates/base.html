@@ -165,6 +165,9 @@
     <script src="{% static 'vendor/sortablejs/Sortable.min.js' %}" defer></script>
     <script src="{% static 'js/reorder.js' %}" defer></script>
     <script src="{% static 'js/nav.js' %}" defer></script>
+    {% if tournament and request.user.is_authenticated %}
+      <script src="{% static 'js/sidebar_pins.js' %}" defer></script>
+    {% endif %}
     <script src="{% static 'js/datetime_open_month.js' %}" defer></script>
     <script src="{% static 'js/confirm_forms.js' %}" defer></script>
     <script src="{% static 'js/copy_link.js' %}" defer></script>
