@@ -8,7 +8,7 @@ from django.core.cache import cache
 from django.urls import reverse
 
 from core.people.models import Person
-from core.tests.test_join_link_discipline_boundary import setup_link
+from core.tests.join_link_discipline_boundary_helpers import setup_link
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import held_keys, link_keys

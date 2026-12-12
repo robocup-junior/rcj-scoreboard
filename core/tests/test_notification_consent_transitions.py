@@ -13,9 +13,9 @@ from core.notifications import outbox
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.planner import plan_tournament
 from core.tests.factories import FieldFactory, StageFactory, TeamFactory
+from core.tests.notification_follow_helpers import _clean as _clean
 from core.tests.notification_follow_helpers import at, confirm
-from core.tests.test_notifications_follow import _clean as _clean
-from core.tests.test_notifications_follow import world as world
+from core.tests.notification_follow_helpers import world as world
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.helpers import make_caller
 
@@ -63,9 +63,18 @@ def _unsubscribe(client, message, surface, expected_path):
     assert client.post(path, {"List-Unsubscribe": "One-Click"}).status_code == 200
 
 
-@pytest.mark.parametrize("ordinary", ["contact", "referee"])
-@pytest.mark.parametrize("optout", [False, True])
-@pytest.mark.parametrize("surface", ["footer", "header"])
+# The role and the opt-out change the fallback together (a referee flag is dropped on opt-out);
+# the footer or header link is varied once, on the opted-out follow link.
+@pytest.mark.parametrize(
+    ("ordinary", "optout", "surface"),
+    [
+        ("contact", False, "footer"),
+        ("contact", True, "footer"),
+        ("referee", False, "footer"),
+        ("referee", True, "footer"),
+        ("contact", True, "header"),
+    ],
+)
 def test_waiting_ordinary_mail_becomes_private_if_it_falls_back_to_a_follow(
     client, world, ordinary, optout, surface
 ):

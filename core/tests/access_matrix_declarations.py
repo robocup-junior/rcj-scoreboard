@@ -322,6 +322,9 @@ CAPABILITIES = {
     "soccer:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
     "rescue:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "onstage:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE),
+    "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -359,6 +362,7 @@ CAPABILITIES = {
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_check": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_export": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
@@ -699,9 +703,14 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
-        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
-        "the tournament is public and not archived, or the caller already is its referee "
-        '(else a 404 "closed" page for all signed in)',
+        lambda c, w: (
+            (w.tournament.is_public and not w.tournament.is_archived)
+            or c.referee_linked
+            or bool(c.roles)
+        ),
+        "the tournament is public and not archived, or the caller already is its referee or "
+        "holds a role (an approved volunteer keeps their application page when requests are "
+        'closed); else a 404 "closed" page for all signed in',
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:person_edit": Rule(
@@ -769,6 +778,9 @@ GLOBAL = {
     "documents:type_edit": G_SITE_ADMIN,
     "inspection:library": G_SITE_ADMIN,  # the site checklist library
     "interviews:library": G_SITE_ADMIN,  # the site interview template library
+    "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
+    "rescue_rules:library_edit": G_SITE_ADMIN,
+    "rescue_rules:library_copy": G_SITE_ADMIN,
     "interviews:library_new": G_SITE_ADMIN,
     "interviews:library_edit": G_SITE_ADMIN,
     "interviews:library_delete": G_SITE_ADMIN,

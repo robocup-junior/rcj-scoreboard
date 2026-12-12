@@ -4,7 +4,12 @@ import pytest
 from django.urls import reverse
 
 from core.models import TeamContact
-from core.tests.test_team_import_views import _confirm, _reupload, _seed_consented_pat, _stash_key
+from core.tests.team_import_views_helpers import (
+    _confirm,
+    _reupload,
+    _seed_consented_pat,
+    _stash_key,
+)
 
 pytestmark = pytest.mark.django_db
 

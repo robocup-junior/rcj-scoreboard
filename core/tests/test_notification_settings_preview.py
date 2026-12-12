@@ -13,7 +13,7 @@ from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
 from core.notifications.preview import preview
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from core.tests.test_notifications_planner import raw, set_rule
+from core.tests.notification_planner_helpers import raw, set_rule
 from soccer.models import Match
 from soccer.tests.factories import FieldFactory, MatchFactory
 from tests.helpers import make_caller

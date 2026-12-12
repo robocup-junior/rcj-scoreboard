@@ -10,7 +10,13 @@ from soccer.catigoal.plan import Action
 from soccer.catigoal.planner import build_plan, plan_matches, plan_stages
 from soccer.catigoal.presenter import _utc_offset_label, plan_to_context
 from soccer.catigoal.stages import SINGLE_ELIM
-from soccer.tests.catigoal_fixtures import feed, load_payload
+from soccer.tests.catigoal_fixtures import feed as trimmed_feed
+from soccer.tests.catigoal_fixtures import load_payload
+
+
+def feed(slug, **edits):
+    """The whole feed: planning is pure and fast, and these tests count what the full feeds hold."""
+    return trimmed_feed(slug, full=True, **edits)
 
 
 def _plan(slug, **params):

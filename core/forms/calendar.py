@@ -39,7 +39,7 @@ class CalendarPaintForm(forms.Form):
             tournament.start_date + datetime.timedelta(days=n)
             for n in range((tournament.end_date - tournament.start_date).days + 1)
         ]
-        self.fields["dates"].choices = [(d.isoformat(), f"{d:%a %-d %b}") for d in days]
+        self.fields["dates"].choices = [(d.isoformat(), f"{d:%a} {d.day} {d:%b}") for d in days]
 
     def clean_mode(self):
         mode = self.cleaned_data["mode"]

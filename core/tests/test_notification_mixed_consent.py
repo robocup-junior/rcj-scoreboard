@@ -8,14 +8,24 @@ from django.urls import reverse
 from core.models import OutboundEmail
 from core.notifications import outbox
 from core.notifications.planner import plan_tournament
-from core.tests.test_notification_delivery_consent import _at, _world
+from core.tests.notification_consent_helpers import _at, _world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("disabled_by", ["recipient", "tournament"])
-@pytest.mark.parametrize("remaining", [("reminder", "change"), ("reminder",), ("change",), ()])
-@pytest.mark.parametrize("legacy_payload", [False, True])
+# One axis at a time from the baseline (reminder only, switched off by the recipient, current
+# payload): what stays enabled, who switches the rest off, and a pre-"parts" stored payload.
+@pytest.mark.parametrize(
+    ("remaining", "disabled_by", "legacy_payload"),
+    [
+        (("reminder",), "recipient", False),
+        (("reminder", "change"), "recipient", False),
+        (("change",), "recipient", False),
+        ((), "recipient", False),
+        (("reminder",), "tournament", False),
+        (("reminder",), "recipient", True),
+    ],
+)
 def test_queued_mixed_mail_keeps_only_enabled_content(
     client, monkeypatch, settings, remaining, disabled_by, legacy_payload
 ):

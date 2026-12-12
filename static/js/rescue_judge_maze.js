@@ -7,11 +7,11 @@
  * flag) as the judge works through the maze, then serializes them into
  * the hidden `judge_log_json` field on submit. The server
  * (rescue.judging_maze) recomputes the authoritative score from this raw
- * log via rescue.judging.calculate_maze_score -- this file does NOT
+ * log with the stage's rule set (rescue.rules) -- this file does NOT
  * reimplement the scoring formula (no live score preview, same accepted
  * v1 tradeoff as rescue_judge_line.js).
  *
- * Tile order mirrors rescue.judging_maze._ordered_scoring_tiles: every
+ * Tile order mirrors rescue.rules.adapters.maze.ordered_scoring_tiles: every
  * `isTile` cell in the map definition, sorted by cell key.
  */
 (function () {

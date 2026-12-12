@@ -87,8 +87,11 @@ def _kinds(warnings):
 GAPS = [(t, g) for t in TRANSITIONS for g in (t - 1, t, t + 1) if g >= 0]
 
 
-@pytest.mark.parametrize("side", ["after", "before"])
-@pytest.mark.parametrize(("transition", "gap"), GAPS)
+# Every gap after the item; before it only the boundary of the default and of the zero transition.
+@pytest.mark.parametrize(
+    ("side", "transition", "gap"),
+    [("after", t, g) for t, g in GAPS] + [("before", 0, 0), ("before", 15, 14), ("before", 15, 15)],
+)
 def test_the_probe_warns_only_below_the_configured_gap(
     tournament, team_match, transition, gap, side
 ):

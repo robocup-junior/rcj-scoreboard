@@ -91,12 +91,5 @@
       clearTimeout(timer);
       preview();
     });
-    form.addEventListener('schedule:reset', () => {
-      clearTimeout(timer);
-      pending?.abort();
-      ++requestNumber;
-      output.removeAttribute('aria-busy');
-      show('idle', 'Check before you save', 'Time, field and referees are checked as you edit.');
-    });
   });
 })();

@@ -12,8 +12,7 @@ from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory
-from core.tests.test_archive_under_lock_pg import race
-from tests.helpers import legacy_audience
+from tests.helpers import legacy_audience, race
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),

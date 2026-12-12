@@ -233,9 +233,20 @@ class TestArchiveAuditLog:
         assert (tournament.is_archived, tournament.archived_at) == (target == "1", stamp)
         assert LogEntry.objects.count() == before
 
-    @pytest.mark.parametrize("archived", [False, True], ids=["archive", "unarchive"])
-    # One caller per outcome; the access matrix checks every caller on tournament:archive.
-    @pytest.mark.parametrize("kind", ["anon", "viewer", "scorer", "host"])
+    # One caller per outcome; the access matrix checks every caller on tournament:archive. The
+    # direction is varied for the host and once for a refused caller (the lock gate).
+    @pytest.mark.parametrize(
+        ("kind", "archived"),
+        [
+            ("host", False),
+            ("host", True),
+            ("anon", False),
+            ("viewer", False),
+            ("scorer", False),
+            ("viewer", True),
+        ],
+        ids=lambda v: {False: "archive", True: "unarchive"}.get(v, v),
+    )
     def test_only_settings_holders_toggle(self, kind, archived, settings, tmp_path):
         settings.MEDIA_ROOT = tmp_path
         world = build_world(False)

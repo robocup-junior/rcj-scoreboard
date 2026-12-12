@@ -12,7 +12,7 @@ from core.notifications.planner import plan_tournament
 from core.publish import notice as publish_notice
 from soccer.publish import matches as publishing
 from soccer.publish.snapshot import CHANGED
-from soccer.tests import test_publish_changes as _base
+from soccer.tests import publish_changes_helpers as _base
 from tests.calendar_tokens import with_tokens
 
 world = _base.world  # the fixture of the publish tests

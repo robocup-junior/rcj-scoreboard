@@ -10,7 +10,7 @@ from auditlog.models import LogEntry
 
 from core.setup import setup_templates
 from core.setup.apply_template import apply_template
-from core.setup.setup_templates import TemplateError, day_numbers, parse
+from core.setup.setup_templates import TemplateError, parse
 from core.tests.factories import TournamentFactory
 
 STANDARD = Path(setup_templates.__file__).with_name("rcj-standard.json")
@@ -94,21 +94,6 @@ def test_the_loader_is_strict(mutate, message):
 def test_a_non_object_is_refused():
     with pytest.raises(TemplateError):
         parse([], source="test.json")
-
-
-@pytest.mark.parametrize(
-    ("day", "count", "expected"),
-    [
-        ("first", 3, [1]),
-        ("last", 3, [3]),
-        ("each", 3, [1, 2, 3]),
-        (2, 3, [2]),
-        (4, 3, []),
-        ("last", 1, [1]),
-    ],
-)
-def test_day_resolution(day, count, expected):
-    assert day_numbers(day, count) == expected
 
 
 @pytest.mark.django_db
