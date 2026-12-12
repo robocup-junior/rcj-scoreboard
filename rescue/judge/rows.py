@@ -7,6 +7,8 @@ Row ids are stable: a stretch is ``cp:<n>`` (the n-th checkpoint) or ``last``; a
 
 from __future__ import annotations
 
+from functools import cached_property
+
 from rescue.constants import RESCUE_MAZE_VICTIM_EDGES
 from rescue.forms import cognitive_ring_status
 from rescue.rules.adapters.line import build_line_path_tiles
@@ -40,9 +42,10 @@ def line_stretches(definition: dict, *, entry: bool = False) -> list[dict]:
 
 def maze_victims(definition: dict) -> list[dict]:
     """One row per victim marker of a normalized Maze map, in the scoring order (tiles by cell key
-    text, edges top, right, bottom, left): ``{"id", "tile", "edge", "type", "state", "linear"}``.
-    ``type`` is the element type id (None for a legacy marker), ``state`` what its kits cap on,
-    ``linear`` whether the walls make the tile linear."""
+    text, edges top, right, bottom, left): ``{"id", "tile", "edge", "type", "marker", "state",
+    "linear"}``. ``type`` is the starter's element type id (None for a legacy marker), ``marker``
+    the stored marker, ``state`` what its kits cap on, ``linear`` whether the walls make the tile
+    linear."""
     cells = definition.get("cells") or {}
     rows = []
     for key, tile in ordered_scoring_tiles(definition):
@@ -65,8 +68,97 @@ def maze_victims(definition: dict) -> list[dict]:
                     "tile": key,
                     "edge": edge,
                     "type": type_id,
+                    "marker": marker,
                     "state": state,
                     "linear": bool((cells.get(key) or {}).get("isLinear")),
                 }
             )
     return rows
+
+
+#: Line items that count once per copy on a tile (a gap or speed bump counts once per tile).
+WEIGHTED = frozenset({"intersection", "ramp", "obstacle", "seesaw"})
+
+
+def line_items(definition: dict, *, entry: bool = False) -> dict[str, list[dict]]:
+    """Built-in Line items by type id, one row per path position (a tile the path crosses twice has
+    two rows) in path order: ``{"id": "<type>@x,y,z#<visit>", "tile", "weight"}``. ``weight`` is the
+    number of ticks one mark is worth. Checkpoints are not here: they cut :func:`line_stretches`."""
+    out: dict[str, list[dict]] = {}
+    visits: dict[str, int] = {}
+    for step in build_line_path_tiles(definition, entry_rules=entry):
+        key = step["key"]
+        if key is None:
+            continue
+        visit = visits[key] = visits.get(key, -1) + 1
+        for item in step["items"]:
+            name = item["item"]
+            if name != "checkpoint":
+                weight = item["count"] if name in WEIGHTED else 1
+                out.setdefault(name, []).append(
+                    {"id": f"{name}@{key}#{visit}", "tile": key, "weight": weight, "facts": {}}
+                )
+    return out
+
+
+class Placed:
+    """The placements of element types on one normalized map, as rows ``{"id", "tile", "weight",
+    "facts"}`` (``facts``: what the map says about the row: Maze ``tile`` linear / floating and a
+    victim's ``state``). Built-in kinds are read from the CMS tile fields, as their ``store`` says
+    (Line items from the path, Maze flags and victim markers from the cells); the types an
+    organizer added from ``definition.elements``."""
+
+    def __init__(self, league: str, definition: dict, *, entry: bool = False):
+        self.league, self.definition, self.entry = league, definition or {}, entry
+
+    @cached_property
+    def _line(self):
+        return line_items(self.definition, entry=self.entry)
+
+    @cached_property
+    def _victims(self):
+        return maze_victims(self.definition)
+
+    def _tile_kind(self, key: str) -> dict:
+        cell = (self.definition.get("cells") or {}).get(key)
+        return {"tile": "linear" if (cell or {}).get("isLinear") else "floating"} if cell else {}
+
+    def of(self, element_type: dict) -> list[dict]:
+        store, type_id = element_type.get("store") or {}, element_type["id"]
+        kind = store.get("kind")
+        if kind == "element":
+            return [
+                {
+                    "id": e["id"],
+                    "tile": e.get("tile"),
+                    "weight": 1,
+                    "facts": self._tile_kind(e.get("tile")),
+                }
+                for e in self.definition.get("elements") or []
+                if isinstance(e, dict) and e.get("type") == type_id and isinstance(e.get("id"), str)
+            ]
+        if self.league == "line":
+            return self._line.get(type_id, []) if kind in ("graphics", "count", "flag") else []
+        if kind == "victim":
+            return [
+                {
+                    "id": r["id"],
+                    "tile": r["tile"],
+                    "weight": 1,
+                    "facts": {"tile": "linear" if r["linear"] else "floating", "state": r["state"]},
+                }
+                for r in self._victims
+                if r["marker"] == store.get("value")
+            ]
+        if kind == "flag":
+            return [
+                {
+                    "id": f"{type_id}@{key}#0",
+                    "tile": key,
+                    "weight": 1,
+                    "facts": self._tile_kind(key),
+                }
+                for key, tile in ordered_scoring_tiles(self.definition)
+                if tile.get(store.get("path"))
+            ]
+        return []

@@ -15,6 +15,9 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
+from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
+from rescue.judge import log as judge_log
+from rescue.judge.values import build_values
 from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
@@ -23,6 +26,7 @@ from rescue.rules.graph.check import errors
 from rescue.rules.graph.dryrun import CANNOT_SCORE, graph_problems
 from rescue.rules.graph.evaluate import NodeError, evaluate
 from rescue.rules.graph.nodes import RuleError
+from rescue.rules.layout import model as layout_model
 from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
 
 logger = logging.getLogger(__name__)
@@ -112,19 +116,11 @@ def rule_set_for(stage) -> RescueRuleSet:
     return link.rule_set
 
 
-def compute(run, payload: dict, graph: dict) -> dict:
-    """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
-    earns ``run`` under the rule ``graph``, which the caller has found usable
-    (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
-    that does not fit the map. Writes nothing."""
-    options = (
-        {"entry": wanted_variant(run.stage) == "entry"}
-        if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
-        else {}
-    )
-    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
+def _scored(run, graph: dict, values: dict, log: dict) -> dict:
+    """The fields ``values`` earn ``run`` under ``graph`` (``log``: the judge log to store, with the
+    breakdown and what was earned added). A node that cannot score is :class:`RulesCannotScore`."""
     try:
-        result = evaluate(graph, inputs_by_binds(graph, values))
+        result = evaluate(graph, values)
     except NodeError as error:
         # Judging must never 500 on a saved rule set: a node that cannot score this run is
         # reported like a stage without usable rules.
@@ -147,6 +143,57 @@ def compute(run, payload: dict, graph: dict) -> dict:
     if result.time_seconds is not None:
         fields["time_seconds"] = result.time_seconds
     return fields
+
+
+def compute(run, payload: dict, graph: dict) -> dict:
+    """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
+    earns ``run`` under the rule ``graph``, which the caller has found usable
+    (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
+    that does not fit the map. Writes nothing."""
+    options = (
+        {"entry": wanted_variant(run.stage) == "entry"}
+        if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
+        else {}
+    )
+    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
+    return _scored(run, graph, inputs_by_binds(graph, values), log)
+
+
+def compute_from_inputs(run, log: dict) -> dict:
+    """:func:`compute` for a judge log v2 (what the judge entered: :mod:`rescue.judge.log`), always
+    under the stage's current rule version and its frozen layout, which is returned as
+    ``rule_version`` next to the fields. Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like
+    :func:`score_run`, and ``InvalidJudgeLog`` for a log that does not fit the layout or the map.
+    Writes nothing."""
+    rule_set = rule_set_for(run.stage)
+    if reason := unusable_reason(rule_set.definition):
+        raise RulesCannotScore(run.stage, reason)
+    version = rule_set.current_version()
+    try:
+        layout = layout_model.read(version.layout)
+    except layout_model.LayoutFormatError as error:
+        raise RulesCannotScore(run.stage, error) from error
+    cleaned = judge_log.clean(log)
+    definition = _normalized_map(run)
+    values = build_values(
+        layout,
+        version.definition,
+        definition,
+        cleaned["inputs"],
+        clock=cleaned["clock"].get("seconds"),
+        controls=cleaned["controls"],
+        entry=wanted_variant(run.stage) == "entry",
+    )
+    return {**_scored(run, version.definition, values, cleaned), "rule_version": version}
+
+
+def _normalized_map(run) -> dict | None:
+    stage_type = run.stage.stage_type
+    if stage_type == RESCUE_STAGE_TYPE_LINE:
+        return normalize_line_map_definition(run.map.definition or {}, instance=run.map)
+    if stage_type == RESCUE_STAGE_TYPE_MAZE:
+        return normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
+    return None
 
 
 def score_run(run, payload: dict) -> dict:

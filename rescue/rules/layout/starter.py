@@ -46,6 +46,10 @@ def _list_entry(node: dict, rows: str) -> dict:
     return {"rows": rows, "fields": fields}
 
 
+#: The victims a judge may add to the evacuation order, by kind, at most what the map holds.
+VICTIM_LIMIT = {"kind": {"live": "map.live_victims", "dead": "map.dead_victims"}}
+
+
 def _unbound_rows(node: dict, graph: dict) -> str:
     """The rows of a list with no bind: Line's second tiles + lack of progress list is the stretch
     after the last checkpoint (the bundled Line 2026 leaves its bind empty); any other is entered
@@ -88,6 +92,8 @@ def starter(graph: dict) -> dict:
             case "list":
                 rows = ROWS_BINDS.get(bind) or _unbound_rows(node, graph)
                 entry = _list_entry(node, rows)
+                if bind == "line.victims":
+                    entry["limit"] = VICTIM_LIMIT
                 if rows == "element":
                     entry["types"] = list(ELEMENT_TYPES_OF[bind])
                     for type_id in entry["types"]:
