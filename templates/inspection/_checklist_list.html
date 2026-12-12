@@ -1,4 +1,4 @@
-{# The checklists of one library (site or tournament), shaped like documents/_type_list.html. Needs: on the tournament tab (type_scope is the tournament) checklists [{checklist, url, in_use, can_change, item_count, latest, users}], library [{row, copy, copy_url, original_url}], new_for_choices, new_for, is_site_admin and archived; on the site page (type_scope None) rows [{row, url}] (row.item_count, row.copy_count) and new_for_choices; both: the filter bar's state, chips and count_label. #}
+{# The checklists of one library (site or tournament), shaped like documents/_type_list.html. Needs: on the tournament tab (type_scope is the tournament) checklists [{checklist, url, can_change, item_count, latest, users}], delete (the red box for a checklist in use, see inspection/_checklist_delete.html), library [{row, copy, copy_url, original_url}], new_for_choices, new_for, is_site_admin and archived; on the site page (type_scope None) rows [{row, url}] (row.item_count, row.copy_count) and new_for_choices; both: the filter bar's state, chips and count_label. #}
 {% load ui picklist_tags form_extras %}
 {% if type_scope %}
 {% if not archived %}
@@ -66,9 +66,12 @@
               <input type="hidden" name="checklist" value="{{ c.pk }}">
               <button type="submit" class="btn btn-sm btn-outline-secondary">Copy</button>
             </form>
-            {% if row.in_use %}
-              <span title="{{ row.in_use }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ c.name }} ({{ row.in_use }})">Delete</button></span>
-              <span class="muted small">{{ row.in_use }} &middot; change it on the <a href="{% url 'inspection:setup' slug=tournament.slug %}{% if sport %}?sport={{ sport }}{% endif %}">Setup tab</a></span>
+            {% if row.users and row.can_change %}
+              <form method="post" action="#delete-checklist" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="checklist" value="{{ c.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+              </form>
             {% elif row.can_change %}
               <form method="post" class="d-inline" data-confirm="Delete {{ c.name }}? Recorded inspections keep the version they were made against." data-confirm-label="Delete the checklist" data-confirm-danger>{% csrf_token %}
                 <input type="hidden" name="action" value="delete">
@@ -76,17 +79,21 @@
                 <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
               </form>
             {% else %}
-              <span title="You do not configure every league that uses it"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ c.name }} (you may not change it)">Delete</button></span>
+              <span title="You do not configure its sport and every league that uses it"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ c.name }} (you may not change it)">Delete</button></span>
             {% endif %}
             {% endif %}
           </td>
         </tr>
+        {% if delete and delete.checklist.pk == c.pk %}
+        <tr id="delete-checklist" data-delete-row><td colspan="6">{% include "inspection/_checklist_delete.html" with box=delete %}</td></tr>
+        {% endif %}
         {% endwith %}
         {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}{% card_empty "No checklists match." %}{% endif %}
+  {% if delete and not delete.in_rows %}<div id="delete-checklist">{% include "inspection/_checklist_delete.html" with box=delete %}</div>{% endif %}
 {% endcard %}
 
 {% card title="Library" count=library|length flush=True %}

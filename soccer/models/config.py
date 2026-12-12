@@ -18,6 +18,9 @@ _SOCCER_TYPE_FIELD = {
     STAGE_TYPE_SINGLE_ELIM: "se_bracket_size",
 }
 
+# A sanity bound for a typo (each leg adds a full round robin of matches); triple is common.
+MAX_RR_LEGS = 10
+
 # Bounded so the DB can enforce power-of-two without bitwise expressions.
 SUPPORTED_SE_BRACKET_SIZES = (2, 4, 8, 16, 32, 64, 128, 256)
 
@@ -40,9 +43,6 @@ KNOCKOUT_FORMAT_CHOICES = [
     (KNOCKOUT_FINAL_THIRD, "Final and third place"),
     (KNOCKOUT_SINGLE_ROUND, "Single round"),
 ]
-# The Berger generator only knows single and mirrored double round-robin.
-SUPPORTED_RR_LEGS = (1, 2)
-
 _ROUND_NAMES = {2: "Final", 4: "Semi-finals", 8: "Quarter-finals"}
 
 
@@ -143,10 +143,6 @@ def max_rounds_for(n):
 class SoccerStageConfig(models.Model):
     """Exactly one of ``rr_legs`` / ``swiss_rounds`` / ``se_bracket_size`` is set, per stage type."""
 
-    class RRLegs(models.IntegerChoices):
-        SINGLE = 1, "Single round-robin"
-        DOUBLE = 2, "Double round-robin (mirror)"
-
     stage = models.OneToOneField(
         Stage,
         on_delete=models.CASCADE,
@@ -154,10 +150,10 @@ class SoccerStageConfig(models.Model):
         limit_choices_to={"league_app": SOCCER_LEAGUE_APP},
     )
     rr_legs = models.PositiveSmallIntegerField(
-        choices=RRLegs.choices,
         null=True,
         blank=True,
-        help_text="Round-robin only: 1 = single, 2 = double (mirror).",
+        validators=[MinValueValidator(1), MaxValueValidator(MAX_RR_LEGS)],
+        help_text="Round-robin only: how many times each pair plays (2 = double, 3 = triple).",
     )
     swiss_rounds = models.PositiveIntegerField(
         null=True,
@@ -265,7 +261,7 @@ class SoccerStageConfig(models.Model):
                 name="soccer_stageconfig_exactly_one_type_field",
             ),
             models.CheckConstraint(
-                condition=(models.Q(rr_legs__isnull=True) | models.Q(rr_legs__in=[1, 2])),
+                condition=(models.Q(rr_legs__isnull=True) | models.Q(rr_legs__gte=1)),
                 name="soccer_stageconfig_rr_legs_valid",
             ),
             models.CheckConstraint(

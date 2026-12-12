@@ -115,6 +115,7 @@ READ_ONLY = frozenset(
         "rescue:stage",
         "rescue:stage_ranking",
         "rescue:stage_ranking_print",
+        "rescue:stage_map_check",
         "rescue:stage_map_export",
         "rescue:stage_maps_pdf",
         "tournament:team_schedule",
@@ -199,6 +200,7 @@ LOCKED = frozenset(
         "inspection:checklist_edit",
         "tournament:locations",
         "tournament:locations_add",
+        "tournament:sidebar_pin",
         "tournament:calendar_grid_size",
         "tournament:edit",
         "tournament:schedule_settings",
@@ -426,6 +428,7 @@ R_DEBUG_MEDIA = "DEBUG-only file serving; reads only"
 
 ROOT = {
     "healthz": R_NONE,
+    "metrics": R_NONE,
     "core:home": R_NONE,
     "accounts:login": R_NONE,
     "accounts:login_sent": R_NONE,
