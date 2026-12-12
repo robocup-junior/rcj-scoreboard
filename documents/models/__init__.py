@@ -98,6 +98,8 @@ for _model, _path in (
     (RankingSettings, "league__tournament"),
 ):
     audit_register(_model, tournament=_path)
+# Tournament copies are logged; the site library rows (tournament NULL) belong to no tournament.
+audit_register(ScoringGraph, tournament="tournament", unscoped_rows=True)
 # The per-question revision stamps change on every autosave; the answers themselves are logged.
 audit_register(
     Submission, tournament="team__league__tournament", exclude_fields=["answer_revisions"]

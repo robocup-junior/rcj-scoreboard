@@ -148,3 +148,25 @@ def test_edit_graph_makes_and_links_the_default_copy(host_client, tournament, le
     interview.refresh_from_db()
     assert interview.scoring_graph.tournament == tournament
     assert response.url == edit_url(interview.scoring_graph)
+
+
+def test_a_committee_of_another_sport_cannot_open_or_edit_a_leagues_graph(
+    client_for, tournament, league, graph_copy
+):
+    """The default league is Soccer's: a Rescue committee must not change its scores."""
+    interview = InterviewFactory(league=league, scoring_graph=graph_copy)
+    rescue = client_for("rescue.committee")
+    soccer = client_for("soccer.committee")
+    open_url = reverse(
+        "documents:scoring_graph_open",
+        kwargs={"slug": tournament.slug, "kind": "interview", "pk": interview.pk},
+    )
+
+    assert rescue.post(open_url).status_code == 404
+    assert rescue.get(edit_url(graph_copy)).status_code == 404
+    assert (
+        rescue.post(list_url(tournament), {"action": "delete", "graph": graph_copy.pk}).status_code
+        == 404
+    )
+    assert soccer.post(open_url).status_code == 302
+    assert soccer.get(edit_url(graph_copy)).status_code == 200

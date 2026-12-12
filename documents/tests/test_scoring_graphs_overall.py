@@ -59,3 +59,13 @@ def test_documents_that_share_one_weight_say_so():
     weights = overall.part_weights(graph, parts)
     assert weights["document:1"] == overall.PartWeight("20% shared by 2 parts", "to the maximum")
     assert weights["document:2"] == weights["document:1"]
+
+
+def test_a_weight_typed_with_a_comma_does_not_break_the_counted_parts():
+    graph = bundled.overall_graph("rescue", PARTS, {"stage:1": 80, "documents": 20})
+    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
+    weights["settings"]["entries"][0]["weight"] = "80,5"
+    for node in graph["nodes"]:
+        node.pop("settings") if node["type"] == "number" else None  # a node without settings
+
+    assert overall.counted_keys(graph, PARTS, nonzero=True) == {"stage:1", "document:1"}

@@ -15,6 +15,7 @@ from fractions import Fraction
 from core.rule_graph import model
 from core.rule_graph.check import Problem, check, errors
 from core.rule_graph.evaluate import evaluate_scores
+from core.rule_graph.nodes import decimal_or_zero
 from documents.graphs import bundled, rubric
 from documents.models import RankingSettings
 from documents.scoring import counting_documents
@@ -92,7 +93,7 @@ def scale_of(graph, node) -> Fraction | None:
     for target, port in _next_to(graph, node["id"], "score"):
         n = model.node(graph, target)
         if n["type"] == "normalize" and port == "value":
-            to = Fraction(str(n["settings"].get("to") or 0))
+            to = decimal_or_zero(n["settings"].get("to"))
             return to if to > 0 else None
     return None
 
@@ -197,7 +198,7 @@ def _reaches(graph, start, goals, nonzero) -> bool:
                     ),
                     None,
                 )
-                if entry is None or Fraction(str(entry["weight"])) == 0:
+                if entry is None or decimal_or_zero(entry["weight"]) == 0:
                     continue
             stack.append(link["to"]["node"])
     return False
@@ -236,7 +237,7 @@ def default_graph(league) -> dict:
     return bundled.overall_graph("soccer", parts)
 
 
-def graph_of(league, parts=None) -> dict:
+def graph_of(league) -> dict:
     """The league's own graph when it has one that passes the check, else the bundled one."""
     row = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
     if row and row.scoring_graph_id:
@@ -299,18 +300,6 @@ def evaluate(league) -> Evaluated:
     return Evaluated(
         parts, pv, {t: decimal_of(totals[t]) for t in team_ids}, incomplete(graph, parts, pv)
     )
-
-
-def results(league) -> tuple[dict[int, Decimal], dict[int, list[str]]]:
-    """``({team id: total}, {team id: what is missing})``: the totals unrounded and the sentences
-    that flag a team incomplete, for every team of the league."""
-    evaluated = evaluate(league)
-    return evaluated.totals, evaluated.incomplete
-
-
-def compute(league) -> dict[int, Decimal]:
-    """``{team id: total}`` of the league's Overall graph."""
-    return results(league)[0]
 
 
 def _has_node(graph, key) -> list[dict]:

@@ -17,7 +17,6 @@ from documents.scoring import is_scored, question_top, rubric_questions, submitt
 from interviews.models import InterviewQuestion
 from interviews.scoring import counting_scores_qs
 
-CENT = Decimal("0.01")
 COMBINE = ("avg", "trim", "median")
 
 
@@ -27,8 +26,7 @@ def _fraction(value) -> Fraction:
 
 def points(value: Fraction) -> Decimal:
     """A score to 0.01, half to even as ``Decimal.quantize`` did (``round`` of a Fraction is)."""
-    rounded = round(value, 2)
-    return (Decimal(rounded.numerator) / Decimal(rounded.denominator)).quantize(CENT)
+    return Decimal(f"{round(value * 100)}E-2")  # exact: a quantize would fail from 1e26 on
 
 
 def kind_of(item) -> str:

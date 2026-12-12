@@ -129,6 +129,16 @@ def used_by(graph: ScoringGraph) -> list[str]:
     return names
 
 
+def league_ids_of(graph: ScoringGraph) -> set[int]:
+    """The leagues whose scores ``graph`` decides: those of the documents and interviews that use it
+    and of the Ranking pages. Editing it needs ``league.configure`` in all of them."""
+    return {
+        *graph.documents.values_list("league_id", flat=True),
+        *graph.interviews.values_list("league_id", flat=True),
+        *graph.ranking_settings.values_list("league_id", flat=True),
+    }
+
+
 @transaction.atomic
 def ensure_copy(item) -> ScoringGraph:
     """The tournament's graph for a document, an interview or a league's Overall ranking: the one
@@ -156,8 +166,3 @@ def ensure_copy(item) -> ScoringGraph:
     item.scoring_graph = graph
     item.save(update_fields=["scoring_graph"])
     return graph
-
-
-def choices_for(tournament, kind: str):
-    """The tournament's graphs a document or interview may pick."""
-    return ScoringGraph.objects.filter(tournament=tournament, kind=kind, archived=False)

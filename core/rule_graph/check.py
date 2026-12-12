@@ -473,9 +473,21 @@ def _check_weighted(n, s, problem):
             )
 
 
+#: What a typed-in score may hold at most: the column that stores them takes 9999.99.
+HAND_MAXIMUM = 1000
+
+
 def _check_hand(n, s, problem):
     if _fits(s.get("max"), _DEC) and "max" in s:
         _decimal_problem(problem, n, "max", "max")
+        try:
+            value = parse_decimal(s["max"])
+        except ValueError:
+            return
+        if not 0 < value <= HAND_MAXIMUM:
+            _setting_problem(
+                problem, n, "max", f"“max” must be above 0 and at most {HAND_MAXIMUM}."
+            )
 
 
 _SCORING_SETTINGS = {

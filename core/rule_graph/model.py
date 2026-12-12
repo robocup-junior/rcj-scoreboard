@@ -115,6 +115,8 @@ def read(definition) -> dict:
             raise GraphFormatError(f"The rule graph's {key} must be a list of objects.")
     if sentence := _shape_problem(definition):
         raise GraphFormatError(sentence)
+    for n in definition["nodes"]:
+        n.setdefault("settings", {})  # readers may rely on it
     return definition
 
 

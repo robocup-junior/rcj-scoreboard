@@ -181,3 +181,12 @@ def test_soccer_overall_adds_documents_interview_and_hand_scores():
     )
     # 27 (second place) + 65% of 13 = 8.45 + 80% of 5 = 4 + 2 + 4.
     assert total == F(4545, 100)
+
+
+def test_a_score_beyond_26_digits_is_kept_exactly():
+    from decimal import Decimal
+
+    from documents.graphs.rubric import points
+
+    assert points(F(10**30)) == Decimal(10**30)
+    assert points(F(2675, 1000)) == Decimal("2.68")  # half to even: 2.675 -> 2.68 (7 is odd)

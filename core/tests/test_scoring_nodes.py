@@ -298,6 +298,8 @@ def test_weighted_notes(weights, mode, wired, notes):
         ("weighted", {"mode": "percent", "entries": [{"key": "a", "weight": "1"}, {"key": "a", "weight": "1"}]}, "setting-type"),
         ("weighted", {"mode": "percent", "entries": [{"key": "a", "weight": "many"}]}, "number-value"),
         ("allstages", {"combine": "median"}, "setting-type"),
+        ("hand", {"key": "sport", "max": "100000"}, "setting-type"),
+        ("hand", {"key": "sport", "max": "0"}, "setting-type"),
     ],
 )  # fmt: skip
 def test_scoring_settings_are_validated(node, settings, code):

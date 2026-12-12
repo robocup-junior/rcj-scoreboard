@@ -21,6 +21,7 @@ from core.roles import Cap
 from core.rule_graph import model as graph_model
 from core.rule_graph.check import errors
 from core.rule_graph.editor_views import EditorMixin
+from core.scopes import leagues_for
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
 from core.web.nav import append_next, safe_next_url
@@ -43,6 +44,19 @@ SITE_SCORING_GRAPHS_LIST = "scoring_graphs_site"
 #: The kinds a person makes and copies by hand; Overall graphs are built from a league's parts.
 KIND_CHOICES = [(k, label) for k, label in ScoringGraph.Kind.choices]
 NEW_KINDS = [(k, label) for k, label in KIND_CHOICES if k != ScoringGraph.Kind.OVERALL]
+
+
+def configurable(request, tournament) -> set[int]:
+    """The ids of the tournament's leagues the caller may configure (any sport)."""
+    return set(
+        leagues_for(request.user, tournament, Cap.LEAGUE_CONFIGURE).values_list("pk", flat=True)
+    )
+
+
+def may_change(request, graph) -> bool:
+    """Whether the caller configures every league ``graph`` scores (a committee of one sport must
+    not change another sport's scores); a graph nobody uses is free."""
+    return library.league_ids_of(graph) <= configurable(request, graph.tournament)
 
 
 def posted_pk(request) -> int:
@@ -182,6 +196,8 @@ class GraphListMixin:
             messages.success(request, f"Copied {site.name} as {copy.name}.")
             return back
         row = get_object_or_404(ScoringGraph, pk=pk, tournament=self.tournament, archived=False)
+        if action in ("update", "delete") and not may_change(request, row):
+            raise Http404
         if action == "copy":
             copy = library.copy_one(row, self.tournament, link=False)
             copy.source = row.source
@@ -375,9 +391,12 @@ class ScoringGraphEditView(
         return ScoringEditorMixin.post(self, request, *args, **kwargs)
 
     def rule_set(self):
-        return get_object_or_404(
+        graph = get_object_or_404(
             ScoringGraph, pk=self.kwargs["pk"], tournament=self.tournament, archived=False
         )
+        if not may_change(self.request, graph):
+            raise Http404
+        return graph
 
     def list_url(self):
         return reverse("documents:scoring_graphs", kwargs={"slug": self.tournament.slug})
@@ -421,6 +440,9 @@ class ScoringGraphOpenView(TournamentLockedPostMixin, CapabilityRequiredMixin, V
         else:
             messages.error(request, "There is no graph to edit there.")
             return redirect("documents:scoring_graphs", slug=self.tournament.slug)
+        league = item if kind == ScoringGraph.Kind.OVERALL else item.league
+        if league.pk not in configurable(request, self.tournament):
+            raise Http404
         graph = library.ensure_copy(item)
         url = reverse(
             "documents:scoring_graph_edit", kwargs={"slug": self.tournament.slug, "pk": graph.pk}

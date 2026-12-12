@@ -19,6 +19,7 @@ from fractions import Fraction
 
 from core.models import League, Team
 from core.rule_graph.evaluate import evaluate_scores
+from core.rule_graph.nodes import decimal_or_zero
 from documents.graphs import overall
 from interviews.ranking import interview_values
 from soccer.models import AwardScore
@@ -54,7 +55,7 @@ def maxima_of(graph: dict) -> dict[str, Decimal]:
     for node in graph["nodes"]:
         settings = node["settings"]
         if node["type"] == "hand":
-            found[settings.get("key")] = Decimal(str(settings.get("max") or 0))
+            found[settings.get("key")] = overall.decimal_of(decimal_or_zero(settings.get("max")))
         elif node["type"] == "part" and settings.get("part") == overall.INTERVIEWS_KEY:
             scale = overall.scale_of(graph, node)
             if scale:
