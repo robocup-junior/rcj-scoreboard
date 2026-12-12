@@ -46,7 +46,7 @@ def question_type_choices(can_import_teams):
 
 @register.simple_tag(name="deadline_shortcuts")
 def deadline_shortcuts_tag(tournament):
-    """The deadline buttons (first day, two weeks before) of ``tournament``."""
+    """The deadline buttons (first day, three weeks before) of ``tournament``."""
     return deadline_shortcuts(tournament)
 
 

@@ -10,7 +10,7 @@
   {% include "_saved_filter_bar.html" with controls="documents/_hub_controls.html" live=1 %}
 {% endif %}
 {% if rows and not tournament.is_archived %}
-<form method="post" id="deadline-bar" class="panel doc-bar p-3 mb-3" aria-label="Set a deadline on several documents">{% csrf_token %}
+<form method="post" id="deadline-bar" class="panel doc-bar p-3 mb-3" aria-label="Set document deadlines and league defaults">{% csrf_token %}
   <input type="hidden" name="action" value="bulk_deadline">
   <div><label class="form-label" for="bar-date">Deadline</label>
     <input class="form-control" type="date" id="bar-date" name="date"></div>
@@ -19,8 +19,8 @@
   <div><div class="form-label">Zone</div>
     {% picklist "zone" zone_choices selected=zone_default single=True submit=False label="Zone" id="bar-zone" %}</div>
   {% include "documents/_deadline_buttons.html" with date_id="bar-date" time_id="bar-time" zone_id="bar-zone" %}
-  <button type="submit" class="btn btn-primary btn-field" data-apply disabled>Set on the ticked rows (0)</button>
-  <p class="muted w-100 mb-0">Tick rows below and set one deadline on all of them from here. A row that already has a different deadline is listed first, and you decide whether it is replaced.</p>
+  <button type="submit" class="btn btn-primary btn-field" data-apply disabled>Set deadline (0)</button>
+  <p class="muted w-100 mb-0">Tick documents below or set a default for new documents in a league. You can review any deadlines this would replace before saving.</p>
 </form>
 {% endif %}
 
@@ -35,6 +35,7 @@
       {% else %}
         {% for prompt in row.prompts %}<span class="pill warn">{{ prompt }}</span> {% endfor %}
       {% endif %}
+      {% if row.default_label %}<span class="pill accent d-inline-block">Default for new documents · {{ row.default_label }}</span>{% endif %}
     {% endcard_pills %}
     <div>
       <div class="doc-stats">
@@ -42,6 +43,18 @@
         <div class="doc-stat"><div class="doc-stat-value">{{ row.handed_in }}</div><div class="doc-stat-label">Handed in</div></div>
         <div class="doc-stat"><div class="doc-stat-value">{{ row.reviewer_count }}</div><div class="doc-stat-label">Reviewers</div></div>
       </div>
+      {% if not tournament.is_archived %}
+      <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+        <label><input type="checkbox" name="defaults" value="{{ row.league.pk }}" form="deadline-bar"> Use the deadline above for new documents in {{ row.league.abbrev }}</label>
+        {% if row.default_label %}
+        <form method="post">{% csrf_token %}
+          <input type="hidden" name="action" value="clear_default">
+          <input type="hidden" name="league" value="{{ row.league.pk }}">
+          <button type="submit" class="btn btn-sm btn-outline-secondary">Clear default</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
       {% if row.cells %}
       <div class="table-responsive">
         <table class="table">

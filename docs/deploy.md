@@ -148,6 +148,19 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the Documents deadline bar (#650)
+
+The optional deadline for new documents lives on each league. Before the first production
+deploy we keep these columns in core `0001_initial`. On databases that already applied it,
+run this once before starting the new code. Existing documents keep their deadlines.
+
+```sql
+ALTER TABLE core_league
+    ADD COLUMN document_deadline timestamp with time zone,
+    ADD COLUMN document_deadline_zone varchar(64) NOT NULL DEFAULT '';
+ALTER TABLE core_league ALTER COLUMN document_deadline_zone DROP DEFAULT;
+```
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy

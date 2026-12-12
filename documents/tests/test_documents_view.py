@@ -9,7 +9,13 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from documents.models import Document
-from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, tournament_type
+from documents.tests.factories import (
+    SITE_TYPE_NAMES,
+    add_url,
+    editor_data,
+    seed_standard,
+    tournament_type,
+)
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -146,6 +152,49 @@ def test_the_bar_sets_one_deadline_on_the_ticked_rows_in_the_chosen_zone(
     )
 
 
+def test_the_bar_can_start_an_empty_league_and_the_new_document_can_override_it(
+    client, tournament, league, host, hub_url
+):
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    url = add_url(rescue, name="Poster")
+    assert client.get(url).context["form"]["default_deadline"].value() is None
+    client.post(
+        hub_url, _bar(tournament, [], defaults=[rescue.pk], time="18:30", zone="Asia/Tokyo")
+    )
+    assert not Document.objects.filter(league=rescue).exists()
+    data = editor_data(client.get(url))
+    assert data["default_deadline"] == datetime.datetime(2026, 10, 24, 18, 30)
+    assert data["deadline_zone"] == "Asia/Tokyo"
+    assert client.post(url, data | {"default_deadline": ""}).status_code == 302
+    assert Document.objects.get(league=rescue).default_deadline is None
+    league.refresh_from_db()
+    assert league.document_deadline is None
+
+
+def test_replacing_then_clearing_a_default_leaves_documents_alone(
+    client, tournament, league, host, hub_url
+):
+    template = tournament_type(tournament, "video")
+    client.post(hub_url, _bar(tournament, [], defaults=[league.pk]))
+    url = add_url(league, type=template.pk)
+    assert client.post(url, editor_data(client.get(url))).status_code == 302
+    document = Document.objects.get(league=league)
+    assert document.deadline_zone == "aoe"
+    change = _bar(tournament, [], defaults=[league.pk], date="2026-11-07")
+    page = client.post(hub_url, change)
+    assert page.status_code == 200 and page.context["defaults"] == [league]
+    league.refresh_from_db()
+    assert league.document_deadline == document.default_deadline
+    client.post(hub_url, change | {"confirmed": "1"})
+    league.refresh_from_db()
+    assert league.document_deadline != document.default_deadline
+    client.post(hub_url, {"action": "clear_default", "league": league.pk})
+    league.refresh_from_db()
+    document.refresh_from_db()
+    assert league.document_deadline is None and league.document_deadline_zone == ""
+    assert document.default_deadline == datetime.datetime(2026, 10, 25, 11, 59, tzinfo=datetime.UTC)
+
+
 def test_replacing_a_deadline_asks_first_and_keep_leaves_those_rows(
     client, tournament, league, host, hub_url
 ):
@@ -156,7 +205,7 @@ def test_replacing_a_deadline_asks_first_and_keep_leaves_those_rows(
     page = client.post(hub_url, _bar(tournament, ids, date="2026-11-07"))
     html = page.content.decode()
     assert page.status_code == 200 and "Replaces 2 deadlines" in html
-    assert "Keep rows that already have a deadline (2)" in html
+    assert "Keep existing deadlines (2)" in html
     assert Document.objects.get(pk=ids[0]).default_deadline.day == 25  # nothing changed yet
     client.post(hub_url, _bar(tournament, ids, date="2026-11-07", confirmed="1", keep_existing="1"))
     assert Document.objects.get(pk=ids[0]).default_deadline.day == 25
