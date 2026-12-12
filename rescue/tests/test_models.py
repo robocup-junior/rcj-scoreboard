@@ -83,6 +83,18 @@ class TestRescueRun:
         run.delete()
         assert MatchFactory(stage=stage).number == 3
 
+    def test_codes_count_each_stage_separately_and_outlive_a_schedule_reset(self, tournament):
+        league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+        stages = [
+            StageFactory(league=league, league_app="rescue", stage_type="line", order=i)
+            for i in (1, 2)
+        ]
+        first = RescueRunFactory(stage=stages[0])
+        assert first.reference == "1 · RL#1:01"
+        first.delete()
+        assert RescueRunFactory(stage=stages[1]).code == "RL#2:01"
+        assert RescueRunFactory(stage=stages[0]).code == "RL#1:02"
+
     def test_a_manual_match_number_cannot_claim_a_run(self, tournament, stage):
         run = RescueRunFactory(stage=_run_stage(tournament))
         with pytest.raises(ValidationError) as caught:

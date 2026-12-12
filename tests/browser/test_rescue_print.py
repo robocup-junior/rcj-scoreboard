@@ -21,12 +21,12 @@ def test_print_keeps_the_number_and_replaces_the_editor_with_a_score_sheet(host_
     page.emulate_media(media="print")
     page.goto(_runs_url(smoke.tournament, stage.league, stage))
     expect(page.locator("#schedule")).to_be_hidden()
-    expect(page.locator("#runs td[data-label=Run]")).to_have_text(str(run.number))
+    expect(page.locator("#runs td[data-label=Run]")).to_have_text(run.reference)
     assert page.locator("#runs .table-wrap").evaluate("el => el.scrollWidth <= el.clientWidth")
 
     page.goto(run_url(run))
     expect(page.locator("#run-form")).to_be_hidden()
     sheet = page.locator(".run-sheet")
     expect(sheet).to_be_visible()
-    expect(sheet.locator("h2")).to_contain_text(str(run.number))
+    expect(sheet.locator("h2")).to_contain_text(run.reference)
     assert sheet.bounding_box()["height"] < 1010

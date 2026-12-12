@@ -155,5 +155,5 @@ def test_staff_export_marks_pending_cancellation_and_draft_run(host_page, smoke)
     host_page.locator("[data-export-open]").click()
     assert {row["Item"]: row["Status"] for row in _download(host_page)} == {
         "Interview": "Cancelled · Changed since published",
-        f"#{run.number}": "Draft",
+        f"#{run.reference}": "Draft",
     }

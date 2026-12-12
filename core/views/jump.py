@@ -1,4 +1,4 @@
-"""The top-bar number lookup shared by soccer results and Rescue judging."""
+"""The top-bar number and code lookup shared by soccer results and Rescue judging."""
 
 from django.contrib import messages
 from django.http import Http404, JsonResponse
@@ -24,12 +24,13 @@ class JumpView(RoleRequiredMixin, View):
         self.judge = JUDGE in self.staff.grants
         return self.soccer or self.rescue or self.judge
 
-    def _run_url(self, number):
+    def _run_url(self, ref):
         runs = RescueRun.objects.filter(
             stage__league__tournament=self.tournament,
             stage__stage_type__in=RUN_STAGE_TYPES,
-            number=number,
         ).select_related("stage__league")
+        number = parse_number(ref)
+        runs = runs.filter(number=number) if number is not None else runs.filter(code=ref.upper())
         if not self.rescue:
             # Like JudgeRunViewBase, a judge needs both the role and this seat.
             runs = runs.filter(people__user=self.request.user, people__role=JUDGE)
@@ -53,8 +54,7 @@ class JumpView(RoleRequiredMixin, View):
     def _jump(self, request, params):
         ref = (params.get("number") or params.get("code") or "").strip()
         popup = params.get("popup") == "1"
-        number = parse_number(ref)
-        if number is not None and (self.rescue or self.judge) and (url := self._run_url(number)):
+        if ref and (self.rescue or self.judge) and (url := self._run_url(ref)):
             return JsonResponse({"run": url}) if popup else redirect(url)
         if self.soccer and ref:
             match = find_match(self.tournament, ref)

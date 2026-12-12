@@ -49,7 +49,7 @@ class RescueFeed:
         return [
             ExportItem(
                 key=f"run-{run.pk}",
-                summary=f"{word} #{run.number}: {run.team.name if run.team_id else 'Rescue run'} "
+                summary=f"{word} #{run.reference}: {run.team.name if run.team_id else 'Rescue run'} "
                 f"({run.stage.league.abbrev}{f', {run.round.name}' if run.round_id else ''})",
                 starts_at=run.start_time,
                 ends_at=run.start_time + run.length,
@@ -77,7 +77,7 @@ class RescueFeed:
             item = {
                 "id": run.pk,
                 "kind": "run",
-                "code": f"#{run.number}" + (f" · {run.round.name}" if run.round_id else ""),
+                "code": f"#{run.reference}" + (f" · {run.round.name}" if run.round_id else ""),
                 "league": run.stage.league_id,
                 "stage": run.stage_id,
                 "stageName": run.stage.name,

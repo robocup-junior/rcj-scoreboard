@@ -250,7 +250,7 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
         team = run.team
         for other in others:
             if other.team_id == team.pk:
-                amber(TEAM, f"{team.name} already has run {other.number} on {other.field.name}.")
+                amber(TEAM, f"{team.name} already has run {other.reference} on {other.field.name}.")
         for match in matches:
             if team.pk in (match.home_team_id, match.away_team_id):
                 amber(TEAM, f"{team.name} already plays {match.code} then.")
@@ -367,7 +367,7 @@ def _write(request, run, version, start, location, confirm):
         return refuse(verdict.refused)
     if ask:
         return ask_confirm(
-            [f"Run {run.number}: {line}" for line in ask["lines"]],
+            [f"Run {run.reference}: {line}" for line in ask["lines"]],
             strong=ask["strong"],
             kinds=ask["kinds"],
         )
@@ -378,8 +378,8 @@ def _write(request, run, version, start, location, confirm):
     except ValidationError as exc:
         return refuse(exc.messages)
     if start is None:
-        return json_reply({"ok": True, "message": f"Run {run.number} is unscheduled."})
-    return json_reply({"ok": True, "message": f"Moved run {run.number}."})
+        return json_reply({"ok": True, "message": f"Run {run.reference} is unscheduled."})
+    return json_reply({"ok": True, "message": f"Moved run {run.reference}."})
 
 
 def move(api, request, body):
@@ -431,7 +431,7 @@ def shift(api, request, body, minutes):
         if not _may_move(api, run):
             return json_reply({"error": "You may not move this run."}, 403)
         if run.start_time is None:
-            raise BadRequest(f"Run {run.number} has no start to shift.")
+            raise BadRequest(f"Run {run.reference} has no start to shift.")
         versions[run.pk] = row["version"]
         runs.append(run)
     # Every changed run is named at once (``run:<id>`` tokens), nothing is written.
@@ -441,7 +441,7 @@ def shift(api, request, body, minutes):
         run.pk: evaluate_run_move(run, run.start_time + delta, run.field, moving=versions)
         for run in runs
     }
-    refused = [f"Run {run.number}: {line}" for run in runs for line in verdicts[run.pk].refused]
+    refused = [f"Run {run.reference}: {line}" for run in runs for line in verdicts[run.pk].refused]
     if refused:
         return refuse(refused)
     if body.get("preview"):
@@ -450,7 +450,7 @@ def shift(api, request, body, minutes):
             for pk, v in verdicts.items()
         }
         return json_reply({"ok": True, "levels": levels})
-    warnings = [f"Run {run.number}: {line}" for run in runs for line in verdicts[run.pk].lines]
+    warnings = [f"Run {run.reference}: {line}" for run in runs for line in verdicts[run.pk].lines]
     strong = any(v.played for v in verdicts.values())
     token = hashlib.sha256(
         json.dumps([minutes, sorted(versions.items()), warnings]).encode()

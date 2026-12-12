@@ -26,7 +26,6 @@ from core.models import Field, Team, User, tournament_tz
 from core.people import service as people
 from rescue.calendar_moves import AVOID_PERIOD, LOCATION, RunVerdict, evaluate_run_move
 from rescue.models import MAP_STAGE_TYPES, RescueMap, RescueRound, RescueRun, RunPerson
-from soccer.match_numbers import reserve_numbers
 
 UNREADABLE = "The proposed runs could not be read. Generate again."
 #: The run move check's kinds the calendar draws red: the field is taken or the time is avoided.
@@ -186,9 +185,7 @@ def _create(stage, planned: list[Planned], actor=None) -> list[RescueRun]:
     if not planned:
         return []
     runs = [p.run(stage) for p in planned]
-    first = reserve_numbers(stage.league.tournament_id, len(runs))
-    for number, run in enumerate(runs, first):
-        run.number = number
+    RescueRun.assign_references(stage, runs)
     RescueRun.objects.bulk_create(runs)
     log_bulk(runs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
     seats = RunPerson.objects.bulk_create(
@@ -200,7 +197,7 @@ def _create(stage, planned: list[Planned], actor=None) -> list[RescueRun]:
     return runs
 
 
-_RUN_REF = re.compile(r"\brun (\d+)(?: \([^)]*\))?")
+_RUN_REF = re.compile(r"\brun (\d+) · \S+(?: \([^)]*\))?")
 
 
 def _mark(planned: list[Planned], runs: list[RescueRun]) -> None:

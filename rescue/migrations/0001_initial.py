@@ -78,6 +78,13 @@ class Migration(migrations.Migration):
             ],
         ),
         migrations.CreateModel(
+            name='RescueRunCounter',
+            fields=[
+                ('stage', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, primary_key=True, serialize=False, to='core.stage')),
+                ('last_sequence', models.PositiveIntegerField(default=0)),
+            ],
+        ),
+        migrations.CreateModel(
             name='RescueRun',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -92,6 +99,7 @@ class Migration(migrations.Migration):
                 ('judge_log', models.JSONField(blank=True, default=dict, help_text="Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/exitBonus/showedUp/misidentification) driving score/raw_score via the stage's rule set (rescue.rules). Empty when scored the plain manual way instead. Source: rcj-rescue-cms-1's persistent per-run tiles/LoPs/rescueOrder fields, consumed by helper/scoreCalculatorRules/2026.js.")),
                 ('version', models.PositiveIntegerField(default=0)),
                 ('number', models.PositiveIntegerField(blank=True, db_index=True, editable=False)),
+                ('code', models.CharField(blank=True, db_index=True, editable=False, max_length=40)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('field', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='rescue_runs', to='core.field')),

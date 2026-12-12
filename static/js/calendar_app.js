@@ -468,7 +468,7 @@
   const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
     .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
   function cardBody(it, start, title, px, w = 99) {
-    // A run reads "#37 · R2 · Line Followers" on one line.
+    // A run reads "#37 · RL#1:05 · R2 · Line Followers" on one line.
     const run = it.kind === 'run', tm = hhmm(start), teams = run ? title + ' · ' + teamsText(it) : teamsText(it), ppl = peopleLine(it.people);
     if (run) title = '';
     const line = (cls, ...kids) => h('div', { class: cls }, ...kids);

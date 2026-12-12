@@ -75,7 +75,7 @@
                 {% endif %}
                 <span class="kbar-prefix" aria-hidden="true">Jump to</span>
                 <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
-                       aria-label="{{ nav_jump_target|capfirst }} number" required data-kbar-input>
+                       aria-label="{{ nav_jump_target|capfirst }} number{% if nav_jump_runs %} or code{% endif %}" required data-kbar-input>
                 {# kbar.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
                 <kbd class="kbar-hint" data-kbar-hint hidden></kbd>
                 <button type="submit">Go</button>
@@ -113,7 +113,7 @@
               {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
               <span class="kbar-prefix" aria-hidden="true">Jump to</span>
               <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
-                     aria-label="{{ nav_jump_target|capfirst }} number" required>
+                     aria-label="{{ nav_jump_target|capfirst }} number or code" required>
               <button type="submit">Go</button>
             </form>
           {% endif %}

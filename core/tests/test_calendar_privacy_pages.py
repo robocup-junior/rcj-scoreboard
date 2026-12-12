@@ -142,7 +142,7 @@ def test_a_judge_feed_carries_a_run_only_once_its_stage_is_published(seated):
     stage.save()
     cache.clear()
     _response, events = feed(link)
-    assert [str(e["SUMMARY"]) for e in events] == [f"Judge #{seated.run.number}: Rescuers (RL)"]
+    assert [str(e["SUMMARY"]) for e in events] == [f"Judge #{seated.run.reference}: Rescuers (RL)"]
 
 
 def test_team_feeds_carry_no_staff_name_and_the_seated_referee_feed_has_the_item(seated):
@@ -155,7 +155,7 @@ def test_team_feeds_carry_no_staff_name_and_the_seated_referee_feed_has_the_item
     )
     _clean(league_feed.content.decode())
     assert [(str(e["SUMMARY"]), str(e["LOCATION"])) for e in runs] == [
-        (f"Rescue run #{seated.run.number}: Rescuers (RL)", seated.run.field.name)
+        (f"Rescue run #{seated.run.reference}: Rescuers (RL)", seated.run.field.name)
     ]
     _response, mine = feed(links.get_or_create_link(seated.t, "referee", referee=seated.rita)[0])
     assert [str(e["SUMMARY"]) for e in mine] == ["Talk"]

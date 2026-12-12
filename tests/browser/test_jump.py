@@ -18,6 +18,6 @@ def test_jump_uses_the_popup_for_soccer_and_navigates_for_rescue(host_page, smok
     box.press("Enter")
     expect(page.locator("#match-popup .mre-row")).to_be_visible()
     page.keyboard.press("Escape")
-    box.fill(str(run.number))
+    box.fill(run.code)
     box.press("Enter")
     page.wait_for_url("**" + _judge_url(stage, run), timeout=5000)

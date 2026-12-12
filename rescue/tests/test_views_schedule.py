@@ -228,10 +228,11 @@ def test_the_preview_writes_nothing_until_save(client):
     assert not RescueRun.objects.exists() and LogEntry.objects.count() == entries
     response = w.save(items)
     assert response.status_code == 302
-    numbers = (
-        RescueRun.objects.filter(stage=w.stage).order_by("pk").values_list("number", flat=True)
-    )
-    assert list(numbers) == list(range(1, 9))  # preview rolled back its reservation
+    runs = RescueRun.objects.filter(stage=w.stage).order_by("pk")
+    # Preview rolled back both reservations.
+    assert list(runs.values_list("number", "code")) == [
+        (i, f"{w.stage.league.abbrev}#{w.stage.order}:{i:02d}") for i in range(1, 9)
+    ]
 
 
 def test_the_preview_calendar_has_only_this_leagues_fields(client):
@@ -357,7 +358,7 @@ def test_the_calendar_shows_the_run_number_round_and_team(client):
     host = _staff(w.t, "rescue.committee")
     data = build_calendar_data(w.t, staff_snapshot(host, w.t))
     item = next(m for m in data["matches"] if m["kind"] == "run" and m["id"] == run.pk)
-    assert (item["code"], item["home"]) == (f"#{run.number} · R2", "Team 0")
+    assert (item["code"], item["home"]) == (f"#{run.reference} · R2", "Team 0")
 
 
 def test_the_seated_judge_opens_the_judge_screen_of_their_run_only(client):

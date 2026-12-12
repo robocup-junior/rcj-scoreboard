@@ -314,8 +314,8 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
 def _run_label(run, tz) -> str:
     team = run.team.name if run.team_id else "no team"
     if run.start_time is None:
-        return f"run {run.number} ({team}, no time yet)"
-    return f"run {run.number} ({team}, {run.start_time.astimezone(tz):%a %d %b %H:%M})"
+        return f"run {run.reference} ({team}, no time yet)"
+    return f"run {run.reference} ({team}, {run.start_time.astimezone(tz):%a %d %b %H:%M})"
 
 
 def _match_label(match, tz) -> str:

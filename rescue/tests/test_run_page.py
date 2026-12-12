@@ -194,7 +194,7 @@ def test_a_new_judge_is_checked_and_seated(host_client, w):
     r = save(host_client, w.run, w.f1, "11:00", judge=f"user:{judge.pk}")
     assert r.status_code == 400
     html = r.content.decode()
-    assert f"Jo Judge is already on run {w.other.number} (Bob) then." in html
+    assert f"Jo Judge is already on run {w.other.reference} (Bob) then." in html
     assert not RunPerson.objects.filter(run=w.run).exists()
     kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', html)
 

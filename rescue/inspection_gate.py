@@ -33,7 +33,7 @@ def run_labels(runs) -> dict[int, str]:
         stages = mine.get(run.team_id, {})
         in_stage = stages.get(run.stage_id, [])
         number = in_stage.index(run.pk) + 1 if run.pk in in_stage else len(in_stage) + 1
-        label = f"run #{run.number} (team run {number})"
+        label = f"run #{run.reference} (team run {number})"
         if any(stage_id != run.stage_id for stage_id in stages):
             label = f"{run.stage.name} {label}"
         out[run.pk] = label

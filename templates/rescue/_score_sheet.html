@@ -1,6 +1,6 @@
 {# Print the saved run, independent of any unsaved changes in the form. #}
 <section class="run-sheet d-none d-print-block">
-  <h2>Run {{ run.number }} · Score sheet</h2>
+  <h2>Run {{ run.reference }} · Score sheet</h2>
   <p>{{ tournament.name }} · {{ league.name }} · {{ stage.name }}</p>
   <dl>
     <div><dt>Team</dt><dd>{{ run.team.name|default:"No team" }}</dd></div>

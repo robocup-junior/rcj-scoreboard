@@ -167,7 +167,8 @@ def test_jump_opens_the_judge_screen_for_the_run_type(host_client, tournament, k
     assert response["Location"] == _judge_url(stage, run)
 
 
-def test_judge_can_only_jump_to_their_own_runs(client, tournament, stage):
+@pytest.mark.parametrize("field", ["number", "code"])
+def test_judge_can_only_jump_to_their_own_runs(client, tournament, stage, field):
     from rescue.models import RunPerson
     from rescue.tests.factories import RescueRunFactory
     from rescue.tests.views_helpers import _judge_url, _run_stage, _staff
@@ -179,7 +180,10 @@ def test_judge_can_only_jump_to_their_own_runs(client, tournament, stage):
     match = MatchFactory(stage=stage)
     client.force_login(judge)
 
-    assert _jump(client, tournament, code=seated.number)["Location"] == _judge_url(rescue, seated)
+    def jump_to(run):
+        return _jump(client, tournament, code=str(getattr(run, field)).lower())["Location"]
+
+    assert jump_to(seated) == _judge_url(rescue, seated)
     dashboard = reverse("tournament:dashboard", args=[tournament.slug])
-    assert _jump(client, tournament, code=other.number)["Location"] == dashboard
+    assert jump_to(other) == dashboard
     assert _jump(client, tournament, code=match.number)["Location"] == dashboard

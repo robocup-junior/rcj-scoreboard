@@ -150,12 +150,11 @@ House style matches `rcj-slot-manager`.
 
 ## Notes for the run numbers release (#651)
 
-Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`). Until the
-first production deploy the change lives in rescue `0001_initial`, not in a new migration, so
-`migrate` does nothing on a database that already has rescue `0001` applied, and the app then fails
-on the missing `rescue_rescuerun.number` column. Nothing numbers the runs already in such a
-database, so it (the Portainer test stack, local demos) is wiped (`down -v`) and migrated fresh;
-nothing is deployed yet.
+Rescue runs take numbers from the same sequence as soccer matches (`RescueRun.number`). Each
+stage also has a `RescueRunCounter` for codes like `RL#1:05` (`RescueRun.code`). Both identifiers
+work in Jump to. Until the first production deploy these changes live in rescue `0001_initial`.
+On databases that already applied it, `migrate` skips the new columns and counter table. Recreate
+disposable databases (the Portainer test stack, local demos) with `down -v` and migrate fresh.
 
 ## Notes for the round-robin legs release
 

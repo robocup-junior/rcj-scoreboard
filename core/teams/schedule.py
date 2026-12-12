@@ -99,7 +99,7 @@ def team_schedule(team, *, public=False):
         rows.append(
             TeamAppointment(
                 when=run.start_time,
-                title=f"Rescue run {run.number}",
+                title=f"Rescue run {run.reference}",
                 venue=run.field.name,
                 stage=run.stage.name,
                 round=run.round.name if run.round else "",

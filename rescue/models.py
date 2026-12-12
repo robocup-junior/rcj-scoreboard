@@ -18,7 +18,7 @@ import datetime
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 
 from core.activity.audit import audit_register
 from rescue.constants import (
@@ -164,6 +164,16 @@ class RescueMap(models.Model):
             _validate_map_stage(self.stage)
 
 
+class RescueRunCounter(models.Model):
+    """Keep printed codes retired even if the whole schedule is deleted and rebuilt."""
+
+    stage = models.OneToOneField("core.Stage", on_delete=models.CASCADE, primary_key=True)
+    last_sequence = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f"{self.stage}: {self.last_sequence}"
+
+
 class RescueRun(models.Model):
     """One scheduled/scored Rescue Line, Maze, or Simulation run. ``map``
     is required for Line/Maze and always null for Simulation (source:
@@ -179,8 +189,9 @@ class RescueRun(models.Model):
         NO_SHOW = "no_show", "No show"
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_runs")
-    # Shared with soccer matches. Only allocation and the backfill set the number.
+    # The number is tournament-wide, the code follows the stage.
     number = models.PositiveIntegerField(editable=False, blank=True, db_index=True)
+    code = models.CharField(max_length=40, editable=False, blank=True, db_index=True)
     round = models.ForeignKey(
         RescueRound,
         on_delete=models.PROTECT,
@@ -250,14 +261,32 @@ class RescueRun(models.Model):
 
     def save(self, *args, **kwargs):
         if self._state.adding:
-            from soccer.match_numbers import next_number
-
-            self.number = next_number(self.stage.league.tournament_id)
+            self.assign_references(self.stage, [self])
         else:
             self.version = (self.version or 0) + 1
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = list({*kwargs["update_fields"], "version", "updated_at"})
         super().save(*args, **kwargs)
+
+    @property
+    def reference(self):
+        return f"{self.number} · {self.code}"
+
+    @staticmethod
+    @transaction.atomic
+    def assign_references(stage, runs):
+        """Reserve both sequences once for a single run or a batch in creation order."""
+        from soccer.match_numbers import reserve_numbers
+        from soccer.models.match import match_code
+
+        # reserve_numbers holds the tournament's counter lock until this transaction ends.
+        first = reserve_numbers(stage.league.tournament_id, len(runs))
+        counter, _ = RescueRunCounter.objects.get_or_create(stage=stage)
+        for offset, run in enumerate(runs):
+            counter.last_sequence += 1
+            run.number = first + offset
+            run.code = match_code(stage.league.abbrev, stage.order, counter.last_sequence)
+        counter.save(update_fields=["last_sequence"])
 
     @property
     def time_display(self):
@@ -432,6 +461,8 @@ for _model, _path, _options in (
     (RescueMap, "stage__league__tournament", {}),
     # ``version`` is the optimistic-lock counter bumped on every save; logging it is noise.
     (RescueRun, "stage__league__tournament", {"exclude_fields": ["version"]}),
+    # Each assigned code is already logged on the run.
+    (RescueRunCounter, "stage__league__tournament", {"exclude_fields": ["last_sequence"]}),
     (RunPerson, "run__stage__league__tournament", {}),
     (RescuePublishing, "league__tournament", {}),
     (RescuePublishedRound, "stage__league__tournament", {}),

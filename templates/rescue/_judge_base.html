@@ -5,8 +5,8 @@
   <span class="cur">Judge</span>
 {% endblock %}
 
-{% block page_title %}Judge run {{ run.number }} · {% endblock %}
-{% block tournament_heading %}Judge run {{ run.number }} &middot; {{ run.team.name|default:"Unassigned" }}{% endblock %}
+{% block page_title %}Judge run {{ run.reference }} · {% endblock %}
+{% block tournament_heading %}Judge run {{ run.reference }} &middot; {{ run.team.name|default:"Unassigned" }}{% endblock %}
 
 {% block tournament_actions %}
   {% if can_edit_run %}<a class="btn btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Manual edit instead</a>{% endif %}
