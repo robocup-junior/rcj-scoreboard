@@ -410,6 +410,53 @@ class RescuePublishedRound(models.Model):
         return f"{self.stage}: {self.round.name}"
 
 
+class RescueTileDesign(models.Model):
+    """A Line tile in the site library: a shipped picture or a drawing of strokes, the attributes it
+    carries (``attrs``: element type id -> a whole number, 0 left out) and the library rule sets it
+    belongs to. Site level, not audited: it has no tournament to log under (as the document types).
+
+    ``paths`` is how a tile's track joins its edges (``{"left": "right", ...}``, rotated with the
+    tile); the shipped tiles carry the committee's, a drawing has none until a later slice derives it.
+    Rules: :mod:`rescue.maps.tile_library`.
+    """
+
+    class Kind(models.TextChoices):
+        IMAGE = "image", "Picture"
+        DRAWING = "drawing", "Drawing"
+
+    name = models.CharField(max_length=120, unique=True)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    image = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text="File name under static/images/rescue/line/tiles/ (a picture design).",
+    )
+    drawing = models.JSONField(default=dict, blank=True)
+    attrs = models.JSONField(default=dict, blank=True)
+    paths = models.JSONField(default=dict, blank=True)
+    rule_sets = models.ManyToManyField(
+        "rescue.RescueRuleSet",
+        blank=True,
+        related_name="tile_designs",
+        limit_choices_to={"tournament__isnull": True, "archived": False},
+    )
+    builtin = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        super().clean()
+        from rescue.maps.tile_library import library
+
+        library.check(self)
+
+
 from rescue.rules.models import (  # noqa: E402
     RescueRuleSet,
     RescueRuleSetVersion,

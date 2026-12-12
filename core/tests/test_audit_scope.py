@@ -67,6 +67,7 @@ UNAUDITED = {
     "rescue.RescueRankingConfig": "waits for the Rescue people (NB-28): per-stage ranking settings",
     "rescue.RescueTechnicalChallengeScore": "waits for the Rescue people (NB-28): hand-entered scores",
     "documents.DocumentType": "the document templates: the site library has no tournament to log under",
+    "rescue.RescueTileDesign": "the Line tile library: a site library has no tournament to log under",
     "documents.SubmissionImage": "inline image upload; the answer change itself is logged",
     "documents.SubmissionVersion": "a copy of each hand-in save; the hand-in change itself is logged",
 }
@@ -110,6 +111,7 @@ UNAUDITED_KEYS = (
     "rescue.RescueRankingConfig",
     "rescue.RescueTechnicalChallengeScore",
     "documents.DocumentType",
+    "rescue.RescueTileDesign",
     "documents.SubmissionImage",
     "documents.SubmissionVersion",
 )

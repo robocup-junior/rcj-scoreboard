@@ -89,6 +89,8 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
+from rescue.maps.tile_library.drawing import EMPTY as EMPTY_DRAWING
+from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueStageRules
 from rescue.tests.factories import (
     RescueFieldFactory,
@@ -324,6 +326,7 @@ class World:
     site_interview_template: object  # a template of the site interview library
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
+    site_tile: object  # a design of the site Line tile library
 
 
 def _team_event(tournament, league, team):
@@ -463,6 +466,9 @@ def build_world(public: bool) -> World:
         site_interview_template=InterviewTemplateFactory(tournament=None),
         rule_set=line_rules,
         site_rule_set=line_rules.source,
+        site_tile=RescueTileDesign.objects.create(
+            name="Tile", kind="drawing", drawing=EMPTY_DRAWING
+        ),
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
             question_id="q",

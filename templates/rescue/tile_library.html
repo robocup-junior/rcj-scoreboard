@@ -1,0 +1,42 @@
+{% extends base_template %}
+{% load ui picklist_tags static %}
+{# The site Line tile library: Library tools, a saved filter bar and the designs. #}
+{% block page_title %}Line tiles · {% endblock %}
+{% block tournament_heading %}Line tiles{% endblock %}
+
+{% block tournament_content %}
+{% card title="Library tools" %}
+  <form method="post" class="d-inline" aria-label="Load the bundled tiles">{% csrf_token %}
+    <input type="hidden" name="action" value="load">
+    <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled tiles</button>
+  </form>
+  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, tagged with the bundled Line rule sets, and restores the picture and attributes of ones you have changed. Tags you set stay. Tiles you copied or drew are never touched.</p>
+{% endcard %}
+
+{% include "_saved_filter_bar.html" with controls="rescue/_tile_filter_controls.html" live=1 %}
+
+{% card title="Line tiles" count=rows|length flush=True %}
+  <p class="card-intro">A tile belongs to the rule sets it is tagged with: a map in a tournament can use the tiles of its stage's rule set, and the public builder can use all of them. A tile's attributes (gaps, intersections, seesaw, ...) become links to the rule set's scoring elements when a map takes the tile.</p>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless align-middle" data-sortable id="tile-designs" aria-label="Line tiles">
+      <thead><tr><th>Picture</th><th>Name</th><th>Kind</th><th>Attributes</th><th>Rule sets</th><th></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        {% with d=row.design %}
+        <tr data-design="{{ d.pk }}">
+          <td style="width:5rem">{% if d.kind == "image" %}{% with path=image_url|add:d.image %}<img src="{% static path %}" alt="" width="64" height="64" loading="lazy">{% endwith %}{% else %}<span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span>{% endif %}</td>
+          <td>{{ d.name }}{% if d.builtin %} <span class="muted">(ships with the app)</span>{% endif %}</td>
+          <td>{{ d.get_kind_display }}</td>
+          <td>{% for name, count in row.attrs %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">none</span>{% endfor %}</td>
+          <td>{% for r in d.rule_sets.all %}{{ r.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">no rule set</span>{% endfor %}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_tiles:library_edit' pk=d.pk %}">Edit</a>{% include "_library_copy_form.html" with route="rescue_tiles:library_copy" pk=d.pk %}</td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No tiles match. Load the bundled tiles to start." %}{% endif %}
+{% endcard %}
+{% endblock %}

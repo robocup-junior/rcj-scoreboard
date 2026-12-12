@@ -217,6 +217,25 @@ class Migration(migrations.Migration):
                 ('stage', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_rules', to='core.stage')),
             ],
         ),
+        migrations.CreateModel(
+            name='RescueTileDesign',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=120, unique=True)),
+                ('kind', models.CharField(choices=[('image', 'Picture'), ('drawing', 'Drawing')], max_length=10)),
+                ('image', models.CharField(blank=True, help_text='File name under static/images/rescue/line/tiles/ (a picture design).', max_length=80)),
+                ('drawing', models.JSONField(blank=True, default=dict)),
+                ('attrs', models.JSONField(blank=True, default=dict)),
+                ('paths', models.JSONField(blank=True, default=dict)),
+                ('builtin', models.BooleanField(default=False)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('updated_at', models.DateTimeField(auto_now=True)),
+                ('rule_sets', models.ManyToManyField(blank=True, limit_choices_to={'archived': False, 'tournament__isnull': True}, related_name='tile_designs', to='rescue.rescueruleset')),
+            ],
+            options={
+                'ordering': ['id'],
+            },
+        ),
         migrations.AddConstraint(
             model_name='rescueruleset',
             constraint=models.UniqueConstraint(condition=models.Q(('archived', False), ('tournament__isnull', False)), fields=('tournament', 'name'), name='rescue_ruleset_tournament_name_uniq'),
