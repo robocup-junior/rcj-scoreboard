@@ -36,3 +36,28 @@ def test_staff_scrape_exposes_prometheus_metrics(client, user):
         "rcj_autoplace_duration_seconds_count",
     ):
         assert f"\n{name} ".encode() in response.content
+
+
+def test_metrics_token_scrapes_without_a_session(client, settings):
+    settings.PROMETHEUS_METRICS_TOKEN = "test-scraper"
+    response = client.get("/metrics/", HTTP_AUTHORIZATION="Bearer test-scraper")
+    assert response.status_code == 200
+    assert b"rcj_match_writes_total " in response.content
+    assert "no-store" in response["Cache-Control"]
+    assert client.post("/metrics/", HTTP_AUTHORIZATION="Bearer test-scraper").status_code == 405
+
+
+@pytest.mark.parametrize(
+    ("token", "authorization"),
+    [
+        ("", "Bearer "),
+        ("", "Bearer test-scraper"),
+        ("test-scraper", "Bearer wrong"),
+        ("test-scraper", "Basic test-scraper"),
+    ],
+)
+def test_metrics_rejects_invalid_credentials(client, settings, token, authorization):
+    settings.PROMETHEUS_METRICS_TOKEN = token
+    response = client.get("/metrics/", HTTP_AUTHORIZATION=authorization)
+    assert response.status_code == 401
+    assert response["WWW-Authenticate"] == "Bearer"

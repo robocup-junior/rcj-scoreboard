@@ -546,7 +546,7 @@ EXPECTED_GATES = {
         "documents:my_reviews",  # signed in with a reviewer row (404 for anyone else)
         "interviews:my_interviews",  # signed in holding interviews.score (404 for anyone else)
         "healthz",
-        "metrics",  # admin.site.admin_view checks active Django staff
+        "metrics",  # active Django staff or a dedicated Prometheus token
         "referee_app_link",
         "soccer_api:match_detail",
         "soccer_api:match_result",
