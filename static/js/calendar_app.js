@@ -1867,6 +1867,11 @@
       refreshSel();
     },
     selection, reload, data: () => D, stage: STAGE, unplace,
+    // Snapshot the same filters and columns as the grid when Print / Export opens.
+    exportView: () => ({
+      data: D, day: S.day, view: S.view, tables: sliceTables(), hhmm, itemState,
+      leagues: D.leagues.filter((l) => chip('d:' + l.discipline) === 'show' && chip('l:' + l.id) === 'show'),
+    }),
     /* The Add events screen's proposed layer (P-C16). */
     setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
     proposed: () => PROP.items.map((i) => Object.assign({}, i)),
@@ -2043,6 +2048,7 @@
   if (RO) {
     if (matchMedia('(max-width: 600px)').matches) S.view = 'list'; // a phone: the day as a list
     reload(new URLSearchParams()).then((ok) => {
+      $('[data-export-open]').disabled = !ok;
       const note = $('[data-ro-note]');
       note.textContent = ok === false ? 'The calendar could not be loaded. Reload the page to try again.'
         : !D.matches.length && !D.events.length ? 'Nothing is published yet.' : '';

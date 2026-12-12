@@ -195,6 +195,21 @@ field: `<details class="info-tip"><summary aria-label="About …" title="About �
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
+The tournament sidebar has three sections, in this order (#284).
+
+1. **Quick access** puts Dashboard, Enter results for soccer and the caller's
+   own assignments and application first. Calendar and Messages (D-NAV-02-1)
+   follow so an organizer can check the schedule and contact teams during play.
+2. **Leagues** holds the sport tree, including each sport's tools.
+3. **Tournament management** holds the setup wizard, settings, league and team
+   lists, the referee roster, People, Activity and the tournament-wide tools.
+   The folded header shows pending applications.
+
+All three sections start open, including on tournament days. Each uses the
+sport tree's fold controls and remembers the choice in the browser. The
+current page opens its section and any enclosing group. Omit sections with
+no links for the caller.
+
 The People and Messages groups fold like the sport groups below
 (`.side-fold`, a `.side-toggle` beside the parent link, `data-nav-node`,
 `data-nav-current`); folded People shows the applications badge on its row.
@@ -341,6 +356,7 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Venue-wide calendar items** (lunch, blocked, soft block, note) and items without a location are bands across the columns of their leagues' location groups (a whole-competition item: every column); a venue-wide item with a location names it in the band label, which never covers a card.
 - **Locations**: fields, rooms and other locations are added, renamed and deleted on the per-sport Fields & rooms page; a location still used by a calendar item, match or run is not deleted (with a clear message).
 - **Default view**: one day.
+- **Print / Export** is an additional toolbar action on both staff and read-only calendars. It uses the current filters and starts with the current day. Choose days, fields or rooms and leagues in the dialog. Print by day or location, or download the same items as CSV. The public calendar uses its own published data.
 - **Filters** update the calendar in place (no page reload); the URL, the back button and the saved filter state stay right.
 - **Publish** is one button with a menu, not a row of buttons.
 - **Small calendar** (`templates/calendar/_mini.html`, `static/js/mini_calendar.js`): on a match's, run's or calendar item's page, a window of the day around the item with its own location columns (a calendar items lane when it has none); dragging in it sets From-to.
