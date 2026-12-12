@@ -148,6 +148,12 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the tournament export release (#646)
+
+Archive reminders are sent as a new mail kind (`OutboundEmail.kind` `archive_prompt`). Until the
+first production deploy the choice lives in core `0001_initial`, not in a new migration. Choices
+are not stored in the database, so a database that already has core `0001` applied works as it is.
+
 ## Notes for the backups release (#644)
 
 A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
