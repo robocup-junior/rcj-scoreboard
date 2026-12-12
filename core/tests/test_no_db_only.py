@@ -54,6 +54,7 @@ WRITERS: dict[str, str] = {
     "core.User": "accounts:verify",  # first sign-in by e-mail link creates the account
     "core.TournamentMembership": "tournament:people",  # Everyone: add organizer
     "core.StageRound": "tournament:stage_next_round",
+    "core.StandingsTemplate": "tournament:league_standings_pdf",
     "core.TodoDismissal": "tournament:todo_dismiss",
     "core.PlaceOverride": "soccer:place_override",
     "core.QualifyOverride": "soccer:place_override",
