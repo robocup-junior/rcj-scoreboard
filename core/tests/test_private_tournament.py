@@ -50,7 +50,6 @@ def _member_urls(world, sport="soccer"):
     scope = {"slug": world["slug"]}
     league = {**scope, "abbrev": world[sport].abbrev}
     return [
-        reverse("tournament:league_list", kwargs=scope),
         reverse("tournament:team_list_all", kwargs=scope),
         reverse("tournament:team_list", kwargs=league),
         reverse("tournament:referee_list", kwargs=scope),

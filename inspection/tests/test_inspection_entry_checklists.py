@@ -21,7 +21,12 @@ from inspection.criteria import (
 from inspection.forms import build_inspection_form_class
 from inspection.library import bundled, import_bundled
 from inspection.models import Inspection, InspectionResult, LeagueInspection
-from inspection.tests.factories import LeagueInspectionFactory, criteria_for, robot_url
+from inspection.tests.factories import (
+    LeagueInspectionFactory,
+    criteria_for,
+    passing_answers,
+    robot_url,
+)
 from tests.audit_guard import unlogged_writes
 
 ENTRY = ("entry_sk", "entry_ir")
@@ -206,6 +211,25 @@ def entry_form(category, **data):
     return build_inspection_form_class(category)(data)
 
 
+def answered(category, **data):
+    """Every item of ``category`` answered with a pass, then ``data`` on top. A battery given
+    another way drops the nominal voltage (one way only)."""
+    answers = passing_answers(category)
+    if any(key.startswith("crit_battery_v_") for key in data):
+        answers.pop("crit_battery_v", None)
+    return {**answers, **data}
+
+
+def assert_refused_for(form, category, key):
+    """``form`` is refused, and only because Pass contradicts the failing item ``key``."""
+    label = next(c.label for c in filter(None, criteria_for(category)) if c.key == key)
+    assert not form.is_valid()
+    assert list(form.non_field_errors()) == [
+        f"Result 'Pass' contradicts the failing measurement '{label}'. "
+        "Record Fail, or Conditional for an explicit override."
+    ]
+
+
 @pytest.mark.django_db
 class TestRecordForm:
     @pytest.fixture(autouse=True)
@@ -215,34 +239,33 @@ class TestRecordForm:
 
     def test_pass_refused_with_three_drive_motors_in_standard_kit(self):
         """[Entry rules 8.5.4] at most two drive motors."""
-        form = entry_form("entry_sk", crit_drive_motors="3", result="pass")
-        assert not form.is_valid()
-        assert "Drive motors" in str(form.non_field_errors())
+        form = entry_form("entry_sk", **answered("entry_sk", crit_drive_motors="3", result="pass"))
+        assert_refused_for(form, "entry_sk", "drive_motors")
 
     def test_pass_refused_for_an_overweight_entry_robot(self):
         """[Entry rules 8.5.1] 1400 g."""
-        form = entry_form("entry_ir", crit_weight_g="1400.5", result="pass")
-        assert not form.is_valid()
+        form = entry_form("entry_ir", **answered("entry_ir", crit_weight_g="1400.5", result="pass"))
+        assert_refused_for(form, "entry_ir", "weight_g")
 
     def test_pass_refused_for_a_2v2_robot(self):
         """[Entry rules 1.1]."""
-        assert not entry_form("entry_sk", crit_not_22_robot="false", result="pass").is_valid()
+        data = answered("entry_sk", crit_not_22_robot="false", result="pass")
+        assert_refused_for(entry_form("entry_sk", **data), "entry_sk", "not_22_robot")
 
     def test_pass_refused_when_battery_cells_exceed_the_limit(self):
-        form = entry_form(
+        data = answered(
             "entry_sk", crit_battery_v_cell_type="lipo", crit_battery_v_cells="3", result="pass"
         )
-        assert not form.is_valid()
-        assert "Battery" in str(form.non_field_errors())
+        assert_refused_for(entry_form("entry_sk", **data), "entry_sk", "battery_v")
 
     def test_pass_refused_for_a_measured_battery_above_full_charge(self):
-        form = entry_form(
+        data = answered(
             "entry_ir",
             crit_battery_v_measured="12.8",
             crit_battery_v_cell_type="lipo",
             result="pass",
         )
-        assert not form.is_valid()
+        assert_refused_for(entry_form("entry_ir", **data), "entry_ir", "battery_v")
 
     def test_conditional_overrides_a_failing_battery(self):
         form = entry_form(
@@ -275,13 +298,14 @@ class TestPages:
         url = robot_url(team, 1)
         page = inspector_client.get(robot_url(team, 1, new=1)).content.decode()
         assert "Not a 2v2 robot" in page and "Entry rules 8.5.1" in page
-        data = {
-            "crit_battery_v_cell_type": "lipo",
-            "crit_battery_v_cells": "2",
-            "crit_weight_g": "1300",
-            "crit_drive_motors": "2",
-            "result": "pass",
-        }
+        data = answered(
+            "entry_sk",
+            crit_battery_v_cell_type="lipo",
+            crit_battery_v_cells="2",
+            crit_weight_g="1300",
+            crit_drive_motors="2",
+            result="pass",
+        )
         assert inspector_client.post(url, data).status_code == 302
         battery = InspectionResult.objects.get(
             inspection__robot__team=team, criterion_key="battery_v"

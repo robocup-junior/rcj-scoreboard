@@ -23,6 +23,8 @@ dependencies = [
     "reportlab>=4.4,<5",
     "pypdfium2>=5,<6",
     "font-source-sans-pro>=0.0.1",
+    "django-prometheus>=2.5.0",
+    "prometheus-client>=0.26.0",
 ]
 
 [project.optional-dependencies]
