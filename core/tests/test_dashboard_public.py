@@ -76,3 +76,19 @@ def test_committee_sidebar_keeps_the_tournament_pages(client_for, public_tournam
 def test_home_has_no_sidebar_below_the_committee(client_for):
     assert '<aside class="sidebar"' not in get_home(client_for("referee")).content.decode()
     assert '<aside class="sidebar"' in get_home(client_for("host")).content.decode()
+
+
+def test_a_public_tournament_page_has_a_displays_chooser(client, public_tournament):
+    LeagueFactory(tournament=public_tournament, abbrev="SV", name="Soccer Vision")
+    html = client.get(_url(public_tournament)).content.decode()
+    start = html.index('id="displays-title"')
+    card = html[start : html.index("</form>", start)]
+    screen = reverse("tournament:venue_screen", kwargs={"slug": public_tournament.slug})
+    assert f'action="{screen}" method="get" target="_blank"' in card
+    assert "Soccer Vision (SV)" in card
+
+
+def test_a_private_tournament_page_has_no_displays(client_for, tournament):
+    LeagueFactory(tournament=tournament, abbrev="SV")
+    html = client_for("referee").get(_url(tournament)).content.decode()
+    assert 'id="displays-title"' not in html

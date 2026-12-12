@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="{{ refresh_seconds }};url={{ next_url }}">
+  {% if not refused %}<meta http-equiv="refresh" content="{{ refresh_seconds }};url={{ next_url }}">{% endif %}
   <title>Venue screen · {{ tournament.name }}{% if league %} · {{ league.name }}{% endif %}</title>
   <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
   <link rel="stylesheet" href="{% static 'css/rcj-elements.css' %}">
@@ -11,14 +11,19 @@
 </head>
 <body>
 <main class="venue">
+  {% if refused %}
+    {# A link with a mode but no league: show nothing rather than every league. #}
+    <header><h1>{{ tournament.name }}</h1></header>
+    <div class="panel panel-empty" role="alert">No league chosen. Tick at least one league in Displays.</div>
+  {% else %}
   <header>
-    <h1>{{ tournament.name }}{% if league %} <span>· {{ league.name }}</span>{% endif %}</h1>
+    <h1>{{ tournament.name }}{% if league %} <span>· {{ league.name }}</span>{% elif leagues %} <span>· {% for lg in leagues %}{{ lg.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</h1>
     <time class="mono" datetime="{{ now|date:'c' }}">{% timezone tournament.timezone %}{{ now|date:"H:i" }}{% endtimezone %}</time>
   </header>
   {% if current %}
     <section class="panel">
       <div class="panel-head">
-        <h2>{{ current.title }}</h2>
+        <h2>{{ current.title }}{% if current.league %} · {{ current.league.name }}{% endif %}</h2>
         <span>{{ current.day }}</span>
       </div>
       <ol>
@@ -48,13 +53,18 @@
         <a href="{% querystring panel='schedule' slide=None %}"{% if panel == "schedule" %} aria-current="page"{% endif %}>Schedule</a>
         <a href="{% querystring panel='interviews' slide=None %}"{% if panel == "interviews" %} aria-current="page"{% endif %}>Interviews</a>
       </nav>
-      {% if total > 1 %}
-        <a href="{{ next_url }}">Screen {{ number }} of {{ total }} · Every {{ refresh_seconds }}s →</a>
+      {% if total %}
+        {# One dot per panel, the current one filled, and the count on the same element. #}
+        <a class="venue-dots" href="{{ next_url }}">
+          <span aria-hidden="true">{% for n in dots %}<span class="dot{% if n == number %} on{% endif %}"></span>{% endfor %}</span>
+          Panel {{ number }} of {{ total }} · Every {{ refresh_seconds }}s{% if total > 1 %} →{% endif %}
+        </a>
       {% else %}
         Refreshes every {{ refresh_seconds }}s
       {% endif %}
     </div>
   </footer>
+  {% endif %}
 </main>
 </body>
 </html>

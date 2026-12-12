@@ -30,6 +30,14 @@ def league_choices(leagues):
 
 
 @register.filter
+def league_abbrev_choices(leagues):
+    """``leagues|league_abbrev_choices``: ``(abbrev, "Soccer Entry (SE)")`` pairs for a pick list."""
+    from core.web.picklists import league_value_options
+
+    return league_value_options(leagues)
+
+
+@register.filter
 def pks(objects):
     """``objects|pks``: the primary keys of a list of model instances (``None`` -> empty)."""
     return [o.pk for o in objects or ()]

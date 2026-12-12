@@ -416,6 +416,16 @@ MEMBERS = frozenset(
     }
 )
 
+# Query strings a route is also requested with, beside its bare address: a choice made in the
+# address (the venue screen's leagues and mode) must never let more callers in. ``{soccer}`` and
+# ``{rescue}`` stand for the world's leagues of that sport.
+QUERIES: dict[str, tuple[str, ...]] = {
+    "tournament:venue_screen": (
+        "mode=rotate&leagues={soccer},{rescue}",
+        "mode=combined&leagues={soccer}",
+    ),
+}
+
 # PublicOrMemberMixin pages whose POST is gated inline on a capability in the page's league
 # (they do not use ``required_caps``). Anyone lacking it, a visitor included, gets a 403 (or the
 # 404 of a closed page). A value may be

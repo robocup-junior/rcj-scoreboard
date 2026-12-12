@@ -581,6 +581,11 @@ fieldset:disabled .score-reset { display: none; }
 /* The pick list's panel sits in the panel's flow, so the panel's overflow never clips it. */
 .team-finder { overflow: visible; }
 
+/* The venue screen chooser (calendar/_screen_chooser.html): leagues, mode, then the button. */
+.screen-chooser { display: grid; gap: 8px; max-width: 28rem; }
+.screen-chooser .form-label { margin-bottom: 2px; }
+.panel:has(.screen-chooser) { overflow: visible; }
+
 .pub-league-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));

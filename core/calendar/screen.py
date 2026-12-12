@@ -66,10 +66,54 @@ def _pages(days, now, interviews):
     return []
 
 
-def slides(data, now, panel):
+def _of_league(days, league):
+    """Only the rows of ``league``: its matches and runs, and the calendar items touching it."""
+    return [
+        {
+            "day": day["day"],
+            "rows": [
+                row
+                for row in day["rows"]
+                if (
+                    league.pk in row["data"].get("touches", ())
+                    if row["kind"] == "event"
+                    else row["data"]["league"] == league.pk
+                )
+            ],
+        }
+        for day in days
+    ]
+
+
+def _name_leagues(days, leagues):
+    """In one list of several leagues every row names its leagues: a calendar item can touch
+    more than one."""
+    for day in days:
+        for row in day["rows"]:
+            if row["kind"] == "event":
+                touches = row["data"].get("touches", ())
+                row["league"] = " ".join(lg.abbrev for lg in leagues if lg.pk in touches)
+
+
+def _panels(days, now, panel):
     """Interleave busy panels. Skip a panel with nothing left to show."""
-    days = list_days(data)
-    _interview_details(data, days)
     schedule = _pages(days, now, False) if panel != "interviews" else []
     interviews = _pages(days, now, True) if panel != "schedule" else []
     return [page for pair in zip_longest(schedule, interviews) for page in pair if page]
+
+
+def slides(data, now, panel, *, leagues=(), rotate=False):
+    """The pages in turn. With several chosen ``leagues`` either one list of them all
+    (``rotate`` off), or one league per page, the leagues taking turns."""
+    days = list_days(data)
+    _interview_details(data, days)
+    if len(leagues) < 2:
+        return _panels(days, now, panel)
+    if not rotate:
+        _name_leagues(days, leagues)
+        return _panels(days, now, panel)
+    turns = [
+        [{**page, "league": league} for page in _panels(_of_league(days, league), now, panel)]
+        for league in leagues
+    ]
+    return [page for turn in zip_longest(*turns) for page in turn if page]

@@ -34,8 +34,9 @@
 .venue li + li { border-top: 1px solid var(--line); }
 .venue li .mono { color: var(--accent); font-weight: 600; }
 .venue strong { font-weight: 600; font-size: .94em; line-height: 1.12; }
-.venue-label { font-size: .73em; }
-.venue-place { text-align: right; font-size: .85em; }
+/* Field names and league tags are read from across the hall: no smaller than the text around them. */
+.venue-label, .venue-place { font-size: 1.1em; font-weight: 600; }
+.venue-place { text-align: right; }
 .venue footer { margin-top: auto; font-size: max(14px, .68em); }
 .venue-scan { gap: 1.2vw; justify-content: flex-start; font-weight: 600; min-width: 0; }
 .venue-scan .mono { display: block; color: var(--ink-2); overflow-wrap: anywhere; font-weight: 400; margin-top: .3em; }
@@ -44,6 +45,9 @@
 .venue nav { gap: 1.1em; margin-bottom: .7em; }
 .venue nav a { padding: .3em 0; }
 .venue nav [aria-current] { color: var(--ink); font-weight: 600; border-bottom: .15em solid var(--brand-orange); }
+.venue-dots { display: inline-flex; align-items: center; gap: .6em; }
+.venue-dots .dot { display: inline-block; width: .55em; height: .55em; margin-right: .3em; border-radius: 50%; border: .1em solid var(--ink-2); }
+.venue-dots .dot.on { background: var(--brand-orange); border-color: var(--brand-orange); }
 
 @media (max-aspect-ratio: 1/1), (max-width: 680px) {
   .venue { font-size: clamp(16px, 4.5vw, 28px); padding: 16px; gap: 18px; }

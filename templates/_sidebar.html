@@ -1,5 +1,5 @@
 {# Context comes from core.web.context_processors.nav; `tournament` from the scoped view. #}
-{% load wizard_extras %}
+{% load wizard_extras screen_tags %}
 {% with view_name=request.resolver_match.view_name %}
 <div class="side-section">Workspace</div>
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
@@ -142,6 +142,28 @@
     <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
       <span class="icon">📡</span><span>Modules</span>
     </a>
+  {% endif %}
+
+  {% if nav_tournament_leagues and nav_is_staff and not nav_low_role %}
+    <div class="side-sep"></div>
+    <div class="side-section">Displays</div>
+    <div class="side-displays">
+      {% if tournament.is_public %}
+        {# The venue screen (tournament:venue_screen) for the ticked leagues, in a new tab. #}
+        {% screen_chooser nav_tournament_leagues "side-displays" %}
+      {% else %}
+        <p class="muted mb-1">The venue screen opens once the tournament is public.</p>
+      {% endif %}
+      {% if nav_next_matches_leagues %}
+        <details class="side-displays-menu">
+          <summary>Next matches</summary>
+          <a href="{% url 'soccer:next_matches' slug=tournament.slug %}" target="_blank">All Soccer leagues</a>
+          {% for lg in nav_next_matches_leagues %}
+            <a href="{% url 'soccer:league_next_matches' slug=tournament.slug abbrev=lg.abbrev %}" target="_blank">{{ lg.name }} ({{ lg.abbrev }})</a>
+          {% endfor %}
+        </details>
+      {% endif %}
+    </div>
   {% endif %}
 
   {% if nav_sports and nav_is_staff and not nav_low_role %}

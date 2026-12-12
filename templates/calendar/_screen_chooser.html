@@ -1,0 +1,18 @@
+{% load picklist_tags %}{% comment %}
+  The venue screen chooser, rendered by {% screen_chooser %} (core.templatetags.screen_tags) in the
+  sidebar's Displays and the public dashboard's Displays card: which leagues and how, then Open shows
+  tournament:venue_screen in a new tab. The GET link holds the mode and the leagues, so it can be
+  copied to a TV as it is. Nothing ticked: form_checks.js stops the click; the server refuses that
+  link too.
+{% endcomment %}
+<form class="screen-chooser" action="{% url 'tournament:venue_screen' slug=tournament.slug %}" method="get" target="_blank" data-checks data-pl-no-submit>
+  <div data-check="picked" data-check-name="leagues" data-check-message="Tick at least one league.">
+    <span class="form-label">Leagues</span>
+    {% picklist "leagues" leagues|league_abbrev_choices label="Leagues" noun="leagues selected" select_all=True id=chooser_id %}
+  </div>
+  <div>
+    <span class="form-label">Show</span>
+    {% picklist "mode" modes single=True selected=default_mode label="Show" id=chooser_id|add:"-mode" %}
+  </div>
+  <div><button type="submit" class="btn btn-primary">Open</button></div>
+</form>
