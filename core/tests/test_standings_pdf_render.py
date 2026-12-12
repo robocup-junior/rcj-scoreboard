@@ -59,7 +59,10 @@ def test_overflow_repeats_artwork_and_headings_inside_the_selected_box():
             for item in page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT]):
                 x, y, right, top = item.get_bounds()
                 assert 40 <= x < right <= 240
-                assert 260 <= y < top <= 400
+                assert 260 <= y <= top <= 400
+                # PDFium reports zero height for CJK text without a local fallback font.
+                if y == top:
+                    assert not item.get_font().is_embedded
             pages.append(text)
         assert [token for page in pages for token in page.split() if token in names] == names
 
