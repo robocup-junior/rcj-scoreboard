@@ -20,7 +20,7 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
-from core.forms.join import VolunteerForm
+from core.forms.join import JoinLinkForm, VolunteerForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -221,7 +221,12 @@ class JoinView(FormView):
 
     def get_initial(self):
         user = self.request.user
-        return {"first_name": user.first_name, "last_name": user.last_name}
+        person = self.tournament.people.filter(user=user).first()
+        return {
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "token": VolunteerForm.application_token(self.tournament, person),
+        }
 
     def get_form_kwargs(self):
         # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).
@@ -247,6 +252,8 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
+                if not form.check_application(tournament, user):
+                    return self.render_to_response(self.get_context_data(form=form), status=409)
                 if link.approves_at_once:
                     referee = self._join_at_once(form, can, wanted)
                     notify_hosts(
@@ -449,6 +456,23 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
             return self._back(request)
         link = get_object_or_404(tournament.join_links, pk=self.kwargs["pk"])
         if action == "save":
+            form = JoinLinkForm(
+                request.POST,
+                instance=link,
+                role_groups=link_role_groups(tournament, request.user, link),
+            )
+            if form.stale:
+                return render(
+                    request,
+                    "crud/conflict.html",
+                    {
+                        "form": form,
+                        "latest_url": reverse(
+                            "tournament:join_link_edit", args=[tournament.slug, link.pk]
+                        ),
+                    },
+                    status=409,
+                )
             fields = self._fields(request)
             if fields is not None:
                 roles = fields.pop("roles", None)

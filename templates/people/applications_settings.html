@@ -10,6 +10,7 @@
 {% card title="Who may decide applications" id="applications-deciders" %}
   <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
     {% csrf_token %}
+    {{ decision_switch.token }}
     <input type="hidden" name="fields" value="volunteers_may_decide_requests">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <p class="form-text mt-0">Organizers and the committees of the wished leagues' sports always may.</p>

@@ -5,6 +5,8 @@
   review_counts.js), When you can help, Anything else, then the action row. Needs ``form``;
   ``submit_label`` and ``cancel_url`` name the buttons. {% endcomment %}
 {% include "_error_summary.html" with title="Not sent" intro="Fix the problems below and send again." %}
+{{ form.token }}
+{% if form.stale %}<fieldset disabled>{% endif %}
 {# Before the card scripts, which defer in order and call it: any page that can show either card. #}
 <script src="{% static 'js/card_notice.js' %}" defer></script>
 
@@ -42,3 +44,4 @@
   <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
 </div>
 <p class="form-text" data-marker-notice>{% include "people/_marker_notice.txt" %}</p>
+{% if form.stale %}</fieldset>{% endif %}

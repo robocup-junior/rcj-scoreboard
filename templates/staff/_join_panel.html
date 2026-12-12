@@ -5,6 +5,7 @@
     <p class="text-muted" data-join-panel>Pick how people get into this tournament. Adding people right away is optional: <a href="{% url 'tournament:person_create' slug=tournament.slug %}">add a person</a>, or let them join.</p>
     <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}" data-join-settings>
       {% csrf_token %}
+      {{ join_panel.application_switch.token }}
       <input type="hidden" name="fields" value="accept_volunteer_requests">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
@@ -58,6 +59,7 @@
 {% card title="Approvals" id="join-approvals" %}
     <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}" data-join-settings>
       {% csrf_token %}
+      {{ join_panel.visibility_switch.token }}
       <input type="hidden" name="fields" value="show_join_link_to_members">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members</label></div>

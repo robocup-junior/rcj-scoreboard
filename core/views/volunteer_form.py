@@ -152,11 +152,12 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def get_initial(self):
         user, person = self.request.user, self.person
+        token = VolunteerForm.application_token(self.tournament, person)
         if person is None or person.status == Person.Status.APPLIED:
-            return {"first_name": user.first_name, "last_name": user.last_name}
+            return {"first_name": user.first_name, "last_name": user.last_name, "token": token}
         # Asking again (after a decline, or changing an approved application) starts from what
         # they sent last time.
-        initial = {"first_name": person.first_name, "last_name": person.last_name}
+        initial = {"first_name": person.first_name, "last_name": person.last_name, "token": token}
         initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
         initial.update(availability_initial(day_picks(person)), **card_initial(person))
@@ -204,6 +205,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 if tournament.people.filter(user=user, status=Person.Status.APPLIED).exists():
                     # A double submit: the first POST already left the application.
                     return redirect("tournament:volunteer_form", slug=tournament.slug)
+                if not form.check_application(tournament, user):
+                    return self.render_to_response(self.get_context_data(form=form), status=409)
                 person = record_application(
                     tournament,
                     user,
