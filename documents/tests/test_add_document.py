@@ -276,7 +276,8 @@ def test_the_document_and_template_editors_share_their_fields(client, tournament
     tmpl = client.get(
         reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
     ).context["form"]
-    shared = [f for f in doc.ORDER if f != "default_deadline"]
+    # The scoring graph is chosen on a document, not on its template (spec decision 11).
+    shared = [f for f in doc.ORDER if f not in ("default_deadline", "scoring_graph")]
     assert [f for f in tmpl.ORDER if f not in ("audience", "year")] == shared
     for name in shared:
         assert (doc[name].label, doc[name].field.__class__) == (

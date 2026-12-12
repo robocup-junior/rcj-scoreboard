@@ -1,13 +1,14 @@
 """The Interviews tab of each sport's Ranking page: per interview, each team's
-interview result (``interviews.scoring``) and how many of its interviewers have scored."""
+interview result (its scoring graph) and how many of its interviewers have scored."""
 
 from collections import Counter
 
+from documents.graphs.rubric import scores_for_interview
 from documents.ranking_page import RankingPageMixin
 from documents.scoring import document_max_points
 from interviews.models import Interview, InterviewAssignment
 from interviews.ranking import HUNDRED
-from interviews.scoring import compute_interview_scores, counting_scores_qs
+from interviews.scoring import counting_scores_qs
 
 
 class InterviewsTabMixin(RankingPageMixin):
@@ -33,7 +34,7 @@ class InterviewsTabMixin(RankingPageMixin):
             )
         )
         scored = Counter(counting_scores_qs(interview).values_list("team_id", flat=True))
-        results = compute_interview_scores(interview)
+        results = scores_for_interview(interview)
         rows = []
         for team in league.teams.order_by("name"):
             result = results[team.pk]

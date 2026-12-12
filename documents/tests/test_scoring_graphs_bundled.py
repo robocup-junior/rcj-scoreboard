@@ -9,6 +9,7 @@ import pytest
 from core.rule_graph import check, dryrun, model
 from core.rule_graph.evaluate import evaluate_scores
 from documents.graphs import bundled
+from documents.graphs.rubric import read_breakdown
 
 F = Fraction
 
@@ -91,6 +92,25 @@ INTERVIEW = "Interview · trimmed average per question"
 )
 def test_rubric_graph_scores(name, form_value, percent, expected):
     assert rubric_score(name, form_value, percent) == expected
+
+
+def test_the_breakdown_reads_each_questions_combined_score_and_the_score_before_the_penalty():
+    run = {
+        # Five reviewers trim the 1 and the 10: (2 + 3 + 4) / 3; two reviewers: (6 + 6) / 2.
+        "form": form(([1, 2, 3, 4, 10], 10), ([6, 6], 10)),
+        "percent": F(50),
+    }
+    outputs = {}
+    score = evaluate_scores(GRAPHS[TRIMMED], {1: run}, node_outputs=outputs)[1]
+    assert score == F(9, 2)  # (3 + 6) less 50%
+    assert read_breakdown(GRAPHS[TRIMMED], outputs[1]) == {
+        "averages": [3, 6],
+        "before_penalty": 9,
+    }
+    # The interview graph has no penalty.
+    outputs = {}
+    evaluate_scores(GRAPHS[INTERVIEW], {1: {"form": run["form"]}}, node_outputs=outputs)
+    assert read_breakdown(GRAPHS[INTERVIEW], outputs[1])["before_penalty"] is None
 
 
 def overall(graph, **parts):

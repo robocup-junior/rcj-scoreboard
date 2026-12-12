@@ -52,3 +52,35 @@ def advanceable(tournament, league):
         return target
 
     return make
+
+
+@pytest.fixture
+def places(monkeypatch):
+    """Set the gameplay places the Overall graph reads: ``places({team.pk: place})``."""
+    from documents.graphs import overall
+
+    def set_places(by_team):
+        monkeypatch.setattr(overall, "gameplay_places", lambda league: dict(by_team))
+
+    return set_places
+
+
+@pytest.fixture
+def own_graph():
+    """Save the league's own Soccer Overall graph, built from its parts now (so make its
+    documents first): ``own_graph(league, maxima=..., scoring=...)`` as ``bundled.overall_graph``."""
+    from documents.graphs import bundled, overall
+    from documents.models import RankingSettings, ScoringGraph
+
+    def save(league, **kwargs):
+        graph = bundled.overall_graph("soccer", overall.parts_of(league), **kwargs)
+        row = ScoringGraph.objects.create(
+            tournament=league.tournament,
+            kind=ScoringGraph.Kind.OVERALL,
+            year=bundled.YEAR,
+            name=f"{league.abbrev} Overall",
+            definition=graph,
+        )
+        RankingSettings.objects.update_or_create(league=league, defaults={"scoring_graph": row})
+
+    return save

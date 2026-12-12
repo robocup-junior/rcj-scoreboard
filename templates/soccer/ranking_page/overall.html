@@ -7,27 +7,8 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" ranking=card.ranking %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">The award total in points: gameplay (Table 1) + documents + the interview, sportsmanship and community scores entered here. When the league's interview counts toward the ranking, its score is computed from the interviewers' scores, scaled to the interview maximum; a score entered here overrides it, and clearing it returns to the computed one. Ties go to the better gameplay place. A team with no gameplay place, no scored document or no interview score counts 0 for it and is marked incomplete.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">The award total in points: gameplay (Table 1) + documents + the interview, sportsmanship and community scores entered here. Table 1, the weights and the highest score of each entered score are set in the Overall graph below. When the league's interview counts toward the ranking, its score is computed from the interviewers' scores, scaled to the interview maximum; a score entered here overrides it, and clearing it returns to the computed one. Ties go to the better gameplay place. A team with no gameplay place, no scored document or no interview score counts 0 for it and is marked incomplete.</p>{% endif %}
   {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
-  <form method="post" id="rank-max-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Highest scores of {{ card.league.abbrev }}">{% csrf_token %}
-    <input type="hidden" name="action" value="save_maxima">
-    <input type="hidden" name="league" value="{{ card.league.pk }}">
-    <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
-      <div class="d-flex flex-wrap gap-3 align-items-end">
-        <div>
-          <label class="form-label" for="rank-max-{{ pk }}-documents">Documents (up to)</label>
-          <input class="form-control form-control-sm doc-weight" id="rank-max-{{ pk }}-documents" type="number" step="0.01" min="0.01" max="1000" name="max_documents" value="{{ ranking.maxima.documents|floatformat:'-2u' }}">
-        </div>
-        {% for key, label, maximum in card.maxima %}
-        <div>
-          <label class="form-label" for="rank-max-{{ pk }}-{{ key }}">{{ label }} (up to)</label>
-          <input class="form-control form-control-sm doc-weight" id="rank-max-{{ pk }}-{{ key }}" type="number" step="0.01" min="0.01" max="1000" name="max_{{ key }}" value="{{ maximum|floatformat:'-2u' }}">
-        </div>
-        {% endfor %}
-        {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>{% endif %}
-      </div>
-    </fieldset>
-  </form>
   <form method="post" id="rank-scores-{{ pk }}" data-rank-form aria-label="Scores of {{ card.league.abbrev }}">{% csrf_token %}
     <input type="hidden" name="action" value="save_scores">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
@@ -82,7 +63,8 @@
       </tbody>
     </table>
   </div>
-  <p class="muted small mb-0" data-tie-rule>Ties: better gameplay place. A team that is incomplete or has a total of 0 has no rank.</p>
+  <p class="muted small mb-3" data-tie-rule>Ties: better gameplay place. A team that is incomplete or has a total of 0 has no rank.</p>
+  {% include "ranking/_scoring_graph_card.html" with graph=card.graph %}
 {% endcard %}
 {% endwith %}
 {% endfor %}

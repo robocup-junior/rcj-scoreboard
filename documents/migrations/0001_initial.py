@@ -77,7 +77,6 @@ class Migration(migrations.Migration):
             name='Document',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('ranking_weight', models.DecimalField(blank=True, decimal_places=2, max_digits=5, null=True)),
                 ('name', models.CharField(blank=True, default='', max_length=120)),
                 ('description', models.TextField(blank=True, default='')),
                 ('requirement', models.CharField(choices=[('required', 'Required'), ('optional', 'Optional'), ('off', 'Off')], default='optional', max_length=10)),
@@ -106,9 +105,6 @@ class Migration(migrations.Migration):
             name='RankingSettings',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('documents_mode', models.CharField(choices=[('weighted', 'Weighted'), ('sum', 'Sum of points')], default='weighted', max_length=10)),
-                ('normalize_to_best', models.BooleanField(default=False)),
-                ('overall', models.JSONField(blank=True, default=dict)),
                 ('league', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='ranking_settings', to='core.league')),
             ],
         ),

@@ -22,11 +22,6 @@ DOCUMENT_QUESTION_TYPES = frozenset(
 #: the others keep their fixed per-type rules.
 DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip", "file"})
 
-#: Below this many reviewers who scored a given question, compute_document_scores
-#: falls back to a plain average; at or above it, the single highest and single
-#: lowest raw score are dropped before averaging (an "Olympic trim").
-MINIMUM_REVIEWER = 5
-
 #: ``question_id`` is stored in ``CharField(max_length=64)`` columns
 #: (``SubmissionFile``/``SubmissionImage``) -- longer ids would pass on SQLite
 #: and fail with a DataError on PostgreSQL, so the shape validators reject

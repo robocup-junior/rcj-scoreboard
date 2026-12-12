@@ -1,7 +1,7 @@
 """The Rescue Ranking page: Overall, Runs, Documents and Interviews, per league.
 
-Committee and host only (``league.configure``). Overall weighs the run stages, the Technical
-Challenge, documents and interviews (``rescue.ranking_overall``) and publishes the result;
+Committee and host only (``league.configure``). Overall orders the teams by the league's Overall graph
+(``rescue.ranking_overall``) and publishes the result;
 Runs sets how many runs count, how to aggregate them, and which rounds are public
 (``rescue.publishing``). Documents and Interviews are shared tabs.
 """
@@ -23,7 +23,8 @@ from rescue.publishing import (
     stage_rounds,
 )
 from rescue.ranking import compute_ranking
-from rescue.ranking_overall import compute_overall, parts_of, save_weights, stage_key, stages_of
+from rescue.ranking_overall import compute_overall
+from rescue.ranking_stages import stage_key, stages_of
 
 TABS = (
     ("overall", "Overall", "rescue:ranking_overall"),
@@ -47,13 +48,11 @@ class OverallView(_RescueRanking):
         ctx = super().get_context_data(**kwargs)
         cards = []
         for league in self.filtered(ctx):
-            overall = compute_overall(league)
-            total = sum((part.weight for part in overall.parts), start=0)
             cards.append(
                 {
                     "league": league,
-                    "overall": overall,
-                    "total": total,
+                    "overall": compute_overall(league),
+                    "graph": self.overall_graph_card(league),
                     "published": overall_published(league),
                 }
             )
@@ -68,11 +67,7 @@ class OverallView(_RescueRanking):
                 None,
                 "Overall ranking published." if published else "Overall ranking unpublished.",
             )
-        if action != "save_overall" or league is None:
-            raise Http404
-        error = save_weights(league, request.POST)
-        weights = sum(part.weight for part in parts_of(league))
-        return error, f"Weights: {weights.normalize():f}% \u2713"
+        raise Http404
 
 
 def _publishing_prefix(league) -> str:

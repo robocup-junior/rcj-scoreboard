@@ -8,7 +8,6 @@ from core.activity.audit import audit_register
 from documents.models.blocks import (
     DOCUMENT_FILE_QUESTION_TYPES,
     DOCUMENT_QUESTION_TYPES,
-    MINIMUM_REVIEWER,
     QUESTION_ID_MAX_LENGTH,
     UPLOAD_PATH_QUESTION_ID_CHARS,
     validate_blocks_shape,
@@ -50,7 +49,6 @@ __all__ = [
     "DOCUMENT_FILE_QUESTION_TYPES",
     "DOCUMENT_QUESTION_TYPES",
     "MAX_REVIEW_COUNT",
-    "MINIMUM_REVIEWER",
     "QUESTION_ID_MAX_LENGTH",
     "UPLOAD_PATH_QUESTION_ID_CHARS",
     "CabinetFile",

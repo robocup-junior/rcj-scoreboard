@@ -1,4 +1,4 @@
-"""Helpers shared between tests, moved out of ``test_scoring``."""
+"""Helpers shared between tests: a counting document with scored reviews."""
 
 from django.utils import timezone
 
@@ -13,13 +13,11 @@ from documents.tests.factories import (
 )
 
 
-def _scored_document(league, name, weight, scores_by_team, *, counts=True, **fields):
+def _scored_document(league, name, scores_by_team, *, counts=True, **fields):
     """A counting document with one 0-10 question; ``scores_by_team`` is ``{team: rating}``, one
     reviewer scoring every team."""
     fields.setdefault("requirement", "required")
-    document = DocumentFactory(
-        league=league, name=name, counts_toward_ranking=counts, ranking_weight=weight, **fields
-    )
+    document = DocumentFactory(league=league, name=name, counts_toward_ranking=counts, **fields)
     block = ReviewBlockFactory(document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     reviewer = ReviewerFactory(league=league)

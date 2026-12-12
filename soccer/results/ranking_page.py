@@ -1,11 +1,12 @@
 """The Soccer Ranking page: Overall, Matches, Documents and Interviews, per league.
 
-Committee and host only (``league.configure``). Overall is the award total in points (gameplay
-Table 1 points + documents + the interview, sportsmanship and community scores, which are entered
-here; the interview is computed from the league's interview, and a score entered here overrides
-it); Matches is the gameplay place and its Table 1 points, with the Table 1 settings; Documents
-and Interviews are the shared tabs (``documents.ranking_page``, ``interviews.ranking_page``). One
-ranking: ``soccer.results.award_ranking``.
+Committee and host only (``league.configure``). Overall is the award total in points, from the
+league's Overall graph (gameplay Table 1 points + documents + the interview, sportsmanship and
+community scores, which are entered here; the interview is computed from the league's interview,
+and a score entered here overrides it); Matches is the gameplay place and its Table 1 points;
+Table 1 and the highest scores are set in the Overall graph. Documents and Interviews are the
+shared tabs (``documents.ranking_page``, ``interviews.ranking_page``). One ranking:
+``soccer.results.award_ranking``.
 """
 
 from contextlib import nullcontext
@@ -21,11 +22,11 @@ from core.archive import lock_tournament
 from core.models import League
 from core.roles import Sport
 from documents.conflicts import conflict_reasons
-from documents.ranking import POINTS_LIMIT, parse_amount, settings_of
+from documents.graphs import overall
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
 from soccer.models import AwardScore
-from soccer.results.award_ranking import DEFAULT_MAXIMA, award_ranking, maxima_for, scoring_for
+from soccer.results.award_ranking import award_ranking, maxima_of
 
 TABS = (
     ("overall", "Overall", "soccer:ranking_overall"),
@@ -100,43 +101,36 @@ class OverallView(_SoccerRanking):
                 }
                 for row in ranking.rows
             ]
-            maxima = [(c.value, c.label, ranking.maxima[c.value]) for c in AwardScore.Criterion]
-            cards.append({"league": league, "ranking": ranking, "rows": rows, "maxima": maxima})
+            maxima = [
+                (c.value, c.label, ranking.maxima[c.value])
+                for c in AwardScore.Criterion
+                if c.value in ranking.maxima
+            ]
+            cards.append(
+                {
+                    "league": league,
+                    "ranking": ranking,
+                    "rows": rows,
+                    "maxima": maxima,
+                    "graph": self.overall_graph_card(league),
+                }
+            )
         ctx["cards"] = cards
         return ctx
 
     def act(self, request, action, league):
         if league is None:
             raise Http404
-        if action == "save_maxima":
-            return self.save_maxima(request, league), "Saved"
         if action == "save_scores":
             return self.save_scores(request, league)
         return super().act(request, action, league)
-
-    @staticmethod
-    def save_maxima(request, league) -> str | None:
-        """The highest score of the documents and of each hand-entered criterion."""
-        stored = {}
-        for part in DEFAULT_MAXIMA:
-            raw = request.POST.get(f"max_{part}")
-            if raw is None:
-                continue
-            value = parse_amount(raw, high=POINTS_LIMIT)
-            if value is None or value <= 0:
-                return f"The maxima must be numbers above 0 and up to {POINTS_LIMIT:g}."
-            stored[part] = str(value)
-        settings = settings_of(league)
-        settings.overall = {**settings.overall, **stored}
-        settings.save()
-        return None
 
     def save_scores(self, request, league):
         """The hand-entered scores: the form posts every cell, only the changed ones are written,
         and a cell somebody else changed meanwhile is reported and kept. A reviewer cannot score a
         team they have a conflict of interest with; a host is not bound by it, but the audit entry
         notes it."""
-        maxima = maxima_for(league)
+        maxima = maxima_of(overall.graph_of(league))
         teams = {team.pk: team for team in league.teams.all()}
         conflicts = conflict_reasons(request.user, league, list(teams.values()))
         blocked = not self.staff.everything
@@ -144,7 +138,7 @@ class OverallView(_SoccerRanking):
         for team_id, team in teams.items():
             if team_id in conflicts and blocked:
                 continue
-            for criterion in AwardScore.Criterion.values:
+            for criterion in maxima:
                 name = f"score_{team_id}_{criterion}"
                 if name not in request.POST:
                     continue
@@ -211,44 +205,19 @@ class MatchesView(_SoccerRanking):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        scoring = scoring_for(self.tournament)
-        ctx["scoring"] = scoring
-        ctx["top_points_text"] = ", ".join(f"{p:g}" for p in scoring["top_points"])
         ctx["cards"] = [
-            {"league": league, "ranking": award_ranking(league)} for league in self.filtered(ctx)
+            {
+                "league": league,
+                "ranking": award_ranking(league),
+                "graph": self.overall_graph_card(league),
+            }
+            for league in self.filtered(ctx)
         ]
         return ctx
 
-    def act(self, request, action, league):
-        if action != "save_table1":
-            raise Http404
-        current = scoring_for(self.tournament)
-        try:
-            top = [
-                Decimal(p.strip())
-                for p in request.POST.get("top_points", "").split(",")
-                if p.strip()
-            ]
-            base = Decimal(request.POST.get("base", current["base"]))
-        except InvalidOperation:
-            return "Points must be numbers, the first places comma-separated.", ""
-        if not base.is_finite() or not all(p.is_finite() for p in top):
-            return "Points must be numbers, the first places comma-separated.", ""
-        if base < 0 or any(p < 0 for p in top):
-            return "Points cannot be negative.", ""
-        if base > POINTS_LIMIT or any(p > POINTS_LIMIT for p in top):
-            return f"Points cannot be above {POINTS_LIMIT:g}.", ""
-        stored = dict(self.tournament.award_scoring or {})
-        stored["top_points"] = [float(p) for p in top] or [float(p) for p in current["top_points"]]
-        stored["base"] = float(base)
-        self.tournament.award_scoring = stored
-        self.tournament.save(update_fields=["award_scoring"])
-        return None, "Saved"
-
 
 class DocumentsView(DocumentsTabMixin, _SoccerRanking):
-    def documents_max(self, league):
-        return maxima_for(league)["documents"]
+    pass
 
 
 class InterviewsView(InterviewsTabMixin, _SoccerRanking):

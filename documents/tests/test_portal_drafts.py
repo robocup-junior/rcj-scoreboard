@@ -14,8 +14,8 @@ from django.utils import timezone
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
 from documents.forms import DocumentFileUploadForm
+from documents.graphs.rubric import scores_for_document
 from documents.models import Document, Submission, SubmissionFile
-from documents.scoring import compute_document_scores
 from documents.submissions import missing_documents, submission_rows
 from documents.submit import status_of
 from documents.tests.factories import (
@@ -314,7 +314,6 @@ def test_a_draft_only_team_is_not_on_my_reviews_nor_its_files_served(client, tea
 def test_score_and_status_ignore_drafts(client, team, config, contact):
     other = TeamFactory(league=team.league, name="Bravo")
     config.counts_toward_ranking = True
-    config.ranking_weight = 100
     config.save()
     block = ReviewBlockFactory(document=config, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
@@ -333,7 +332,7 @@ def test_score_and_status_ignore_drafts(client, team, config, contact):
             submitted_at=timezone.now(),
         )
 
-    scores = compute_document_scores(config)
+    scores = scores_for_document(config)
     rows = {r.team.name: r for r in submission_rows(team.league.tournament, [team.league])}
 
     assert scores[team.pk]["reviewed"] is True and scores[other.pk]["reviewed"] is False

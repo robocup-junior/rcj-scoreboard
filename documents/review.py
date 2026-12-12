@@ -34,6 +34,7 @@ from core.roles import Cap
 from core.web.nav import safe_next_url
 from documents.blocks import render_blocks
 from documents.conflicts import is_conflicted
+from documents.graphs.rubric import breakdowns
 from documents.models import (
     Document,
     Review,
@@ -53,13 +54,7 @@ from documents.review_todo import (
     review_state,
     rows_for,
 )
-from documents.scoring import (
-    allowed_scores,
-    is_scored,
-    penalty_multiplier,
-    question_average,
-    question_top,
-)
+from documents.scoring import allowed_scores, is_scored, question_top
 from documents.submissions import ReviewerProgress
 
 
@@ -604,8 +599,8 @@ class ReviewConflictView(_ReviewTeamMixin, View):
 
 class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
     """The organizers' read-only "Open" page of one team's hand-in: the newest submitted version
-    beside a table of every reviewer's scores (one column each, plus the average of the reviews
-    that count) and comments. Reviews that do not count (a declared conflict, an unassigned or
+    beside a table of every reviewer's scores (one column each, and the document's score from its
+    scoring graph) and comments. Reviews that do not count (a declared conflict, an unassigned or
     removed reviewer) stay visible, greyed with the reason. Writes nothing; only for a team that
     handed in."""
 
@@ -622,7 +617,9 @@ class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
             ReviewBlock.objects.filter(document=self.config).prefetch_related("questions")
         )
         columns = self._columns(team, submission, blocks)
-        score_blocks, overall = _score_table(blocks, columns)
+        counted = any(column["counts"] for column in columns)
+        result = breakdowns(self.config)[team.pk] if counted else None
+        score_blocks, overall = _score_table(blocks, columns, result and result["averages"])
         outline = []
         answer_blocks = render_blocks(self.config, submission, newest)
         for block in answer_blocks:
@@ -643,7 +640,7 @@ class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
                 "columns": columns,
                 "score_blocks": score_blocks,
                 "overall": overall,
-                "totals": _totals_row(columns, blocks, submission),
+                "totals": _totals_row(columns, blocks, result, submission),
                 "status_url": _status_url(self),
             },
         )
@@ -723,11 +720,12 @@ def _decimal(raw):
     return None if raw in (None, "") else Decimal(str(raw))
 
 
-def _score_table(blocks, columns):
+def _score_table(blocks, columns, averages):
     """``(blocks, overall)`` for the scores table: per block its questions (a cell per column
-    and the average of the counting reviews that answered) and the comments on it, in column
-    order; ``overall`` is the overall comments."""
+    and the question's combined score from the document's graph, ``averages`` in rubric order or
+    ``None``) and the comments on it, in column order; ``overall`` is the overall comments."""
     score_blocks = []
+    asked = 0
     for block in blocks:
         questions = []
         for question in block.questions.all():
@@ -740,16 +738,15 @@ def _score_table(blocks, columns):
                         "uncounted": bool(column["reason"]),
                     }
                 )
-            # The same trimmed mean as the scores of the ranking (``documents.scoring``).
-            ratings = _counted_ratings(question, columns)
             questions.append(
                 {
                     "question": question,
                     "cells": cells,
-                    "average": question_average(ratings) if ratings else None,
+                    "average": averages[asked] if averages else None,
                     "top": question_top(question),
                 }
             )
+            asked += 1
         comments = [
             (column["name"], text, bool(column["reason"]))
             for column in columns
@@ -764,21 +761,11 @@ def _score_table(blocks, columns):
     return score_blocks, overall
 
 
-def _counted_ratings(question, columns) -> list[Decimal]:
-    """The ratings of ``question`` in the reviews that count (as ``scoring`` reads them)."""
-    return [
-        value
-        for column in columns
-        if column["counts"]
-        and (value := _decimal(column["scores"].get(str(question.pk)))) is not None
-    ]
-
-
-def _totals_row(columns, blocks, submission) -> dict:
+def _totals_row(columns, blocks, result, submission) -> dict:
     """Each column's total (the sum of its scores to this document's questions; ``None`` with no
-    score) and the points as Status shows them: the sum of the questions' trimmed averages (each at
-    most the question's top) after the team's late penalty (``None`` when no review counts);
-    ``raw`` is the sum before the penalty and ``penalty`` the percent taken off."""
+    score) and the team's points as Status shows them: what the document's scoring graph gives
+    (``result``: its ``breakdowns`` row; ``None`` when no review counts), with the score before the
+    late penalty when the graph has a penalty."""
     questions = [q for block in blocks for q in block.questions.all()]
     cells = []
     for column in columns:
@@ -791,17 +778,15 @@ def _totals_row(columns, blocks, submission) -> dict:
                 "uncounted": bool(column["reason"]),
             }
         )
-    if not any(column["counts"] for column in columns):
+    if result is None:
         return {"cells": cells, "average": None}
-    raw = sum(
-        (min(question_average(_counted_ratings(q, columns)), question_top(q)) for q in questions),
-        Decimal(0),
-    )
     return {
         "cells": cells,
-        "average": raw * penalty_multiplier(submission),
-        "raw": raw,
-        "penalty": submission.penalty_percent,
+        "average": result["score"],
+        "raw": result["before_penalty"],
+        "penalty": submission.penalty_percent
+        if result["before_penalty"] not in (None, result["score"])
+        else 0,
     }
 
 

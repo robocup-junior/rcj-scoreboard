@@ -23,9 +23,9 @@ from core.web.saved_filters import (
     sport_key,
 )
 from documents.conflicts import conflict_reasons
+from documents.graphs.rubric import breakdowns
 from documents.hub import DocumentsTabMixin
 from documents.models import (
-    MINIMUM_REVIEWER,
     Document,
     Review,
     ReviewAssignment,
@@ -37,7 +37,7 @@ from documents.models import (
 )
 from documents.nav import STATUS_LIST, STATUS_REVIEWERS_LIST
 from documents.review_todo import review_state
-from documents.scoring import is_scored, penalty_multiplier, question_average, question_top
+from documents.scoring import is_scored, question_top
 from documents.submit import status_of
 
 STATUSES = (
@@ -104,12 +104,11 @@ class SubmissionRow:
     deadline: object
     handed_in_at: object
     reviewers: list[ReviewerProgress] = field(default_factory=list)
-    #: The points of the counted reviews as ``documents.scoring`` computes them, after the late
-    #: penalty (a trimmed mean
-    #: per question from ``MINIMUM_REVIEWER`` reviews, summed; None: no counted review), out of
-    #: ``max_points``, the most the document's rubric can give.
+    #: The points the document's scoring graph gives the counted reviews (None: no counted
+    #: review), out of ``max_points``, the most the document's rubric can give.
     points: Decimal | None = None
-    #: The points before the penalty, and the penalty (percent) taken off them.
+    #: The points before the late penalty, when the graph has a penalty (else None), and the
+    #: penalty (percent) taken off them.
     raw_points: Decimal | None = None
     penalty_percent: int = 0
     reviews_counted: int = 0
@@ -120,12 +119,6 @@ class SubmissionRow:
     unsubmitted_changes: bool = False
     #: The organizer's read-only view of the hand-in (empty until the team handed in).
     open_url: str = ""
-
-    @property
-    def trimmed(self) -> bool:
-        """The highest and lowest rating per question were dropped (``MINIMUM_REVIEWER`` or more
-        counted reviews)."""
-        return self.reviews_counted >= MINIMUM_REVIEWER
 
     @property
     def handed_in(self) -> bool:
@@ -147,22 +140,6 @@ class SubmissionRow:
 
 
 _NO_REVIEW = ReviewFacts({}, None, {})
-
-
-def document_points(score_maps, question_tops) -> Decimal:
-    """A hand-in's points before the late penalty, as ``documents.scoring`` gives them: per
-    question the trimmed mean of the counted reviews' scores (``question_average``), at most
-    the question's top (``question_tops``: ``{question id: top}``), summed."""
-    return sum(
-        (
-            min(
-                question_average([Decimal(str(s[q])) for s in score_maps if is_scored(s.get(q))]),
-                top,
-            )
-            for q, top in question_tops.items()
-        ),
-        Decimal(0),
-    )
 
 
 class _ReviewerProgressIndex:
@@ -322,26 +299,29 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
         return facts.counts and (league_of[document_of[key[0]]], key[1]) in holders
 
     reviewed = {key[0] for key, facts in reviews.items() if counts(key, facts)}
-    # Each document's question ids and the most its rubric can give.
-    question_tops = defaultdict(dict)
+    # The most each document's rubric can give.
     max_points = defaultdict(Decimal)
     for question in ReviewQuestion.objects.filter(
         review_block__document__in=configs
     ).select_related("review_block"):
-        question_tops[question.review_block.document_id][str(question.pk)] = question_top(question)
         max_points[question.review_block.document_id] += question_top(question)
-    ratings = defaultdict(list)  # submission pk -> the counted reviews' scores
+    counted_reviews = defaultdict(int)  # submission pk -> how many counted reviews
     for key, facts in reviews.items():
         if counts(key, facts):
-            ratings[key[0]].append(facts.scores or {})
+            counted_reviews[key[0]] += 1
+    scored_configs = {
+        config_pk for (config_pk, _team), d in documents.items() if counted_reviews[d.pk]
+    }
+    graph_scores = {c.pk: breakdowns(c) for c in configs if c.pk in scored_configs}
     index = _ReviewerProgressIndex(configs, teams, reviews) if with_reviewers else None
     rows = []
     for config in configs:
         for team in teams[config.league_id]:
             document = documents.get((config.pk, team.pk))
-            counted = ratings.get(document.pk, []) if document else []
-            raw_points = document_points(counted, question_tops[config.pk]) if counted else None
-            points = raw_points * penalty_multiplier(document) if counted else None
+            counted = counted_reviews[document.pk] if document else 0
+            result = graph_scores[config.pk][team.pk] if counted else None
+            points = result["score"] if result else None
+            raw_points = result["before_penalty"] if result else None
             progress, changed = None, False
             if document is not None:
                 state = status_of(document)
@@ -370,8 +350,10 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
                     reviewers=index.progress(config, team, document) if index else [],
                     points=points,
                     raw_points=raw_points,
-                    penalty_percent=document.penalty_percent if document and counted else 0,
-                    reviews_counted=len(counted),
+                    penalty_percent=document.penalty_percent
+                    if raw_points not in (None, points)
+                    else 0,
+                    reviews_counted=counted,
                     max_points=max_points[config.pk],
                     draft_progress=progress,
                     unsubmitted_changes=changed,

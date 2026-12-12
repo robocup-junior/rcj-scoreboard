@@ -6,11 +6,10 @@ A sport's page (``rescue.ranking_page``, ``soccer.results.ranking_page``) sets `
 archived tournament is read-only (``core.archive.locks_tournament``).
 """
 
-from decimal import Decimal
-
 from django.contrib import messages
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.functional import cached_property
 
 from core.archive import locks_tournament
@@ -27,8 +26,9 @@ from core.web.saved_filters import (
     sport_key,
 )
 from core.web.ui import tab_items
-from documents.ranking import documents_part, save_documents_settings, settings_of
-from documents.scoring import effective_weights, weights_text
+from documents.graphs import overall, rubric
+from documents.models import ScoringGraph
+from documents.scoring import counting_documents
 
 
 class RankingPageMixin(CapabilityRequiredMixin):
@@ -89,18 +89,38 @@ class RankingPageMixin(CapabilityRequiredMixin):
 
     def act(self, request, action, league) -> tuple[str | None, str]:
         """Do the POST ``action`` on ``league``: ``(error or None, confirmation text)``. A sport
-        adds its own actions; the Documents tab's is here."""
-        if action == "save_documents" and league is not None:
-            return save_documents_settings(league, request.POST), self.documents_text(league)
+        adds its own actions."""
         raise Http404
 
-    @staticmethod
-    def documents_text(league) -> str:
-        """The confirmation next to the weights: ``Weights: 100% ✓``."""
-        if not documents_part(league).weighted:
-            return "Saved"
-        weights = effective_weights(league)
-        return weights_text(sum(weights.values(), Decimal(0))) if weights else "Saved"
+    def overall_graph_card(self, league) -> dict:
+        """What ``ranking/_scoring_graph_card.html`` shows of the league's Overall graph: its
+        parts with their status, weight and normalization, the problems of the graph and the
+        button that opens its editor."""
+        parts = overall.parts_of(league)
+        graph = overall.graph_of(league)
+        weights = overall.part_weights(graph, parts)
+        status = overall.part_status(league, graph, parts)
+        rows = [
+            {
+                "label": label,
+                "status": text,
+                **vars(weights[parts[i].key] if i < len(parts) else overall.PartWeight()),
+            }
+            for i, (label, text) in enumerate(status)
+        ]
+        return {
+            "league": league,
+            "rows": rows,
+            "problems": [p.message for p in overall.part_problems(graph, parts)],
+            "open_url": reverse(
+                "documents:scoring_graph_open",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "kind": ScoringGraph.Kind.OVERALL,
+                    "pk": league.pk,
+                },
+            ),
+        }
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -119,41 +139,35 @@ class RankingPageMixin(CapabilityRequiredMixin):
 
 
 class DocumentsTabMixin(RankingPageMixin):
-    """The Documents tab: per league the team x document table and the switch that decides how
-    the documents count (Weighted or Sum of points). ``documents_max`` gives the sport's
-    "weighted part scales to N points" (Soccer), or ``None``."""
+    """The Documents tab: per league the team x counting document table (the points each
+    document's scoring graph gives) and the card of the Overall graph, which decides how the
+    documents count in the Overall ranking."""
 
     template_name = "ranking/documents.html"
     active_tab = "documents"
-
-    def documents_max(self, league):
-        return None
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         cards = []
         for league in self.filtered(ctx):
-            part = documents_part(league)
-            maximum = self.documents_max(league)
+            documents = counting_documents(league)
+            scores = {d.pk: rubric.scores_for_document(d) for d in documents}
             cards.append(
                 {
                     "league": league,
-                    "part": part,
-                    "settings": settings_of(league),
-                    "documents_max": maximum,
-                    "rows": sorted(
-                        (
-                            {"team": team, **vars(part.teams[team.pk])}
-                            for team in league.teams.order_by("name")
-                        ),
-                        key=lambda row: -row["value"],
-                    ),
-                    "weights": [
-                        {"document": d, "weight": part.weights[d.pk]} for d in part.documents
+                    "documents": documents,
+                    "graph": self.overall_graph_card(league),
+                    "rows": [
+                        {
+                            "team": team,
+                            "cells": [scores[d.pk][team.pk] for d in documents],
+                            "scored": any(scores[d.pk][team.pk]["reviewed"] for d in documents),
+                        }
+                        for team in league.teams.order_by("name")
                     ],
                 }
             )
         ctx["cards"] = cards
-        ctx["ranked"] = [c for c in cards if c["part"].documents]
-        ctx["unranked"] = [c for c in cards if not c["part"].documents]
+        ctx["ranked"] = [c for c in cards if c["documents"]]
+        ctx["unranked"] = [c for c in cards if not c["documents"]]
         return ctx

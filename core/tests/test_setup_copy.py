@@ -298,51 +298,37 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
 
 
-def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weights():
-    from documents.models import RankingSettings
-    from rescue.league_provisioning import provision_rescue_league
+def test_scoring_graphs_are_copied_and_the_interview_follows_its_graph_to_the_copy():
+    from documents.graphs import bundled
+    from documents.models import RankingSettings, ScoringGraph
 
     src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
-    rescue = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
-    provision_rescue_league(rescue, "line")
-    main = rescue.stages.get(name="Main competition")
-    challenge = StageFactory(
-        league=rescue,
-        name="Technical Challenge",
-        league_app="rescue",
-        stage_type="technical_challenge",
-        order=2,
+    league = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
+    graph = ScoringGraph.objects.create(
+        tournament=src,
+        kind="interview",
+        year=2025,
+        name="Our interview scoring",
+        definition=bundled.default_definition("interview"),
     )
-    RankingSettings.objects.create(
-        league=rescue,
-        documents_mode="sum",
-        normalize_to_best=True,
-        overall={f"stage:{main.pk}": "50", f"stage:{challenge.pk}": "30", "documents": "20"},
+    interview = InterviewFactory(league=league, scoring_graph=graph)
+    overall = ScoringGraph.objects.create(
+        tournament=src, kind="overall", year=2025, name="Line overall", definition={}
     )
-    soccer = LeagueFactory(tournament=src, league_type="soccer", abbrev="SOC", name="Soccer")
-    RankingSettings.objects.create(league=soccer, overall={"documents": "9", "interview": "4"})
-    src.award_scoring = {"top_points": [10, 8], "base": 20, "overrides": {"1": {"total": 3}}}
-    src.save(update_fields=["award_scoring"])
+    RankingSettings.objects.create(league=league, scoring_graph=overall)
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     copy_setup(src, target)
-    copy = target.leagues.get(abbrev="LINE")
-    settings = RankingSettings.objects.get(league=copy)
-    assert (settings.documents_mode, settings.normalize_to_best) == ("sum", True)
-    new_main = copy.stages.get(name="Main competition")
-    new_challenge = copy.stages.get(name="Technical Challenge")
-    # The stage weights follow the stages to their copies.
-    assert settings.overall == {
-        f"stage:{new_main.pk}": "50",
-        f"stage:{new_challenge.pk}": "30",
-        "documents": "20",
-    }
-    assert RankingSettings.objects.get(league__tournament=target, league__abbrev="SOC").overall == {
-        "documents": "9",
-        "interview": "4",
-    }
-    target.refresh_from_db()
-    # Table 1 is a setting; a hand override belongs to a team and stays behind.
-    assert target.award_scoring == {"top_points": [10, 8], "base": 20}
+    copied = ScoringGraph.objects.get(tournament=target, kind="interview")
+    assert (copied.name, copied.definition, copied.source_id) == (
+        graph.name,
+        graph.definition,
+        graph.source_id,
+    )
+    assert Interview.objects.get(league__tournament=target).scoring_graph == copied
+    # An Overall graph is built from the league's own parts, so the copy starts with the bundled one.
+    assert not ScoringGraph.objects.filter(tournament=target, kind="overall").exists()
+    assert not RankingSettings.objects.filter(league__tournament=target).exists()
+    assert Interview.objects.get(pk=interview.pk).scoring_graph == graph
 
 
 def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):

@@ -192,16 +192,24 @@ def _best(ins: dict) -> dict:
     return {"best": best_of(list(ins.values()))}
 
 
-def evaluate_scores(graph: dict, runs: dict, *, strict: bool = False) -> dict:
+def evaluate_scores(
+    graph: dict, runs: dict, *, strict: bool = False, node_outputs: dict | None = None
+) -> dict:
     """The ``result`` of a scoring graph for every team: ``{team key: Fraction}``.
 
     ``runs`` is ``{team key: {input node id: value}}``. All teams go through the graph node by node,
     because a Normalize in mode ``best`` compares a team with the others.
+
+    ``node_outputs`` (``{team key: {node id: {port: value}}}``) reads and pins: a node it holds for
+    a team is not computed (its outputs are taken as given), and every other node's outputs are
+    added to it, for the caller to read per-node values.
     """
     graph = model.read(graph)
     nodes, links = graph["nodes"], graph["links"]
     wired = _wiring(links)
-    outputs: dict = {team: {} for team in runs}
+    outputs: dict = node_outputs if node_outputs is not None else {}
+    for team in runs:
+        outputs.setdefault(team, {})
     final_id = None
     for node in _order(nodes, links):
         node_id = node["id"]
@@ -215,6 +223,8 @@ def evaluate_scores(graph: dict, runs: dict, *, strict: bool = False) -> dict:
         if node["type"] == "normalize":
             shared = _guarded(node, spec, partial(_best, ins))["best"]
         for team, run in runs.items():
+            if node_id in outputs[team]:
+                continue
             run_value = shared if shared is not None else run.get(node_id)
             outputs[team][node_id] = _guarded(
                 node, spec, partial(_apply, node, ins[team], run_value, strict)

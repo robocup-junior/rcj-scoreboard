@@ -1,7 +1,7 @@
 """A document's or interview's scores through its scoring graph.
 
-The providers read each team's judges' scores and penalty exactly as the old fixed formulas did
-(``documents.scoring``, ``interviews.scoring``); the graph (``core.rule_graph``) combines them.
+The providers read each team's judges' scores and penalty; the graph (``core.rule_graph``)
+combines them.
 """
 
 from collections import defaultdict
@@ -13,11 +13,12 @@ from core.rule_graph.check import check, errors
 from core.rule_graph.evaluate import evaluate_scores
 from documents.graphs import bundled
 from documents.models import Document
-from documents.scoring import _rubric_questions, _submitted_reviews, is_scored, question_top
+from documents.scoring import is_scored, question_top, rubric_questions, submitted_reviews
 from interviews.models import InterviewQuestion
 from interviews.scoring import counting_scores_qs
 
 CENT = Decimal("0.01")
+COMBINE = ("avg", "trim", "median")
 
 
 def _fraction(value) -> Fraction:
@@ -78,12 +79,14 @@ def _form(tops, maximum, score_maps) -> dict:
     }
 
 
-def scores_for_document(document, graph=None) -> dict:
-    """``{team_id: {"score", "reviewed", "max_points"}}`` for every team of the league."""
-    questions = _rubric_questions(document)
+def scores_for_document(document, graph=None, node_outputs=None) -> dict:
+    """``{team_id: {"score", "reviewed", "max_points"}}`` for every team of the league.
+    ``node_outputs``: an empty dict the evaluation fills with every node's outputs per team
+    (``evaluate_scores``), for ``read_breakdown``."""
+    questions = rubric_questions(document)
     tops = {str(q.id): question_top(q) for q in questions}
     maximum = sum(tops.values(), Decimal(0))
-    reviewed = _submitted_reviews(document)
+    reviewed = submitted_reviews(document)
     teams = list(document.league.teams.values_list("pk", flat=True))
 
     def entry(team_id):
@@ -99,7 +102,9 @@ def scores_for_document(document, graph=None) -> dict:
         lambda team_id: _fraction(getattr(entry(team_id)[0], "penalty_percent", 0)),
         teams,
     )
-    return _results(definition, runs, maximum, "reviewed", lambda t: bool(entry(t)[1]))
+    return _results(
+        definition, runs, maximum, "reviewed", lambda t: bool(entry(t)[1]), node_outputs
+    )
 
 
 def scores_for_interview(interview, graph=None) -> dict:
@@ -108,7 +113,7 @@ def scores_for_interview(interview, graph=None) -> dict:
         str(q.pk): question_top(q)
         for q in InterviewQuestion.objects.filter(review_block__interview=interview)
     }
-    maximum = sum((question_top(q) for q in _rubric_questions(interview)), Decimal(0))
+    maximum = sum((question_top(q) for q in rubric_questions(interview)), Decimal(0))
     by_team = defaultdict(list)
     for score in counting_scores_qs(interview):
         by_team[score.team_id].append(score.scores)
@@ -123,8 +128,8 @@ def scores_for_interview(interview, graph=None) -> dict:
     return _results(definition, runs, maximum, "scored", lambda t: bool(by_team.get(t)))
 
 
-def _results(definition, runs, maximum, flag, has_scores) -> dict:
-    scores = evaluate_scores(definition, runs)
+def _results(definition, runs, maximum, flag, has_scores, node_outputs=None) -> dict:
+    scores = evaluate_scores(definition, runs, node_outputs=node_outputs)
     return {
         team_id: {
             "score": points(scores[team_id]),
@@ -132,6 +137,36 @@ def _results(definition, runs, maximum, flag, has_scores) -> dict:
             "max_points": maximum,
         }
         for team_id in runs
+    }
+
+
+def read_breakdown(definition, outputs) -> dict:
+    """What one team's evaluation of ``definition`` (``outputs``: its entry of ``node_outputs``)
+    shows besides the score: ``averages``, the combined value of each rubric question in rubric
+    order (from the first ``avg``, ``trim`` or ``median`` node), and ``before_penalty``, the score
+    the ``penalty`` node was given. Each is ``None`` when the graph has no such node."""
+    combine = next((n for n in definition["nodes"] if n["type"] in COMBINE), None)
+    column = outputs.get(combine["id"], {}).get("value") if combine else None
+    penalty = next((n for n in definition["nodes"] if n["type"] == "penalty"), None)
+    before = None
+    for link in definition["links"] if penalty else []:
+        if link["to"] == {"node": penalty["id"], "port": "score"}:
+            before = outputs.get(link["from"]["node"], {}).get(link["from"]["port"])
+    return {
+        "averages": [points(v) for v in column.values] if column is not None else None,
+        "before_penalty": points(before) if before is not None else None,
+    }
+
+
+def breakdowns(document, graph=None) -> dict:
+    """``{team_id: {"score", "reviewed", "max_points", "averages", "before_penalty"}}`` for every
+    team of the league: ``scores_for_document`` and ``read_breakdown`` from one evaluation."""
+    outputs = {}
+    scores = scores_for_document(document, graph, outputs)
+    definition = usable_definition(document, graph)
+    return {
+        team_id: {**row, **read_breakdown(definition, outputs[team_id])}
+        for team_id, row in scores.items()
     }
 
 

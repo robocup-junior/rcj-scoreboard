@@ -130,8 +130,6 @@ SITE_TYPE_NAMES = {
     "video": "Short-form video",
     "community_award": "Community award vote",
 }
-#: What a standard document used to be worth in points; seed_standard turns them into weights.
-STANDARD_POINTS = {"tdp": 7, "poster": 5, "video": 1}
 
 
 def ensure_site_library():
@@ -193,35 +191,9 @@ def seed_item(league, key, tournament=None, deadline=None):
 
 
 def seed_standard(league):
-    """The standard soccer documents (TDP, poster upload, video) in ``league``, with the
-    weights of their points share. Returns how many were created."""
-    from decimal import ROUND_HALF_UP, Decimal
-
-    from documents.models import Document
-
-    created = sum(seed_item(league, key)[1] for key in ("tdp", "poster", "video"))
-    counting = [
-        d
-        for d in Document.objects.filter(league=league, counts_toward_ranking=True).order_by(
-            "order", "id"
-        )
-        if not d.is_unscored
-    ]
-    points = {d.pk: STANDARD_POINTS[_key_of(d)] for d in counting}
-    total = sum(points.values())
-    given = Decimal(0)
-    for index, d in enumerate(counting):
-        last = index == len(counting) - 1
-        d.ranking_weight = (
-            Decimal(100) - given
-            if last
-            else (Decimal(points[d.pk]) / total * 100).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
-        )
-        given += d.ranking_weight
-        d.save(update_fields=["ranking_weight"])
-    return created
+    """The standard soccer documents (TDP, poster upload, video) in ``league``. Returns how many
+    were created."""
+    return sum(seed_item(league, key)[1] for key in ("tdp", "poster", "video"))
 
 
 def _key_of(document):

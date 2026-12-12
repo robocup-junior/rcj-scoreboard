@@ -18,9 +18,9 @@ from documents.graphs import bundled, rubric
 from documents.models import RankingSettings
 from documents.scoring import counting_documents
 from interviews.ranking import interview_counts, interview_values
-from rescue.ranking_overall import stage_values, stages_of
+from rescue.ranking_stages import stage_values, stages_of
 from soccer.models import AwardScore
-from soccer.results.award_ranking import gameplay_places, scoring_for
+from soccer.results.gameplay import gameplay_places
 
 RUN, CHALLENGE, DOCUMENT, INTERVIEWS, GAMEPLAY = (
     "run",
@@ -85,7 +85,7 @@ def _next_to(graph, node_id, port):
     ]
 
 
-def _scale_of(graph, node) -> Fraction | None:
+def scale_of(graph, node) -> Fraction | None:
     """What the interviews part is scaled to: the ``to`` of the Normalize it feeds, the interview
     maximum in Soccer (points are rounded to 0.01 there, as they always were)."""
     for target, port in _next_to(graph, node["id"], "score"):
@@ -137,7 +137,7 @@ def values(league, parts, graph=None) -> PartValues:
                 ),
                 None,
             )
-            scale = _scale_of(graph, node) if soccer and node else None
+            scale = scale_of(graph, node) if soccer and node else None
             scores = {
                 t: _round_points(Fraction(str(v)), scale if soccer else None)
                 for t, v in interview_values(league).items()
@@ -232,7 +232,7 @@ def default_graph(league) -> dict:
     parts = parts_of(league)
     if league.league_type == "rescue":
         return bundled.overall_graph("rescue", parts)
-    return bundled.overall_graph("soccer", parts, scoring=scoring_for(league.tournament))
+    return bundled.overall_graph("soccer", parts)
 
 
 def graph_of(league, parts=None) -> dict:
@@ -270,19 +270,41 @@ def runs_of(graph, parts, pv, team_ids) -> dict:
     return runs
 
 
-def _decimal(value: Fraction) -> Decimal:
+def decimal_of(value) -> Decimal:
+    """A part value or total as a ``Decimal`` (28 digits); ``None`` is 0."""
+    if value is None:
+        return Decimal(0)
+    value = Fraction(value)
     return Decimal(value.numerator) / Decimal(value.denominator)
 
 
-def results(league) -> tuple[dict[int, Decimal], dict[int, list[str]]]:
-    """``({team id: total}, {team id: what is missing})``: the totals unrounded (28 digits) and the
-    sentences that flag a team incomplete, for every team of the league."""
+@dataclass
+class Evaluated:
+    parts: list[Part]
+    values: PartValues
+    #: ``{team id: total}``, unrounded (28 digits).
+    totals: dict[int, Decimal]
+    #: ``{team id: [what is missing]}``: the sentences that flag a team incomplete.
+    incomplete: dict[int, list[str]]
+
+
+def evaluate(league) -> Evaluated:
+    """The league's parts, their values and the totals through its Overall graph, for every team."""
     parts = parts_of(league)
     graph = graph_of(league)
     pv = values(league, parts, graph)
     team_ids = list(league.teams.values_list("pk", flat=True))
     totals = evaluate_scores(graph, runs_of(graph, parts, pv, team_ids))
-    return {t: _decimal(totals[t]) for t in team_ids}, incomplete(graph, parts, pv)
+    return Evaluated(
+        parts, pv, {t: decimal_of(totals[t]) for t in team_ids}, incomplete(graph, parts, pv)
+    )
+
+
+def results(league) -> tuple[dict[int, Decimal], dict[int, list[str]]]:
+    """``({team id: total}, {team id: what is missing})``: the totals unrounded and the sentences
+    that flag a team incomplete, for every team of the league."""
+    evaluated = evaluate(league)
+    return evaluated.totals, evaluated.incomplete
 
 
 def compute(league) -> dict[int, Decimal]:
@@ -352,9 +374,10 @@ def part_problems(graph, parts) -> list[Problem]:
     return problems
 
 
-def part_status(league, graph) -> list[tuple[str, str]]:
-    """``[(label, status)]`` for the League parts card: each league part, then removed ones."""
-    parts = parts_of(league)
+def part_status(league, graph, parts=None) -> list[tuple[str, str]]:
+    """``[(label, status)]`` for the League parts card: each league part, then removed ones.
+    ``parts``: ``parts_of(league)`` when the caller already has it."""
+    parts = parts_of(league) if parts is None else parts
     counted = counted_keys(graph, parts)
     rows = [
         (
@@ -373,3 +396,51 @@ def part_status(league, graph) -> list[tuple[str, str]]:
         if n["type"] == "part" and n["settings"].get("part") not in {p.key for p in parts}
     ]
     return rows
+
+
+@dataclass(frozen=True)
+class PartWeight:
+    #: What the part counts with in the weights node: ``"80%"`` or ``"x 1"``; ``""`` when it feeds none.
+    weight: str = ""
+    #: How its value is normalized on the way: ``"to the maximum"``, ``"to the best team"`` or ``""``.
+    normalize: str = ""
+
+
+NORMALIZE_TEXT = {"max": "to the maximum", "best": "to the best team"}
+
+
+def part_weights(graph, parts) -> dict[str, PartWeight]:
+    """``{part key: PartWeight}``: what each part counts with, read from the graph by following the
+    part's wires (through Normalize and arithmetic) to the entry of the weights node it feeds."""
+    out = {}
+    for part in parts:
+        node = next(iter(_has_node(graph, part.key)), None)
+        out[part.key] = _weight_of(graph, node["id"]) if node else PartWeight()
+    return out
+
+
+def _weight_of(graph, start) -> PartWeight:
+    seen, stack, modes = set(), [start], []
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        node = model.node(graph, current)
+        if node["type"] == "normalize" and node["settings"].get("mode") in NORMALIZE_TEXT:
+            modes.append(NORMALIZE_TEXT[node["settings"]["mode"]])
+        for link in model.links_from(graph, current):
+            target = model.node(graph, link["to"]["node"])
+            port = link["to"]["port"]
+            if target["type"] == "weighted" and port.startswith("in."):
+                entry = next(
+                    (e for e in target["settings"].get("entries", []) if e["key"] == port[3:]),
+                    None,
+                )
+                if entry is not None:
+                    unit = "%" if target["settings"].get("mode") == "percent" else ""
+                    text = f"{entry['weight']}%" if unit else f"x {entry['weight']}"
+                    return PartWeight(text, " and ".join(dict.fromkeys(modes)))
+            else:
+                stack.append(link["to"]["node"])
+    return PartWeight("", "")

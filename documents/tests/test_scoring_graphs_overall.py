@@ -43,3 +43,11 @@ def test_a_part_with_weight_zero_still_leads_to_the_final_score():
     graph = bundled.overall_graph("rescue", PARTS, {"stage:1": 0, "documents": 100})
     assert codes(graph, PARTS) == []
     assert overall.counted_keys(graph, PARTS, nonzero=True) == {"document:1"}
+
+
+def test_a_part_weight_is_read_through_the_normalize_chain_to_its_weights_entry():
+    graph = bundled.overall_graph("rescue", PARTS, {"stage:1": 60, "documents": 40})
+    weights = overall.part_weights(graph, PARTS)
+    assert weights["stage:1"] == overall.PartWeight("60%", "")
+    assert weights["document:1"] == overall.PartWeight("40%", "to the maximum")
+    assert overall.part_weights(graph, [part("stage:9")])["stage:9"] == overall.PartWeight()

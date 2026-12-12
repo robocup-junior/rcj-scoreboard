@@ -12,7 +12,7 @@ terms mean see [GLOSSARY.md](GLOSSARY.md); for the UI rules see
 | `soccer` | Soccer fixtures, scheduling, results, standings, referees and the referee app API. |
 | `rescue` | Rescue runs, judging, maps and ranking. |
 | `inspection` | Robot inspection, shared by soccer and rescue. |
-| `documents` | Documents teams hand in, and their review and ranking. |
+| `documents` | Documents teams hand in, and their review. Its `graphs/` package holds the scoring graphs: how a document's or interview's reviews become points (`rubric`), the Overall graph of a league that makes its ranking total (`overall`), the bundled graphs and the library (`bundled`, `library`), and their pages (`views`). |
 | `rcj_scoreboard` | Django settings and the root URL configuration. |
 
 The sport apps build on `core`. `core` also reaches into the sport apps in
@@ -28,6 +28,7 @@ that many domains build on sits at the top level.
 |---|---|
 | `activity/` | The audit trail: writing entries (`audit`), tagging them, and the Activity page. |
 | `calendar/` | The calendar page: where its items come from (one provider per kind), filters, drag and drop, the busy check, table hours. |
+| `rule_graph/` | The graph editor and engine shared by Rescue rule sets and the scoring graphs: `model` and `fields` read and canonicalize the stored JSON, `catalogue` and `nodes` list the node types (each with the scopes it may be used in) and the link types, `check` is the live check behind the problem list, `evaluate` is pure (graph + input values -> score with exact fractions; `evaluate_scores` scores all teams of a ranking together), `units`, `summary`, `dryrun` and `changes` support the editor, `editor_views` and `editor_forms` are the editor pages. Format: `docs/superpowers/specs/2026-12-05-rescue-rule-graph-format.md`. |
 | `team_events/` | Calendar items such as breaks and ceremonies: models, writes, categories, planning, their calendar provider. |
 | `teams/` | What belongs to a team: contacts, contact kinds, CSV import, its schedule. |
 | `mail/` | Composed mail: models, recipients, saved texts, views. |
@@ -89,7 +90,7 @@ entries are written with), `forms.py` (match forms), `modules.py` and
 
 | Package | What it holds |
 |---|---|
-| `rules/` | Scoring as data. A rule set says what earns points, when it counts and how the score is put together. `graph/` (the rule graph: `model` and `fields` read and canonicalize the stored JSON, `catalogue` and `nodes` list the generic math node types (numbers, arithmetic, compare, choose, columns) and the two link types (number, yes/no) with their ports and cardinality, `check` is the live check behind the problem list (it works out which values are columns, one per row of a List, and which may be fractions), `evaluate` is pure: graph + run values -> score and breakdown with exact fractions and columns, `units` parses exact decimals, `summary` words a node's main setting for its face on the canvas, `dryrun` runs sample runs; its `graph_problems` is the whole check (the check, then this dry run), run by the editor on every check, pop-up, Connect to, Save and Try, not only at Save, and by `service` before a run is scored, so rules that fail it score nothing, `changes` words the difference between two graphs; format in `docs/superpowers/specs/2026-12-05-rescue-rule-graph-format.md`), `adapters/` (map and judge payload -> run values, one per league; `binds` ties an input node to what an adapter provides), `service` (a stage's rule set, scoring a run), `rescore`, `preview` (Try it: a stored run scored under an unsaved draft), `models` (the rule set and version rows, the content hash), `library` (the bundled site library and tournament copies), `editor_views` and `editor_forms` (the graph editor page and its pop-up forms) and `views` (a stage's rules and its Rule sets tab, the site library). |
+| `rules/` | Scoring as data. A rule set says what earns points, when it counts and how the score is put together. the rule graph itself is `core/rule_graph` (shared with the scoring graphs of `documents/graphs/`), `service` and the `adapters/` below use it. `adapters/` (map and judge payload -> run values, one per league; `binds` ties an input node to what an adapter provides), `service` (a stage's rule set, scoring a run), `rescore`, `preview` (Try it: a stored run scored under an unsaved draft), `models` (the rule set and version rows, the content hash), `library` (the bundled site library and tournament copies), `editor_views` and `editor_forms` (the graph editor page and its pop-up forms) and `views` (a stage's rules and its Rule sets tab, the site library). |
 
 The judge views (`judging_*.py`) only collect the payload and call `rules.service.score_run`.
 The old per-league scoring functions are gone. The bundled rule sets are data: the tests only check that

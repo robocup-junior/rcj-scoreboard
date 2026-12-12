@@ -3,7 +3,6 @@
 import datetime
 import json
 import zoneinfo
-from decimal import Decimal
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -95,12 +94,6 @@ def test_defaults_follow_the_decisions(league):
     assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
     assert configs["poster"].requirement == "optional" and configs["poster"].hand_in == "file"
     assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
-    # The weights are the old points' share (7, 5 and 1 of 13), the last taking the rounding.
-    assert [configs[k].ranking_weight for k in ("tdp", "poster", "video")] == [
-        Decimal("53.85"),
-        Decimal("38.46"),
-        Decimal("7.69"),
-    ]
     for config in configs.values():
         assert config.late_policy == "accept_late"
     tdp = configs["tdp"]

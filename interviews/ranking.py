@@ -2,9 +2,9 @@
 
 from decimal import Decimal
 
+from documents.graphs.rubric import scores_for_interview
 from documents.scoring import document_max_points
 from interviews.models import Interview
-from interviews.scoring import compute_interview_scores
 
 HUNDRED = Decimal(100)
 
@@ -31,7 +31,7 @@ def interview_values(league) -> dict[int, Decimal]:
     interviews = counting_interviews(league)
     totals: dict[int, Decimal] = {}
     for interview in interviews:
-        for team_id, row in compute_interview_scores(interview).items():
+        for team_id, row in scores_for_interview(interview).items():
             if row["scored"]:
                 share = row["score"] / row["max_points"] * HUNDRED
                 totals[team_id] = totals.get(team_id, Decimal(0)) + share

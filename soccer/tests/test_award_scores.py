@@ -156,57 +156,20 @@ def test_archive_that_lands_after_dispatch_is_caught_on_the_locked_row(client, l
     assert not AwardScore.objects.exists()
 
 
-def _save_maxima(client, league, **maxima):
-    return client.post(
-        _url(league),
-        {
-            "action": "save_maxima",
-            "league": league.pk,
-            **{f"max_{k}": v for k, v in maxima.items()},
-        },
-    )
-
-
-def test_the_maxima_default_to_13_5_3_5_and_a_host_can_change_them_per_league(
-    client, league, teams
+def test_the_highest_score_is_the_typed_in_nodes_maximum_in_the_leagues_graph(
+    client, league, teams, own_graph
 ):
-    assert ar.maxima_for(league) == {
-        "documents": 13,
-        "interview": 5,
-        "sportsmanship": 3,
-        "community": 5,
-    }
     _host(client, league)
-    assert _save(client, league, teams, **{"0_interview": "7"}).status_code == 302
-    assert not AwardScore.objects.exists()  # 7 is above 5
-    assert (
-        _save_maxima(client, league, interview="10", sportsmanship="3", community="4,5").status_code
-        == 302
-    )
-    assert ar.maxima_for(league) == {
-        "documents": 13,
-        "interview": 10,
-        "sportsmanship": 3,
-        "community": Decimal("4.5"),
-    }
+    own_graph(league, maxima={"interviews": Decimal(10)})
+    assert _save(client, league, teams, **{"0_interview": "11"}).status_code == 302
+    assert not AwardScore.objects.exists()  # 11 is above 10
     assert _save(client, league, teams, **{"0_interview": "7"}).status_code == 302
     assert AwardScore.objects.get(team=teams[0], criterion="interview").points == 7
-    other = LeagueFactory(tournament=league.tournament, abbrev="OTH", league_type="soccer")
-    assert ar.maxima_for(other)["interview"] == 5  # per league
 
 
-@pytest.mark.parametrize("bad", ["0", "abc"])
-def test_a_bad_maximum_is_refused_and_changes_nothing(client, league, bad):
-    _host(client, league)
-    _save_maxima(client, league, interview=bad)
-    assert ar.maxima_for(league)["interview"] == 5
-
-
-def test_a_lowered_maximum_does_not_block_saving_other_cells(client, league, teams):
-    from documents.models import RankingSettings
-
+def test_a_lowered_maximum_does_not_block_saving_other_cells(client, league, teams, own_graph):
     AwardScore.objects.create(team=teams[0], criterion="interview", points=5)
-    RankingSettings.objects.create(league=league, overall={"interview": "4"})
+    own_graph(league, maxima={"interviews": Decimal(4)})
     data = _form(league, teams, **{"1_interview": "4"})
     data[f"orig_{teams[0].pk}_interview"] = "5"
     data[f"score_{teams[0].pk}_interview"] = "5"

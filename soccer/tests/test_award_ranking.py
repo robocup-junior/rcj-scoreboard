@@ -1,4 +1,4 @@
-"""#402 PR7: absolute material scores and the plain-sum award ranking."""
+"""The soccer award ranking: rows from the league's Overall graph, ties, ranks and hand overrides."""
 
 from decimal import Decimal
 
@@ -9,6 +9,7 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
+from soccer.results.gameplay import gameplay_places
 
 pytestmark = pytest.mark.django_db
 
@@ -18,16 +19,10 @@ def league():
     return LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
 
 
-def test_table_1_points():
-    scoring = ar.scoring_for(TournamentFactory())
-    points = [ar.gameplay_points(p, scoring) for p in (1, 2, 3, 4, 19, 28, 40, None)]
-    assert points == [30, 27, 25, 24, 9, 0, 0, 0]
-
-
-def test_a_tie_goes_to_the_better_gameplay_place(league, monkeypatch):
+def test_a_tie_goes_to_the_better_gameplay_place(league, places):
     first = TeamFactory(league=league, name="First")
     second = TeamFactory(league=league, name="Second")
-    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {first.pk: 1, second.pk: 2})
+    places({first.pk: 1, second.pk: 2})
     AwardScore.objects.create(team=second, criterion="interview", points=3)  # 27 + 3 = 30
     ranking = ar.award_ranking(league)
     assert [r.total for r in ranking.rows] == [30, 30]
@@ -35,36 +30,30 @@ def test_a_tie_goes_to_the_better_gameplay_place(league, monkeypatch):
     assert [r.rank for r in ranking.rows] == [1, 2]
 
 
-def test_the_conversion_is_configurable_per_tournament(league):
-    league.tournament.award_scoring = {"top_points": [10, 5], "base": 20}
-    scoring = ar.scoring_for(league.tournament)
-    assert [ar.gameplay_points(p, scoring) for p in (1, 2, 3, 10)] == [10, 5, 17, 10]
-
-
 def test_gameplay_places_come_from_the_last_complete_stage_derived_from_results(league):
     """Completion is derived from the matches, never from ``Stage.status``."""
     from core.tests.factories import StageEntryFactory, StageFactory
     from soccer.tests.factories import MatchFactory, report_match
 
-    assert ar.gameplay_places(league) == {}
+    assert gameplay_places(league) == {}
     StageFactory(league=league)  # no matches: not complete
-    assert ar.gameplay_places(league) == {}
+    assert gameplay_places(league) == {}
 
     stage = StageFactory(league=league, order=5)
     teams = TeamFactory.create_batch(2, league=league)
     for team in teams:
         StageEntryFactory(stage=stage, team=team)
     played = MatchFactory(stage=stage, home_team=teams[0], away_team=teams[1])
-    assert ar.gameplay_places(league) == {}  # a scheduled match is still to play
+    assert gameplay_places(league) == {}  # a scheduled match is still to play
     # The stored status is ignored in both directions.
     assert stage.status == "draft"
     report_match(played, 2, 0)
-    assert ar.gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
+    assert gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
 
     # A later stage with an unplayed match is not finished: the places stay with stage 5.
     later = StageFactory(league=league, order=9)
     MatchFactory(stage=later)
-    assert ar.gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
+    assert gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
 
 
 def test_query_count_is_fixed_per_league(league):
@@ -103,13 +92,6 @@ def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
         "Jury recount" in (entry.additional_data or {}).get("override", "")
         for entry in LogEntry.objects.all()
     )
-    # saving the points keeps it
-    client.post(
-        reverse("soccer:ranking_matches", kwargs={"slug": kw["slug"]}),
-        {"action": "save_table1", "top_points": "10", "base": "20"},
-    )
-    league.tournament.refresh_from_db()
-    assert str(team.pk) in league.tournament.award_scoring["overrides"]
     client.post(url, {"team": team.pk, "action": "reset"})
     league.tournament.refresh_from_db()
     assert league.tournament.award_scoring["overrides"] == {}
@@ -147,125 +129,8 @@ def test_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
     auto_seed_from_source(final)
     generate_single_elim(final)
     report_match(final.matches.get(), 1, 0)
-    places = ar.gameplay_places(league)
+    places = gameplay_places(league)
     assert sorted((p, seeds[t]) for t, p in places.items()) == [(1, 1), (2, 2), (3, 3), (4, 4)]
-
-
-def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, monkeypatch):
-    from documents.models import RankingSettings
-
-    RankingSettings.objects.create(league=league, documents_mode="sum")
-    from django.utils import timezone
-
-    from documents.tests.factories import (
-        DocumentFactory,
-        ReviewAssignmentFactory,
-        ReviewBlockFactory,
-        ReviewerFactory,
-        ReviewFactory,
-        ReviewQuestionFactory,
-        SubmissionFactory,
-    )
-
-    team = TeamFactory(league=league, name="A")
-    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 28})  # no gameplay points
-    row = ReviewerFactory(league=league)
-    reviewer = row.user
-    scored = {}
-    for name, counts, unscored in (
-        ("TDP", True, False),
-        ("Journal", False, False),
-        ("Vote", False, True),
-    ):
-        document = DocumentFactory(
-            league=league,
-            name=name,
-            requirement="required",
-            counts_toward_ranking=counts,
-            scoring={"unscored": unscored},
-        )
-        block = ReviewBlockFactory(document=document)
-        ReviewAssignmentFactory(review_block=block, reviewer=row)
-        question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=7)
-        ReviewFactory(
-            submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),
-            reviewer=reviewer,
-            scores={str(question.id): 7},
-            submitted_at=timezone.now(),
-        )
-        scored[name] = document
-
-    ranking = ar.award_ranking(league)
-    [row] = ranking.rows
-    assert row.documents == {scored["TDP"].pk: Decimal("7.00")}
-    assert row.review_only == {scored["Journal"].pk: Decimal("7.00")}
-    assert row.unscored == {scored["Vote"].pk: True}
-    assert row.total == 7
-
-
-def _scored_document(league, name="Poster", **fields):
-    from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewQuestionFactory
-
-    document = DocumentFactory(
-        league=league,
-        name=name,
-        requirement="required",
-        counts_toward_ranking=True,
-        **fields,
-    )
-    question = ReviewQuestionFactory(
-        review_block=ReviewBlockFactory(document=document),
-        scale_least=0,
-        scale_most=5,
-    )
-    return document, question
-
-
-def _review(team, document, question, level, *, reviewer, submitted=True, penalty=0):
-    from django.utils import timezone
-
-    from documents.models import Reviewer, Submission
-    from documents.tests.factories import (
-        ReviewAssignmentFactory,
-        ReviewFactory,
-        SubmissionFactory,
-    )
-
-    row = Reviewer.objects.get(user=reviewer, league=document.league)
-    if not row.block_assignments.filter(review_block=question.review_block).exists():
-        ReviewAssignmentFactory(review_block=question.review_block, reviewer=row)
-
-    submission = Submission.objects.filter(team=team, document=document).first() or (
-        SubmissionFactory(
-            team=team, document=document, penalty_percent=penalty, submitted_at=timezone.now()
-        )
-    )
-    return ReviewFactory(
-        submission=submission,
-        reviewer=reviewer,
-        scores={str(question.id): level},
-        submitted_at=timezone.now() if submitted else None,
-    )
-
-
-def test_the_total_is_a_plain_sum_with_the_hand_entered_scores(league, monkeypatch):
-    from documents.models import RankingSettings
-
-    RankingSettings.objects.create(league=league, documents_mode="sum")
-    from documents.tests.factories import ReviewerFactory
-
-    team = TeamFactory(league=league, name="A")
-    rival = TeamFactory(league=league, name="B")
-    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 19, rival.pk: 5})
-    document, question = _scored_document(league)
-    _review(team, document, question, 5, reviewer=ReviewerFactory(league=league).user)
-    for criterion, points in (("interview", 3), ("sportsmanship", 2), ("community", 5)):
-        AwardScore.objects.create(team=team, criterion=criterion, points=points)
-    ranking = ar.award_ranking(league)
-    by_name = {row.team.name: row for row in ranking.rows}
-    assert by_name["A"].total == 9 + 5 + 3 + 2 + 5
-    assert by_name["B"].total == 23  # place 5: 28 - 5
-    assert [row.team.name for row in ranking.rows] == ["A", "B"]
 
 
 @pytest.fixture
@@ -276,56 +141,8 @@ def host(client, league):
     return user
 
 
-def _table1_url(league):
-    return reverse("soccer:ranking_matches", kwargs={"slug": league.tournament.slug})
-
-
 def _overall_url(league):
     return reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
-
-
-@pytest.mark.parametrize(
-    "post",
-    [
-        {"top_points": "NaN", "base": "10"},
-        {"top_points": "10, Infinity", "base": "10"},
-        {"top_points": "10", "base": "NaN"},
-        {"top_points": "5000", "base": "10"},
-    ],
-)
-def test_non_finite_or_huge_ranking_points_are_refused(client, host, league, post):
-    before = dict(league.tournament.award_scoring or {})
-    response = client.post(_table1_url(league), {"action": "save_table1", **post})
-    assert response.status_code == 302
-    league.tournament.refresh_from_db()
-    assert (league.tournament.award_scoring or {}) == before
-
-
-@pytest.mark.parametrize("criterion", ["interview", "documents"])
-@pytest.mark.parametrize("maximum", ["1000", "1000.01"])
-def test_a_maximum_obeys_the_same_point_limit(client, host, league, criterion, maximum):
-    before = ar.maxima_for(league)[criterion]
-    response = client.post(
-        _overall_url(league),
-        {"action": "save_maxima", "league": league.pk, f"max_{criterion}": maximum},
-    )
-    assert response.status_code == 302
-    assert ar.maxima_for(league)[criterion] == (1000 if maximum == "1000" else before)
-
-
-def test_a_late_archive_refuses_the_ranking_settings(client, host, league, monkeypatch):
-    from core.archive import TournamentArchived
-
-    def refuse(*args, **kwargs):
-        raise TournamentArchived(league.tournament)
-
-    monkeypatch.setattr("core.archive.lock_tournament", refuse)
-    response = client.post(
-        _table1_url(league), {"action": "save_table1", "top_points": "10, 8", "base": "20"}
-    )
-    assert response.status_code == 423
-    league.tournament.refresh_from_db()
-    assert not league.tournament.award_scoring
 
 
 def test_the_empty_ranking_row_spans_every_column(client, host, league):
@@ -337,11 +154,11 @@ def test_the_empty_ranking_row_spans_every_column(client, host, league):
     assert f'colspan="{columns}"' in html
 
 
-def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, monkeypatch):
+def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, places):
     ranked = TeamFactory(league=league, name="Ranked")
     TeamFactory(league=league, name="Aaa NoPlace")
     zero = TeamFactory(league=league, name="Zero")
-    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {ranked.pk: 1, zero.pk: 40})
+    places({ranked.pk: 1, zero.pk: 40})
     # NoPlace is incomplete (no gameplay place) but has points; Zero is complete with 0 points.
     AwardScore.objects.create(
         team=TeamFactory(league=league, name="Bbb"), criterion="interview", points=3
@@ -353,3 +170,17 @@ def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, monkeypatch)
         ("Aaa NoPlace", None),
         ("Zero", None),
     ]
+
+
+def test_the_leagues_own_graph_sets_table_1_and_the_hand_score_maxima(league, places, own_graph):
+    near, far = TeamFactory(league=league, name="Near"), TeamFactory(league=league, name="Far")
+    places({near.pk: 1, far.pk: 3})
+    own_graph(
+        league,
+        scoring={"top_points": [Decimal(10), Decimal(5)], "base": Decimal(20)},
+        maxima={"interviews": Decimal(8)},
+    )
+    ranking = ar.award_ranking(league)
+    gameplay = {r.team.name: r.gameplay for r in ranking.rows}
+    assert gameplay == {"Near": 10, "Far": 17}  # first place; 20 - 3
+    assert ranking.maxima == {"interview": 8, "sportsmanship": 3, "community": 5}
