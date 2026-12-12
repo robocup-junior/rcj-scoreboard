@@ -2,7 +2,7 @@
 
 A screen shows the pages of its configurations (its group's, when it is in a group) one after
 another. The page shown follows the clock, not the TV: every screen of a group shows the same
-page at the same moment, and a TV reloads when its page ends.
+configuration at the same moment, and a TV reloads when its page ends.
 """
 
 from urllib.parse import urlencode

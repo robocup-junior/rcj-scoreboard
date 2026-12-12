@@ -80,7 +80,7 @@ class ScreenConfig(models.Model):
 
 
 class ScreenGroup(models.Model):
-    """Screens that show the same configurations, page for page."""
+    """Screens that show the same configurations at the same moment."""
 
     tournament = models.ForeignKey(
         Tournament, on_delete=models.CASCADE, related_name="screen_groups"
