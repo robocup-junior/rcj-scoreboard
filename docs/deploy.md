@@ -148,6 +148,22 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the backups release (#644)
+
+A tournament can set the date its five-minute backups start (`Tournament.goes_live_on`). Until the
+first production deploy the change lives in core `0001_initial`, not in a new migration, so
+`migrate` does nothing on a database that already has core `0001` applied, and the app then fails
+on the missing `core_tournament.goes_live_on` column. Wipe it (`down -v`) and migrate fresh, or run
+`ALTER TABLE core_tournament ADD COLUMN goes_live_on date NULL;` once. Nothing is deployed yet.
+
+## Notes for the standings template release (#639)
+
+Hosts can upload a PDF template for printed standings (`StandingsTemplate`). Until the first
+production deploy the change lives in core `0001_initial`, not in a new migration, so `migrate`
+does nothing on a database that already has core `0001` applied, and the app then fails on the
+missing `core_standingstemplate` table. Such a database (the Portainer test stack, local demos) is
+wiped (`down -v`) and migrated fresh; nothing is deployed yet.
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy
