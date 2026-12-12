@@ -508,6 +508,34 @@ The code is **written in the scoreboard's own stack** (the existing editors' van
 
 **Maximum score (D59).** `rescue/judge/perfect.py`: `perfect_inputs(layout, graph, definition)` returns the judge input log v2 in which every passage, element and victim is done (ticks all rows, the last round exits, nothing lacks progress, counts at their natural value), and `maximum_score(rule_set, map)` runs it through `build_values` and `evaluate`; the builder shows the number and the breakdown. The judge screen's "tick everything" must call the same function. **Calls:** a stage with a Time input counts no time; the evacuation multiplier assumes the map's live and dead victims all rescued; a Maze run takes the best case (every victim identified with its full kits, every blue tile once, the exit bonus).
 
+### Next (round 7, open for the next session)
+
+Two points from the organizer, not built yet.
+
+**N1. The Maze builder does not yet have the mechanics of the current Erebus World Editor.** Studied: robocup-junior/erebus-world-editor, `src/editor/editor.ts` (3,300 lines: tools, pointer handling, selection, problems, tour), `src/lib/keys.ts`, `src/lang/en.json` (tool hints). What it has, and what ours (B1: tools Wall, Tile, Element, Select; one undo stack; keyboard arm-and-Enter; guide) lacks. **Call:** the cut below is mine; the organizer picks.
+
+| Erebus has | Ours today | Gap |
+|---|---|---|
+| **Tool rail with keys** S select, H hand (pan), X shape, M room, P passage, L line, A curve, E eraser, F floor, O obstacle, V victim; each tool shows a hint line ("Drag to draw walls, round corners as you go; Shift for one straight line") | Wall, Tile, Element, Select, a hint line | A **Hand** tool, and per-tool single-key shortcuts for all tools; hints that change with the selection |
+| **Pan, zoom in/out, fit** (zoomIn, zoomOut, fit) | Fixed grid size | Zoom and pan, fit to window |
+| **Wall tool draws lines**: drag a line, corners follow as you go, Shift for one straight line; walls are lines over tile corners, not clicks on edges | Drag along edges, Shift erases | A line mode: Shift = one straight run (today Shift = erase); a corner-following drag |
+| **Eraser tool** removes a wall, victim or floor under the pointer, a drag continues on the same kind | Shift+drag and click on a wall | A real eraser tool that also removes elements and tile kinds |
+| **Shape tool**: take tiles out of the map or back (non-rectangular maps), add or delete a row or column at the border | Width / length number fields | Outline editing, add or delete a row or column where you point |
+| **Floor tool**: paint a tile kind (black, checkpoint, ...) by clicking, again to take it off | Tile tool sets one kind | Painting a kind over several tiles by drag; the active kind shown in the hint |
+| **Victim tool**: click near a wall, the victim lands where you click and **can be dragged along its wall** (offset), turned with a **rotation dial**, kinds in rows (real and fake), rings with a colour picker | Element tool puts it on the nearest edge; rotation and offset are not stored | Position along the wall (offset) and rotation as element attributes, a dial, the colour picker for rings |
+| **Select region**: drag a rectangle, then **move, copy, cut, paste, duplicate, nudge, delete** (Ctrl+C / X / V, Delete, Esc) together with walls, floors and victims | Select tool moves a block with Alt+Arrow; copy and paste exist, no mouse drag-move | Mouse drag-move of a selection; cut; duplicate; nudge with arrows; the same keys |
+| **Hover highlight** (hoverAt, drawPointed): the thing the click will act on is outlined before the click | None | Hover outline for the target of the current tool |
+| **Problems**: a list, each with show, **fix** and **fix all**; bad victims are drawn marked on the map; a dialog on leaving with unsaved work | Checks card with highlight buttons | A Fix action per problem where there is an obvious one (remove a victim with no wall) and Fix all; marks drawn on the map for bad elements; a leave warning |
+| **Autosave and restore** of the work in the browser, New, Open, Download, Save JSON | Save map, Export, Import | A kept draft in the browser (D54 asks for it in the public builder) |
+| **Linear overlay**: floating walls and pockets, with the reason (`linearNoStart`, `linearUnreached`) | Hatching and the word; counts | Say why a tile floats (which wall chain is not joined), draw floating wall chains |
+| **Score line** (map score under the rules of the year) | The M2 maximum-score card | Parity: shown while editing, as it is |
+| **Guide with chapters and tasks** that watch what you do | A short guide | Chapters and task checks (optional) |
+| Status / small-screen notice, 12 languages, PNG export | PNG export | Out (languages) or already there |
+
+Not in scope for us: rooms 1 to 4 and passages, the room 4 creator, obstacles with shapes and icons (Simulation), rules by year, `.wbt`.
+
+**N2. The map's time field goes.** The time limit comes from the rule set (the rule graph's Time input `limit`), and only the judge screen shows it. Remove it from the map editors, the map model and the map format (`duration` in `rcj-rescue-map` v1, `RescueMap.duration_seconds`, the forms, the JSON export/import, the old editors' field). **Impact to settle first:** `RescueRun.length` (what a run holds its field, team and judge for) falls back to the map's duration when a run has no round (rescue/models.py `length`); with the field gone that fallback becomes the default 8 minutes (`DEFAULT_LENGTH`) or the rule graph's limit; the round's "Run length" stays the one source for the schedule. Folded into `0001_initial` (drop the column); the demo database needs a one-off `ALTER TABLE rescue_rescuemap DROP COLUMN duration_seconds`.
+
 ### Public map builders (`/service/`) (D47, D48; Shape 23)
 
 - **`/service/`** lists: *Rescue Line map builder*, *Rescue Maze map builder* (ours, no login, no rule set) and a link to the **Erebus World Editor** (https://world.erebus.rcj.cloud/) for Simulation worlds (must-haves 1, 7). Nothing is stored on the server (must-have 2): the map lives in the browser; **Export** downloads `rcj-rescue-map` JSON, **Import** reads it. **Call:** the browser also keeps the map in `localStorage` ("your last map, in this browser only"), with a leave warning while a change is not exported, as D29 said.
