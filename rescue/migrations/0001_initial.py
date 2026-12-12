@@ -91,6 +91,7 @@ class Migration(migrations.Migration):
                 ('comment', models.TextField(blank=True)),
                 ('judge_log', models.JSONField(blank=True, default=dict, help_text="Raw judge-recorded scoring events (tiles/LoPs/rescueOrder/exitBonus/showedUp/misidentification) driving score/raw_score via the stage's rule set (rescue.rules). Empty when scored the plain manual way instead. Source: rcj-rescue-cms-1's persistent per-run tiles/LoPs/rescueOrder fields, consumed by helper/scoreCalculatorRules/2026.js.")),
                 ('version', models.PositiveIntegerField(default=0)),
+                ('number', models.PositiveIntegerField(blank=True, db_index=True, editable=False)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('field', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='rescue_runs', to='core.field')),
