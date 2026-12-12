@@ -3,10 +3,11 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
-from core.health import healthz
+from core.health import healthz, metrics
 from documents import urls as documents_urls
 from inspection import urls as inspection_urls
 from interviews import urls as interviews_urls
+from rescue.rules import urls as rescue_rules_urls
 from soccer.views.referee_app import (
     RefereeAppLandingView,
     android_assetlinks,
@@ -15,6 +16,7 @@ from soccer.views.referee_app import (
 
 urlpatterns = [
     path("healthz/", healthz, name="healthz"),
+    path("metrics/", metrics, name="metrics"),
     path("admin/", admin.site.urls),
     path("api/v1/soccer/", include("soccer.urls_api")),
     path("accounts/", include("core.auth_urls")),
@@ -28,6 +30,7 @@ urlpatterns = [
             *documents_urls.NAMESPACES.items(),
             *inspection_urls.NAMESPACES.items(),
             *interviews_urls.NAMESPACES.items(),
+            *rescue_rules_urls.NAMESPACES.items(),
         )
     ),
     path("", include("core.urls")),

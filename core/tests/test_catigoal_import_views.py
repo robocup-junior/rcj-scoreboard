@@ -13,6 +13,7 @@ from soccer.tests.catigoal_fixtures import fake_fetch, raw_feed
 
 pytestmark = pytest.mark.django_db
 
+TRIMMED_MATCHES = len(raw_feed("RCJE26").matches_payload["matches"])
 PREVIEW_URL = "/tournaments/import-catigoal/"
 CONFIRM_URL = "/tournaments/import-catigoal/confirm/"
 FETCH = "core.views.catigoal_import.fetch_feed"
@@ -126,7 +127,7 @@ class TestPreviewConfirm:
         resp = client.post(CONFIRM_URL, follow=True)
         assert resp.redirect_chain
         t = Tournament.objects.get(slug="rcje26")
-        assert Match.objects.filter(stage__league__tournament=t).count() == 140
+        assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
         assert not _completed(t).exists()
         assert SESSION_KEY not in client.session
         assert TestInterviewNotice.NOTICE not in _flashed(resp)
@@ -173,7 +174,7 @@ class TestPreviewConfirm:
         resp = client.post(PREVIEW_URL, _form(region))
         assert "Confirm import" not in resp.content.decode()
         assert client.post(CONFIRM_URL).status_code == 302
-        assert Match.objects.filter(stage__league__tournament=t).count() == 140
+        assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
 
     def test_confirm_rechecks_region_permission(self, client):
         user = UserFactory()
@@ -260,7 +261,7 @@ class TestRefresh:
         assert "Refresh from CatiGoal" in page and _refresh_url(t) in page
 
         assert client.post(_refresh_url(t)).url == dashboard
-        assert Match.objects.filter(stage__league__tournament=t).count() == 140
+        assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
 
         def republish_first(payload):
             row = next(r for r in payload["matches"] if r["number"] == 1)

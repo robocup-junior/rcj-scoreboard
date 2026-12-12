@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from core.tests.test_sidebar import sidebar_html
+from core.tests.sidebar_helpers import sidebar_html
 from tests.helpers import get_home, pick_rows
 
 pytestmark = pytest.mark.django_db
@@ -44,7 +44,6 @@ def _entries(html):
         for name, label in (
             ("Dashboard", "Dashboard"),
             ("My matches", "My matches"),
-            ("Leagues", "Leagues"),
             ("Teams", "Teams"),
             ("Fields", "Fields &amp; rooms"),
         )
@@ -56,7 +55,6 @@ def test_referee_sidebar_has_only_their_entries(client_for, public_tournament):
     assert _entries(side) == {
         "Dashboard": True,
         "My matches": True,
-        "Leagues": False,
         "Teams": False,
         "Fields": False,
     }
@@ -67,7 +65,6 @@ def test_committee_sidebar_keeps_the_tournament_pages(client_for, public_tournam
     assert _entries(side) | {"My matches": False} == {
         "Dashboard": True,
         "My matches": False,
-        "Leagues": True,
         "Teams": True,
         "Fields": True,
     }

@@ -10,15 +10,17 @@ from django.core.management.base import CommandError
 from django.urls import reverse
 
 from core.activity.audit import audit_context, log_change
-from core.activity.tags import TAG_VERSION
+from core.activity.tags import TAG_VERSION, UPDATE
 from core.models import Team
 from core.tests import factories
-from core.tests.test_activity_tags import CREATE, DELETE, UPDATE, _latest, _scheduled_match
+from core.tests.activity_tags_helpers import _latest, _scheduled_match
 from inspection.tests import factories as isf
 from soccer.models import Match
 from soccer.tests import factories as soccer_factories
 
 pytestmark = pytest.mark.django_db
+
+CREATE, DELETE = LogEntry.Action.CREATE, LogEntry.Action.DELETE
 
 DERIVED = ("involves", "category", "event", "source", "tag_v")
 

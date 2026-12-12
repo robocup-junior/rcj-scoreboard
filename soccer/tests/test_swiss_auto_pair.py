@@ -12,7 +12,7 @@ from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.tests.factories import make_soccer_stage, report_match
-from soccer.tests.test_swiss_fixtures import _play
+from soccer.tests.swiss_fixtures_helpers import _play
 
 pytestmark = pytest.mark.django_db
 

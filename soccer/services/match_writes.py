@@ -13,6 +13,7 @@ from django.db import transaction
 from django.db.models import F
 from django.http import JsonResponse
 from django.utils import timezone
+from prometheus_client import Counter
 
 from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
@@ -21,6 +22,7 @@ from soccer.fixtures import resolve_downstream_placeholders
 from soccer.models import Match
 
 logger = logging.getLogger(__name__)
+MATCH_WRITES = Counter("rcj_match_writes_total", "Committed soccer result writes and reopens.")
 
 # Snapshotted around every CAS write: ``update()`` skips the auditlog signal.
 MATCH_RESULT_AUDIT_FIELDS = (
@@ -116,7 +118,8 @@ def snapshot(match):
 
 
 def log_result_change(match, before, actor, *, additional_data=None):
-    """Explicit auditlog UPDATE for the fields that moved since ``before``."""
+    """Audit the result change and count it once the outer transaction commits."""
+    transaction.on_commit(MATCH_WRITES.inc)
     # The same diff auditlog's signal would write (field names, ``None`` and datetimes as
     # elsewhere in the log), so result entries read like every other entry.
     was = copy.copy(match)

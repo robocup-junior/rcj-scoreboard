@@ -12,7 +12,7 @@ from core import audience as aud
 from core.models import ContactKind
 from core.teams import contact_kinds
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from core.tests.test_team_contact_messaging import _contact, _edit_url, _post
+from core.tests.team_contact_messaging_helpers import _contact, _edit_url, _post
 from tests.helpers import get_home
 
 pytestmark = pytest.mark.django_db

@@ -23,6 +23,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from core.tests.tournament_views_helpers import _update_payload
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
@@ -421,24 +422,6 @@ class TestTournamentCreateView:
         form = TournamentUpdateForm(instance=TournamentFactory())
         assert "data-slugify-from" not in form.fields["slug"].widget.attrs
         assert not hasattr(form, "timezone_aliases")
-
-
-def _update_payload(tournament, **overrides):
-    fields = [
-        "name",
-        "slug",
-        "timezone",
-        "is_public",
-        "show_join_link_to_members",
-        "accept_volunteer_requests",
-        "description",
-    ]
-    return {
-        **{name: getattr(tournament, name) for name in fields},
-        "start_date": tournament.start_date.isoformat(),
-        "end_date": tournament.end_date.isoformat(),
-        **overrides,
-    }
 
 
 class TestTournamentUpdateView:

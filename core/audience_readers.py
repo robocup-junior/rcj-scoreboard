@@ -97,15 +97,6 @@ def league_ids_in(audience: dict | None, leagues, *, teams_only=False) -> set | 
     return ids | {lg.pk for lg in leagues if lg.league_type in disciplines}
 
 
-def team_leagues_in(audience: dict | None, directory: Directory) -> set:
-    return {
-        directory.teams[t][0]
-        for sec in (audience or empty()).get("sections", ())
-        for t in sec.get("teams", ())
-        if t in directory.teams
-    }
-
-
 def referee_ids(event_or_audience, directory: Directory | None = None, tournament=None) -> set:
     """The referees an event (or audience) makes busy and tells: the referees it reaches and
     those linked to the accounts it reaches."""

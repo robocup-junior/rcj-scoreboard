@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.urls import reverse
 
+from core.tests.auth_views_helpers import LOGIN_URL, _challenge, _verify
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
@@ -16,7 +17,6 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from core.tests.test_auth_views import LOGIN_URL, _challenge, _verify
 from core.web.landing import post_login_url
 from tests.helpers import give_permission
 
@@ -79,7 +79,7 @@ def test_sign_in_lands_in_the_tournament_and_counts_as_the_landing(client):
 
 
 def test_reviewer_sign_in_counts_as_the_active_tournament_landing(client):
-    from core.tests.test_landing import _my_reviews, _reviewer
+    from core.tests.landing_helpers import _my_reviews, _reviewer
 
     cache.clear()
     tournament = _live()
@@ -213,7 +213,7 @@ def test_a_host_with_none_active_lands_in_the_upcoming_one_else_the_last_past_on
 
 
 def test_a_host_who_also_reviews_lands_in_the_tournament_not_my_reviews():
-    from core.tests.test_landing import _reviewer
+    from core.tests.landing_helpers import _reviewer
 
     user, _, _ = _reviewer()
     hosted = TournamentFactory()

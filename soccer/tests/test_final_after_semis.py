@@ -18,7 +18,7 @@ from soccer.models import (
 )
 from soccer.services.auto_seed import auto_seed_from_source
 from soccer.tests.factories import SoccerStageConfigFactory
-from soccer.tests.test_ranking import knockout
+from soccer.tests.ranking_helpers import knockout
 
 pytestmark = pytest.mark.django_db
 

@@ -10,8 +10,8 @@ from core.notifications import optin as optins
 from core.notifications.audience import audience
 from core.notifications.planner import plan_tournament
 from core.tests.factories import StageFactory, TeamFactory
-from core.tests.test_notification_archive_retention import _request_follow
-from core.tests.test_notification_archive_retention import world as world
+from core.tests.notification_retention_helpers import _request_follow
+from core.tests.notification_retention_helpers import world as world
 from soccer.tests.factories import MatchFactory
 from tests.helpers import make_caller
 

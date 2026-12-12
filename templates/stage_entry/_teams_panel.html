@@ -104,8 +104,7 @@
     <div class="panel-empty">
       No teams yet.
       {% if "league.configure" in caps and not is_frozen %}
-        <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add one manually</a>
-        or use <em>Copy all teams from {{ league.abbrev }}</em> above.
+        <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add one manually</a>.
       {% endif %}
     </div>
   {% endif %}

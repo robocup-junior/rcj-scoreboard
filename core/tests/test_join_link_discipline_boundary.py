@@ -4,15 +4,8 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from core.models import JoinLink
-from core.people.join_links import discipline_label, discipline_roles
 from core.people.models import Person
-from core.tests.factories import (
-    LeagueFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
+from core.tests.join_link_discipline_boundary_helpers import setup_link
 from soccer.models import Referee
 from tests.helpers import held_keys, link_keys
 
@@ -24,22 +17,6 @@ def clear_join_rate_cache():
     cache.clear()
     yield
     cache.clear()
-
-
-def setup_link(client, discipline, auto_approve):
-    tournament = TournamentFactory()
-    league = LeagueFactory(tournament=tournament, league_type=discipline)
-    host = TournamentMembershipFactory(tournament=tournament).user
-    link = JoinLink.create_for(
-        tournament,
-        created_by=host,
-        label=discipline_label(discipline),
-        roles=discipline_roles(tournament, discipline),
-        auto_approve=auto_approve,
-    )
-    user = UserFactory(first_name="Ava", last_name="Helper")
-    client.force_login(user)
-    return tournament, league, host, link, user
 
 
 @pytest.mark.parametrize("discipline", ["rescue", "soccer"])

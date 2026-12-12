@@ -11,7 +11,7 @@ from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserF
 from soccer.services import auto_seed
 from soccer.stages import series
 from soccer.tests.factories import SoccerStageConfigFactory, report_match
-from soccer.tests.test_ranking import knockout
+from soccer.tests.ranking_helpers import knockout
 
 pytestmark = pytest.mark.django_db
 

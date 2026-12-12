@@ -9,7 +9,7 @@ import pytest
 from core.calendar.hours import tournament_days
 from core.people.availability import day_picks
 from core.people.service import give_role, referee_role
-from core.tests import test_person_updates as updates_tests
+from core.tests import person_updates_helpers as updates_tests
 from core.tests.person_page_helpers import (
     opened_page,
     person_page_data,

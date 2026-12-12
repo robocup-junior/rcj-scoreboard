@@ -26,22 +26,27 @@ from soccer.schedule.warnings import (
     OUTSIDE_WINDOW,
     REFEREE_CONFLICT,
     REFEREE_OVERLAP,
-    SOFT_BLOCK,
-    TEAM_EVENT_OVERLAP,
     TEAM_OVERLAP,
     WRONG_LEAGUE_TABLE,
 )
 
 
-def _open_hours_hint(pitch, windows, start) -> str:
-    """ " The field is open Sat 14 Mar 09:20-12:40." for the day of ``start`` (W-9), or ``""``."""
-    tz = zoneinfo.ZoneInfo(pitch.tournament.timezone)
+def open_hours_hint(hours, pitch, windows, start) -> str:
+    """ " The field is open Sat 14 Mar 09:20-12:40." for the day of ``start`` (W-9), or ``""``,
+    with the ceremony that cut the hours when one did (SSC-039)."""
+    tz = zoneinfo.ZoneInfo(hours.tournament.timezone)
     day = start.astimezone(tz).date()
     same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
     if not same_day:
-        return f" {pitch.name} has no hours on {day:%a %d %b}."
+        reasons = hours.cut_reasons(day, None, None)
+        hint = f" {pitch.name} has no hours on {day:%a %d %b}."
+        return f"{hint} {reasons}" if reasons else hint
     spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
-    return f" {pitch.name} is open {day:%a %d %b} {spans} ({pitch.tournament.timezone})."
+    reasons = hours.cut_reasons(
+        day, same_day[0][0].astimezone(tz).time(), same_day[-1][1].astimezone(tz).time()
+    )
+    hint = f" {pitch.name} is open {day:%a %d %b} {spans} ({hours.tournament.timezone})."
+    return f"{hint} {reasons}" if reasons else hint
 
 
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
@@ -97,7 +102,8 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
             problems.append(
                 (
                     OUTSIDE_WINDOW,
-                    registry.sentence(OUTSIDE_WINDOW) + _open_hours_hint(pitch, windows, start),
+                    registry.sentence(OUTSIDE_WINDOW)
+                    + open_hours_hint(state.hours, pitch, windows, start),
                 )
             )
     tournament = match.stage.league.tournament
@@ -286,20 +292,6 @@ def _staffing_changes(placement) -> bool:
         return True
     current = {row.referee_id for row in match.match_referees.all()}
     return any(ref.pk not in current for ref, _role in placement.assignments)
-
-
-def event_overlap_labels(placement, state, tz) -> list[str]:
-    """Everything the ripple preview calls "overlaps an event" for a proposed slot: the events of
-    a team, table or referee, a lunch window and a soft block. All of them warn, none refuses."""
-    found = [
-        registry.sentence(TEAM_EVENT_OVERLAP, what=what)
-        for what in team_event_overlaps(placement, state, tz)
-    ]
-    found += [
-        registry.sentence(SOFT_BLOCK, label=_block_label(b, tz))
-        for b in soft_blocked_overlaps(placement, state)
-    ]
-    return found
 
 
 def _block_label(block, tz):

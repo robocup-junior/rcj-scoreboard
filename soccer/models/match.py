@@ -314,12 +314,6 @@ class Match(models.Model):
         return publish_state(self)
 
     @property
-    def publish_state_label(self) -> str:
-        from soccer.publish.snapshot import STATE_LABELS
-
-        return STATE_LABELS[self.publish_state]
-
-    @property
     def unpublished_changes(self) -> list[str]:
         """Names of the working values that differ from what is published."""
         from soccer.publish.snapshot import differences

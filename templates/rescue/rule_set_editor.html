@@ -1,0 +1,108 @@
+{% extends base_template %}
+{% load static ui picklist_tags %}
+{# The rule graph editor's page shell. The script (rule_graph_*.js) fills #rg-palette, #rg-canvas and #rg-problems from the hidden graph field and #rg-data, and keeps the hidden field current; the server draws everything else. Needs: rule_set, graph_text, rg_data, problems, changes, old_format, back_url, used_by, copies, can_try; a stage's editor also stage and rules_url. #}
+{% block page_title %}{{ rule_set.name }} · {% endblock %}
+{% block topbar_crumbs_extra %}{% if rules_url %}<span class="sep">/</span><a href="{{ rules_url }}">Rules</a>{% endif %}<span class="sep">/</span><span class="cur">{{ rule_set.name }}</span>{% endblock %}
+{% block tournament_heading %}{{ rule_set.name }}{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/rule_graph.css' %}">
+<p class="muted">{{ rule_set.get_league_type_display }} &middot; {% if rule_set.kind == "standard" %}Competition{% else %}{{ rule_set.get_kind_display }}{% endif %} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
+  {% if rule_set.is_library %}This is the library original: saving changes it only. The {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own rules until an organizer uses Update from library.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}no stage yet{% endif %}.
+  Saving changes the rules for runs scored from now on. Runs scored before keep their score until you re-score them.{% endif %}</p>
+{% if rule_set.notes %}<p class="muted">{{ rule_set.notes }}</p>{% endif %}
+{% if old_format %}
+<div class="alert alert-warning" role="status">This rule set is in an old format that this site no longer scores with. Stages that use it have no scoring rules yet. The editor starts from an empty graph: build the rules here and save, or choose another rule set.</div>
+{% endif %}
+{% if page_errors or summary_lines %}
+<div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary id="rg-not-saved">
+  <h2 class="h6 alert-heading mb-1">{{ summary_title }}</h2>
+  <p class="mb-1">Fix the problems below and try again.</p>
+  <ul class="mb-0">
+    {% for text in page_errors %}<li>{{ text }}</li>{% endfor %}
+    {% for line in summary_lines %}<li>{% if line.node %}<a href="#rg-node-{{ line.node }}" class="alert-link" data-rg-node="{{ line.node }}"{% if line.link %} data-rg-link="{{ line.link }}"{% endif %}{% if line.field %} data-rg-field="{{ line.field }}"{% endif %}>{{ line.text }}</a>{% elif line.link %}<a href="#rg-link-{{ line.link }}" class="alert-link" data-rg-link="{{ line.link }}">{{ line.text }}</a>{% else %}{{ line.text }}{% endif %}</li>{% endfor %}
+    {% if summary_more %}<li>and {{ summary_more }} more.</li>{% endif %}
+  </ul>
+</div>
+{% endif %}
+
+<form method="post" id="rule-editor-form" data-rg-editor data-rg-endpoint="{{ request.get_full_path }}" data-rg-view-key="{{ rule_set.pk }}"{% if changes %} data-unsaved{% endif %} novalidate>
+  {% csrf_token %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <input type="hidden" name="graph" id="rg-graph" value="{{ graph_text }}">
+  <input type="hidden" name="base_hash" value="{{ base_hash }}">
+  {{ rg_data|json_script:"rg-data" }}
+  {# The first submit button is the one Enter presses: it is Save, not Try. #}
+  <button type="submit" name="action" value="save" class="d-none" tabindex="-1" aria-hidden="true">Save</button>
+  <div class="alert alert-warning" role="status" data-rg-changes{% if not changes %} hidden{% endif %}>
+    <strong>Not saved yet.</strong> Save to keep the changes, or Cancel to drop them.
+    <ul class="mb-0" data-rg-changes-list>{% for text in changes %}<li>{{ text }}</li>{% endfor %}{% if more_changes %}<li>and {{ more_changes }} more.</li>{% endif %}</ul>
+  </div>
+
+  <div class="rg-workspace">
+    <div class="rg-side">
+      {% card title="Add a node" id="rg-palette-card" %}
+        <p class="card-intro">Click a kind of node, or drag it onto the canvas, to add it. Double-click a node, or press Enter on it, to change its settings. Then wire it to the others.</p>
+        <div id="rg-palette" data-rg-palette></div>
+      {% endcard %}
+      {% card title="Problems" id="rg-problems-card" %}
+        <p class="mb-2" id="rg-problem-count" aria-live="polite">{% if problems %}{{ problems|length }} problem{{ problems|length|pluralize }}{% else %}No problems{% endif %}</p>
+        <ul class="list-unstyled mb-0" aria-label="Problems" id="rg-problems" data-rg-problems>
+          {% for p in problems %}<li class="rg-problem is-{{ p.level }}" data-level="{{ p.level }}">{% if p.nodes %}<button type="button" class="btn btn-sm btn-link text-start" data-rg-problem data-node="{{ p.nodes.0 }}"{% if p.links %} data-link="{{ p.links.0 }}"{% endif %}{% if p.field %} data-field="{{ p.field }}"{% endif %}>{{ p.message }}</button>{% else %}{{ p.message }}{% endif %}</li>{% endfor %}
+        </ul>
+      {% endcard %}
+    </div>
+    <div class="rg-main">
+      {% card title="Rules" id="rg-canvas-card" %}
+        <p class="card-intro">Inputs on the left are what the judge records; they flow through calculations into the Final score. Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Drag the canvas's bottom-right corner to resize it; dragged wider than this card, it widens the card too, up to the window.</p>
+        <div class="mb-2 d-flex flex-wrap gap-2 align-items-center">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-full aria-pressed="false">Full width</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button>
+          <span class="d-inline-flex gap-1" role="group" aria-label="Zoom">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-out aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary rg-zoom-pct" data-rg-zoom-pct title="Reset to 100% (0)">100%</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-in aria-label="Zoom in" title="Zoom in (+)">+</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-fit title="Show the whole graph">Fit</button>
+          </span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>
+        </div>
+        <div id="rg-canvas" class="rg-canvas" data-rg-canvas tabindex="0" aria-label="Rule graph"></div>
+        <noscript><div class="alert alert-warning mt-2" role="status">The graph editor needs JavaScript.</div></noscript>
+      {% endcard %}
+    </div>
+  </div>
+
+  {% if can_try %}
+  {% card title="Try these changes" id="rg-try-card" %}
+    <p class="muted">Score a run that was already scored with the changes on this page, before you save them. Nothing is stored.</p>
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+      <div><span class="form-label d-block">Run</span>{% picklist "try_run" try_choices selected=try_run single=True label="Run to try" submit=False empty="A blank run" id="try-run" %}</div>
+      <button type="submit" name="action" value="try" class="btn btn-outline-secondary">Try these changes</button>
+    </div>
+    {% if tried %}
+      {% if tried.error %}<p class="mt-3 mb-0">{{ tried.error }}</p>{% else %}
+      <p class="mt-3">Score with these changes: <strong>{{ tried.score }}</strong>{% if tried.stored is not None %}. Scored now: {{ tried.stored }}.{% endif %}</p>
+      <div class="table-wrap"><table class="table table-sm table-borderless mb-0" aria-label="Score by item">
+        <thead><tr><th>Item</th><th class="text-end">With these changes</th>{% if tried.has_before %}<th class="text-end">Scored now</th>{% endif %}</tr></thead>
+        <tbody>{% for r in tried.rows %}<tr{% if r.changed %} class="rg-changed"{% endif %}><td>{{ r.label }}{% if r.changed %} <span class="pill warn">changed</span>{% endif %}</td><td class="text-end mono">{{ r.after|default:"–" }}</td>{% if tried.has_before %}<td class="text-end mono">{{ r.before|default:"–" }}</td>{% endif %}</tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    {% endif %}
+  {% endcard %}
+  {% endif %}
+
+  <div class="d-flex flex-wrap gap-2 align-items-center mt-3 rg-savebar">
+    <button type="submit" name="action" value="save" class="btn btn-primary">Save</button>
+    <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
+  </div>
+</form>
+<dialog id="rg-dialog" class="rg-dialog" data-rg-dialog aria-labelledby="rg-popup-title"></dialog>
+<script src="{% static 'js/rule_graph_editor.js' %}"></script>
+{# resize.js before view.js: the canvas has its stored size before the view is restored or watched; a resize after that moves the view. #}
+<script src="{% static 'js/rule_graph_resize.js' %}"></script>
+<script src="{% static 'js/rule_graph_view.js' %}"></script>
+<script src="{% static 'js/rule_graph_canvas.js' %}"></script>
+<script src="{% static 'js/rule_graph_select.js' %}"></script>
+<script src="{% static 'js/rule_graph_palette.js' %}"></script>
+<script src="{% static 'js/rule_graph_dialogs.js' %}"></script>
+{% endblock %}

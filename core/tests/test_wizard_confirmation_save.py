@@ -7,8 +7,8 @@ from django.urls import reverse
 
 from core.models import NotificationSettings, ReminderRule
 from core.setup import wizard
-from core.tests.test_notification_settings_view import VALID
-from core.tests.test_wizard_navigation_save import Forms, run_js
+from core.tests.notification_settings_helpers import VALID
+from core.tests.wizard_navigation_save_helpers import Forms, run_js
 
 pytestmark = pytest.mark.django_db
 
