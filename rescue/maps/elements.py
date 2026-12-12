@@ -271,7 +271,7 @@ def count(definition: dict, kind: str, element_type: dict) -> int:
 
 def normalize_elements(raw, definition: dict, kind: str) -> list[dict]:
     """The ``elements`` of a map as the client sent them, cleaned: a well-formed id
-    ``<type>@x,y,z#<n>`` that agrees with the entry's type and tile, a tile inside the map, an edge
+    ``<type>@x,y,z#<n>`` that agrees with the entry's type and tile, a tile inside the map (a Line tile that is still placed), an edge
     where one is named, and no id twice. The type is not checked against any rule set: the rule set
     can change, and the map check reports an unknown type."""
     if not isinstance(raw, list):
@@ -287,6 +287,8 @@ def normalize_elements(raw, definition: dict, kind: str) -> list[dict]:
         edge = entry.get("edge")
         if entry["id"] in seen or not is_tile_spot(definition, kind, x, y, z):
             continue
+        if kind == LINE and entry["tile"] not in (definition.get("tiles") or {}):
+            continue  # its tile was deleted: the marker goes with it
         if edge is not None and edge not in RESCUE_MAZE_VICTIM_EDGES:
             continue
         seen.add(entry["id"])

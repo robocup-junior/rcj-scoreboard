@@ -64,6 +64,9 @@ def test_placing_follows_the_store_of_the_type(case):
 # --- the elements a saved map keeps -------------------------------------------------------------
 
 
+TILES = {"0,0,0": {"tileType": "straight"}, "1,1,0": {"tileType": "straight"}}
+
+
 def good(tile="0,0,0", type_="marker_in_tunnel", n=0, **extra):
     return {"id": f"{type_}@{tile}#{n}", "type": type_, "tile": tile, **extra}
 
@@ -83,9 +86,22 @@ def good(tile="0,0,0", type_="marker_in_tunnel", n=0, **extra):
 )
 def test_line_normalization_drops_an_element_that_does_not_fit(entry):
     kept = normalize_line_map_definition(
-        {"width": 3, "length": 3, "height": 1, "elements": [entry, good(tile="1,1,0")]}
+        {
+            "width": 3,
+            "length": 3,
+            "height": 1,
+            "tiles": TILES,
+            "elements": [entry, good(tile="1,1,0")],
+        }
     )["elements"]
     assert kept == [good(tile="1,1,0")]
+
+
+def test_a_line_element_goes_with_its_deleted_tile():
+    kept = normalize_line_map_definition(
+        {"width": 3, "length": 3, "tiles": TILES, "elements": [good(tile="2,2,0"), good()]}
+    )["elements"]
+    assert kept == [good()]
 
 
 def test_normalization_keeps_each_id_once_and_does_not_ask_the_rules_about_the_type():
@@ -93,6 +109,7 @@ def test_normalization_keeps_each_id_once_and_does_not_ask_the_rules_about_the_t
         {
             "width": 3,
             "length": 3,
+            "tiles": TILES,
             "elements": [good(type_="never_heard_of_it"), good(type_="never_heard_of_it")],
         }
     )["elements"]
@@ -142,7 +159,7 @@ def test_a_maze_with_no_start_tile_says_linear_and_floating_cannot_be_worked_out
 
 def test_an_element_of_a_type_the_rules_do_not_have_is_a_must_fix():
     definition = normalize_line_map_definition(
-        {"width": 3, "length": 3, "elements": [good(type_="marker_gone")]}
+        {"width": 3, "length": 3, "tiles": TILES, "elements": [good(type_="marker_gone")]}
     )
     found = problems(definition, LINE_GRAPH, "line")["unknown-type"]
     assert (found.level, found.element, found.tile) == ("must", "marker_gone@0,0,0#0", "0,0,0")
@@ -171,7 +188,7 @@ def test_placed_elements_whose_input_left_the_rules_are_a_note():
         )
 
     definition = normalize_line_map_definition(
-        {"width": 3, "length": 3, "elements": [good(type_="old")]}
+        {"width": 3, "length": 3, "tiles": TILES, "elements": [good(type_="old")]}
     )
     found = problems(definition, LINE_GRAPH, "line", feed_a_removed_input)["input-removed"]
     assert (found.level, found.element) == ("note", "old@0,0,0#0")
@@ -204,15 +221,45 @@ def test_a_line_map_says_how_many_victims_the_judge_can_add(live, dead, level):
 # --- what the judge taps ----------------------------------------------------------------------
 
 
-def test_a_victim_pays_by_the_tile_type_the_walls_give_it_and_nothing_is_shown_when_unsure():
+def outer_walled_maze(victim_tile):
+    """A 3 x 3 maze with only its outer walls and the start in a corner: the ring is linear, the
+    middle tile (3, 3) floats."""
+    walls = [f"0,{y},0" for y in (1, 3, 5)] + [f"6,{y},0" for y in (1, 3, 5)]
+    walls += [f"{x},0,0" for x in (1, 3, 5)] + [f"{x},6,0" for x in (1, 3, 5)]
+    cells = {key: {"isWall": True} for key in walls}
+    cells[victim_tile] = {"tile": {"victims": {"top": "PHI"}}}
+    return normalize_maze_map_definition(
+        {
+            "width": 3,
+            "length": 3,
+            "startTile": {"x": 1, "y": 1, "z": 0},
+            "cells": cells,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("victim_tile", "tile_kind", "points", "other_points"),
+    [("5,1,0", "Linear", 15, 25), ("3,3,0", "Floating", 25, 15)],
+    ids=["linear", "floating"],
+)
+def test_a_victim_pays_by_the_tile_type_the_walls_give_it(
+    victim_tile, tile_kind, points, other_points
+):
+    taps = judge_taps(outer_walled_maze(victim_tile), starter(MAZE_GRAPH), MAZE_GRAPH, "maze")
+    (row,) = taps["victims"]
+    assert (row["name"], row["tile_kind"], row["points"], row["other_points"]) == (
+        "PHI victim",
+        tile_kind,
+        points,
+        other_points,
+    )
+
+
+def test_nothing_is_shown_for_a_victim_the_graph_cannot_score_and_checkpoints_are_counted():
     definition = normalize_maze_map_definition(_cms_maze_map_definition())
     layout = starter(MAZE_GRAPH)
     taps = judge_taps(definition, layout, MAZE_GRAPH, "maze")
-    (row,) = taps["victims"]
-    assert (row["name"], row["points"], row["other_points"]) == (
-        "PHI victim",
-        *((15, 25) if row["linear"] else (25, 15)),
-    )
     assert {t["id"]: t["count"] for t in taps["types"]}["checkpoint"] == 1
     without_victims = {
         **MAZE_GRAPH,
@@ -242,7 +289,7 @@ def test_a_rule_set_that_gains_a_ticks_input_gains_a_placeable_type_and_a_map_ke
     tunnel = palette(client.get(url))["marker_in_tunnel"]
     assert (tunnel["name"], tunnel["store"]) == ("Tunnel", {"kind": "element"})
 
-    saved = _cms_map_definition(elements=[good("1,0,0")])
+    saved = _cms_map_definition(elements=[good("0,0,0")])
     form = {
         "name": saved["name"],
         "width": saved["width"],
@@ -255,7 +302,7 @@ def test_a_rule_set_that_gains_a_ticks_input_gains_a_placeable_type_and_a_map_ke
     }
     assert client.post(url, form).status_code in (302, 303)
     map_.refresh_from_db()
-    assert map_.definition["elements"] == [good("1,0,0")]
+    assert map_.definition["elements"] == [good("0,0,0")]
     placed = client.get(url).context["cards"]["taps"]["types"]
     assert {t["id"]: t["count"] for t in placed}["marker_in_tunnel"] == 1
 
@@ -318,7 +365,13 @@ def test_the_cards_are_answered_for_the_map_on_screen_and_store_nothing(client):
     stage = _run_stage()
     map_ = RescueMapFactory(stage=stage, width=3, length=3)
     host_client(client, stage.league.tournament)
-    on_screen = {"width": 3, "length": 3, "height": 1, "elements": [good(type_="marker_gone")]}
+    on_screen = {
+        "width": 3,
+        "length": 3,
+        "height": 1,
+        "tiles": TILES,
+        "elements": [good(type_="marker_gone")],
+    }
     resp = client.post(
         _map_editor_url(stage.league.tournament, stage.league, stage, map_),
         {"action": "elements_preview", "definition_json": json.dumps(on_screen)},
