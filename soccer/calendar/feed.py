@@ -159,9 +159,10 @@ class SoccerFeed:
                 # Scheduled on this calendar (its panel): no page of its own to open.
                 "url": None,
                 "dur": int(effective_match_duration(match).total_seconds() // 60),
-                # A length of its own, not the league's slot: the panel's Length box shows it
-                # (empty: the league's). A new match stores the slot of its day (decision P-2).
-                "ownLength": match.duration is not None and match.duration != league_slot(league),
+                # A stored length: the panel's Length box shows it (empty: the league's slot,
+                # which follows a later change of the slot). A new match stores the slot of its
+                # day (decision P-2), so the box shows that too and can clear it.
+                "ownLength": match.duration is not None,
                 "people": ctx.people(
                     people.match_needs(referees_needed(match.stage)),
                     [

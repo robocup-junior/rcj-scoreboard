@@ -176,9 +176,11 @@ def test_the_panel_sets_the_match_length_and_an_empty_box_goes_back_to_the_leagu
         scheduled_start=_at(t, 0, 16),
         duration=None,
     )
+    match.refresh_from_db()
+    stored = int(match.duration.total_seconds() // 60)  # a new match stores its slot (P-2)
     page.goto(_old_url(match))
     box = page.locator("[data-match-panel] [data-mp-length]")
-    expect(box).to_have_value("")  # the league's slot length
+    expect(box).to_have_value(str(stored))  # stored, so a later slot change does not move it
 
     box.fill("60")
     box.press("Enter")
@@ -187,7 +189,7 @@ def test_the_panel_sets_the_match_length_and_an_empty_box_goes_back_to_the_leagu
     assert match.duration == dt.timedelta(minutes=60)
     # The calendar reloads after the save; the box shows the match's own length once it has.
     page.wait_for_function(
-        f"RCJCalendar.data().matches.some((m) => m.id === {match.pk} && m.ownLength)"
+        f"RCJCalendar.data().matches.some((m) => m.id === {match.pk} && m.dur === 60)"
     )
     expect(box).to_have_value("60")
 
@@ -196,6 +198,10 @@ def test_the_panel_sets_the_match_length_and_an_empty_box_goes_back_to_the_leagu
     expect(page.locator("[data-toast]")).to_contain_text("league slot length")
     match.refresh_from_db()
     assert match.duration is None
+    page.wait_for_function(
+        f"RCJCalendar.data().matches.some((m) => m.id === {match.pk} && !m.ownLength)"
+    )
+    expect(box).to_have_value("")  # follows the league's slot length
 
 
 def test_a_match_outside_the_tournament_dates_opens_on_its_own_day_marked(host_page, smoke):
@@ -214,3 +220,44 @@ def test_a_match_outside_the_tournament_dates_opens_on_its_own_day_marked(host_p
     expect(card).to_have_class(re.compile(r"\boutside\b"))
     expect(card).to_be_in_viewport()
     expect(page.locator(".cal2-dtitle.outside")).to_contain_text("outside the tournament dates")
+
+
+def test_scheduling_the_last_match_off_an_outside_day_shows_its_new_day(
+    host_page, smoke, monkeypatch
+):
+    """The outside day goes from the calendar and its day list once nothing is on it; the
+    calendar then shows the match's new day, not an empty grid."""
+    page = host_page
+    t = smoke.tournament
+    field = FieldFactory(tournament=t, name="Table X")
+    after = (t.end_date - t.start_date).days + 2
+    match = MatchFactory(
+        stage=smoke.stage,
+        home_team=TeamFactory(league=smoke.league),
+        away_team=TeamFactory(league=smoke.league),
+        field=field,
+        scheduled_start=_at(t, after, 10),
+        duration=dt.timedelta(minutes=30),
+    )
+    outside = (t.start_date + dt.timedelta(days=after)).isoformat()
+    start = _at(t, 0, 10)
+
+    def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
+        return change_schedule([ScheduleChange(match, version, start, field)], actor=actor)
+
+    monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
+    page.goto(_old_url(match))
+    expect(page.locator(".cal2-dtitle.outside")).to_be_visible()
+    page.locator("[data-match-panel]").get_by_role("button", name="Schedule automatically").click()
+    expect(page.locator("[data-toast]")).to_contain_text("automatically")
+
+    card = page.locator(f'[data-key="match:{match.pk}"]')
+    expect(card).to_be_visible()
+    expect(card).not_to_have_class(re.compile(r"\boutside\b"))
+    expect(page.locator(".cal2-dtitle.outside")).to_have_count(0)
+    expect(page.locator(f'[data-day-select] input[value="{outside}"]')).to_have_count(0)
+    # The refreshed Day list still moves the calendar.
+    last = t.end_date.isoformat()
+    pick(page.locator("[data-day-select]"), value=last)
+    expect(page.locator(f'.cal2-dbody[data-day="{last}"]')).to_be_visible()
+    expect(page).to_have_url(re.compile(rf"[?&]day={last}(&|$)"))

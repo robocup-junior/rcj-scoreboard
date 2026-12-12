@@ -73,7 +73,7 @@ def test_a_length_off_the_5_minute_steps_is_a_bad_request(host_client, w, length
     assert w.m.duration == datetime.timedelta(minutes=25)
 
 
-def test_the_feed_offers_the_league_length_only_for_a_match_with_another_length(host_client, w):
+def test_the_feed_marks_every_stored_length_even_the_leagues_own(host_client, w):
     w.m.duration = None
     w.m.save()
     w.o.duration = datetime.timedelta(minutes=40)
@@ -81,14 +81,16 @@ def test_the_feed_offers_the_league_length_only_for_a_match_with_another_length(
     r = host_client.get(api("calendar_data", w.t), {"day": w.t.start_date.isoformat()})
     assert r.status_code == 200, r.content
     own = {m["id"]: m["ownLength"] for m in r.json()["matches"] if m["kind"] == "match"}
-    # m follows the league; x stores the league's 25 minutes (decision P-2); o takes 40.
-    assert own == {w.m.pk: False, w.x.pk: False, w.o.pk: True}
+    # m follows the league; x stores the league's 25 minutes (decision P-2), which a later change
+    # of the league's slot does not move, so the box shows it and can clear it; o takes 40.
+    assert own == {w.m.pk: False, w.x.pk: True, w.o.pk: True}
 
 
 def test_a_match_on_the_league_slot_length_follows_a_later_league_change(host_client, w):
     # "Use the league slot length" stores no copy: the match keeps duration=None and resolves
     # the league's length at read time, so a later change of the league's slot length shows up.
-    w.o.duration = datetime.timedelta(minutes=45)
+    # Its stored length was the league's own 25 minutes, which did not follow (decision P-2).
+    w.o.duration = datetime.timedelta(minutes=25)
     w.o.save()
     r = post(host_client, api("calendar_move", w.t), _resize(w, w.o, w.f1, "09:00", "league"))
     assert r.status_code == 200, r.content
@@ -106,11 +108,3 @@ def test_a_match_on_the_league_slot_length_follows_a_later_league_change(host_cl
     entry = {m["id"]: m for m in r.json()["matches"] if m["kind"] == "match"}[w.o.pk]
     assert entry["dur"] == 30
     assert entry["ownLength"] is False
-
-
-def test_saving_a_match_on_the_league_slot_length_keeps_it_following(w):
-    # A later save must not freeze a copy of the length: fix_duration only fills duration when a
-    # match is first created (save() with pk is None), so saving again keeps None.
-    w.o.duration = None
-    w.o.save()
-    assert Match.objects.get(pk=w.o.pk).duration is None

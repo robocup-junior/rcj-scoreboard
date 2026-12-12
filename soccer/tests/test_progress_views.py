@@ -233,7 +233,7 @@ def test_schedule_button_is_called_schedule(host_client, stage):
     assert "Adjust schedule" not in html
 
 
-def test_not_scheduled_badge_links_to_the_match_page(host_client, stage):
+def test_not_scheduled_badge_links_to_the_schedule_route(host_client, stage):
     match = MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
     html = get_html(host_client, stage)
     schedule_url = reverse(

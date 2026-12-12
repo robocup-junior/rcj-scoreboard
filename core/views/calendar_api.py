@@ -168,7 +168,13 @@ class CalendarDataView(_Api):
         by_html = render_to_string(
             "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}, request
         )
-        reply = {**data, "list_html": list_html(context, request), "by_html": by_html}
+        day_html = render_to_string("calendar/_day_select.html", context, request)
+        reply = {
+            **data,
+            "list_html": list_html(context, request),
+            "by_html": by_html,
+            "day_html": day_html,
+        }
         if query.get("notices"):
             reply["notices_html"] = clash_notices_html(self.tournament, self.staff)
         return json_reply(reply)

@@ -50,16 +50,16 @@ def scope_of(event) -> dict:
 
 
 def segments(ctx: FeedContext, start, end) -> list[dict]:
-    """The pieces of ``start``-``end`` on each of the tournament's days."""
+    """The pieces of ``start``-``end`` on each day it covers, in the tournament's time zone. A day
+    outside the tournament dates counts too: the calendar shows it, marked (``outside_days``)."""
     out = []
-    for day in ctx.days:
-        day_start = datetime.datetime.combine(day, datetime.time(), tzinfo=ctx.tz)
+    day = ctx.local(start).date()
+    while (day_start := datetime.datetime.combine(day, datetime.time(), tzinfo=ctx.tz)) < end:
         day_end = day_start + datetime.timedelta(days=1)
-        if end <= day_start or start >= day_end:
-            continue
         a, b = max(start, day_start), min(end, day_end)
         end_minutes = 1440 if b >= day_end else minutes(ctx.local(b))
         out.append({"day": day.isoformat(), "start": minutes(ctx.local(a)), "end": end_minutes})
+        day += datetime.timedelta(days=1)
     return out
 
 

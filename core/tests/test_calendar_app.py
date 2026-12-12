@@ -202,7 +202,7 @@ def test_an_archived_tournament_shows_the_calendar_without_edit_rights(host_clie
 
 def test_the_data_endpoint_is_the_page_load_with_the_same_query(host_client, w):
     """Filters and Show by change in place through the data endpoint: with the page's query it
-    answers what the page opened with that query has (dataset, list, Show by bar)."""
+    answers what the page opened with that query has (dataset, list, Show by bar, Day list)."""
     queries = [
         {},
         {"by": "team", "team": "{alpha}"},
@@ -218,6 +218,7 @@ def test_the_data_endpoint_is_the_page_load_with_the_same_query(host_client, w):
         data = r.json()
         markup = data.pop("list_html")
         bar = data.pop("by_html")
+        days = data.pop("day_html")
         loaded = host_client.get(page(w.t, **query))
         html = loaded.content.decode()
         assert data == data_of(loaded), query
@@ -226,6 +227,7 @@ def test_the_data_endpoint_is_the_page_load_with_the_same_query(host_client, w):
         assert rows and rows == re.findall(r'data-item="([^"]+)" data-state="(\w+)"', markup)
         assert ("data-people-form" in bar) == (query.get("by") == "people")
         assert ("data-people-form" in html) == (query.get("by") == "people")
+        assert 'id="cal2-day"' in days and days in html
 
 
 # --- the filters ----------------------------------------------------------------------------
@@ -404,6 +406,31 @@ def test_a_day_outside_the_tournament_dates_with_a_match_is_shown_and_marked(hos
 
     assert state(host_client.get(page(w.t)))["day"] != day
     assert state(host_client.get(page(w.t, day=day)))["day"] == day
+
+
+def test_a_calendar_item_outside_the_tournament_dates_puts_its_days_on_the_calendar(host_client, w):
+    # A setup evening the day before, saved after a confirmed warning, one across the last night
+    # into the day after, and one ending at midnight: each keeps its time on its own days.
+    before = datetime.timedelta(days=-1)
+    after = datetime.timedelta(days=(w.t.end_date - w.t.start_date).days)
+    setup = event(w.t, starts_at=at(w.t, 18) + before, ends_at=at(w.t, 20) + before)
+    late = at(w.t, 22) + after
+    night = event(w.t, starts_at=late, ends_at=late + datetime.timedelta(hours=4))
+    to_midnight = event(w.t, starts_at=at(w.t, 22), ends_at=at(w.t, 0) + datetime.timedelta(days=1))
+    data = data_of(host_client.get(page(w.t)))
+    last = w.t.end_date
+    eve = (w.t.start_date + before).isoformat()
+    next_day = (last + datetime.timedelta(days=1)).isoformat()
+    shown = {d["date"]: d for d in data["days"]}
+    assert shown[eve]["outside"] and shown[next_day]["outside"]
+    segments = {e["id"]: e["segments"] for e in data["events"]}
+    assert segments[setup.pk] == [{"day": eve, "start": 18 * 60, "end": 20 * 60}]
+    assert segments[night.pk] == [
+        {"day": last.isoformat(), "start": 22 * 60, "end": 1440},
+        {"day": next_day, "start": 0, "end": 2 * 60},
+    ]
+    first = w.t.start_date.isoformat()
+    assert segments[to_midnight.pk] == [{"day": first, "start": 22 * 60, "end": 1440}]
 
 
 def test_a_played_match_with_a_time_but_no_field_waits_in_the_tray_to_get_one(

@@ -7,7 +7,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from soccer.schedule.changes import ScheduleChange
-from soccer.tests.scheduling_helpers import at
 
 MIN = datetime.timedelta(minutes=1)
 
@@ -34,15 +33,6 @@ def _seven_oclock_now(tournament):
     tournament.start_date = tournament.end_date = local.date()
     tournament.save()
     return (9 * 60) - (local.hour * 60 + local.minute)
-
-
-def data(match, field, *, hour=10, **kwargs):
-    return {
-        "version": match.version,
-        "scheduled_start": at(match.stage.league.tournament, hour).strftime("%Y-%m-%dT%H:%M"),
-        "field": field.pk,
-        **kwargs,
-    }
 
 
 def change(match, field, start, *, version=None, refs=None):

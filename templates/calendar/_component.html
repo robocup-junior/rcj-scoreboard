@@ -5,7 +5,7 @@
   {# The filter card: the filters on the left, the tools on the right (wrapping below on narrow screens). #}
   <div class="cal2-filtercard">
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar filters">
-    <div data-day-select title="The day the calendar shows">{% picklist "day" data.days|pairs:"date,full"|and_choice:"tour:Whole tournament" selected=day single=True popover="Day" label="Day" id="cal2-day" %}</div>
+    <div data-day-select title="The day the calendar shows">{% include "calendar/_day_select.html" %}</div>
     {% if venue and show_groups %}
     <details class="cal2-drop cal2-shows" data-drop>
       <summary data-show-summary>Show: all</summary>

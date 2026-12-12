@@ -281,10 +281,23 @@
         bar.innerHTML = D.by_html;
         if (window.RCJPickList) window.RCJPickList.init(bar);
       }
+      // The days change with what is on them (a day outside the tournament dates comes and goes).
+      const days = $('[data-day-select]');
+      if (days && typeof D.day_html === 'string') {
+        days.innerHTML = D.day_html;
+        if (window.RCJPickList) window.RCJPickList.init(days);
+      }
       if (NOTICES && typeof D.notices_html === 'string') NOTICES.innerHTML = D.notices_html;
     }
     if (SHIFT) endShiftPreview(); // its items may have changed: preview it again
     index();
+    if (ok && !WINDOW && S.day !== 'tour' && !D.days.some((d) => d.date === S.day)) {
+      // The shown day went (an outside day with nothing left on it): the selected match's day, else the first.
+      const known = (day) => D.days.some((d) => d.date === day);
+      const moved = [...S.sel].map((k) => MATCH[k]).find((m) => m && known(m.day));
+      S.day = moved ? moved.day : D.days.length ? D.days[0].date : 'tour';
+    }
+    if (ok) syncDaySelect();
     for (const k of [...S.sel]) if (!MATCH[k] && !(k.startsWith('event:') && EVENT[k.slice(6)])) S.sel.delete(k);
     renderAll();
     root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: D } }));
@@ -2108,8 +2121,8 @@
         : 'Not on the calendar yet: drag it from Matches without a time onto a field and a time.';
       pickSet('[data-mp-importance]', m.importance);
       auto.hidden = !m.auto;
-      // Its own slot length; empty is the league's (shown as the placeholder). A match without a
-      // time gets one by being placed first.
+      // Its stored length; empty follows the league's slot (shown as the placeholder). A match
+      // without a time gets one by being placed first.
       length.value = m.ownLength ? m.dur : '';
       length.placeholder = String((LG[m.league] || {}).slot || '');
       length.disabled = !m.day;

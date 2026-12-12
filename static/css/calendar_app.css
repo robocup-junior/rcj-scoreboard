@@ -228,6 +228,8 @@
 /* the match panel (calendar/_match_panel.html) */
 .cal2-mpanel { margin-top: .5rem; }
 .cal2-mp-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.cal2-mp-len { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; }
+.cal2-mp-len input { width: 5.5rem; }
 .cal2-mp-notice { margin: .6rem 0 0; }
 .cal2-mp-notice ul { padding-left: 1.1rem; }
 
@@ -296,14 +298,12 @@
 
 /* A cancelled calendar item (W3-A17, the pre-filled W3-FU-3 look), or a team's cancelled match or run (#178): faded and struck through, with a red pill. */
 .cal2-ev.cancelled, .cal2-m.cancelled { opacity: .5; background-image: none; }
-/* A day outside the tournament dates, and a match on it: shown so it can be moved back in. */
-.cal2-mp-len { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; }
-.cal2-mp-len input { width: 5.5rem; }
-.cal2-dtitle.outside { background: var(--danger-soft, #fbe9ec); color: var(--danger, #b00020); }
-.cal2-m.outside { outline: 2px dashed var(--danger, #b00020); outline-offset: -2px; background-image: repeating-linear-gradient(45deg, rgba(176,0,32,.12) 0 6px, transparent 6px 12px); }
 .cal2-ev.cancelled b, .cal2-m.cancelled b { text-decoration: line-through; }
 .cal2-row.is-cancelled { opacity: .55; }
 .cal2-row.is-cancelled .cal2-title a { text-decoration: line-through; }
+/* A day outside the tournament dates, and a match on it: shown so it can be moved back in. */
+.cal2-dtitle.outside { background: var(--danger-soft, #fbe9ec); color: var(--danger, #b00020); }
+.cal2-m.outside { outline: 2px dashed var(--danger, #b00020); outline-offset: -2px; background-image: repeating-linear-gradient(45deg, rgba(176,0,32,.12) 0 6px, transparent 6px 12px); }
 .cal2-pill.cx { background: #fbe4e2; color: #8a1c14; border-color: #b3261e; }
 [data-item-box] [hidden] { display: none !important; }
 

@@ -47,7 +47,8 @@ def test_choosing_a_day_from_the_drop_down_changes_the_grid_in_place(host_page, 
     expect(page.locator(".cal2-dtitle")).to_have_count(1)
     expect(day_picker.locator("[data-pl-pop-btn]")).to_have_attribute("aria-expanded", "false")
     pick(day_picker, value="tour")
-    expect(page.locator(".cal2-dtitle")).to_have_count(2)  # both days side by side
+    # Both tournament days side by side; the smoke matches' day (today) is outside them.
+    expect(page.locator(".cal2-dtitle:not(.outside)")).to_have_count(2)
     assert page.evaluate("window.__noReload") == 1
 
 
