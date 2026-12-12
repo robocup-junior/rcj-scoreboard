@@ -106,6 +106,8 @@ def _battery_fields(crit):
 
 
 CONDITION_MAX_LENGTH = 200
+#: How many unanswered items the "Pass needs every item answered" error names.
+UNANSWERED_LISTED = 5
 
 
 def parse_condition_lines(text: str) -> list[str]:
@@ -273,12 +275,23 @@ def build_inspection_form_class(category: str, checklist=None):
                 )
         if self.errors or cleaned.get("result") != Inspection.Result.PASS:
             return cleaned
-        for crit, _values, passed, _inputs in self.measurement_rows():
+        measured = self.measurement_rows()
+        for crit, _values, passed, _inputs in measured:
             if passed is False:
                 raise forms.ValidationError(
                     f"Result 'Pass' contradicts the failing measurement '{crit.label}'. "
                     "Record Fail, or Conditional for an explicit override."
                 )
+        # PASS certifies every item, so none may be left without an answer.
+        unanswered = [crit.label for crit, _values, passed, _inputs in measured if passed is None]
+        if unanswered:
+            listed = ", ".join(unanswered[:UNANSWERED_LISTED])
+            if len(unanswered) > UNANSWERED_LISTED:
+                listed += f" and {len(unanswered) - UNANSWERED_LISTED} more"
+            raise forms.ValidationError(
+                f"Result 'Pass' needs every item answered. Not answered: {listed}. "
+                "Record Fail, or Conditional for an explicit override."
+            )
         return cleaned
 
     fields["notices"] = notices

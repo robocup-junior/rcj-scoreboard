@@ -102,8 +102,9 @@ def test_continue_marks_the_step_done_and_opens_the_next_page(host_client, start
     state = _fresh(started).setup_wizard
     assert state["steps"]["leagues"] == "done"
     assert state["current"] == "lset"
-    # No leagues yet: the walk has no page of its own and shows the league list.
-    assert response["Location"] == _url("league_list", started)
+    # No leagues yet: the dashboard lets the host choose leagues or continue.
+    assert response["Location"] == _url("dashboard", started)
+    assert "data-wizard-continue" in host_client.get(response["Location"]).content.decode()
 
 
 def test_skip_marks_the_step_skipped_and_moves_on(host_client, started):
@@ -295,7 +296,7 @@ def test_without_a_template_or_off_the_leagues_step_nothing_is_preticked(host_cl
 
 def test_a_step_that_needs_a_skipped_one_warns_with_a_link_and_stays_usable(host_client, started):
     _move(host_client, started, "skip", step="leagues")
-    response = host_client.get(_url("league_list", started))
+    response = host_client.get(_url("stage_series", started))
     html = response.content.decode()
     assert response.status_code == 200
     assert "wizard-warning" in html
@@ -304,10 +305,10 @@ def test_a_step_that_needs_a_skipped_one_warns_with_a_link_and_stays_usable(host
 
 
 def test_a_step_with_no_ticked_league_warns_in_the_same_way(host_client, started):
-    html = host_client.get(_url("league_list", started)).content.decode()
+    html = host_client.get(_url("stage_series", started)).content.decode()
     assert "no league is ticked" in html
     _two_leagues(started)
-    assert "wizard-warning" not in host_client.get(_url("league_list", started)).content.decode()
+    assert "wizard-warning" not in host_client.get(_url("stage_series", started)).content.decode()
 
 
 def test_blockers_follow_the_agreed_dependencies(started):
@@ -452,7 +453,7 @@ def test_a_deleted_league_does_not_strand_the_cursor(host_client, started):
     rl, _sv = _two_leagues(started)
     wizard.go(started, wizard.Position("lset", "RL"))
     League.objects.filter(pk=rl.pk).delete()
-    response = host_client.get(_url("league_list", started))
+    response = host_client.get(_url("dashboard", started))
     assert response.status_code == 200
     response = _move(host_client, started, "go", key="lset")
     assert response["Location"] == _url("league_edit", started, abbrev="SV")

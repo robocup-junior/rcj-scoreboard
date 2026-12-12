@@ -154,7 +154,7 @@ def test_a_photo_taken_for_a_point_joins_that_points_inspection(world, client, s
     settings.MEDIA_ROOT = tmp_path
     league, team, _robot, once, daily = world
     inspector = staff_client(client, league.tournament, "soccer.inspector")
-    assert _post(inspector, team, once, "weight_ok").status_code == 302
+    assert _post(inspector, team, once, "crit_weight_ok").status_code == 302
     form = inspector.get(team_url(league.tournament.slug, team, 1, new=1, point=daily.pk))
     upload_form = form.content.decode().split("data-photo-upload")[1].split("</form>")[0]
     assert f'name="point" value="{daily.pk}"' in upload_form
@@ -167,6 +167,6 @@ def test_a_photo_taken_for_a_point_joins_that_points_inspection(world, client, s
     inspector.post(url, {"image": image, "robot": 1, "point": daily.pk})
     photo = Photo.objects.get()
     assert photo.inspection is None
-    assert _post(inspector, team, daily, "battery_ok").status_code == 302
+    assert _post(inspector, team, daily, "crit_battery_ok").status_code == 302
     photo.refresh_from_db()
     assert photo.inspection == Inspection.objects.get(point=daily)

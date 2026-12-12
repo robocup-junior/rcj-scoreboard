@@ -7,7 +7,9 @@
       <button type="button" data-view-btn="calendar" aria-pressed="true">Calendar</button>
       <button type="button" data-view-btn="list" aria-pressed="false">List</button>
     </div>
+    <button type="button" class="btn" data-export-open disabled>Print / Export</button>
   </div>
+  {% include "calendar/_export.html" with readonly=True %}
   <p class="cal2-muted m-0" data-ro-note role="status">Loading the calendar&hellip;</p>
   <div class="cal2-host" data-calendar-host hidden></div>
   <noscript><p class="cal2-note">The calendar needs JavaScript.</p></noscript>
