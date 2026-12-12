@@ -7,7 +7,14 @@ import pytest
 from PIL import Image
 from reportlab.lib.pagesizes import A4, landscape
 
+from core.standings_pdf.render import Table, render_pdf
 from core.standings_pdf.signs import Sign, render_signs
+
+
+def _artwork(size, color):
+    png = BytesIO()
+    Image.new("RGB", size, color).save(png, format="PNG")
+    return png.getvalue()
 
 
 def test_plain_signs_get_one_landscape_sheet_each_in_selection_order():
@@ -20,14 +27,24 @@ def test_plain_signs_get_one_landscape_sheet_each_in_selection_order():
             assert words == [sign.kind.upper(), *sign.name.split(), "Winter", "Open"]
 
 
+def test_signs_and_standings_clear_the_same_box_on_artwork():
+    sheet = {"background": _artwork((1200, 800), "blue"), "box": (0.15, 0.1, 0.7, 0.6)}
+    signs = render_signs("Open", [Sign("Room", "A")], **sheet)
+    standings = render_pdf("Open", [Table("Final", ["Team"], [["One"]])], **sheet)
+    for data in (signs, standings):
+        with pdfium.PdfDocument(data) as pdf:
+            # Measure the white area from the top left, as in the placement editor.
+            image = pdf[0].render().to_pil().convert("L")
+            white = image.point(lambda gray: gray == 255)
+            assert white.getbbox() == (90, 40, 510, 280)
+
+
 def test_artwork_surrounds_the_box_and_long_names_fit_without_truncation():
-    png = BytesIO()
-    Image.new("RGB", (800, 1000), "blue").save(png, format="PNG")
     name = "Robotics" * 15
     data = render_signs(
         "Winter Open",
         [Sign("Room", name)],
-        background=png.getvalue(),
+        background=_artwork((800, 1000), "blue"),
         box=(0.1, 0.2, 0.5, 0.28),
     )
     with pdfium.PdfDocument(data) as pdf:
@@ -44,12 +61,10 @@ def test_artwork_surrounds_the_box_and_long_names_fit_without_truncation():
 
 
 def test_a_word_that_fits_does_not_wrap_its_last_letter():
-    png = BytesIO()
-    Image.new("RGB", (1200, 1600), "white").save(png, format="PNG")
     data = render_signs(
         "Winter Open",
         [Sign("Room", "Interviews")],
-        background=png.getvalue(),
+        background=_artwork((1200, 1600), "white"),
         box=(0.08, 0.18, 0.84, 0.74),
     )
     with pdfium.PdfDocument(data) as pdf:

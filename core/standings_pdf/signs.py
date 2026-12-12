@@ -6,10 +6,9 @@ from io import BytesIO
 
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
-from .render import _BOLD, _REGULAR, _lines, _measure, _wrap, validate_box
+from .render import _BOLD, _REGULAR, PageLayout, _lines, _measure, _wrap
 
 SIGN_FONTS = {
     "Source Sans Pro": (_REGULAR, _BOLD),
@@ -65,27 +64,15 @@ def render_signs(
     if not all(re.fullmatch(r"#[0-9a-fA-F]{6}", color) for color in (name_color, accent_color)):
         raise ValueError("Choose a name color and an accent color.")
     ink, accent = HexColor(name_color), HexColor(accent_color)
-    if background is None:
-        size = landscape(A4)
-        left = bottom = 24
-        width, height = size[0] - 48, size[1] - 48
-        image = None
-    else:
-        size = validate_box(background, box)
-        x, y, w, h = box
-        left, bottom = x * size[0], (1 - y - h) * size[1]
-        width, height = w * size[0], h * size[1]
-        image = ImageReader(BytesIO(background))
+    layout = PageLayout(background, box, plain_size=landscape(A4), margin=24)
+    left, bottom, width, height = layout.box
 
     output = BytesIO()
-    page = Canvas(output, pagesize=size)
+    page = Canvas(output, pagesize=layout.size)
     page.setTitle(f"{tournament} - Signs")
     cx = left + width / 2
     for sign in signs:
-        if image:
-            page.drawImage(image, 0, 0, *size)
-            page.setFillGray(1)
-            page.rect(left, bottom, width, height, stroke=0, fill=1)
+        layout.draw_background(page)
         page.setFillColor(accent)
         _centered(
             page, sign.kind.upper(), bold, cx, bottom + height * 0.9, width * 0.4, height * 0.09
