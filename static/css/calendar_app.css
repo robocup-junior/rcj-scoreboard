@@ -196,7 +196,7 @@
 .cal2-m.done { filter: saturate(.5); }
 .cal2-m.sel, .cal2-ev.sel, .cal2-gb.sel { outline: 3px solid var(--accent); outline-offset: 1px; }
 /* "Review on the calendar": the items waiting for Publish blink a few times as the page opens. */
-.cal2-m.flash, .cal2-ev.flash, .cal2-row.flash { animation: cal2-flash .7s ease-in-out 4; }
+.cal2-m.flash, .cal2-ev.flash, .cal2-band.flash, .cal2-row.flash { animation: cal2-flash .7s ease-in-out 4; }
 @keyframes cal2-flash { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 55%, transparent); } }
 .cal2-m.src, .cal2-ev.src, .cal2-gb.src { opacity: .35; }
 .cal2-gb { position: absolute; z-index: 3; border-radius: 6px; padding: 3px 6px; cursor: zoom-in; font-size: .66rem; line-height: 1.25; overflow: hidden;

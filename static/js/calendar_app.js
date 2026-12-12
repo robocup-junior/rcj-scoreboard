@@ -1762,9 +1762,10 @@
     if (paintBtn && !D.canPaint) paintBtn.hidden = true; // People: the referees' hours; Team: none
     host().hidden = S.view !== 'calendar';
     $('[data-list-host]').hidden = S.view !== 'list';
+    syncUrl(); // first: the tray's form links carry the page's current address back (next)
     renderChips(); counts(); renderTray(); applyList();
     if (S.view === 'calendar') renderGrid();
-    refreshSel(); syncUrl();
+    refreshSel();
   }
 
   /* Show by Team takes its columns from the filters: the server builds them again. */
