@@ -20,7 +20,7 @@ from soccer.schedule.changes import change_schedule
 from soccer.tests.factories import FieldAvailabilityFactory, make_soccer_stage
 from soccer.tests.schedule_changes_helpers import change
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
-from soccer.tests.test_swiss_fixtures import _play
+from soccer.tests.swiss_fixtures_helpers import _play
 
 pytestmark = pytest.mark.django_db
 

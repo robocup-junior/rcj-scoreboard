@@ -2,7 +2,6 @@
 from-to times), staff edit it on the person page, and referee planning reads it (#588)."""
 
 import datetime
-import types
 import zoneinfo
 
 import pytest
@@ -21,6 +20,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from core.tests.person_page_helpers import assigned as assigned
 from core.tests.person_page_helpers import person_page_data
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
@@ -344,35 +344,6 @@ def test_the_application_draws_one_row_per_day_with_its_tick_and_times(
 
 
 # -- hours under an assigned match, past midnight, and a replaced day (review run 4) -------------
-
-
-@pytest.fixture
-def assigned(public_tournament):
-    """An approved referee with a person (and account), the whole of day 0 and day 1, and a match
-    at 10:00 on day 0 that they are assigned to."""
-    from soccer.tests.factories import MatchRefereeFactory
-
-    tournament = public_tournament
-    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
-    tournament.save()
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    user = UserFactory()
-    referee = RefereeFactory(
-        tournament=tournament, person__user=user, person__status=Person.Status.APPROVED
-    )
-    RefereeLeagueEligibilityFactory(referee=referee, league=league)
-    person = referee.person
-    save_days(person, {_day(tournament, 0): None, _day(tournament, 1): None})
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    match = MatchFactory(
-        stage=StageFactory(league=league),
-        scheduled_start=datetime.datetime.combine(_day(tournament), datetime.time(10), tzinfo=tz),
-        duration=datetime.timedelta(minutes=25),
-    )
-    MatchRefereeFactory(match=match, referee=referee)
-    return types.SimpleNamespace(
-        tournament=tournament, user=user, person=person, referee=referee, match=match
-    )
 
 
 def _reapply(tournament, user, availability):

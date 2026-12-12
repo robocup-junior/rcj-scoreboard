@@ -320,6 +320,9 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         #: The matches a referee manager chose to unassign the referee from (hours closed
         #: under them), filled by ``clean()``.
         self.unassign_match_ids: list[int] = []
+        #: The match ids the unassign question named, comma-separated: posted back with the
+        #: answer, so a match assigned after the question asks again.
+        self.unassign_shown = self.data.get("unassign_shown", "") if self.is_bound else ""
         self.unassigned: list = []
         # An organizer (or no actor: scripts, tests) sets everything. Anyone else (a sport's
         # committee adding a person) offers only the roles it may give, never sees the notes,
@@ -545,17 +548,29 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         if not problems:
             return
         choice = cleaned.get("confirm_availability")
+        # Bound to the matches the question named (posted back as ``unassign_shown``), as the
+        # referee card's unassign step is: a match assigned since then asks again.
+        current = [
+            row.match_id
+            for row in uncovered_assignments(person, self.availability_picks(), changed)
+        ]
+        shown = {int(pk) for pk in self.unassign_shown.split(",") if pk.isdigit()}
         if not choice:
+            self.unassign_shown = ",".join(map(str, current))
             self.add_error(
                 "confirm_availability",
                 f"{'; '.join(problems)}. Choose whether to unassign them from these matches "
                 "or keep them assigned, or keep those hours.",
             )
+        elif choice == "unassign" and not set(current) <= shown:
+            self.unassign_shown = ",".join(map(str, current))
+            self.add_error(
+                "confirm_availability",
+                f"{'; '.join(problems)}. The list changed since you chose: choose again whether "
+                "to unassign them from these matches or keep them assigned, or keep those hours.",
+            )
         elif choice == "unassign":
-            self.unassign_match_ids = [
-                row.match_id
-                for row in uncovered_assignments(person, self.availability_picks(), changed)
-            ]
+            self.unassign_match_ids = current
 
     def _clean_unlink(self, cleaned) -> None:
         """Unlinking the account drops the review assignments their reviewer roles gave it

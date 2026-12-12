@@ -173,7 +173,7 @@ def _template_payload(template, **extra):
     }
 
 
-def test_setting_the_start_for_all_leagues_writes_the_same_anchor(tournament, league):
+def test_setting_the_start_for_all_leagues_clears_their_own_starts(tournament, league):
     other = LeagueFactory(tournament=tournament)
     LeagueScheduleOverrides.objects.create(
         league=other, grid_anchor=datetime.time(11), match_duration=45 * MIN
@@ -188,12 +188,11 @@ def test_setting_the_start_for_all_leagues_writes_the_same_anchor(tournament, le
     form.save()
     tournament.schedule_template.refresh_from_db()
     assert tournament.schedule_template.grid_anchor == datetime.time(9)
-    anchors = {
+    overrides = {
         o.league_id: (o.grid_anchor, o.match_duration)
         for o in LeagueScheduleOverrides.objects.all()
     }
-    assert anchors[league.pk] == (datetime.time(9), None)
-    assert anchors[other.pk] == (datetime.time(9), 45 * MIN)
+    assert overrides == {other.pk: (None, 45 * MIN)}
 
 
 def test_the_default_start_alone_leaves_league_starts_alone(tournament, league):

@@ -13,14 +13,11 @@ from core.tests.factories import UserFactory
 from soccer.models import MatchReferee, RefereeTeamConflict
 from soccer.publish import matches as publishing
 from soccer.referees.conflict_alerts import NOTICE
-from soccer.tests import test_publish_changes as base
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
+from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
+from soccer.tests.publish_changes_helpers import publish, resave
+from soccer.tests.publish_changes_helpers import world as world
 from tests.helpers import give_permission
-
-publish, resave = base.publish, base.resave
-# The publishing world (fixtures) of the publish-changes tests.
-world = base.world
-_fresh_cache = base._fresh_cache
 
 pytestmark = pytest.mark.django_db
 
