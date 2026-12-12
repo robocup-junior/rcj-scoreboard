@@ -70,9 +70,11 @@ def scoring_part(layout: dict) -> dict:
     """What of ``layout`` the evaluator reads; a change here is a new rule version."""
     types = [
         {
-            k: t.get(k)
-            for k in ("id", "scored_by", "no_entry", "virtual_wall", "store")
-            if t.get(k) is not None
+            **{k: t.get(k) for k in ("id", "scored_by", "flags", "store") if t.get(k) is not None},
+            # What an attribute says to the judge's rows and the algorithms, not its label.
+            "attributes": [
+                {k: v for k, v in a.items() if k != "label"} for a in t.get("attributes") or []
+            ],
         }
         for t in layout.get("element_types", [])
     ]
@@ -92,8 +94,9 @@ def scoring_part(layout: dict) -> dict:
     return {"element_types": types, "controls": controls, "inputs": layout.get("inputs", {})}
 
 
-def effective(graph: dict, stored) -> dict:
-    """The layout in force: the stored one, or the starter of ``graph`` when none is stored."""
+def effective(graph: dict, stored, year: int | None = None) -> dict:
+    """The layout in force: the stored one, or the starter of ``graph`` (for the rules of ``year``)
+    when none is stored."""
     from rescue.rules.layout.starter import starter
 
-    return read(stored) if stored else starter(graph)
+    return read(stored) if stored else starter(graph, year=year)

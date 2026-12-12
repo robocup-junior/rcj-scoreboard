@@ -24,6 +24,12 @@ algorithm:
     DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+Two entry points: :func:`analyse` takes a map document (:mod:`rescue.maps.format`: walls on tile
+edges, the border implicit) and :func:`recalculate` the CMS-shaped cells of the old editors (a
+lattice, ``isLinear`` set on every tile cell). Both run the same lattice code below. Which tiles
+count as walled on all four sides is the ``virtual_wall`` flag of the element types in force
+(``types``: the Black tile and the Start tile of the standard set; a rule set may change them).
+
 The map is a lattice: tiles sit at odd x and odd y, a wall at one odd and one even coordinate, and
 a post at two even ones. A **linear** tile is next to a wall that belongs to a chain of walls joined
 to the outer wall; the black tiles and the start tile count as walled on all four sides, and the
@@ -40,6 +46,8 @@ port in ``static/js/rescue_maze_linear.js`` makes the same two choices; the shar
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from rescue.rules.layout import element_types as et
 
 #: Tile positions around a wall that a wall of each direction makes linear, and the walls it passes on to
 #: (offsets from the wall's x, y).
@@ -73,44 +81,79 @@ class MazeAnalysis:
     reachable: frozenset[str]
 
 
-def recalculate(definition: dict) -> MazeAnalysis:
-    """Set ``isLinear`` on every tile cell of a Maze map definition and return what was worked out.
+def _walled(types: dict, flags) -> bool:
+    """Whether a tile holding the element types ``flags`` counts as walled on all four sides."""
+    return any(((types.get(f) or {}).get("flags") or {}).get("virtual_wall") for f in flags)
 
-    ``definition`` is the shape ``normalize_maze_map_definition`` makes: ``cells`` keyed ``"x,y,z"``
-    with ``isWall`` walls and ``tile`` tiles (``black``, ``changeFloorTo``), ``startTile``, ``width``,
-    ``length`` and ``height``. Without a start tile (0, 0, 0) nothing can be worked out: no tile is
+
+def _start_walled(types: dict) -> bool:
+    start = types.get("start")
+    return True if start is None else bool((start.get("flags") or {}).get("virtual_wall"))
+
+
+def recalculate(definition: dict, types: dict | None = None) -> MazeAnalysis:
+    """Set ``isLinear`` on every tile cell of CMS-shaped Maze ``definition`` and return what was
+    worked out. ``cells`` are keyed ``"x,y,z"`` with ``isWall`` walls and ``tile`` tiles (the
+    boolean tile flags, ``changeFloorTo``), plus ``startTile``, ``width``, ``length`` and ``height``;
+    a tile whose true flag names a type of ``types`` (by id; default the standard set) with
+    ``virtual_wall`` is walled. Without a start tile (0, 0, 0) nothing can be worked out: no tile is
     linear and none is reachable. A value the cells already hold for ``isLinear`` is replaced.
     """
+    types = et.standard_types("maze") if types is None else types
+    start = definition.get("startTile") or {}
+    start_pos = (start.get("x", 0), start.get("y", 0), start.get("z", 0))
     cells = definition.get("cells") or {}
-    analysis = _analyse(definition)
+    if start_pos == (0, 0, 0):
+        analysis = MazeAnalysis(frozenset(), frozenset())
+    else:
+        maze = _Maze(
+            definition.get("width") or 1,
+            definition.get("length") or 1,
+            definition.get("height") or 1,
+            start_pos,
+            _start_walled(types),
+        )
+        maze.add_lattice(cells, types)
+        analysis = maze.run()
     for key, cell in cells.items():
         if isinstance(cell, dict) and isinstance(cell.get("tile"), dict):
             cell["isLinear"] = key in analysis.linear
     return analysis
 
 
-def _analyse(definition: dict) -> MazeAnalysis:
-    start = definition.get("startTile") or {}
-    start_pos = (start.get("x", 0), start.get("y", 0), start.get("z", 0))
-    if start_pos == (0, 0, 0):
+def analyse(doc: dict, types: dict | None = None) -> MazeAnalysis:
+    """The linear and reachable tiles of a Maze map document, as ``"x,y,z"`` tile keys. Nothing
+    can be worked out without a start tile. ``types``: the element types in force (default the
+    standard set)."""
+    types = et.standard_types("maze") if types is None else types
+    start = doc.get("start")
+    if start is None:
         return MazeAnalysis(frozenset(), frozenset())
-    maze = _Maze(definition, start_pos)
-    maze.mark_linear()
-    maze.flood_reachable()
-    return maze.result()
+    width, length, floors = (doc["size"][k] for k in ("width", "length", "floors"))
+    maze = _Maze(width, length, floors, (2 * start["x"] + 1, 2 * start["y"] + 1, start["z"]), _start_walled(types))
+    maze.add_format(doc, types)
+    found = maze.run()
+
+    def own(key: str) -> str:
+        x, y, z = (int(part) for part in key.split(","))
+        return f"{(x - 1) // 2},{(y - 1) // 2},{z}"
+
+    return MazeAnalysis(
+        frozenset(own(k) for k in found.linear), frozenset(own(k) for k in found.reachable)
+    )
 
 
 class _Maze:
     """The CMS's working cells: every cell a wall (``wall``) or a tile (``tile`` is its dict), plus
     the flags the walk sets (``virtual``, ``ignore``, ``floor_wall``, ``linear``)."""
 
-    def __init__(self, definition, start):
-        self.width = definition.get("width") or 1
-        self.length = definition.get("length") or 1
-        self.height = definition.get("height") or 1
-        self.start = start
+    def __init__(self, width, length, height, start, start_walled=True):
+        self.width, self.length, self.height = width, length, height
+        self.start, self.start_walled = start, start_walled
         self.cells: dict[tuple[int, int, int], dict] = {}
-        for key, cell in (definition.get("cells") or {}).items():
+
+    def add_lattice(self, cells: dict, types: dict) -> None:
+        for key, cell in cells.items():
             if not isinstance(cell, dict):
                 continue
             try:
@@ -121,11 +164,42 @@ class _Maze:
                 continue
             tile = cell.get("tile")
             if isinstance(tile, dict):
-                self.cells[pos] = {
-                    "tile": {"black": bool(tile.get("black")), "floor": tile.get("changeFloorTo")}
-                }
+                walled = _walled(types, (k for k, v in tile.items() if v is True))
+                self.cells[pos] = {"tile": {"walled": walled, "floor": tile.get("changeFloorTo")}}
             elif cell.get("isWall"):
                 self.cells[pos] = {"wall": True}
+
+    def add_format(self, doc: dict, types: dict) -> None:
+        """Tiles at odd lattice places, walls on the edges between them, the border all round."""
+        width, length, floors = self.width, self.length, self.height
+        stairs = {(t["x"], t["y"], t["z"]): t["stairs_to"] for t in doc["tiles"]}
+        walled: set[tuple[int, int, int]] = set()
+        for e in doc["elements"]:
+            if _walled(types, (e["type"],)):
+                walled.add(tuple(e["tile"]))
+        for z in range(floors):
+            for y in range(length):
+                for x in range(width):
+                    spot = (x, y, z)
+                    self.cells[(2 * x + 1, 2 * y + 1, z)] = {
+                        "tile": {"walled": spot in walled, "floor": stairs.get(spot)}
+                    }
+            for x in range(width):
+                self.cells[(2 * x + 1, 0, z)] = {"wall": True}
+                self.cells[(2 * x + 1, 2 * length, z)] = {"wall": True}
+            for y in range(length):
+                self.cells[(0, 2 * y + 1, z)] = {"wall": True}
+                self.cells[(2 * width, 2 * y + 1, z)] = {"wall": True}
+        for w in doc["walls"]:
+            x, y, z = w["x"], w["y"], w["z"]
+            self.cells[(2 * x + 1, 2 * y, z) if w["side"] == "north" else (2 * x, 2 * y + 1, z)] = {
+                "wall": True
+            }
+
+    def run(self) -> MazeAnalysis:
+        self.mark_linear()
+        self.flood_reachable()
+        return self.result()
 
     def _outside(self, x, y, z):
         return x > self.width * 2 + 1 or y > self.length * 2 + 1 or z > self.height
@@ -143,7 +217,7 @@ class _Maze:
             tile = cell.get("tile")
             if tile is None:
                 continue
-            if tile["black"] or (x, y, z) == self.start:
+            if tile["walled"] or ((x, y, z) == self.start and self.start_walled):
                 for dx, dy in _NEIGHBOURS:
                     self._cell((x + dx, y + dy, z))["virtual"] = True
             floor = tile["floor"]
@@ -186,7 +260,7 @@ class _Maze:
             return
         cell = self._cell((x, y, z))
         cell["linear"] = True
-        cell.setdefault("tile", {"black": False, "floor": z})
+        cell.setdefault("tile", {"walled": False, "floor": z})
 
     def flood_reachable(self):
         stack = [self.start]
@@ -196,7 +270,7 @@ class _Maze:
             if x < 0 or y < 0 or z < 0 or self._outside(x, y, z):
                 continue
             cell = self._cell(pos)
-            tile = cell.setdefault("tile", {"black": False, "floor": None})
+            tile = cell.setdefault("tile", {"walled": False, "floor": None})
             if tile.get("reachable"):
                 continue
             tile["reachable"] = True

@@ -26,6 +26,7 @@ from rescue.judge import controls as controls_module
 from rescue.judge.log import InvalidJudgeLog, bounds, field_bounds, number
 from rescue.judge.rows import Placed, line_stretches
 from rescue.rules.graph.catalogue import list_fields
+from rescue.rules.layout import element_types as et
 from rescue.rules.layout import model
 from rescue.rules.layout.starter import INPUT_TYPES
 
@@ -51,7 +52,10 @@ class _Reader:
         self.inputs = inputs
         self.effects = controls_module.derive(layout, controls or {})
         self.entry = entry
-        self.placed = Placed(graph.get("league", ""), self.definition, entry=entry)
+        league = graph.get("league", "")
+        self.placed = Placed(
+            league, self.definition, et.types_in_force(league, self.types), entry=entry
+        )
         self._stretches = None
         self.lops: dict[str, int] = {}  # row id -> lack of progress, for the derived counts
 
@@ -122,11 +126,10 @@ class _Reader:
 
     def _row(self, node_id, row, element_type, judged, fields, sides):
         out = {}
-        scored = (element_type or {}).get("scored_by") or {}
-        values, computed = scored.get("values") or {}, scored.get("computed") or ()
+        values = ((element_type or {}).get("scored_by") or {}).get("values") or {}
         for key, side in sides.items():
             if side in ("map", "map-computed"):
-                if key in values and key not in computed:
+                if key in values:
                     out[key] = values[key]
                 elif key in row["facts"]:
                     out[key] = row["facts"][key]
@@ -169,7 +172,7 @@ class _Reader:
             return sum(self.lops.values())
         if which == "lops_evac":
             ordered = [self.lops.get(r["id"], 0) for r in self.stretches]
-            index = self.definition.get("EvacuationAreaLoPIndex") or 0
+            index = (self.definition.get("path") or {}).get("evacuation_lop_index") or 0
             return ordered[index] if 0 <= index < len(ordered) else 0
         return map_count(self.definition, "map.live_victims")  # live_victims
 

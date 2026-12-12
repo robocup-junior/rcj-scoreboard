@@ -21,7 +21,7 @@ ROWS_BINDS = {
     "maze.blue": "element",
     "maze.victims": "element",
 }
-ELEMENT_TYPES_OF = {"maze.blue": ["blue"], "maze.victims": ["phi", "psi", "omega", "cognitive"]}
+ELEMENT_TYPES_OF = {"maze.blue": ["blue"]}
 
 
 def _field_keys(node: dict) -> list[str]:
@@ -59,8 +59,21 @@ def _unbound_rows(node: dict, graph: dict) -> str:
     return "added"
 
 
-def starter(graph: dict) -> dict:
-    """The layout of ``graph`` as a deep, valid document. Never reads anything stored."""
+def _victim_type(builtin: dict, fields: dict, node_id: str) -> dict:
+    """A victim type that feeds the list ``node_id``: the values and attributes that fill a field
+    the list has (a rule set whose victims have no ``tile`` field gets no computed tile kind)."""
+    values = {k: v for k, v in et.MAZE_VICTIM_VALUES[builtin["id"]].items() if k in fields}
+    return {
+        **builtin,
+        "scored_by": {"input": node_id, "values": values},
+        "enter": "map",
+        "attributes": [a for a in builtin["attributes"] if et.field_of(a) in fields],
+    }
+
+
+def starter(graph: dict, *, year: int | None = None) -> dict:
+    """The layout of ``graph`` as a deep, valid document. Never reads anything stored. ``year``:
+    the rules' year, which decides the victim markers of a Maze graph (letters, then Smileys)."""
     league = graph.get("league")
     builtin = et.BUILTIN.get(league, dict)()
     types: dict[str, dict] = {}
@@ -95,7 +108,7 @@ def starter(graph: dict) -> dict:
                 if bind == "line.victims":
                     entry["limit"] = VICTIM_LIMIT
                 if rows == "element":
-                    entry["types"] = list(ELEMENT_TYPES_OF[bind])
+                    entry["types"] = list(ELEMENT_TYPES_OF.get(bind) or et.victim_kinds(year))
                     for type_id in entry["types"]:
                         if type_id == "blue":
                             types["blue"] = {
@@ -104,22 +117,9 @@ def starter(graph: dict) -> dict:
                                 "enter": "map",
                             }
                         else:
-                            fields = entry["fields"]
-                            values = {
-                                k: v
-                                for k, v in et.MAZE_VICTIM_VALUES[type_id].items()
-                                if k in fields
-                            }
-                            computed = [k for k in et.MAZE_COMPUTED.get(type_id, ()) if k in fields]
-                            types[type_id] = {
-                                **builtin[type_id],
-                                "scored_by": {
-                                    "input": node["id"],
-                                    "values": values,
-                                    **({"computed": computed} if computed else {}),
-                                },
-                                "enter": "map",
-                            }
+                            types[type_id] = _victim_type(
+                                builtin[type_id], entry["fields"], node["id"]
+                            )
                 inputs[node["id"]] = entry
             case _:  # count, capped
                 if bind in DERIVED_BINDS:

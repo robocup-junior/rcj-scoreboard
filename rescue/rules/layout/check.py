@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from rescue.rules.graph.units import whole
+from rescue.rules.layout import element_types as et
 from rescue.rules.layout import model
 from rescue.rules.layout.starter import INPUT_TYPES
 
@@ -100,6 +101,9 @@ def check(layout: dict, graph: dict) -> list[Problem]:
                     )
                 )
 
+    for type_id, t in types.items():
+        found += _check_attributes(type_id, t)
+
     fed: set[str] = set()
     for node_id, entry in inputs.items():
         node = nodes.get(node_id)
@@ -133,6 +137,39 @@ def check(layout: dict, graph: dict) -> list[Problem]:
             )
     found += _check_controls(layout, nodes)
     return found
+
+
+def _check_attributes(type_id: str, t: dict) -> list[Problem]:
+    """What a type says about its placements: an attribute of a kind this site does not know is only
+    shown read only (Note); a rings attribute with no usable rule cannot give a state (Must fix)."""
+    out, name = [], t.get("name", type_id)
+    for attr in t.get("attributes") or []:
+        kind = attr.get("kind")
+        if kind not in et.ATTRIBUTE_KINDS:
+            out.append(
+                Problem(
+                    NOTE,
+                    "attribute-kind",
+                    f"“{name}” has an attribute of a kind this site does not know ({kind}); the builder shows it read only.",
+                    element_type=type_id,
+                )
+            )
+        elif kind == "rings":
+            rule = attr.get("rings")
+            if not (
+                isinstance(rule, dict)
+                and isinstance(rule.get("colours"), dict)
+                and isinstance(rule.get("states"), dict)
+            ):
+                out.append(
+                    Problem(
+                        MUST,
+                        "attribute-rings",
+                        f"“{name}” has rings with no colours and states to read a state from.",
+                        element_type=type_id,
+                    )
+                )
+    return out
 
 
 def _check_entry(node, entry, layout, types, fed) -> list[Problem]:
@@ -180,9 +217,7 @@ def _check_entry(node, entry, layout, types, fed) -> list[Problem]:
                 missing = [
                     k
                     for k, side in entry.get("fields", {}).items()
-                    if side == "map"
-                    and k not in (t["scored_by"].get("values") or {})
-                    and k not in (t["scored_by"].get("computed") or [])
+                    if side in ("map", "map-computed") and k not in et.fields_given(t)
                 ]
                 if missing:
                     out.append(

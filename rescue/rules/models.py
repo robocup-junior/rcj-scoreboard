@@ -96,7 +96,7 @@ class RescueRuleSet(models.Model):
 
     def effective_layout(self) -> dict:
         """The layout in force: the stored one, or the starter generated from the graph."""
-        return layout_model.effective(self.definition, self.layout)
+        return layout_model.effective(self.definition, self.layout, self.year)
 
     def current_version(self):
         """The version holding today's definition, written on first use. Safe to call from
