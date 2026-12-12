@@ -2,12 +2,13 @@
 
 import json
 
+from django.db import transaction
 from django.http import JsonResponse
 from django.views import View
 
 from core.mixins import LoginRequiredVisibleMixin
 from core.models import UserPreference
-from core.web.saved_filters import PINS, preferences
+from core.web.saved_filters import PINS
 
 
 class SidebarPinView(LoginRequiredVisibleMixin, View):
@@ -27,14 +28,18 @@ class SidebarPinView(LoginRequiredVisibleMixin, View):
             return JsonResponse({"error": "Invalid shortcut."}, status=400)
 
         # Keys are opaque. The browser only offers destinations from the current sidebar.
-        pins = preferences(request, self.tournament.slug).get(PINS, [])
-        identity = {"user": request.user, "tournament": self.tournament, "key": PINS}
-        if data["pinned"] and key not in pins:
-            pins.append(key)
-        elif not data["pinned"] and key in pins:
-            pins.remove(key)
-        if pins:
-            UserPreference.objects.update_or_create(**identity, defaults={"value": pins})
-        else:
-            UserPreference.objects.filter(**identity).delete()
+        with transaction.atomic():
+            # Lock before reading. For concurrent first pins the unique key serializes inserts.
+            preference, _ = UserPreference.objects.select_for_update().get_or_create(
+                user=request.user, tournament=self.tournament, key=PINS, defaults={"value": list}
+            )
+            pins = preference.value
+            if data["pinned"] and key not in pins:
+                pins.append(key)
+            elif not data["pinned"] and key in pins:
+                pins.remove(key)
+            if pins:
+                preference.save(update_fields=["value", "updated_at"])
+            else:
+                preference.delete()
         return JsonResponse({"ok": True, "pins": pins})

@@ -1,11 +1,13 @@
 """Personal tournament shortcuts use the existing preferences store."""
 
 import pytest
+from django.db import connection
 from django.urls import reverse
 
 from core.models import UserPreference
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory
 from core.web.saved_filters import PINS
+from tests.helpers import race_writes
 
 
 def _pin(client, tournament, key, pinned=True):
@@ -35,3 +37,18 @@ def test_order_and_removal_are_personal_to_one_tournament(host_client, host, tou
 def test_bad_shortcut_not_saved(host_client, tournament, key, pinned):
     assert _pin(host_client, tournament, key, pinned).status_code == 400
     assert not UserPreference.objects.filter(key=PINS).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+@pytest.mark.parametrize("existing", [[], ["stage-9"]])
+def test_two_tabs_keep_both_shortcuts(host_client, host, tournament, existing):
+    """Keep the first insert or update open until the other tab waits on its lock."""
+    if existing:
+        UserPreference.objects.create(user=host, tournament=tournament, key=PINS, value=existing)
+    race_writes(
+        lambda: _pin(host_client, tournament, "mail"),
+        lambda: _pin(host_client, tournament, "wizard"),
+    )
+    saved = host.preferences.get(tournament=tournament, key=PINS)
+    assert saved.value == [*existing, "mail", "wizard"]
