@@ -1,7 +1,7 @@
 """Server-side Rescue map -> image rendering.
 
 The map editor's PNG export (``static/js/rescue_map_editor.js``'s
-``downloadPng()`` / ``static/js/rescue_maze_map_editor.js``'s
+``downloadPng()`` / ``static/js/rescue_map_builder.js``'s
 ``downloadPng()``) only runs in a browser canvas. The stage-wide PDF
 scoresheet export (``rescue.views.maps.RescueStageMapsPdfView``) needs the same
 rendering server-side with no browser involved, so this module ports both
@@ -31,7 +31,7 @@ _LINE_TILE_DIR = Path(settings.BASE_DIR) / "static" / "images" / "rescue" / "lin
 _LINE_CELL_PX = 64
 _LINE_GRID_COLOR = (229, 231, 235)  # ctx.strokeStyle = "#e5e7eb"
 
-# rescue_maze_map_editor.js downloadPng(): wallPx = 8; tilePx = 40;
+# rescue_map_builder.js downloadPng(): wallPx = 8; tilePx = 40;
 _MAZE_WALL_PX = 8
 _MAZE_TILE_PX = 40
 _MAZE_BORDER_COLOR = (148, 163, 184)  # ctx.strokeStyle = "#94a3b8"
@@ -99,7 +99,7 @@ def render_line_map_png(map_):
 
 def render_maze_map_png(map_):
     """Render floor 0 of a Rescue Maze ``RescueMap`` to a flattened RGB
-    image. Ports ``rescue_maze_map_editor.js``'s ``downloadPng()`` (cell
+    image. Ports ``rescue_map_builder.js``'s ``downloadPng()`` (cell
     grid + wall strips + CP/S labels) to Pillow."""
     definition = editor_definition(map_)
     width, length = definition["width"], definition["length"]

@@ -357,7 +357,7 @@ def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament)
     assert "Final-cognitive-targets.pdf" in resp["Content-Disposition"]
     text = streams(resp.content)
     assert "(Harmed) Tj" in text and "(Fake) Tj" in text
-    assert r"(Cognitive target @ \(1, 0\)) Tj" in text and "(Decoy) Tj" in text
+    assert r"(Cognitive target @ \(2, 1\)) Tj" in text and "(Decoy) Tj" in text
 
 
 @pytest.mark.parametrize("league", ["maze", "line"])

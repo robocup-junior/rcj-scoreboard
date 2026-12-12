@@ -91,7 +91,7 @@ def _rules_todo(layout: dict, graph: dict) -> list[MapProblem]:
 
 
 def _tile_label(x: int, y: int, z: int) -> str:
-    return f"({x}, {y}, floor {z})" if z else f"({x}, {y})"
+    return f"({x + 1}, {y + 1}, floor {z})" if z else f"({x + 1}, {y + 1})"
 
 
 def _tile_name(key: str) -> str:

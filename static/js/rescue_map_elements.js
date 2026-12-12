@@ -1,6 +1,5 @@
 /**
- * The map builder's Elements mode for the Line and Maze editors (rescue_map_editor.js,
- * rescue_maze_map_editor.js): a palette of the element types the stage's rule set gives, placing and
+ * The map builder's Elements mode for the Line editor (rescue_map_editor.js): a palette of the element types the stage's rule set gives, placing and
  * removing by click or keyboard, the tile inspector, and the two cards (what the judge taps, the
  * checks) that the server works out for the map on screen.
  *
@@ -33,17 +32,15 @@
     const locked = wrap.hasAttribute("data-locked");
     const panel = wrap.querySelector("[data-elements-panel]");
     const paletteEl = wrap.querySelector("[data-elements-palette]");
-    const edgeEl = wrap.querySelector("[data-elements-edge]");
     const inspectorEl = wrap.querySelector("[data-elements-inspector]");
     const statusEl = wrap.querySelector("[data-elements-status]");
     const summaryEl = wrap.querySelector("[data-elements-summary]");
     const cardsEl = wrap.querySelector("[data-elements-cards]");
-    const gridEl = root.querySelector("[data-map-grid], [data-maze-grid]");
+    const gridEl = root.querySelector("[data-map-grid]");
     const token = root.querySelector("[name=csrfmiddlewaretoken]");
 
     let mode = "geometry";
     let armed = null;
-    let edge = "top";
     let inspected = null;
     let focusKey = null;
     let restoreFocus = false;
@@ -94,74 +91,43 @@
           armed = armed && armed.id === t.id ? null : t;
           say(armed ? armed.name + " is armed: click a tile." : "No element type is armed.");
           renderPalette();
-          renderEdge();
         });
         paletteEl.appendChild(btn);
-      });
-    }
-
-    function renderEdge() {
-      if (!edgeEl) return;
-      edgeEl.hidden = !types.some(P.onEdge);
-      edgeEl.querySelectorAll("[data-edge]").forEach((btn) => {
-        const on = btn.dataset.edge === edge;
-        btn.setAttribute("aria-pressed", String(on));
-        btn.classList.toggle("btn-primary", on);
-      });
-    }
-
-    if (edgeEl) {
-      edgeEl.addEventListener("click", (event) => {
-        const btn = event.target.closest("[data-edge]");
-        if (!btn) return;
-        edge = btn.dataset.edge;
-        renderEdge();
-        if (inspected) renderInspector();
       });
     }
 
     // ---- placing ----------------------------------------------------------------------------
 
     // how: "toggle" (a click), "add" (the inspector) or "remove" (Shift+click, Delete, the inspector).
-    function apply(type, key, edgeName, how) {
+    function apply(type, key, how) {
       if (locked) return;
       const def = definition();
-      const withEdge = P.onEdge(type);
-      const here = P.placements(def, kind, type).filter((p) => p.tile === key && (!withEdge || p.edge === edgeName));
+      const here = P.placements(def, kind, type).filter((p) => p.tile === key);
       const removing = how === "remove" || (how === "toggle" && type.store.kind !== "count" && here.length > 0);
       try {
-        host.edit(() => (removing ? P.remove : P.place)(def, kind, type, key, edgeName));
+        host.edit(() => (removing ? P.remove : P.place)(def, kind, type, key));
       } catch (error) {
         if (!(error instanceof P.PlacementError)) throw error;
         say(error.message, true);
         return;
       }
-      say((removing ? "Removed " : "Placed ") + type.name + (withEdge ? " on the " + edgeName + " edge" : "") + " at tile " + tileName(key) + ".");
+      say((removing ? "Removed " : "Placed ") + type.name + " at tile " + tileName(key) + ".");
     }
 
     // The editor draws its grid again after a change; the tile in use keeps the focus.
-    function applyKeepingFocus(type, key, edgeName, how) {
+    function applyKeepingFocus(type, key, how) {
       restoreFocus = true;
       try {
-        apply(type, key, edgeName, how);
+        apply(type, key, how);
       } finally {
         restoreFocus = false;
       }
     }
 
-    function edgeFromPointer(event, cell) {
-      if (!event || !event.detail || !cell) return null; // detail 0: Enter or Space on the focused tile
-      const r = cell.getBoundingClientRect();
-      const dx = (event.clientX - (r.left + r.width / 2)) / r.width;
-      const dy = (event.clientY - (r.top + r.height / 2)) / r.height;
-      if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "right" : "left";
-      return dy > 0 ? "bottom" : "top";
-    }
-
     root.addEventListener("map:tile", (event) => {
       if (mode !== "elements") return;
       event.preventDefault();
-      const { x, y, z, event: click, cell } = event.detail;
+      const { x, y, z, event: click } = event.detail;
       const key = P.tileKey(x, y, z);
       focusKey = key;
       if (!armed) {
@@ -169,12 +135,8 @@
         say("Tile " + tileName(key) + " selected. Pick an element type to place.");
         return;
       }
-      if (P.onEdge(armed)) {
-        const picked = edgeFromPointer(click, cell);
-        if (picked) edge = picked;
-      }
       inspected = key;
-      applyKeepingFocus(armed, key, edge, click && click.shiftKey ? "remove" : "toggle");
+      applyKeepingFocus(armed, key, click && click.shiftKey ? "remove" : "toggle");
     });
 
     root.addEventListener("map:wall", (event) => {
@@ -193,7 +155,7 @@
       const marks = {};
       types.forEach((t) => {
         P.placements(def, kind, t).forEach((p) => {
-          (names[p.tile] = names[p.tile] || []).push(t.name + (p.edge ? " (" + p.edge + ")" : "") + (p.n > 1 ? " \u00d7" + p.n : ""));
+          (names[p.tile] = names[p.tile] || []).push(t.name + (p.n > 1 ? " \u00d7" + p.n : ""));
           if (t.store.kind === "element") (marks[p.tile] = marks[p.tile] || []).push({ symbol: t.symbol, colour: t.colour, name: t.name });
         });
       });
@@ -244,7 +206,7 @@
       if (mode !== "elements") return;
       const cell = event.target.closest("[data-x]");
       if (!cell) return;
-      const step = kind === "maze" ? 2 : 1;
+      const step = 1;
       const x = +cell.dataset.x;
       const y = +cell.dataset.y;
       const z = +cell.dataset.z;
@@ -262,7 +224,7 @@
         event.preventDefault();
         focusKey = P.tileKey(x, y, z);
         inspected = focusKey;
-        applyKeepingFocus(armed, focusKey, edge, "remove");
+        applyKeepingFocus(armed, focusKey, "remove");
       }
     });
 
@@ -270,7 +232,6 @@
       if (event.key === "Escape" && mode === "elements" && armed) {
         armed = null;
         renderPalette();
-        renderEdge();
         say("No element type is armed.");
       }
     });
@@ -299,15 +260,15 @@
       const list = rows.length
         ? "<ul class=\"map-elements-types\">" + rows.map(({ t, p }) =>
             '<li><span class="map-element-tag" style="--swatch: ' + esc(t.colour) + '"><span class="sym">' + esc(t.symbol) + "</span> " + esc(t.name) + "</span>" +
-            (p.edge ? " " + esc(p.edge) + " edge" : "") + (p.n > 1 ? " \u00d7" + p.n : "") +
-            ' <button type="button" class="btn btn-sm" data-remove-type="' + esc(t.id) + '"' + (p.edge ? ' data-remove-edge="' + p.edge + '"' : "") + (locked ? " disabled" : "") +
+            (p.n > 1 ? " \u00d7" + p.n : "") +
+            ' <button type="button" class="btn btn-sm" data-remove-type="' + esc(t.id) + '"' + (locked ? " disabled" : "") +
             ' aria-label="Remove ' + esc(t.name) + " from tile " + esc(tileName(inspected)) + '">Remove' + (p.n > 1 ? " one" : "") + "</button></li>").join("") + "</ul>"
         : '<p class="muted">Nothing is placed on this tile.</p>';
       const add = types.length
         ? '<div class="map-elements-add" role="group" aria-label="Add element"><span class="muted">Add element</span>' +
           types.map((t) =>
             '<button type="button" class="btn btn-sm" data-add-type="' + esc(t.id) + '"' + (locked ? " disabled" : "") + ">+ " + esc(t.name) +
-            (P.onEdge(t) ? " (" + esc(edge) + ")" : "") + "</button>").join("") + "</div>"
+            "</button>").join("") + "</div>"
         : "";
       inspectorEl.innerHTML = '<h4 class="map-elements-sub">Tile ' + esc(tileName(inspected)) + "</h4>" + list + add;
     }
@@ -316,11 +277,11 @@
       inspectorEl.addEventListener("click", (event) => {
         const remove = event.target.closest("[data-remove-type]");
         if (remove) {
-          apply(typeById[remove.dataset.removeType], inspected, remove.dataset.removeEdge || null, "remove");
+          apply(typeById[remove.dataset.removeType], inspected, "remove");
           return;
         }
         const add = event.target.closest("[data-add-type]");
-        if (add) apply(typeById[add.dataset.addType], inspected, edge, "add");
+        if (add) apply(typeById[add.dataset.addType], inspected, "add");
       });
     }
 
@@ -385,7 +346,6 @@
 
     root.addEventListener("map:render", () => {
       renderPalette();
-      renderEdge();
       if (inspected) renderInspector();
       decorate();
       if (restoreFocus && mode === "elements" && focusKey) {
@@ -398,7 +358,6 @@
 
     wrap.querySelectorAll("[data-map-mode]").forEach((btn) => btn.addEventListener("click", () => setMode(btn.dataset.mapMode)));
     renderPalette();
-    renderEdge();
     renderInspector();
     showCards();
     refreshCards();
@@ -406,6 +365,6 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    document.querySelectorAll("[data-map-editor], [data-maze-editor]").forEach(init);
+    document.querySelectorAll("[data-map-editor]").forEach(init);
   });
 })();

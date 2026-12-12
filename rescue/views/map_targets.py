@@ -36,7 +36,7 @@ def _targets(doc: dict, types: dict) -> list[dict]:
                 "rings": rings,
                 "state": state.capitalize(),
                 "label": e["attrs"].get("name")
-                or f"{element_type['name']} @ ({x}, {y}{f', floor {z}' if z else ''})",
+                or f"{element_type['name']} @ ({x + 1}, {y + 1}{f', floor {z}' if z else ''})",
             }
         )
     return found

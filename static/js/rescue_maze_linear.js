@@ -25,7 +25,9 @@
  *   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *
  * Changed from the CMS file: one loop visits the cells in coordinate order (z, y, x) instead of the
- * order they were stored in, so the result does not depend on it. rescue/maps/maze_linear.py is the
+ * order they were stored in, so the result does not depend on it; the start tile counts as walled
+ * unless $scope.startWalled is false (the `virtual_wall` flag of the start type, like the server);
+ * `tile.black` stands for any tile whose element type has that flag. rescue/maps/maze_linear.py is the
  * server's port of the same algorithm; rescue/tests/fixtures/maze_linear.json holds results of the
  * CMS file itself, which both ports must give.
  * Browser: window.MazeLinear. Node: require.
@@ -45,7 +47,7 @@
 
     /**
      * Recalculates isLinear, virtualWall, ignoreWall and tile.reachable for every cell.
-     * @param $scope object with cells (keyed "x,y,z"), startTile, width, length and height; cells is updated in place
+     * @param $scope object with cells (keyed "x,y,z"), startTile, startWalled, width, length and height; cells is updated in place
      */
     function recalculate($scope) {
         function recalculateLinear() {
@@ -74,7 +76,7 @@
                     var y = Number(index.split(',')[1]);
                     var z = Number(index.split(',')[2]);
                     // Set to virtual wall around the black tile and start tile
-                    if (tile.black || index == startTilePosition) {
+                    if (tile.black || (index == startTilePosition && $scope.startWalled !== false)) {
                         setVirtualWall(x, y - 1, z);
                         setVirtualWall(x + 1, y, z);
                         setVirtualWall(x - 1, y, z);

@@ -12,6 +12,7 @@ A type is data (spec D40 to D42):
   ``rings`` (read from the rings attribute), ``design`` (the tile design of a Line tile),
   ``computed:tile_kind`` (the linear / floating algorithm), ``judge`` (never the builder). The builder
   draws its inspector from these and knows no attribute by name.
+* ``glyph`` (optional, display only) is the letter a victim marker shows on the map (Φ, Ψ, Ω).
 * ``flags`` are what the algorithms read: ``virtual_wall`` (the tile counts as walled on all four
   sides for linear / floating) and ``no_entry`` (robots may not enter).
 * ``store`` says where the CMS-shaped editors keep a placement (``rescue.maps.legacy_editor``,
@@ -71,9 +72,20 @@ def fields_given(element_type: dict) -> set[str]:
 
 
 def _type(
-    id_, name, symbol, colour, store, *, place="tile", scored_by=None, attributes=(), flags=None
+    id_,
+    name,
+    symbol,
+    colour,
+    store,
+    *,
+    place="tile",
+    scored_by=None,
+    attributes=(),
+    flags=None,
+    glyph="",
 ) -> dict:
     return {
+        **({"glyph": glyph} if glyph else {}),
         "id": id_,
         "name": name,
         "symbol": symbol,
@@ -143,7 +155,7 @@ def _maze_types() -> dict[str, dict]:
     def flag(id_, name, symbol, colour, **kw):
         return _type(id_, name, symbol, colour, {"kind": "flag", "path": id_}, **kw)
 
-    def victim(id_, name, symbol, colour, attributes=()):
+    def victim(id_, name, symbol, colour, attributes=(), glyph=""):
         return _type(
             id_,
             name,
@@ -152,6 +164,7 @@ def _maze_types() -> dict[str, dict]:
             {"kind": "victim"},
             place="edge",
             attributes=[*attributes, TILE_KIND],
+            glyph=glyph,
         )
 
     state = attribute("state", "State", "choice", options=list(VICTIM_STATES))
@@ -173,9 +186,9 @@ def _maze_types() -> dict[str, dict]:
             {"kind": "start"},
             flags={"virtual_wall": True},
         ),
-        "phi": victim("phi", "PHI victim", "PHI", "#c2410c"),
-        "psi": victim("psi", "PSI victim", "PSI", "#a16207"),
-        "omega": victim("omega", "OMEGA victim", "OMG", "#4d7c0f"),
+        "phi": victim("phi", "PHI victim", "PHI", "#c2410c", glyph="Φ"),
+        "psi": victim("psi", "PSI victim", "PSI", "#a16207", glyph="Ψ"),
+        "omega": victim("omega", "OMEGA victim", "OMG", "#4d7c0f", glyph="Ω"),
         "smiley": victim("smiley", "Smiley victim", "SMI", "#b45309", [state]),
         "cognitive": victim(
             "cognitive",

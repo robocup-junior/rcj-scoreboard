@@ -1,0 +1,1384 @@
+{
+ "about": "Cases for rescue.maps.maze_placement (Python) and RCJMapModel (browser): each runs `op` with `args` on `doc` and expects an error sentence or the listed parts of the document (types: the standard Maze set).",
+ "cases": [
+  {
+   "name": "a tile type goes on a tile",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "checkpoint",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "checkpoint@1,1,0#0",
+       "type": "checkpoint",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "the same tile type twice is refused",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "checkpoint@1,1,0#0",
+      "type": "checkpoint",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "place",
+   "args": [
+    "checkpoint",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "Checkpoint is already placed there."
+   }
+  },
+  {
+   "name": "a tile type ignores the edge it is given",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "ramp",
+    [
+     2,
+     2,
+     0
+    ],
+    "north"
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "ramp@2,2,0#0",
+       "type": "ramp",
+       "tile": [
+        2,
+        2,
+        0
+       ],
+       "attrs": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a victim goes on an edge and starts with its first state",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "smiley",
+    [
+     1,
+     1,
+     0
+    ],
+    "north"
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "smiley@1,1,0#north",
+       "type": "smiley",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {
+        "state": "harmed"
+       },
+       "edge": "north"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "an edge type needs an edge",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "smiley",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "Choose a tile edge for Smiley victim."
+   }
+  },
+  {
+   "name": "a tile outside the map is refused",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "checkpoint",
+    [
+     3,
+     0,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "That is not a tile of this map."
+   }
+  },
+  {
+   "name": "a floor the map does not have is refused",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "checkpoint",
+    [
+     0,
+     0,
+     2
+    ],
+    null
+   ],
+   "expect": {
+    "error": "That is not a tile of this map."
+   }
+  },
+  {
+   "name": "an edge holds one element",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "smiley@1,1,0#north",
+      "type": "smiley",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {
+       "state": "harmed"
+      },
+      "edge": "north"
+     }
+    ]
+   },
+   "op": "place",
+   "args": [
+    "cognitive",
+    [
+     1,
+     1,
+     0
+    ],
+    "north"
+   ],
+   "expect": {
+    "error": "There is already an element on the north edge."
+   }
+  },
+  {
+   "name": "two victims on different edges of a tile are fine",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "smiley@1,1,0#north",
+      "type": "smiley",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {
+       "state": "harmed"
+      },
+      "edge": "north"
+     }
+    ]
+   },
+   "op": "place",
+   "args": [
+    "phi",
+    [
+     1,
+     1,
+     0
+    ],
+    "east"
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "phi@1,1,0#east",
+       "type": "phi",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {},
+       "edge": "east"
+      },
+      {
+       "id": "smiley@1,1,0#north",
+       "type": "smiley",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {
+        "state": "harmed"
+       },
+       "edge": "north"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a cognitive target starts with rings worth nothing and the state they give",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "cognitive",
+    [
+     2,
+     0,
+     0
+    ],
+    "south"
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "cognitive@2,0,0#south",
+       "type": "cognitive",
+       "tile": [
+        2,
+        0,
+        0
+       ],
+       "attrs": {
+        "rings": [
+         "Y",
+         "Y",
+         "Y",
+         "Y",
+         "Y"
+        ],
+        "state": "unharmed"
+       },
+       "edge": "south"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a black tile does not share a tile with another tile type",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "checkpoint@1,1,0#0",
+      "type": "checkpoint",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "place",
+   "args": [
+    "black",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "Black tile can't share a tile with another tile type."
+   }
+  },
+  {
+   "name": "a tile type does not go on a black tile",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "black@1,1,0#0",
+      "type": "black",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "place",
+   "args": [
+    "checkpoint",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "Checkpoint can't go on a Black tile."
+   }
+  },
+  {
+   "name": "a black tile is not the start tile",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "black",
+    [
+     0,
+     0,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "A Black tile can't be the start tile."
+   }
+  },
+  {
+   "name": "a victim may sit on a tile with a victim of the other edge and a checkpoint (checks, not refusals)",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "checkpoint@1,1,0#0",
+      "type": "checkpoint",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "place",
+   "args": [
+    "smiley",
+    [
+     1,
+     1,
+     0
+    ],
+    "west"
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "checkpoint@1,1,0#0",
+       "type": "checkpoint",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {}
+      },
+      {
+       "id": "smiley@1,1,0#west",
+       "type": "smiley",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {
+        "state": "harmed"
+       },
+       "edge": "west"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Entry has no ramps",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "entry",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "ramp",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "Rescue Maze Entry has no ramps, stairs or blue tiles."
+   }
+  },
+  {
+   "name": "Entry has no victims",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "entry",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "smiley",
+    [
+     1,
+     1,
+     0
+    ],
+    "north"
+   ],
+   "expect": {
+    "error": "Rescue Maze Entry has no victims on the map."
+   }
+  },
+  {
+   "name": "Entry keeps checkpoints and black tiles",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "entry",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "checkpoint",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "checkpoint@1,1,0#0",
+       "type": "checkpoint",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a type nobody knows is not placed",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "warp",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "That element type is not known here."
+   }
+  },
+  {
+   "name": "the start tile is set with the Tile tool, not placed",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "place",
+   "args": [
+    "start",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "error": "Set the start tile with the Tile tool."
+   }
+  },
+  {
+   "name": "an element comes off",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "checkpoint@1,1,0#0",
+      "type": "checkpoint",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     },
+     {
+      "id": "ramp@1,1,0#0",
+      "type": "ramp",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "remove",
+   "args": [
+    "ramp",
+    [
+     1,
+     1,
+     0
+    ],
+    null
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "checkpoint@1,1,0#0",
+       "type": "checkpoint",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "an edge element comes off its edge only",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "smiley@1,1,0#north",
+      "type": "smiley",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {
+       "state": "harmed"
+      },
+      "edge": "north"
+     },
+     {
+      "id": "smiley@1,1,0#east",
+      "type": "smiley",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {
+       "state": "stable"
+      },
+      "edge": "east"
+     }
+    ]
+   },
+   "op": "remove",
+   "args": [
+    "smiley",
+    [
+     1,
+     1,
+     0
+    ],
+    "east"
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "smiley@1,1,0#north",
+       "type": "smiley",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {
+        "state": "harmed"
+       },
+       "edge": "north"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "taking off what is not there is refused",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "remove",
+   "args": [
+    "smiley",
+    [
+     1,
+     1,
+     0
+    ],
+    "north"
+   ],
+   "expect": {
+    "error": "There is no Smiley victim there."
+   }
+  },
+  {
+   "name": "a start tile is set and the old one stops being it",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "set_start",
+   "args": [
+    [
+     2,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "start": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+     }
+    }
+   }
+  },
+  {
+   "name": "a black tile cannot be the start tile",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": [
+     {
+      "id": "black@2,1,0#0",
+      "type": "black",
+      "tile": [
+       2,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "set_start",
+   "args": [
+    [
+     2,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "The start tile can't be a Black tile."
+   }
+  },
+  {
+   "name": "a tile leads to another floor",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "set_stairs",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    1
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 0,
+       "stairs_to": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a floor change to the tile's own floor is none",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "stairs_to": 1
+     }
+    ],
+    "elements": []
+   },
+   "op": "set_stairs",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    0
+   ],
+   "expect": {
+    "doc": {
+     "tiles": []
+    }
+   }
+  },
+  {
+   "name": "a floor the map does not have keeps what was there",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "stairs_to": 1
+     }
+    ],
+    "elements": []
+   },
+   "op": "set_stairs",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    5
+   ],
+   "expect": {
+    "error": "That floor is not on this map."
+   }
+  },
+  {
+   "name": "a wall goes on the edge between two tiles and has one name",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     0,
+     0,
+     0
+    ],
+    "east",
+    true
+   ],
+   "expect": {
+    "doc": {
+     "walls": [
+      {
+       "x": 1,
+       "y": 0,
+       "z": 0,
+       "side": "west"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "the same wall from the other side is the same wall",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [
+     {
+      "x": 1,
+      "y": 0,
+      "z": 0,
+      "side": "west"
+     }
+    ],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     1,
+     0,
+     0
+    ],
+    "west",
+    false
+   ],
+   "expect": {
+    "doc": {
+     "walls": []
+    }
+   }
+  },
+  {
+   "name": "walls stay in order",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "side": "west"
+     }
+    ],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     0,
+     1,
+     0
+    ],
+    "north",
+    true
+   ],
+   "expect": {
+    "doc": {
+     "walls": [
+      {
+       "x": 0,
+       "y": 1,
+       "z": 0,
+       "side": "north"
+      },
+      {
+       "x": 1,
+       "y": 1,
+       "z": 0,
+       "side": "west"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "the outer wall cannot be changed",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     0,
+     0,
+     0
+    ],
+    "north",
+    false
+   ],
+   "expect": {
+    "error": "The outer wall can't be changed."
+   }
+  },
+  {
+   "name": "the outer wall cannot be changed from the far side either",
+   "doc": {
+    "size": {
+     "width": 3,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "league_type": "standard",
+    "walls": [],
+    "tiles": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     2,
+     2,
+     1
+    ],
+    "east",
+    true
+   ],
+   "expect": {
+    "error": "The outer wall can't be changed."
+   }
+  }
+ ]
+}

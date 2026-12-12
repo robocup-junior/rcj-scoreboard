@@ -1,31 +1,33 @@
-"""Placing elements on a map: where each kind of element type lives and the rules around it.
+"""Placing elements on a Line map: where each kind of element type lives and the rules around it.
 
 An element type (``rescue.rules.layout.element_types``) says where its placements are kept
 (``store``): a count or a flag on a tile (a ramp is ``tile.items.rampPoints``, so the CMS import and
-export keep working), a victim marker on a Maze tile edge, or ``definition.elements`` for a type the
-organizer's rule set added (a marker with an id ``<type>@x,y,z#<n>``, never reused for another type
-on one map). ``static/js/rescue_map_elements.js`` does the placing in the browser with the same
-rules; ``rescue/tests/fixtures/map_elements.json`` holds cases both must give the same answer on.
+export keep working) or ``definition.elements`` for a type the organizer's rule set added (a marker
+with an id ``<type>@x,y,z#<n>``, never reused for another type on one map).
+``static/js/rescue_map_placement.js`` does the placing in the browser with the same rules;
+``rescue/tests/fixtures/map_elements.json`` holds cases both must give the same answer on.
 
-Everything here is a pure function of a normalized definition and edits it in place.
+Everything here is a pure function of a normalized Line definition and edits it in place. Maze maps
+are documents and are placed on through :mod:`rescue.maps.maze_placement`.
 """
 
 from __future__ import annotations
 
 import re
 
-from rescue.maps.legacy_editor import EDGES, RING_KEYS, TILE_FLAGS
-
 LINE, MAZE = "line", "maze"
 ELEMENT_ID = re.compile(r"^([^@#]+)@(\d+,\d+,\d+)#(\d+)$")
-#: Victim marker values a Maze tile holds when nothing is placed on the edge.
-NO_VICTIM = "None"
-#: What a Maze entry league's map has no use for (the normalizer clears them silently).
+#: What a Maze entry league's map has no use for: ramps, stairs and blue tiles (and any victim).
 ENTRY_REFUSED = ("steps", "ramp", "blue")
 
 
 class PlacementError(ValueError):
     """The placement is not allowed; the message says why in the words the builder shows."""
+
+
+def _line_only(kind: str) -> None:
+    if kind != LINE:
+        raise ValueError("Maze maps are placed on through rescue.maps.maze_placement.")
 
 
 def tile_key(x: int, y: int, z: int) -> str:
@@ -41,39 +43,17 @@ def parse_tile(key) -> tuple[int, int, int]:
 
 
 def is_tile_spot(definition: dict, kind: str, x: int, y: int, z: int) -> bool:
-    """Whether (x, y, z) is a tile place inside the map (a Maze tile sits at odd x and y)."""
+    """Whether (x, y, z) is a tile place inside the map."""
+    _line_only(kind)
     width, length, height = (definition.get(k) or 1 for k in ("width", "length", "height"))
-    if not 0 <= z < height:
-        return False
-    if kind == LINE:
-        return 0 <= x < width and 0 <= y < length
-    return x % 2 == 1 and y % 2 == 1 and 0 < x < 2 * width and 0 < y < 2 * length
+    return 0 <= z < height and 0 <= x < width and 0 <= y < length
 
 
-def empty_maze_tile() -> dict:
-    return {
-        **dict.fromkeys(TILE_FLAGS, False),
-        "victims": dict.fromkeys(EDGES, NO_VICTIM),
-        "cognitiveTargets": dict.fromkeys(EDGES),
-        "changeFloorTo": None,
-    }
-
-
-def _tile(definition: dict, kind: str, key: str, *, create: bool) -> dict | None:
+def _tile(definition: dict, kind: str, key: str) -> dict | None:
     x, y, z = parse_tile(key)
     if not is_tile_spot(definition, kind, x, y, z):
         raise PlacementError("That is not a tile of this map.")
-    if kind == LINE:
-        return (definition.get("tiles") or {}).get(tile_key(x, y, z))
-    cells = definition.setdefault("cells", {}) if create else definition.get("cells") or {}
-    cell = cells.get(tile_key(x, y, z))
-    if cell and isinstance(cell.get("tile"), dict):
-        return cell["tile"]
-    if not create:
-        return None
-    tile = empty_maze_tile()
-    cells[tile_key(x, y, z)] = {"isTile": True, "isWall": False, "tile": tile}
-    return tile
+    return (definition.get("tiles") or {}).get(tile_key(x, y, z))
 
 
 def _parent(tile: dict, path: str) -> tuple[dict, str]:
@@ -88,40 +68,6 @@ def _walk(tile: dict, path: str) -> tuple[dict, str]:
     for part in head:
         tile = tile.get(part) if isinstance(tile.get(part), dict) else {}
     return tile, last
-
-
-def _special_active(tile: dict, z: int) -> bool:
-    floor = tile.get("changeFloorTo")
-    return any(tile.get(flag) for flag in TILE_FLAGS) or (floor is not None and floor != z)
-
-
-def _has_victim(tile: dict) -> bool:
-    return any(tile["victims"].get(edge, NO_VICTIM) != NO_VICTIM for edge in EDGES)
-
-
-def _check_maze_flag(definition: dict, tile: dict, flag: str) -> None:
-    if definition.get("leagueType") == "entry" and flag in ENTRY_REFUSED:
-        raise PlacementError("Rescue Maze Entry has no ramps, stairs or blue tiles.")
-    if _has_victim(tile):
-        raise PlacementError(
-            "A victim can't share a tile with a checkpoint, black, stairs, speed bump, ramp, "
-            "blue or red tile or a floor transition."
-        )
-    if flag == "black" and (tile.get("checkpoint") or tile.get("steps")):
-        raise PlacementError("A black tile can't be a checkpoint or stairs.")
-    if flag in ("checkpoint", "steps") and tile.get("black"):
-        raise PlacementError("A black tile can't be a checkpoint or stairs.")
-
-
-def _default_rings(element_type: dict) -> dict | None:
-    """The rings a new placement of a type with a rings attribute starts with (every ring the
-    colour worth nothing), or None for a type without rings."""
-    attr = next((a for a in element_type.get("attributes") or [] if a.get("kind") == "rings"), None)
-    if attr is None:
-        return None
-    colours = attr["rings"]["colours"]
-    zero = next(c for c, v in colours.items() if v == 0)
-    return dict.fromkeys(RING_KEYS, zero)
 
 
 def next_element_id(definition: dict, type_id: str, key: str) -> str:
@@ -143,48 +89,25 @@ def _elements_at(definition, type_id, key, edge):
 
 
 def place(definition: dict, kind: str, element_type: dict, key: str, edge: str | None = None):
-    """Add one placement of ``element_type`` on tile ``key`` (and tile edge ``edge`` for a type
-    that goes on an edge). Raises :class:`PlacementError` when it is not allowed or already there."""
+    """Add one placement of ``element_type`` on tile ``key``. Raises :class:`PlacementError` when
+    it is not allowed or already there."""
+    _line_only(kind)
     store, name = element_type["store"], element_type["name"]
-    on_edge = element_type.get("place") in ("edge", "wall")
-    if on_edge and edge not in EDGES:
-        raise PlacementError(f"Choose a tile edge for {name}.")
-    if not on_edge:
-        edge = None
     if store["kind"] == "graphics":
         raise PlacementError(f"{name} comes from the tile picture, not from a placement.")
-    if store["kind"] == "element":
-        tile = _tile(definition, kind, key, create=False)
-        if kind == LINE and tile is None:
-            raise PlacementError("Place a tile there first.")
-        if _elements_at(definition, element_type["id"], key, edge):
-            raise PlacementError(f"{name} is already placed there.")
-        entry = {
-            "id": next_element_id(definition, element_type["id"], key),
-            "type": element_type["id"],
-            "tile": key,
-        }
-        if edge:
-            entry["edge"] = edge
-        definition.setdefault("elements", []).append(entry)
-        return
-    tile = _tile(definition, kind, key, create=kind == MAZE)
+    tile = _tile(definition, kind, key)
     if tile is None:
         raise PlacementError("Place a tile there first.")
-    z = parse_tile(key)[2]
-    if store["kind"] == "victim":
-        if definition.get("leagueType") == "entry":
-            raise PlacementError("Rescue Maze Entry has no victims on the map.")
-        if _special_active(tile, z):
-            raise PlacementError(
-                "A victim can't share a tile with a checkpoint, black, stairs, speed bump, ramp, "
-                "blue or red tile or a floor transition."
-            )
-        if tile["victims"].get(edge, NO_VICTIM) != NO_VICTIM:
-            raise PlacementError(f"There is already a victim on the {edge} edge.")
-        tile["victims"][edge] = element_type["id"]
-        if (rings := _default_rings(element_type)) is not None:
-            tile["cognitiveTargets"][edge] = {"rings": rings}
+    if store["kind"] == "element":
+        if _elements_at(definition, element_type["id"], key, None):
+            raise PlacementError(f"{name} is already placed there.")
+        definition.setdefault("elements", []).append(
+            {
+                "id": next_element_id(definition, element_type["id"], key),
+                "type": element_type["id"],
+                "tile": key,
+            }
+        )
         return
     parent, last = _parent(tile, store["path"])
     if store["kind"] == "count":
@@ -192,33 +115,24 @@ def place(definition: dict, kind: str, element_type: dict, key: str, edge: str |
         return
     if parent.get(last):
         raise PlacementError(f"{name} is already placed there.")
-    if kind == MAZE:
-        _check_maze_flag(definition, tile, store["path"])
     parent[last] = True
 
 
 def remove(definition: dict, kind: str, element_type: dict, key: str, edge: str | None = None):
     """Take one placement of ``element_type`` off tile ``key`` (a count goes down by one).
     Raises :class:`PlacementError` when there is none."""
+    _line_only(kind)
     store, name = element_type["store"], element_type["name"]
-    on_edge = element_type.get("place") in ("edge", "wall")
-    edge = edge if on_edge else None
     nothing = PlacementError(f"There is no {name} there.")
     if store["kind"] == "element":
-        found = _elements_at(definition, element_type["id"], key, edge)
+        found = _elements_at(definition, element_type["id"], key, None)
         if not found:
             raise nothing
         definition["elements"].remove(found[-1])
         return
-    tile = _tile(definition, kind, key, create=False)
+    tile = _tile(definition, kind, key)
     if tile is None:
         raise nothing
-    if store["kind"] == "victim":
-        if tile["victims"].get(edge) != element_type["id"]:
-            raise nothing
-        tile["victims"][edge] = NO_VICTIM
-        tile["cognitiveTargets"][edge] = None
-        return
     if store["kind"] == "graphics":
         raise PlacementError(f"{name} comes from the tile picture, not from a placement.")
     parent, last = _walk(tile, store["path"])
@@ -228,41 +142,19 @@ def remove(definition: dict, kind: str, element_type: dict, key: str, edge: str 
 
 
 def placements(definition: dict, kind: str, element_type: dict) -> list[dict]:
-    """Where ``element_type`` is placed: ``{"tile", "edge"?, "n"}`` in tile order (``n`` the count
-    on the tile: a count type's number, 1 otherwise)."""
+    """Where ``element_type`` is placed: ``{"tile", "n"}`` in tile order (``n`` the count on the
+    tile: a count type's number, 1 otherwise)."""
+    _line_only(kind)
     store = element_type["store"]
     found: list[dict] = []
     if store["kind"] == "element":
         for e in definition.get("elements") or []:
             if e["type"] == element_type["id"]:
-                found.append(
-                    {
-                        "tile": e["tile"],
-                        **({"edge": e["edge"]} if e.get("edge") else {}),
-                        "n": 1,
-                        "id": e["id"],
-                    }
-                )
+                found.append({"tile": e["tile"], "n": 1, "id": e["id"]})
         return found
-    tiles = (
-        definition.get("tiles") or {}
-        if kind == LINE
-        else {
-            k: c["tile"]
-            for k, c in (definition.get("cells") or {}).items()
-            if isinstance(c.get("tile"), dict)
-        }
-    )
+    tiles = definition.get("tiles") or {}
     for key in sorted(tiles, key=lambda k: parse_tile(k)[::-1]):
-        tile = tiles[key]
-        if store["kind"] == "victim":
-            found += [
-                {"tile": key, "edge": edge, "n": 1}
-                for edge in EDGES
-                if (tile.get("victims") or {}).get(edge) == element_type["id"]
-            ]
-            continue
-        parent, last = _walk(tile, store["path"])
+        parent, last = _walk(tiles[key], store["path"])
         n = int(parent.get(last) or 0)
         if n:
             found.append({"tile": key, "n": n})

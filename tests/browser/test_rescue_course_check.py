@@ -46,10 +46,14 @@ def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
 
 
 def test_maze_check_keeps_walls_fixed(host_page, smoke):
-    """The Maze grid builds wall and tile buttons in JavaScript."""
+    """The Maze grid is drawn in JavaScript: tiles are buttons, walls are not."""
     page = host_page
     open_check(page, _maze_stage(smoke.tournament), _cms_maze_map_definition())
-    expect(page.locator(".maze-editor-wall.is-present").first).to_be_disabled()
+    walls = page.locator(".maze-edge.is-wall:not(.is-border)")
+    before = walls.count()
+    assert before
+    walls.first.click()
+    expect(walls).to_have_count(before)
     tiles = page.locator("[data-check-tile]")
     expect(tiles).to_have_count(4)
     tiles.first.click()

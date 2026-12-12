@@ -143,6 +143,18 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         course = get_object_or_404(RescueMap, stage=stage, pk=kwargs["map_pk"])
         maze = _is_maze_stage(stage)
+        shown = (
+            {
+                "map_document": map_model.load(course),
+                "builder_environment": {
+                    "league": MAZE,
+                    "types": list(stage_types(stage).values()),
+                    "locked": True,
+                },
+            }
+            if maze
+            else {"map_definition": legacy_editor.editor_definition(course)}
+        )
         return super().get_context_data(
             **kwargs,
             tournament=self.tournament,
@@ -150,7 +162,7 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             stage=stage,
             map=course,
             maze=maze,
-            map_definition=legacy_editor.editor_definition(course),
+            **shown,
         )
 
 

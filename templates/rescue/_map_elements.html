@@ -1,6 +1,6 @@
-{% comment %}The Geometry | Elements toggle, the element palette and the two cards of a map builder.
+{% comment %}The Geometry | Elements toggle, the element palette and the two cards of the Line map builder (the Maze builder has its own page, maze_map_editor.html).
    Takes: element_types (the palette: dicts of a layout's element types), element_types_why_not (the
-   sentence shown when there are none), elements_kind ("line" | "maze"), cards (see
+   sentence shown when there are none), elements_kind ("line"), cards (see
    rescue/views/map_elements.py), rules_url (where the types come from) and locked. Nothing here
    is about a tournament, so a builder without one can include it too.
    The partial sits inside the editor's form: its buttons are type=button, except Duplicate map.{% endcomment %}
@@ -25,19 +25,12 @@
     <div class="panel-body">
       {% if element_types %}
         <div class="map-elements-palette" role="group" aria-label="Element types" data-elements-palette></div>
-        <div class="map-elements-edge" role="group" aria-label="Tile edge" data-elements-edge hidden>
-          <span class="muted">Edge for a victim</span>
-          <button type="button" class="btn btn-sm" data-edge="top" aria-pressed="false">Top</button>
-          <button type="button" class="btn btn-sm" data-edge="right" aria-pressed="false">Right</button>
-          <button type="button" class="btn btn-sm" data-edge="bottom" aria-pressed="false">Bottom</button>
-          <button type="button" class="btn btn-sm" data-edge="left" aria-pressed="false">Left</button>
-        </div>
-        <p class="map-editor-hint">Pick a type, then click a tile to add it or take it off again. A counted type (an obstacle, a speed bump) adds with a click and takes one off with Shift+click. Arrow keys move over the tiles, Enter places, Delete removes.{% if elements_kind == "maze" %} A victim goes on the edge of the tile you click nearest to; with the keyboard or the tile's Add element it goes on the edge chosen above.{% endif %}</p>
+        <p class="map-editor-hint">Pick a type, then click a tile to add it or take it off again. A counted type (an obstacle, a speed bump) adds with a click and takes one off with Shift+click. Arrow keys move over the tiles, Enter places, Delete removes.</p>
       {% else %}
         <p class="muted">The rules of this stage have no element types to place.</p>
       {% endif %}
       {% if element_types_why_not %}<p class="muted">{{ element_types_why_not }}</p>{% endif %}
-      <p class="map-editor-hint">Element types are set in the rule set's Judge screen tab. That tab is not built yet; the types follow the inputs of the stage's <a href="{{ rules_url }}">rules</a> until it is.{% if elements_kind == "line" %} Gap, intersection and seesaw come from the tile picture, not from this palette.{% endif %}</p>
+      <p class="map-editor-hint">Element types are set in the rule set's Judge screen tab. That tab is not built yet; the types follow the inputs of the stage's <a href="{{ rules_url }}">rules</a> until it is. Gap, intersection and seesaw come from the tile picture, not from this palette.</p>
       <div class="map-elements-inspector" data-elements-inspector></div>
       <div class="map-editor-status" role="status" data-elements-status></div>
     </div>

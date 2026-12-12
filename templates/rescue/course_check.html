@@ -14,7 +14,7 @@
 {% endblock %}
 {% block tournament_content %}
 <section class="panel course-check" data-course-check="{{ user.pk }}:{{ map.pk }}:{{ map.updated_at.isoformat }}"
-         {% if maze %}data-maze-editor{% else %}data-map-editor data-tile-base-url="{% static 'images/rescue/line/tiles/' %}"{% endif %}>
+         {% if maze %}data-map-check{% else %}data-map-editor data-tile-base-url="{% static 'images/rescue/line/tiles/' %}"{% endif %}>
   <div class="panel-head flex-wrap gap-2">
     <div>
       <div class="panel-title">{{ stage.name }} · {% if maze %}Maze{% else %}Line{% endif %}{% if not map.is_finished %} <span class="pill mute">Draft</span>{% endif %}</div>
@@ -39,7 +39,8 @@
     <div class="course-grid">
       {% if maze %}
         <div class="maze-editor-grid" data-maze-grid></div>
-        {{ map_definition|json_script:"maze-definition-data" }}
+        {{ map_document|json_script:"map-document" }}
+        {{ builder_environment|json_script:"map-environment" }}
       {% else %}
         <div class="map-editor-grid" data-map-grid></div>
         {{ map_definition|json_script:"map-definition-data" }}
@@ -51,7 +52,12 @@
 </section>
 <script src="{% static 'js/rescue_course_check.js' %}"></script>
 {% if maze %}
-  <script src="{% static 'js/rescue_maze_map_editor.js' %}"></script>
+  <script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>
+  <script src="{% static 'js/rescue_map_model.js' %}"></script>
+  <script src="{% static 'js/rescue_map_selection.js' %}"></script>
+  <script src="{% static 'js/rescue_map_marks.js' %}"></script>
+  <script src="{% static 'js/rescue_map_edges.js' %}"></script>
+  <script src="{% static 'js/rescue_map_builder.js' %}"></script>
 {% else %}
   <script src="{% static 'js/rescue_map_tiles.js' %}"></script>
   <script src="{% static 'js/rescue_map_editor.js' %}"></script>
