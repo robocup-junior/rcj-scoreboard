@@ -9,6 +9,7 @@ from django.db.models import F
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
+from prometheus_client import REGISTRY
 
 from core.models import League, Tournament
 from core.tests.factories import TeamFactory, UserFactory
@@ -282,10 +283,11 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
     view = MatchResultAPIView()
     request_hash = _request_hash(2, 1, "")
 
-    status, body, first = view._record(token, "k1", request_hash, 200, {"n": 1})
-    assert (status, body, first.idempotency_key) == (200, {"n": 1}, "k1")
-    status, body, replay = view._record(token, "k1", request_hash, 200, {"n": 2})
-    assert (status, body, replay) == (200, {"n": 1}, first)
+    first, replayed = view._record(token, "k1", request_hash, 200, {"n": 1})
+    assert not replayed and first.idempotency_key == "k1"
+    replay, replayed = view._record(token, "k1", request_hash, 200, {"n": 2})
+    assert replayed and replay == first
+    assert (replay.response_status, replay.response_body) == (200, {"n": 1})
     assert view._record(token, "k2", request_hash, 200, {"n": 3}) is None
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
@@ -633,7 +635,7 @@ def test_record_race_rechecks_the_hash_before_reconciling(submit, modules, monke
             actual_modules=_modules_report("AA:BB:CC:DD:EF:02"),
         )
         prior = _store(token, other_hash, {"ok": True, "winner": "other"}, key=idem)
-        return prior.response_status, prior.response_body, prior
+        return prior, True
 
     monkeypatch.setattr(MatchResultAPIView, "_record", record_other_payload)
     resp = submit(actual_modules=_modules_report())
@@ -954,3 +956,22 @@ def test_device_time_is_stored_when_valid_and_ignored_otherwise(submit, match, s
 def test_a_retry_with_another_device_time_is_the_same_replay(submit, match):
     assert submit(device_submitted_at="2026-11-03T13:05:09Z").status_code == 200
     assert submit(device_submitted_at="2026-11-03T13:09:00Z").status_code == 200
+
+
+def test_metrics_distinguish_committed_result_replay_and_conflict(
+    submit, django_capture_on_commit_callbacks
+):
+    def counts():
+        return (
+            REGISTRY.get_sample_value("rcj_match_writes_total"),
+            REGISTRY.get_sample_value("rcj_idempotency_replays_total"),
+        )
+
+    writes, replays = counts()
+    with django_capture_on_commit_callbacks(execute=True):
+        assert submit().status_code == 200
+        assert counts() == (writes, replays)
+    assert counts() == (writes + 1, replays)
+    assert submit().status_code == 200
+    assert submit(home_goals=3).status_code == 409
+    assert counts() == (writes + 1, replays + 1)
