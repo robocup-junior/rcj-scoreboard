@@ -1,6 +1,7 @@
 """Reminders and change notices (#184, PR 3). The planner takes ``now`` as an argument."""
 
 import datetime as dt
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.test import override_settings
@@ -12,7 +13,7 @@ from core.models import (
     OutboundEmail,
 )
 from core.notifications import optin as optins
-from core.notifications.planner import plan_all
+from core.notifications.planner import fmt_when, plan_all
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -27,6 +28,13 @@ from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFac
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
+
+
+def test_mail_times_name_the_tournament_zone():
+    bratislava = ZoneInfo("Europe/Bratislava")
+    summer = dt.datetime(2026, 7, 4, 8, 0, tzinfo=dt.UTC)
+    assert fmt_when("2026-03-14T13:20:00+00:00", bratislava) == "Sat 14 Mar 14:20 CET"
+    assert fmt_when(summer, bratislava) == "Sat 04 Jul 10:00 CEST"
 
 
 # --- baseline and reminders -------------------------------------------------------------

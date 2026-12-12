@@ -157,7 +157,7 @@ def test_home_shows_the_soonest_match_of_all_tournaments_and_the_count(client):
     client.force_login(user)
     html = client.get(HOME).content.decode()
     assert "Your next match" in html
-    assert f"2027-01-01 09:00 · {field.short_name}" in html
+    assert f"2027-01-01 09:00 GMT · {field.short_name}" in html
     assert "2027-02-01 09:00" not in html
     assert "2 upcoming matches" in html
 

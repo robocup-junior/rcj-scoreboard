@@ -15,7 +15,7 @@
       {% for row in open_matches %}
         <li>
           <a href="{{ row.url }}">#{{ row.match.number }}</a>
-          {% if row.when %}{{ row.when|date:"D H:i" }}{% else %}not scheduled{% endif %}:
+          {% if row.when %}{{ row.when|date:"D H:i T" }}{% else %}not scheduled{% endif %}:
           {{ row.match.home_label }} vs {{ row.match.away_label }}
         </li>
       {% endfor %}

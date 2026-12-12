@@ -149,6 +149,14 @@ def test_se_round_label(code, label):
     assert _se_round_label(code) == label
 
 
+def test_time_cell_names_the_tournament_zone(scorer_client, tournament, stage):
+    tournament.timezone = "Europe/Bratislava"
+    tournament.save(update_fields=["timezone"])
+    MatchFactory(stage=stage, scheduled_start=dt.datetime(2026, 12, 1, 9, 30, tzinfo=dt.UTC))
+
+    assert cell(get_html(scorer_client, stage), "Time") == "Tue 1 Dec 10:30 CET"
+
+
 def test_row_renders_every_column(scorer_client, tournament, league, stage):
     home = TeamFactory(league=league, name="Red Giants")
     away = TeamFactory(league=league, name="Blue Sharks")
@@ -188,7 +196,7 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
     assert cell(html, "Status / result") == "Scheduled —"
     assert "status-scheduled" in html
     # Tournament timezone is Europe/London: 09:30 UTC is 10:30 BST.
-    assert cell(html, "Time") == "Fri 1 May 10:30"
+    assert cell(html, "Time") == "Fri 1 May 10:30 BST"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
     edit_url = reverse(

@@ -11,7 +11,7 @@
     {% for r in entry.rounds %}
       <tr>
         <td>{{ r.title }} <span class="text-muted">· {{ r.stage_name }}</span></td>
-        <td class="mono">{% if r.start %}{{ r.start|date:"Y-m-d H:i" }} &ndash; {% if r.start|date:"Y-m-d" == r.end|date:"Y-m-d" %}{{ r.end|date:"H:i" }}{% else %}{{ r.end|date:"Y-m-d H:i" }}{% endif %}{% else %}<span class="text-muted">to be scheduled</span>{% endif %}</td>
+        <td class="mono">{% if r.start %}{{ r.start|date:"Y-m-d H:i" }} &ndash; {% if r.start|date:"Y-m-d" == r.end|date:"Y-m-d" %}{{ r.end|date:"H:i T" }}{% else %}{{ r.end|date:"Y-m-d H:i T" }}{% endif %}{% else %}<span class="text-muted">to be scheduled</span>{% endif %}</td>
         <td>{{ r.match_count }}{% if r.unscheduled and r.start %} <span class="text-muted">({{ r.unscheduled }} without a time)</span>{% endif %}</td>
       </tr>
     {% endfor %}

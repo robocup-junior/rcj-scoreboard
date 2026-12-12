@@ -643,3 +643,7 @@ fieldset:disabled .score-reset { display: none; }
 /* The clash notices above a scheduling page ({% clash_notices %}): the box stays for the refresh
    after a calendar write, and takes no room while it is empty. */
 .clash-notices:empty { display: none; }
+
+/* A deadline whose tooltip explains its zone (AoE) and gives the reader's own time
+   (documents/deadlines.py, static/js/deadline_local.js). */
+.deadline[title] { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }

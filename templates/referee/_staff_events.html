@@ -6,7 +6,7 @@
     <tbody>
       {% for event in events %}
         <tr{% if event.is_cancelled %} class="text-muted"{% endif %}>
-          <td class="mono">{% timezone tournament.timezone %}{{ event.starts_at|date:"D j M H:i" }}&ndash;{{ event.ends_at|date:"H:i" }}{% endtimezone %}</td>
+          <td class="mono">{% timezone tournament.timezone %}{{ event.starts_at|date:"D j M H:i" }}&ndash;{{ event.ends_at|date:"H:i T" }}{% endtimezone %}</td>
           <td class="stack-title">{{ event.name }} <span class="pill mute">{{ event.get_kind_display }}</span>{% if event.is_cancelled %} <span class="pill danger">Cancelled</span>{% endif %}{% if event.is_draft %} <span class="pill warn">Draft</span>{% endif %}</td>
           <td>{{ event.place_label|default:"–" }}</td>
           <td>{% for league in event.leagues.all %}{{ league.abbrev }}{% if not forloop.last or event.teams.all %}, {% endif %}{% endfor %}{% for team in event.teams.all %}{{ team.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>

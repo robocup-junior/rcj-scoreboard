@@ -1,13 +1,26 @@
-/** Browser-local times for deadlines, hand-ins and imports. UTC conversion can change the day. */
+/**
+ * Times in the browser's own zone, written like the server writes them: a 24-hour clock and
+ * month names ("Sat 8 Nov 12:59"), never the browser locale's format. `zone` names the
+ * browser's zone at that instant ("CET", "GMT+9").
+ */
 (function (root) {
   "use strict";
+  const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const pad = (n) => String(n).padStart(2, "0");
   function clock(date) {
     return pad(date.getHours()) + ":" + pad(date.getMinutes());
   }
   function stamp(date) {
-    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + " " + clock(date);
+    return DAYS[date.getDay()] + " " + date.getDate() + " " + MONTHS[date.getMonth()] + " " + clock(date);
   }
-  if (typeof module !== "undefined" && module.exports) module.exports = { clock, stamp };
-  else root.RCJLocalTime = { clock, stamp };
+  function zone(date) {
+    const part = new Intl.DateTimeFormat("en-GB", { timeZoneName: "short" })
+      .formatToParts(date)
+      .find((p) => p.type === "timeZoneName");
+    return part ? part.value : "";
+  }
+  const api = { clock, stamp, zone };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.RCJLocalTime = api;
 })(globalThis);

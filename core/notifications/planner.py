@@ -63,12 +63,12 @@ CAP_WINDOW = datetime.timedelta(hours=1)
 
 
 def fmt_when(value, tz: ZoneInfo) -> str:
-    """ "Sat 14 Mar 14:20" in the tournament's zone; ``value`` is a datetime or ISO string."""
+    """ "Sat 14 Mar 14:20 CET" in the tournament's zone; ``value`` is a datetime or ISO string."""
     if isinstance(value, str):
         value = parse_datetime(value)
     if value is None:
         return "no time yet"
-    return value.astimezone(tz).strftime("%a %d %b %H:%M")
+    return value.astimezone(tz).strftime("%a %d %b %H:%M %Z")
 
 
 DEFAULT_SHORT_NOTICE_MINUTES = 60

@@ -569,10 +569,12 @@ No icon library is loaded. Use unicode characters for semantic icons:
   templates use; don't paraphrase.
 - Ellipsis (`…`) on actions that open a confirmation or secondary
   dialog (`Unlock the team list…`).
-- Show dates as `YYYY-MM-DD` and timestamps as `YYYY-MM-DD HH:mm`.
-  Keep the weekday on full calendar headings and the zone on deadlines.
-  Django templates can use `|date` or `|date:"DATETIME_FORMAT"`.
-  For browser-local times, use `RCJLocalTime.stamp(date)`.
+- Write dates with month names (`Fri 7 Nov`, `23 Oct 2026`) and times
+  on a 24-hour clock (`14:20`). Every time names its zone, in the same
+  cell (`|date:"D j M H:i T"`) or once in the panel note
+  (`times in Europe/Berlin`). A bare `{{ value }}` already prints
+  `23 Oct 2026 14:20 CET`. For browser-local times, use
+  `RCJLocalTime.stamp(date)` plus `RCJLocalTime.zone(date)`.
 - Geist Mono for any identifier (slug, code, timezone, ISO date,
   ordering, kbd).
 

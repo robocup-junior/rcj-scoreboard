@@ -69,7 +69,8 @@
   }
 
   function clockTime(iso) {
-    return root.RCJLocalTime.clock(new Date(iso));
+    const when = new Date(iso);
+    return root.RCJLocalTime.clock(when) + " " + root.RCJLocalTime.zone(when);
   }
 
   /**

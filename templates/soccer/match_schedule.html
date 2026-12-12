@@ -41,7 +41,7 @@
           <input type="hidden" name="action" value="resolve">
           {% if resolved_placement %}
           <h3>Proposed schedule</h3>
-          <p>{% timezone tournament.timezone %}{{ resolved_placement.start|date:"D j M H:i" }}{% endtimezone %} · {{ resolved_placement.field.name }}</p>
+          <p>{% timezone tournament.timezone %}{{ resolved_placement.start|date:"D j M H:i T" }}{% endtimezone %} · {{ resolved_placement.field.name }}</p>
           <p>Referees: {% for referee, role in resolved_placement.assignments %}{{ referee.person.full_name }} ({{ role }}){% if not forloop.last %}, {% endif %}{% empty %}None assigned{% endfor %}</p>
           {% include "soccer/_warning_confirm.html" with part="buttons" level=schedule_level kinds=schedule_confirm_kinds verb="Schedule it" %}
           {% else %}
