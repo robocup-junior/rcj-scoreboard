@@ -34,7 +34,7 @@ from rescue.rules.editor_views import EditorMixin
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.catalogue import NODE_TYPES
 from rescue.rules.library import library_rows
-from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash, version_hash
+from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
 from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
@@ -477,13 +477,15 @@ class StageRescoreView(StageRulesView):
         ctx["rows"] = rescore.plan(self._stage()) if ctx["active_rule_set"] else []
         ctx["writable"] = sum(1 for r in ctx["rows"] if r.new is not None)
         if ctx["active_rule_set"]:
-            ctx["rules_hash"] = content_hash(ctx["active_rule_set"].definition)
+            rule_set = ctx["active_rule_set"]
+            ctx["rules_hash"] = version_hash(rule_set.definition, rule_set.layout)
         return ctx
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
         try:
-            if request.POST.get("rules_hash") != content_hash(rule_set_for(stage).definition):
+            current = rule_set_for(stage)
+            if request.POST.get("rules_hash") != version_hash(current.definition, current.layout):
                 messages.error(
                     request,
                     "The rules changed since this page was opened; check the list again.",
