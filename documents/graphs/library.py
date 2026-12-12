@@ -110,43 +110,69 @@ def _store(league, definition, *, source, year, notes) -> ScoringGraph:
     return graph
 
 
-def copy_to_league(row: ScoringGraph, league) -> ScoringGraph:
-    """The league's graph made from library ``row``, adopted to the league's parts."""
+class UnusableGraph(ValueError):
+    """A graph that fails the check once adopted to a league; the message is its first problem."""
+
+
+def _adopted(definition, league) -> dict:
+    """``definition`` adopted to the league's parts, or ``UnusableGraph`` when the result has errors
+    (a library graph written for parts the league lacks)."""
+    graph = adopt.adopt(definition, league)
+    if found := graph_check.errors(graph_check.check(graph)):
+        raise UnusableGraph(found[0].message)
+    return graph
+
+
+def start_row(league) -> ScoringGraph | None:
+    """The library graph a league with no graph of its own would start from."""
+    rows = rows_for(league)
+    return rows[0] if rows else None
+
+
+def store_graph(league, definition, *, source=None) -> ScoringGraph:
+    """Make ``definition`` the league's own graph (``source``: the library graph it came from)."""
     return _store(
         league,
-        adopt.adopt(row.definition, league),
-        source=row,
-        year=row.year,
-        notes=row.notes,
+        definition,
+        source=source,
+        year=source.year if source else datetime.date.today().year,
+        notes=source.notes if source else "",
     )
 
 
+def copy_to_league(row: ScoringGraph, league) -> ScoringGraph:
+    """The league's graph made from library ``row``, adopted to the league's parts. Raises
+    ``UnusableGraph`` (nothing stored) when the adopted graph has errors."""
+    return store_graph(league, _adopted(row.definition, league), source=row)
+
+
 def ensure_graph(league) -> ScoringGraph:
-    """The league's own graph; else a copy of the first library graph of its kind (the bundled
-    library is loaded when it is empty), else one of the bundled graph of its sport."""
+    """The league's own graph; else a copy of the first library graph of its kind that can score
+    the league (the bundled library is loaded when it is empty), else one of the bundled graph of
+    its sport."""
     settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
     if settings is not None and settings.scoring_graph_id:
         return settings.scoring_graph
     if not library_rows().exists():
         load_bundled()
-    rows = rows_for(league)
-    if rows:
-        return copy_to_league(rows[0], league)
-    return _store(
-        league,
-        adopt.adopt(bundled.default_definition(league), league),
-        source=None,
-        year=datetime.date.today().year,
-        notes="",
-    )
+    if (row := start_row(league)) is not None:
+        try:
+            return copy_to_league(row, league)
+        except UnusableGraph:
+            pass
+    return store_graph(league, adopt.adopt(bundled.default_definition(league), league))
 
 
 def update_from_library(league) -> ScoringGraph:
-    """Reset the league's graph to its library graph's current definition."""
-    graph = ensure_graph(league)
-    if graph.source_id is None:
-        raise ValueError("This graph was not made from a library graph.")
-    return copy_to_league(graph.source, league)
+    """Reset the league's graph to the current definition of the library graph it came from (or
+    would start from). Raises ``UnusableGraph`` (nothing changed) when that cannot score the
+    league, ``ValueError`` when there is no library graph."""
+    settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
+    own = settings.scoring_graph if settings else None
+    row = own.source if own and own.source_id else start_row(league)
+    if row is None:
+        raise ValueError("There is no library graph to update from.")
+    return copy_to_league(row, league)
 
 
 def copy_in_library(site: ScoringGraph) -> ScoringGraph:

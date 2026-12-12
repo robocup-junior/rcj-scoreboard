@@ -7,6 +7,7 @@
 
 {% block editor_intro %}
 {% page_tabs tabs label="Ranking" %}
+{% if score_error %}<div class="alert alert-danger" role="alert">{{ score_error }}</div>{% endif %}
 {% if league_links %}
 <nav class="d-flex flex-wrap gap-2 mb-3" aria-label="League">
   {% for link in league_links %}<a class="btn btn-sm {% if link.active %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.league.abbrev }}</a>{% endfor %}
@@ -14,7 +15,7 @@
 {% endif %}
 <p class="muted">How every source of scores in {{ graph_league.name }} (documents, interviews, run stages, typed-in scores) becomes the ranking score. Saving changes the scores from now on.</p>
 {% card title="Library graph" id="rg-library-card" %}
-  <p class="mb-2">{% if source %}Based on <strong>{{ source.name }}</strong> ({{ source.year }}). Editing this graph never changes the library, and the library changing never changes this graph.{% else %}Not made from a library graph: it started from the bundled graph.{% endif %}</p>
+  <p class="mb-2">{% if source %}{% if rule_set.pk %}Based on{% else %}{{ graph_league.abbrev }} has no graph of its own yet: it is scored like{% endif %} <strong>{{ source.name }}</strong> ({{ source.year }}). Editing this graph never changes the library, and the library changing never changes this graph.{% else %}Not made from a library graph: it is the bundled graph of its sport.{% endif %}{% if not rule_set.pk %} The first Save keeps it as {{ graph_league.abbrev }}'s own graph.{% endif %}</p>
   {% if writable %}
   <div class="d-flex flex-wrap gap-4 align-items-end">
     {% if source %}
@@ -34,6 +35,8 @@
   {% endif %}
 {% endcard %}
 {% endblock %}
+
+{% block canvas_inputs %}Inputs on the left are what the reviewers, interviewers and the league give; they flow through calculations into the score.{% endblock %}
 
 {% block editor_extra %}
 {% card title="League parts" id="rg-parts-card" %}

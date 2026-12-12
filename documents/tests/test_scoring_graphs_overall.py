@@ -132,3 +132,61 @@ def test_soccer_total_and_flags_with_a_computed_and_a_typed_in_interview_score(l
         scored.pk: ["no gameplay place"],
         typed.pk: ["no gameplay place", "no scored document"],
     }
+
+
+def test_a_graph_that_passes_the_check_but_grows_too_large_falls_back_and_says_so(league):
+    from core.rule_graph.check import check, errors
+    from soccer.models import AwardScore
+
+    team = TeamFactory(league=league)
+    AwardScore.objects.create(team=team, criterion="sportsmanship", points=Decimal(5))
+    graph = bundled.new_graph("Huge")
+    graph["nodes"].append(bundled.node_of("hand", "hand", 0, 0, key="sportsmanship"))
+    source = "hand.value"
+    for n in range(
+        7
+    ):  # five squared seven times: 5 ** 128, far over the 40 digits a number may have
+        graph["nodes"] += [
+            bundled.node_of(f"same{n}", "add", 1, n),
+            bundled.node_of(f"square{n}", "multiply", 2, n),
+        ]
+        bundled.connect(graph, source, f"same{n}.terms")
+        bundled.connect(graph, source, f"square{n}.factors")
+        bundled.connect(graph, f"same{n}.out", f"square{n}.factors")
+        source = f"square{n}.out"
+    graph["nodes"].append(bundled.node_of("result", "result", 3, 0))
+    bundled.connect(graph, source, "result.score")
+    assert errors(check(graph)) == []
+
+    result = overall.evaluate(league, graph)
+    assert "too large" in result.error
+    assert result.totals[team.pk] == 5  # the bundled graph: sportsmanship 5 as typed
+    assert [r["error"] == result.error for r in overall.preview(league, graph)] == [True]
+
+
+def test_a_forged_question_list_is_ignored_not_raised_on(rescue, graph):
+    form = next(n for n in graph["nodes"] if n["type"] == "form")
+    form["settings"]["questions"] = ["junk", {"key": 7}, {"label": "no key"}]
+    parts = parts_of(rescue)
+    assert [p.code for p in overall.part_problems(graph, parts)] == ["question-added"]
+    synced = overall.sync_parts(graph, parts)
+    assert (
+        len(next(n for n in synced["nodes"] if n["type"] == "form")["settings"]["questions"]) == 1
+    )
+
+
+def test_a_league_without_a_graph_of_its_own_starts_from_its_library_row(rescue):
+    from documents.models import ScoringGraph
+
+    team = TeamFactory(league=rescue)
+    _scored_document(rescue, "Poster", {team: 8})
+    row = bundled.default_definition("rescue")
+    for node in row["nodes"]:
+        if node["type"] == "weighted":
+            for entry in node["settings"]["entries"]:
+                if entry["key"] == "documents":
+                    entry["weight"] = "50"  # the documents count 50%
+    ScoringGraph.objects.create(
+        league_kind=rescue.catalog_key or "rescue", year=2026, name="Mine", definition=row
+    )
+    assert overall.evaluate(rescue).totals[team.pk] == 40  # 50% of 80

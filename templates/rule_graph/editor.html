@@ -63,7 +63,7 @@
           </span>
           <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>
         </div>
-        <div id="rg-canvas" class="rg-canvas" data-rg-canvas tabindex="0" aria-label="Rule graph"></div>
+        <div id="rg-canvas" class="rg-canvas" data-rg-canvas{% if start_full %} data-rg-start-full{% endif %} tabindex="0" aria-label="Rule graph"></div>
         <noscript><div class="alert alert-warning mt-2" role="status">The graph editor needs JavaScript.</div></noscript>
       {% endcard %}
     </div>

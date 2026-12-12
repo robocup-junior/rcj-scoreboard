@@ -62,11 +62,31 @@ def test_a_league_start_replaces_its_graph(ir_league, row):
     assert not ScoringGraph.objects.filter(pk=first.pk).exists()
 
 
-def test_the_first_visit_makes_the_leagues_graph(host_client, tournament, ir_league, row):
-    host_client.get(tab_url(tournament, ir_league))
+def test_a_read_writes_nothing_and_the_first_save_makes_one_graph(
+    host_client, tournament, ir_league, row
+):
+    url = tab_url(tournament, ir_league)
+    page = host_client.get(url)
+    nothing = (ScoringGraph.objects.count(), RankingSettings.objects.count())
+    draft = json.loads(page.context["graph_text"])
+    draft["nodes"][0]["label"] = "Renamed in the editor"
+
+    host_client.post(
+        url,
+        {
+            "action": "save",
+            "graph": json.dumps(draft),
+            "base_hash": page.context["base_hash"],
+        },
+    )
 
     graph = own_graph(ir_league)
-    assert (graph.tournament, graph.source) == (tournament, row)
+    assert (nothing, graph.source, graph.definition["nodes"][0]["label"]) == (
+        (len(bundled.LIBRARY), 0),
+        row,
+        "Renamed in the editor",
+    )
+    assert ScoringGraph.objects.filter(tournament=tournament).count() == 1
 
 
 def test_update_from_library_pulls_in_the_library_graph(host_client, tournament, ir_league, row):
@@ -156,3 +176,19 @@ def test_an_archived_tournament_shows_the_graph_without_writing_one(
         200,
         0,
     )
+
+
+def test_a_library_graph_the_league_cannot_use_is_refused(tournament, ir_league, row):
+    """The result hangs on the first run stage, which a Soccer league has not."""
+    broken = copy.deepcopy(row.definition)
+    result = next(n for n in broken["nodes"] if n["type"] == "result")
+    broken["links"] = [x for x in broken["links"] if x["to"]["node"] != result["id"]]
+    broken["nodes"].append(bundled.node_of("lone", "part", 0, 0, "Run", part="run#1"))
+    bundled.connect(broken, "lone.score", f"{result['id']}.score")
+    row.definition = broken
+    row.save()
+
+    with pytest.raises(library.UnusableGraph):
+        library.copy_to_league(row, ir_league)
+
+    assert not ScoringGraph.objects.filter(tournament=tournament).exists()

@@ -64,6 +64,10 @@
       if (saved.w) { canvas.style.width = saved.w + "px"; follow(); } // an older size: a canvas width
     }
   } catch (e) { /* no stored size: the default one */ }
+  if (!saved && canvas.hasAttribute("data-rg-start-full")) { // a big graph starts as wide as the window
+    canvas.style.height = Math.max(480, Math.round(window.innerHeight * 0.8)) + "px";
+    wantFull = true;
+  }
   fit();
   last = snapshot();
 

@@ -6,9 +6,9 @@ import pytest
 from core.rule_graph import check
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, make_rescue_league
 from documents.graphs import adopt, bundled, overall
-from documents.graphs.parts import parts_of
+from documents.graphs.parts import Part, parts_of
 from documents.tests.scoring_helpers import _scored_document
-from interviews.tests.factories import InterviewFactory
+from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
 
 pytestmark = pytest.mark.django_db
 
@@ -89,7 +89,7 @@ def test_a_league_with_two_documents_loses_the_third_chain_and_the_mean_still_wo
     assert "interviews" not in entry_keys(graph)
 
 
-def test_a_fourth_document_gets_an_unwired_chain_that_is_flagged_and_reads_its_rubric(rescue):
+def test_a_fourth_document_joins_the_documents_mean_and_reads_its_rubric(rescue):
     *_, fourth = documents(rescue, "A", "B", "C", "D")
     graph = adopted(rescue)
     form = next(
@@ -97,13 +97,48 @@ def test_a_fourth_document_gets_an_unwired_chain_that_is_flagged_and_reads_its_r
         for n in graph["nodes"]
         if n["type"] == "form" and n["settings"]["part"] == f"document:{fourth.pk}"
     )
-    assert [q["top"] for q in form["settings"]["questions"]] == ["10"]
-    assert [q["label"] for q in form["settings"]["questions"]] == [
-        fourth.review_blocks.get().questions.get().title
+    question = fourth.review_blocks.get().questions.get()
+    assert [(q["label"], q["top"]) for q in form["settings"]["questions"]] == [
+        (question.title, "10")
     ]
-    problems = overall.part_problems(graph, parts_of(rescue))
-    assert [p.code for p in problems] == ["part-not-counted"]
-    assert "D is not counted" in problems[0].message
+    assert (
+        len([k for k in graph["links"] if k["to"] == {"node": "documents_mean", "port": "terms"}])
+        == 4
+    )
+    assert overall.part_problems(graph, parts_of(rescue)) == []
+
+
+def test_every_counting_document_and_interview_counts_in_its_mean(rescue):
+    team = TeamFactory(league=rescue)
+    for name, rating in zip("ABCDE", (10, 8, 6, 4, 2), strict=True):
+        _scored_document(rescue, name, {team: rating})
+    full, empty = (
+        InterviewFactory(league=rescue, name="I1"),
+        InterviewFactory(league=rescue, name="I2"),
+    )
+    user = interviewer_user(rescue.tournament)
+    score_by_title(full, team, user, {"Design": 6, "Code": 6, "Teamwork": 10})
+    score_by_title(empty, team, user, {"Design": 0, "Code": 0, "Teamwork": 0})
+
+    result = overall.evaluate(rescue)
+    out = result.outputs[team.pk]
+    # Documents 100, 80, 60, 40, 20 % -> mean 60; the interviews 22 of 22 and 0 of 22 -> mean 50.
+    assert (out["documents_mean"]["out"], out["interviews_round"]["out"]) == (60, 50)
+    assert result.totals[team.pk] == 12  # the documents weigh 20%: 0.2 * 60
+    assert overall.part_problems(result.graph, result.parts) == []
+
+
+def test_adopt_keeps_the_result_node_even_when_nothing_feeds_it(league):
+    graph = bundled.new_graph("Direct")
+    part = Part("document#1", "Document 1", "document")
+    chain = bundled.chain_for(part, prefix="document_1")
+    bundled.add_chain(graph, chain)
+    graph["nodes"].append(bundled.node_of("result", "result", 9, 0))
+    bundled.connect(graph, "document_1_score.score", "result.score")
+
+    adopted_graph = adopt.adopt(graph, league)  # the league has no document
+    assert [n["type"] for n in adopted_graph["nodes"] if n["type"] != "part"] == ["result"]
+    assert [p.code for p in check.check(adopted_graph) if p.level == "error"] == ["needs-input"]
 
 
 def test_a_soccer_league_without_an_interview_keeps_the_typed_in_interview_score(league):

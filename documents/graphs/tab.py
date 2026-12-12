@@ -19,7 +19,8 @@ from django.utils.functional import cached_property
 from core.archive import locks_tournament
 from core.rule_graph import model as graph_model
 from core.rule_graph.check import errors
-from core.rule_graph.editor_views import EditorMixin
+from core.rule_graph.editor_views import STALE, EditorMixin
+from core.rule_graph.model import content_hash
 from documents.graphs import library, overall
 from documents.models import ScoringGraph
 from documents.ranking_page import RankingPageMixin
@@ -106,19 +107,20 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
 
     @cached_property
     def item(self) -> ScoringGraph:
-        """The league's graph. An archived tournament is only read: a league with no graph row shows
-        the bundled graph without writing one."""
+        """The league's own graph, else an unsaved one holding what the league is scored with now
+        (``overall.graph_of``): a read writes nothing. The row is made by the first Save, "Start
+        from another library graph" or "Update from library"."""
         league = self.graph_league
-        if self.tournament.is_archived:
-            settings = getattr(league, "ranking_settings", None)
-            if settings is None or settings.scoring_graph is None:
-                return ScoringGraph(
-                    tournament=self.tournament,
-                    league_kind=library.kind_of(league),
-                    name=f"{league.name} · scoring graph",
-                    definition=overall.graph_of(league),
-                )
-        return library.ensure_graph(league)
+        settings = getattr(league, "ranking_settings", None)
+        if settings is not None and settings.scoring_graph is not None:
+            return settings.scoring_graph
+        return ScoringGraph(
+            tournament=self.tournament,
+            source=library.start_row(league),
+            league_kind=library.kind_of(league),
+            name=f"{league.name} · scoring graph",
+            definition=overall.graph_of(league),
+        )
 
     def rule_set(self):
         return self.item
@@ -155,12 +157,31 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
             return self.start_from(request)
         return ScoringEditorMixin.post(self, request, *args, **kwargs)
 
-    def update_from_library(self, request):
-        graph = self.item
-        if graph.source_id is None:
-            messages.error(request, "This graph was not made from a library graph.")
+    def do_save(self, request, item, graph):
+        """The first Save of a league with no graph row of its own makes the row (under the
+        tournament lock); nothing is made when the draft is refused or changes nothing."""
+        if item.pk is not None:
+            return super().do_save(request, item, graph)
+        base = request.POST.get("base_hash", "")
+        graph_model.normalize_binds(graph)
+        found = self.problems_of(item, graph)
+        if base != content_hash(item.definition):
+            return self.page(item, graph=graph, status=400, page_errors=[STALE], base_hash=base)
+        if errors(found):
+            return self.page(item, graph=graph, status=400, found=found, base_hash=base)
+        if graph_model.canonical(graph) == graph_model.canonical(item.definition):
+            messages.info(request, "Nothing to save: there are no changes.")
         else:
-            library.update_from_library(self.graph_league)
+            library.store_graph(self.graph_league, graph, source=item.source)
+            messages.success(request, self.saved_message())
+        return redirect(request.get_full_path())
+
+    def update_from_library(self, request):
+        try:
+            graph = library.update_from_library(self.graph_league)
+        except ValueError as error:
+            messages.error(request, f"The graph was not changed: {error}")
+        else:
             messages.success(
                 request, f"The graph now is {graph.source.name}, as the library has it."
             )
@@ -171,8 +192,12 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
         row = next((r for r in library.rows_for(self.graph_league) if str(r.pk) == pk), None)
         if row is None:
             raise Http404
-        library.copy_to_league(row, self.graph_league)
-        messages.success(request, f"The graph now starts from {row.name}.")
+        try:
+            library.copy_to_league(row, self.graph_league)
+        except library.UnusableGraph as error:
+            messages.error(request, f"{row.name} cannot score {self.graph_league.abbrev}: {error}")
+        else:
+            messages.success(request, f"The graph now starts from {row.name}.")
         return redirect(request.get_full_path())
 
     def get_context_data(self, **kwargs):
@@ -183,6 +208,7 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
         league = self.graph_league
         ctx.update(
             base_template="tournament/_base_tournament.html",
+            start_full=True,
             graph_league=league,
             league_links=[
                 {
@@ -203,5 +229,6 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
                 if r.pk != item.source_id
             ],
             writable=not self.tournament.is_archived,
+            score_error=overall.evaluate(league).error,
         )
         return ctx

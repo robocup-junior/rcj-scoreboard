@@ -11,9 +11,12 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 
+from core.league_catalog import catalog_entry_for
 from core.rule_graph import model
+from core.rule_graph.catalogue import form_questions, weighted_entries
 from core.rule_graph.check import Problem, check, errors
-from core.rule_graph.evaluate import evaluate_scores
+from core.rule_graph.evaluate import NodeError, evaluate_scores
+from core.rule_graph.nodes import RuleError
 from documents.graphs import adopt as adopting
 from documents.graphs import bundled
 from documents.graphs.adopt import add_missing, carriers_of, merge_questions
@@ -30,7 +33,7 @@ from documents.graphs.parts import (
     parts_of,
     question_rows,
 )
-from documents.models import RankingSettings
+from documents.models import RankingSettings, ScoringGraph
 from soccer.models import AwardScore
 
 EMPTY_FORM = {"questions": [], "max": Fraction(0)}
@@ -123,7 +126,7 @@ def _result_ids(graph) -> set[str]:
 
 
 def _weight_of_entry(target, port):
-    return next((e for e in target["settings"].get("entries", []) if e["key"] == port[3:]), None)
+    return next((e for e in weighted_entries(target) if e["key"] == port[3:]), None)
 
 
 def _reaches(graph, starts, nonzero) -> bool:
@@ -201,9 +204,27 @@ def _stored(league) -> dict | None:
         return None
 
 
+def library_definition(league) -> dict:
+    """The graph a league starts from: its catalog league's first site library row (the one
+    ``library.copy_to_league`` copies), else the bundled graph of its kind. A read: nothing is
+    created or loaded."""
+    entry = catalog_entry_for(league)
+    row = (
+        ScoringGraph.objects.filter(
+            tournament__isnull=True,
+            archived=False,
+            league_kind=entry.key if entry else league.league_type,
+        )
+        .order_by("-year", "name")
+        .first()
+    )
+    return row.definition if row else bundled.default_definition(league)
+
+
 def default_graph(league, parts=None) -> dict:
-    """The bundled graph of the league's kind adopted to its parts, built in memory."""
-    return adopting.adopt(bundled.default_definition(league), league, parts)
+    """The graph of a league with none of its own: the library graph it would start from, adopted
+    to its parts, built in memory."""
+    return adopting.adopt(library_definition(league), league, parts)
 
 
 def graph_of(league, parts=None) -> dict:
@@ -222,6 +243,9 @@ class Evaluated:
     incomplete: dict[int, list[str]]
     #: ``{team id: {node id: {port: value}}}`` of the evaluation.
     outputs: dict
+    #: A plain sentence when the graph could not be worked out: the totals then come from the
+    #: bundled graph of the league's kind instead.
+    error: str = ""
 
     def points(self, key) -> dict | None:
         """``{team id: Fraction}``: the value of the part score node of the part ``key`` (a
@@ -247,7 +271,19 @@ def _pins(league, graph, team_ids) -> dict:
     }
 
 
-def run(league, graph, parts, pv, team_ids) -> Evaluated:
+#: What a graph that passes the check can still raise when it is worked out.
+EVALUATION_ERRORS = (
+    NodeError,
+    RuleError,
+    model.GraphFormatError,
+    ArithmeticError,
+    ValueError,
+    TypeError,
+    KeyError,
+)
+
+
+def _run(league, graph, parts, pv, team_ids) -> Evaluated:
     outputs = _pins(league, graph, team_ids)
     totals = evaluate_scores(graph, runs_of(graph, pv, team_ids), node_outputs=outputs)
     return Evaluated(
@@ -260,6 +296,22 @@ def run(league, graph, parts, pv, team_ids) -> Evaluated:
     )
 
 
+def run(league, graph, parts, pv, team_ids) -> Evaluated:
+    """``graph`` worked out for every team. A graph that cannot be worked out (a number grows too
+    large, a forged setting) gives the totals of the bundled graph and says why in ``error``."""
+    try:
+        return _run(league, graph, parts, pv, team_ids)
+    except EVALUATION_ERRORS as error:
+        fallback = adopting.adopt(bundled.default_definition(league), league, parts)
+        done = _run(league, fallback, parts, pv, team_ids)
+        done.error = (
+            str(error)
+            if isinstance(error, NodeError)
+            else f"The graph could not be worked out ({type(error).__name__}: {error})."
+        )
+        return done
+
+
 def evaluate(league, graph=None) -> Evaluated:
     """The league's parts, their values and the totals through its graph (``graph``: a draft
     instead), for every team."""
@@ -270,15 +322,19 @@ def evaluate(league, graph=None) -> Evaluated:
 
 
 def preview(league, graph) -> list[dict]:
-    """``[{"team", "now", "saved"}]`` by team name: the total under the draft ``graph`` and under
-    the league's saved graph."""
+    """``[{"team", "now", "saved", "error"}]`` by team name: the total under the draft ``graph`` and
+    under the league's saved graph. ``error`` is the sentence of a draft that cannot be worked
+    out (``Evaluated.error``; ``now`` is then the bundled graph's total), else ``""``."""
     parts = parts_of(league)
     teams = list(league.teams.order_by("name"))
     team_ids = [t.pk for t in teams]
     pv = values(league, parts, team_ids)
-    now = run(league, graph, parts, pv, team_ids).totals
+    now = run(league, graph, parts, pv, team_ids)
     saved = run(league, graph_of(league, parts), parts, pv, team_ids).totals
-    return [{"team": t, "now": now[t.pk], "saved": saved[t.pk]} for t in teams]
+    return [
+        {"team": t, "now": now.totals[t.pk], "saved": saved[t.pk], "error": now.error}
+        for t in teams
+    ]
 
 
 def sync_parts(graph, parts) -> dict:
@@ -343,7 +399,7 @@ def _question_problems(graph, part) -> list[Problem]:
     rubric = {row["key"]: row for row in question_rows(part.item)}
     out = []
     for form in (n for n in carriers_of(graph, part.key) if n["type"] == "form"):
-        known = {q["key"]: q for q in form["settings"].get("questions", [])}
+        known = {q["key"]: q for q in form_questions(form)}
         for key, row in rubric.items():
             if key not in known:
                 out.append(

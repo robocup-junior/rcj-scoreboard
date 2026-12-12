@@ -10,7 +10,7 @@ forms.
 import copy
 
 from core.rule_graph import model
-from core.rule_graph.catalogue import ports_of
+from core.rule_graph.catalogue import form_questions, ports_of, weighted_entries
 from documents.graphs import bundled
 from documents.graphs.bundled import ROLE, ROW, slug
 from documents.graphs.parts import (
@@ -88,7 +88,7 @@ def _rebind(graph, bindings) -> None:
             if node["type"] in CARRIERS and node["settings"].get("part") == role:
                 node["settings"]["part"] = part.key
         if node["type"] == "weighted":
-            for entry in node["settings"].get("entries", []):
+            for entry in weighted_entries(node):
                 if entry["key"] in entries:
                     entry["key"], entry["label"] = entries[entry["key"]]
     for node in graph["nodes"]:
@@ -139,7 +139,7 @@ def _remove(graph, doomed: set[str]) -> None:
         if node["type"] == "weighted":
             node["settings"]["entries"] = [
                 e
-                for e in node["settings"].get("entries", [])
+                for e in weighted_entries(node)
                 if (node["id"], f"in.{e['key']}") not in lost - still
             ]
 
@@ -159,18 +159,47 @@ def _free_prefix(graph, key) -> str:
     return prefix
 
 
+def _targets(graph, node_id, port, type) -> list[str]:
+    """The ids of the nodes of ``type`` that ``node_id.port`` feeds."""
+    by_id = {n["id"]: n for n in graph["nodes"]}
+    return [
+        link["to"]["node"]
+        for link in graph["links"]
+        if link["from"] == {"node": node_id, "port": port}
+        and by_id.get(link["to"]["node"], {}).get("type") == type
+    ]
+
+
+def _kind_mean(graph, kind) -> str | None:
+    """The Mean that the normalized values of the graph's chains of ``kind`` (document, interview)
+    feed, if there is one: a new chain of the kind joins it, so every counting document or
+    interview counts in the average."""
+    for node in graph["nodes"]:
+        if node["type"] == "part_score" and str(node["settings"].get("part")).startswith(
+            f"{kind}:"
+        ):
+            for norm in _targets(graph, node["id"], "score", "normalize"):
+                for mean in _targets(graph, norm, "normalized", "mean"):
+                    return mean
+    return None
+
+
 def add_missing(graph, parts) -> None:
-    """Add, unwired, a chain (document, interview) or a node for each of ``parts`` the graph has
-    no node for."""
+    """Add a chain (document, interview) or a node for each of ``parts`` the graph has no node for.
+    A chain joins the Mean its kind already feeds; without one, and for a stage or the gameplay, the
+    new nodes stay unwired (``part_problems`` flags them)."""
     for part in parts:
         if carriers_of(graph, part.key):
             continue
         row = _next_row(graph)
         if part.judged:
+            mean = _kind_mean(graph, part.kind)
             chain = bundled.chain_for(
                 part, question_rows(part.item), prefix=_free_prefix(graph, part.key), x=0, y=row
             )
             bundled.add_chain(graph, chain)
+            if mean:
+                bundled.connect(graph, chain["out"], f"{mean}.terms")
         else:
             node = bundled.part_node(part, 0, row)
             node["id"] = _free_prefix(graph, part.key)
@@ -189,7 +218,7 @@ def merge_questions(graph, parts) -> None:
         rows = {row["key"]: row for row in question_rows(item)}
         kept = [
             {**q, **{k: rows[q["key"]][k] for k in ("label", "top")}} if q["key"] in rows else q
-            for q in node["settings"].get("questions", [])
+            for q in form_questions(node)
         ]
         known = {q["key"] for q in kept}
         node["settings"]["questions"] = kept + [r for k, r in rows.items() if k not in known]
