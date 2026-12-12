@@ -1936,7 +1936,7 @@
     const warning = (action) => {
       const sel = picked(), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
       if (action === 'unpublish' && live.length) {
-        return `${live.length} published match${live.length === 1 ? '' : 'es'} (${names(live)}) are unpublished: teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
+        return `Unpublish ${names(live)}? Teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
       }
       return '';
     };
@@ -1945,7 +1945,8 @@
       open(false);
       if (action === 'publish') { openPublishPopup(selected); return; }
       const ask = warning(action);
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), 'Unpublish them', { anchor: go }); else run(action, selected);
+      const label = selected.length === 1 ? 'Unpublish it' : 'Unpublish them';
+      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), label, { anchor: go }); else run(action, selected);
     }));
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */
