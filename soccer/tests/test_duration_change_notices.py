@@ -105,7 +105,8 @@ def test_first_duration_republish_keeps_older_pending_move(world):
         "mum@example.test",
         "ref@example.test",
     }
+    # One notice carries both: the older pending move (Time row) and the new end (Ends row).
     assert all(
-        any("moved" in line and "end" in line for line in d.payload["lines"])
+        any("Time: " in line and "Ends: " in line for line in d.payload["lines"])
         for d in change_mails()
     )
