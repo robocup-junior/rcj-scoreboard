@@ -14,6 +14,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
 from rescue.models import RescueRun
+from rescue.tests import cms_maps
 from rescue.tests.factories import (
     RescueMapFactory,
     RescueMazeMapFactory,
@@ -67,7 +68,7 @@ def test_line_map_editor_save(client):
             "duration_seconds": definition["duration"],
             "live_victims": 0,
             "dead_victims": 0,
-            "definition_json": json.dumps(definition),
+            "definition_json": json.dumps(cms_maps.from_editor(definition, None)),
         },
     )
     assert_not_saved(response, "id_name")

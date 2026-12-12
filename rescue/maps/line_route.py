@@ -169,6 +169,17 @@ def route(doc: dict, designs: dict | None = None) -> dict:
     return {"end": end, "passages": passages}
 
 
+def path_summary(passages: list[dict]) -> dict:
+    """The document's ``path``: how many passages the route has and how many checkpoints it has
+    reached when it enters the evacuation zone (the stretch whose lack of progress the zone counts)."""
+    reached = 0
+    for p in passages:
+        reached += p["checkpoint"]
+        if p["zone"]:
+            break
+    return {"count": len(passages), "evacuation_lop_index": reached}
+
+
 def directions(passages: list[dict]) -> list[int]:
     """The direction number of each passage: the n-th distinct (enter, exit) the route has driven
     over its tile, counting from 0. A repeat of a direction has the same number."""

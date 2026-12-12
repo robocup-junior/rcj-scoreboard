@@ -13,9 +13,8 @@ from playwright.sync_api import expect
 from rescue.maps import format as map_format
 from rescue.models import RescueMap, RescueRun, RescueTileDesign
 from rescue.rules.layout.element_types import standard_types
-from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from rescue.tests.line_map_helpers import library_designs, line_doc
+from rescue.tests.line_map_helpers import library_designs, line_doc, without_input
 from rescue.tests.views_helpers import _run_stage
 from tests.browser.map_builder import edge, open_editor, tile, tool, walls_of
 
@@ -102,19 +101,6 @@ def mode(page, name):
 
 def saved(map_):
     return RescueMap.objects.get(pk=map_.pk).definition
-
-
-def without_input(stage, type_id):
-    """The stage's rule set with the input that scores ``type_id`` taken away."""
-    rule_set = rule_set_for(stage)
-    layout = rule_set.effective_layout()
-    node = next(t for t in layout["element_types"] if t["id"] == type_id)["scored_by"]["input"]
-    graph = rule_set.definition
-    graph["nodes"] = [n for n in graph["nodes"] if n["id"] != node]
-    graph["links"] = [
-        link for link in graph["links"] if node not in (link["from"]["node"], link["to"]["node"])
-    ]
-    rule_set.save()
 
 
 def test_the_browsers_model_answers_the_servers_placing_cases(host_page, live_server):

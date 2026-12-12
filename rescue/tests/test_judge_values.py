@@ -19,6 +19,7 @@ from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
+from rescue.tests import cms_maps
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.line_map_helpers import line_doc
@@ -39,7 +40,7 @@ def layout_of(graph):
 
 def line_map(**changes):
     """A Line map document: the helper's map with ``changes`` (in the editor's JSON shape) on top."""
-    return legacy_editor.from_editor({**_map_with_two_checkpoints(), **changes}, None)
+    return cms_maps.from_editor({**_map_with_two_checkpoints(), **changes}, None)
 
 
 def maze_map(cells, size=2):
@@ -51,7 +52,7 @@ def maze_map(cells, size=2):
         "startTile": {"x": 1, "y": 1, "z": 0},
         "cells": {key: {"tile": fields} for key, fields in cells.items()},
     }
-    return legacy_editor.from_editor(raw, None)
+    return cms_maps.from_editor(raw, None)
 
 
 # --- row sources ----------------------------------------------------------------------------
@@ -521,7 +522,7 @@ def test_maze_values_score_as_the_old_adapter_does():
     for seed in range(120):
         rng = random.Random(seed)
         raw = maze_definition(rng)
-        definition = legacy_editor.from_editor(raw, None)
+        definition = cms_maps.from_editor(raw, None)
         payload, inputs = maze_run(rng, legacy_editor.to_editor(definition))
         old, _ = maze.observe(SimpleNamespace(definition=definition), payload)
         new = build_values(layout, MAZE, definition, inputs)

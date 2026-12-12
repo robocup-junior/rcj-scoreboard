@@ -13,8 +13,8 @@ from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.forms import RescueMapImportForm
 from rescue.maps import format as map_format
-from rescue.maps import legacy_editor
 from rescue.models import RescueMap, RescueRun
+from rescue.tests import cms_maps
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
     _cms_map_definition,
@@ -113,7 +113,7 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
 # ---------------------------------------------------------------------------
 
 
-def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
+def test_map_editor_post_persists_the_document_and_its_columns(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
@@ -131,7 +131,7 @@ def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
             "is_finished": "on",
             "live_victims": definition["victims"]["live"],
             "dead_victims": definition["victims"]["dead"],
-            "definition_json": json.dumps(definition),
+            "definition_json": json.dumps(cms_maps.from_editor(definition, None)),
         },
     )
     assert resp.status_code in (302, 303)
@@ -166,7 +166,7 @@ def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
     ],
     ids=["running", "scored", "signed"],
 )
-def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(client, locked_status):
+def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(client, locked_status):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     original_definition = _cms_map_definition(
@@ -216,7 +216,7 @@ def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(client,
             "is_finished": "on",
             "live_victims": replacement_definition["victims"]["live"],
             "dead_victims": replacement_definition["victims"]["dead"],
-            "definition_json": json.dumps(replacement_definition),
+            "definition_json": json.dumps(cms_maps.from_editor(replacement_definition, None)),
         },
     )
 
@@ -250,7 +250,7 @@ def test_map_export_filename_survives_quotes_line_breaks_and_accents(client):
 
 def _document(**changes):
     """A Line map document built from the editor JSON helper, with ``changes`` on top."""
-    return {**legacy_editor.from_editor(_cms_map_definition(), None), **changes}
+    return {**cms_maps.from_editor(_cms_map_definition(), None), **changes}
 
 
 def _upload(document_or_bytes, name="map.json"):

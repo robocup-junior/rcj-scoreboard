@@ -1,0 +1,108 @@
+"""The tile designs a Line map builder offers, as the page's data (D45).
+
+A **palette design** is what the browser places and embeds in a map's file: ``{id, name, kind, image,
+svg, paths, attrs, zone, goal, drawing, tagged, library}``. ``id`` is the key the document's
+``tile_set.designs`` keeps it under (``lib-<pk>`` for a library design), ``paths`` use the document's
+sides (north, east, south, west) and ``tagged`` says whether the stage's rule set is one of the
+design's tags (always true without a rule set). A design a map file carries that the library does not
+have (an imported map) is listed too, with ``library`` false, so its tiles can still be drawn.
+
+The tile **set** is a library subset: ``all`` (every design is usable) or ``tagged`` (the designs
+tagged for the stage's rule set). A map keeps its choice in ``tile_set.id``. Inside a tournament an
+embedded design's attributes are checked against the rule set's layout with
+:func:`rescue.maps.tile_library.sets.link_attrs`; the public builder has no rule set, so every
+attribute stays linked and there are no notes.
+"""
+
+from __future__ import annotations
+
+from rescue.maps import line_route
+from rescue.maps.tile_library import connections, drawing, sets
+from rescue.models import RescueTileDesign
+
+ALL, TAGGED = "all", "tagged"
+SIDE = {"left": "west", "top": "north", "right": "east", "bottom": "south"}
+#: The pictures of the evacuation zone.
+ZONE_IMAGES = frozenset({"ev1.png", "ev2.png", "ev3.png"})
+TILE_PICTURES = "images/rescue/line/tiles/"
+
+
+def key_of(design: RescueTileDesign) -> str:
+    return f"lib-{design.pk}"
+
+
+def document_paths(paths: dict) -> dict:
+    """``{entry: exit}`` in the library's sides (left, top, ...) as the document's sides."""
+    return {SIDE[a]: SIDE[b] for a, b in paths.items() if a in SIDE and b in SIDE}
+
+
+def entry(design: RescueTileDesign, *, tagged: bool = True) -> dict:
+    """The palette design of a library row."""
+    is_drawing = design.kind == RescueTileDesign.Kind.DRAWING
+    strokes = drawing.canonicalize(design.drawing) if is_drawing else None
+    return {
+        "id": key_of(design),
+        "name": design.name,
+        "kind": design.kind,
+        "image": "" if is_drawing else design.image,
+        "svg": drawing.to_svg(strokes) if is_drawing else "",
+        "paths": document_paths(connections.design_paths(design)),
+        "attrs": sets.canonical_attrs(design.attrs),
+        "zone": (not is_drawing) and design.image in ZONE_IMAGES,
+        "goal": (not is_drawing) and design.image in line_route.GOAL_IMAGES,
+        "drawing": strokes,
+        "tagged": tagged,
+        "library": True,
+    }
+
+
+def from_document(key: str, design: dict) -> dict:
+    """The palette design of one a map file carries."""
+    strokes = design.get("drawing")
+    return {
+        "id": key,
+        "name": design.get("name") or key,
+        "kind": "drawing" if strokes else "image",
+        "image": design.get("image", ""),
+        "svg": drawing.to_svg(strokes) if strokes else "",
+        "paths": design["paths"],
+        "attrs": design["attrs"],
+        "zone": design["zone"],
+        "goal": bool(design.get("goal")),
+        "drawing": strokes,
+        "tagged": False,
+        "library": False,
+    }
+
+
+def chosen(doc: dict, rule_set) -> str:
+    """The tile set a map uses: its own choice, ``tagged`` by default inside a tournament, always
+    ``all`` without a rule set."""
+    if rule_set is None:
+        return ALL
+    return doc["tile_set"]["id"] if doc["tile_set"]["id"] in (ALL, TAGGED) else TAGGED
+
+
+def designs_for(doc: dict, rule_set) -> list[dict]:
+    """The palette designs of a builder page: the library's (each marked ``tagged`` for ``rule_set``)
+    and those the map's own file carries that the library lacks."""
+    rows = list(RescueTileDesign.objects.prefetch_related("rule_sets"))
+    tagged = {d.pk for d in sets.usable_designs(rows, rule_set)}
+    found = [entry(d, tagged=d.pk in tagged) for d in rows]
+    known = {d["id"] for d in found}
+    found += [from_document(k, v) for k, v in doc["tile_set"]["designs"].items() if k not in known]
+    return found
+
+
+def notes_for(designs: list[dict], layout: dict | None) -> dict[str, list[str]]:
+    """``{design id: [note, ...]}`` of the designs with an attribute ``layout`` has no scoring type
+    for: ``"<name>: not available with the current rule set"``. ``layout`` None (no rule set, or
+    the public builder): no notes."""
+    if layout is None:
+        return {}
+    out = {}
+    for d in designs:
+        linked = sets.link_attrs({"attrs": d["attrs"]}, layout)
+        if linked.cleared:
+            out[d["id"]] = linked.notes
+    return out

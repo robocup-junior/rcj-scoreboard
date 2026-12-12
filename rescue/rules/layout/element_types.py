@@ -15,8 +15,10 @@ A type is data (spec D40 to D42):
 * ``glyph`` (optional, display only) is the letter a victim marker shows on the map (Φ, Ψ, Ω).
 * ``flags`` are what the algorithms read: ``virtual_wall`` (the tile counts as walled on all four
   sides for linear / floating) and ``no_entry`` (robots may not enter).
-* ``store`` says where the CMS-shaped editors keep a placement (``rescue.maps.legacy_editor``,
-  deleted with them); the new map format keeps every placement in ``elements``.
+* ``store.kind`` says what a placement is: ``graphics`` (a count the tile picture carries, never
+  placed), ``count`` or ``flag`` (on a tile), ``victim`` (on an edge), ``element`` (a marker the rule
+  set added) or ``start``. The map format keeps every placement in ``elements``; ``store.path`` is
+  where the Maze judge screen's CMS shape (``rescue.maps.legacy_editor``, deleted with it) kept it.
 
 The map builder draws its palette from these, so a rule set that gains an input gains a placeable
 element without code.

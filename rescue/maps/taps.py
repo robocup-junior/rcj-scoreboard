@@ -1,9 +1,8 @@
 """What the judge taps on a map: the element types the rules read from it with their placed counts,
 the Line stretches, and the Maze victims with the points each pays on its computed tile type.
 
-Read only: the left card of the map builder. Pure functions of a Maze map document
-(:mod:`rescue.maps.format`) or a Line editor definition (:mod:`rescue.maps.legacy_editor`), the
-layout and the graph of the stage's rule set.
+Read only: the left card of the map builder. Pure functions of a map document
+(:mod:`rescue.maps.format`), the layout and the graph of the stage's rule set.
 """
 
 from __future__ import annotations
@@ -11,7 +10,7 @@ from __future__ import annotations
 from contextlib import suppress
 
 from rescue.judge.rows import line_stretches, maze_victims
-from rescue.maps import elements, legacy_editor
+from rescue.maps import elements
 from rescue.maps import model as map_model
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.evaluate import NodeError, evaluate
@@ -90,8 +89,8 @@ def victim_points(graph: dict, layout: dict, victims: list[dict]) -> list[dict]:
 def judge_taps(
     definition: dict, layout: dict, graph: dict, kind: str, *, entry: bool = False
 ) -> dict:
-    """The card: ``{"types": [...], "stretches": [...] | None, "victims": [...] | None}``.
-    ``definition`` is the map document for Maze and the editor definition for Line."""
+    """The card: ``{"types": [...], "stretches": [...] | None, "victims": [...] | None}`` of a map
+    document."""
     if kind == elements.MAZE:
         types = element_types.types_in_force(kind, layout["element_types"])
         return {
@@ -102,10 +101,9 @@ def judge_taps(
             "victims": victim_points(graph, layout, maze_victims(definition, types)),
         }
     return {
-        "types": tapped_types(layout, lambda t: elements.count(definition, kind, t)),
+        "types": tapped_types(layout, lambda t: map_model.line_count(definition, t["id"])),
         "stretches": [
-            {**s, "tiles": max(s["tiles"], 0)}
-            for s in line_stretches(legacy_editor.from_editor(definition), entry=entry)
+            {**s, "tiles": max(s["tiles"], 0)} for s in line_stretches(definition, entry=entry)
         ],
         "victims": None,
     }

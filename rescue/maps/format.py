@@ -33,8 +33,11 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``.
     -- Line only --
     path        {count, evacuation_lop_index}
     victims     {live, dead}
-    tile_set    {id, designs: {<design id>: {image, paths, attrs: {<type id>: n}, zone, goal?}}}
-                ``goal``: the finish tile (the route ends on it; the picture ``exit.png`` is one too).
+    tile_set    {id, designs: {<design id>: {image, paths, attrs: {<type id>: n}, zone, goal?, name?,
+                drawing?}}}. ``id`` is the tile set the builder chose (``all``, ``tagged``);
+                ``goal``: the finish tile (the route ends on it; the picture ``exit.png`` is one
+                too); ``drawing``: the strokes of a drawn design (:mod:`rescue.maps.tile_library.
+                drawing`), which has no ``image``. ``paths`` use the document's sides.
     route       {end, passages}  worked out on every read from the start tile and the designs'
                 paths (:mod:`rescue.maps.line_route`), never taken from the file.
 
@@ -51,6 +54,7 @@ import json
 import re
 
 from rescue.maps import line_route
+from rescue.maps.tile_library import drawing as tile_drawing
 
 FORMAT = "rcj-rescue-map"
 VERSION = 1
@@ -181,6 +185,16 @@ def _maze_tiles(data, size):
     return out
 
 
+def _drawing(design, key) -> dict:
+    """``{"drawing": ...}`` for a drawn design (the strokes, checked), else nothing."""
+    if not design.get("drawing"):
+        return {}
+    try:
+        return {"drawing": tile_drawing.canonicalize(design["drawing"])}
+    except tile_drawing.DrawingError as error:
+        raise MapFormatError(f"Design {key}: {error}") from error
+
+
 def _tile_set(data):
     raw = _dict(data.get("tile_set") or {}, "The tile set")
     designs_raw = _dict(raw.get("designs") or {}, "The tile set's designs")
@@ -213,6 +227,12 @@ def _tile_set(data):
             "attrs": dict(sorted(clean_attrs.items())),
             "zone": bool(design.get("zone")),
             **({"goal": True} if design.get("goal") else {}),
+            **(
+                {"name": _text(design["name"], f"Design {key}: the name")}
+                if design.get("name")
+                else {}
+            ),
+            **_drawing(design, key),
         }
     tile_id = raw.get("id", "")
     return {"id": _text(tile_id, "The tile set's id", empty=True), "designs": designs}

@@ -1,9 +1,8 @@
 """What is wrong or unfinished on a map, against the rules of its stage: the Checks card of the map
-builder. Pure: a normalized definition, the layout and graph of the stage's rule set (or None for
+builder. Pure: a map document, the layout and graph of the stage's rule set (or None for
 both when the stage has no usable rules) and the league kind.
 
-A Maze map is checked as its document (:mod:`rescue.maps.format`: :func:`check_maze`), a Line map
-as the legacy editor definition (:func:`check_map`).
+A map is checked as its document (:mod:`rescue.maps.format`): :func:`check_maze`, :func:`check_line`.
 
 Each problem is a Must fix (the map cannot be judged as it is), a To do (a judge cannot enter
 something yet) or a Note, and carries the tile or element the builder's button selects. The only
@@ -18,7 +17,9 @@ from dataclasses import dataclass
 from rescue.maps import elements
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
+from rescue.maps.path_checks import line_path_problems
 from rescue.maps.rings import rings_state
+from rescue.maps.tile_library import sets
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout import model
 from rescue.rules.layout.check import MUST, NOTE, TODO
@@ -279,24 +280,20 @@ def check_maze(doc: dict, types: dict, layout: dict | None, graph: dict | None) 
     return _sorted(found)
 
 
-# --- Line: the legacy editor definition -------------------------------------------------------
+# --- Line: the map document -------------------------------------------------------------------
 
 
-def _geometry(definition: dict) -> list[MapProblem]:
-    start = definition.get("startTile") or {}
-    if start.get("x", -1) < 0:
+def _geometry(doc: dict) -> list[MapProblem]:
+    if doc["start"] is None:
         return [MapProblem(TODO, "no-start", "No start tile: the path can't be followed yet.")]
     return []
 
 
-def _line_victims(definition: dict, layout: dict) -> list[MapProblem]:
+def _line_victims(doc: dict, layout: dict) -> list[MapProblem]:
     """Line: the live and dead victims of the last stretch, when the rules take them."""
     if not any(e.get("rows") == "added" for e in layout["inputs"].values()):
         return []
-    live, dead = (
-        (definition.get("victims") or {}).get("live", 0),
-        (definition.get("victims") or {}).get("dead", 0),
-    )
+    live, dead = (map_model.victim_counts(doc)[k] for k in ("live", "dead"))
     if live + dead == 0:
         return [
             MapProblem(
@@ -308,28 +305,54 @@ def _line_victims(definition: dict, layout: dict) -> list[MapProblem]:
     return [MapProblem(NOTE, "victims", f"Victims in the last stretch: {live} live, {dead} dead.")]
 
 
-def _line_with_layout(definition: dict, layout: dict, graph: dict) -> list[MapProblem]:
-    types = model.element_types(layout)
-    found = [
-        MapProblem(
-            MUST,
-            "unknown-type",
-            f"Element {e['id']} is of a type the rules do not have, so the judge can't enter it.",
-            tile=e["tile"],
-            element=e["id"],
+def _unavailable(doc: dict, layout: dict) -> list[MapProblem]:
+    """A To do for each tile design the map embeds with an attribute the rule set has no input for."""
+    found = []
+    for key, design in doc["tile_set"]["designs"].items():
+        cleared = sets.link_attrs(design, layout).cleared
+        if not cleared:
+            continue
+        tiles = tuple(map_model.tile_key(t) for t in doc["tiles"] if t["design"] == key)
+        what = ", ".join(c.name for c in cleared)
+        found.append(
+            MapProblem(
+                TODO,
+                "design-unavailable",
+                f"Tile design {design.get('name') or key}: {what} {sets.NOT_AVAILABLE}.",
+                tile=tiles[0] if tiles else "",
+                tiles=tiles,
+            )
         )
-        for e in definition.get("elements") or []
-        if e["type"] not in types
-    ]
+    return found
+
+
+def _line_with_layout(doc: dict, types: dict, layout: dict, graph: dict) -> list[MapProblem]:
+    found = []
+    for e in doc["elements"]:
+        if e["type"] not in types:
+            key = map_model.tile_key(e["tile"])
+            found.append(
+                MapProblem(
+                    MUST,
+                    "unknown-type",
+                    f"Element {e['id']} is of a type the rules do not have, so the judge can't enter it.",
+                    tile=key,
+                    element=e["id"],
+                    tiles=(key,),
+                )
+            )
     found += _removed_inputs(
-        types.values(), graph, lambda t: elements.placements(definition, elements.LINE, t)
+        model.element_types(layout).values(),
+        graph,
+        lambda t: map_model.elements_of(doc, t["id"]),
     )
-    return found + _rules_todo(layout, graph)
+    return found + _unavailable(doc, layout) + _rules_todo(layout, graph)
 
 
-def check_map(definition: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
-    """The problems of a Line map (legacy editor definition), Must fix first."""
-    found = _geometry(definition)
+def check_line(doc: dict, types: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
+    """The problems of a Line map document, Must fix first: no start tile, the route (the path
+    checks), the victims of the last stretch and what the rules and the tile set do not have."""
+    found = _geometry(doc) + line_path_problems(doc)
     if layout is not None and graph is not None:
-        found += _line_victims(definition, layout) + _line_with_layout(definition, layout, graph)
+        found += _line_victims(doc, layout) + _line_with_layout(doc, types, layout, graph)
     return _sorted(found)

@@ -18,6 +18,7 @@ from core.tests.factories import TournamentFactory
 from rescue.maps import format as map_format
 from rescue.maps import legacy_editor
 from rescue.models import RescueMap, RescueRun
+from rescue.tests import cms_maps
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.maze_map_editor_helpers import _document_post_data, _maze_stage, maze_document
 from rescue.tests.views_helpers import (
@@ -38,7 +39,7 @@ pytestmark = pytest.mark.django_db
 
 def document(**changes):
     data = _cms_maze_map_definition(**changes)
-    return legacy_editor.from_editor(data, None)
+    return cms_maps.from_editor(data, None)
 
 
 def test_a_maze_document_has_walls_on_edges_and_no_border():
@@ -64,7 +65,7 @@ def test_the_editor_json_is_the_documents_walls_with_the_border_drawn_all_round(
 
 def test_the_editor_json_survives_a_round_trip_through_the_document():
     editor = legacy_editor.to_editor(document())
-    again = legacy_editor.to_editor(legacy_editor.from_editor(editor, None))
+    again = legacy_editor.to_editor(cms_maps.from_editor(editor, None))
     assert again == editor
 
 
@@ -80,7 +81,7 @@ def test_an_invalid_start_is_no_start():
 def test_entry_league_strips_elevated_terrain_and_victims():
     data = _cms_maze_map_definition(leagueType="entry")
     data["cells"]["3,3,0"]["tile"] = {"ramp": True, "steps": True, "blue": True}
-    doc = legacy_editor.from_editor(data, None)
+    doc = cms_maps.from_editor(data, None)
     assert doc["league_type"] == "entry"
     assert [e["type"] for e in doc["elements"]] == ["checkpoint", "black"]  # no ramp, no phi
 
@@ -91,7 +92,7 @@ def test_rings_are_kept_and_a_wrong_ring_becomes_the_colour_worth_nothing():
         "victims": {"top": "cognitive"},
         "cognitiveTargets": {"top": {"rings": {"ring1": "K", "ring2": "purple", "ring3": "G"}}},
     }
-    doc = legacy_editor.from_editor(data, None)
+    doc = cms_maps.from_editor(data, None)
     rings = next(e for e in doc["elements"] if e["type"] == "cognitive")["attrs"]["rings"]
     assert rings == ["K", "Y", "G", "Y", "Y"]
     editor = legacy_editor.to_editor(doc)["cells"]["3,1,0"]["tile"]["cognitiveTargets"]["top"]
@@ -108,7 +109,7 @@ def test_what_the_editor_cannot_show_survives_its_save(client):
     victim["id"] = "smiley@1,0,0#north"
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2, definition=stored)
     editor = legacy_editor.to_editor(map_.definition)
-    again = legacy_editor.from_editor(editor, map_)
+    again = cms_maps.from_editor(editor, map_)
     assert next(e for e in again["elements"] if e["type"] == "smiley")["attrs"] == {
         "state": "unharmed"
     }

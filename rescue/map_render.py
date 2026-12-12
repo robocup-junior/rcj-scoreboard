@@ -1,12 +1,9 @@
 """Server-side Rescue map -> image rendering.
 
-The map editor's PNG export (``static/js/rescue_map_editor.js``'s
-``downloadPng()`` / ``static/js/rescue_map_builder.js``'s
-``downloadPng()``) only runs in a browser canvas. The stage-wide PDF
-scoresheet export (``rescue.views.maps.RescueStageMapsPdfView``) needs the same
-rendering server-side with no browser involved, so this module ports both
-canvas algorithms to Pillow, pixel-metric-for-pixel-metric (same cell
-sizes, colors, wall thickness) where practical.
+The map builders' PNG export (``static/js/rescue_map_builder.js``'s ``downloadPng()``) only runs in
+a browser canvas. The stage-wide PDF scoresheet export (``rescue.views.maps.RescueStageMapsPdfView``)
+needs the same rendering server-side with no browser involved, so this module draws the maps with
+Pillow: a Line map from its document (pictures and drawn designs), a Maze map as the old canvas did.
 
 Only floor 0 (ground floor) of a multi-floor map is rendered. The CMS's
 own ``generateScoreSheetsFromMaps`` variant (source:
@@ -23,13 +20,18 @@ from pathlib import Path
 from django.conf import settings
 from PIL import Image, ImageDraw, ImageFont
 
+from rescue.maps import model as map_model
 from rescue.maps.legacy_editor import editor_definition
+from rescue.maps.tile_library import drawing
 
 _LINE_TILE_DIR = Path(settings.BASE_DIR) / "static" / "images" / "rescue" / "line" / "tiles"
 
-# rescue_map_editor.js downloadPng(): const cellSize = 64;
+# The Line builder's PNG export: 64 px a tile, a light grid, the zone's walls 6 px thick.
 _LINE_CELL_PX = 64
-_LINE_GRID_COLOR = (229, 231, 235)  # ctx.strokeStyle = "#e5e7eb"
+_LINE_GRID_COLOR = (229, 231, 235)
+_LINE_WALL_COLOR = (15, 23, 42)
+_LINE_WALL_PX = 6
+_MARKER_GREEN = (0, 165, 81, 255)  # drawing.MARKER_GREEN
 
 # rescue_map_builder.js downloadPng(): wallPx = 8; tilePx = 40;
 _MAZE_WALL_PX = 8
@@ -52,7 +54,7 @@ def _tile_image(filename):
     """Load+cache one Line tile PNG asset. Returns ``None`` for a missing
     or unreadable asset so a bad/legacy tile name degrades to a blank cell
     instead of raising -- the editor's own canvas renderer degrades the
-    same way when ``img.decode()`` fails (rescue_map_editor.js ``downloadPng()``)."""
+    same way when ``img.decode()`` fails."""
     path = _LINE_TILE_DIR / (filename or "tile-0.png")
     if not path.is_file():
         return None
@@ -63,37 +65,79 @@ def _tile_image(filename):
         return None
 
 
+def _drawn_tile(strokes, size):
+    """The black strokes (and green markers) of a drawn design on a white ``size`` px square, drawn
+    at four times the size and scaled down for smooth edges."""
+    big = size * 4
+    scale = big / drawing.SIZE_MM
+    img = Image.new("RGBA", (big, big), (255, 255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    half = drawing.MARKER_MM / 2
+    for s in strokes:
+        if s["kind"] == drawing.MARKER:
+            (x, y), *_ = s["points"]
+            box = [(x - half) * scale, (y - half) * scale, (x + half) * scale, (y + half) * scale]
+            draw.rectangle(box, fill=_MARKER_GREEN)
+            continue
+        points = [(x * scale, y * scale) for x, y in drawing.flatten(s)]
+        width = max(1, round(s["width"] * scale))
+        draw.line(points, fill=(0, 0, 0, 255), width=width, joint="curve")
+        for px, py in (points[0], points[-1]):  # round caps
+            draw.ellipse(
+                [px - width / 2, py - width / 2, px + width / 2, py + width / 2],
+                fill=(0, 0, 0, 255),
+            )
+    return img.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _design_image(design, size):
+    """The picture of an embedded design at ``size`` px: its file, or its strokes drawn; None for a
+    design with neither (a missing picture)."""
+    if design.get("drawing"):
+        return _drawn_tile(design["drawing"]["strokes"], size)
+    tile = _tile_image(design.get("image"))
+    return None if tile is None else tile.resize((size, size))
+
+
 def render_line_map_png(map_):
-    """Render floor 0 of a Rescue Line ``RescueMap`` to a flattened RGB
-    image. Ports ``rescue_map_editor.js``'s ``downloadPng()``
-    (grid + rotated tile images + CP/S/R labels) to Pillow."""
-    definition = editor_definition(map_)
-    width, length = definition["width"], definition["length"]
+    """Render floor 0 of a Rescue Line ``RescueMap`` to a flattened RGB image: the grid, each tile's
+    design (a picture or a drawing) turned as placed, the evacuation zone's walls and the CP / S / R
+    labels."""
+    doc = map_model.load(map_)
+    width, length = doc["size"]["width"], doc["size"]["length"]
     cell = _LINE_CELL_PX
     img = Image.new("RGB", (width * cell, length * cell), _BG)
     draw = ImageDraw.Draw(img)
     font = ImageFont.load_default(size=12)
-    start, restart = definition["startTile"], definition["startTile2"]
+    designs = doc["tile_set"]["designs"]
+    checkpoints = {tuple(e["tile"]) for e in doc["elements"] if e["type"] == map_model.CHECKPOINT}
+    start, restart = doc["start"], doc["start2"]
     for y in range(length):
         for x in range(width):
             x0, y0 = x * cell, y * cell
             draw.rectangle([x0, y0, x0 + cell, y0 + cell], outline=_LINE_GRID_COLOR)
-            tile = definition["tiles"].get(f"{x},{y},0")
-            if not tile:
-                continue
-            tile_img = _tile_image(tile["tileType"]["image"])
-            if tile_img is not None:
-                inset = cell - 6
-                oriented = tile_img.resize((inset, inset)).rotate(
-                    -(tile.get("rot") or 0), resample=Image.Resampling.BICUBIC
-                )
-                img.paste(oriented, (x0 + 3, y0 + 3), oriented)
-            if tile.get("checkPoint"):
-                draw.text((x0 + 4, y0 + 2), "CP", fill=_TEXT_COLOR, font=font)
-            if start["x"] == x and start["y"] == y and start["z"] == 0:
-                draw.text((x0 + 4, y0 + 17), "S", fill=_TEXT_COLOR, font=font)
-            if restart["x"] == x and restart["y"] == y and restart["z"] == 0:
-                draw.text((x0 + 4, y0 + 32), "R", fill=_TEXT_COLOR, font=font)
+    for tile in doc["tiles"]:
+        if tile["z"] != 0:
+            continue
+        x0, y0 = tile["x"] * cell, tile["y"] * cell
+        picture = _design_image(designs[tile["design"]], cell - 6)
+        if picture is not None:
+            oriented = picture.rotate(-tile["rotation"], resample=Image.Resampling.BICUBIC)
+            img.paste(oriented, (x0 + 3, y0 + 3), oriented.convert("RGBA"))
+        if (tile["x"], tile["y"], 0) in checkpoints:
+            draw.text((x0 + 4, y0 + 2), "CP", fill=_TEXT_COLOR, font=font)
+        if start and (start["x"], start["y"], start["z"]) == (tile["x"], tile["y"], 0):
+            draw.text((x0 + 4, y0 + 17), "S", fill=_TEXT_COLOR, font=font)
+        if restart and (restart["x"], restart["y"], restart["z"]) == (tile["x"], tile["y"], 0):
+            draw.text((x0 + 4, y0 + 32), "R", fill=_TEXT_COLOR, font=font)
+    for wall in doc["walls"]:
+        if wall["z"] != 0:
+            continue
+        x0, y0 = wall["x"] * cell, wall["y"] * cell
+        ends = (
+            [(x0, y0), (x0 + cell, y0)] if wall["side"] == "north" else [(x0, y0), (x0, y0 + cell)]
+        )
+        draw.line(ends, fill=_LINE_WALL_COLOR, width=_LINE_WALL_PX)
     return img
 
 

@@ -8,19 +8,19 @@ from types import SimpleNamespace
 import pytest
 
 from rescue.maps import format as map_format
-from rescue.maps import legacy_editor
 from rescue.maps import model as map_model
 from rescue.maps.format import MapFormatError
 from rescue.rules.layout import element_types as et
+from rescue.tests import cms_maps
 from rescue.tests.views_helpers import _cms_maze_map_definition, _map_with_two_checkpoints
 
 
 def line_doc():
-    return legacy_editor.from_editor(_map_with_two_checkpoints(), None)
+    return cms_maps.from_editor(_map_with_two_checkpoints(), None)
 
 
 def maze_doc():
-    return legacy_editor.from_editor(_cms_maze_map_definition(), None)
+    return cms_maps.from_editor(_cms_maze_map_definition(), None)
 
 
 def maze_with(**changes):

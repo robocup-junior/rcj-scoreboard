@@ -23,6 +23,7 @@ from rescue.rules.adapters import maze
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.layout import element_types as et
+from rescue.tests import cms_maps
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "maze_linear.json").read_text("utf-8"))
 CASES = {case["name"]: case for case in FIXTURES["cases"]}
@@ -201,7 +202,7 @@ def test_a_large_maze_does_not_run_out_of_recursion():
 
 def doc_of(definition):
     """The map document of the editor-shaped ``definition`` (its border walls are implicit)."""
-    return legacy_editor.from_editor(definition, None)
+    return cms_maps.from_editor(definition, None)
 
 
 def test_the_editor_gets_isLinear_from_the_walls_and_what_the_client_sent_is_not_kept():

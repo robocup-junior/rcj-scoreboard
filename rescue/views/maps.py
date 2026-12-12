@@ -29,7 +29,6 @@ from rescue.forms import (
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.maps import format as map_format
-from rescue.maps import legacy_editor
 from rescue.maps import model as map_model
 from rescue.maps.elements import LINE, MAZE
 from rescue.models import RescueMap, RescueRun
@@ -40,8 +39,9 @@ from rescue.views.guards import (
     _require_rescue_stage,
 )
 from rescue.views.map_elements import (
+    check_environment,
+    line_builder_context,
     map_cards,
-    map_elements_context,
     maze_builder_context,
     stage_types,
 )
@@ -143,18 +143,7 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         course = get_object_or_404(RescueMap, stage=stage, pk=kwargs["map_pk"])
         maze = _is_maze_stage(stage)
-        shown = (
-            {
-                "map_document": map_model.load(course),
-                "builder_environment": {
-                    "league": MAZE,
-                    "types": list(stage_types(stage).values()),
-                    "locked": True,
-                },
-            }
-            if maze
-            else {"map_definition": legacy_editor.editor_definition(course)}
-        )
+        document = map_model.load(course)
         return super().get_context_data(
             **kwargs,
             tournament=self.tournament,
@@ -162,7 +151,8 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             stage=stage,
             map=course,
             maze=maze,
-            **shown,
+            map_document=document,
+            builder_environment=check_environment(stage, document),
         )
 
 
@@ -206,12 +196,11 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         return get_object_or_404(RescueMap, pk=self.kwargs["map_pk"], stage=stage)
 
     def _form(self, stage, *args, **kwargs):
-        if _is_maze_stage(stage):
-            return RescueMazeMapEditorForm(*args, types=stage_types(stage), **kwargs)
-        return RescueMapEditorForm(*args, **kwargs)
+        form = RescueMazeMapEditorForm if _is_maze_stage(stage) else RescueMapEditorForm
+        return form(*args, types=stage_types(stage), **kwargs)
 
     def _template_name(self, stage):
-        return "rescue/maze_map_editor.html" if _is_maze_stage(stage) else "rescue/map_editor.html"
+        return f"rescue/{'maze' if _is_maze_stage(stage) else 'line'}_map_editor.html"
 
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
@@ -270,14 +259,8 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     def _elements_cards(self, request, stage, map_):
         raw = request.POST.get("definition_json") or ""
         try:
-            if _is_maze_stage(stage):
-                document = map_format.read(json.loads(raw), stage_types(stage))
-                cards = map_cards(stage, document, MAZE)
-            else:
-                document = legacy_editor.from_editor(json.loads(raw), map_)
-                cards = map_cards(
-                    stage, legacy_editor.to_editor(document, stage_types(stage)), LINE
-                )
+            document = map_format.read(json.loads(raw), stage_types(stage))
+            cards = map_cards(stage, document, MAZE if _is_maze_stage(stage) else LINE)
         except map_format.MapFormatError as exc:
             return HttpResponse(str(exc), status=400)
         except ValueError, TypeError, ValidationError:
@@ -293,20 +276,16 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             else Stage.objects.none()
         )
         locked = _map_has_locked_runs(map_)
+        document = {
+            **map_model.load(map_),
+            "name": map_.name,
+            "duration": map_.duration_seconds,
+            "finished": map_.is_finished,
+        }
         if is_maze:
-            document = {
-                **map_model.load(map_),
-                "name": map_.name,
-                "duration": map_.duration_seconds,
-                "finished": map_.is_finished,
-            }
             builder = maze_builder_context(stage, document, locked=locked)
         else:
-            definition = legacy_editor.editor_definition(map_, stage_types(stage))
-            builder = {
-                "map_definition": definition,
-                **map_elements_context(stage, definition, LINE),
-            }
+            builder = line_builder_context(stage, document, locked=locked, user=self.request.user)
         return {
             "tournament": self.tournament,
             "league": stage.league,

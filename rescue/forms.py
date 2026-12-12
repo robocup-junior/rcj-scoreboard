@@ -17,7 +17,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_CHOICES,
 )
 from rescue.maps import format as map_format
-from rescue.maps import legacy_editor
+from rescue.maps import line_route
 from rescue.maps.format import MapFormatError
 from rescue.models import (
     MAP_STAGE_TYPES,
@@ -163,9 +163,8 @@ class RescueMapCreateForm(forms.ModelForm):
 
 
 class _MapEditorForm(forms.ModelForm):
-    """Save what an old map editor posts (``definition_json``, the CMS-shaped JSON of
-    :mod:`rescue.maps.legacy_editor`) as the map document, with the size, name and duration of the
-    form's own fields. Deleted with the old editors."""
+    """Save what a map builder posts: ``definition_json``, the ``rcj-rescue-map`` document the
+    builder holds, with the size, name and duration of the form's own fields on top."""
 
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
@@ -181,32 +180,16 @@ class _MapEditorForm(forms.ModelForm):
             raise forms.ValidationError("Map data must be a JSON object.")
         return data
 
-    def _payload(self, cleaned) -> dict | None:
-        """The editor JSON with the form's own fields on top, or None when one of them is invalid."""
-        fields = ("name", "width", "length", "height", "duration_seconds")
-        if "definition_json" not in cleaned or any(f not in cleaned for f in fields):
-            return None
-        return {
-            **cleaned["definition_json"],
-            **{k: cleaned[k] for k in fields[:4]},
-            "duration": cleaned["duration_seconds"],
-            "finished": cleaned.get("is_finished", False),
-        }
-
-    def _document(self, payload) -> dict | None:
-        try:
-            return legacy_editor.from_editor(payload, self.instance)
-        except MapFormatError as exc:
-            self.add_error("definition_json", str(exc))
-            return None
-
     def save(self, commit=True):
         self.instance.definition = self.cleaned_data.get("definition_json", {})
         return super().save(commit=commit)
 
 
 class RescueMapEditorForm(_MapEditorForm):
-    """Save the Line editor's metadata and tile JSON."""
+    """Save the Line builder's map document. The form's own fields (name, size, duration, finished,
+    live and dead victims) are authoritative and replace the document's; the path summary (how many
+    passages, the stretch the evacuation zone's lack of progress counts) is worked out from the
+    route. ``types``: the element types in force for the stage, which check the attributes."""
 
     class Meta:
         model = RescueMap
@@ -229,16 +212,43 @@ class RescueMapEditorForm(_MapEditorForm):
             "dead_victims": forms.NumberInput(attrs={"data-map-dead-victims": "true", "min": 0}),
         }
 
+    def __init__(self, *args, types=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.types = types
+
     def clean(self):
         cleaned = super().clean()
-        payload = self._payload(cleaned)
-        if payload is not None and "live_victims" in cleaned and "dead_victims" in cleaned:
-            payload["victims"] = {
-                "live": cleaned["live_victims"],
-                "dead": cleaned["dead_victims"],
-            }
-            if document := self._document(payload):
-                cleaned["definition_json"] = document
+        fields = ("name", "width", "length", "height", "duration_seconds")
+        if (
+            "definition_json" not in cleaned
+            or any(f not in cleaned for f in fields)
+            or "live_victims" not in cleaned
+            or "dead_victims" not in cleaned
+        ):
+            return cleaned
+        try:
+            document = map_format.read(
+                {
+                    **cleaned["definition_json"],
+                    "league": "line",
+                    "name": cleaned["name"],
+                    "size": {
+                        "width": cleaned["width"],
+                        "length": cleaned["length"],
+                        "floors": cleaned["height"],
+                    },
+                    "duration": cleaned["duration_seconds"],
+                    "finished": cleaned.get("is_finished", False),
+                    "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
+                },
+                self.types,
+            )
+            document["path"] = line_route.path_summary(document["route"]["passages"])
+            document = map_format.read(document, self.types)
+        except MapFormatError as exc:
+            self.add_error("definition_json", str(exc))
+            return cleaned
+        cleaned["definition_json"] = document
         return cleaned
 
 

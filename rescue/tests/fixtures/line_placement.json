@@ -1,0 +1,3167 @@
+{
+ "about": "Cases for rescue.maps.line_placement (Python) and RCJLineModel (browser): each runs `op` with `args` on `doc` (a Line map document; `palette` holds the tile designs place_tile takes by id; types: the standard Line set) and expects an error sentence or the listed parts of the document.",
+ "palette": {
+  "straight": {
+   "id": "straight",
+   "name": "Straight",
+   "image": "tile-0.png",
+   "paths": {
+    "west": "east",
+    "east": "west"
+   },
+   "attrs": {},
+   "zone": false
+  },
+  "gapped": {
+   "id": "gapped",
+   "name": "Gap tile",
+   "image": "tile-11.png",
+   "paths": {
+    "west": "east",
+    "east": "west"
+   },
+   "attrs": {
+    "gap": 2
+   },
+   "zone": false
+  },
+  "zone": {
+   "id": "zone",
+   "name": "Zone",
+   "image": "ev1.png",
+   "paths": {},
+   "attrs": {},
+   "zone": true
+  },
+  "drawn": {
+   "id": "drawn",
+   "name": "Drawn",
+   "image": "",
+   "paths": {
+    "north": "south",
+    "south": "north"
+   },
+   "attrs": {},
+   "zone": false,
+   "drawing": {
+    "size_mm": 300,
+    "strokes": [
+     {
+      "kind": "line",
+      "width": 15,
+      "points": [
+       [
+        150,
+        0
+       ],
+       [
+        150,
+        300
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "a tile design goes on the grid and the map embeds it",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_tile",
+   "args": [
+    "straight",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 0,
+       "design": "straight",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ],
+     "tile_set": {
+      "id": "",
+      "designs": {
+       "straight": {
+        "image": "tile-0.png",
+        "paths": {
+         "west": "east",
+         "east": "west"
+        },
+        "attrs": {},
+        "zone": false,
+        "name": "Straight"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "a drawn design is embedded with its strokes",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_tile",
+   "args": [
+    "drawn",
+    [
+     0,
+     0,
+     1
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 0,
+       "y": 0,
+       "z": 1,
+       "design": "drawn",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ],
+     "tile_set": {
+      "id": "",
+      "designs": {
+       "drawn": {
+        "image": "",
+        "paths": {
+         "north": "south",
+         "south": "north"
+        },
+        "attrs": {},
+        "zone": false,
+        "name": "Drawn",
+        "drawing": {
+         "size_mm": 300,
+         "strokes": [
+          {
+           "kind": "line",
+           "width": 15,
+           "points": [
+            [
+             150,
+             0
+            ],
+            [
+             150,
+             300
+            ]
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "a tile off the grid is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_tile",
+   "args": [
+    "straight",
+    [
+     4,
+     0,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "That is not a tile of this map."
+   }
+  },
+  {
+   "name": "a floor the map does not have is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 1
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_tile",
+   "args": [
+    "straight",
+    [
+     0,
+     0,
+     1
+    ]
+   ],
+   "expect": {
+    "error": "That is not a tile of this map."
+   }
+  },
+  {
+   "name": "a design the tile set lacks is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_tile",
+   "args": [
+    "curvy",
+    [
+     0,
+     0,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "That tile is not in the tile set."
+   }
+  },
+  {
+   "name": "replacing a tile keeps its turn, its floor changes and what is on it",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 1,
+     "y": 1,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 90,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": "north",
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "checkpoint@1,1,0#0",
+      "type": "checkpoint",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "place_tile",
+   "args": [
+    "gapped",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 0,
+       "design": "gapped",
+       "rotation": 90,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": "north",
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ],
+     "elements": [
+      {
+       "id": "checkpoint@1,1,0#0",
+       "type": "checkpoint",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ],
+     "start": {
+      "x": 1,
+      "y": 1,
+      "z": 0
+     },
+     "tile_set": {
+      "id": "",
+      "designs": {
+       "gapped": {
+        "image": "tile-11.png",
+        "paths": {
+         "west": "east",
+         "east": "west"
+        },
+        "attrs": {
+         "gap": 2
+        },
+        "zone": false,
+        "name": "Gap tile"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "two tiles of one design embed it once",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_tile",
+   "args": [
+    "straight",
+    [
+     1,
+     0,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "design": "straight",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      },
+      {
+       "x": 1,
+       "y": 0,
+       "z": 0,
+       "design": "straight",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ],
+     "tile_set": {
+      "id": "",
+      "designs": {
+       "straight": {
+        "image": "tile-0.png",
+        "paths": {
+         "west": "east",
+         "east": "west"
+        },
+        "attrs": {},
+        "zone": false,
+        "name": "Straight"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "replacing the zone tile drops the walls only it carried",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "zone": {
+       "image": "ev1.png",
+       "paths": {},
+       "attrs": {},
+       "zone": true,
+       "name": "Zone"
+      },
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "zone",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "side": "west"
+     },
+     {
+      "x": 3,
+      "y": 1,
+      "z": 0,
+      "side": "west"
+     }
+    ],
+    "elements": []
+   },
+   "op": "place_tile",
+   "args": [
+    "straight",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "walls": []
+    }
+   }
+  },
+  {
+   "name": "a tile turns a quarter clockwise",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 90,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "rotate_tile",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    1
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 0,
+       "design": "straight",
+       "rotation": 180,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a tile turns round the full circle",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 270,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "rotate_tile",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    1
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 0,
+       "design": "straight",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "turning a place with no tile is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "rotate_tile",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    1
+   ],
+   "expect": {
+    "error": "Place a tile there first."
+   }
+  },
+  {
+   "name": "removing a tile takes its elements, start marks and unused design with it",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 1,
+     "y": 1,
+     "z": 0
+    },
+    "start2": {
+     "x": 1,
+     "y": 1,
+     "z": 0
+    },
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      },
+      "gapped": {
+       "image": "tile-11.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {
+        "gap": 2
+       },
+       "zone": false,
+       "name": "Gap tile"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "gapped",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "checkpoint@1,1,0#0",
+      "type": "checkpoint",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     },
+     {
+      "id": "ramp@2,1,0#0",
+      "type": "ramp",
+      "tile": [
+       2,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "remove_tile",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 2,
+       "y": 1,
+       "z": 0,
+       "design": "gapped",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ],
+     "elements": [
+      {
+       "id": "ramp@2,1,0#0",
+       "type": "ramp",
+       "tile": [
+        2,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ],
+     "start": null,
+     "start2": null,
+     "tile_set": {
+      "id": "",
+      "designs": {
+       "gapped": {
+        "image": "tile-11.png",
+        "paths": {
+         "west": "east",
+         "east": "west"
+        },
+        "attrs": {
+         "gap": 2
+        },
+        "zone": false,
+        "name": "Gap tile"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "removing where there is no tile is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "remove_tile",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "There is no tile there."
+   }
+  },
+  {
+   "name": "a placed tile becomes the start tile",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_start",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "start"
+   ],
+   "expect": {
+    "doc": {
+     "start": {
+      "x": 1,
+      "y": 1,
+      "z": 0
+     }
+    }
+   }
+  },
+  {
+   "name": "a placed tile becomes the restart tile",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_start",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "start2"
+   ],
+   "expect": {
+    "doc": {
+     "start2": {
+      "x": 1,
+      "y": 1,
+      "z": 0
+     }
+    }
+   }
+  },
+  {
+   "name": "a start tile needs a tile",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_start",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "start"
+   ],
+   "expect": {
+    "error": "Place a tile there first."
+   }
+  },
+  {
+   "name": "the start tile can be cleared",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": {
+     "x": 1,
+     "y": 1,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "clear_start",
+   "args": [
+    "start"
+   ],
+   "expect": {
+    "doc": {
+     "start": null
+    }
+   }
+  },
+  {
+   "name": "a tile leads up a floor through a side",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_level",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "up",
+    "east"
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 0,
+       "design": "straight",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": "east",
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a tile leads down a floor through a side",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 1,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_level",
+   "args": [
+    [
+     1,
+     1,
+     1
+    ],
+    "down",
+    "north"
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 1,
+       "design": "straight",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": "north",
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "the top floor has nothing above",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 1,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_level",
+   "args": [
+    [
+     1,
+     1,
+     1
+    ],
+    "up",
+    "east"
+   ],
+   "expect": {
+    "error": "There is no floor above."
+   }
+  },
+  {
+   "name": "the ground floor has nothing below",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_level",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "down",
+    "east"
+   ],
+   "expect": {
+    "error": "There is no floor below."
+   }
+  },
+  {
+   "name": "a side that leads down gives it up when it leads up",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 1,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": "east",
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_level",
+   "args": [
+    [
+     1,
+     1,
+     1
+    ],
+    "down",
+    null
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 1,
+       "design": "straight",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": null,
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a side leads one way only",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 3
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 1,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": "east",
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_level",
+   "args": [
+    [
+     1,
+     1,
+     1
+    ],
+    "up",
+    "east"
+   ],
+   "expect": {
+    "doc": {
+     "tiles": [
+      {
+       "x": 1,
+       "y": 1,
+       "z": 1,
+       "design": "straight",
+       "rotation": 0,
+       "index": [],
+       "next": [],
+       "next_dir": [],
+       "level_up": "east",
+       "level_down": null,
+       "evac_entrance": null,
+       "evac_exit": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "an edge that is no side is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_level",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "up",
+    "left"
+   ],
+   "expect": {
+    "error": "Choose a tile edge."
+   }
+  },
+  {
+   "name": "a counted type counts up on a tile",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_element",
+   "args": [
+    "obstacle",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "obstacle@1,1,0#0",
+       "type": "obstacle",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {
+        "count": 1
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a counted type adds one more",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "obstacle@1,1,0#0",
+      "type": "obstacle",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {
+       "count": 1
+      }
+     }
+    ]
+   },
+   "op": "place_element",
+   "args": [
+    "obstacle",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "obstacle@1,1,0#0",
+       "type": "obstacle",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {
+        "count": 2
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a flag type goes on once",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_element",
+   "args": [
+    "checkpoint",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "checkpoint@1,1,0#0",
+       "type": "checkpoint",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a flag type twice is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "checkpoint@1,1,0#0",
+      "type": "checkpoint",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "place_element",
+   "args": [
+    "checkpoint",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "Checkpoint is already placed there."
+   }
+  },
+  {
+   "name": "an element needs a tile",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_element",
+   "args": [
+    "checkpoint",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "Place a tile there first."
+   }
+  },
+  {
+   "name": "a type the tile picture decides is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_element",
+   "args": [
+    "gap",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "Gap comes from the tile picture, not from a placement."
+   }
+  },
+  {
+   "name": "a type the rules do not know is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "place_element",
+   "args": [
+    "unicorn",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "That element type is not known here."
+   }
+  },
+  {
+   "name": "the same type on another tile gets its own id",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "checkpoint@1,1,0#0",
+      "type": "checkpoint",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "place_element",
+   "args": [
+    "checkpoint",
+    [
+     2,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "checkpoint@1,1,0#0",
+       "type": "checkpoint",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {}
+      },
+      {
+       "id": "checkpoint@2,1,0#0",
+       "type": "checkpoint",
+       "tile": [
+        2,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a counted type counts down by one",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "obstacle@1,1,0#0",
+      "type": "obstacle",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {
+       "count": 2
+      }
+     }
+    ]
+   },
+   "op": "remove_element",
+   "args": [
+    "obstacle",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "obstacle@1,1,0#0",
+       "type": "obstacle",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {
+        "count": 1
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "the last of a counted type goes off the tile",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "obstacle@1,1,0#0",
+      "type": "obstacle",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {
+       "count": 1
+      }
+     }
+    ]
+   },
+   "op": "remove_element",
+   "args": [
+    "obstacle",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "elements": []
+    }
+   }
+  },
+  {
+   "name": "a flag type goes off the tile",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "ramp@1,1,0#0",
+      "type": "ramp",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "attrs": {}
+     }
+    ]
+   },
+   "op": "remove_element",
+   "args": [
+    "ramp",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "elements": []
+    }
+   }
+  },
+  {
+   "name": "taking off what is not there is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "remove_element",
+   "args": [
+    "ramp",
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "error": "There is no Ramp there."
+   }
+  },
+  {
+   "name": "a wall goes on an edge of the zone",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "zone": {
+       "image": "ev1.png",
+       "paths": {},
+       "attrs": {},
+       "zone": true,
+       "name": "Zone"
+      },
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "zone",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "east",
+    true
+   ],
+   "expect": {
+    "doc": {
+     "walls": [
+      {
+       "x": 2,
+       "y": 1,
+       "z": 0,
+       "side": "west"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "the edge is the same from the tile beside the zone",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "zone": {
+       "image": "ev1.png",
+       "paths": {},
+       "attrs": {},
+       "zone": true,
+       "name": "Zone"
+      },
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "zone",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     2,
+     1,
+     0
+    ],
+    "west",
+    true
+   ],
+   "expect": {
+    "doc": {
+     "walls": [
+      {
+       "x": 2,
+       "y": 1,
+       "z": 0,
+       "side": "west"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a wall away from the zone is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "zone": {
+       "image": "ev1.png",
+       "paths": {},
+       "attrs": {},
+       "zone": true,
+       "name": "Zone"
+      },
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "zone",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     3,
+     2,
+     0
+    ],
+    "north",
+    true
+   ],
+   "expect": {
+    "error": "A wall can only go on an edge that touches the evacuation zone."
+   }
+  },
+  {
+   "name": "a wall on the map's border is refused",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "zone": {
+       "image": "ev1.png",
+       "paths": {},
+       "attrs": {},
+       "zone": true,
+       "name": "Zone"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "design": "zone",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     0,
+     0,
+     0
+    ],
+    "west",
+    true
+   ],
+   "expect": {
+    "error": "The outer edge of the map can't have a wall."
+   }
+  },
+  {
+   "name": "a wall is taken away again",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "zone": {
+       "image": "ev1.png",
+       "paths": {},
+       "attrs": {},
+       "zone": true,
+       "name": "Zone"
+      },
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "zone",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "side": "west"
+     }
+    ],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "east",
+    false
+   ],
+   "expect": {
+    "doc": {
+     "walls": []
+    }
+   }
+  },
+  {
+   "name": "a wall that is not there stays off",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "zone": {
+       "image": "ev1.png",
+       "paths": {},
+       "attrs": {},
+       "zone": true,
+       "name": "Zone"
+      },
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "zone",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [],
+    "elements": []
+   },
+   "op": "set_wall",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ],
+    "east",
+    false
+   ],
+   "expect": {
+    "doc": {
+     "walls": []
+    }
+   }
+  },
+  {
+   "name": "removing the zone tile takes its walls",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "start2": null,
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "zone": {
+       "image": "ev1.png",
+       "paths": {},
+       "attrs": {},
+       "zone": true,
+       "name": "Zone"
+      },
+      "straight": {
+       "image": "tile-0.png",
+       "paths": {
+        "west": "east",
+        "east": "west"
+       },
+       "attrs": {},
+       "zone": false,
+       "name": "Straight"
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "zone",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "design": "straight",
+      "rotation": 0,
+      "index": [],
+      "next": [],
+      "next_dir": [],
+      "level_up": null,
+      "level_down": null,
+      "evac_entrance": null,
+      "evac_exit": null
+     }
+    ],
+    "walls": [
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "side": "west"
+     },
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "side": "north"
+     }
+    ],
+    "elements": []
+   },
+   "op": "remove_tile",
+   "args": [
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "walls": []
+    }
+   }
+  }
+ ]
+}

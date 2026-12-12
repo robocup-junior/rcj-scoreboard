@@ -78,6 +78,14 @@ def count_of(element: dict) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 1
 
 
+def line_count(doc: dict, type_id: str) -> int:
+    """How many of ``type_id`` a Line map holds: its placements (a count stands for that many) and the
+    tile designs' own attributes (a gap, an intersection) on every placed tile."""
+    placed = sum(count_of(e) for e in elements_of(doc, type_id))
+    designs = doc["tile_set"]["designs"]
+    return placed + sum(designs[t["design"]]["attrs"].get(type_id, 0) for t in doc["tiles"])
+
+
 def line_path(doc: dict, *, entry: bool = False) -> list[dict]:
     """One entry per passage of a Line map's route (:mod:`rescue.maps.line_route`), repeats
     included: ``{"index", "key", "items": [{"item", "count", "direction"}]}``. A passage lists only

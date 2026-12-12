@@ -70,3 +70,43 @@ def line_doc(rows, elements=None, *, extra_designs=None):
 def route_of(doc):
     """``[(x, y, enter, exit)]`` of the passages of ``doc``'s route."""
     return [(*p["tile"][:2], p["enter"], p["exit"]) for p in doc["route"]["passages"]]
+
+
+def library_designs(stage=None):
+    """A few tile designs in the site library, by short name; with ``stage`` they are tagged for the
+    stage's rule set (so a tournament map's "tagged" tile set offers them), else for none."""
+    from rescue.models import RescueTileDesign
+    from rescue.rules.service import rule_set_for
+
+    rows = {
+        "straight": ("Straight", "tile-0.png", {}, {"left": "right", "right": "left"}),
+        "corner": ("Corner", "tile-3.png", {}, {"left": "bottom", "bottom": "left"}),
+        "gap": ("Gap tile", "tile-11.png", {"gap": 1}, {"left": "right", "right": "left"}),
+        "zone": ("Zone", "ev1.png", {}, {}),
+        "exit": ("Exit", "exit.png", {}, {"bottom": "top"}),
+    }
+    rule_set = rule_set_for(stage) if stage is not None else None
+    made = {}
+    for key, (name, image, attrs, paths) in rows.items():
+        design = RescueTileDesign.objects.create(
+            name=name, kind=RescueTileDesign.Kind.IMAGE, image=image, attrs=attrs, paths=paths
+        )
+        if rule_set is not None:
+            design.rule_sets.add(rule_set)
+        made[key] = design
+    return made
+
+
+def without_input(stage, type_id):
+    """The stage's rule set with the input that scores ``type_id`` (and its links) taken away."""
+    from rescue.rules.service import rule_set_for
+
+    rule_set = rule_set_for(stage)
+    layout = rule_set.effective_layout()
+    node = next(t for t in layout["element_types"] if t["id"] == type_id)["scored_by"]["input"]
+    graph = rule_set.definition
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] != node]
+    graph["links"] = [
+        link for link in graph["links"] if node not in (link["from"]["node"], link["to"]["node"])
+    ]
+    rule_set.save()
