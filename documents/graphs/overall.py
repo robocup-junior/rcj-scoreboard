@@ -7,7 +7,8 @@ is missing (that flags a team incomplete), the graph does not know "incomplete".
 """
 
 import copy
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 
@@ -412,14 +413,20 @@ NORMALIZE_TEXT = {"max": "to the maximum", "best": "to the best team"}
 def part_weights(graph, parts) -> dict[str, PartWeight]:
     """``{part key: PartWeight}``: what each part counts with, read from the graph by following the
     part's wires (through Normalize and arithmetic) to the entry of the weights node it feeds."""
-    out = {}
+    found = {}
     for part in parts:
         node = next(iter(_has_node(graph, part.key)), None)
-        out[part.key] = _weight_of(graph, node["id"]) if node else PartWeight()
+        found[part.key] = _weight_of(graph, node["id"]) if node else (PartWeight(), "")
+    feeders = Counter(entry for _weight, entry in found.values() if entry)
+    out = {}
+    for key, (weight, entry) in found.items():
+        if entry and feeders[entry] > 1 and weight.weight:
+            weight = replace(weight, weight=f"{weight.weight} shared by {feeders[entry]} parts")
+        out[key] = weight
     return out
 
 
-def _weight_of(graph, start) -> PartWeight:
+def _weight_of(graph, start) -> tuple[PartWeight, str]:
     seen, stack, modes = set(), [start], []
     while stack:
         current = stack.pop()
@@ -440,7 +447,7 @@ def _weight_of(graph, start) -> PartWeight:
                 if entry is not None:
                     unit = "%" if target["settings"].get("mode") == "percent" else ""
                     text = f"{entry['weight']}%" if unit else f"x {entry['weight']}"
-                    return PartWeight(text, " and ".join(dict.fromkeys(modes)))
+                    return PartWeight(text, " and ".join(dict.fromkeys(modes))), entry["key"]
             else:
                 stack.append(link["to"]["node"])
-    return PartWeight("", "")
+    return PartWeight(), ""

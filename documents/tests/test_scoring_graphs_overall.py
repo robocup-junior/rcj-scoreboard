@@ -51,3 +51,11 @@ def test_a_part_weight_is_read_through_the_normalize_chain_to_its_weights_entry(
     assert weights["stage:1"] == overall.PartWeight("60%", "")
     assert weights["document:1"] == overall.PartWeight("40%", "to the maximum")
     assert overall.part_weights(graph, [part("stage:9")])["stage:9"] == overall.PartWeight()
+
+
+def test_documents_that_share_one_weight_say_so():
+    parts = [*PARTS, part("document:2", "document", "Video")]
+    graph = bundled.overall_graph("rescue", parts, {"stage:1": 80, "documents": 20})
+    weights = overall.part_weights(graph, parts)
+    assert weights["document:1"] == overall.PartWeight("20% shared by 2 parts", "to the maximum")
+    assert weights["document:2"] == weights["document:1"]

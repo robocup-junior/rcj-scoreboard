@@ -47,6 +47,14 @@ def test_loading_the_bundled_graphs_fills_the_library(admin_client):
     assert library.library_rows().count() == len(bundled.LIBRARY)
 
 
+def test_the_first_listing_of_a_fresh_site_loads_the_bundled_graphs(host_client, tournament):
+    assert not library.library_rows().exists()
+
+    host_client.get(list_url(tournament))
+
+    assert library.library_rows().count() == len(bundled.LIBRARY)
+
+
 def test_copy_to_tournament_keeps_the_library_row_as_source(host_client, tournament, site_graph):
     post_list(host_client, tournament, action="copy_library", graph=site_graph.pk)
 

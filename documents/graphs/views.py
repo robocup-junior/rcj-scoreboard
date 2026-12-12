@@ -113,6 +113,8 @@ class GraphListMixin:
 
     def tournament_context(self):
         tournament = self.tournament_scope
+        if not library_rows().exists():
+            library.load_bundled()  # a fresh site: the bundled graphs are there to copy
         spec, state = self.filter_state(SCORING_GRAPHS_LIST)
         everything = ScoringGraph.objects.filter(tournament=tournament, archived=False)
         copies = {r.source_id: r for r in everything if r.source_id}

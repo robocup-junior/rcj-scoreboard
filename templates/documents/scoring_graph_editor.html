@@ -5,6 +5,8 @@
   Saving changes the scores from now on.{% endif %}</p>
 {% if rule_set.notes %}<p class="muted">{{ rule_set.notes }}</p>{% endif %}
 {% endblock %}
+{% block canvas_inputs %}Inputs on the left are what the reviewers, interviewers and the league give; they flow through calculations into the score.{% endblock %}
+
 {% block editor_extra %}
 {% if league_parts %}
 {% card title="League parts" id="rg-parts-card" %}
