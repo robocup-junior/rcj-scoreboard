@@ -1,5 +1,6 @@
 """The catalog league picker at /t/<slug>/leagues/select/."""
 
+import datetime
 import re
 from collections import defaultdict
 
@@ -119,6 +120,38 @@ def test_ticking_a_league_sets_it_up_from_the_catalog(host_client, tournament):
     entry = tournament.leagues.get(abbrev="SESK")
     assert (entry.table_type, entry.inspection_setup.category) == ("1v1", "entry_sk")
     assert entry.inspection_setup.robots_per_team == 1
+
+
+def test_picker_deadline_applies_only_to_new_rescue_leagues(host_client, tournament):
+    url = _url(tournament)
+    initial = host_client.get(url).context["deadline_form"]["document_deadline"].value()
+    assert initial == tournament.start_date - datetime.timedelta(weeks=3)
+    host_client.post(url, {"leagues": ["RL"], "document_deadline": initial.isoformat()})
+    changed = initial + datetime.timedelta(days=2)
+    host_client.post(
+        url, {"leagues": ["RL", "RM", "RSIM", "SV"], "document_deadline": changed.isoformat()}
+    )
+    assert dict(tournament.leagues.values_list("abbrev", "document_defaults__deadline")) == {
+        "RL": initial,
+        "RM": changed,
+        "RSIM": changed,
+        "SV": None,
+    }
+
+
+def test_picker_checks_deadline_before_making_changes(host_client, tournament):
+    vision = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
+    response = host_client.post(
+        _url(tournament),
+        {
+            "leagues": ["RL"],
+            "shown": vision.pk,
+            "removable": vision.pk,
+            "document_deadline": "2027-02-29",
+        },
+    )
+    assert "document_deadline" in response.context["deadline_form"].errors
+    assert _abbrevs(tournament) == ["SV"]
 
 
 def test_ticked_soccer_leagues_get_the_soccer_scoring_defaults(host_client, tournament):
@@ -294,6 +327,15 @@ def test_unticking_a_catalog_made_rescue_league_removes_it_with_its_stages(host_
     assert _messages(response) == ["Removed RL."]
     assert not RescueLeagueConfig.objects.filter(league_id=rescue.pk).exists()
     assert not Stage.objects.filter(league_id=rescue.pk).exists()
+
+
+def test_unticking_a_rescue_league_with_a_custom_deadline_asks_first(host_client, tournament):
+    chosen = tournament.start_date - datetime.timedelta(days=10)
+    host_client.post(_url(tournament), {"leagues": ["RL"], "document_deadline": chosen})
+    asked = _save(host_client, tournament)
+    assert asked.context["removal_confirm"][0][0] == tournament.leagues.get()
+    _save(host_client, tournament, confirm=True)
+    assert not tournament.leagues.exists()
 
 
 def test_a_catalog_made_rescue_league_with_a_team_stays_locked(host_client, tournament):

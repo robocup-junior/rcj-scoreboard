@@ -10,6 +10,7 @@ from core.models import (
     SOCCER_POINTS_WIN_DEFAULT,
     League,
 )
+from documents.models import LeagueDocumentDefaults
 from rescue.league_provisioning import provision_rescue_league
 from soccer.league_provisioning import provision_catalog_league
 
@@ -27,7 +28,9 @@ def _scoring_for(entry: CatalogLeague) -> dict:
     }
 
 
-def create_catalog_leagues(tournament, entries: list[CatalogLeague]) -> list[League]:
+def create_catalog_leagues(
+    tournament, entries: list[CatalogLeague], *, document_deadline=None
+) -> list[League]:
     """Append a league for each of ``entries`` after the tournament's existing ones.
 
     The league gets the row's name, code, type, ``catalog_key`` and table type, and its
@@ -53,9 +56,8 @@ def create_catalog_leagues(tournament, entries: list[CatalogLeague]) -> list[Lea
             **_scoring_for(entry),
         )
         if league.league_type == League.Type.RESCUE:
-            # The same call Add league makes: the subleague and the two stages every Rescue
-            # league needs.
             provision_rescue_league(league, entry.subleague)
+            LeagueDocumentDefaults.objects.create(league=league, deadline=document_deadline)
         else:
             provision_catalog_league(league, entry)
         created.append(league)

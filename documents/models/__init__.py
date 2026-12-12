@@ -19,6 +19,7 @@ from documents.models.document import (
     DocumentQuerySet,
     DocumentSettings,
     DocumentType,
+    LeagueDocumentDefaults,
     RankingSettings,
     items_for_team,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "DocumentQuerySet",
     "DocumentSettings",
     "DocumentType",
+    "LeagueDocumentDefaults",
     "RankingSettings",
     "Review",
     "ReviewAssignment",
@@ -95,6 +97,7 @@ for _model, _path in (
     # (DocumentType) is not.
     (CabinetFile, "tournament"),
     (DocumentSettings, "tournament"),
+    (LeagueDocumentDefaults, "league__tournament"),
     (RankingSettings, "league__tournament"),
 ):
     audit_register(_model, tournament=_path)

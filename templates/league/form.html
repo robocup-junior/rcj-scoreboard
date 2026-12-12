@@ -90,6 +90,9 @@
     {% elif object.rescue_config %}
       <p class="setup-intro">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong>. This choice was fixed when the league was created.</p>
     {% endif %}
+    {% if form.document_deadline %}
+      {% include "soccer/_setup_field.html" with field=form.document_deadline %}
+    {% endif %}
   </fieldset>
 {% endblock %}
 

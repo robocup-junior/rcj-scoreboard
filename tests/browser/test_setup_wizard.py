@@ -34,6 +34,21 @@ def _at_step(tournament, key):
     wizard.go(tournament, wizard.Position(key))
 
 
+def test_picker_shows_the_deadline_while_any_new_rescue_league_is_ticked(host_page, smoke):
+    """The browser hides the date when only an existing Rescue league remains ticked."""
+    LeagueFactory(tournament=smoke.tournament, abbrev="RL", league_type="rescue")
+    _at_step(smoke.tournament, "leagues")
+    host_page.goto(f"/t/{smoke.tournament.slug}/leagues/select/")
+    deadline = host_page.locator("#id_document_deadline")
+    expect(deadline).to_be_disabled()
+    host_page.locator("#league-RM").check()
+    host_page.locator("#league-RSIM").check()
+    host_page.locator("#league-RM").uncheck()
+    expect(deadline).to_be_visible()
+    host_page.locator("#league-RSIM").uncheck()
+    expect(deadline).to_be_hidden()
+
+
 @pytest.mark.ledger("WZ-01")
 def test_ck_setup3_65_the_duration_box_accepts_any_whole_number(host_page, smoke):
     LeagueFactory(tournament=smoke.tournament, abbrev="SV", league_type="soccer")

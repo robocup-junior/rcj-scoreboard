@@ -154,6 +154,28 @@ def test_create_rescue_league_provisions_the_main_stage(
     ) == [("Main competition", main_type, "rescue")]
 
 
+def test_rescue_league_deadline_is_editable_without_changing_existing_documents(
+    host_client, tournament
+):
+    from documents.types import new_document
+
+    data = {**_rescue(), "document_deadline": "2027-02-08"}
+    host_client.post(_create_url(tournament), data)
+    league = tournament.leagues.get()
+    url = _league_url("league_edit", league)
+    assert host_client.get(url).context["form"]["document_deadline"].value() == datetime.date(
+        2027, 2, 8
+    )
+    assert not league.documents.exists()
+    poster = new_document(league, name="Poster")
+    poster.save()
+    original = poster.default_deadline
+    host_client.post(url, {**data, "document_deadline": ""})
+    assert tournament.leagues.get().document_defaults.deadline is None
+    poster.refresh_from_db()
+    assert poster.default_deadline == original
+
+
 def test_create_soccer_league_provisions_no_stages(host_client, tournament):
     host_client.post(_create_url(tournament), _soccer(name="Infrared", abbrev="IR"))
     assert not tournament.leagues.get(abbrev="IR").stages.exists()

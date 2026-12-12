@@ -65,6 +65,17 @@ def test_a_seeded_item_starts_with_the_given_deadline_or_none(league):
     assert seed_item(league, "poster")[0].default_deadline is None
 
 
+def test_new_document_uses_the_leagues_end_of_day_anywhere_on_earth(tournament):
+    from documents.models import LeagueDocumentDefaults
+    from documents.types import new_document
+
+    league = LeagueFactory(tournament=tournament, league_type="rescue")
+    LeagueDocumentDefaults.objects.create(league=league, deadline=datetime.date(2027, 3, 8))
+    document = new_document(league, name="Poster")
+    assert document.deadline_zone == "aoe"
+    assert document.default_deadline == datetime.datetime(2027, 3, 9, 11, 59, tzinfo=datetime.UTC)
+
+
 def _deadline_post(config, zone, local="2027-03-29T23:59"):
     return {
         "name": config.name,
