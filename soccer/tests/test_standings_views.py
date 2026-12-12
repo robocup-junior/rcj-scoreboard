@@ -3,6 +3,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League
+from core.roles import Cap
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -341,6 +342,28 @@ def test_hosts_see_an_unpublished_knockout_ranking(client_for, public_tournament
     for html in (body(host, stage), *_public_pages(host, stage.league)):
         assert "Won the final" in html and "Final ranking internal" in html
         assert "once it is published" not in html
+
+
+def test_hosts_see_an_unfinished_knockout_ranking_marked_internal(client_for, public_tournament):
+    """Before the last stage is done there is no publish button; the ranking itself says internal."""
+    from soccer.views.standings import pdf_tables
+
+    stage = _played_final(public_tournament)
+    league = stage.league
+    StageFactory(league=league, name="Extra stage", order=stage.order + 1)
+    host = client_for("host")
+    for html in (body(host, stage), _public_pages(host, league)[1]):
+        assert "Ranking so far" in html and "data-ranking-internal" in html
+        assert "Final ranking internal" not in html
+    (table,) = pdf_tables(league, stage, frozenset({Cap.SCHEDULE_EDIT}), overall=False)
+    assert table.title.endswith(" · Internal")
+
+    league.final_ranking_published_at = timezone.now()
+    league.save(update_fields=["final_ranking_published_at"])
+    for html in (body(host, stage), _public_pages(host, league)[1]):
+        assert "Ranking so far" in html and "data-ranking-internal" not in html
+    (table,) = pdf_tables(league, stage, frozenset({Cap.SCHEDULE_EDIT}), overall=False)
+    assert "Internal" not in table.title
 
 
 def test_publish_hint_says_knockout_rankings_stay_hidden(client_for, public_tournament):

@@ -455,7 +455,7 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
                 if published
                 else (
                     "Review it on the standings page, fix results if needed, then publish. "
-                    "Until then others see only the live standings of round-robin stages; "
+                    "Until then others see only the live points tables; "
                     "knockout rankings stay hidden."
                     if complete
                     else "Ready once the last stage is complete."

@@ -50,7 +50,7 @@ class FinalRankingPublishView(_PublishView):
                 "hand, if any)."
                 if publish
                 else f"The final ranking of {league.name} is internal again: others see only the "
-                "live standings of round-robin stages; knockout rankings stay hidden.",
+                "live points tables; knockout rankings stay hidden.",
             )
         else:
             messages.info(request, "Nothing changed: it was already like that.")

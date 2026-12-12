@@ -84,8 +84,9 @@ def _standings_context(league, stage, caps=frozenset()):
         else ""
     )
     # A knockout's ranking stays internal until the final ranking is published (S08b); the
-    # hosts and staff who may publish it see it as before.
+    # hosts and staff who may publish it see it, marked internal (ranking_internal).
     context["ranking_hidden"] = state.final_ranking is not None and not context["final_visible"]
+    context["ranking_internal"] = state.final_ranking is not None and not context["final_published"]
     if state.final_ranking is not None and not context["ranking_hidden"]:
         context["ranking"] = place_overrides.apply_to_ranking(state.final_ranking, shown)
     context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived
@@ -206,6 +207,7 @@ def pdf_tables(league, stage, caps, *, overall):
         if (
             card["private_places"]
             or card["unpublished_ranking_change"]
+            or card["ranking_internal"]
             or (card["is_final_table"] and not card["final_published"])
         ):
             title += " · Internal"
