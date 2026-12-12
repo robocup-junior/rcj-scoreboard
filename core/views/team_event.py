@@ -365,8 +365,8 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
     """The calendar item page in edit mode (P-C16', AUD-4, AUD-5 b): the same template and the
     same write path with one item, the event at its time, drawn in the small calendar where it is
     dragged and resized (its Day and From-to follow). The title's pill says what people see; the
-    status line offers "Discard the change", the action row Publish ("Publish the change") and
-    Take back."""
+    status line offers "Reset to published version", the action row Publish ("Publish the change") and
+    Unpublish."""
 
     edit = True
     required_caps = Cap.SCHEDULE_EDIT
@@ -567,7 +567,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
 
 
 class TeamEventDiscardView(_EventObjectMixin, _EventAccessMixin, View):
-    """ "Discard the change": the working values go back to what people see (a red confirmation
+    """ "Reset to published version": the working values go back to what people see (a red confirmation
     on the edit screen names each value). POST only; one audited write."""
 
     http_method_names = ["post", "options"]

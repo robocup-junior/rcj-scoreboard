@@ -104,7 +104,7 @@ def differences(item) -> list[str]:
 
 
 def discard(item) -> list[str]:
-    """ "Discard the change": put the working values back to the published snapshot. Returns the
+    """ "Reset to published version": put the working values back to the published snapshot. Returns the
     readable names of what differed (nothing changed: nothing is written). The item class
     provides ``restore_snapshot(snapshot)``, which writes through its own save path."""
     words = differences(item)
@@ -115,7 +115,7 @@ def discard(item) -> list[str]:
 
 
 def set_published(items, action: str, *, now=None) -> list:
-    """Publish, republish or take back ``items`` and return the ones that changed.
+    """Publish, republish or unpublish ``items`` and return the ones that changed.
 
     * ``publish``: a draft becomes published with a fresh snapshot; a published item with
       changes publishes them; an unchanged published item is left alone.

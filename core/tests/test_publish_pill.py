@@ -1,6 +1,6 @@
 """One publish-state pill with the decided words (FE-038, PB-001): every match and calendar item
 reads "Not published", "Published" or "Published, changed since"; the match page has the status
-line of a calendar item (PB-037); the calendar item page offers Take back (PB-038)."""
+line of a calendar item (PB-037); the calendar item page offers Unpublish (PB-038)."""
 
 import datetime as dt
 import re
@@ -170,15 +170,15 @@ def test_the_item_page_offers_publish_take_back_and_the_change_buttons_by_state(
     publish_events(tournament, [event])
     html = host_client.get(page).content.decode()
     assert re.search(r'data-state-badge><span class="pill ok"[^>]*>Published<', html)
-    assert " hidden" not in take_back_button(html) and ">Take back&hellip;<" in html
-    assert 'data-confirm-label="Take back"' in html
+    assert " hidden" not in take_back_button(html) and ">Unpublish&hellip;<" in html
+    assert 'data-confirm-label="Unpublish"' in html
 
     move(event, 15)
     html = host_client.get(page).content.decode()
     assert re.search(
         r'data-state-badge><span class="pill warn"[^>]*>Published, changed since<', html
     )
-    assert "Publish the change" in html and "Discard the change" in html
+    assert "Publish the change" in html and "Reset to published version" in html
     assert " hidden" not in take_back_button(html)
 
 
@@ -200,7 +200,7 @@ def test_take_back_makes_a_published_item_not_published(host_client, tournament,
     response = host_client.post(take_back, {"token": token}, follow=True)
     event.refresh_from_db()
     assert event.published_at is None and event.published_snapshot is None
-    assert "Took back Walk-in" in response.content.decode()
+    assert "Unpublished Walk-in" in response.content.decode()
     assert "<strong>Not published</strong>" in line(response.content.decode())
 
 

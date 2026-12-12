@@ -43,7 +43,7 @@ def test_reopening_the_popup_after_changing_the_selection_publishes_the_new_one(
     box(a).check()
     expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
     page.locator("[data-pub-open]").click()
-    page.get_by_role("menuitem", name="Publish the selected").click()
+    page.get_by_role("menuitem", name="Publish the selected", exact=True).click()
     popup = page.locator("#cal2-publish")
     expect(popup).to_be_visible()
     expect(popup).to_contain_text("Publish 1 item")
@@ -56,7 +56,7 @@ def test_reopening_the_popup_after_changing_the_selection_publishes_the_new_one(
     box(b).check()
     expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
     page.locator("[data-pub-open]").click()
-    page.get_by_role("menuitem", name="Publish the selected").click()
+    page.get_by_role("menuitem", name="Publish the selected", exact=True).click()
     expect(popup).to_contain_text("Briefing B")
     expect(popup).not_to_contain_text("Briefing A")
     popup.locator('[data-pub-notice="none"]').click()
@@ -86,7 +86,7 @@ def test_a_publish_link_opens_the_popup_for_a_cancelled_item(host_page, smoke):
 
 def test_the_item_page_publishes_one_item_in_the_popup_and_takes_it_back(host_page, smoke):
     """PB-038: Publish on the calendar item page opens the 'Publish 1 item' pop-up; once
-    published, Take back asks in the shared dialog and makes it not published again."""
+    published, Unpublish asks in the shared dialog and makes it not published again."""
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     ev = item(smoke, "Walk-in", 10)
@@ -111,7 +111,7 @@ def test_the_item_page_publishes_one_item_in_the_popup_and_takes_it_back(host_pa
     expect(page.locator("[data-state-badge]")).to_have_text("Published")
     page.locator("[data-item-take-back]").click()
     dialog = page.locator(".rcj-dialog")
-    expect(dialog).to_contain_text("Take back Walk-in?")
+    expect(dialog).to_contain_text("Unpublish Walk-in?")
     dialog.locator('[data-rcj="action"]').click()
     expect(page.locator("[data-state-badge]")).to_have_text("Not published")
     assert TeamEvent.objects.get(pk=ev.pk).is_draft

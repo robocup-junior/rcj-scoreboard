@@ -235,7 +235,7 @@ def test_v8_15_copy_names_the_verbs_the_same_everywhere(world, host_client, monk
             content_type="application/json",
         )
 
-    assert post("unpublish").json()["message"] == "Made internal 1 match(es)."
+    assert post("unpublish").json()["message"] == "Unpublished 1 match(es)."
     host_client.post(
         publish_url(world), {"action": "selected", "verb": "publish", "match_ids": [m.pk]}
     )
@@ -245,8 +245,8 @@ def test_v8_15_copy_names_the_verbs_the_same_everywhere(world, host_client, monk
         return [str(x) for x in response.context["messages"]]
 
     verb = {"action": "selected", "verb": "unpublish", "match_ids": [m.pk]}
-    assert "Made internal 1 match(es)." in flashes(verb)
-    assert "Choose Publish, Make internal or a placeholder setting." in flashes(
+    assert "Unpublished 1 match(es)." in flashes(verb)
+    assert "Choose Publish, Unpublish or a placeholder setting." in flashes(
         {"action": "bogus", "match_ids": [m.pk]}
     )
 

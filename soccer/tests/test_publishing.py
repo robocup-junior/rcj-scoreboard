@@ -161,7 +161,7 @@ def test_the_publish_table_lists_matches_with_checkboxes(host_client, world):
     assert f'name="match_ids" value="{first.pk}"' in html
     for label in (
         "Publish",
-        "Make internal",
+        "Unpublish",
         "Hide placeholders",
         "Show placeholders",
         "Select all",

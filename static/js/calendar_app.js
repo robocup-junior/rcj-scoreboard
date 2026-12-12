@@ -1899,7 +1899,7 @@
     relayout: () => { if (S.view === 'calendar') renderGrid(); },
   };
 
-  /* ---- the Publish button (step 8): publish, make internal or the placeholders of the selection ---- */
+  /* ---- the Publish button (step 8): publish, unpublish or the placeholders of the selection ---- */
   (function wirePublish() {
     // One Publish button, as big as the others in the bar; what to do opens from it as a small menu.
     const box = $('[data-calendar-publish]');
@@ -1936,7 +1936,7 @@
     const warning = (action) => {
       const sel = picked(), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
       if (action === 'unpublish' && live.length) {
-        return `${live.length} published match${live.length === 1 ? '' : 'es'} (${names(live)}) become internal: teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
+        return `${live.length} published match${live.length === 1 ? '' : 'es'} (${names(live)}) are unpublished: teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
       }
       return '';
     };
@@ -1945,7 +1945,7 @@
       open(false);
       if (action === 'publish') { openPublishPopup(selected); return; }
       const ask = warning(action);
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), 'Make them internal', { anchor: go }); else run(action, selected);
+      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), 'Unpublish them', { anchor: go }); else run(action, selected);
     }));
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */

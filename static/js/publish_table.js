@@ -28,7 +28,7 @@
     }
     if (verb === "unpublish" && published.length) {
       return published.length + " published match" + (published.length === 1 ? "" : "es") + " (" + names(published) +
-        ") become internal: teams and the public no longer see " + (published.length === 1 ? "it" : "them") +
+        ") are unpublished: teams and the public no longer see " + (published.length === 1 ? "it" : "them") +
         " and the published version is dropped.";
     }
     return "";

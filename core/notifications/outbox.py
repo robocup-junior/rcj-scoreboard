@@ -265,8 +265,14 @@ def _refresh_waiting_reminder(delivery, item, tournament):
         payload["heading"] = f"Coming up at {fmt_when(item.start, tz)}"
     if Kind.CHANGE in delivery.types:
         previous = payload["change_from"] if "change_from" in payload else payload["item_fp"]
-        state = NotifiedItemState(title=item.title, notified_fp=previous, current_fp=item.fp)
-        parts.append({"type": Kind.CHANGE, "scope": scope, "line": _describe_change(state, tz)})
+        state = NotifiedItemState(
+            title=item.title, item_key=item.key, notified_fp=previous, current_fp=item.fp
+        )
+        line, change = _describe_change(state, tz)
+        part = {"type": Kind.CHANGE, "scope": scope, "line": line}
+        if change:
+            part["change"] = change
+        parts.append(part)
     payload["parts"] = parts
     payload["item_fp"] = item.fp
     delivery.payload = payload

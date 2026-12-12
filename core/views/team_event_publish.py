@@ -1,5 +1,5 @@
 """The old calendar-item publish page: a redirect to the calendar's publish pop-up, and its
-no-JavaScript fallback (#435, P-P4); "Take back" on the calendar item page."""
+no-JavaScript fallback (#435, P-P4); "Unpublish" on the calendar item page."""
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -155,10 +155,10 @@ class TeamEventPublishView(_EventAccessMixin, View):
 
 
 class TeamEventTakeBackView(_EventObjectMixin, _EventAccessMixin, View):
-    """ "Take back" on the calendar item page: a published item becomes not published again;
+    """ "Unpublish" on the calendar item page: a published item becomes not published again;
     teams and the public no longer see it and its published version is dropped (the calendar's
-    "Make the selected internal" for one item). POST only, with the item's token from the page,
-    so a stale page does not take back a version published after it loaded; tells nobody."""
+    "Unpublish the selected" for one item). POST only, with the item's token from the page,
+    so a stale page does not unpublish a version published after it loaded; tells nobody."""
 
     http_method_names = ["post", "options"]
 
@@ -180,7 +180,7 @@ class TeamEventTakeBackView(_EventObjectMixin, _EventAccessMixin, View):
         if done:
             messages.success(
                 request,
-                f"Took back {event.name}: teams and the public no longer see it.",
+                f"Unpublished {event.name}: teams and the public no longer see it.",
             )
         else:
             messages.info(request, f"{event.name} was not published.")

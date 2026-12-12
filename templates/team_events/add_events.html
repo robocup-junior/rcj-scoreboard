@@ -157,7 +157,7 @@
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
     {% if edit %}
     <a class="btn btn-outline-secondary" href="{{ status_line.publish_url }}" data-item-publish{% if status_line.state == "published" %} hidden{% endif %}>{% if status_line.state == "changed" %}Publish the change{% else %}Publish{% endif %}</a>
-    {% if status_line.may_publish %}<button type="submit" form="item-take-back" class="btn btn-outline-secondary" data-item-take-back{% if status_line.state == "draft" %} hidden{% endif %}>Take back&hellip;</button>{% endif %}
+    {% if status_line.may_publish %}<button type="submit" form="item-take-back" class="btn btn-outline-secondary" data-item-take-back{% if status_line.state == "draft" %} hidden{% endif %}>Unpublish&hellip;</button>{% endif %}
     {# Without JavaScript: Cancel and Delete lead to the confirmation page, Reinstate posts. #}
     <a class="btn btn-outline-secondary" href="{{ item_box.cancel_url }}" data-item-cmd="cancel" data-url="{{ item_box.cancel_url }}"{% if item_box.cancelled %} hidden{% endif %}>Cancel the calendar item&hellip;</a>
     <button type="submit" form="item-reinstate" class="btn btn-outline-secondary" data-item-cmd="reinstate" data-url="{{ item_box.reinstate_url }}"{% if not item_box.cancelled %} hidden{% endif %}>Reinstate the calendar item&hellip;</button>
@@ -167,7 +167,7 @@
 </form>
 {% if edit %}
 <form method="post" action="{{ item_box.reinstate_url }}" id="item-reinstate" hidden>{% csrf_token %}</form>
-{% if status_line.may_publish %}<form method="post" action="{{ status_line.take_back_url }}" id="item-take-back" hidden data-confirm="Take back {{ event.name }}? It is no longer published: teams and the public stop seeing it and its published version is dropped. Publish it again to show it." data-confirm-label="Take back">{% csrf_token %}<input type="hidden" name="token" value="{{ item_box.token }}" data-item-token></form>{% endif %}
+{% if status_line.may_publish %}<form method="post" action="{{ status_line.take_back_url }}" id="item-take-back" hidden data-confirm="Unpublish {{ event.name }}? Teams and the public stop seeing it and its published version is dropped. Publish it again to show it." data-confirm-label="Unpublish">{% csrf_token %}<input type="hidden" name="token" value="{{ item_box.token }}" data-item-token></form>{% endif %}
 <script src="{% static 'js/item_commands.js' %}" defer></script>
 <script src="{% static 'js/reminder_rows.js' %}" defer></script>
 {% endif %}

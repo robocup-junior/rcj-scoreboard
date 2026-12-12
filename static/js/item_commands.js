@@ -36,7 +36,7 @@
 
   function show(node, visible) { node.hidden = !visible; }
 
-  // The publish state the status line now says: the title's pill and the Publish and Take back
+  // The publish state the status line now says: the title's pill and the Publish and Unpublish
   // buttons follow (the line carries the state, its words and its pill colour).
   function followState() {
     var line = document.querySelector("[data-status-line]");
@@ -66,7 +66,7 @@
     if (!item) return;
     box.dataset.token = item.token;
     var takeBackToken = document.querySelector("#item-take-back [data-item-token]");
-    if (takeBackToken) takeBackToken.value = item.token; // Take back posts the latest token
+    if (takeBackToken) takeBackToken.value = item.token; // Unpublish posts the latest token
     show(cancelBtn, !item.cancelled);
     show(reinstateBtn, item.cancelled);
     var line = document.querySelector("[data-status-line]");

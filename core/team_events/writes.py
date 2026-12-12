@@ -681,7 +681,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
 
 
 def discard_changes(tournament, event: TeamEvent) -> list[str]:
-    """ "Discard the change": the working values go back to what people see. Returns what was
+    """ "Reset to published version": the working values go back to what people see. Returns what was
     different, in words; an event with nothing to discard is left alone."""
     from core.publish import state as publish_state
 
@@ -713,7 +713,7 @@ def location_warning(event: TeamEvent) -> str:
 def publish_events(
     tournament, events: Iterable[TeamEvent], action: str = "publish"
 ) -> list[TeamEvent]:
-    """Publish, republish or take back events (``core.publish.state``): refuses the whole batch
+    """Publish, republish or unpublish events (``core.publish.state``): refuses the whole batch
     if one is a cancelled draft. An event without a location is published too; the publish
     pop-up warns about it first (``location_warning``)."""
     from core.publish import state as publish_state

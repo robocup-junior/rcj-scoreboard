@@ -260,7 +260,7 @@ def test_command_state_preserves_accurate_discard_after_cancel_and_reinstate(hos
         )
         assert result.status_code == 200
         html = result.json()["state"]["status_html"]
-        assert "Discard the change" in html
+        assert "Reset to published version" in html
         assert "renamed" in html
         if verb == "team_event_cancel":
             assert "cancelled" in html
