@@ -421,7 +421,8 @@ In addition to Django request counts and latencies, use these PromQL queries.
 - **Database** lives in the `postgres_data` volume. Install the [backup cron
   schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
   five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
-  Follow the runbook for encrypted rclone copies or an S3 upload and test a restore every quarter.
+  The encrypted rclone job copies dumps and uploads together to Google Drive or Nextcloud.
+  Direct S3 uploads cover only dumps. Test a restore every quarter.
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn
