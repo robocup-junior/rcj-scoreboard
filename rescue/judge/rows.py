@@ -3,7 +3,7 @@ Pure functions of a map document (:mod:`rescue.maps.format`) and the element typ
 
 These replace the league adapters' row building (the adapters go with the old judge screens).
 Row ids are stable: a stretch is ``cp:<n>`` (the n-th checkpoint) or ``last``; a Line item is
-``<type>@x,y,z#<visit>`` (the n-th time the path crosses the tile); a Maze placement is the
+``<type>@x,y,z#<n>`` (the tile's n-th direction the route drives over it: a hazard scores once per direction); a Maze placement is the
 element's own id (``<type>@x,y,z#<edge>``). Nothing here names a victim marker: what a placement
 gives its row comes from the attributes and values of its element type.
 """
@@ -64,22 +64,32 @@ class Placed:
         return maze_linear.analyse(self.doc, self.types).linear
 
     @cached_property
+    def _path(self) -> list[dict]:
+        return map_model.line_path(self.doc, entry=self.entry)
+
+    @cached_property
     def _line(self) -> dict[str, list[dict]]:
         out: dict[str, list[dict]] = {}
-        visits: dict[tuple[str, str], int] = {}
-        for step in map_model.line_path(self.doc, entry=self.entry):
-            key = step["key"]
-            if key is None:
-                continue
+        for step in self._path:
             for item in step["items"]:
                 name = item["item"]
-                if name == map_model.CHECKPOINT:
-                    continue
-                visit = visits[name, key] = visits.get((name, key), -1) + 1
-                out.setdefault(name, []).append(
-                    {"id": f"{name}@{key}#{visit}", "tile": key, "count": item["count"]}
-                )
+                if name != map_model.CHECKPOINT:
+                    out.setdefault(name, []).append(
+                        {
+                            "id": f"{name}@{step['key']}#{item['direction']}",
+                            "tile": step["key"],
+                            "count": item["count"],
+                        }
+                    )
         return out
+
+    @cached_property
+    def _not_extra(self) -> set[str]:
+        """The Line tiles whose placed elements get no extra row: the evacuation zone (its hazards
+        never score) and the tiles the route drives over (their rows come from the route)."""
+        designs = self.doc["tile_set"]["designs"]
+        zone = {map_model.tile_key(t) for t in self.doc["tiles"] if designs[t["design"]]["zone"]}
+        return zone | {step["key"] for step in self._path}
 
     def _facts(self, element_type: dict, element: dict | None, tile: str) -> dict:
         """What the placement ``element`` (None: a Line item with no element) gives its row."""
@@ -134,9 +144,8 @@ class Placed:
             }
             for r in self._line.get(type_id, [])
         ]
-        on_path = {r["tile"] for r in self._line.get(type_id, [])}
         for e in map_model.elements_of(self.doc, type_id):
-            if _tile_key(e) not in on_path:  # placed off the path: one row, in the map's order
+            if _tile_key(e) not in self._not_extra:  # placed off the route: one row
                 rows.append(
                     {
                         "id": e["id"],

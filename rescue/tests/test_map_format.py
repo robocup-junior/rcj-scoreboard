@@ -244,13 +244,13 @@ def test_a_stored_definition_that_is_not_a_map_document_stands_for_an_empty_map_
     assert map_model.load(row)["league"] == "line"
 
 
-def test_the_line_path_lists_each_visit_with_the_items_of_its_tile_and_design():
+def test_the_line_path_lists_each_passage_with_the_items_of_its_tile_and_design():
     doc = line_doc()
     doc["tile_set"]["designs"]["t1"]["attrs"] = {"gap": 2}
-    path = map_model.line_path(doc)
+    path = map_model.line_path(map_format.read(doc))
     assert [p["key"] for p in path] == ["0,0,0", "1,0,0", "2,0,0", "3,0,0", "4,0,0"]
     assert sorted(i["item"] for i in path[1]["items"]) == ["checkpoint", "gap"]
-    assert {"item": "gap", "count": 2} in path[1]["items"]
+    assert {"item": "gap", "count": 2, "direction": 0} in path[1]["items"]
 
 
 def test_the_exported_text_is_json_a_person_can_read():

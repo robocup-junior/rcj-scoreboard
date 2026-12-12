@@ -5,9 +5,9 @@ from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph import model
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.graph_builder import GraphBuilder
+from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import (
     _cms_maze_map_definition,
-    _line_tile,
     _map_with_two_checkpoints,
 )
 
@@ -97,23 +97,22 @@ def test_a_bind_on_the_wrong_node_type_is_cleared_with_a_sentence():
 
 
 def test_a_line_entry_run_collapses_ramp_tiles_into_one_ramp():
-    definition = {
-        "tiles": {f"{i},0,0": _line_tile(i, [i], ramp=True) for i in range(3)},
-        "victims": {"live": 0, "dead": 0},
-        "EvacuationAreaLoPIndex": 0,
-    }
+    definition = line_doc(["h* h h"], {(i, 0): {"ramp": True} for i in range(3)})
     run_map = RescueMapFactory(definition=definition)
     assert len(line.observe(run_map, {}, entry=True)[0]["line.items.ramp"]) == 1
     assert len(line.observe(run_map, {})[0]["line.items.ramp"]) == 3
 
 
 def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a_gap_one():
-    tile = _line_tile(0, [0], intersections=2)
-    tile["tileType"]["gaps"] = 2
-    tile["items"]["speedbumps"] = 2
-    tile["items"]["obstacles"] = 2
-    tile["tileType"]["seesaw"] = 2
-    definition = {"tiles": {"0,0,0": tile}, "victims": {"live": 0, "dead": 0}}
+    counted = {
+        "paths": {"west": "east", "east": "west"},
+        "attrs": {"intersection": 2, "gap": 2, "seesaw": 2},
+    }
+    definition = line_doc(
+        ["counted*"],
+        {(0, 0): {"speedbump": 2, "obstacle": 2}},
+        extra_designs={"counted": counted},
+    )
     run_map = RescueMapFactory(definition=definition)
     done = {"tiles": {"0": ["intersection", "gap", "obstacle", "seesaw", "speedbump"]}}
     for payload, ticked in ((done, True), ({}, False)):

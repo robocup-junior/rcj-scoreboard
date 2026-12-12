@@ -16,9 +16,8 @@ from core.tests.factories import TournamentFactory
 from rescue.judging_line import build_line_path_tiles
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
+from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import (
-    _cms_map_definition,
-    _line_tile,
     _map_with_two_checkpoints,
     _member,
     _run_stage,
@@ -110,28 +109,29 @@ def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
     assert run.raw_score == 20
 
 
-def test_judge_line_tile_crossed_twice_scores_per_visit(client):
-    definition = _cms_map_definition(
-        tiles={
-            "0,0,0": _line_tile(0, [0]),
-            "1,0,0": _line_tile(1, [1, 3], intersections=1),
-            "2,0,0": _line_tile(2, [2]),
-            "3,0,0": _line_tile(3, [4], checkpoint=True),
-        },
-        victims={"live": 0, "dead": 0},
-        EvacuationAreaLoPIndex=0,
-    )
-    tournament, stage, run = _scored_setup(client, definition)
+def test_judge_line_tile_crossed_in_two_directions_scores_per_direction(client):
+    # west to east over the crossing (position 1), round the block, then south to north (position 5)
+    rows = [". goal .", "h* cross ws", ". en wn"]
+    doc = line_doc(rows, {(1, 0): {"checkpoint": True}})
+    tournament, stage, run = _scored_setup(client, doc)
 
-    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"], "3": ["intersection"]}})
+    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"], "5": ["intersection"]}})
     run.refresh_from_db()
-    # 2 intersections x 10 = 20; the one stretch (path index 4, 0 -> 4 = 4 tiles) pays 4 * 5 = 20
-    # although its checkpoint is not ticked; showed up +5 -> 45.
-    assert run.raw_score == 45
+    # 2 intersections x 10 = 20; the one stretch (path index 6, 0 -> 6 = 6 tiles) pays 6 * 5 = 30
+    # although its checkpoint is not ticked; showed up +5 -> 55.
+    assert run.raw_score == 55
 
     _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"]}})
     run.refresh_from_db()
-    assert run.raw_score == 35  # 1 x 10 + 20 + 5
+    assert run.raw_score == 45  # 1 x 10 + 30 + 5
+
+
+def test_judge_line_same_direction_repeat_lists_the_hazard_once():
+    # start and restart are one tile: out east, into the zone, back the same way
+    doc = line_doc(["ws_e*+ h ws", "zone zone zone"], {(1, 0): {"obstacle": 1}})
+    path = build_line_path_tiles(doc)
+    assert [e["key"] for e in path] == ["0,0,0", "1,0,0", "2,0,0"] * 2
+    assert [e["index"] for e in path if any(i["item"] == "obstacle" for i in e["items"])] == [1]
 
 
 @pytest.mark.parametrize(
@@ -194,20 +194,13 @@ def test_judge_line_caps_rescues_at_map_victim_counts(client):
 
 
 def test_build_line_path_tiles_entry_rules_collapse_consecutive_ramps():
-    definition = {
-        "tiles": {
-            "0,0,0": _line_tile(0, [0]),
-            "1,0,0": _line_tile(1, [1], ramp=True),
-            "2,0,0": _line_tile(2, [2], ramp=True),
-            "3,0,0": _line_tile(3, [3]),
-        }
-    }
+    doc = line_doc(["h* h h h"], {(1, 0): {"ramp": True}, (2, 0): {"ramp": True}})
 
     def ramp_positions(path):
         return [e["index"] for e in path for it in e["items"] if it["item"] == "ramp"]
 
-    assert ramp_positions(build_line_path_tiles(definition)) == [1, 2]
-    assert ramp_positions(build_line_path_tiles(definition, entry_rules=True)) == [2]
+    assert ramp_positions(build_line_path_tiles(doc)) == [1, 2]
+    assert ramp_positions(build_line_path_tiles(doc, entry_rules=True)) == [2]
 
 
 @pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])

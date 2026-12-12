@@ -10,7 +10,8 @@ import pytest
 
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
-from rescue.maps import legacy_editor
+from rescue.maps import legacy_editor, line_route
+from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules import library, service
 from rescue.rules.adapters import line, maze, simulation
@@ -20,6 +21,7 @@ from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
+from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 
 ENTRIES = {
@@ -38,19 +40,6 @@ def layout_of(graph):
 def line_map(**changes):
     """A Line map document: the helper's map with ``changes`` (in the editor's JSON shape) on top."""
     return legacy_editor.from_editor({**_map_with_two_checkpoints(), **changes}, None)
-
-
-def tile(x, index, **items):
-    """A Line tile (in the editor's JSON shape) on the path at ``index`` (a list: every visit)."""
-    return {
-        "x": x,
-        "y": 0,
-        "z": 0,
-        "tileType": {"_id": "s", "image": "s.png", "gaps": 0, "intersections": 0, "seesaw": 0},
-        "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False, **items},
-        "checkPoint": False,
-        "index": index,
-    }
 
 
 def maze_map(cells, size=2):
@@ -80,22 +69,23 @@ def test_stretches_and_the_last_stretch_come_from_the_path_and_the_lack_of_progr
 
 
 def test_ticks_are_one_row_per_placed_element_and_a_weighted_item_repeats_per_copy():
-    tiles = {
-        "0,0,0": tile(0, [0], obstacles=2),
-        "1,0,0": tile(1, [1, 3], obstacles=1),
-        "2,0,0": tile(2, [2], obstacles=0, speedbumps=3),
-    }
-    definition = line_map(tiles=tiles)
+    # out to a dead end and back: every tile is driven over in both directions
+    definition = line_doc(
+        ["h* h h dead_w"],
+        {(0, 0): {"obstacle": 2}, (1, 0): {"obstacle": 1}, (2, 0): {"speedbump": 3}},
+    )
     inputs = {"in_obstacle": {"obstacle@0,0,0#0": True, "obstacle@1,0,0#1": True}}
     values = build_values(layout_of(LINE), LINE, definition, inputs)
-    # path order; the tile visited twice has a row per visit; two obstacles on one tile are two ticks
+    # route order, a row per direction; two obstacles on one tile are two ticks
     assert values["in_obstacle"] == [
         {"done": True},
         {"done": True},
         {"done": False},
         {"done": True},
+        {"done": False},
+        {"done": False},
     ]
-    assert values["in_speedbump"] == [{"done": False}]  # a speed bump counts once per tile
+    assert values["in_speedbump"] == [{"done": False}] * 2  # once per tile and direction
 
 
 def test_blue_tiles_and_victims_are_rows_of_their_placed_elements_in_cell_key_order():
@@ -330,43 +320,40 @@ def test_a_control_the_layout_does_not_have_is_refused():
 
 
 def line_definition(rng, entry):
-    """A random Line map: 3-9 tiles in a path, some visited twice, random items and checkpoints."""
+    """A random Line map: 3-9 straight tiles with random items and checkpoints, ending at the goal
+    or at a dead end (then every tile is driven over again, the other way)."""
     count = rng.randint(3, 9)
-    xs = list(range(count)) + [rng.randrange(count) for _ in range(rng.randint(0, 3))]
-    tiles = {}
-    for index, x in enumerate(xs):
-        if x not in tiles:
-            tiles[x] = tile(
-                x,
-                [],
-                obstacles=rng.choice([0, 0, 1, 2]),
-                speedbumps=rng.choice([0, 0, 1, 2]),
-                rampPoints=rng.random() < 0.3,
-            )
-            counts = (rng.choice([0, 0, 1]), rng.choice([0, 0, 1, 2]), rng.choice([0, 0, 1]))
-            tiles[x]["tileType"] |= {
-                "_id": "s{}{}{}".format(*counts),  # a design is its counts
-                "gaps": counts[0],
-                "intersections": counts[1],
-                "seesaw": counts[2],
-            }
-            tiles[x]["checkPoint"] = rng.random() < 0.25
-        tiles[x]["index"].append(index)
-    checkpoints = sum(1 for t in tiles.values() if t["checkPoint"]) + 1
-    return {
-        "tiles": {f"{x},0,0": t for x, t in tiles.items()},
-        "victims": {"live": rng.randint(0, 3), "dead": rng.randint(0, 2)},
-        "EvacuationAreaLoPIndex": rng.randrange(checkpoints),
-    }
+    designs, elements, row = {}, {}, []
+    for x in range(count):
+        counts = (rng.choice([0, 0, 1]), rng.choice([0, 0, 1, 2]), rng.choice([0, 0, 1]))
+        name = "s{}{}{}".format(*counts)  # a design is its counts
+        designs[name] = {
+            "paths": {"west": "east", "east": "west"},
+            "attrs": dict(zip(("gap", "intersection", "seesaw"), counts, strict=True)),
+        }
+        things = {
+            "obstacle": rng.choice([0, 0, 1, 2]),
+            "speedbump": rng.choice([0, 0, 1, 2]),
+            "ramp": rng.random() < 0.3 or 0,
+            "checkpoint": rng.random() < 0.25 or 0,
+        }
+        elements[x, 0] = {t: n for t, n in things.items() if n}
+        row.append(name + ("*" if x == 0 else ""))
+    row.append(rng.choice(["dead_w", "goal"]))
+    doc = line_doc([" ".join(row)], elements, extra_designs=designs)
+    doc["victims"] = {"live": rng.randint(0, 3), "dead": rng.randint(0, 2)}
+    checkpoints = sum(1 for p in doc["route"]["passages"] if p["checkpoint"]) + 1
+    doc["path"]["evacuation_lop_index"] = rng.randrange(checkpoints)
+    return doc
 
 
 def line_run(rng, definition, entry, graph):
     """A random Line payload for the old adapter and the same run as v2 inputs."""
-    path = line.build_line_path_tiles(
-        legacy_editor.to_editor(legacy_editor.from_editor(definition, None)), entry_rules=entry
-    )
+    path = line.build_line_path_tiles(definition, entry_rules=entry)
+    passages = definition["route"]["passages"]
     visit_of = {
-        i: (key, t["index"].index(i)) for key, t in definition["tiles"].items() for i in t["index"]
+        p["n"]: (map_model.tile_key(p["tile"]), d)
+        for p, d in zip(passages, line_route.directions(passages), strict=True)
     }
     done = {
         str(step["index"]): [it["item"] for it in step["items"] if rng.random() < 0.5]
@@ -446,9 +433,8 @@ def test_line_values_score_as_the_old_adapter_does(name):
     scores = set()
     for seed in range(120):
         rng = random.Random(seed)
-        raw = line_definition(rng, entry)
-        payload, inputs = line_run(rng, raw, entry, graph)
-        definition = legacy_editor.from_editor(raw, None)
+        definition = line_definition(rng, entry)
+        payload, inputs = line_run(rng, definition, entry, graph)
         old, _ = line.observe(SimpleNamespace(definition=definition), payload, entry=entry)
         new = build_values(layout, graph, definition, inputs, entry=entry)
         same_result(oracle, inputs_by_binds(oracle, old), new, scores)

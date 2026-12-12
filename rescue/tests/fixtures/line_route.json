@@ -1,0 +1,1898 @@
+{
+ "cases": [
+  {
+   "doc": {
+    "elements": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "designs": {
+      "goal": {
+       "attrs": {},
+       "goal": true,
+       "image": "",
+       "paths": {
+        "west": "east"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "goal",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 0,
+      "z": 0
+     }
+    ]
+   },
+   "name": "straight to the goal",
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 2,
+      "tile": [
+       2,
+       0,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "designs": {
+      "goal": {
+       "attrs": {},
+       "goal": true,
+       "image": "",
+       "paths": {
+        "west": "east"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      },
+      "ws": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "zone": false
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "ws",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "goal",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 1,
+      "z": 0
+     }
+    ]
+   },
+   "name": "a curve",
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "south",
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "north",
+      "exit": null,
+      "n": 2,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "designs": {
+      "goal": {
+       "attrs": {},
+       "goal": true,
+       "image": "",
+       "paths": {
+        "west": "east"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 90,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "goal",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 0,
+      "z": 0
+     }
+    ]
+   },
+   "name": "a rotated tile",
+   "route": {
+    "end": "left",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "east",
+      "exit": "west",
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [],
+    "start": {
+     "x": 0,
+     "y": 1,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "designs": {
+      "cross": {
+       "attrs": {
+        "intersection": 1
+       },
+       "image": "",
+       "paths": {
+        "east": "west",
+        "north": "south",
+        "south": "north",
+        "west": "east"
+       },
+       "zone": false
+      },
+      "goal": {
+       "attrs": {},
+       "goal": true,
+       "image": "",
+       "paths": {
+        "west": "east"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "goal",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "cross",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 1,
+      "z": 0
+     }
+    ]
+   },
+   "name": "intersection without a marker",
+   "route": {
+    "end": "left",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [
+       {
+        "count": 1,
+        "type": "intersection"
+       }
+      ],
+      "enter": "west",
+      "exit": "east",
+      "n": 1,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 2,
+      "tile": [
+       2,
+       1,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [],
+    "start": {
+     "x": 0,
+     "y": 1,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "designs": {
+      "cross": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "north": "south",
+        "west": "north"
+       },
+       "zone": false
+      },
+      "goal": {
+       "attrs": {},
+       "goal": true,
+       "image": "",
+       "paths": {
+        "west": "east"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "goal",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "cross",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 1,
+      "z": 0
+     }
+    ]
+   },
+   "name": "intersection with a marker",
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "north",
+      "n": 1,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "south",
+      "exit": null,
+      "n": 2,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [
+     {
+      "attrs": {
+       "count": 2
+      },
+      "id": "obstacle@1,0,0#0",
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "type": "obstacle"
+     },
+     {
+      "attrs": {},
+      "id": "checkpoint@1,0,0#0",
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "type": "checkpoint"
+     }
+    ],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "designs": {
+      "dead_w": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "west": "west"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "dead_w",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 0,
+      "z": 0
+     }
+    ]
+   },
+   "name": "dead end turns round",
+   "route": {
+    "end": "left",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": true,
+      "elements": [
+       {
+        "count": 2,
+        "type": "obstacle"
+       }
+      ],
+      "enter": "west",
+      "exit": "east",
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "west",
+      "n": 2,
+      "tile": [
+       2,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [
+       {
+        "count": 2,
+        "type": "obstacle"
+       }
+      ],
+      "enter": "east",
+      "exit": "west",
+      "n": 3,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "east",
+      "exit": "west",
+      "n": 4,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [
+     {
+      "attrs": {
+       "count": 1
+      },
+      "id": "obstacle@1,1,0#0",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "type": "obstacle"
+     }
+    ],
+    "start": {
+     "x": 0,
+     "y": 1,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "designs": {
+      "cross": {
+       "attrs": {
+        "intersection": 1
+       },
+       "image": "",
+       "paths": {
+        "east": "west",
+        "north": "south",
+        "south": "north",
+        "west": "east"
+       },
+       "zone": false
+      },
+      "en": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "north",
+        "north": "east"
+       },
+       "zone": false
+      },
+      "goal": {
+       "attrs": {},
+       "goal": true,
+       "image": "",
+       "paths": {
+        "west": "east"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      },
+      "wn": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "north": "west",
+        "west": "north"
+       },
+       "zone": false
+      },
+      "ws": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "zone": false
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "goal",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "cross",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "ws",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "en",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 2,
+      "z": 0
+     },
+     {
+      "design": "wn",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 2,
+      "z": 0
+     }
+    ]
+   },
+   "name": "perpendicular crossing",
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [
+       {
+        "count": 1,
+        "type": "intersection"
+       },
+       {
+        "count": 1,
+        "type": "obstacle"
+       }
+      ],
+      "enter": "west",
+      "exit": "east",
+      "n": 1,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "south",
+      "n": 2,
+      "tile": [
+       2,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "north",
+      "exit": "west",
+      "n": 3,
+      "tile": [
+       2,
+       2,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "east",
+      "exit": "north",
+      "n": 4,
+      "tile": [
+       1,
+       2,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [
+       {
+        "count": 1,
+        "type": "intersection"
+       },
+       {
+        "count": 1,
+        "type": "obstacle"
+       }
+      ],
+      "enter": "south",
+      "exit": "north",
+      "n": 5,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "south",
+      "exit": null,
+      "n": 6,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "start2": null,
+    "tile_set": {
+     "designs": {
+      "en": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "north",
+        "north": "east"
+       },
+       "zone": false
+      },
+      "es": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "south",
+        "south": "east"
+       },
+       "zone": false
+      },
+      "wn": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "north": "west",
+        "west": "north"
+       },
+       "zone": false
+      },
+      "ws": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "zone": false
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "es",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "ws",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "en",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "wn",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 1,
+      "z": 0
+     }
+    ]
+   },
+   "name": "ring loops",
+   "route": {
+    "end": "loop",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "south",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "south",
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "north",
+      "exit": "west",
+      "n": 2,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "east",
+      "exit": "north",
+      "n": 3,
+      "tile": [
+       0,
+       1,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "start2": {
+     "x": 1,
+     "y": 2,
+     "z": 0
+    },
+    "tile_set": {
+     "designs": {
+      "en": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "north",
+        "north": "east"
+       },
+       "zone": false
+      },
+      "goal": {
+       "attrs": {},
+       "goal": true,
+       "image": "",
+       "paths": {
+        "west": "east"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      },
+      "ws": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "zone": false
+      },
+      "zone": {
+       "attrs": {},
+       "image": "",
+       "paths": {},
+       "zone": true
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "ws",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "zone",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "en",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 2,
+      "z": 0
+     },
+     {
+      "design": "goal",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 2,
+      "z": 0
+     }
+    ]
+   },
+   "name": "evacuation zone and restart",
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "south",
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": true
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "north",
+      "exit": "east",
+      "n": 2,
+      "tile": [
+       1,
+       2,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 3,
+      "tile": [
+       2,
+       2,
+       0
+      ],
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "start2": {
+     "x": 1,
+     "y": 2,
+     "z": 0
+    },
+    "tile_set": {
+     "designs": {
+      "en": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "north",
+        "north": "east"
+       },
+       "zone": false
+      },
+      "goal": {
+       "attrs": {},
+       "goal": true,
+       "image": "",
+       "paths": {
+        "west": "east"
+       },
+       "zone": false
+      },
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      },
+      "ws": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "zone": false
+      },
+      "zone": {
+       "attrs": {},
+       "image": "",
+       "paths": {},
+       "zone": true
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "ws",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "zone",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "en",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 2,
+      "z": 0
+     },
+     {
+      "design": "goal",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 2,
+      "z": 0
+     }
+    ]
+   },
+   "name": "restart not touching the zone",
+   "route": {
+    "end": "zone",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "south",
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": true
+     }
+    ]
+   }
+  },
+  {
+   "doc": {
+    "elements": [
+     {
+      "attrs": {
+       "count": 1
+      },
+      "id": "obstacle@1,0,0#0",
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "type": "obstacle"
+     }
+    ],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "start2": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "tile_set": {
+     "designs": {
+      "h": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "zone": false
+      },
+      "ws": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "zone": false
+      },
+      "ws_e": {
+       "attrs": {},
+       "image": "",
+       "paths": {
+        "south": "east",
+        "west": "east"
+       },
+       "zone": false
+      },
+      "zone": {
+       "attrs": {},
+       "image": "",
+       "paths": {},
+       "zone": true
+      }
+     },
+     "id": ""
+    },
+    "tiles": [
+     {
+      "design": "ws_e",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "h",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "ws",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "design": "zone",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 0,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "zone",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 1,
+      "y": 1,
+      "z": 0
+     },
+     {
+      "design": "zone",
+      "evac_entrance": null,
+      "evac_exit": null,
+      "index": [],
+      "level_down": null,
+      "level_up": null,
+      "next": [],
+      "next_dir": [],
+      "rotation": 0,
+      "x": 2,
+      "y": 1,
+      "z": 0
+     }
+    ]
+   },
+   "name": "same way again after the zone",
+   "route": {
+    "end": "zone",
+    "passages": [
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "east",
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [
+       {
+        "count": 1,
+        "type": "obstacle"
+       }
+      ],
+      "enter": "west",
+      "exit": "east",
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "south",
+      "n": 2,
+      "tile": [
+       2,
+       0,
+       0
+      ],
+      "zone": true
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "south",
+      "exit": "east",
+      "n": 3,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [
+       {
+        "count": 1,
+        "type": "obstacle"
+       }
+      ],
+      "enter": "west",
+      "exit": "east",
+      "n": 4,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "zone": false
+     },
+     {
+      "checkpoint": false,
+      "elements": [],
+      "enter": "west",
+      "exit": "south",
+      "n": 5,
+      "tile": [
+       2,
+       0,
+       0
+      ],
+      "zone": true
+     }
+    ]
+   }
+  }
+ ]
+}

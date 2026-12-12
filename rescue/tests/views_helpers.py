@@ -238,8 +238,12 @@ def _error_messages(resp):
     return [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
 
 
+#: A tile that joins west and east: a row of them is a course the route follows from the start tile.
+STRAIGHT = {"left": "right", "right": "left"}
+
+
 def _map_with_two_checkpoints():
-    """5 tiles on the path (index 0-4), checkpoints at index 1 and 4."""
+    """5 tiles in a row on the route (positions 0-4), checkpoints at 1 and 4."""
     definition = _cms_map_definition(
         tiles={
             "0,0,0": {
@@ -253,7 +257,7 @@ def _map_with_two_checkpoints():
                     "gaps": 0,
                     "intersections": 0,
                     "seesaw": 0,
-                    "paths": [],
+                    "paths": STRAIGHT,
                 },
                 "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
                 "checkPoint": False,
@@ -272,7 +276,7 @@ def _map_with_two_checkpoints():
                     "gaps": 0,
                     "intersections": 0,
                     "seesaw": 0,
-                    "paths": [],
+                    "paths": STRAIGHT,
                 },
                 "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
                 "checkPoint": True,
@@ -291,7 +295,7 @@ def _map_with_two_checkpoints():
                     "gaps": 0,
                     "intersections": 0,
                     "seesaw": 0,
-                    "paths": [],
+                    "paths": STRAIGHT,
                 },
                 "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
                 "checkPoint": False,
@@ -310,7 +314,7 @@ def _map_with_two_checkpoints():
                     "gaps": 0,
                     "intersections": 0,
                     "seesaw": 0,
-                    "paths": [],
+                    "paths": STRAIGHT,
                 },
                 "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
                 "checkPoint": False,
@@ -329,7 +333,7 @@ def _map_with_two_checkpoints():
                     "gaps": 0,
                     "intersections": 0,
                     "seesaw": 0,
-                    "paths": [],
+                    "paths": STRAIGHT,
                 },
                 "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": False},
                 "checkPoint": True,
@@ -342,28 +346,6 @@ def _map_with_two_checkpoints():
         EvacuationAreaLoPIndex=1,
     )
     return definition
-
-
-def _line_tile(x, index, *, checkpoint=False, intersections=0, ramp=False):
-    return {
-        "x": x,
-        "y": 0,
-        "z": 0,
-        "rot": 0,
-        "tileType": {
-            "_id": f"t{x}",
-            "image": f"t{x}.png",
-            "gaps": 0,
-            "intersections": intersections,
-            "seesaw": 0,
-            "paths": [],
-        },
-        "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": ramp},
-        "checkPoint": checkpoint,
-        "index": index,
-        "next": [],
-        "next_dir": [],
-    }
 
 
 def _cms_maze_map_definition(**overrides):

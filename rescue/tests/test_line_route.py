@@ -1,0 +1,185 @@
+"""The route of a Line map (:mod:`rescue.maps.line_route`): the passages along the line, where the
+walk ends, and what the judge's rows make of repeated passages (once per intended direction, rules
+5.6 rule 4). The browser twin is checked on the same ``fixtures/line_route.json``."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from rescue.judge.rows import Placed, line_stretches
+from rescue.judge.values import build_values
+from rescue.maps import line_route, model
+from rescue.rules import library
+from rescue.rules.graph.evaluate import evaluate
+from rescue.rules.layout import element_types as et
+from rescue.rules.layout.model import element_types as model_of
+from rescue.rules.models import RescueRuleSet
+from rescue.tests.line_map_helpers import line_doc, route_of
+
+FIXTURES = json.loads((Path(__file__).parent / "fixtures/line_route.json").read_text("utf-8"))
+LINE = next(
+    e["definition"]
+    for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
+    if e["name"] == "Rescue Line 2026"
+)
+LAYOUT = RescueRuleSet(definition=LINE, layout={}).effective_layout()
+
+
+def end(doc):
+    return doc["route"]["end"]
+
+
+# --- the walk -------------------------------------------------------------------------------
+
+
+def test_a_straight_course_ends_at_the_goal_tile():
+    doc = line_doc(["h* h goal"])
+    assert route_of(doc) == [(0, 0, "west", "east"), (1, 0, "west", "east"), (2, 0, "west", "east")]
+    assert end(doc) == "goal"
+
+
+def test_a_curve_turns_the_direction_with_it():
+    doc = line_doc(["h* ws .", ". goal ."])
+    assert route_of(doc)[1] == (1, 0, "west", "south")
+    assert route_of(doc)[2][:3] == (1, 1, "north")
+    assert end(doc) == "goal"
+
+
+def test_a_tile_turns_with_its_rotation():
+    doc = line_doc(["h* h goal"])
+    doc["tiles"][1]["rotation"] = 90  # now joins north and south: the line is left
+    assert line_route.route(doc)["end"] == "left"
+    doc["tiles"][1]["rotation"] = 180  # a straight tile turned half round still joins west-east
+    assert line_route.route(doc)["end"] == "goal"
+
+
+def test_the_start_side_is_the_one_whose_line_leads_on_to_a_tile():
+    doc = line_doc([". goal h*"])  # the start tile's only neighbour is to the west
+    assert route_of(doc)[0] == (2, 0, "east", "west")
+
+
+def test_an_intersection_gives_one_exit_per_entry_side():
+    """Without a marker the robot goes straight on; a marker baked into the design turns it."""
+    straight = line_doc([". goal .", "h* cross h"])
+    assert route_of(straight)[1] == (1, 1, "west", "east")
+    marked = line_doc(
+        [". goal .", "h* cross h"],
+        extra_designs={"cross": {"paths": {"west": "north", "north": "south"}}},
+    )
+    assert route_of(marked)[1] == (1, 1, "west", "north")
+    assert end(marked) == "goal"
+
+
+def test_two_markers_turn_the_robot_round_at_a_dead_end_and_the_stretch_is_listed_again():
+    doc = line_doc(["h* h dead_w"])
+    assert route_of(doc) == [
+        (0, 0, "west", "east"),
+        (1, 0, "west", "east"),
+        (2, 0, "west", "west"),  # turned round
+        (1, 0, "east", "west"),  # the same tiles again, reversed
+        (0, 0, "east", "west"),
+    ]
+    assert end(doc) == "left"  # the line behind the start tile leads nowhere
+
+
+def test_the_walk_stops_when_it_would_repeat_a_passage():
+    # a ring of four corners: the line never ends
+    doc = line_doc(["es* ws", "en wn"])
+    walk = line_route.route(doc)
+    assert walk["end"] == "loop"
+    assert len(walk["passages"]) == 4
+
+
+def test_the_line_ends_at_the_evacuation_zone_and_begins_again_at_the_restart_tile():
+    doc = line_doc(["h* ws .", ". zone .", ". en+ goal"])
+    assert end(doc) == "goal"
+    assert [p["zone"] for p in doc["route"]["passages"]] == [False, True, False, False]
+    # the first passage after the zone is the restart tile, entered from the zone's side
+    assert route_of(doc)[2] == (1, 2, "north", "east")
+
+
+def test_a_restart_tile_not_touching_the_zone_leaves_the_course_in_the_zone():
+    doc = line_doc(["h* ws .", ". zone .", "en+ . goal"])
+    assert end(doc) == "zone"
+    assert len(doc["route"]["passages"]) == 2
+
+
+def test_a_checkpoint_ends_a_stretch_once_however_often_the_route_passes_it():
+    doc = line_doc(["h* h dead_w"], {(1, 0): {"checkpoint": True}})
+    marks = [p["checkpoint"] for p in doc["route"]["passages"]]
+    assert marks == [False, True, False, False, False]
+    assert [r["tiles"] for r in line_stretches(doc)] == [1, 3]
+
+
+# --- once per intended direction (rules 5.6 rule 4) -----------------------------------------
+
+OBSTACLE = {(1, 0): {"obstacle": 1}}
+
+
+def obstacle_rows(doc):
+    """The obstacle rows of ``doc`` (``Placed`` is what the judge screen builds its rows with)."""
+    types = et.types_in_force("line", model_of(LAYOUT))
+    return Placed("line", doc, types).of(types["obstacle"])
+
+
+def tick_all(doc):
+    """The values a judge ticking every obstacle row enters, and the score the bundled Line graph
+    gives them."""
+    inputs = {"in_obstacle": {row["id"]: True for row in obstacle_rows(doc)}}
+    values = build_values(LAYOUT, LINE, doc, inputs)
+    return values, evaluate(LINE, values).score
+
+
+def test_a_dead_end_out_and_back_scores_a_hazard_twice():
+    """The obstacle is driven over west to east, then back east to west: two directions, two rows."""
+    on_the_line = line_doc(["h* h dead_w"], OBSTACLE)
+    values, with_it = tick_all(on_the_line)
+    _, without = tick_all(line_doc(["h* h dead_w"]))
+    assert values["in_obstacle"] == [{"done": True}, {"done": True}]
+    assert [r["id"] for r in obstacle_rows(on_the_line)] == ["obstacle@1,0,0#0", "obstacle@1,0,0#1"]
+    assert with_it - without == 2 * 20
+
+
+def test_a_repeat_in_the_same_direction_scores_once():
+    """After the evacuation zone the line runs over the same tile the same way again."""
+    rows = ["ws_e*+ h ws", "zone zone zone"]
+    # start and restart are one tile: out east, over the obstacle, into the zone, back the same way
+    doc = line_doc(rows, OBSTACLE)
+    assert doc["route"]["end"] == "zone"
+    passes = [p for p in doc["route"]["passages"] if p["tile"] == [1, 0, 0]]
+    assert len(passes) == 2
+    assert (passes[0]["enter"], passes[0]["exit"]) == (passes[1]["enter"], passes[1]["exit"])
+    values, with_it = tick_all(doc)
+    _, without = tick_all(line_doc(rows))
+    assert values["in_obstacle"] == [{"done": True}]
+    assert with_it - without == 20
+
+
+def test_a_tile_crossed_on_two_branches_scores_twice():
+    """North to south, then east to west over the same crossing: two directions."""
+    rows = [". goal .", "h* cross ws", ". en wn"]
+    doc = line_doc(rows, {(1, 1): {"obstacle": 1}})
+    crossing = [(p["enter"], p["exit"]) for p in doc["route"]["passages"] if p["tile"] == [1, 1, 0]]
+    assert crossing == [("west", "east"), ("south", "north")]
+    values, with_it = tick_all(doc)
+    _, without = tick_all(line_doc(rows))
+    assert values["in_obstacle"] == [{"done": True}, {"done": True}]
+    assert with_it - without == 2 * 20
+
+
+def test_hazards_in_the_evacuation_zone_never_score():
+    doc = line_doc(["h* ws .", ". zone .", ". en+ goal"], {(1, 1): {"obstacle": 1}})
+    assert obstacle_rows(doc) == []
+
+
+@pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda c: c["name"])
+def test_the_route_is_what_the_fixtures_say(case):
+    """The same cases the browser twin must give (tests/browser/test_rescue_line_route.py)."""
+    assert line_route.route(case["doc"]) == case["route"]
+
+
+def test_directions_number_each_distinct_way_over_a_tile():
+    doc = line_doc(["h* h dead_w"])
+    assert line_route.directions(doc["route"]["passages"]) == [0, 0, 0, 1, 1]
+    assert model.line_path(doc)[3]["key"] == "1,0,0"

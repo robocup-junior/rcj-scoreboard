@@ -33,7 +33,10 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``.
     -- Line only --
     path        {count, evacuation_lop_index}
     victims     {live, dead}
-    tile_set    {id, designs: {<design id>: {image, paths, attrs: {<type id>: n}, zone}}}
+    tile_set    {id, designs: {<design id>: {image, paths, attrs: {<type id>: n}, zone, goal?}}}
+                ``goal``: the finish tile (the route ends on it; the picture ``exit.png`` is one too).
+    route       {end, passages}  worked out on every read from the start tile and the designs'
+                paths (:mod:`rescue.maps.line_route`), never taken from the file.
 
 A Line tile's elements are ``checkpoint``, ``ramp``, ``obstacle`` (``attrs.count``) and
 ``speedbump`` (``attrs.count``) and the like, placed on the tile; ``gap``, ``intersection`` and
@@ -46,6 +49,8 @@ from __future__ import annotations
 
 import json
 import re
+
+from rescue.maps import line_route
 
 FORMAT = "rcj-rescue-map"
 VERSION = 1
@@ -207,6 +212,7 @@ def _tile_set(data):
             "paths": dict(sorted(clean_paths.items())),
             "attrs": dict(sorted(clean_attrs.items())),
             "zone": bool(design.get("zone")),
+            **({"goal": True} if design.get("goal") else {}),
         }
     tile_id = raw.get("id", "")
     return {"id": _text(tile_id, "The tile set's id", empty=True), "designs": designs}
@@ -403,6 +409,8 @@ def read(data, types: dict | None = None) -> dict:
     doc["tiles"] = [tiles[k] for k in sorted(tiles, key=lambda k: (k[2], k[1], k[0]))]
     doc["walls"] = _walls(data, size, league, tiles, designs)
     doc["elements"] = _elements(data, size, types or {})
+    if league == "line":
+        doc["route"] = line_route.route(doc)
     return doc
 
 

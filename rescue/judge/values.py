@@ -197,6 +197,18 @@ def map_count(definition, name) -> int:
     return map_model.victim_counts(definition)[MAP_COUNTS[name]]
 
 
+def row_ids(layout: dict, graph: dict, definition: dict | None, *, entry: bool = False) -> dict:
+    """``{list input id: [row id, ...]}`` of the list inputs read from the map (stretches, element
+    rows), in the order :func:`build_values` gives their rows."""
+    reader = _Reader(layout, graph, definition, {}, None, entry)
+    out = {}
+    for node_id, node in reader.nodes.items():
+        spec = (layout.get("inputs") or {}).get(node_id) or {}
+        if node["type"] == "list" and spec.get("rows") not in (None, "added"):
+            out[node_id] = [row["id"] for row, _ in reader._base_rows(spec["rows"], spec)]
+    return out
+
+
 def build_values(
     layout: dict,
     graph: dict,

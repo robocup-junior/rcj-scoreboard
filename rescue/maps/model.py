@@ -7,11 +7,11 @@ these functions, so the document's shape lives in one place.
 from __future__ import annotations
 
 from rescue.maps import format as map_format
+from rescue.maps import line_route
 
-#: A Line tile's checkpoint element cuts the path into stretches; a ramp is counted once per run of
-#: ramp tiles in Line Entry. Both are the rules' structure, not a setting of a rule set.
-CHECKPOINT = "checkpoint"
-RAMP = "ramp"
+#: A Line tile's checkpoint element cuts the path into stretches (the rules' structure, not a
+#: setting of a rule set).
+CHECKPOINT = line_route.CHECKPOINT
 EDGE_ORDER = {side: n for n, side in enumerate(map_format.SIDES)}
 
 
@@ -79,42 +79,21 @@ def count_of(element: dict) -> int:
 
 
 def line_path(doc: dict, *, entry: bool = False) -> list[dict]:
-    """One entry per path position of a Line map, ``{"index", "key", "items": [{"item", "count"}]}``.
-
-    A tile the path crosses several times (its ``index`` holds every visit) has one position per
-    visit; every item of the tile is listed at each, checkpoints the robot never reaches included, so
-    stretches advance as the rules say. Items are the tile's placed elements (``count`` summed) and
-    the counts of its design. ``entry``: Line Entry, consecutive ramp positions collapse into one
-    ramp."""
-    designs = doc["tile_set"]["designs"]
-    placed: dict[str, dict[str, int]] = {}
-    for e in doc["elements"]:
-        items = placed.setdefault(tile_key(e["tile"]), {})
-        items[e["type"]] = items.get(e["type"], 0) + count_of(e)
-    length = 0
-    for tile in doc["tiles"]:
-        for index in tile["index"]:
-            length = max(length, index + 1)
-    path = [{"index": i, "key": None, "items": []} for i in range(length)]
-    for tile in doc["tiles"]:
-        tile_at = tile_key(tile)
-        items = dict(placed.get(tile_at, {}))
-        for type_id, count in designs[tile["design"]]["attrs"].items():
-            items[type_id] = items.get(type_id, 0) + count
-        listed = [{"item": type_id, "count": n} for type_id, n in items.items() if n > 0]
-        for index in tile["index"]:
-            path[index]["key"] = tile_at
-            path[index]["items"].extend(dict(item) for item in listed)
-    if entry:
-        continues = False
-        for position in reversed(path):
-            ramp = next((i for i in position["items"] if i["item"] == RAMP), None)
-            if ramp is None:
-                continues = False
-            elif continues:
-                position["items"].remove(ramp)
-            else:
-                continues = True
+    """One entry per passage of a Line map's route (:mod:`rescue.maps.line_route`), repeats
+    included: ``{"index", "key", "items": [{"item", "count", "direction"}]}``. A passage lists only
+    what it newly scores: a hazard scores once per intended direction through the course (a repeat
+    in the same direction lists nothing), and a checkpoint is reached once. ``direction`` numbers
+    the directions of the tile (row ids end ``#<direction>``). ``entry``: Line Entry, one ramp per
+    run of ramp tiles."""
+    path = []
+    for p in line_route.scoring(doc["route"]["passages"], entry=entry):
+        items = [
+            {"item": e["type"], "count": e["count"], "direction": p["direction"]}
+            for e in p["elements"]
+        ]
+        if p["checkpoint"]:
+            items.append({"item": CHECKPOINT, "count": 1, "direction": p["direction"]})
+        path.append({"index": p["n"], "key": key(*p["tile"]), "items": items})
     return path
 
 

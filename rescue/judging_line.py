@@ -9,7 +9,7 @@ edits (``routes/api/runs.js``) alongside its judge UI
 Client records which map items were scored at each path position, plus
 LoP counts, victim-evacuation order and exit-bonus/showed-up flags, as the
 judge taps through the tile grid. This view rebuilds the full scorable
-item list from the stored map (see :func:`build_line_path_tiles`), takes
+item list from the stored map (see :func:`build_line_path_tiles`, one position per passage of the route), takes
 only a scored flag per item from the browser, recomputes the
 authoritative score with the stage's rule set (:mod:`rescue.rules`) and
 persists the cleaned log (``RescueRun.judge_log``, for re-scoring/audit), the
@@ -22,7 +22,7 @@ from django.contrib import messages
 
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.judging_views import JudgeRunViewBase
-from rescue.maps.legacy_editor import editor_definition
+from rescue.maps import model as map_model
 from rescue.rules.adapters.line import build_line_path_tiles, checkpoint_count
 from rescue.rules.service import wanted_variant
 
@@ -43,17 +43,17 @@ class RescueRunJudgeLineView(JudgeRunViewBase):
         return self._score_with_rules(request, stage, run, payload)
 
     def _context(self, stage, run):
-        definition = editor_definition(run.map)
-        path = build_line_path_tiles(definition, entry_rules=wanted_variant(stage) == "entry")
-        victims = definition.get("victims") or {}
+        doc = map_model.load(run.map)
+        path = build_line_path_tiles(doc, entry_rules=wanted_variant(stage) == "entry")
+        victims = map_model.victim_counts(doc)
         return self._run_context(
             stage,
             run,
             path_tiles=path,
             judge_log=run.judge_log or {},
             checkpoint_count=checkpoint_count(path),
-            max_live_victims=int(victims.get("live") or 0),
-            max_dead_victims=int(victims.get("dead") or 0),
+            max_live_victims=victims["live"],
+            max_dead_victims=victims["dead"],
             victim_choices=[("LIVE", "Live"), ("DEAD", "Dead")],
             zone_choices=[("GREEN", "Green zone"), ("RED", "Red zone")],
         )
