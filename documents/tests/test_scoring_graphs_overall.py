@@ -103,6 +103,21 @@ def test_one_evaluation_gives_the_total_the_flags_and_the_documents_score(rescue
     assert scores[unreviewed.pk]["reviewed"] is False
 
 
+def test_the_late_penalty_is_the_documents_own_setting_and_follows_a_change(rescue):
+    from documents.models import Submission
+
+    team = TeamFactory(league=rescue)
+    document = _scored_document(rescue, "Poster", {team: 8}, late_penalty_percent=10)
+    submission = Submission.objects.get(team=team, document=document)
+    # A late hand-in takes the document's 10 % (documents.submit); the graph reads it, no constant.
+    submission.late, submission.penalty_percent = True, document.late_penalty_percent
+    submission.save()
+    assert rubric.scores_for_document(document)[team.pk]["score"] == Decimal("7.20")  # 8 * 90 / 100
+    submission.penalty_percent = 25  # the host changes the team's penalty: the score follows
+    submission.save()
+    assert rubric.scores_for_document(document)[team.pk]["score"] == Decimal("6.00")  # 8 * 75 / 100
+
+
 def test_a_review_only_document_is_scored_by_its_own_bundled_chain(rescue):
     team = TeamFactory(league=rescue)
     document = _scored_document(rescue, "Optional", {team: 7}, counts=False)

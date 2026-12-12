@@ -128,10 +128,14 @@ class RankingPageMixin(CapabilityRequiredMixin):
         adds its own actions."""
         raise Http404
 
-    def graph_tab_url(self, league) -> str:
-        """The Scoring graph tab of this sport's Ranking page, on ``league``."""
+    def graph_tab_url(self, league=None) -> str:
+        """The Scoring graph tab of this sport's Ranking page: the list, or ``league``'s editor
+        (the route of the editor is the tab's with ``_edit``)."""
         name = next(name for key, _label, name in self.tabs if key == "graph")
-        return reverse(name, kwargs={"slug": self.tournament.slug}) + f"?league={league.pk}"
+        slug = self.tournament.slug
+        if league is None:
+            return reverse(name, kwargs={"slug": slug})
+        return reverse(f"{name}_edit", kwargs={"slug": slug, "league": league.pk})
 
     def overall_summary(self, league) -> dict:
         """What ``ranking/_overall_summary.html`` shows of how the league's overall score is made:

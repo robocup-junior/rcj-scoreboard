@@ -285,7 +285,7 @@ def _scoring_input(type, label, blurb, ports, defaults=None):
     _def(type, "input", label, "Input", blurb, INPUT_COLOR, defaults or {}, ports, SCORING)
 
 
-FACTOR_HINT = "1 when handed in on time; 0.8 after a 20 % late penalty."
+FACTOR_HINT = "1 when handed in on time, else (100 minus the late penalty %) / 100. The percent is the team's late penalty on this document, set on the document or by the host on the hand-in."
 
 
 def _assessed_ports(node):

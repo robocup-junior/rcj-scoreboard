@@ -359,6 +359,8 @@ CAPABILITIES = {
     "rescue:ranking_overall": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_graph": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "soccer:ranking_graph": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
+    "rescue:ranking_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "soccer:ranking_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
     "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),

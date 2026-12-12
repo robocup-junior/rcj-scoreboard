@@ -1,18 +1,13 @@
 {% extends "rule_graph/editor.html" %}
 {% load ui picklist_tags %}
-{# The Scoring graph tab of a Ranking page (documents/graphs/tab.py): the tab bar and heading of the other ranking tabs, the league switch, the library card (its own forms, so they sit before the editor's form), then the editor with the League parts and Try these changes cards. #}
-{% block page_title %}Scoring graph · Ranking · {% endblock %}
-{% block tournament_heading %}Ranking{% endblock %}
-{% block topbar_crumbs_extra %}{% endblock %}
+{# The editor of one league's scoring graph (documents/graphs/tab.py), opened from the Scoring graph list of a Ranking page: the tab bar, the library card (its own forms, so they sit before the editor's form), then the editor with the League parts and Try these changes cards. #}
+{% block page_title %}Scoring graph · {{ graph_league.name }} · Ranking · {% endblock %}
+{% block tournament_heading %}Scoring graph · {{ graph_league.name }}{% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><a href="{{ back_url }}">Scoring graph</a><span class="sep">/</span><span class="cur">{{ graph_league.name }}</span>{% endblock %}
 
 {% block editor_intro %}
 {% page_tabs tabs label="Ranking" %}
 {% if score_error %}<div class="alert alert-danger" role="alert">{{ score_error }}</div>{% endif %}
-{% if league_links %}
-<nav class="d-flex flex-wrap gap-2 mb-3" aria-label="League">
-  {% for link in league_links %}<a class="btn btn-sm {% if link.active %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.league.abbrev }}</a>{% endfor %}
-</nav>
-{% endif %}
 <p class="muted">One graph turns every score source of {{ graph_league.name }} into its ranking score; saving changes scores from now on.</p>
 {% card title="Library graph" id="rg-library-card" %}
   <p class="mb-2">{% if source %}{% if rule_set.pk %}Based on{% else %}{{ graph_league.abbrev }} has no graph of its own yet: it is scored like{% endif %} <strong>{{ source.name }}</strong> ({{ source.year }}). Editing this graph never changes the library, and the library changing never changes this graph.{% else %}Not made from a library graph: it is the bundled graph of its sport.{% endif %}{% if not rule_set.pk %} The first Save keeps it as {{ graph_league.abbrev }}'s own graph.{% endif %}</p>

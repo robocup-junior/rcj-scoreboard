@@ -326,6 +326,8 @@ LOCKED = frozenset(
         "rescue:ranking_interviews",
         "rescue:ranking_graph",
         "soccer:ranking_graph",
+        "rescue:ranking_graph_edit",
+        "soccer:ranking_graph_edit",
         "interviews:assignments",
         "interviews:schedule",
         "interviews:templates",

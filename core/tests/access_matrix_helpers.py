@@ -569,6 +569,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "draft_pk": world.referee_plan_draft.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
+        "league": world.league[sport].pk,
         "number": world.match.number if "/matches/" in path else world.robot.number,
         "rule_set": world.rule_set.pk,
         "module_pk": world.module.pk,

@@ -11,17 +11,20 @@ from documents.tests.factories import DocumentFactory, ReviewBlockFactory, Revie
 from tests.browser import rule_graph as rg
 
 
+def open_editor(page, smoke, league):
+    """From the Scoring graph list, Edit opens the league's editor."""
+    page.goto(reverse("rescue:ranking_graph", kwargs={"slug": smoke.tournament.slug}))
+    page.get_by_role("link", name=f"Edit the scoring graph of {league.name}").click()
+    page.wait_for_function("window.RuleGraph")
+
+
 def test_the_palette_offers_only_scoring_nodes_and_a_changed_setting_is_saved(host_page, smoke):
     league = LeagueFactory(
         tournament=smoke.tournament, league_type="rescue", abbrev="RSC", catalog_key="rescue_line"
     )
     DocumentFactory(league=league, name="Poster", counts_toward_ranking=True)
     page = host_page
-    page.goto(
-        reverse("rescue:ranking_graph", kwargs={"slug": smoke.tournament.slug})
-        + f"?league={league.pk}"
-    )
-    page.wait_for_function("window.RuleGraph")
+    open_editor(page, smoke, league)
 
     palette = page.locator("#rg-palette")
     expect(palette.get_by_role("button", name="Median", exact=True)).to_be_visible()
@@ -49,11 +52,7 @@ def test_the_picked_document_shows_its_name_on_the_node_and_is_saved(host_page, 
     for document in (poster, report):
         ReviewQuestionFactory(review_block=ReviewBlockFactory(document=document), title="Look")
     page = host_page
-    page.goto(
-        reverse("rescue:ranking_graph", kwargs={"slug": smoke.tournament.slug})
-        + f"?league={league.pk}"
-    )
-    page.wait_for_function("window.RuleGraph")
+    open_editor(page, smoke, league)
     node = next(
         n
         for n in rg.graph(page)["nodes"]

@@ -18,11 +18,11 @@ from django.utils.functional import cached_property
 
 from core.archive import locks_tournament
 from core.rule_graph import model as graph_model
-from core.rule_graph.check import errors
+from core.rule_graph.check import check, errors
 from core.rule_graph.editor_views import STALE, EditorMixin
 from core.rule_graph.model import content_hash
-from documents.graphs import choices, library, overall
-from documents.models import ScoringGraph
+from documents.graphs import adopt, choices, library, overall
+from documents.models import RankingSettings, ScoringGraph
 from documents.ranking_page import RankingPageMixin
 
 SCOPE = "ranking"
@@ -104,20 +104,16 @@ class ScoringEditorMixin(EditorMixin):
         )
 
 
-class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
-    """The tab: one league's graph at a time (``?league=``, default the first league the caller
-    configures). A sport's page sets ``sport``, ``tabs`` and ``capability_sport``."""
+class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
+    """The editor of one league's graph (``<league pk>`` in the URL; a league the caller does not
+    configure is a 404). A sport's page sets ``sport``, ``tabs`` and ``capability_sport``."""
 
     active_tab = "graph"
     template_name = "documents/scoring_graph_tab.html"
 
     @cached_property
     def graph_league(self):
-        """The league shown: ``?league=`` when the caller configures it (else 404), else the first."""
-        raw = self.request.GET.get("league") or self.request.POST.get("league")
-        if raw is None:
-            return self.leagues[0] if self.leagues else None
-        league = next((lg for lg in self.leagues if str(lg.pk) == raw), None)
+        league = next((lg for lg in self.leagues if lg.pk == self.kwargs["league"]), None)
         if league is None:
             raise Http404
         return league
@@ -146,21 +142,10 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
         return self.graph_league
 
     def list_url(self):
-        return self.request.path + f"?league={self.graph_league.pk}"
-
-    def get(self, request, *args, **kwargs):
-        if self.graph_league is None:
-            ctx = self.get_context_data()
-            self.filtered(ctx)
-            ctx["cards"] = []
-            self.template_name = "ranking/base.html"
-            return self.render_to_response(ctx)
-        return super().get(request, *args, **kwargs)
+        return self.graph_tab_url()
 
     def post(self, request, *args, **kwargs):
         """Only what writes takes the tournament lock; the pop-ups, the check and the preview read."""
-        if self.graph_league is None:
-            raise Http404
         if request.POST.get("action") in WRITES:
             return self.locked_post(request, *args, **kwargs)
         return ScoringEditorMixin.post(self, request, *args, **kwargs)
@@ -231,16 +216,6 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
             base_template="tournament/_base_tournament.html",
             start_full=True,
             graph_league=league,
-            league_links=[
-                {
-                    "league": lg,
-                    "active": lg.pk == league.pk,
-                    "url": f"{self.request.path}?league={lg.pk}",
-                }
-                for lg in self.leagues
-            ]
-            if len(self.leagues) > 1
-            else [],
             league_parts=parts,
             missing_parts=[p["label"] for p in parts if not p["node"]],
             can_preview=not self.tournament.is_archived,
@@ -253,4 +228,62 @@ class ScoringGraphTabMixin(RankingPageMixin, ScoringEditorMixin):
             writable=not self.tournament.is_archived,
             score_error=overall.evaluate(league).error,
         )
+        return ctx
+
+
+def _graph_text(league, own, source) -> str:
+    """Where the league's graph comes from, and whether the league changed it."""
+    if own is None:
+        if source is None:
+            return "Bundled graph, not changed"
+        return f"Library: {source.name} ({source.year}), not changed"
+    if own.source is None:
+        return "Own graph (no library graph)"
+    try:
+        same = graph_model.canonical(own.definition) == graph_model.canonical(
+            adopt.adopt(own.source.definition, league)
+        )
+    except graph_model.GraphFormatError:
+        same = False
+    return f"Library: {own.source.name} ({own.source.year}) \u00b7 " + (
+        "unchanged" if same else "changed since copied"
+    )
+
+
+def _problem_count(league, own) -> int:
+    """The errors of the league's graph plus the notes about its parts."""
+    graph = own.definition if own is not None else overall.graph_of(league)
+    try:
+        found = errors(check(graph_model.read(graph)))
+    except graph_model.GraphFormatError:
+        return 1
+    return len(found) + len(overall.part_problems(graph, overall.parts_of(league)))
+
+
+class ScoringGraphListMixin(RankingPageMixin):
+    """The Scoring graph tab: one row per league the caller configures, with where its graph comes
+    from, whether it checks out, and Edit."""
+
+    active_tab = "graph"
+    template_name = "documents/scoring_graph_list.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        shown = self.filtered(ctx)
+        own = {
+            s.league_id: s.scoring_graph
+            for s in RankingSettings.objects.filter(league__in=shown).select_related(
+                "scoring_graph__source"
+            )
+        }
+        ctx["cards"] = rows = [
+            {
+                "league": league,
+                "graph": _graph_text(league, own.get(league.pk), library.start_row(league)),
+                "problems": _problem_count(league, own.get(league.pk)),
+                "edit_url": self.graph_tab_url(league),
+            }
+            for league in shown
+        ]
+        ctx["rows"] = rows
         return ctx

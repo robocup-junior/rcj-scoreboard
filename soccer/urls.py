@@ -166,6 +166,11 @@ urlpatterns = [
     path("soccer/", SportOverviewView.as_view(sport=League.Type.SOCCER), name="landing"),
     path("soccer/ranking/", ranking_page.OverallView.as_view(), name="ranking_overall"),
     path("soccer/ranking/graph/", ranking_page.GraphView.as_view(), name="ranking_graph"),
+    path(
+        "soccer/ranking/graph/<int:league>/",
+        ranking_page.GraphEditView.as_view(),
+        name="ranking_graph_edit",
+    ),
     path("soccer/ranking/matches/", ranking_page.MatchesView.as_view(), name="ranking_matches"),
     path(
         "soccer/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"

@@ -125,6 +125,7 @@ EXPECTED_GATES = {
         "rescue:ranking_documents",
         "rescue:ranking_interviews",
         "rescue:ranking_graph",
+        "rescue:ranking_graph_edit",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=soccer)": {
         "soccer:ranking_overall",
@@ -132,6 +133,7 @@ EXPECTED_GATES = {
         "soccer:ranking_documents",
         "soccer:ranking_interviews",
         "soccer:ranking_graph",
+        "soccer:ranking_graph_edit",
     },
     "CapabilityRequiredMixin(REFEREES_MANAGE; sport=soccer)": {
         "tournament:calendar_referees_paint",

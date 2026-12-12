@@ -23,7 +23,7 @@ from core.models import League
 from core.roles import Sport
 from documents.conflicts import conflict_reasons
 from documents.graphs import overall
-from documents.graphs.tab import ScoringGraphTabMixin
+from documents.graphs.tab import ScoringGraphEditMixin, ScoringGraphListMixin
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
 from soccer.models import AwardScore
@@ -71,8 +71,12 @@ def _plain(value) -> str:
     return "" if value is None else format(Decimal(value).normalize(), "f")
 
 
-class GraphView(ScoringGraphTabMixin, _SoccerRanking):
-    """The Scoring graph tab: the editor of one league's graph."""
+class GraphView(ScoringGraphListMixin, _SoccerRanking):
+    """The Scoring graph tab: the leagues and where their graphs come from."""
+
+
+class GraphEditView(ScoringGraphEditMixin, _SoccerRanking):
+    """The editor of one league's scoring graph."""
 
 
 class OverallView(_SoccerRanking):

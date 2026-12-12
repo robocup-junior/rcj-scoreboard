@@ -34,8 +34,12 @@ def row(ir_league):
 
 
 def tab_url(tournament, league=None, sport="soccer"):
-    url = reverse(f"{sport}:ranking_graph", kwargs={"slug": tournament.slug})
-    return f"{url}?league={league.pk}" if league else url
+    """The Scoring graph list, or ``league``'s editor."""
+    if league is None:
+        return reverse(f"{sport}:ranking_graph", kwargs={"slug": tournament.slug})
+    return reverse(
+        f"{sport}:ranking_graph_edit", kwargs={"slug": tournament.slug, "league": league.pk}
+    )
 
 
 def own_graph(league):
@@ -294,3 +298,50 @@ def test_picking_another_document_takes_its_questions_and_drops_stale_wires(
         len(reply["removed_links"]),
         len(reply["notes"]),
     ) == (name, ["Text"], 1, 1)
+
+
+def test_the_list_has_a_row_for_a_single_league_too(host_client, tournament, ir_league, row):
+    page = host_client.get(tab_url(tournament))
+
+    [only] = page.context["rows"]
+    assert (only["league"], only["graph"], only["problems"], only["edit_url"]) == (
+        ir_league,
+        f"Library: {row.name} ({row.year}), not changed",
+        0,
+        tab_url(tournament, ir_league),
+    )
+
+
+def test_the_graph_column_says_whether_the_league_changed_its_graph(
+    host_client, tournament, ir_league, row
+):
+    graph = library.ensure_graph(ir_league)
+    words = []
+    for label in (None, "Renamed"):
+        if label:
+            graph.definition["nodes"][0]["label"] = label
+            graph.save()
+        words.append(host_client.get(tab_url(tournament)).context["rows"][0]["graph"])
+
+    assert words == [
+        f"Library: {row.name} ({row.year}) \u00b7 unchanged",
+        f"Library: {row.name} ({row.year}) \u00b7 changed since copied",
+    ]
+
+
+def test_the_check_column_counts_the_problems_of_the_graph(host_client, tournament, ir_league):
+    library.ensure_graph(ir_league)
+    ok = host_client.get(tab_url(tournament)).context["rows"][0]["problems"]
+    judged_document(ir_league, "Poster", "Look")  # no node in the graph for it yet
+
+    broken = host_client.get(tab_url(tournament)).context["rows"][0]["problems"]
+
+    assert (ok, broken) == (0, 1)
+
+
+def test_the_editor_names_the_league_and_links_back_to_the_list(host_client, tournament, ir_league):
+    page = host_client.get(tab_url(tournament, ir_league))
+
+    html = page.content.decode()
+    assert f"Scoring graph \u00b7 {ir_league.name}" in html
+    assert f'<a href="{tab_url(tournament)}">Scoring graph</a>' in html
