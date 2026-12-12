@@ -468,6 +468,7 @@ def _clash_items(league, stages, ctx, data) -> list[TodoItem]:
         out.append(
             ctx.item(
                 key=notice.key,
+                covers=notice.pair_keys,
                 league=league,
                 stage=stage,
                 phase=PHASE_STAGES + stage_index[stage.pk] * PHASE_STAGE_STEP + 8,

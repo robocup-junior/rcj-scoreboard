@@ -80,6 +80,9 @@ class TodoItem:
     #: What a not-ready item waits for, as the end of "held back until ...": "Swiss is over".
     waits_for: str = ""
     dismissed: bool = False
+    #: More keys the dismissal also stores. While every one of them is dismissed, the item stays
+    #: dismissed under a new key too (a clash notice that lost a clash the host had accepted).
+    covers: tuple[str, ...] = field(default=(), compare=False, repr=False)
     #: Belongs to the event's running (results), not to the set-up before it.
     during_event: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).
@@ -215,12 +218,17 @@ class TodoContext:
         return datetime.combine(self.tournament.start_date, time.min, tzinfo=self.tz)
 
     def item(self, **kwargs) -> TodoItem:
-        """A :class:`TodoItem` in this tournament's zone, dismissed if its key is."""
+        """A :class:`TodoItem` in this tournament's zone, dismissed if its key is, or if every key
+        it ``covers`` is."""
         done = kwargs.get("done", False)
+        covers = kwargs.get("covers", ())
         return TodoItem(
             tz=self.tz,
             # A setup step is never dismissed: the banner and the badge count it (V5-12).
-            dismissed=kwargs["key"] in self.dismissed
+            dismissed=(
+                kwargs["key"] in self.dismissed
+                or (bool(covers) and self.dismissed.issuperset(covers))
+            )
             and not done
             and not kwargs["key"].startswith("wizard:"),
             **kwargs,

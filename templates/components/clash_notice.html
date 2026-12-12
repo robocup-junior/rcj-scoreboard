@@ -1,5 +1,5 @@
 {# One clash notice (soccer/schedule/clash_notices.py, Q6-5): the same words, look and Resolve on the Calendar, a stage's Fixtures page, the referee planner and the Dashboard's to-do. Needs: notice, actionable (Resolve is shown). #}
-<div class="alert {% if notice.level == 'red' %}alert-danger{% else %}alert-warning{% endif %} d-flex flex-wrap gap-2 align-items-center clash-notice" role="status" data-clash-notice="{{ notice.kind }}">
+<div class="alert {% if notice.level == 'red' %}alert-danger{% else %}alert-warning{% endif %} d-flex flex-wrap gap-2 align-items-center clash-notice" data-clash-notice="{{ notice.kind }}">
   <span>{{ notice.text }}</span>
   {% if actionable %}<a class="btn btn-sm btn-outline-secondary" href="{{ notice.url }}">Resolve…</a>{% endif %}
 </div>

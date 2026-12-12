@@ -168,9 +168,12 @@
     if (!r.ok) throw new Error('checks ' + r.status);
     return r.json();
   }
+  let refreshes = 0; // after quick writes, only the newest answer is shown
   async function refreshNote() {
+    const mine = ++refreshes;
     try {
       const j = await fetchChecks(!!notices);
+      if (mine !== refreshes) return;
       $('[data-continue-note]').textContent = j.checks.length ? j.checks.length + ' thing' + (j.checks.length === 1 ? '' : 's') + ' to check before you continue' : '';
       const step = $('.fx2-step:nth-child(4)');
       if (step) { step.classList.toggle('is-done', !j.checks.length); step.classList.toggle('is-warn', !!j.checks.length); }

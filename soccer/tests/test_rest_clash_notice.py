@@ -13,6 +13,7 @@ from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import StageFactory, make_event_block
 from soccer.importance import ImportanceContext
+from soccer.models import Match
 from soccer.schedule import ripple
 from soccer.schedule import warnings as registry
 from soccer.schedule.autoplace import predict_autoplace
@@ -20,6 +21,7 @@ from soccer.schedule.clash_notices import clash_notices
 from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 from soccer.views.autoplace import _AutoplaceReport, _proposed_row
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -181,6 +183,40 @@ def test_a_new_earlier_clash_on_a_dismissed_later_match_comes_back(
 
     (again,) = clash_notices(tournament)
     assert again.matches == (second,)
+    assert "data-clash-notice" in _page(host_client, "tournament:calendar", slug=tournament.slug)
+
+
+def test_a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played(
+    host_client, clash, tournament, stage
+):
+    first, second = clash
+    third = scheduled_match(stage, start=at(tournament, 11), field=open_field(tournament))
+    fourth = scheduled_match(
+        stage, start=at(tournament, 11, 35), field=open_field(tournament), home_team=third.home_team
+    )
+    (notice,) = clash_notices(tournament)
+    assert notice.matches == (second, fourth)
+
+    def todo_post(name):
+        url = reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+        return host_client.post(url, {"key": notice.key})
+
+    todo_post("todo_dismiss")
+    with unlogged_writes("test setup: only the status matters, as if its result were in"):
+        Match.objects.filter(pk=first.pk).update(status=Match.Status.COMPLETED)
+
+    (left,) = clash_notices(tournament)
+    assert left.matches == (fourth,) and left.key != notice.key
+    assert "data-clash-notice" not in _page(
+        host_client, "tournament:calendar", slug=tournament.slug
+    )
+    assert [i.state for i in _todo(stage)] == ["dismissed"]
+
+    # Putting the old notice back is no longer possible by its key, so the host puts back the one
+    # that is left.
+    notice = left
+    todo_post("todo_restore")
+    assert [i.state for i in _todo(stage)] == ["open"]
     assert "data-clash-notice" in _page(host_client, "tournament:calendar", slug=tournament.slug)
 
 

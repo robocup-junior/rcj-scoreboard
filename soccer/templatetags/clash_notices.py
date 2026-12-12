@@ -24,7 +24,7 @@ def clash_notices(context, stage=None):
     if tournament is None or tournament.is_archived or not editable:
         return ""
     return format_html(
-        '<div class="clash-notices" data-clash-host>{}</div>',
+        '<div class="clash-notices" data-clash-host role="status">{}</div>',
         notices_html(tournament, editable, stage=stage),
     )
 

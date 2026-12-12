@@ -10,11 +10,11 @@ a clean schedule.
 from __future__ import annotations
 
 import datetime
-import zoneinfo
 from dataclasses import dataclass
 from itertools import combinations
 
 from core.calendar.hours import TournamentHours, tournament_days
+from core.models import tournament_tz
 from core.team_events.models import AVOID, TRY_TO_AVOID
 from core.team_events.service import field_event_spans, labelled_events, team_event_spans
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
@@ -192,7 +192,7 @@ def _outside_hours(tournament, matches) -> list[tuple[Match, str]]:
     """
     from soccer.schedule.slot_checks import open_hours_hint
 
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
     placed = [m for m in matches if m.field is not None]
     if not placed:
         return []

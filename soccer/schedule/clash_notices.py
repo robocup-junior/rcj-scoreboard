@@ -66,6 +66,16 @@ class ClashNotice:
         return f"league:{self.stage.league_id}:clash:{self.kind}:{self.stage.pk}:{digest}"
 
     @property
+    def pair_keys(self) -> tuple[str, ...]:
+        """One dismissal key per clash, stored with :attr:`key`: once a clash goes away (moved or
+        played), the rest of a dismissed notice gets a new key but stays dismissed."""
+        league = self.stage.league_id
+        return tuple(f"league:{league}:clash:{self.kind}:{a}-{b}" for a, b in sorted(self.pairs))
+
+    def is_dismissed(self, dismissed) -> bool:
+        return self.key in dismissed or dismissed.issuperset(self.pair_keys)
+
+    @property
     def due(self):
         return self.matches[0].scheduled_start
 
@@ -112,7 +122,8 @@ def clash_notices(tournament) -> list[ClashNotice]:
 
 def open_notices(tournament, league_ids, stage=None) -> list[ClashNotice]:
     """The notices of ``league_ids`` (of ``stage`` only, when given) whose to-do is not
-    dismissed: a host who dismissed it chose to live with these clashes."""
+    dismissed: a host who dismissed it chose to live with these clashes, also once some of them are
+    gone."""
     notices = [
         n
         for n in clash_notices(tournament)
@@ -122,7 +133,7 @@ def open_notices(tournament, league_ids, stage=None) -> list[ClashNotice]:
         return []
     dismissed = set(
         TodoDismissal.objects.filter(
-            tournament=tournament, key__in=[n.key for n in notices]
+            tournament=tournament, key__in=[k for n in notices for k in (n.key, *n.pair_keys)]
         ).values_list("key", flat=True)
     )
-    return [n for n in notices if n.key not in dismissed]
+    return [n for n in notices if not n.is_dismissed(dismissed)]
