@@ -126,7 +126,7 @@ class Setting:
 
         def number(key, choices, default):
             value = query.get(key, "")
-            return int(value) if value.isdecimal() and int(value) in choices else default
+            return next((choice for choice in choices if str(choice) == value), default)
 
         return cls(
             leagues=tuple(lg for lg in leagues if everything or lg.abbrev in asked),

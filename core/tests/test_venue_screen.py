@@ -128,9 +128,11 @@ def test_an_unknown_league_is_not_found_and_an_unknown_mode_rotates(
     assert _screen(client, public_tournament, "?mode=rotate&leagues=IR,XX").status_code == 404
     sideways = _screen(client, public_tournament, "?mode=sideways&leagues=IR")
     assert sideways.context["setting"].mode == "rotate"
-    # A digit that is not a decimal (a superscript two) takes the default, as any odd value does.
-    odd = _screen(client, public_tournament, "?leagues=IR&every=%C2%B2")
-    assert (odd.status_code, odd.context["setting"].seconds) == (200, 15)
+    # A digit that is not ASCII (a superscript two) or a number too long for int() takes the
+    # default, as any odd value does.
+    for odd in ("%C2%B2", "1" * 5000):
+        found = _screen(client, public_tournament, f"?leagues=IR&every={odd}")
+        assert (found.status_code, found.context["setting"].seconds) == (200, 15)
 
 
 def test_combined_shows_every_chosen_league_in_one_list_naming_each_row(
