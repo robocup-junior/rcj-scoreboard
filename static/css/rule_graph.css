@@ -1,7 +1,12 @@
-/* The rule graph editor (templates/rescue/rule_set_editor.html): palette and problems beside the canvas. */
-.rg-workspace { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 900px) { .rg-workspace { grid-template-columns: minmax(0, 1fr); } .rg-main { order: -1; } } /* stacked: the canvas first */
-.rg-side, .rg-main { min-width: 0; }
+/* The rule graph editor (templates/rule_graph/editor.html): the toolbar above the canvas, the canvas, the problem list. */
+.rg-workspace { min-width: 0; margin-bottom: 16px; }
+/* Toolbar above the canvas: add menus and Duplicate on the left, the view tools and the problem count on the right; the right cluster wraps under on narrow screens. */
+.rg-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
+.rg-toolbar-left, .rg-toolbar-right, .rg-palette { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rg-toolbar-right { margin-left: auto; justify-content: flex-end; }
+.rg-info { width: min(420px, 80vw); }
+.rg-info .rg-legend { margin: 4px 0 0; }
+.rg-problem-jump { white-space: nowrap; }
 .rg-canvas { position: relative; height: max(70vh, 28rem); min-height: 12rem; min-width: 18rem; resize: both; overflow: hidden; touch-action: pan-y; border: 1px solid var(--line); border-radius: 8px; background-color: var(--surface); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px; cursor: grab; } /* a viewport: it never scrolls; one finger scrolls the page, two pan and pinch */
 .rg-view { position: absolute; inset: 0; overflow: hidden; overflow: clip; } /* clip, not hidden: nothing may scroll it, not even a focused node */
 .rg-zoom-pct { min-width: 4.2rem; font-variant-numeric: tabular-nums; }
@@ -27,12 +32,16 @@ tr.rg-changed { outline: 0; }
 .rg-rows td[data-kind=rows] { grid-column: 1 / -1; } /* options of a choice: a block of its own under the row */
 .rg-rows td[data-kind=text], .rg-rows td[data-kind=select] { grid-column: span 2; } /* names, keys and kinds get two tracks: a whole sentence fits */
 .rg-dialog::backdrop { background: rgb(44 26 16 / 40%); }
-/* Palette */
-.rg-palette-title { margin: 10px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
-.rg-palette-group:first-child .rg-palette-title { margin-top: 0; }
-.rg-palette-items { display: flex; flex-wrap: wrap; gap: 6px; }
-.rg-chip { border-left: 4px solid var(--c); text-align: left; }
-.rg-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 12px 0 0; font-size: 12px; color: var(--ink-2); }
+/* Palette: one menu button per node group; the menu is a popover with a row per type */
+.rg-group-button[aria-expanded=true] { background: var(--line); }
+.rg-menu { margin: 0; inset: auto; width: min(300px, calc(100vw - 16px)); max-height: min(70vh, 32rem); overflow-y: auto; padding: 4px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 20px rgb(44 26 16 / 18%); }
+.rg-menu.is-dragging { pointer-events: none; opacity: .4; }
+.rg-chip { display: block; width: 100%; padding: 6px 10px; border: 0; border-left: 4px solid var(--c); border-radius: 4px; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.rg-chip:hover, .rg-chip:focus-visible { background: var(--surface-2, var(--line)); }
+.rg-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rg-chip-name { display: block; font-size: 13px; font-weight: 600; }
+.rg-chip-blurb { display: block; font-size: 11.5px; line-height: 1.35; color: var(--ink-2); }
+.rg-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 12px; color: var(--ink-2); }
 .rg-swatch { display: inline-block; width: 14px; height: 4px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
 /* Canvas: nodes over an SVG layer of links */
 .rg-inner { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; user-select: none; } /* moved and scaled by rule_graph_view.js */

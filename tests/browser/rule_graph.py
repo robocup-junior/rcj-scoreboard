@@ -84,6 +84,33 @@ def stripped(draft: dict) -> dict:
     return draft
 
 
+def open_group(page, label: str):
+    """Open the palette menu that holds the node type called ``label``; returns the menu."""
+    group = page.evaluate(
+        "(l) => Object.values(RuleGraph.palette.types).find((t) => t.label === l).group", label
+    )
+    button = page.locator("[data-rg-palette]").get_by_role("button", name=group, exact=True)
+    if button.get_attribute("aria-expanded") != "true":
+        button.click()
+    menu = page.locator("#" + button.get_attribute("aria-controls"))
+    menu.wait_for(state="visible")
+    return menu
+
+
+def palette_row(page, label: str):
+    """The palette button of a node type, its menu opened first (a one-type group is a plain button)."""
+    plain = page.locator("[data-rg-palette] > button.rg-chip-single").filter(has_text=label)
+    if plain.count():
+        return plain.first
+    return open_group(page, label).get_by_role("button", name=label, exact=True)
+
+
+def add_from_palette(page, label: str) -> str:
+    """Add a node of the type called ``label`` through its palette menu; returns the new node's id."""
+    palette_row(page, label).click()
+    return graph(page)["nodes"][-1]["id"]
+
+
 def node(node_id: str):
     """A node's element; ids may hold a dot, which a #id selector cannot."""
     return f'[id="rg-node-{node_id}"]'

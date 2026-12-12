@@ -37,41 +37,45 @@
   </div>
 
   <div class="rg-workspace">
-    <div class="rg-side">
-      {% card title="Add a node" id="rg-palette-card" %}
-        <p class="card-intro">Click a kind of node, or drag it onto the canvas, to add it. Double-click a node, or press Enter on it, to change its settings. Then wire it to the others.</p>
-        <div id="rg-palette" data-rg-palette></div>
-      {% endcard %}
-      {% card title="Problems" id="rg-problems-card" %}
-        <p class="mb-2" id="rg-problem-count" aria-live="polite">{% if problems %}{{ problems|length }} problem{{ problems|length|pluralize }}{% else %}No problems{% endif %}</p>
-        <ul class="list-unstyled mb-0" aria-label="Problems" id="rg-problems" data-rg-problems>
-          {% for p in problems %}<li class="rg-problem is-{{ p.level }}" data-level="{{ p.level }}">{% if p.nodes %}<button type="button" class="btn btn-sm btn-link text-start" data-rg-problem data-node="{{ p.nodes.0 }}"{% if p.links %} data-link="{{ p.links.0 }}"{% endif %}{% if p.field %} data-field="{{ p.field }}"{% endif %}>{{ p.message }}</button>{% else %}{{ p.message }}{% endif %}</li>{% endfor %}
-        </ul>
-      {% endcard %}
-    </div>
-    <div class="rg-main">
-      {% card title="Rules" id="rg-canvas-card" %}
-        <p class="card-intro">{% block canvas_inputs %}Inputs on the left are what the judge records; they flow through calculations into the Final score.{% endblock %}</p>
-        <details class="mb-2 small">
-          <summary>Mouse and keyboard</summary>
-          <p class="mb-0 mt-1">Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Drag the canvas's bottom-right corner to resize it; dragged wider than this card, it widens the card too, up to the window.</p>
-        </details>
-        <div class="mb-2 d-flex flex-wrap gap-2 align-items-center">
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-full aria-pressed="false">Full width</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button>
-          <span class="d-inline-flex gap-1" role="group" aria-label="Zoom">
+    {% card title="Rules" id="rg-canvas-card" %}
+      <p class="card-intro">{% block canvas_inputs %}Inputs on the left are what the judge records; they flow through calculations into the Final score.{% endblock %}</p>
+      <div class="rg-toolbar" data-rg-toolbar>
+        <div class="rg-toolbar-left" role="group" aria-label="Add a node">
+          <span class="rg-palette" id="rg-palette" data-rg-palette></span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>
+        </div>
+        <div class="rg-toolbar-right">
+          <span class="d-inline-flex gap-1" role="group" aria-label="View">
             <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-out aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
             <button type="button" class="btn btn-sm btn-outline-secondary rg-zoom-pct" data-rg-zoom-pct title="Reset to 100% (0)">100%</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-in aria-label="Zoom in" title="Zoom in (+)">+</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-fit title="Show the whole graph">Fit</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-tidy title="Put the nodes in columns, left to right (Ctrl+Z undoes it)">Tidy up</button>
           </span>
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-full aria-pressed="false">Full width</button>
+          <details class="info-tip">
+            <summary aria-label="About the editor" title="About the editor">i</summary>
+            <div class="info-tip-body rg-info">
+              <strong>Mouse and keyboard</strong>
+              <p class="mb-2">Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Add a node from the menus above (click it, or drag it onto the canvas), then wire it to the others. Drag the canvas's bottom-right corner to resize it.</p>
+              <strong>Links</strong>
+              <ul class="rg-legend list-unstyled" aria-label="Link types" data-rg-legend></ul>
+            </div>
+          </details>
+          <button type="button" class="btn btn-sm btn-outline-secondary rg-problem-jump" data-rg-problems-jump title="Go to the problem list"><span id="rg-problem-count" aria-live="polite">{% if problems %}{{ problems|length }} problem{{ problems|length|pluralize }}{% else %}No problems{% endif %}</span><span aria-hidden="true"> &darr;</span></button>
         </div>
-        <div id="rg-canvas" class="rg-canvas" data-rg-canvas{% if start_full %} data-rg-start-full{% endif %} tabindex="0" aria-label="Rule graph"></div>
-        <noscript><div class="alert alert-warning mt-2" role="status">The graph editor needs JavaScript.</div></noscript>
-      {% endcard %}
-    </div>
+      </div>
+      <div id="rg-canvas" class="rg-canvas" data-rg-canvas{% if start_full %} data-rg-start-full{% endif %} tabindex="0" aria-label="Rule graph"></div>
+      <noscript><div class="alert alert-warning mt-2" role="status">The graph editor needs JavaScript.</div></noscript>
+    {% endcard %}
   </div>
+
+  {% card title="Problems" id="rg-problems-card" %}
+    <ul class="list-unstyled mb-0" aria-label="Problems" id="rg-problems" data-rg-problems tabindex="-1">
+      {% for p in problems %}<li class="rg-problem is-{{ p.level }}" data-level="{{ p.level }}">{% if p.nodes %}<button type="button" class="btn btn-sm btn-link text-start" data-rg-problem data-node="{{ p.nodes.0 }}"{% if p.links %} data-link="{{ p.links.0 }}"{% endif %}{% if p.field %} data-field="{{ p.field }}"{% endif %}>{{ p.message }}</button>{% else %}{{ p.message }}{% endif %}</li>{% endfor %}
+    </ul>
+  {% endcard %}
 
   {% block editor_extra %}{% endblock %}
 

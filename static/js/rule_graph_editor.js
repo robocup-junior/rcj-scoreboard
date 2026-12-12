@@ -253,6 +253,15 @@
     });
   }
 
+  // The toolbar's "N problems" button takes the keyboard to the Problems card under the canvas.
+  var jump = document.querySelector("[data-rg-problems-jump]");
+  if (jump && list) {
+    jump.addEventListener("click", function () {
+      list.focus({ preventScroll: true });
+      list.scrollIntoView({ block: "nearest", behavior: "instant" });
+    });
+  }
+
   // ---- leaving with unsaved changes --------------------------------------------------------
   form.addEventListener("submit", function () { submitting = true; });
   window.addEventListener("beforeunload", function (event) {

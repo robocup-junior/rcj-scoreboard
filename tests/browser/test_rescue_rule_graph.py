@@ -39,8 +39,7 @@ def test_a_node_is_added_from_the_palette_with_the_keyboard(host_page, smoke):
     rg.open_editor(page, smoke)
     before = len(rg.graph(page)["nodes"])
     problem_count = page.locator("#rg-problem-count").inner_text()
-    chip = page.get_by_role("button", name="Round", exact=True)
-    chip.focus()
+    rg.palette_row(page, "Round").focus()
     page.keyboard.press("Enter")
     graph = rg.graph(page)
     assert len(graph["nodes"]) == before + 1
@@ -371,14 +370,14 @@ def test_the_canvas_size_is_kept_across_reloads_and_resets(host_page, smoke):
     page.evaluate(
         "() => { const c = document.getElementById('rg-canvas'); c.style.width = '640px'; c.style.height = '420px'; }"
     )
-    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size') !== null")
+    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size:2') !== null")
     page.reload()
     page.wait_for_function("window.RuleGraph")
     canvas = page.locator("#rg-canvas")
     expect(canvas).to_have_css("height", "420px")
     expect(canvas).to_have_css("width", "640px")
     page.get_by_role("button", name="Default size").click()
-    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size')") is None
+    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size:2')") is None
     assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
     page.reload()
     page.wait_for_function("window.RuleGraph")
@@ -405,7 +404,7 @@ def test_the_editor_widens_to_the_window_and_resets(host_page, smoke):
     wide = _widths(page)
     assert wide["workspace"] > normal["page"] + 100
     assert wide["overflow"] == 0
-    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size') !== null")
+    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size:2') !== null")
     page.reload()
     page.wait_for_function("window.RuleGraph")
     assert _widths(page)["workspace"] == wide["workspace"]
@@ -417,7 +416,7 @@ def test_the_editor_widens_to_the_window_and_resets(host_page, smoke):
     page.set_viewport_size({"width": 1920, "height": 1000})
     page.get_by_role("button", name="Default size").click()
     assert _widths(page)["workspace"] == normal["page"]
-    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size')") is None
+    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size:2')") is None
 
 
 def test_dragging_the_canvas_wider_than_the_card_widens_the_card(host_page, smoke):
@@ -433,7 +432,9 @@ def test_dragging_the_canvas_wider_than_the_card_widens_the_card(host_page, smok
     assert _widths(page)["overflow"] == 0
     # The card now gives the canvas that width, so it takes the card's width again.
     assert page.evaluate("document.getElementById('rg-canvas').style.width") == ""
-    page.wait_for_function("(JSON.parse(localStorage.getItem('rcj:rule-graph:size')) || {}).ww > 0")
+    page.wait_for_function(
+        "(JSON.parse(localStorage.getItem('rcj:rule-graph:size:2')) || {}).ww > 0"
+    )
     page.get_by_role("button", name="Default size").click()
     assert _widths(page)["workspace"] == normal["page"]
 

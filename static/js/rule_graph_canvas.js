@@ -6,7 +6,10 @@
 // direction or type while dragging. What it adds on RuleGraph:
 //   RuleGraph.addNode(type, centre)  add a node of that palette type (defaults from the catalogue), select it
 //                                and return its id; it opens no pop-up. centre is a graph point to centre it on;
-//                                without it the node goes to the nearest free spot to the middle of the view
+//                                without it the node goes one column right of the selected node, else to the
+//                                nearest free spot to the middle of the view
+//   RuleGraph.tidy()             put every node in its column (left to right), one undo step, then fit the view
+//                                (the toolbar's [data-rg-tidy]); nothing is ever moved without being asked
 //   RuleGraph.say(text, bad)     write to the live region beside the canvas
 // A click selects a node or link (Shift/Ctrl/Cmd adds to the selection, a click on the empty canvas
 // clears it). It calls RuleGraph.open(kind, id) on a double click or Enter, and removes the selection
@@ -396,15 +399,9 @@
     return { x: ax, y: ay };
   }
 
-  // A layered layout for nodes that have no position yet, like GraphBuilder.layout: inputs on the
-  // left, one column per step towards the Final score. Nodes that sit among placed ones take a free spot.
-  function layout(graph) {
-    var loose = graph.nodes.filter(function (n) { return !n.pos; });
-    if (!loose.length) return false;
-    if (loose.length < graph.nodes.length) {
-      loose.forEach(function (n) { n.pos = freeSpot(graph, estimate(n), { x: 24, y: 24 }); });
-      return true;
-    }
+  // The column of each node: longest path from the inputs; an input (or constant) sits in the column just left of
+  // its first user, so its wire stays short.
+  function depths(graph) {
     var depth = {};
     var visiting = {};
     var depthOf = function (id) {
@@ -415,22 +412,65 @@
       depth[id] = feeders.length ? 1 + Math.max.apply(null, feeders.map(function (l) { return depthOf(l.from.node); })) : 0;
       return depth[id];
     };
-    // Inputs and constants as late as their first user allows, so a wire stays short.
     graph.nodes.forEach(function (n) { depthOf(n.id); });
     graph.nodes.slice().sort(function (a, b) { return depth[b.id] - depth[a.id]; }).forEach(function (n) {
       var users = graph.links.filter(function (l) { return l.from.node === n.id; });
       var fed = graph.links.some(function (l) { return l.to.node === n.id; });
       if (!fed && users.length) depth[n.id] = Math.min.apply(null, users.map(function (l) { return depth[l.to.node]; })) - 1;
     });
+    return depth;
+  }
+
+  // Columns left to right; inside a column the nodes keep their current order (by y, then x), so a second
+  // pass over its own result changes nothing.
+  function columns(graph, nodes, height) {
+    var depth = depths(graph);
     var top = {};
-    graph.nodes.forEach(function (n) {
+    nodes.slice().sort(function (a, b) {
+      var pa = a.pos || { x: 0, y: 0 };
+      var pb = b.pos || { x: 0, y: 0 };
+      return depth[a.id] - depth[b.id] || pa.y - pb.y || pa.x - pb.x || graph.nodes.indexOf(a) - graph.nodes.indexOf(b);
+    }).forEach(function (n) {
       var d = depth[n.id];
       var y = top[d] || 0;
       n.pos = { x: d * LAYER_DX, y: y };
-      top[d] = y + estimate(n) + GAP;
+      top[d] = y + height(n) + GAP;
+    });
+  }
+
+  // Positions for the nodes that have none. A graph with no positions at all is laid out in columns; nodes
+  // that join a placed graph go by depth: one column right of the node that feeds them, else one left of the
+  // node that uses them, at a free spot.
+  function layout(graph) {
+    var loose = graph.nodes.filter(function (n) { return !n.pos; });
+    if (!loose.length) return false;
+    if (loose.length === graph.nodes.length) {
+      columns(graph, graph.nodes, estimate);
+      return true;
+    }
+    var depth = depths(graph);
+    loose.forEach(function (n) {
+      var feeder = graph.links.map(function (l) { return l.to.node === n.id ? findNode(graph, l.from.node) : null; })
+        .filter(function (m) { return m && m.pos; })[0];
+      var user = graph.links.map(function (l) { return l.from.node === n.id ? findNode(graph, l.to.node) : null; })
+        .filter(function (m) { return m && m.pos; })[0];
+      var want = feeder ? { x: feeder.pos.x + LAYER_DX, y: feeder.pos.y }
+        : user ? { x: user.pos.x - LAYER_DX, y: user.pos.y }
+        : { x: depth[n.id] * LAYER_DX, y: 24 };
+      n.pos = freeSpot(graph, estimate(n), want);
     });
     return true;
   }
+
+  // Tidy up: every node into its column, one undo step, then the whole graph in view.
+  RG.tidy = function () {
+    var before = {};
+    RG.state.graph.nodes.forEach(function (n) { if (n.pos) before[n.id] = { x: n.pos.x, y: n.pos.y }; });
+    RG.history.moved(before);
+    RG.update(function (graph) { columns(graph, graph.nodes, function (n) { return boxOf(n).h; }); });
+    RG.view.fit(true);
+    say("Put " + plural(RG.state.graph.nodes.length, "node") + " in columns, left to right.");
+  };
 
   RG.addNode = function (type, centre) {
     var spec = types[type];
@@ -448,6 +488,8 @@
     RG.update(function (graph) {
       var c = centre || RG.view.centre();
       var want = { x: c.x - NODE_W / 2, y: c.y - height / 2 };
+      var near = !centre && RG.state.selection.kind === "node" ? findNode(graph, RG.state.selection.id) : null;
+      if (near && near.pos) want = { x: near.pos.x + LAYER_DX, y: near.pos.y }; // beside the selected node, one column right
       node.pos = centre ? { x: Math.max(0, Math.round(want.x)), y: Math.max(0, Math.round(want.y)) } : freeSpot(graph, height, want);
       graph.nodes.push(node);
     });
@@ -806,6 +848,8 @@
   }
 
   // ---- start ------------------------------------------------------------------------------------
+  var tidy = document.querySelector("[data-rg-tidy]");
+  if (tidy) tidy.addEventListener("click", function () { RG.tidy(); });
   RG.on("change", render);
   RG.on("problems", function () { render(); separate(); });
   RG.on("select", applySelection);

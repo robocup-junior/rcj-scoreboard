@@ -26,9 +26,8 @@ def test_the_palette_offers_only_scoring_nodes_and_a_changed_setting_is_saved(ho
     page = host_page
     open_editor(page, smoke, league)
 
-    palette = page.locator("#rg-palette")
-    expect(palette.get_by_role("button", name="Median", exact=True)).to_be_visible()
-    expect(palette.get_by_role("button", name="Tick", exact=True)).to_have_count(0)
+    expect(rg.palette_row(page, "Median")).to_be_visible()
+    expect(page.locator("[data-rg-palette] .rg-chip", has_text="Tick")).to_have_count(0)
 
     trim = next(n for n in rg.graph(page)["nodes"] if n["type"] == "trim")
     dialog = rg.open_pop_up(page, trim["id"])

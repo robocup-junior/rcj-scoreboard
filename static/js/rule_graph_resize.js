@@ -1,4 +1,4 @@
-// The rule graph editor's size (templates/rescue/rule_set_editor.html). The browser's own bottom-right
+// The rule graph editor's size (templates/rule_graph/editor.html). The browser's own bottom-right
 // resize handle on the canvas (rule_graph.css) sets its inline width and height. Dragging it wider than
 // the card has room for widens the whole workspace (card and side column) with it, up to the window;
 // "Full width" [data-rg-size-full] takes the whole window at once, and "Default size" [data-rg-size-reset]
@@ -10,7 +10,7 @@
   var canvas = document.querySelector("[data-rg-canvas]");
   var ws = document.querySelector(".rg-workspace");
   if (!canvas || !ws) return;
-  var KEY = "rcj:rule-graph:size";
+  var KEY = "rcj:rule-graph:size:2"; // 2: sizes stored for the old, narrower canvas (beside the palette) are dropped
   var full = document.querySelector("[data-rg-size-full]");
   var reset = document.querySelector("[data-rg-size-reset]");
   var wide = 0;       // the workspace's own width in px, 0 for the page's width
@@ -55,6 +55,7 @@
     } catch (e) { /* the size just is not remembered */ }
   }
 
+  try { localStorage.removeItem("rcj:rule-graph:size"); } catch (e) { /* nothing to drop */ }
   try {
     var saved = JSON.parse(localStorage.getItem(KEY));
     if (saved) {
