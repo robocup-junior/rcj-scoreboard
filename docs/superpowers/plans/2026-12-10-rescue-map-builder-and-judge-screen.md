@@ -13,11 +13,11 @@ Every slice is one PR, stacked on #595 (`feat/rescue-rules-graph`) and on the sl
       ├─ S1 layout + element types ─┘                          ├─► S4 Judge screen tab (4a pages, 4b elements, 4c templates)
       │                                                        └─► S5 run list + start ─► S6 scoring ─► S7 summary + server check ─► S8 offline ─► S12 cutover
       ├─ R1 rule change re-scores every run (audit trail)   (independent)
-      └─ P1 public designers (Line, Maze)   (independent of S*, needs M1 for Maze)
-      └─ P2a worlds on a Simulation stage ─► P2b Erebus bundle + bridge
+      └─ round 7: F1 map format + victims ─► B1 Maze builder, B2 Line builder ─► B3 shared editing ─► P1 public /service/ builders
+         (P2 Simulation worlds and the Erebus bundle: dropped)
 ```
 
-M1, R1 and P1 only need #595 and can start at once. S3 and S4 can be built in parallel after S2. S5 needs S2 only. Until S12 the three old judge screens keep working (S2 adds the new path next to the old one; parity tests prove both score alike).
+M1 and R1 only need #595 and can start at once; the round 7 slices follow S3. S3 and S4 can be built in parallel after S2. S5 needs S2 only. Until S12 the three old judge screens keep working (S2 adds the new path next to the old one; parity tests prove both score alike).
 
 ## S0. Dropped
 
@@ -161,35 +161,69 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 
 **Size.** Large. **Depends on** S7.
 
-## P1. Public map designers (`/service/`)
+## Round 7 slices: map builders, second round
 
-**Goal.** The old CMS's `/service`: map designers reachable without login, as the committee asked.
+Spec: "Round 7" (D38 to D52) and its open questions. Prehistoriq [Shape 23](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/23). These slices extend S3 (the builder built in #666): they stay in #666 and are built after the organizer approves the spec's open questions. Order: **F1, then B1 and B2 in parallel, then B3, then P1.**
 
-**Adds.** `core` public route group `service/` (`rescue/public/views.py`, `templates/rescue/public/service_home.html`): the landing page, **our Line and Maze builders first**, then the Simulation world editor (served by us, P2b; a link to the committee's site until it is built). The Line and Maze builders get a **public mode** (the main point of this slice): Geometry and the Elements palette of the committee's standard element types, read only (no rule set, so no custom types or inputs), the map kept in the browser (`localStorage`), import / export JSON (CMS compatible), PNG, scoresheet PDF where it exists (`map_render.py`); the Maze overlay shows the computed linear / floating (M1). The editors' JS reads and writes the definition through a small adapter (`form hidden field` in a tournament, `localStorage` in public mode). Nothing is stored on the server for anonymous use.
+```
+F1 own map format + element attributes + victims Smiley / Cognitive
+   |-- B1 Maze builder: edge walls, auto border, inspector, ring generator, computed attribute
+   |-- B2 Line builder: tile set + tile editor, attributes, evacuation-zone walls
+        \-- B3 Erebus-derived editing (undo, selection tools, tour), shared by B1 and B2
+             \-- P1 public /service/ builders (no rule set, nothing stored)
+```
 
-**Tests.** The public pages render without login; import a CMS JSON and export it unchanged for the built-in kinds; a refresh keeps the map; no write endpoint is reachable anonymously.
+### F1. The map format, element attributes, Smiley and Cognitive
 
-**Size.** Medium. **Depends on** #595 (M1 for the Maze overlay).
+**Goal.** One map document for Line and Maze (`rcj-rescue-map` v1), element types that carry attributes and flags, and the victim kinds of Maze 2026 (spec D38, D40 to D43, D47, D51, D52).
 
-## P2. Simulation worlds
+**Adds.** `rescue/maps/format.py` (read, validate, canonicalize, export; refuses what breaks the shape with a sentence; keeps unknown types and attributes), `rescue/maps/rings.py` (`rings_state`, `ring_pattern`: the rings rule and the generator's pure core), the `attributes` and `flags` of an element type in `rescue/rules/layout/element_types.py` and `check.py` (an attribute of an unknown kind is a Note; a victim type must give every map-side field of its list), the starter's Maze victim types `smiley` and `cognitive` (S1's `phi`, `psi`, `omega` removed), the standard set for a map with no rule set (`standard_types()`), `maze_linear.recalculate(definition, types)` reading the `virtual_wall` flag.
 
-**Goal.** A Simulation stage owns worlds; a run may name one (optional); the judge screen stays panel only and shows the world's name. The editor is **served by us, unmodified** (spec D33): P2a does not need it; P2b serves it and waits for the maintainers to settle the repository licence.
+**Removes.** `normalize_line_map_definition` and `normalize_maze_map_definition`, `RESCUE_MAZE_VICTIM_*` (PHI, PSI, OMEGA, the legacy letters), the CMS import forms and the CMS export view, the `PHI/PSI/OMEGA` option of the maze editor, victim rows keyed by letter in `rescue/judge/rows.py` and `rescue/rules/adapters/maze.py` (the adapters read the new model through a small accessor; they go at S12). Stored demo maps are not converted (D52).
 
-### P2a. Worlds on a Simulation stage
+**Tests.** Format: a map round-trips unchanged for Line and Maze; each refusal; unknown types and attributes survive; a fixture of all 3,125 ring patterns gives the same state in Python and JavaScript; `ring_pattern` for each state sums right and Fake sums to none; the Black tile flag decides the linear / floating answer and a type with the flag off does not (the 70 M1 fixtures still pass with the standard flags); a victim type that declares no `tile_kind` stores none; judge rows (S2) for Smiley and Cognitive, parity with the old path adapted to the new model.
 
-**Adds.** The Simulation stage type owns worlds (`MAP_STAGE_TYPES` includes it; `RescueMap.definition` holds the Erebus map JSON with its `rules` year); a Worlds list and a World page: name, rules year, `Download JSON`, "Used by N runs", locked once runs are judged, **Upload world** (JSON exported from the Erebus editor; server-side validation of shape and size only); runs of a Simulation stage may name a world (optional); the judge screen shows its name. Until P2b, `/service/` links to https://world.erebus.rcj.cloud/.
+**Acceptance.** A Maze map saved and exported and imported again is equal; no PHI, PSI or OMEGA left in the repository (a search for the three names finds only the rules' own citations); `rescue` tests green.
 
-**Tests.** Upload a world and name it on a run; a locked world refuses changes; a Simulation run keeps working without a world; an invalid file is refused with a message.
+**Size.** Large. **Depends on** S1, S2, M1.
 
-**Size.** Medium. **Depends on** #595.
+### B1. Maze builder after the Erebus editor
 
-### P2b. Serve and embed the Erebus editor
+**Goal.** Spec "Maze builder after the Erebus editor" (D39 to D44).
 
-**Adds.** 1. **Upstream first**: a *host mode* pull request to robocup-junior/erebus-world-editor (`?host=1`: `erebus:ready`, `erebus:load`, `erebus:changed`, `erebus:export`); until it merges the bundle is built from a fork pinned by commit. 2. `scripts/build_erebus.sh` builds the editor (`npm ci && npx vite build --base ./`) into `static/erebus/` (not committed; built in the Docker image and CI), served under `/service/simulation/` with the editor's cache headers; a visible "Source and licence" link (AGPL-3.0-or-later) and the pinned source commit. 3. The public page embeds the bundle; the World page embeds it with `Save to this stage`, `Duplicate`, `Download .wbt`. 4. Licence note in the repository docs and the About page; this repository's own licence is settled with the committee before any code is combined.
+**Adds.** `static/js/rescue_map_model.js` (the map model, the twin of `format.py`), `rescue_map_edges.js` (grid, edge walls, automatic border, wall tool with drag and Shift to erase), `rescue_map_inspector.js` (the docked inspector drawn from `attributes`), `rescue_cognitive_rings.js` (the rings control and the generator), the tools Wall, Tile, Element, Select (move, copy, paste, rotate, delete) on the existing Maze editor template; the overlay of M1 only for types that declare `tile_kind`; the checks of the spec (victim on an edge facing a coloured tile, a stair, a ramp or a speed bump is a Must fix). The editors' old JS (`rescue_maze_map_editor.js`) shrinks or goes; no file over 1,000 lines.
 
-**Tests.** Browser: open the bundle, load a world through the bridge, change it, `Save to this stage` stores JSON, reopen shows it; locked world; the `.wbt` download comes from the editor.
+**Tests.** Unit: the checks in `rescue/maps/checks.py`; the placement rules (shared fixture with the browser). Browser (only what a browser sees): draw and erase a wall by drag, the border cannot be erased, set a Smiley's state, generate a Harmed target and read its state, change a ring by hand and watch the state follow, a rule set without `tile_kind` shows no Floating hatching, keyboard path, locked map.
 
-**Size.** Large (integration and build). **Depends on** P2a and the maintainers settling the repository licence (spec, Licence of the served Erebus bundle).
+**Size.** Large. **Depends on** F1.
+
+### B2. Line builder: tile set, tile editor, evacuation walls
+
+**Goal.** Spec "Line builder: elements and a tile editor" (D45, D46).
+
+**Adds.** `RescueTileDesign` (per stage, folded into rescue `0001_initial`), the standard tile set as read-only image designs with the attributes the tiles carry today, `static/js/rescue_tile_editor.js` and `templates/rescue/tile_editor.html` (the drawing area: pen, line, arc, polyline, eraser, grid snap, mirror, rotate, undo, redo; strokes stored, rendered by the builder and the PNG export), the attribute list on a design from the rule set's tile-level types, designs embedded in the map file, the edge-wall tool on evacuation-zone edges (shared with B1), the Line checks.
+
+**Tests.** Unit: a stroke document renders the same size and round-trips; the attribute list of a design follows the rule set (add a `ticks` tile type: a line appears); a design's attributes reach the Line rows (S2) and the stretch counts; walls outside the zone are refused. Browser: draw a tile, place it, see its attribute count change the card; undo; the evacuation walls.
+
+**Size.** Large. **Depends on** F1 (the standard set and the model); the wall tool from B1.
+
+### B3. Erebus-derived editing
+
+**Goal.** The editing comforts the spec takes from the Erebus World Editor (D49) in one shared module for both builders: undo and redo of every edit as one stack, selection tools, keyboard shortcuts, a guide / tour. **Tests.** Unit: the undo stack; browser: a shortcut and undo across a wall draw and a placement. **Size.** Medium. **Depends on** B1, B2 (it can start on B1).
+
+## P1. Public map builders (`/service/`)
+
+**Goal.** Shape 23: pick Line or Maze and build, with no login, no rule set and nothing stored on the server (spec D47, D48).
+
+**Adds.** The public route group `service/` (`rescue/public/views.py`, `templates/rescue/public/service_home.html`): the landing page with the two builders and a link to https://world.erebus.rcj.cloud/ for Simulation; the **same builder code** as the tournament editors on a map model in the browser, with the standard palette and no rule set; Export and Import of `rcj-rescue-map` JSON; the last map kept in `localStorage` with a leave warning (a call, spec open question 7); PNG and scoresheet PDF where `map_render.py` has them. A stage's Maps page imports a file and links its elements to the stage's rule set by type id.
+
+**Tests.** The public pages render without login; no write endpoint is reachable anonymously (add the routes to `core/tests/access_matrix_declarations.py`); a map exported from the public builder imports into a stage and its links fill in from the rule set; unknown types stay "not linked".
+
+**Size.** Medium. **Depends on** F1, B1 (Maze), B2 (Line).
+
+## P2. Dropped
+
+Simulation worlds, serving the Erebus bundle and the host-mode bridge (P2a, P2b) are dropped (spec D33, D50). Simulation has no rule set and no map builder; its run keeps the typed score and time, and its rule sets are removed in a separate PR.
 
 ## S12. Cutover and cleanup
 
