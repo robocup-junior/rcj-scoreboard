@@ -20,10 +20,9 @@ from rescue.tests.factories import (
     RescueRunFactory,
 )
 from rescue.tests.judging_simulation_helpers import _judge_url
-from rescue.tests.maze_map_editor_helpers import _editor_post_data
+from rescue.tests.maze_map_editor_helpers import _document_post_data, maze_document
 from rescue.tests.views_helpers import (
     _cms_map_definition,
-    _cms_maze_map_definition,
     _edit_version,
     _map_editor_url,
     _maps_url,
@@ -81,7 +80,7 @@ def test_maze_map_editor_save(client):
     _login(client, tournament)
     response = client.post(
         _map_editor_url(tournament, stage.league, stage, map_),
-        _editor_post_data(_cms_maze_map_definition(), name=""),
+        _document_post_data(maze_document(), name=""),
     )
     assert_not_saved(response, "id_name")
 

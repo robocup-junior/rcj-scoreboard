@@ -4,6 +4,9 @@
 import json
 
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
+from rescue.maps import format as map_format
+from rescue.rules import library
+from rescue.rules.models import RescueStageRules
 from rescue.tests.views_helpers import _run_stage
 
 
@@ -25,3 +28,65 @@ def _editor_post_data(definition, **overrides):
     }
     data.update(overrides)
     return data
+
+
+def maze_document(*, size=(3, 1, 1), start=(0, 0, 0), walls=(), placed=(), tiles=(), **extra):
+    """A Maze map document (``rcj-rescue-map``) with every tile open to its neighbours.
+
+    ``walls``: ``(x, y, z, "north" | "west")``; ``placed``: ``(type, x, y, z[, edge[, attrs]])``;
+    ``tiles``: ``(x, y, z, stairs_to)``."""
+    elements = []
+    for type_, x, y, z, *more in placed:
+        edge, attrs, *_ = [*more, None, None]
+        elements.append(
+            {
+                "id": f"{type_}@{x},{y},{z}#{edge or 0}",
+                "type": type_,
+                "tile": [x, y, z],
+                **({"edge": edge} if edge else {}),
+                "attrs": attrs or {},
+            }
+        )
+    return map_format.read(
+        {
+            "format": map_format.FORMAT,
+            "version": map_format.VERSION,
+            "league": "maze",
+            "name": "Maze Final",
+            "duration": 480,
+            "finished": True,
+            "size": dict(zip(("width", "length", "floors"), size, strict=True)),
+            "start": dict(zip("xyz", start, strict=True)) if start else None,
+            "tiles": [dict(zip(("x", "y", "z", "stairs_to"), t, strict=True)) for t in tiles],
+            "walls": [dict(zip(("x", "y", "z", "side"), w, strict=True)) for w in walls],
+            "elements": elements,
+            **extra,
+        }
+    )
+
+
+def _document_post_data(document, **overrides):
+    """What the Maze builder posts: the form fields beside the whole document."""
+    data = {
+        "action": "save",
+        "name": document["name"],
+        "width": document["size"]["width"],
+        "length": document["size"]["length"],
+        "height": document["size"]["floors"],
+        "duration_seconds": document["duration"],
+        "is_finished": "on" if document["finished"] else "",
+        "league_type": document.get("league_type", "standard"),
+        "definition_json": json.dumps(document),
+    }
+    data.update(overrides)
+    return data
+
+
+def use_rule_set(stage, name):
+    """Link the bundled rule set ``name`` to ``stage``; returns it."""
+    library.load_bundled()
+    copy = library.copy_to_tournament(
+        [library.library_rows().get(name=name)], stage.league.tournament
+    )[0]
+    RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": copy})
+    return copy

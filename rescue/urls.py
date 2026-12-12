@@ -19,6 +19,7 @@ from rescue import (
     technical_challenge,
 )
 from rescue.rules import views as rules_views
+from rescue.views import map_targets
 from rescue.views import maps as map_views
 from rescue.views import ranking as ranking_views
 from rescue.views import runs as run_views
@@ -80,6 +81,11 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/export/",
         map_views.RescueMapExportView.as_view(),
         name="stage_map_export",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/targets/pdf/",
+        map_targets.RescueMapTargetsPdfView.as_view(),
+        name="stage_map_targets_pdf",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/import/",

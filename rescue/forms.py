@@ -282,12 +282,12 @@ class RescueMapImportForm(forms.Form):
 
 
 class RescueMazeMapEditorForm(_MapEditorForm):
-    """Save the Maze editor's metadata and cell/wall JSON.
+    """Save the Maze builder's map document (``definition_json``, an ``rcj-rescue-map`` document).
 
-    Maze maps don't use the Line-only live/dead victim capsule columns --
-    victims are placed per-cell inside ``definition``, so those columns are
-    simply excluded here and stay at their unused model defaults.
-    """
+    The form's own fields (name, size, duration, finished, league type) are authoritative and
+    replace the document's. Maze maps don't use the Line-only live/dead victim capsule columns:
+    victims are elements of the document, so those columns stay at their unused model defaults.
+    ``types``: the element types in force for the stage, which check the attributes."""
 
     league_type = forms.ChoiceField(
         choices=RESCUE_MAZE_LEAGUE_TYPE_CHOICES,
@@ -307,29 +307,40 @@ class RescueMazeMapEditorForm(_MapEditorForm):
             "duration_seconds": forms.NumberInput(attrs={"data-map-duration": "true", "min": 0}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, types=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.types = types
         existing = self.instance.definition if self.instance.pk else {}
         if isinstance(existing, dict) and existing.get("league_type"):
             self.fields["league_type"].initial = existing["league_type"]
 
     def clean(self):
         cleaned = super().clean()
-        payload = self._payload(cleaned)
-        if payload is None:
+        fields = ("name", "width", "length", "height", "duration_seconds", "league_type")
+        if "definition_json" not in cleaned or any(f not in cleaned for f in fields):
             return cleaned
-        payload["leagueType"] = cleaned.get("league_type") or RESCUE_MAZE_LEAGUE_TYPE_STANDARD
-        document = self._document(payload)
-        if document is None:
+        try:
+            document = map_format.read(
+                {
+                    **cleaned["definition_json"],
+                    "league": "maze",
+                    "name": cleaned["name"],
+                    "size": {
+                        "width": cleaned["width"],
+                        "length": cleaned["length"],
+                        "floors": cleaned["height"],
+                    },
+                    "duration": cleaned["duration_seconds"],
+                    "finished": cleaned.get("is_finished", False),
+                    "league_type": cleaned["league_type"],
+                },
+                self.types,
+            )
+        except MapFormatError as exc:
+            self.add_error("definition_json", str(exc))
             return cleaned
         if document["start"] is None:
-            raise forms.ValidationError(
-                'Set a starting tile (click a tile, then check "Start") before saving.'
-            )
-        for coord, cell in legacy_editor.to_editor(document)["cells"].items():
-            tile = cell.get("tile")
-            if tile and (problem := legacy_editor.tile_problem(tile, int(coord.split(",")[2]))):
-                self.add_error("definition_json", f"Tile {coord}: {problem}")
+            raise forms.ValidationError("Set a starting tile before saving.")
         cleaned["definition_json"] = document
         return cleaned
 

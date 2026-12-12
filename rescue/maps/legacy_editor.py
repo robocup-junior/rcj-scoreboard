@@ -248,22 +248,6 @@ def _victim_info(doc, types, tiles) -> None:
         }
 
 
-def tile_problem(tile: dict, z: int) -> str | None:
-    """Why the editor's Maze ``tile`` (on floor ``z``) cannot be saved, or None."""
-    floor = tile["changeFloorTo"]
-    special = (floor is not None and floor != z) or any(tile[f] for f in TILE_FLAGS)
-    if special and any(tile["victims"][e] != NO_VICTIM for e in EDGES):
-        return (
-            "a victim marker can't share a cell with "
-            "checkpoint/black/steps/speedbump/ramp/blue/red/an active floor transition."
-        )
-    if tile["black"] and tile["checkpoint"]:
-        return "a tile can't be both black and a checkpoint."
-    if tile["black"] and tile["steps"]:
-        return "a tile can't be both black and steps."
-    return None
-
-
 # --- editor -> document ---------------------------------------------------------------------
 
 
