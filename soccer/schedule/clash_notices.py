@@ -67,13 +67,13 @@ class ClashNotice:
 
     @property
     def pair_keys(self) -> tuple[str, ...]:
-        """One dismissal key per clash, stored with :attr:`key`: once a clash goes away (moved or
-        played), the rest of a dismissed notice gets a new key but stays dismissed."""
+        """The notice's dismissal keys, one per clash: once a clash goes away (moved or played),
+        the rest of a dismissed notice stays dismissed, and a new clash brings it back."""
         league = self.stage.league_id
         return tuple(f"league:{league}:clash:{self.kind}:{a}-{b}" for a, b in sorted(self.pairs))
 
     def is_dismissed(self, dismissed) -> bool:
-        return self.key in dismissed or dismissed.issuperset(self.pair_keys)
+        return dismissed.issuperset(self.pair_keys)
 
     @property
     def due(self):
@@ -133,7 +133,7 @@ def open_notices(tournament, league_ids, stage=None) -> list[ClashNotice]:
         return []
     dismissed = set(
         TodoDismissal.objects.filter(
-            tournament=tournament, key__in=[k for n in notices for k in (n.key, *n.pair_keys)]
+            tournament=tournament, key__in=[k for n in notices for k in n.pair_keys]
         ).values_list("key", flat=True)
     )
     return [n for n in notices if not n.is_dismissed(dismissed)]

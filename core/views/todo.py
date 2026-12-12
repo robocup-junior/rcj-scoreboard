@@ -47,7 +47,7 @@ class TodoDismissView(_TodoWriteView):
             messages.info(request, f"“{item.title}” is already done.")
         else:
             with transaction.atomic():
-                for dismissed in (key, *item.covers):
+                for dismissed in item.covers or (key,):
                     TodoDismissal.objects.get_or_create(
                         tournament=self.tournament,
                         key=dismissed,
@@ -71,7 +71,7 @@ class TodoRestoreView(_TodoWriteView):
         if item is not None and not can_dismiss(self.staff, item):
             raise PermissionDenied("Only organizers can restore this item.")
         with transaction.atomic():
-            keys = (key, *item.covers) if item is not None else (key,)
+            keys = (item.covers or (key,)) if item is not None else (key,)
             for row in TodoDismissal.objects.filter(tournament=self.tournament, key__in=keys):
                 row.delete()  # one by one, so each removal reaches the audit trail
         messages.success(request, "Put back on the list.")

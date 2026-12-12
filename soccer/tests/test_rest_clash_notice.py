@@ -160,7 +160,8 @@ def test_dismissing_the_to_do_quiets_the_notice_until_a_new_clash(
 ):
     first, _second = clash
     (notice,) = clash_notices(tournament)
-    TodoDismissal.objects.create(tournament=tournament, key=notice.key)
+    for key in notice.pair_keys:
+        TodoDismissal.objects.create(tournament=tournament, key=key)
     assert "data-clash-notice" not in _page(
         host_client, "tournament:calendar", slug=tournament.slug
     )
@@ -174,7 +175,8 @@ def test_a_new_earlier_clash_on_a_dismissed_later_match_comes_back(
 ):
     _first, second = clash
     (notice,) = clash_notices(tournament)
-    TodoDismissal.objects.create(tournament=tournament, key=notice.key)
+    for key in notice.pair_keys:
+        TodoDismissal.objects.create(tournament=tournament, key=key)
 
     # The same later match now also comes 10 minutes after another match of its away team.
     scheduled_match(
@@ -213,11 +215,15 @@ def test_a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played(
     assert [i.state for i in _todo(stage)] == ["dismissed"]
 
     # Putting the old notice back is no longer possible by its key, so the host puts back the one
-    # that is left.
+    # that is left; it stays back when the played clash returns (the result is withdrawn).
     notice = left
     todo_post("todo_restore")
     assert [i.state for i in _todo(stage)] == ["open"]
     assert "data-clash-notice" in _page(host_client, "tournament:calendar", slug=tournament.slug)
+    with unlogged_writes("test setup: the result is withdrawn"):
+        Match.objects.filter(pk=first.pk).update(status=first.status)
+    assert [n.matches for n in clash_notices(tournament)] == [(second, fourth)]
+    assert [i.state for i in _todo(stage)] == ["open"]
 
 
 def test_ripple_and_auto_place_name_an_event_overlap_the_same_way(host_client, tournament, stage):
