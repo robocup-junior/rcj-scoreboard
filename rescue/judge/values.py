@@ -25,6 +25,7 @@ from __future__ import annotations
 from rescue.judge import controls as controls_module
 from rescue.judge.log import InvalidJudgeLog, bounds, field_bounds, number
 from rescue.judge.rows import Placed, line_stretches
+from rescue.maps import model as map_model
 from rescue.rules.graph.catalogue import list_fields
 from rescue.rules.layout import element_types as et
 from rescue.rules.layout import model
@@ -172,7 +173,7 @@ class _Reader:
             return sum(self.lops.values())
         if which == "lops_evac":
             ordered = [self.lops.get(r["id"], 0) for r in self.stretches]
-            index = (self.definition.get("path") or {}).get("evacuation_lop_index") or 0
+            index = map_model.evacuation_lop_index(self.definition)
             return ordered[index] if 0 <= index < len(ordered) else 0
         return map_count(self.definition, "map.live_victims")  # live_victims
 
@@ -193,7 +194,7 @@ def _bool(value) -> bool:
 
 def map_count(definition, name) -> int:
     """The map's count behind a layout's ``map.<name>`` (live or dead victims of a Line map)."""
-    return int((definition.get("victims") or {}).get(MAP_COUNTS[name], 0) or 0)
+    return map_model.victim_counts(definition)[MAP_COUNTS[name]]
 
 
 def build_values(

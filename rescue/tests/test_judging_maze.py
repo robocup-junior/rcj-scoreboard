@@ -38,6 +38,19 @@ def _judge_url(tournament, league, stage, run):
     )
 
 
+def test_the_judge_page_gets_each_victims_name_and_state_from_its_element_type(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _maze_stage(tournament)
+    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_judge_url(tournament, stage.league, stage, run))
+    tile = resp.context["map_definition"]["cells"]["3,1,0"]["tile"]
+    assert tile["victims"]["top"] == "phi"
+    assert tile["victimInfo"] == {"top": {"name": "PHI victim", "state": "harmed"}}
+
+
 def test_judge_maze_post_checkpoint_only_computes_and_persists_score(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)

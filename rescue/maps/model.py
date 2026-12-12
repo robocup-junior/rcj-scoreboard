@@ -48,6 +48,17 @@ def size(doc: dict) -> tuple[int, int, int]:
     return s["width"], s["length"], s["floors"]
 
 
+def victim_counts(doc: dict) -> dict[str, int]:
+    """The live and dead victims a Line map holds (0 and 0 for any other map)."""
+    victims = doc.get("victims") or {}
+    return {k: int(victims.get(k) or 0) for k in ("live", "dead")}
+
+
+def evacuation_lop_index(doc: dict) -> int:
+    """The stretch whose lack of progress counts for the evacuation zone (0 when the map has none)."""
+    return int((doc.get("path") or {}).get("evacuation_lop_index") or 0)
+
+
 def elements_of(doc: dict, type_id: str) -> list[dict]:
     return [e for e in doc["elements"] if e["type"] == type_id]
 

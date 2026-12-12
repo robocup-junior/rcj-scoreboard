@@ -45,8 +45,8 @@ LINE_MAP = {
     "length": 2,
     "height": 1,
     "tiles": {
-        "0,0,0": {"tileType": {"_id": "straight", "image": "straight.png"}},
-        "1,0,0": {"tileType": {"_id": "corner", "image": "corner.png"}},
+        "0,0,0": {"tileType": {"_id": "straight", "image": "tile-0.png"}},
+        "1,0,0": {"tileType": {"_id": "corner", "image": "tile-0.png"}},
     },
 }
 
