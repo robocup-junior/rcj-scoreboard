@@ -317,6 +317,22 @@ class Migration(migrations.Migration):
                 'constraints': [models.UniqueConstraint(models.F('tournament'), django.db.models.functions.text.Upper('mac_address'), name='soccer_module_tournament_mac_ci_uniq')],
             },
         ),
+        migrations.CreateModel(
+            name='MatchNoteReview',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('reviewed_comment', models.TextField()),
+                ('note', models.TextField(blank=True)),
+                ('reviewed_at', models.DateTimeField(auto_now=True)),
+                ('condition', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='inspection.inspectioncondition')),
+                ('match', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='note_reviews', to='soccer.match')),
+                ('reviewed_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
+                ('team', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='+', to='core.team')),
+            ],
+            options={
+                'constraints': [models.UniqueConstraint(fields=('match', 'team'), name='soccer_note_review_per_team')],
+            },
+        ),
         migrations.AddConstraint(
             model_name='referee',
             constraint=models.CheckConstraint(condition=models.Q(('experience_level__isnull', True), models.Q(('experience_level__gte', 0), ('experience_level__lte', 5)), _connector='OR'), name='referee_experience_level_0_to_5'),
