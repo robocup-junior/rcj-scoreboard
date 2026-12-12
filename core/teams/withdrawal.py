@@ -33,8 +33,10 @@ class Consequences:
     events: list
     #: The team's contacts: the people the reminders go to.
     contact_count: int
-    #: Upcoming items the contacts still get reminders for. Reminders read the published
-    #: schedule, so an unpublished cancel or team change still counts until it is published.
+    #: Whether the tournament sends reminders at all (notifications and reminders switched on).
+    reminders_on: bool
+    #: The team's items with a reminder still to go out to one of its contacts. Reminders read
+    #: the published schedule, so an unpublished cancel or team change still counts.
     reminder_count: int
 
 
@@ -42,23 +44,28 @@ def _entries(team):
     return StageEntry.objects.filter(team=team).select_related("stage").order_by("stage__order")
 
 
-def _reminder_count(team, now) -> int:
-    """The team's items in the notification providers (what the reminder planner reads) that
-    start after ``now`` and are neither finished nor cancelled."""
+def _reminders(team, now) -> tuple[bool, int]:
+    """``(reminders_on, reminder_count)`` from the reminder planner's own dry run for each
+    contact, so the count follows what it sends: the published schedule, the reminder rules
+    and each contact's opt-in."""
     from core.notifications.items import all_items
+    from core.notifications.models import NotificationSettings
+    from core.notifications.planner import plan_tournament
 
-    return len(
-        {
-            item.key
-            for item in all_items(team.league.tournament)
-            if item.scope[0].startswith("team")
-            and item.scope[1] == team.pk
-            and not item.finished
-            and not item.cancelled
-            and item.start
-            and item.start > now
-        }
-    )
+    tournament = team.league.tournament
+    conf = NotificationSettings.for_tournament(tournament)
+    if not (conf.enabled and conf.reminders_enabled):
+        return False, 0
+    keys = {
+        item.key
+        for item in all_items(tournament)
+        if item.scope[0].startswith("team") and item.scope[1] == team.pk
+    }
+    due = set()
+    for email in team.contacts.values_list("email", flat=True).distinct():
+        for plan in plan_tournament(tournament, now, only_email=email, dry_run=True, conf=conf):
+            due |= {u.item_key for u in plan.upcoming if u.item_key in keys}
+    return True, len(due)
 
 
 def consequences(team) -> Consequences:
@@ -66,6 +73,7 @@ def consequences(team) -> Consequences:
 
     entries = list(_entries(team))
     now = timezone.now()
+    reminders_on, reminder_count = _reminders(team, now)
     return Consequences(
         entries=[e for e in entries if e.status == StageEntry.Status.ACTIVE],
         kept_entries=[e for e in entries if e.status != StageEntry.Status.ACTIVE],
@@ -88,7 +96,8 @@ def consequences(team) -> Consequences:
             if not event.is_cancelled and event.ends_at >= now
         ],
         contact_count=team.contacts.count(),
-        reminder_count=_reminder_count(team, now),
+        reminders_on=reminders_on,
+        reminder_count=reminder_count,
     )
 
 

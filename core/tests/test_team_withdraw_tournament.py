@@ -10,7 +10,9 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StageEntry, TeamContact, TeamEvent
+from core.models import NotificationSettings, ReminderRule, StageEntry, TeamContact, TeamEvent
+from core.notifications import optin as optins
+from core.notifications import reminders
 from core.teams.withdrawal import consequences
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from rescue.models import RescueRun
@@ -91,7 +93,7 @@ def test_the_confirmation_lists_what_changes_and_changes_nothing(host_client, wo
     assert f"#{world['cancelled'].number}" not in page
     assert "Forfeit each match" in page and "Reschedule the rounds" in page
     assert "Team interview" in page and "Yesterday&#x27;s briefing" not in page
-    assert "The team's 2 contacts keep" in page
+    assert "Reminders are switched off for this tournament" in page
     assert StageEntry.objects.filter(team=team, status=StageEntry.Status.ACTIVE).count() == 2
 
 
@@ -146,13 +148,23 @@ def test_a_team_active_in_no_stage_has_nothing_to_withdraw(host_client, league):
     assert 'name="team_code"' not in page
 
 
-def test_an_unpublished_cancel_still_gets_reminders_until_it_is_published(host_client, league):
-    """Reminders read the published schedule: a match cancelled but not yet published is no
-    open match, but its reminders keep going out until the cancel is published."""
+def _team_with_a_published_match(league):
+    """A team with one opted-in contact, a published match tomorrow and a 30-minute match
+    reminder."""
+    ReminderRule.objects.update_or_create(
+        tournament=league.tournament,
+        category=reminders.MATCH,
+        discipline="",
+        league=None,
+        team=None,
+        item_key="",
+        defaults={"reminders": reminders.as_entries([30]), "minimum": []},
+    )
     team = TeamFactory(league=league, name="Goners")
     stage = StageFactory(league=league)
     StageEntryFactory(stage=stage, team=team)
     TeamContact.objects.create(team=team, email="a@example.org")
+    optins.record_optin(league.tournament, "a@example.org", source="self")
     match = MatchFactory(
         stage=stage,
         home_team=team,
@@ -161,14 +173,36 @@ def test_an_unpublished_cancel_still_gets_reminders_until_it_is_published(host_c
     )
     publishing.set_visibility(league.tournament, [match.pk], "publish")
     match.refresh_from_db()
+    return team, match
+
+
+def test_an_unpublished_cancel_still_gets_reminders_until_it_is_published(host_client, league):
+    """Reminders read the published schedule: a match cancelled but not yet published is no
+    open match, but its reminder still goes out until the cancel is published."""
+    NotificationSettings.objects.create(tournament=league.tournament, enabled=True)
+    team, match = _team_with_a_published_match(league)
     match.status = Match.Status.CANCELLED
     match.save()
     found = consequences(team)
     assert found.matches == [] and found.reminder_count == 1
     page = " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
-    assert "keeps getting reminders for 1 upcoming item on the published schedule" in page
+    assert "Reminders for 1 upcoming item still go out" in page
 
     publishing.publish_changes(league.tournament)
+    page = " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
+    assert "No reminders are due" in page
+
+
+@pytest.mark.parametrize("enabled, reminders_enabled", [(False, True), (True, False)])
+def test_no_reminders_are_promised_when_the_tournament_sends_none(
+    host_client, league, enabled, reminders_enabled
+):
+    NotificationSettings.objects.create(
+        tournament=league.tournament, enabled=enabled, reminders_enabled=reminders_enabled
+    )
+    team, _ = _team_with_a_published_match(league)
+    page = " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
+    assert "Reminders are switched off for this tournament, so none go out." in page
     assert consequences(team).reminder_count == 0
 
 
