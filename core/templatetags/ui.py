@@ -1,5 +1,5 @@
-"""Page layout components: ``{% page_tabs %}``, ``{% card %}``, ``{% card_empty %}`` and
-``{% publish_pill %}``.
+"""Page layout components: ``{% page_tabs %}``, ``{% card %}``, ``{% card_empty %}``,
+``{% publish_pill %}`` and ``{% publish_words %}``.
 
 Usage and examples: docs/DESIGN.md, "Page layout components".
 """
@@ -7,7 +7,7 @@ Usage and examples: docs/DESIGN.md, "Page layout components".
 from django import template
 from django.template.exceptions import TemplateSyntaxError
 from django.template.loader import render_to_string
-from django.utils.html import format_html
+from django.utils.html import format_html, json_script
 from django.utils.safestring import mark_safe
 
 register = template.Library()
@@ -32,6 +32,15 @@ def publish_pill(state, title=""):
     from core.publish.state import label, tone
 
     return {"state": state, "label": label(state), "tone": tone(state), "title": title}
+
+
+@register.simple_tag
+def publish_words():
+    """The publish state words for a script (``#publish-words``: ``{"draft": "Not published",
+    "published": …, "changed": …}``), so JavaScript shows the pill's words without copying them."""
+    from core.publish.state import STATE_LABELS
+
+    return json_script(STATE_LABELS, "publish-words")
 
 
 class _SlotNode(template.Node):

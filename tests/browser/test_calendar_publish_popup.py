@@ -137,3 +137,31 @@ def test_an_item_without_a_location_warns_and_is_published_without_location(host
     while time.monotonic() < deadline and TeamEvent.objects.get(pk=ev.pk).is_draft:
         page.wait_for_timeout(200)
     assert not TeamEvent.objects.get(pk=ev.pk).is_draft
+
+
+def test_the_popup_names_a_match_as_the_public_will_see_it(host_page, smoke):
+    """PB-018: a match that hides its placeholders is listed in the publish pop-up with the
+    matchup teams and the public will see ("Opponent to be decided"), not the staff one."""
+    from core.tests.factories import FieldFactory
+    from soccer.tests.factories import MatchFactory
+
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    t = smoke.tournament
+    start = dt.datetime.combine(t.start_date, dt.time(9), tzinfo=zoneinfo.ZoneInfo(t.timezone))
+    slot = MatchFactory(
+        stage=smoke.stage,
+        field=FieldFactory(tournament=t, name="Table A"),
+        scheduled_start=start,
+        away_team=None,
+        away_placeholder=f"Winner of {smoke.league.abbrev}#0:SF1",
+        hide_placeholders=True,
+    )
+    page.goto(calendar(smoke, view="list", day=t.start_date.isoformat()))
+    page.locator(f'[data-item="match:{slot.pk}"] [data-row-select]').check()
+    page.locator("[data-pub-open]").click()
+    page.get_by_role("menuitem", name="Publish the selected", exact=True).click()
+    popup = page.locator("#cal2-publish")
+    expect(popup).to_be_visible()
+    expect(popup).to_contain_text(f"{slot.home_team.name} vs Opponent to be decided")
+    expect(popup).not_to_contain_text("Winner SF1")

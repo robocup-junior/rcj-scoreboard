@@ -38,6 +38,11 @@
   const CSRF = root.dataset.csrf;
   let D = JSON.parse(document.getElementById('cal-data').textContent);
   const INIT = JSON.parse(document.getElementById('cal-state').textContent);
+  /* The publish state in words (V8-16): the colour or pattern alone is not enough. The page gives
+     core.publish.state.STATE_LABELS ({% publish_words %}); a match's never-published state is
+     'internal'. Published and unchanged, what every read-only calendar shows, goes without saying. */
+  const PUB_LABELS = JSON.parse(document.getElementById('publish-words').textContent);
+  const PUB_WORDS = { draft: PUB_LABELS.draft.toLowerCase(), internal: PUB_LABELS.draft.toLowerCase(), changed: PUB_LABELS.changed.toLowerCase() };
   let WIN = WINDOW ? INIT.window : null;
 
   const S = {
@@ -175,7 +180,7 @@
      tick, select}) -> {ok, silence, published, value, tick}. */
   function ask(lines, o) {
     const ticks = [];
-    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + " 'published, changed since' and the teams are told at Publish" });
+    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + ` '${PUB_WORDS.changed}' and the teams are told at Publish` });
     if (o.tick) ticks.push({ key: 'tick', label: o.tick.label });
     const opts = {
       title: o.title, action: o.button, cancel: o.cancel, danger: !!o.strong, frame: root, ticks,
@@ -827,10 +832,6 @@
     window.rcj.dialog.info({ title: it.scope ? it.name : teamsText(it), lines, anchor, action: 'Close' });
   }
 
-  /* The publish state in words (V8-16): the colour or pattern alone is not enough. The words of
-     core.publish.state.STATE_LABELS (a match's never-published state is 'internal'); published
-     and unchanged, what every read-only calendar shows, goes without saying. */
-  const PUB_WORDS = { draft: 'not published', internal: 'not published', changed: 'published, changed since' };
   function pubNote(m, sep) { return PUB_WORDS[m.pub] ? sep + PUB_WORDS[m.pub] : ''; }
 
   /* ---- selection ---- */
