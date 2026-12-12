@@ -1,8 +1,8 @@
 {# One grid row per league; every row shares the columns (grip · code · name · sport · teams · stages · actions), so names and numbers line up. On a phone the stats fold under the name. #}
-<div class="leagues-list leagues-grid{% if "tournament.leagues.manage" in caps %} can-manage{% endif %}" id="league-list"{% if "tournament.leagues.manage" in caps %} data-reorder-url="{% url 'tournament:league_reorder' slug=tournament.slug %}"{% endif %}>
+<div class="leagues-list leagues-grid{% if manage_leagues %} can-manage{% endif %}" id="league-list"{% if manage_leagues %} data-reorder-url="{% url 'tournament:league_reorder' slug=tournament.slug %}"{% endif %}>
   {% for league in leagues %}
     <div class="league-row league-line" data-pk="{{ league.pk }}">
-      {% if "tournament.leagues.manage" in caps %}<span class="bi-grip-vertical league-grip" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{% endif %}
+      {% if manage_leagues %}<span class="bi-grip-vertical league-grip" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{% endif %}
       <span class="league-code"><span class="lg-code">{{ league.abbrev }}</span></span>
       <a class="league-name" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>
       <span class="league-stats">
@@ -10,7 +10,7 @@
         <span>{{ league.team_count }} team{{ league.team_count|pluralize }}</span>
         <span>{{ league.stage_count }} stage{{ league.stage_count|pluralize }}</span>
       </span>
-      {% if "tournament.leagues.manage" in caps %}
+      {% if manage_leagues %}
         <span class="league-actions">
           {% include "league/_league_actions.html" %}
           {% if league.in_use %}<span class="league-why" id="league-{{ league.pk }}-why">{{ league.in_use }}</span>{% endif %}

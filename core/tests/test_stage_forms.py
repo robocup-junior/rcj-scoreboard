@@ -41,7 +41,7 @@ def test_valid(stage_type, extra):
 
 
 def test_invalid_value_is_not_also_reported_as_required():
-    form = _form(RR, rr_legs=3)
+    form = _form(RR, rr_legs=0)
     assert not form.is_valid()
     assert not any("required for this stage type" in e for e in form.errors["rr_legs"])
 

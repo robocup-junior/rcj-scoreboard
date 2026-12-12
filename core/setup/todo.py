@@ -80,12 +80,18 @@ class TodoItem:
     #: What a not-ready item waits for, as the end of "held back until ...": "Swiss is over".
     waits_for: str = ""
     dismissed: bool = False
+    #: When set, the item's dismissal is stored under these keys instead of ``key``, and the item
+    #: is dismissed while every one of them is. A clash notice has one per clash, so it stays
+    #: dismissed when one of its clashes goes away, and comes back with a new one.
+    covers: tuple[str, ...] = field(default=(), compare=False, repr=False)
     #: Belongs to the event's running (results), not to the set-up before it.
     during_event: bool = False
     #: Requires a decision on its own page, even when the dashboard card is folded.
     requires_confirmation: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
+    #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
+    notice: object | None = field(default=None, compare=False, repr=False)
 
     @property
     def state(self) -> str:
@@ -215,12 +221,16 @@ class TodoContext:
         return datetime.combine(self.tournament.start_date, time.min, tzinfo=self.tz)
 
     def item(self, **kwargs) -> TodoItem:
-        """A :class:`TodoItem` in this tournament's zone, dismissed if its key is."""
+        """A :class:`TodoItem` in this tournament's zone, dismissed if its key is, or, for an item
+        with ``covers``, if every one of those keys is."""
         done = kwargs.get("done", False)
+        covers = kwargs.get("covers", ())
         return TodoItem(
             tz=self.tz,
             # A setup step is never dismissed: the banner and the badge count it (V5-12).
-            dismissed=kwargs["key"] in self.dismissed
+            dismissed=(
+                self.dismissed.issuperset(covers) if covers else kwargs["key"] in self.dismissed
+            )
             and not done
             and not kwargs["key"].startswith("wizard:"),
             **kwargs,

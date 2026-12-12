@@ -203,13 +203,18 @@ def test_tournament_sidebar_for_host(client, tournament, league, stage):
     slug = {"slug": tournament.slug}
     assert f'href="{HOME}"' in aside
     assert f'<div class="side-section">{tournament.name}</div>' in aside
-    assert '<span class="count">2</span>' in aside  # leagues
+    assert f'href="{reverse("tournament:league_list", kwargs=slug)}"' not in aside
     assert '<span class="count">3</span>' in aside  # teams
-    assert reverse("tournament:referee_list", kwargs=slug) in aside
-    assert reverse("soccer:results_entry", kwargs=slug) in aside
+    _, tournament_links = aside.split('id="nav-quick"', 1)
+    quick, rest = tournament_links.split('id="nav-leagues"', 1)
+    tree, setup = rest.split('id="nav-setup"', 1)
+    assert reverse("soccer:results_entry", kwargs=slug) in quick
+    assert reverse("tournament:referee_list", kwargs=slug) in setup
+    assert reverse("tournament:mail_outgoing", kwargs=slug) in quick
+    assert reverse("tournament:calendar", kwargs=slug) in quick
     assert reverse("soccer:dashboard_jump_to_match", kwargs=slug) not in aside
     detail = reverse("tournament:league_detail", kwargs={**slug, "abbrev": league.abbrev})
-    assert detail in aside
+    assert detail in tree
     assert "IR · Infrared" in aside
     assert stage_link("soccer:stage_progress", stage) in aside
     assert 'class="side-item nested-2"' in aside
@@ -340,18 +345,6 @@ def test_a_bad_sport_order_is_refused_and_changes_nothing(host_client, host, key
     assert _post_order(host_client, keys).status_code == 400
     host.refresh_from_db()
     assert host.nav_sport_order == []
-
-
-def test_a_stage_page_is_marked_in_the_tree_not_on_the_leagues_item(host_client, tournament):
-    league = LeagueFactory(tournament=tournament, abbrev="SO")
-    stage = StageFactory(league=league, stage_type="round_robin")
-    leagues_link = f'href="{reverse("tournament:league_list", kwargs={"slug": tournament.slug})}"'
-    stage_page = sidebar_html(host_client, stage_link("soccer:stage_progress", stage))
-    assert f'side-item active" {leagues_link}' not in stage_page
-    listing = sidebar_html(
-        host_client, reverse("tournament:league_list", kwargs={"slug": tournament.slug})
-    )
-    assert f'side-item active" {leagues_link}' in listing
 
 
 def test_league_detail_highlights_only_the_nested_league(client, tournament, league, stage):

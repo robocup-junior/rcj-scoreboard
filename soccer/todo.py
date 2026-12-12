@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
 from urllib.parse import urlencode
 
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Count, Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, PersonAvailability, Stage, StageEntry
 from core.roles import Cap
+from core.setup import wizard
 from core.setup.todo import (
     PHASE_SETUP,
     PHASE_STAGE_STEP,
@@ -22,7 +24,9 @@ from core.setup.todo import (
     TodoSport,
 )
 from core.stage_summary import FixtureSummary, fixture_summaries
-from inspection.models import LeagueInspection
+from inspection.models import LeagueInspection, Robot
+from inspection.service import robots_per_team
+from inspection.sports import hooks_for
 from soccer.models import (
     KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
@@ -32,8 +36,12 @@ from soccer.models import (
 from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
 from soccer.results.team_notes import pending_reviews
-from soccer.schedule.problems import team_overlaps
+from soccer.schedule import warnings as registry
+from soccer.schedule.clash_notices import clash_notices
+from soccer.schedule.problems import outside_hours
+from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services.advance import advance_state
+from soccer.stages import series
 from soccer.stages.withdrawals import open_matches_of
 
 
@@ -41,11 +49,19 @@ from soccer.stages.withdrawals import open_matches_of
 class SoccerData:
     summaries: dict[int, FixtureSummary]
     entry_counts: dict[int, int]
+    #: ``{stage id: groups}``: the group numbers a stage's entries carry (a group phase).
+    entered_groups: dict[int, int]
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
-    #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
-    double_booked: list = field(default_factory=list)
+    #: ``{league_id: ([ids of robots above robots per team], robots per team)}``, only leagues
+    #: with some.
+    surplus_robots: dict = field(default_factory=dict)
+    #: The shared clash notices: a team in two places at once (red, M-C4b) or dangerously
+    #: close to its other schedule items (amber, SSC-024).
+    clash_notices: list = field(default_factory=list)
+    #: ``(match, notice)``: a match still to play in its table's closed hours (red, SSC-038).
+    closed_hours: list = field(default_factory=list)
     #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
     next_rounds: dict = field(default_factory=dict)
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
@@ -55,6 +71,8 @@ class SoccerData:
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
     withdrawn_open: list = field(default_factory=list)
+    #: Matches without a time that only fit by breaking a team's rest (REQ-SSC-027).
+    rest_predictions: list = field(default_factory=list)
 
 
 def _withdrawn_with_open_matches(stages) -> list:
@@ -111,6 +129,28 @@ def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
     return out
 
 
+def _surplus_robots(profiles) -> dict:
+    """``{league_id: (robot ids above robots per team, robots per team)}`` for the leagues of
+    ``profiles`` (their ``LeagueInspection`` rows) that have such robots; one query."""
+    limits = {profile.league_id: robots_per_team(profile) for profile in profiles}
+    if not limits:
+        return {}
+    above = Q()
+    for league_id, limit in limits.items():
+        above |= Q(team__league_id=league_id, number__gt=limit)
+    out: dict[int, tuple[list[int], int]] = {}
+    for league_id, pk in (
+        Robot.objects.filter(above).order_by("pk").values_list("team__league_id", "pk")
+    ):
+        out.setdefault(league_id, ([], limits[league_id]))[0].append(pk)
+    return out
+
+
+def _surplus_key(robot_ids) -> str:
+    """A short name for exactly these robots: other robots, more or fewer give another one."""
+    return hashlib.sha256(",".join(map(str, sorted(robot_ids))).encode()).hexdigest()[:12]
+
+
 def load(ctx: TodoContext) -> SoccerData:
     leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
     stages = [
@@ -119,10 +159,10 @@ def load(ctx: TodoContext) -> SoccerData:
         for stage in ctx.stages_by_league.get(league.pk, [])
         if stage.league_app == "soccer"
     ]
-    entry_counts = dict(
+    counts = list(
         StageEntry.objects.filter(stage__in=stages)
         .values_list("stage_id")
-        .annotate(n=Count("pk"))
+        .annotate(n=Count("pk"), groups=Count("group", distinct=True))
         .order_by()
     )
     setup = ctx.setup
@@ -160,6 +200,7 @@ def load(ctx: TodoContext) -> SoccerData:
             if stages
         }
     )
+    profiles = list(LeagueInspection.objects.filter(league__in=leagues)) if setup else []
     return SoccerData(
         next_rounds=next_rounds_to_publish(soccer_stages),
         # Published, and no place changed by hand since (a change reopens the item).
@@ -167,7 +208,6 @@ def load(ctx: TodoContext) -> SoccerData:
             league.pk: final_ranking_published(league) and league.pk not in changed_places
             for league in leagues
         },
-        double_booked=team_overlaps(ctx.tournament),
         note_reviews=(
             pending_reviews(ctx.tournament)
             if ctx.setup
@@ -175,18 +215,20 @@ def load(ctx: TodoContext) -> SoccerData:
             and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="soccer"))
             else []
         ),
+        clash_notices=clash_notices(ctx.tournament),
+        closed_hours=outside_hours(ctx.tournament),
+        # Optional items only: never a next step, so pages that only pick one skip it.
+        rest_predictions=predicted_rest_problems(ctx.tournament, stages) if setup else [],
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
         # Only people with a role read the unpublished-changes count (V8-20).
         summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
-        entry_counts=entry_counts,
+        entry_counts={stage_id: n for stage_id, n, _ in counts},
+        entered_groups={stage_id: groups for stage_id, _, groups in counts if groups},
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
-        inspection_leagues=frozenset(
-            LeagueInspection.objects.filter(league__in=leagues).values_list("league_id", flat=True)
-            if setup
-            else ()
-        ),
+        inspection_leagues=frozenset(profile.league_id for profile in profiles),
+        surplus_robots=_surplus_robots(profiles),
     )
 
 
@@ -252,17 +294,47 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         done=league.pk in data.inspection_leagues,
         step="inspection",
     )
+    surplus = data.surplus_robots.get(league.pk)
+    if surplus:
+        robot_ids, rpt = surplus
+        n = len(robot_ids)
+        add(
+            key=f"league:{league.pk}:surplus_robots:{_surplus_key(robot_ids)}",
+            stage=None,
+            phase=PHASE_SETUP + 3,
+            title=(
+                f"{n} robots are above the robots per team. Remove them…"
+                if n != 1
+                else "1 robot is above the robots per team. Remove it…"
+            ),
+            hint=(
+                f"Robots per team is {rpt}; some teams still have robots {rpt + 1} or more. "
+                "Open the list to remove them, or dismiss this if they are meant to be there."
+            ),
+            url=hooks_for(league.league_type).surplus_robots_url(league),
+            cap=Cap.LEAGUE_CONFIGURE,
+            required=False,
+            due=ctx.event_start,
+            done=False,
+            step="surplus_robots",
+        )
+    # The plan is the setup Stages step's job (ST-001): done once the last stage has the tick
+    # "This is the last round" (F04).
     add(
         key=f"league:{league.pk}:plan",
         stage=None,
         phase=PHASE_SETUP + 4,
         title="Plan the stages",
-        hint="Swiss rounds, groups, knockout: add every stage the league plays.",
-        url=reverse("tournament:stage_create", kwargs=league_kw),
-        cap=Cap.LEAGUE_CONFIGURE,
+        hint=(
+            'Add the remaining stages, then tick "This is the last round" on the last one.'
+            if stages
+            else "Swiss rounds, groups, knockout: add every stage the league plays."
+        ),
+        url=reverse("tournament:stage_series", kwargs={"slug": slug}) + f"#series-{league.abbrev}",
+        cap=Cap.TOURNAMENT_SETTINGS,
         required=True,
         due=ctx.event_start,
-        done=bool(stages),
+        done=series.plan_complete(stages, wizard.series_meta(ctx.tournament), data.entered_groups),
         step="plan",
     )
 
@@ -274,7 +346,9 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     follower = dict(pairwise(stages))
     for index, stage in enumerate(stages):
         out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
-    out.extend(_double_booked_items(league, stages, ctx, data))
+    out.extend(_clash_items(league, stages, ctx, data))
+    out.extend(_closed_hours_items(league, stages, ctx, data))
+    out.extend(_rest_prediction_items(league, stages, ctx, data))
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
     for match in data.note_reviews:
@@ -476,35 +550,118 @@ def _withdrawn_items(league, stages, ctx, data) -> list[TodoItem]:
     return out
 
 
-def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:
-    """ "Team X has two matches at the same time": open until the matches no longer overlap.
-
-    Placing a team twice at once is allowed with the red confirmation (M-C4b); this keeps it
-    on the list until someone moves one of the matches. The item disappears when resolved.
+def _clash_items(league, stages, ctx, data) -> list[TodoItem]:
+    """The shared clash notice as a to-do (SSC-024, Q6-5): "Resolve 3 matches of SIR Swiss that
+    are dangerously close to a team's other schedule items", and the same for a team in two
+    places at once. Confirmed clashes stay in the schedule, so the item stays open until the
+    matches are moved; dismissing it covers these matches only.
     """
     stage_index = {stage.pk: index for index, stage in enumerate(stages)}
     out = []
-    for team_id, first, second in data.double_booked:
-        if first.stage.league_id != league.pk or first.stage_id not in stage_index:
+    for notice in data.clash_notices:
+        stage = notice.stage
+        if stage.league_id != league.pk or stage.pk not in stage_index:
             continue
-        team = first.home_team if first.home_team_id == team_id else first.away_team
-        stage = next(s for s in stages if s.pk == first.stage_id)
         out.append(
             ctx.item(
-                key=f"league:{league.pk}:team_overlap:{team_id}:{first.pk}:{second.pk}",
+                key=notice.key,
+                covers=notice.pair_keys,
                 league=league,
                 stage=stage,
                 phase=PHASE_STAGES + stage_index[stage.pk] * PHASE_STAGE_STEP + 8,
-                step="team_overlap",
-                title=f"{team.name} has two matches at the same time",
-                hint=f"{first.code} and {second.code} overlap. Move one of them.",
+                step=notice.kind,
+                title=notice.todo_title,
+                hint="",
+                url=notice.url,
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=notice.due,
+                done=False,
+                notice=notice,
+            )
+        )
+    return out
+
+
+def _closed_hours_items(league, stages, ctx, data) -> list[TodoItem]:
+    """ "M12 is outside its field's hours": open until the match is back inside them (SSC-038).
+
+    A match left in hours that closed later (a ceremony cut them) or moved there with the red
+    confirmation stays on the list until someone moves it, like a double booking.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for match, notice in data.closed_hours:
+        if match.stage.league_id != league.pk or match.stage_id not in stage_index:
+            continue
+        stage = stages[stage_index[match.stage_id]]
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:outside_hours:{match.pk}",
+                league=league,
+                stage=stage,
+                phase=PHASE_STAGES + stage_index[stage.pk] * PHASE_STAGE_STEP + 8,
+                step="outside_hours",
+                title=f"{match.code} is outside its field's hours",
+                hint=f"{notice} Move it into the field's hours.",
                 url=reverse(
                     "soccer:match_schedule",
-                    kwargs={"slug": ctx.tournament.slug, "number": first.number},
+                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
                 ),
                 cap=Cap.SCHEDULE_EDIT,
                 required=True,
-                due=first.scheduled_start,
+                due=match.scheduled_start,
+                done=False,
+            )
+        )
+    return out
+
+
+def _rest_prediction_items(league, stages, ctx, data) -> list[TodoItem]:
+    """ "M7 only fits if a team is dangerously close to its other match" (REQ-SSC-027).
+
+    A match without a time squeezed between matches that have one, predicted from the stored
+    times (``soccer.schedule.rest_prediction``). Low priority: optional and undated. It goes
+    when the match gets a time or the matches around it move.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for prediction in data.rest_predictions:
+        match = prediction.match
+        if match.stage_id not in stage_index:
+            continue
+        index = stage_index[match.stage_id]
+        stage = stages[index]
+        minutes = match.stage.league.tournament.schedule_template.rest_threshold_minutes
+        if match.stage.league.tournament.schedule_template.autoplace_enabled:
+            url = reverse(
+                "soccer:stage_rest_clashes",
+                kwargs={"slug": ctx.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+            )
+            how = "Pick one of the suggested slots, or move the matches around it."
+        else:
+            url = reverse(
+                "soccer:match_schedule",
+                kwargs={"slug": ctx.tournament.slug, "number": match.number},
+            )
+            how = "Give it a time by hand, or move the matches around it."
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:rest_prediction:{match.pk}",
+                league=league,
+                stage=stage,
+                phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 8,
+                step="rest_prediction",
+                title=f"{match.code} {registry.get(registry.TEAM_REST).only_fits}",
+                hint=(
+                    f"Not scheduled yet. Between {prediction.after.astimezone(ctx.tz):%a %H:%M} "
+                    f"and {prediction.before.astimezone(ctx.tz):%a %H:%M} there is room for the "
+                    f"match, but not for {minutes} minutes of rest before and after it. {how}"
+                ),
+                url=url,
+                cap=Cap.SCHEDULE_EDIT,
+                required=False,
+                due=None,
                 done=False,
             )
         )
