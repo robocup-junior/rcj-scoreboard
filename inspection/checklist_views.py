@@ -58,7 +58,8 @@ class _Base(_EditLink, TournamentLockedPostMixin, InspectionScopeMixin, Template
     def require_change(self, checklist):
         if not lists.can_change(checklist, self.staff):
             raise PermissionDenied(
-                "Changing this checklist requires permission to configure every league using it."
+                "Changing this checklist requires permission to configure its sport and every "
+                "league using it."
             )
 
     def get_context_data(self, **kwargs):

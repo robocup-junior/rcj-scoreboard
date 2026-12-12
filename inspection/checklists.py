@@ -295,14 +295,15 @@ def configures(staff, sport: str) -> bool:
 
 
 def can_change(checklist: ChecklistTemplate, staff) -> bool:
-    """Unused lists need the capability in their sport; used lists need every attached league's.
+    """Changing or deleting a checklist needs the capability in its own sport and, once leagues
+    use it, in every attached league too.
 
     Inactive points count too: archiving switches those points along with active ones.
-    The checklist's sport is classification, but it bounds who may touch an unused list.
+    A Soccer point may use a Rescue checklist; Soccer rights alone still do not change it.
     """
-    leagues = list(League.objects.filter(inspection_points__checklist=checklist).distinct())
-    if not leagues:
-        return configures(staff, checklist.sport)
+    if not configures(staff, checklist.sport):
+        return False
+    leagues = League.objects.filter(inspection_points__checklist=checklist).distinct()
     return all(Cap.LEAGUE_CONFIGURE in staff.caps(league) for league in leagues)
 
 

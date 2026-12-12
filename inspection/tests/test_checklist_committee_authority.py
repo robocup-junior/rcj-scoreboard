@@ -208,3 +208,39 @@ def test_only_the_leagues_own_sport_committee_changes_its_inspection_points(clie
         assert point.checklist_id == second.pk
     else:
         assert not points.exists()
+
+
+@pytest.mark.parametrize("role", ["soccer.committee", "rescue.committee", "host"])
+@pytest.mark.parametrize("operation", ["edit", "delete"])
+def test_a_checklist_another_sport_uses_needs_its_own_sport_and_every_league(
+    client, role, operation
+):
+    """A Soccer point using a Rescue checklist: Soccer rights alone no longer change it, and
+    Rescue rights alone never did."""
+    tournament = TournamentFactory()
+    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
+    checklist = seed_checklist(tournament, "rescue_line", "Rescue rules")
+    item = add_item(checklist, label="Rescue item", kind="bool")
+    point = InspectionPointFactory(league=soccer, checklist=checklist)
+    client.force_login(make_caller(role, tournament))
+    if operation == "edit":
+        path = reverse(
+            "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
+        )
+        data = editor_data(checklist, edits={item.key: {"label": "Changed"}})
+    else:
+        path = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
+        data = {"action": "delete", "checklist": checklist.pk, "replacement": "none"}
+    response = client.post(path, data)
+    item.refresh_from_db()
+    checklist.refresh_from_db()
+    still_used = InspectionPoint.objects.filter(pk=point.pk, checklist=checklist).exists()
+    if role == "host":
+        assert response.status_code == 302
+        if operation == "edit":
+            assert item.label == "Changed"
+        else:
+            assert checklist.archived and not still_used
+    else:
+        assert response.status_code == 403
+        assert item.label == "Rescue item" and not checklist.archived and still_used
