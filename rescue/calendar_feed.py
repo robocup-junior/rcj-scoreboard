@@ -10,6 +10,7 @@ start waits in the tray.
 from __future__ import annotations
 
 from core.calendar.feed import FeedContext, minutes, register
+from core.models import Stage
 from core.people import service as people
 from core.roles import Cap
 from rescue.models import RescueRun
@@ -24,7 +25,6 @@ class RescueFeed:
         the placed runs of its rescue leagues as the public sees them (no draft stage), with the team and the field; a referee feed the runs the referee's
         account judges. A team's runs come with its schedule (``core.ical.team``)."""
         from core.ical.export import ExportItem
-        from core.models import Stage
 
         if request.scope in ("event", "league"):
             runs = RescueRun.objects.filter(
@@ -89,6 +89,7 @@ class RescueFeed:
                 "homeTeam": run.team_id,
                 "awayTeam": None,
                 "pending": False,
+                "draft": run.stage.status == Stage.Status.DRAFT,
                 "version": run.version,
                 "token": run.version,
                 "done": run.status in RescueRun.FINISHED_STATUSES,

@@ -1,0 +1,21 @@
+{# The red box for deleting a checklist that leagues use (inspection.checklist_views._delete_box), shaped like the Setup tab's red box. Needs box {checklist, users, records, choices ("none" first), points, error} and list_url. #}
+{% load static picklist_tags %}
+<div class="alert alert-danger" role="alert" data-delete-dialog>
+  <p class="mb-1"><strong>Delete "{{ box.checklist.name }}"?</strong></p>
+  {% if box.error %}<p class="mb-1">{{ box.error }}</p>{% endif %}
+  <form method="post" action="#delete-checklist">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="delete">
+    <input type="hidden" name="checklist" value="{{ box.checklist.pk }}">
+    <p class="mb-1">Used by {{ box.users|join:", " }}{% if box.records %}, with {{ box.records }} recorded inspection{{ box.records|pluralize }} {{ box.records|pluralize:'that stays,that stay' }} as recorded (the versions are kept){% endif %}. {% if box.users|length == 1 %}This league will switch to:{% else %}These leagues will switch to:{% endif %}</p>
+    <div class="d-inline-block">{% picklist "replacement" box.choices selected="none" single=True submit=False label="Replacement checklist" id="checklist-replacement" %}</div>
+    <div class="mt-2" data-disable-lines>
+      {% for point in box.points %}<p class="mb-1" data-disable-line>This will disable {{ point.name }} ({{ point.league.abbrev }}). Are you sure?</p>{% endfor %}
+    </div>
+    <div class="mt-2 d-flex gap-2">
+      <button type="submit" class="btn btn-danger btn-sm">Delete and switch {{ box.users|length }} league{{ box.users|length|pluralize }}</button>
+      <a class="btn btn-outline-secondary btn-sm" href="{{ list_url }}">Cancel</a>
+    </div>
+  </form>
+</div>
+<script src="{% static 'js/checklist_delete.js' %}" defer></script>

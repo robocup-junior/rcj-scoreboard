@@ -255,7 +255,9 @@ class _AutoplaceReport:
     reset: bool = False
     # Who has no free meal slot in a lunch window after the run.
     lunch_missed: list[str] = field(default_factory=list)
-    # Event overlaps the run accepted or avoided, one line per match.
+    # Event overlaps the run accepted, one line per overlap (flagged like the ripple preview).
+    event_overlaps: list[str] = field(default_factory=list)
+    # Events the run kept a match clear of, one line per match.
     event_notes: list[str] = field(default_factory=list)
     # ``[name, match count]`` per referee used: the workload the run leaves.
     referee_loads: list[list] = field(default_factory=list)
@@ -638,6 +640,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 ],
                 reset=reset,
                 lunch_missed=list(result.lunch_missed),
+                event_overlaps=list(result.event_overlaps),
                 event_notes=list(result.event_notes),
                 referee_loads=[list(load) for load in result.referee_loads],
                 cancelled_remaining=Match.objects.filter(

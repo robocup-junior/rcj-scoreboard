@@ -132,7 +132,8 @@ class CalendarDataView(_Api):
     the list and the Show by bar as HTML. ``?venue=1`` is the Fields & rooms page's cut
     (``core.calendar.page.venue_only``); ``?league_page=<pk>`` a league page's
     (``core.calendar.page.league_only``); ``?window=<day>`` the small calendar's
-    (``core.calendar.page.window_only``: the data only)."""
+    (``core.calendar.page.window_only``: the data only). ``?notices=1`` (the Calendar page, which
+    shows them) adds the clash notices above it as HTML (``notices_html``)."""
 
     required_caps = Cap.SCHEDULE_VIEW
 
@@ -140,7 +141,7 @@ class CalendarDataView(_Api):
         from django.template.loader import render_to_string
 
         from core.calendar.component import app_page_context, list_html
-        from core.views.calendar import show_by
+        from core.views.calendar import clash_notices_html, show_by
 
         query = request.GET
         if query.get("window"):
@@ -174,7 +175,10 @@ class CalendarDataView(_Api):
         by_html = render_to_string(
             "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}, request
         )
-        return json_reply({**data, "list_html": list_html(context, request), "by_html": by_html})
+        reply = {**data, "list_html": list_html(context, request), "by_html": by_html}
+        if query.get("notices"):
+            reply["notices_html"] = clash_notices_html(self.tournament, self.staff)
+        return json_reply(reply)
 
 
 class CalendarMarksView(_Api):

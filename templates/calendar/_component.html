@@ -82,10 +82,12 @@
     {% if not embed_stage and not embed_league and not venue %}
     <a class="btn" href="{% url 'tournament:event_categories' slug=tournament.slug %}">Calendar item categories</a>
     <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
+    <button type="button" class="btn" data-export-open>Print / Export</button>
     {% endif %}
     {% if grid_size is not None %}<button type="button" class="btn" data-grid-reset data-calendar-only title="Drag the grid's bottom-right corner to change its size">Default grid size</button>{% endif %}
     </div>
     {% if data.canAdd and not embed_stage and not venue %}<a class="btn btn-primary cal2-add" href="{{ data.urls.eventNew }}?next={{ return_to|urlencode }}">+ Add item</a>{% endif %}
+    {% if venue and not add_preview %}<button type="button" class="btn" data-export-open>Print / Export</button>{% endif %}
     {% if venue and add_groups and add_url %}<a class="btn btn-primary cal2-add" href="{{ add_url }}" data-add-fields>+ Add fields</a>{% endif %}
     <details class="cal2-drop cal2-info" data-drop>
       <summary aria-label="Help and legend" title="Help and legend">i</summary>
@@ -142,6 +144,7 @@
       <span data-venue-hide><i class="k-run"></i>run</span>
       <span><i class="k-item"></i>calendar item</span>
       <span data-venue-hide><i class="k-missing"></i><b class="cal2-q">?</b> a seat nobody fills yet</span>
+      <span data-venue-hide><i class="k-problem"></i>red outline: a problem, e.g. outside the field's hours (hover it)</span>
       <span><i class="k-avoid"></i>avoid</span>
       <span><i class="k-tta"></i>try to avoid</span>
     </span>
@@ -168,6 +171,7 @@
     <ul data-tray-list></ul>
   </section>
 
+  {% if not embed_stage and not add_preview %}{% include "calendar/_export.html" %}{% endif %}
   <dialog id="cal2-publish" aria-labelledby="cal2-publish-h">
     <form method="dialog">
       <h3 id="cal2-publish-h" data-pub-title>Publish</h3>

@@ -6,6 +6,8 @@ stage pages use. Saving creates the new stages and edits the existing ones; it n
 second copy of a stage that is already there.
 """
 
+import json
+
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
@@ -14,11 +16,12 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive import TournamentArchived, lock_tournament
+from core.forms.stage import STAGE_NAME_HELP
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League
 from core.roles import Cap
 from core.web.widgets import league_label
-from soccer.models import Match
+from soccer.models import MAX_RR_LEGS, Match
 from soccer.stages import series
 
 
@@ -29,6 +32,8 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     #: Set by ``post`` when it shows the page again: ``{abbrev: rows}`` and ``{abbrev: error}``.
     posted: dict | None = None
     errors: dict | None = None
+    #: The leagues whose shown rows are not saved yet (``None``: every league in ``posted``).
+    unsaved: set | None = None
     #: Id of the field to focus (and scroll to) after "Add stage".
     focus: str = ""
     #: Set by ``post`` for "Copy from league": ``{abbrev: CopyPreview}``, shown before it replaces.
@@ -76,8 +81,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             if rows is None:
                 rows = series.rows_for(league)
             if not rows:
-                rows = [series.Row(name="", kind=series.SWISS)]
+                rows = [series.next_row([])]
             sources = series.copy_sources(league)
+            teams = league.teams.count()
             sections.append(
                 {
                     "league": league,
@@ -89,8 +95,16 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                             "prefix": f"s.{league.abbrev}.{i}.",
                             "third": series.third_for(row),
                             "plays_final": series.shows_third(row),
+                            # The Swiss rounds suggested for the teams this stage plays with.
+                            "rounds_hint": series.suggested_rounds(n or 0),
+                            # "This is the last round" is on the last row only (F04).
+                            "is_last": i == len(rows) - 1,
+                            "last_round": series.last_round(rows),
+                            "last_auto": row.last is None,
                         }
-                        for i, row in enumerate(rows)
+                        for i, (row, n) in enumerate(
+                            zip(rows, series.team_counts(rows, teams), strict=True)
+                        )
                     ],
                     "error": (self.errors or {}).get(league.abbrev, ""),
                     "copy_sources": sources,
@@ -104,20 +118,25 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                         else ""
                     ),
                     "copy_preview": (self.copy_previews or {}).get(league.abbrev),
-                    "teams": league.teams.count(),
-                    "rounds_hint": series.suggested_rounds(league.teams.count()),
+                    "teams": teams,
+                    # Rows added with "Add stage" (or a refused save) are not saved yet. Only that
+                    # league's form is marked: the wizard bar posts marked forms on Continue, and
+                    # an untouched league must not save its pre-filled first row.
+                    "unsaved": league.abbrev
+                    in ((self.posted or {}) if self.unsaved is None else self.unsaved),
                 }
             )
         ctx.update(
             placement=self.placement(),
             sections=sections,
-            # Rows added with "Add stage" (or a refused save) are not saved yet.
-            unsaved=self.posted is not None,
             focus=self.focus,
             copy_source=self.copy_source,
             kinds=series.KINDS,
-            legs=[(1, "Single"), (2, "Double")],
+            max_legs=MAX_RR_LEGS,
             intakes=series.INTAKES,
+            name_help=STAGE_NAME_HELP,
+            # The template swaps a new stage's name with its type until the host types one.
+            name_defaults=json.dumps(series.DEFAULT_NAMES),
             knockout_sizes=series.knockout_choices(),
             other_leagues=self.tournament.leagues.exclude(league_type=League.Type.SOCCER).count(),
         )
@@ -127,7 +146,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         leagues = self.soccer_leagues()
         add = request.POST.get("add_stage")
         posted = {
-            lg.abbrev: series.parse_rows(request.POST, lg.abbrev, keep_blank=bool(add))
+            lg.abbrev: series.count_entries(lg, series.parse_rows(request.POST, lg.abbrev))
             for lg in leagues
         }
         copy = request.POST.get("copy_preview") or request.POST.get("copy_confirm")
@@ -135,12 +154,26 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             return self._copy(request, leagues, copy, posted)
         if add in posted:
             rows = posted[add]
+            teams = next(lg for lg in leagues if lg.abbrev == add).teams.count()
             # Nothing is suggested after a final: a blank row, whose type is chosen.
-            posted[add] = [*rows, series.next_row(rows) or series.Row(name="", kind="")]
+            posted[add] = [*rows, series.next_row(rows, teams) or series.Row(name="", kind="")]
             self.focus = f"s.{add}.{len(rows)}.name"
             # Each league block is its own form, so a post carries only that league's fields:
             # the other leagues keep showing their saved stages.
             return self._show({a: r for a, r in posted.items() if r}, {})
+        abbrev, _, index = request.POST.get("remove_row", "").rpartition(".")
+        if abbrev in posted:
+            rows = posted[abbrev]
+            if index.isdigit() and int(index) < len(rows) and rows[int(index)].stage_id is None:
+                # "Remove" drops a new row from the page only; nothing is saved until Save.
+                del rows[int(index)]
+            self.focus = f"add-stage-{abbrev}"
+            shown = {a: r for a, r in posted.items() if r}
+            # Back to what the page shows untouched (Add stage, then Remove): not marked unsaved,
+            # or the wizard bar's Continue would save a first row nobody confirmed.
+            league = next(lg for lg in leagues if lg.abbrev == abbrev)
+            self.unsaved = {a for a in shown if a != abbrev or series.edited(league, shown[a])}
+            return self._show(shown, {})
         selected = request.POST.get("save_league")
         if selected:
             leagues = [lg for lg in leagues if lg.abbrev == selected]
@@ -194,8 +227,12 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             return redirect("tournament:stage_series", slug=self.tournament.slug)
         self.copy_previews = {abbrev: series.copy_preview(source, target)}
         self.copy_source = source.abbrev
-        # What was typed stays on the page; the copy replaces it only when confirmed.
-        return self._show({a: rows for a, rows in posted.items() if rows}, {})
+        # What was typed stays on the page; the copy replaces it only when confirmed. The form
+        # is marked unsaved only if the host changed it: the untouched first row of an empty
+        # league must not be saved by the wizard bar's Continue.
+        shown = {a: rows for a, rows in posted.items() if rows}
+        self.unsaved = {a for a in shown if a != abbrev or series.edited(target, shown[a])}
+        return self._show(shown, {})
 
     def _show(self, posted, errors):
         self.posted, self.errors = posted, errors
@@ -217,3 +254,10 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 messages.success(request, f"{league.abbrev}: {', '.join(bits)}.")
             for note in result.notes:
                 messages.info(request, f"{league.abbrev}: {note}")
+            if not result.last:
+                # Saved all the same (P05a): the host may add the remaining stages later.
+                messages.warning(
+                    request,
+                    f'{league.abbrev}: no stage is ticked "This is the last round", so the plan '
+                    "stays open. Add the remaining stages, then tick it on the last one.",
+                )

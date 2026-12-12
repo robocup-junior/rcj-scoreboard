@@ -1,10 +1,11 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static clash_notices %}
 
 {% block title %}Calendar · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_heading %}Calendar{% endblock %}
 
 {% block tournament_content %}
+{% clash_notices %}
 {% if breaks_lines %}{% include "calendar/_wizard_breaks.html" %}{% endif %}
 {% include "calendar/_component.html" %}
 {% endblock %}

@@ -31,6 +31,8 @@ def test_ck_keepplace_01_02_stage_save_keeps_other_drafts_and_scroll(host_page, 
     expect(second.locator('input[name$=".name"]').first).to_have_value("Unsaved neighbour")
     assert abs(page.evaluate("scrollY") - before) < 4
     expect(page.locator(".toast-stack")).to_contain_text("renamed")
+    # The Swiss is saved without "This is the last round": a warning, shown as one (P05a).
+    expect(page.locator(".toast-stack .alert-warning")).to_contain_text("no stage is ticked")
     screenshot("CK-KEEPPLACE-01")
 
 

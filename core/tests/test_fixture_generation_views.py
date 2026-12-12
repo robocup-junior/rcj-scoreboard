@@ -1,4 +1,3 @@
-from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
@@ -18,7 +17,6 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
-    SoccerStageConfig,
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.fixtures import build_plan, generated_match_count
@@ -281,10 +279,9 @@ class TestFixLinks:
         # Only the stage edit form honours ``next``, so only its link round-trips here.
         assert (f"next={quote(_url(stage), safe='')}" in row.fix_url) is loops_back
 
-    def test_unsupported_legs_links_to_the_stage_form(self, make_stage):
-        stage = make_stage(rr_legs=1)
-        with patch.object(SoccerStageConfig, "rr_legs", property(lambda self: 3)):
-            row = build_plan(stage).preconditions[0]
+    def test_missing_legs_links_to_the_stage_form(self, make_stage):
+        stage = make_stage()
+        row = build_plan(stage).preconditions[0]
         assert (row.label, row.status) == ("Round-robin format", "fail")
         assert row.fix_url.startswith(_url(stage, _EDIT))
 

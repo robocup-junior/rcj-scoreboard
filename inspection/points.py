@@ -9,10 +9,14 @@ reaches the audit log.
 
 from __future__ import annotations
 
+from itertools import groupby
+from operator import attrgetter
+
 from django.db import transaction
 from django.db.models import Max
 
 from core.league_catalog import catalog_entry_for
+from core.models import League
 from inspection.models import (
     ChecklistTemplate,
     Inspection,
@@ -60,16 +64,38 @@ def clean_robots(raw) -> int:
 
 
 def checklist_choices(tournament, league) -> list[ChecklistTemplate]:
-    """The checklists a point of ``league`` can use: the tournament's live ones of the league's
-    sport (ruling 28), by name. Each carries ``current_number`` (its latest version number, or
+    """The checklists a point of ``league`` can use: every live checklist of the tournament, of
+    every sport. The league's own sport comes first, with the league's own kind on top (the
+    checklists seeded from the rulebook checklist of the league's catalog entry,
+    ``template_key``, which copies keep), then the rest of its sport; then the other sports by
+    name. Each part by name. Each carries ``current_number`` (its latest version number, or
     ``None`` while nothing was recorded)."""
-    return list(
-        ChecklistTemplate.objects.filter(
-            tournament=tournament, archived=False, sport=league.league_type
-        )
+    entry = catalog_entry_for(league)
+    own = entry.inspection_category if entry is not None else ""
+    sport_names = dict(League.Type.choices)
+    choices = (
+        ChecklistTemplate.objects.filter(tournament=tournament, archived=False)
         .annotate(current_number=Max("versions__number"))
         .order_by("name", "pk")
     )
+
+    def part(checklist):
+        if checklist.sport != league.league_type:
+            return (1, sport_names.get(checklist.sport, checklist.sport).casefold(), False)
+        return (0, "", not (own and checklist.template_key == own))
+
+    # A stable sort: within each part the order stays by name.
+    return sorted(choices, key=part)
+
+
+def checklist_menu(tournament, league) -> list[tuple[str, list[tuple[int, str]]]]:
+    """``checklist_choices`` as the grouped choices of the point's pick list: one group per
+    sport, in the same order."""
+    sport_names = dict(League.Type.choices)
+    return [
+        (sport_names.get(sport, sport), [(c.pk, checklist_label(c)) for c in rows])
+        for sport, rows in groupby(checklist_choices(tournament, league), key=attrgetter("sport"))
+    ]
 
 
 def default_checklist(tournament, league) -> int | None:
@@ -158,13 +184,11 @@ def _clean_name(league, name: str, *, exclude=None) -> str:
 
 
 def _checklist(league, checklist_id) -> ChecklistTemplate:
-    """The live checklist of the league's tournament and sport, else ``PointError``."""
+    """A live checklist of the league's tournament (of any sport, as the menu offers them),
+    else ``PointError``."""
     try:
         return ChecklistTemplate.objects.get(
-            pk=int(checklist_id),
-            tournament_id=league.tournament_id,
-            sport=league.league_type,
-            archived=False,
+            pk=int(checklist_id), tournament_id=league.tournament_id, archived=False
         )
     except TypeError, ValueError, ChecklistTemplate.DoesNotExist:
         raise PointError("Pick a checklist.") from None

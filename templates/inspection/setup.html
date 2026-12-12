@@ -146,6 +146,6 @@
   {% endwith %}
 {% endfor %}
 {% else %}
-  <p class="text-muted">No league is ticked yet, so there is nothing to inspect. <a href="{% url 'tournament:league_select' slug=tournament.slug %}">Go to step 2, Leagues</a></p>
+  <p class="text-muted">No league is ticked yet, so there is nothing to inspect. <a href="{% url 'tournament:dashboard' slug=tournament.slug %}#leagues-card">Go to Leagues on the dashboard</a></p>
 {% endif %}
 {% endblock %}
