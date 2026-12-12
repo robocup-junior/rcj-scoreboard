@@ -37,10 +37,10 @@ def test_host_marks_local_tournament_window(host_client, tournament):
     )
     begins = datetime(2027, 3, 3, 15, tzinfo=UTC)
     ends = datetime(2027, 3, 7, 15, tzinfo=UTC)
-    assert not backup_nightly.hourly_requested(begins - timedelta(minutes=1))
-    assert backup_nightly.hourly_requested(begins)
-    assert backup_nightly.hourly_requested(ends - timedelta(minutes=1))
-    assert not backup_nightly.hourly_requested(ends)
+    assert not backup_nightly.tournament_requested(begins - timedelta(minutes=1))
+    assert backup_nightly.tournament_requested(begins)
+    assert backup_nightly.tournament_requested(ends - timedelta(minutes=1))
+    assert not backup_nightly.tournament_requested(ends)
 
 
 def test_rotation_keeps_latest_per_day_and_month(tmp_path):
@@ -55,9 +55,11 @@ def test_rotation_keeps_latest_per_day_and_month(tmp_path):
         file(now - timedelta(days=day))
     for month in range(1, 13):
         file(datetime(2026, month, 20, tzinfo=UTC))
+    file(now - timedelta(minutes=55), "live")
     file(now - timedelta(hours=47), "hourly")
     (tmp_path / "rcj-manual.dump").touch()
     expired = {
+        file(now - timedelta(hours=1), "live"),
         file(now - timedelta(hours=48), "hourly"),
         file(now - timedelta(hours=1)),
         file(now - timedelta(days=30)),
@@ -74,6 +76,16 @@ def postgres_dump(monkeypatch):
     monkeypatch.setattr(backup_nightly, "connection", connection)
     monkeypatch.delenv("BACKUP_S3_BUCKET", raising=False)
     return Mock()
+
+
+@pytest.mark.parametrize("requested", [False, True])
+def test_between_hour_dumps_follow_the_tournament_window(
+    tmp_path, postgres_dump, monkeypatch, requested
+):
+    monkeypatch.setattr(backup_nightly, "tournament_requested", lambda now: requested)
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+    call_command("backup_nightly", "--live", directory=tmp_path)
+    assert len(list(tmp_path.glob("rcj-live-*.dump"))) == int(requested)
 
 
 def test_failed_dump_leaves_previous_files_intact(tmp_path, postgres_dump, monkeypatch):

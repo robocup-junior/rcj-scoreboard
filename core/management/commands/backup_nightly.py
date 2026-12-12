@@ -1,4 +1,4 @@
-"""One PostgreSQL backup per call. See docs/runbook-restore.md for the two cron entries."""
+"""One PostgreSQL backup per call. See docs/runbook-restore.md for the cron schedule."""
 
 import os
 import re
@@ -13,10 +13,10 @@ from django.utils import timezone
 
 from core.models import Tournament, tournament_tz
 
-_DUMP = re.compile(r"rcj-(daily|hourly)-(\d{8}T\d{6}\.\d{6}Z)\.dump")
+_DUMP = re.compile(r"rcj-(daily|hourly|live)-(\d{8}T\d{6}\.\d{6}Z)\.dump")
 
 
-def hourly_requested(now):
+def tournament_requested(now):
     tournaments = Tournament.objects.filter(is_archived=False, goes_live_on__isnull=False)
     for event in tournaments.only("slug", "timezone", "goes_live_on", "end_date"):
         today = now.astimezone(tournament_tz(event)).date()
@@ -26,7 +26,7 @@ def hourly_requested(now):
 
 
 def expired(dumps, now):
-    """Keep the latest dump of each of 30 days and 12 completed months, plus 48 hours."""
+    """Keep one hour of live dumps, 48 hours of hourly dumps, 30 days and 12 completed months."""
     days, months = set(), set()
     for path in sorted(dumps, reverse=True):
         match = _DUMP.fullmatch(path.name)
@@ -34,8 +34,8 @@ def expired(dumps, now):
             continue
         kind, stamp = match.groups()
         when = datetime.fromisoformat(stamp)
-        if kind == "hourly":
-            if now - when >= timedelta(hours=48):
+        if kind != "daily":
+            if now - when >= timedelta(hours=1 if kind == "live" else 48):
                 yield path
             continue
         day = when.date()
@@ -84,17 +84,23 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--directory", type=Path, default=Path("/backups"))
-        parser.add_argument(
-            "--hourly", action="store_true", help="Only run during an opted-in tournament window."
+        window = parser.add_mutually_exclusive_group()
+        window.add_argument(
+            "--hourly", action="store_true", help="Tournament window only. Keep for 48 hours."
+        )
+        window.add_argument(
+            "--live", action="store_true", help="Between hourly snapshots. Keep for one hour."
         )
 
     def handle(self, *args, **options):
         if connection.vendor != "postgresql":
             raise CommandError("Backups require PostgreSQL.")
         now = timezone.now()
-        if options["hourly"] and not hourly_requested(now):
-            return "Outside tournament backup windows."
-        kind = "hourly" if options["hourly"] else "daily"
+        kind = "daily"
+        if options["hourly"] or options["live"]:
+            if not tournament_requested(now):
+                return "Outside tournament backup windows."
+            kind = "hourly" if options["hourly"] else "live"
         directory = Path(options["directory"])
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = directory / f"rcj-{kind}-{now:%Y%m%dT%H%M%S.%fZ}.dump"
