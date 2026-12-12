@@ -363,19 +363,15 @@ def test_a_double_click_opens_the_pop_up_of_a_node_and_of_a_link(host_page, smok
     expect(dialog).to_be_visible()
 
 
-def test_the_canvas_size_is_kept_across_reloads_and_resets(host_page, smoke):
+def test_the_canvas_height_is_kept_across_reloads_and_resets(host_page, smoke):
     page = host_page
     rg.open_editor(page, smoke)
-    # The browser's resize handle sets the inline size; set it the same way.
-    page.evaluate(
-        "() => { const c = document.getElementById('rg-canvas'); c.style.width = '640px'; c.style.height = '420px'; }"
-    )
+    # The browser's resize handle sets the inline height; set it the same way.
+    page.evaluate("document.getElementById('rg-canvas').style.height = '420px'")
     page.wait_for_function("localStorage.getItem('rcj:rule-graph:size:2') !== null")
     page.reload()
     page.wait_for_function("window.RuleGraph")
-    canvas = page.locator("#rg-canvas")
-    expect(canvas).to_have_css("height", "420px")
-    expect(canvas).to_have_css("width", "640px")
+    expect(page.locator("#rg-canvas")).to_have_css("height", "420px")
     page.get_by_role("button", name="Default size").click()
     assert page.evaluate("localStorage.getItem('rcj:rule-graph:size:2')") is None
     assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
@@ -384,59 +380,51 @@ def test_the_canvas_size_is_kept_across_reloads_and_resets(host_page, smoke):
     assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
 
 
-def _widths(page):
-    return page.evaluate(
-        """() => ({
-            workspace: document.querySelector('.rg-workspace').getBoundingClientRect().width,
-            page: document.getElementById('rule-editor-form').clientWidth,
-            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+def test_the_editor_card_is_as_wide_as_the_page_and_never_wider(host_page, smoke):
+    page = host_page
+    page.set_viewport_size({"width": 1920, "height": 1000})
+    rg.open_editor(page, smoke)
+
+    def widths():
+        return page.evaluate(
+            """() => ({
+                card: document.getElementById('rg-canvas-card').getBoundingClientRect().width,
+                page: document.getElementById('rule-editor-form').clientWidth,
+                canvas: document.getElementById('rg-canvas').getBoundingClientRect().width,
+                overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            })"""
+        )
+
+    wide = widths()
+    assert wide["card"] == wide["page"] and wide["overflow"] == 0
+    assert wide["canvas"] <= wide["card"]
+    page.set_viewport_size({"width": 800, "height": 900})  # a narrow window: still the page's width
+    small = widths()
+    assert small["card"] == small["page"] and small["overflow"] == 0
+
+
+def test_the_problems_card_exists_only_while_there_is_a_problem(host_page, smoke):
+    page = host_page
+    rg.open_editor(page, smoke)
+    card = page.locator("#rg-problems-card")
+    jump = page.get_by_role("button", name=re.compile("problem"))
+    rg.bare_canvas(page, [("n", "number", 20, 40)])  # nothing feeds the Final score
+    expect(card).to_be_visible()
+    expect(jump).to_be_enabled()
+    jump.click()
+    expect(page.get_by_role("list", name="Problems")).to_be_focused()
+    page.evaluate(
+        """() => RuleGraph.update((g) => {
+            const final = g.nodes.find((n) => n.type === "final");
+            g.nodes = g.nodes.filter((n) => n.type === "final");
+            g.links = [];
+            g.nodes.push({id: "n", type: "number", label: "One", settings: {value: "1"}, pos: {x: 20, y: 40}});
+            g.links.push({id: "l1", type: "number", from: {node: "n", port: "value"}, to: {node: final.id, port: "score"}});
         })"""
     )
-
-
-def test_the_editor_widens_to_the_window_and_resets(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 1920, "height": 1000})
-    rg.open_editor(page, smoke)
-    normal = _widths(page)
-    assert normal["workspace"] == normal["page"]
-    page.get_by_role("button", name="Full width").click()
-    wide = _widths(page)
-    assert wide["workspace"] > normal["page"] + 100
-    assert wide["overflow"] == 0
-    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size:2') !== null")
-    page.reload()
-    page.wait_for_function("window.RuleGraph")
-    assert _widths(page)["workspace"] == wide["workspace"]
-    # A narrower window clamps the widened editor to it: no sideways page scroll.
-    page.set_viewport_size({"width": 800, "height": 900})
-    small = _widths(page)
-    assert small["overflow"] == 0
-    assert small["workspace"] <= 800
-    page.set_viewport_size({"width": 1920, "height": 1000})
-    page.get_by_role("button", name="Default size").click()
-    assert _widths(page)["workspace"] == normal["page"]
-    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size:2')") is None
-
-
-def test_dragging_the_canvas_wider_than_the_card_widens_the_card(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 1920, "height": 1000})
-    rg.open_editor(page, smoke)
-    normal = _widths(page)
-    # The browser's resize handle sets the inline width; set it the same way.
-    page.evaluate("document.getElementById('rg-canvas').style.width = '1300px'")
-    page.wait_for_function(
-        f"document.querySelector('.rg-workspace').getBoundingClientRect().width > {normal['page'] + 100}"
-    )
-    assert _widths(page)["overflow"] == 0
-    # The card now gives the canvas that width, so it takes the card's width again.
-    assert page.evaluate("document.getElementById('rg-canvas').style.width") == ""
-    page.wait_for_function(
-        "(JSON.parse(localStorage.getItem('rcj:rule-graph:size:2')) || {}).ww > 0"
-    )
-    page.get_by_role("button", name="Default size").click()
-    assert _widths(page)["workspace"] == normal["page"]
+    expect(card).to_be_hidden()
+    expect(page.locator("#rg-problem-count")).to_have_text("No problems")
+    expect(page.get_by_role("button", name="No problems")).to_be_disabled()
 
 
 def _loose_number(page):

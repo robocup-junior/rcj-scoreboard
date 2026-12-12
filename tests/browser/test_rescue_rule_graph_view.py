@@ -228,7 +228,7 @@ def _assert_inside(rects, box):
 
 def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     page, rule_set = editor
-    page.get_by_role("button", name="Full width").click()
+    page.evaluate("document.getElementById('rg-canvas').style.height = '520px'")
     page.wait_for_function("localStorage.getItem('rcj:rule-graph:size:2') !== null")
     page.reload()
     page.wait_for_function("window.RuleGraph")
@@ -263,16 +263,15 @@ def test_a_big_graph_opens_fitted_and_the_view_is_kept_per_rule_set(editor):
     assert rg.view(page) == stored
 
 
-def test_full_width_keeps_the_middle_of_the_view_in_the_middle(editor):
+def test_making_the_canvas_taller_keeps_the_middle_of_the_view_in_the_middle(editor):
     page, _ = editor
-    page.set_viewport_size({"width": 1920, "height": 1000})  # room for the editor to widen
     rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40)])
     rg.show(page, "b")
     before = page.evaluate("RuleGraph.view.centre()")
-    width = _box(page)["width"]
-    page.get_by_role("button", name="Full width").click()
+    height = _box(page)["height"]
+    page.evaluate(f"document.getElementById('rg-canvas').style.height = '{height + 200}px'")
     page.wait_for_function(
-        f"document.getElementById('rg-canvas').getBoundingClientRect().width > {width + 100}"
+        f"document.getElementById('rg-canvas').getBoundingClientRect().height > {height + 100}"
     )
     # That read forces the new layout before any frame is drawn; the canvas's ResizeObserver, which
     # moves the view to keep its middle, only runs in the next frame.
@@ -802,29 +801,31 @@ def test_a_palette_click_adds_the_node_at_the_middle_of_the_view(editor):
 
 def test_a_palette_button_dropped_on_the_canvas_lands_on_the_drop_point(editor):
     page, _ = editor
+    # The palette and the "Not saved yet" note sit above the canvas: a tall window keeps button and drop point in one screen.
+    page.set_viewport_size({"width": 1600, "height": 1500})
+    page.evaluate("scrollTo(0, 0)")
     rg.bare_canvas(page, [("a", "number", 20, 40)])
     assert rg.palette_row(page, "Round").get_attribute("draggable") == "true"
     rg.palette_row(page, "Round").drag_to(
-        page.locator("#rg-canvas"),
-        target_position={"x": 700, "y": 400},  # clear of the open menu
+        page.locator("#rg-canvas"), target_position={"x": 700, "y": 300}
     )
     node = rg.graph(page)["nodes"][-1]
     assert node["type"] == "round"
     box = _box(page)
     nx, ny = _centre_of(page, node["id"])
     _near(nx, box["x"] + 700, 12)
-    _near(ny, box["y"] + 400, 12)
+    _near(ny, box["y"] + 300, 12)
     assert _ids(page) == [node["id"]]
     # At 50% the drop point is still where the node's middle lands.
     page.evaluate("RuleGraph.view.set(-100, -50, 0.5)")
     rg.palette_row(page, "Number").drag_to(
-        page.locator("#rg-canvas"), target_position={"x": 600, "y": 250}
+        page.locator("#rg-canvas"), target_position={"x": 600, "y": 200}
     )
     last = rg.graph(page)["nodes"][-1]
     assert last["type"] == "number"
     nx, ny = _centre_of(page, last["id"])
     _near(nx, box["x"] + 600, 8)
-    _near(ny, box["y"] + 250, 8)
+    _near(ny, box["y"] + 200, 8)
     _near(last["pos"]["x"] + 100, (600 + 100) / 0.5, 2)
 
 
@@ -857,10 +858,10 @@ def test_question_ports_fold_behind_a_row_and_long_labels_are_cut(editor):
     assert rg.graph(page)["nodes"][-1]["open"] is True
 
 
-def test_a_group_menu_adds_a_node_by_keyboard_and_tidy_up_lays_a_reversed_chain_out_left_to_right(
+def test_a_palette_button_adds_a_node_by_keyboard_and_tidy_up_lays_a_reversed_chain_out_left_to_right(
     editor,
 ):
-    """JS only: the menu's keyboard path (open, move, add, focus on the new node) and Tidy up."""
+    """JS only: Tab and Enter on the palette (the new node takes the focus) and Tidy up."""
     page, _ = editor
     rg.bare_canvas(page, [("a", "number", 600, 40), ("b", "round", 20, 40)])
     final = next(n["id"] for n in rg.graph(page)["nodes"] if n["type"] == "final")
@@ -870,23 +871,13 @@ def test_a_group_menu_adds_a_node_by_keyboard_and_tidy_up_lays_a_reversed_chain_
             {id: "l2", type: "number", from: {node: "b", port: "out"}, to: {node: final, port: "score"}}))""",
         final,
     )
-    group = page.locator("[data-rg-palette]").get_by_role("button", name="Numbers", exact=True)
-    group.focus()
-    page.keyboard.press("ArrowDown")
-    expect(group).to_have_attribute("aria-expanded", "true")
-    rows = page.locator(f"#{group.get_attribute('aria-controls')} .rg-chip")
-    expect(rows.first).to_be_focused()
-    page.keyboard.press("ArrowDown")
-    wanted = rows.nth(1).get_attribute("data-type")
+    page.locator("[data-rg-palette] .rg-chip").first.focus()
+    page.keyboard.press("Tab")
+    wanted = page.evaluate("document.activeElement.dataset.type")
     page.keyboard.press("Enter")
     added = rg.graph(page)["nodes"][-1]
     assert added["type"] == wanted
     expect(page.locator(rg.node(added["id"]))).to_be_focused()
-    expect(group).to_have_attribute("aria-expanded", "false")
-    group.focus()
-    page.keyboard.press("ArrowDown")
-    page.keyboard.press("Escape")
-    expect(group).to_be_focused()
 
     def xs():
         return {

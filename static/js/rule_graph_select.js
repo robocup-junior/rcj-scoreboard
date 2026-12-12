@@ -127,7 +127,7 @@
   document.addEventListener("keydown", function (ev) {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== "z") return;
     var t = ev.target;
-    if (!(t === document.body || (t.closest && t.closest(".rg-workspace")))) return;
+    if (!(t === document.body || (t.closest && t.closest("#rg-canvas-card")))) return;
     if (t.closest && t.closest("input, textarea, select, dialog, [contenteditable]")) return;
     ev.preventDefault();
     RG.history.undo();

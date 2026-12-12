@@ -31,8 +31,10 @@
   var timer = null;
   var sequence = 0;
   var submitting = false;
-  var list = document.querySelector("[data-rg-problems]");
+  var template = document.querySelector("[data-rg-problems-template]");
   var count = document.getElementById("rg-problem-count");
+  var jump = document.querySelector("[data-rg-problems-jump]");
+  var arrow = document.querySelector("[data-rg-jump-arrow]");
   var banner = form.querySelector("[data-rg-changes]");
   var bannerList = form.querySelector("[data-rg-changes-list]");
 
@@ -152,10 +154,24 @@
     if (count) count.textContent = text;
   }
 
+  // The Problems card exists only while there is a problem: the page renders it then, the script clones it from the
+  // <template> when the first one appears, and hides it again when the last is fixed.
+  function problemList(wanted) {
+    var found = document.querySelector("[data-rg-problems]");
+    if (!found && wanted && template) {
+      template.parentNode.insertBefore(document.importNode(template.content, true), template);
+      found = document.querySelector("[data-rg-problems]");
+    }
+    var card = document.getElementById("rg-problems-card");
+    if (card) card.hidden = !wanted;
+    return found;
+  }
+
   function renderProblems() {
     var problems = RG.state.problems.slice().sort(function (a, b) {
       return (a.level !== "error") - (b.level !== "error");
     });
+    var list = problemList(problems.length > 0);
     if (list) {
       list.textContent = "";
       problems.forEach(function (problem) {
@@ -179,6 +195,8 @@
       });
     }
     announce(problems.length ? problems.length + " problem" + (problems.length === 1 ? "" : "s") : "No problems");
+    if (jump) jump.disabled = !problems.length;
+    if (arrow) arrow.hidden = !problems.length;
   }
 
   function renderChanges(changes) {
@@ -253,10 +271,11 @@
     });
   }
 
-  // The toolbar's "N problems" button takes the keyboard to the Problems card under the canvas.
-  var jump = document.querySelector("[data-rg-problems-jump]");
-  if (jump && list) {
+  // The toolbar's "N problems" button takes the keyboard to the Problems card under the canvas (when there is one).
+  if (jump) {
     jump.addEventListener("click", function () {
+      var list = document.querySelector("[data-rg-problems]");
+      if (!list) return;
       list.focus({ preventScroll: true });
       list.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
