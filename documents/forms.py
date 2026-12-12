@@ -22,6 +22,7 @@ from documents.models import (
     Document,
     DocumentType,
     Reviewer,
+    ScoringGraph,
     Submission,
     validate_blocks_shape,
 )
@@ -305,15 +306,23 @@ class DocumentForm(_SettingsForm):
     chosen, defaulting to AoE for a document with none yet), a name unique in the league, and a
     Cabinet picker on the description."""
 
-    ORDER = (*_ORDER_TO_ZONE, "default_deadline", *_ORDER_AFTER_DEADLINE)
+    ORDER = (*_ORDER_TO_ZONE, "default_deadline", *_ORDER_AFTER_DEADLINE, "scoring_graph")
 
     class Meta(_SettingsForm.Meta):
         model = Document
-        fields = (*_SettingsForm.Meta.fields, "default_deadline")
+        fields = (*_SettingsForm.Meta.fields, "default_deadline", "scoring_graph")
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
         self._tournament = tournament
+        graph = self.fields["scoring_graph"]
+        graph.queryset = ScoringGraph.objects.filter(
+            tournament=tournament, kind=ScoringGraph.Kind.DOCUMENT, archived=False
+        )
+        graph.label = "Scoring graph"
+        graph.widget.attrs["class"] = "form-select"
+        graph.empty_label = "Bundled (trimmed average, late penalty)"
+        graph.help_text = "How the reviewers' scores and the late penalty give the points."
         instance = self.instance
         # Read before validation overwrites it; an unsaved (Add document) instance has one too.
         self._previous_hand_in = instance.hand_in

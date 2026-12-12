@@ -4,11 +4,20 @@ A wire carries a ``number`` or a ``yesno``. Whether a value is one number or one
 is worked out by the check and the evaluator, not by the wire type (see the 2026-12-08 design).
 """
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 from core.rule_graph import model
 
-GROUPS = ["Input", "Numbers", "Compare and choose", "Rows", "Final"]
+GROUPS = [
+    "Input",
+    "Numbers",
+    "Combine judges",
+    "Overall",
+    "Compare and choose",
+    "Rows",
+    "Final",
+]
+JUDGING_SCOPES = ("line", "maze", "simulation")
 COMPARE_OPS = ("gt", "gte", "lt", "lte", "eq")
 FIELD_KINDS = ("tick", "count", "capped", "number", "choice")
 
@@ -40,11 +49,13 @@ class NodeType:
     color: str
     defaults: dict = field(default_factory=dict)
     ports: object = None  # callable(node) -> list[Port]
+    scopes: tuple = JUDGING_SCOPES  # the graph kinds (``graph["league"]``) that may hold this type
 
 
 LINK_TYPES = {
     "number": LinkType("Number", "#f26223"),
     "yesno": LinkType("Yes / no", "#15803d"),
+    "scores": LinkType("Judges' scores", "#a8740a"),
 }
 
 
@@ -102,12 +113,12 @@ INPUT_COLOR, NUMBER_COLOR, YESNO_COLOR, ROWS_COLOR = "#2f6fb3", "#f26223", "#158
 NODE_TYPES: dict[str, NodeType] = {}
 
 
-def _def(type, kind, label, group, blurb, color, defaults, ports):
-    NODE_TYPES[type] = NodeType(type, kind, label, group, blurb, color, defaults, ports)
+def _def(type, kind, label, group, blurb, color, defaults, ports, scopes=JUDGING_SCOPES):
+    NODE_TYPES[type] = NodeType(type, kind, label, group, blurb, color, defaults, ports, scopes)
 
 
-def _calc(type, label, group, blurb, color, ports, defaults=None):
-    _def(type, "calc", label, group, blurb, color, defaults or {}, ports)
+def _calc(type, label, group, blurb, color, ports, defaults=None, scopes=JUDGING_SCOPES):
+    _def(type, "calc", label, group, blurb, color, defaults or {}, ports, scopes)
 
 
 # Inputs: output only. A run maps the node id to the judge's value.
@@ -233,6 +244,94 @@ _def("final", "final", "Final score", "Final", "The number the run gets. Exactly
      ])  # fmt: skip
 
 
+# Scoring graphs (documents, interviews, a league's Overall) ----------------------------------------
+DOCUMENT, INTERVIEW, OVERALL = "document", "interview", "overall"
+SCORING = model.SCORING_SCOPES
+JUDGED = (DOCUMENT, INTERVIEW)
+ROW_PER_QUESTION = Port("value", "out", "number", "per question", 0, None, "row")
+
+for _t in ("number", "add", "subtract", "multiply", "divide", "min", "max", "round", "sum"):
+    NODE_TYPES[_t] = replace(NODE_TYPES[_t], scopes=(*JUDGING_SCOPES, *SCORING))
+
+
+def _scoring_input(type, label, blurb, ports, scopes, defaults=None):
+    _def(type, "input", label, "Input", blurb, INPUT_COLOR, defaults or {}, ports, scopes)
+
+
+_scoring_input("form", "Judges' form", "The rubric as the judges filled it in.",
+               lambda n: [_out("scores", "scores", "judges' scores"), _out("max", "number", "rubric total")],
+               JUDGED)  # fmt: skip
+_scoring_input("penalty_percent", "Penalty percent",
+               "The team's penalty percent (late hand-in, or set by the host); 0 without a hand-in.",
+               lambda n: [_out("percent", "number", "percent")], (DOCUMENT,))  # fmt: skip
+_scoring_input("part", "Part", "The final score of one part of the league: a document, the interviews, a run stage…",
+               lambda n: [_out("score", "number", "score"), _out("max", "number", "maximum")],
+               (OVERALL,), {"part": "", "unit": ""})  # fmt: skip
+_scoring_input("hand", "Typed-in score", "A score the organizer types in per team.",
+               lambda n: [_out("value", "number", "score")], (OVERALL,),
+               {"key": "", "max": "5"})  # fmt: skip
+_scoring_input("allstages", "All run stages", "The average or sum of the score of every run stage.",
+               lambda n: [_out("score", "number", "score")], (OVERALL,),
+               {"combine": "average"})  # fmt: skip
+
+
+def _judge_ports(node):
+    return [_in("scores", "scores", "judges' scores"), ROW_PER_QUESTION]
+
+
+_calc("avg", "Average", "Combine judges",
+      "Per question the plain average of the judges' scores, at most the question's top.",
+      ROWS_COLOR, _judge_ports, scopes=JUDGED)  # fmt: skip
+_calc("trim", "Trimmed average", "Combine judges",
+      "Per question the average without the highest and lowest scores, when enough judges scored.",
+      ROWS_COLOR, _judge_ports, {"drop": 1, "from": 5}, JUDGED)  # fmt: skip
+_calc("median", "Median", "Combine judges", "Per question the middle score of the judges.",
+      ROWS_COLOR, _judge_ports, scopes=JUDGED)  # fmt: skip
+COMBINE_TYPES = ("avg", "trim", "median")
+
+_calc("penalty", "Late penalty", "Numbers", "score x (100 - percent) / 100.", NUMBER_COLOR,
+      lambda n: [_num("score", "score"), _num("percent", "percent"), _out("result", "number", "result")],
+      scopes=(DOCUMENT,))  # fmt: skip
+_calc("normalize", "Normalize", "Overall",
+      "Scales a value to the maximum or to the best team's value; 0 when that is 0.",
+      NUMBER_COLOR,
+      lambda n: [
+          _num("value", "value"),
+          _num("maximum", "maximum", 0, 1),
+          _out("normalized", "number", "normalized"),
+      ],
+      {"mode": "max", "maximum": "100", "to": "100"}, (OVERALL,))  # fmt: skip
+_calc("places", "Places to points", "Overall",
+      "Points for the first places, then the base minus the place; no place gives 0.", NUMBER_COLOR,
+      lambda n: [_num("place", "place"), _out("points", "number", "points")],
+      {"top": "30, 27, 25", "base": "28"}, (OVERALL,))  # fmt: skip
+
+
+def weighted_entries(node) -> list[dict]:
+    """The entries of a Weighted node that can make ports: dicts with a text key (no ``.`` or ``/``)."""
+    entries, seen, out = _setting(node, "entries"), set(), []
+    for e in entries if isinstance(entries, list) else []:
+        key = e.get("key") if isinstance(e, dict) else None
+        if isinstance(key, str) and key and "." not in key and "/" not in key and key not in seen:
+            seen.add(key)
+            out.append(e)
+    return out
+
+
+def _weighted_ports(node):
+    ports = []
+    for e in weighted_entries(node):
+        label = e["label"] if isinstance(e.get("label"), str) and e["label"] else e["key"]
+        ports.append(_in(f"in.{e['key']}", "number", label, 0, 1))
+    return [*ports, _out("total", "number", "total")]
+
+
+_calc("weighted", "Weighted", "Overall", "The weighted sum of the parts wired in.", NUMBER_COLOR,
+      _weighted_ports, {"mode": "percent", "entries": []}, (OVERALL,))  # fmt: skip
+_def("result", "final", "Score", "Final", "The number the team gets. Exactly one per graph.",
+     "#2c1a10", {}, lambda n: [_num("score", "score")], SCORING)  # fmt: skip
+
+
 def ports_of(node: dict) -> list[Port]:
     spec = NODE_TYPES.get(node.get("type"))
     return spec.ports(node) if spec else []
@@ -290,21 +389,28 @@ def can_connect(graph, from_node, from_port, to_node, to_port) -> tuple[bool, st
     return True, ""
 
 
-def describe() -> dict:
-    """JSON for the palette."""
+def describe(scope=None) -> dict:
+    """JSON for the palette: the types, groups and link types of ``scope`` (everything when ``None``)."""
+    types = {
+        t.type: {
+            "label": t.label,
+            "kind": t.kind,
+            "group": t.group,
+            "blurb": t.blurb,
+            "color": t.color,
+            "defaults": t.defaults,
+            "ports": [asdict(p) for p in t.ports({"settings": t.defaults})],
+        }
+        for t in NODE_TYPES.values()
+        if scope is None or scope in t.scopes
+    }
+    wires = {p["type"] for t in types.values() for p in t["ports"]}
     return {
-        "types": {
-            t.type: {
-                "label": t.label,
-                "kind": t.kind,
-                "group": t.group,
-                "blurb": t.blurb,
-                "color": t.color,
-                "defaults": t.defaults,
-                "ports": [asdict(p) for p in t.ports({"settings": t.defaults})],
-            }
-            for t in NODE_TYPES.values()
+        "types": types,
+        "groups": [g for g in GROUPS if any(t["group"] == g for t in types.values())],
+        "linkTypes": {
+            k: {"label": v.label, "color": v.color}
+            for k, v in LINK_TYPES.items()
+            if scope is None or k in wires
         },
-        "groups": GROUPS,
-        "linkTypes": {k: {"label": v.label, "color": v.color} for k, v in LINK_TYPES.items()},
     }

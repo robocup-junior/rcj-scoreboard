@@ -44,6 +44,49 @@ def _lookup(s) -> str:
     return f"[{shown}{', …' if len(values) > SHOWN_VALUES else ''}]"
 
 
+def _trim(s) -> str:
+    drop, start = whole(s.get("drop")), whole(s.get("from"))
+    if drop is None or start is None:
+        return ""
+    return f"trimmed, drop {drop} from {start} judges"
+
+
+def _pick(s, key, table) -> str:
+    value = s.get(key)
+    return table.get(value, "") if isinstance(value, str) else ""
+
+
+def _normalize(s) -> str:
+    modes = {"none": "no scaling", "max": "to the maximum", "best": "to the best team"}
+    mode, to = _pick(s, "mode", modes), _decimal(s.get("to"))
+    return f"{mode}, scale {to}" if mode and to and s["mode"] != "none" else mode
+
+
+def _places(s) -> str:
+    top, base = s.get("top"), _decimal(s.get("base"))
+    shown = (
+        ", ".join(t.strip() for t in top.split(",") if t.strip()) if isinstance(top, str) else ""
+    )
+    return f"{shown}, then {base} {MINUS} place" if shown and base else ""
+
+
+def _weighted(s) -> str:
+    entries = s.get("entries")
+    weights = [
+        _decimal(e.get("weight")) or "?"
+        for e in (entries if isinstance(entries, list) else [])
+        if isinstance(e, dict)
+    ]
+    if not weights:
+        return ""
+    shown = " / ".join(weights[:SHOWN_VALUES]) + (" / …" if len(weights) > SHOWN_VALUES else "")
+    return f"{shown} %" if s.get("mode") != "points" else f"{TIMES} {shown}"
+
+
+def _hand(s) -> str:
+    return f"0{DASH}{m}" if (m := _decimal(s.get("max"))) else ""
+
+
 def _text(line):
     return lambda s: line
 
@@ -73,6 +116,17 @@ _SUMMARIES = {
     "running_count": _text("yes before"),
     "running_sum": _text("sum before"),
     "lookup": _lookup,
+    "avg": _text("plain average"),
+    "trim": _trim,
+    "median": _text("median"),
+    "penalty": _text(f"score {TIMES} (100 {MINUS} percent) / 100"),
+    "normalize": _normalize,
+    "places": _places,
+    "weighted": _weighted,
+    "hand": _hand,
+    "allstages": lambda s: _pick(
+        s, "combine", {"average": "average of stages", "sum": "sum of stages"}
+    ),
 }
 
 

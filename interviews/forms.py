@@ -5,6 +5,7 @@ from django import forms
 
 from core.models import League, Team, User
 from core.web.widgets import PickList
+from documents.models import ScoringGraph
 from inspection.nav import HUB_SPORTS
 from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
 
@@ -56,10 +57,23 @@ def name_taken(league, name, *, exclude_pk=None) -> bool:
 class InterviewForm(_SettingsForm):
     class Meta:
         model = Interview
-        fields = ("name", "description", *SETTING_FIELDS)
+        fields = ("name", "description", *SETTING_FIELDS, "scoring_graph")
         labels = LABELS
         help_texts = HELP
         widgets = {"description": forms.Textarea(attrs={"rows": 4})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        graph = self.fields["scoring_graph"]
+        graph.queryset = ScoringGraph.objects.filter(
+            tournament=self.instance.league.tournament,
+            kind=ScoringGraph.Kind.INTERVIEW,
+            archived=False,
+        )
+        graph.label = "Scoring graph"
+        graph.widget.attrs["class"] = "form-select"
+        graph.empty_label = "Bundled (trimmed average)"
+        graph.help_text = "How the interviewers' scores give the interview's points."
 
     def clean_name(self):
         name = super().clean_name()

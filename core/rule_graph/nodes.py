@@ -385,3 +385,158 @@ def _final(settings, ins, run_value):
         "raw": _in_range(round_half_up(raw), "raw", -INT_MAX) if raw is not None else score,
         "time": _in_range(round_half_up(time), "time", 0) if time is not None else None,
     }
+
+
+# Scoring graphs ---------------------------------------------------------------------------------
+# Inputs take the domain's values (see ``evaluate_scores``); ``None`` and junk read as 0.
+
+
+def _frac(value) -> Fraction:
+    if isinstance(value, bool) or not isinstance(value, int | Fraction):
+        return _ZERO
+    return Fraction(value)
+
+
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+@register("form")
+def _form(settings, ins, run_value):
+    value = _dict(run_value)
+    questions = value.get("questions")
+    return {
+        "scores": [
+            q for q in (questions if isinstance(questions, list) else []) if isinstance(q, dict)
+        ],
+        "max": _frac(value.get("max")),
+    }
+
+
+@register("penalty_percent")
+def _penalty_percent(settings, ins, run_value):
+    return {"percent": _frac(run_value)}
+
+
+@register("part")
+def _part(settings, ins, run_value):
+    value = _dict(run_value)
+    return {"score": _frac(value.get("score")), "max": _frac(value.get("max"))}
+
+
+@register("hand")
+def _hand(settings, ins, run_value):
+    return {"value": _frac(run_value)}
+
+
+@register("allstages")
+def _allstages(settings, ins, run_value):
+    return {"score": _frac(run_value)}
+
+
+def _ratings(question) -> list[Fraction]:
+    ratings = question.get("ratings")
+    return [_frac(r) for r in (ratings if isinstance(ratings, list) else [])]
+
+
+def _per_question(ins, combine) -> dict:
+    """One number per question: ``combine(sorted ratings)``, at most the question's top, 0 for no ratings."""
+    out = []
+    for q in _first(ins, "scores", []):
+        ratings = sorted(_ratings(q))
+        value = combine(ratings) if ratings else _ZERO
+        if q.get("top") is not None:
+            value = min(value, _frac(q["top"]))
+        out.append(value)
+    return {"value": Column("questions", out)}
+
+
+def _mean(ratings) -> Fraction:
+    return sum(ratings, _ZERO) / len(ratings)
+
+
+@register("avg")
+def _avg(settings, ins, run_value):
+    return _per_question(ins, _mean)
+
+
+@register("trim")
+def _trim(settings, ins, run_value):
+    drop, start = max(to_int(settings.get("drop", 1)), 1), max(to_int(settings.get("from", 5)), 1)
+
+    def combine(ratings):
+        if len(ratings) >= start and len(ratings) > 2 * drop:
+            ratings = ratings[drop : len(ratings) - drop]
+        return _mean(ratings)
+
+    return _per_question(ins, combine)
+
+
+@register("median")
+def _median(settings, ins, run_value):
+    def combine(ratings):
+        mid = len(ratings) // 2
+        return ratings[mid] if len(ratings) % 2 else (ratings[mid - 1] + ratings[mid]) / 2
+
+    return _per_question(ins, combine)
+
+
+@elementwise("penalty")
+def _penalty(settings, ins):
+    return _first(ins, "score") * (100 - _first(ins, "percent")) / 100
+
+
+def _scalar_in(ins, port) -> Fraction:
+    return _scalar(ins.get(port) or [], port) or _ZERO
+
+
+def best_of(all_ins: list[dict]) -> Fraction:
+    """The highest ``value`` any team gives a Normalize node (0 for no teams)."""
+    return max((_scalar_in(ins, "value") for ins in all_ins), default=_ZERO)
+
+
+@register("normalize")
+def _normalize(settings, ins, best):
+    """``run_value`` is the best team's value, worked out over all teams by ``evaluate_scores``."""
+    value, mode = _scalar_in(ins, "value"), settings.get("mode")
+    if mode == "none":
+        return {"normalized": value}
+    if mode == "best":
+        divisor = best
+    else:
+        wired = ins.get("maximum")
+        divisor = _scalar_in(ins, "maximum") if wired else decimal_or_zero(settings.get("maximum"))
+    return {
+        "normalized": value / divisor * decimal_or_zero(settings.get("to")) if divisor else _ZERO
+    }
+
+
+def place_points(settings) -> tuple[list[Fraction], Fraction]:
+    """The listed points of the first places and the base, from the settings of a Places node."""
+    top = settings.get("top")
+    items = [t.strip() for t in top.split(",")] if isinstance(top, str) else []
+    return [decimal_or_zero(t) for t in items if t], decimal_or_zero(settings.get("base"))
+
+
+@register("places")
+def _places(settings, ins, run_value):
+    place = math.floor(_scalar_in(ins, "place"))
+    top, base = place_points(settings)
+    if place < 1:
+        return {"points": _ZERO}
+    return {"points": top[place - 1] if place <= len(top) else max(_ZERO, base - place)}
+
+
+@register("weighted")
+def _weighted(settings, ins, run_value):
+    percent = settings.get("mode") != "points"
+    total = _ZERO
+    for e in catalogue.weighted_entries({"settings": settings}):
+        weight = decimal_or_zero(e.get("weight"))
+        total += (weight / 100 if percent else weight) * _scalar_in(ins, f"in.{e['key']}")
+    return {"total": total}
+
+
+@register("result")
+def _result(settings, ins, run_value):
+    return {"score": _scalar_in(ins, "score")}

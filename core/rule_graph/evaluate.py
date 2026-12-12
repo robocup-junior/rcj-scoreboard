@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import partial
 
 from core.rule_graph import catalogue, model
 from core.rule_graph.nodes import (
@@ -12,6 +13,7 @@ from core.rule_graph.nodes import (
     Column,
     RuleError,
     TooLarge,
+    best_of,
     check_size,
     list_columns,
 )
@@ -100,61 +102,82 @@ def _lift(fn, check, settings, ins):
     return Column(columns[0].list_id, out)
 
 
-def evaluate(graph: dict, run: dict, *, strict: bool = False) -> Result:
-    """Score ``run``. ``strict`` (the dry run) also refuses what judging forgives: a zero divisor."""
-    graph = model.read(graph)
-    nodes, links = graph["nodes"], graph["links"]
+def _wiring(links: list[dict]) -> dict:
     wired: dict = {}
     for link in links:
         to = _end(link, "to")
         wired.setdefault((to.get("node"), to.get("port")), []).append(_end(link, "from"))
+    return wired
+
+
+def _inputs(node: dict, spec, wired: dict, outputs: dict) -> dict:
+    """The values wired into each input port of ``node``, in link order."""
+    ins = {}
+    for port in catalogue.ports_of(node):
+        if port.dir != "in":
+            continue
+        values = []
+        for source in wired.get((node["id"], port.id), ()):
+            produced = outputs.get(source.get("node"), {})
+            if source.get("port") in produced:
+                value = produced[source["port"]]
+                # An unrecorded time (None) is 0 everywhere but at Final.
+                values.append(Fraction(0) if value is None and spec.kind != "final" else value)
+        ins[port.id] = values
+    return ins
+
+
+def _guarded(node: dict, spec, call) -> dict:
+    """``call()``'s outputs; whatever goes wrong inside becomes a ``NodeError`` naming the node."""
+    try:
+        out = call()
+        for value in out.values():
+            check_size(value)
+        return out
+    except TooLarge as error:
+        raise NodeError(
+            node["id"], f"The value of “{node.get('label') or spec.label}” is too large."
+        ) from error
+    except RuleError as error:
+        raise NodeError(node["id"], f"“{node.get('label') or spec.label}” {error}") from error
+    except Exception as error:  # a node must name itself, whatever went wrong inside it
+        raise NodeError(node["id"], f"{type(error).__name__}: {error}") from error
+
+
+def _settings(node: dict) -> dict:
+    settings = node.get("settings")
+    return settings if isinstance(settings, dict) else {}
+
+
+def _apply(node: dict, ins: dict, run_value, strict: bool) -> dict:
+    """The outputs of one node for one run."""
+    node_type, settings = node.get("type"), _settings(node)
+    if node_type == "list":
+        return list_columns(node, run_value)
+    if node_type in ELEMENTWISE:
+        result = _lift(
+            ELEMENTWISE[node_type], STRICT.get(node_type) if strict else None, settings, ins
+        )
+        return {next(p.id for p in catalogue.ports_of(node) if p.dir == "out"): result}
+    return NODE_FUNCS[node_type](settings, ins, run_value)
+
+
+def evaluate(graph: dict, run: dict, *, strict: bool = False) -> Result:
+    """Score ``run``. ``strict`` (the dry run) also refuses what judging forgives: a zero divisor."""
+    graph = model.read(graph)
+    nodes, links = graph["nodes"], graph["links"]
+    wired = _wiring(links)
     outputs: dict = {}
     breakdown: list[dict] = []
     final_out = None
     for node in _order(nodes, links):
         node_id = node["id"]
-        node_type = node.get("type")
-        spec = catalogue.NODE_TYPES.get(node_type)
+        spec = catalogue.NODE_TYPES.get(node.get("type"))
         if spec is None:
             outputs[node_id] = {}
             continue
-        ins = {}
-        for port in catalogue.ports_of(node):
-            if port.dir != "in":
-                continue
-            values = []
-            for source in wired.get((node_id, port.id), ()):
-                produced = outputs.get(source.get("node"), {})
-                if source.get("port") in produced:
-                    value = produced[source["port"]]
-                    # An unrecorded time (None) is 0 everywhere but at Final.
-                    values.append(Fraction(0) if value is None and spec.kind != "final" else value)
-            ins[port.id] = values
-        settings = node.get("settings")
-        settings = settings if isinstance(settings, dict) else {}
-        try:
-            if node_type == "list":
-                out = list_columns(node, run.get(node_id))
-            elif node_type in ELEMENTWISE:
-                result = _lift(
-                    ELEMENTWISE[node_type],
-                    STRICT.get(node_type) if strict else None,
-                    settings,
-                    ins,
-                )
-                out = {next(p.id for p in catalogue.ports_of(node) if p.dir == "out"): result}
-            else:
-                out = NODE_FUNCS[node_type](settings, ins, run.get(node_id))
-            for value in out.values():
-                check_size(value)
-        except TooLarge as error:
-            raise NodeError(
-                node_id, f"The value of “{node.get('label') or spec.label}” is too large."
-            ) from error
-        except RuleError as error:
-            raise NodeError(node_id, f"“{node.get('label') or spec.label}” {error}") from error
-        except Exception as error:  # a node must name itself, whatever went wrong inside it
-            raise NodeError(node_id, f"{type(error).__name__}: {error}") from error
+        ins = _inputs(node, spec, wired, outputs)
+        out = _guarded(node, spec, partial(_apply, node, ins, run.get(node_id), strict))
         outputs[node_id] = out
         if spec.kind == "final":
             final_out = out
@@ -163,6 +186,42 @@ def evaluate(graph: dict, run: dict, *, strict: bool = False) -> Result:
     if final_out is None:
         return Result(0, 0, None, breakdown)
     return Result(final_out["score"], final_out["raw"], final_out["time"], breakdown)
+
+
+def _best(ins: dict) -> dict:
+    return {"best": best_of(list(ins.values()))}
+
+
+def evaluate_scores(graph: dict, runs: dict, *, strict: bool = False) -> dict:
+    """The ``result`` of a scoring graph for every team: ``{team key: Fraction}``.
+
+    ``runs`` is ``{team key: {input node id: value}}``. All teams go through the graph node by node,
+    because a Normalize in mode ``best`` compares a team with the others.
+    """
+    graph = model.read(graph)
+    nodes, links = graph["nodes"], graph["links"]
+    wired = _wiring(links)
+    outputs: dict = {team: {} for team in runs}
+    final_id = None
+    for node in _order(nodes, links):
+        node_id = node["id"]
+        spec = catalogue.NODE_TYPES.get(node.get("type"))
+        if spec is None:
+            for team in runs:
+                outputs[team][node_id] = {}
+            continue
+        ins = {team: _inputs(node, spec, wired, outputs[team]) for team in runs}
+        shared = None
+        if node["type"] == "normalize":
+            shared = _guarded(node, spec, partial(_best, ins))["best"]
+        for team, run in runs.items():
+            run_value = shared if shared is not None else run.get(node_id)
+            outputs[team][node_id] = _guarded(
+                node, spec, partial(_apply, node, ins[team], run_value, strict)
+            )
+        if spec.kind == "final":
+            final_id = node_id
+    return {team: outputs[team][final_id]["score"] if final_id else Fraction(0) for team in runs}
 
 
 # Calculation nodes whose single number is not a result worth listing.

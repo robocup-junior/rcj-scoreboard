@@ -5,12 +5,13 @@ naming the node when the evaluator knows it.
 """
 
 import logging
+from fractions import Fraction
 from itertools import islice, product
 
 from core.rule_graph import model
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.check import Problem, check, errors
-from core.rule_graph.evaluate import NodeError, evaluate
+from core.rule_graph.evaluate import NodeError, evaluate, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from core.rule_graph.units import whole
 
@@ -93,13 +94,45 @@ def sample_runs(graph) -> list[dict]:
     return [{n["id"]: _fill(n, full=True, index=i) for i, n in enumerate(inputs)}, {}, mixed]
 
 
+def _synthetic_value(node, team: int):
+    """What one input holds for team 0, 1 or 2 of the scoring dry run: 3 judges, 5 judges, none."""
+    kind = node["type"]
+    if kind == "form":
+        judges = (3, 5, 0)[team]
+        questions = [
+            {"ratings": [Fraction(1 + (q + j) % 3) for j in range(judges)], "top": Fraction(3)}
+            for q in range(3)
+        ]
+        return {"questions": questions, "max": Fraction(9)}
+    if kind == "part":
+        return {"score": Fraction(team * 40), "max": Fraction(100)}
+    return Fraction((0, 25, 100)[team]) if kind == "penalty_percent" else Fraction(team + 1)
+
+
+def scoring_runs(graph) -> list[dict]:
+    """Three teams with a filled form (3 judges, 5 judges, none) and values; then every input unrecorded."""
+    inputs = _inputs(graph)
+    filled = {team: {n["id"]: _synthetic_value(n, team) for n in inputs} for team in range(3)}
+    return [filled, {team: {} for team in range(3)}]
+
+
+def _scoring_problems(graph) -> dict:
+    found: dict = {}
+    for runs in scoring_runs(graph):
+        try:
+            evaluate_scores(graph, runs, strict=True)
+        except NodeError as error:
+            found.setdefault(error.node_id, f"{CANNOT_SCORE}{error}")
+    return found
+
+
 def problems(graph) -> list[Problem]:
     try:
-        model.read(graph)
+        scoring = model.read(graph).get("league") in model.SCORING_SCOPES
     except model.GraphFormatError as error:
         return [Problem("error", "dry-run", str(error))]
     found: dict = {}
-    for run in sample_runs(graph):
+    for run in [] if scoring else sample_runs(graph):
         try:
             evaluate(graph, run, strict=True)
         except NodeError as error:
@@ -109,6 +142,12 @@ def problems(graph) -> list[Problem]:
         except Exception as error:  # a garbled graph must come back as a problem, whatever broke
             logger.exception("Dry run of a rule graph failed")
             found.setdefault(None, f"{CANNOT_SCORE}{type(error).__name__}: {error}")
+    if scoring:
+        try:
+            found = _scoring_problems(graph)
+        except Exception as error:  # a garbled graph must come back as a problem, whatever broke
+            logger.exception("Dry run of a scoring graph failed")
+            found = {None: f"{CANNOT_SCORE}{type(error).__name__}: {error}"}
     return [
         Problem("error", "dry-run", message, [] if node_id is None else [node_id])
         for node_id, message in found.items()

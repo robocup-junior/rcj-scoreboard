@@ -22,7 +22,7 @@
       {% csrf_token %}
       {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
       <div data-tab-general{% if tab != "general" %} hidden{% endif %}>
-      {% for field in form.ordered_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+      {% for field in form.ordered_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "scoring_graph" and graph_open_url and not tournament.is_archived %}<button type="submit" class="btn btn-sm btn-outline-secondary mb-3" formaction="{{ graph_open_url }}">Edit graph</button>{% endif %}{% endfor %}
       </div>
       <div data-tab-rubric{% if tab != "rubric" %} hidden{% endif %}>
       {% include "documents/_review_builder.html" %}

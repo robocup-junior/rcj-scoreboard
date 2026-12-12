@@ -340,7 +340,7 @@ def node_popup(node: dict, graph: dict, found: list[Problem]) -> dict:
         "hidden_ports": hidden_ports,
         "targets": targets,
         "more_target_ports": targets.more_ports,
-        "can_remove": node["type"] != "final",
+        "can_remove": not (spec and spec.kind == "final"),
     }
 
 

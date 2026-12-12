@@ -136,6 +136,8 @@ class EditorMixin:
 
     template_name = "rule_graph/editor.html"
     can_try = False
+    #: Further posted actions of a page: each is a ``do_<name>(request, item, graph)`` method.
+    extra_actions: tuple[str, ...] = ()
 
     def rule_set(self):
         raise NotImplementedError
@@ -185,7 +187,7 @@ class EditorMixin:
     def post(self, request, *args, **kwargs):
         rule_set = self.rule_set()  # first: a stage or rule set that is not there is a 404
         action = request.POST.get("action", "")
-        if action not in ACTIONS:
+        if action not in (*ACTIONS, *self.extra_actions):
             return HttpResponseBadRequest("Unknown action.")
         try:
             graph = read_posted(request.POST.get("graph"), self.scope_of(rule_set), rule_set.name)
@@ -225,7 +227,7 @@ class EditorMixin:
             base_hash=content_hash(rule_set.definition) if base_hash is None else base_hash,
             problems=[p.as_json() for p in found],
             rg_data={
-                "palette": describe(),
+                "palette": describe(self.scope_of(rule_set)),
                 "problems": [p.as_json() for p in found],
                 "ports": ports_json(graph),
                 "summaries": summaries_json(graph),

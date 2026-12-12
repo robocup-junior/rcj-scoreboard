@@ -6,17 +6,21 @@ spike's graph-engine.js with the extra codes the plan lists.
 
 import copy
 import math
+from contextlib import suppress
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 from core.rule_graph import model
 from core.rule_graph.catalogue import (
+    COMBINE_TYPES,
     COMPARE_OPS,
     FIELD_KINDS,
     LINK_TYPES,
     NODE_TYPES,
     ports_of,
+    weighted_entries,
 )
-from core.rule_graph.units import INT_MAX, MAX_ROWS, parse_decimal, whole
+from core.rule_graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal, whole
 
 
 @dataclass
@@ -90,6 +94,7 @@ def check(graph: object) -> list[Problem]:
     except model.GraphFormatError as exc:
         return [Problem("error", "format", str(exc))]
     out: list[Problem] = []
+    scoring = graph.get("league") in model.SCORING_SCOPES
 
     def problem(level, code, message, nodes=(), links=(), field=""):
         out.append(Problem(level, code, message, list(nodes), list(links), field))
@@ -108,14 +113,24 @@ def check(graph: object) -> list[Problem]:
         if not isinstance(n.get("type"), str) or n["type"] not in NODE_TYPES:
             problem("error", "unknown-type", f"{_name(n)} has an unknown type.", [node_id])
     known = {i: _view(n) for i, n in by_id.items() if n.get("type") in NODE_TYPES}
-    finals = [i for i, n in known.items() if n["type"] == "final"]
+    finals = [i for i, n in known.items() if NODE_TYPES[n["type"]].kind == "final"]
+    league = graph.get("league")
+    for i, n in known.items():
+        if league not in NODE_TYPES[n["type"]].scopes:
+            problem(
+                "error",
+                "wrong-scope",
+                f"{_name(n)} cannot be used in this kind of graph; take it out.",
+                [i],
+            )
+    final_name = "Score" if scoring else "Final score"
     if len(finals) != 1:
         problem(
             "error",
             "final-count",
-            f"There are {len(finals)} Final scores; there must be exactly one."
+            f"There are {len(finals)} {final_name}s; there must be exactly one."
             if finals
-            else "There is no Final score; add exactly one.",
+            else f"There is no {final_name}; add exactly one.",
             finals,
         )
 
@@ -226,14 +241,16 @@ def check(graph: object) -> list[Problem]:
                 problem(
                     "note",
                     "unused-input",
-                    f"{_name(n)} is on the judge screen but nothing scores it.",
+                    f"{_name(n)} is not used: nothing wired from it reaches the result."
+                    if scoring
+                    else f"{_name(n)} is on the judge screen but nothing scores it.",
                     [node_id],
                 )
             else:
                 problem(
                     "error",
                     "dangling",
-                    f"{_name(n)} does not lead to the Final score; wire it in or remove it.",
+                    f"{_name(n)} does not lead to the {final_name}; wire it in or remove it.",
                     [node_id],
                 )
 
@@ -241,7 +258,9 @@ def check(graph: object) -> list[Problem]:
     _check_settings(known, problem)
     _check_shapes(known, port_map, finals, into, feeders, outgoing, problem)
     _check_divisors(known, into, problem)
-    _check_binds(graph, known, problem)
+    _check_weighted_wiring(known, into, problem)
+    if not scoring:
+        _check_binds(graph, known, problem)
     return out
 
 
@@ -270,6 +289,7 @@ def _find_cycle(known: dict, outgoing: dict) -> list[str]:
 
 
 _TEXT, _NUM, _NUM_OR_NONE = "text", "number", "number or none"
+_DEC = "a number (written as text)"
 # Per node type: the settings a pop-up writes and the kind each must have when it is stored (a
 # missing one is fine: the engine has a default). A tuple lists the only values an option takes.
 _SETTING_TYPES: dict[str, dict] = {
@@ -279,6 +299,13 @@ _SETTING_TYPES: dict[str, dict] = {
     "list": {"fields": "list"},
     "compare": {"op": COMPARE_OPS},
     "lookup": {"values": "list"},
+    "trim": {"drop": _NUM, "from": _NUM},
+    "normalize": {"mode": ("none", "max", "best"), "maximum": _DEC, "to": _DEC},
+    "places": {"top": _TEXT, "base": _DEC},
+    "weighted": {"mode": ("percent", "points"), "entries": "list"},
+    "part": {"part": _TEXT, "unit": _TEXT},
+    "hand": {"key": _TEXT, "max": _DEC},
+    "allstages": {"combine": ("average", "sum")},
 }
 
 
@@ -287,6 +314,10 @@ def _fits(value, kind) -> bool:
         return isinstance(value, str) and value in kind
     if kind == _NUM:
         return _is_number(value)
+    if kind == _TEXT:
+        return isinstance(value, str)
+    if kind == _DEC:
+        return isinstance(value, int | str) and not isinstance(value, bool)
     if kind == _NUM_OR_NONE:
         return value is None or _is_number(value)
     return isinstance(value, list)  # "list"
@@ -365,6 +396,8 @@ def _check_settings(known, problem):
         elif kind == "list":
             for code, message in _field_problems(s.get("fields")):
                 _setting_problem(problem, n, "fields", message, code)
+        elif kind in _SCORING_SETTINGS:
+            _SCORING_SETTINGS[kind](n, s, problem)
         elif kind == "capped" and not (_is_number(s.get("max")) and s["max"] >= 1):
             problem(
                 "error",
@@ -375,6 +408,83 @@ def _check_settings(known, problem):
                 "max",
             )
 
+
+def _decimal_problem(problem, n, key, label):
+    """A setting that must be a number of at most 6 decimals (the engine reads a bad one as 0)."""
+    try:
+        parse_decimal(n["settings"].get(key))
+    except ValueError as error:
+        problem("error", "number-value", f"{_name(n)}: {label}: {error}", [n["id"]], [], key)
+
+
+def _check_trim(n, s, problem):
+    for key, label in (("drop", "drop"), ("from", "from")):
+        if key in s and _is_number(s[key]) and not 1 <= s[key] <= INT_MAX:
+            _setting_problem(problem, n, key, f"“{label}” must be a whole number of at least 1.")
+
+
+def _check_normalize(n, s, problem):
+    for key in ("maximum", "to"):
+        if key in s and _fits(s[key], _DEC):
+            _decimal_problem(problem, n, key, key)
+
+
+def _check_places(n, s, problem):
+    if _fits(s.get("base"), _DEC) and "base" in s:
+        _decimal_problem(problem, n, "base", "base")
+    top = s.get("top")
+    if isinstance(top, str):
+        items = [t.strip() for t in top.split(",") if t.strip()]
+        if len(items) > MAX_ROWS:
+            _setting_problem(problem, n, "top", f"at most {MAX_ROWS} places.")
+        for item in items[:MAX_ROWS]:
+            try:
+                parse_decimal(item)
+            except ValueError:
+                _setting_problem(
+                    problem, n, "top", f"“{item}” is not a number of points.", "number-value"
+                )
+
+
+def _check_weighted(n, s, problem):
+    entries = s.get("entries")
+    if not isinstance(entries, list):
+        return
+    if len(entries) > MAX_ROWS:
+        return _setting_problem(problem, n, "entries", f"at most {MAX_ROWS} entries.")
+    keys = set()
+    for i, e in enumerate(entries, 1):
+        key = e.get("key") if isinstance(e, dict) else None
+        if not isinstance(key, str) or not key:
+            _setting_problem(problem, n, "entries", f"entry {i} has no key.")
+        elif _bad_key(key):
+            _setting_problem(
+                problem, n, "entries", _KEY_CHARS.format(f"the key “{key}”"), "key-chars"
+            )
+        elif key in keys:
+            _setting_problem(problem, n, "entries", f"two entries share the key “{key}”.")
+        else:
+            keys.add(key)
+        try:
+            parse_decimal(e.get("weight") if isinstance(e, dict) else None)
+        except ValueError:
+            _setting_problem(
+                problem, n, "entries", f"the weight of entry {i} is not a number.", "number-value"
+            )
+
+
+def _check_hand(n, s, problem):
+    if _fits(s.get("max"), _DEC) and "max" in s:
+        _decimal_problem(problem, n, "max", "max")
+
+
+_SCORING_SETTINGS = {
+    "trim": _check_trim,
+    "normalize": _check_normalize,
+    "places": _check_places,
+    "weighted": _check_weighted,
+    "hand": _check_hand,
+}
 
 _KEY_CHARS = "{} cannot contain “/” or “.”."
 
@@ -463,6 +573,8 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
     for node_id in order:  # grows while we go
         n = known[node_id]
         kind = n["type"]
+        if kind in _SCALAR_ONLY:
+            _check_scalar_inputs(n, port_map[node_id], into, shape, problem)
         sources = {
             p.id: [link["from"]["node"] for link in into.get((node_id, p.id), [])]
             for p in port_map[node_id].values()
@@ -493,6 +605,8 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
             )
         if kind == "list":
             out_shape = node_id
+        elif kind in COMBINE_TYPES:
+            out_shape = "questions"
         port_ids = _FRAC_FROM.get(kind, ())
         ports = list(sources) if port_ids is None else port_ids
         if kind == "number":
@@ -513,7 +627,7 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
                 [],
                 "port:exponent",
             )
-        if kind == "final":
+        if NODE_TYPES[kind].kind == "final":
             _check_final(n, sources, known, shape, frac, into, problem)
         shape[node_id], frac[node_id] = out_shape, out_frac
         for target in outgoing.get(node_id, ()):
@@ -522,7 +636,27 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
                 order.append(target)
 
 
+_SCALAR_ONLY = ("penalty", "normalize", "places", "weighted")
+
+
+def _check_scalar_inputs(n, ports, into, shape, problem):
+    """These nodes take one number per team: a column of per-question values needs a Sum first."""
+    for port in ports.values():
+        for link in into.get((n["id"], port.id), []) if port.dir == "in" else []:
+            if shape.get(link["from"]["node"]) is not None:
+                problem(
+                    "error",
+                    "needs-scalar",
+                    f"{_name(n)} gets one value per question at “{port.label}”; "
+                    "add a Sum so it gets a single number.",
+                    [n["id"], link["from"]["node"]],
+                    [link.get("id")],
+                    f"port:{port.id}",
+                )
+
+
 def _check_final(n, sources, known, shape, frac, into, problem):
+    final_name = "Score" if n["type"] == "result" else "Final score"
     for port, ids in sources.items():
         links = [link.get("id") for link in into.get((n["id"], port), [])]
         for src in ids:
@@ -531,12 +665,12 @@ def _check_final(n, sources, known, shape, frac, into, problem):
                     "error",
                     "column-at-final",
                     f"{_name(known[src])} gives one value per row of a list; "
-                    "add a Sum or Count so the Final score gets a single number.",
+                    f"add a Sum or Count so the {final_name} gets a single number.",
                     [n["id"], src],
                     links,
                     f"port:{port}",
                 )
-            elif port in ("score", "raw") and frac.get(src):
+            elif n["type"] == "final" and port in ("score", "raw") and frac.get(src):
                 problem(
                     "error",
                     "fraction-at-final",
@@ -568,6 +702,38 @@ def _check_divisors(known, into, problem):
                         [link.get("id")],
                         "port:b",
                     )
+
+
+def _check_weighted_wiring(known, into, problem):
+    """Notes on a Weighted node: an entry nothing feeds, and percent weights that do not add up to 100."""
+    for node_id, n in known.items():
+        if n["type"] != "weighted":
+            continue
+        wired = 0
+        for e in weighted_entries(n):
+            if not into.get((node_id, f"in.{e['key']}")):
+                shown = e["label"] if isinstance(e.get("label"), str) and e["label"] else e["key"]
+                problem(
+                    "note",
+                    "entry-unwired",
+                    f"{_name(n)}: “{shown}” has no link, so it counts 0.",
+                    [node_id],
+                    [],
+                    f"port:in.{e['key']}",
+                )
+            else:
+                with suppress(ValueError):  # a bad weight is reported as a setting problem
+                    wired += parse_decimal(e.get("weight"))
+        if n["settings"].get("mode") != "points" and wired and abs(wired - 100) > Fraction(1, 100):
+            problem(
+                "note",
+                "weights-total",
+                f"{_name(n)}: the weights of the wired entries add up to {decimal_text(wired)},"
+                " not 100.",
+                [node_id],
+                [],
+                "entries",
+            )
 
 
 def _check_binds(graph, known, problem):

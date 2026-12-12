@@ -8,6 +8,9 @@ import math
 FORMAT = "rcj-rule-graph"
 VERSION = 4
 
+#: The ``league`` of a scoring graph (documents, interviews, a league's Overall); judging graphs use their league.
+SCORING_SCOPES = ("document", "interview", "overall")
+
 
 #: Per graph scope (``graph["league"]``): ``{binds name: node type}``, the judge-screen fields a node can
 #: be filled from. The sport that has a judge screen registers its own at start-up (``rescue.apps``).
@@ -19,6 +22,7 @@ class GraphFormatError(ValueError):
 
 
 def empty_graph(league: str, name: str) -> dict:
+    final = "result" if league in SCORING_SCOPES else "final"
     return {
         "format": FORMAT,
         "version": VERSION,
@@ -27,8 +31,8 @@ def empty_graph(league: str, name: str) -> dict:
         "nodes": [
             {
                 "id": "final",
-                "type": "final",
-                "label": "Final score",
+                "type": final,
+                "label": "Score" if final == "result" else "Final score",
                 "settings": {},
                 "pos": {"x": 700, "y": 200},
             }

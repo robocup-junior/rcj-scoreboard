@@ -144,10 +144,11 @@ def test_a_capped_count_needs_a_highest_of_at_least_one_and_a_count_may_leave_bo
 
 
 def test_the_rest_have_only_a_name_and_no_field_edits_binds():
-    named_only = set(NODE_TYPES) - {
+    judging = {t for t, spec in NODE_TYPES.items() if "line" in spec.scopes}
+    named_only = judging - {
         "count", "capped", "time", "list", "number", "compare", "lookup",
     }  # fmt: skip
-    for type_ in NODE_TYPES:
+    for type_ in judging:
         node = new_node(type_, "n")
         keys = [f.key for f in fields_for(node)]
         assert keys[0] == "label" and "binds" not in keys

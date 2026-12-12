@@ -19,6 +19,7 @@ from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import JoinLink, League, Mailing, TeamEvent
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
+from core.rule_graph.model import empty_graph
 from core.team_events.categories import add_category
 from core.teams.contact_kinds import add_kind
 from core.tests.access_matrix_declarations import (
@@ -63,7 +64,7 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
-from documents.models import SubmissionImage
+from documents.models import ScoringGraph, SubmissionImage
 from documents.tests.factories import (
     CabinetFileFactory,
     DocumentFactory,
@@ -324,6 +325,8 @@ class World:
     site_interview_template: object  # a template of the site interview library
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
+    scoring_graph: object  # the tournament's copy of a library scoring graph
+    site_scoring_graph: object  # the library graph that copy was made from
 
 
 def _team_event(tournament, league, team):
@@ -391,6 +394,17 @@ def build_world(public: bool) -> World:
         stored.submission.record_version()  # the submitted version holds the file reviewers get
 
     line_rules = RescueStageRules.objects.get(stage=line).rule_set
+    site_graph = ScoringGraph.objects.create(
+        kind="document", year=2026, name="Library graph", definition=empty_graph("document", "x")
+    )
+    graph = ScoringGraph.objects.create(
+        tournament=tournament,
+        source=site_graph,
+        kind="document",
+        year=2026,
+        name="Library graph",
+        definition=site_graph.definition,
+    )
 
     return World(
         tournament=tournament,
@@ -463,6 +477,8 @@ def build_world(public: bool) -> World:
         site_interview_template=InterviewTemplateFactory(tournament=None),
         rule_set=line_rules,
         site_rule_set=line_rules.source,
+        scoring_graph=graph,
+        site_scoring_graph=site_graph,
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
             question_id="q",
@@ -473,6 +489,8 @@ def build_world(public: bool) -> World:
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/scoring-graphs/open/<str:kind>/<int:pk>/", "item"),
+    ("/scoring-graphs/<int:pk>/", "scoring_graph"),
     ("/documents/types/<int:pk>/", "doc_type"),
     ("/documents/<int:pk>/", "item"),
     ("/interviews/templates/<int:pk>/", "interview_template"),
@@ -539,6 +557,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "contact_kind": world.contact_kind,
             "item": world.item[sport],
             "doc_type": world.doc_type,
+            "scoring_graph": world.scoring_graph,
             "interview": world.interview[sport],
             "interview_template": world.interview_template,
         }[kind].pk

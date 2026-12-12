@@ -142,7 +142,7 @@
     var graph = RG.state.graph;
     var chosen = selectedIds();
     if (!chosen.length) { RG.say("Select a node to duplicate first.", true); return []; }
-    var originals = graph.nodes.filter(function (n) { return chosen.indexOf(n.id) !== -1 && n.type !== "final"; });
+    var originals = graph.nodes.filter(function (n) { return chosen.indexOf(n.id) !== -1 && ((RG.palette.types[n.type] || {}).kind !== "final"); });
     var skipped = chosen.length > originals.length;
     if (!originals.length) { RG.say("The final score node cannot be duplicated", true); return []; }
     var ids = {};

@@ -60,8 +60,79 @@ _OPTIONS = Field(
 )
 
 
+NORMALIZE_MODES = [
+    ("none", "Keep the value"),
+    ("max", "To the maximum"),
+    ("best", "To the best team"),
+]
+WEIGHT_MODES = [
+    ("percent", "Percent (weights of 100 in all)"),
+    ("points", "Points (plain factors)"),
+]
+COMBINES = [("average", "Average of the stages"), ("sum", "Sum of the stages")]
+
+
+def _scoring_fields(t: str) -> list[Field] | None:
+    """The pop-up fields of the scoring-graph node types, or ``None`` for any other type."""
+    if t == "trim":
+        return [
+            _int("drop", "Drop this many highest and lowest"),
+            _int(
+                "from", "Only from this many judges", help="With fewer judges: the plain average."
+            ),
+        ]
+    if t == "normalize":
+        return [
+            _select("mode", "Scale", NORMALIZE_MODES),
+            Field("maximum", "Maximum", "decimal", help="Used when no maximum is wired in."),
+            Field("to", "Scale to", "decimal"),
+        ]
+    if t == "places":
+        return [
+            Field(
+                "top",
+                "Points of the first places",
+                "text",
+                help="Comma separated, like 30, 27, 25.",
+            ),
+            Field(
+                "base",
+                "Base",
+                "decimal",
+                help="Later places get the base minus the place, at least 0.",
+            ),
+        ]
+    if t == "weighted":
+        return [
+            _select("mode", "Weights are", WEIGHT_MODES),
+            Field(
+                "entries",
+                "Entries",
+                "rows",
+                help="Each entry becomes an input; the weight multiplies its value.",
+                columns=(
+                    Field("key", "Key", "text"),
+                    Field("label", "Name", "text"),
+                    Field("weight", "Weight", "decimal"),
+                ),
+            ),
+        ]
+    if t == "part":
+        return [
+            Field("part", "Part", "text", help="The key of the part."),
+            Field("unit", "Unit", "text"),
+        ]
+    if t == "hand":
+        return [Field("key", "Key", "text"), Field("max", "Maximum", "decimal")]
+    if t == "allstages":
+        return [_select("combine", "Combine", COMBINES)]
+    return None
+
+
 def _fields(node: dict) -> list[Field]:
     t = node.get("type")
+    if (scoring := _scoring_fields(t)) is not None:
+        return scoring
     if t == "count":
         return [
             _int("min", "Lowest", nullable=True, help="Leave empty for no lowest."),
@@ -155,6 +226,16 @@ def _load(settings: dict, key: str):
         return [{"value": _number_text(v)} for v in value] if isinstance(value, list) else []
     if key == "value":
         return _number_text(value)
+    if key == "entries":
+        return [
+            {
+                "key": _text(e.get("key")),
+                "label": _text(e.get("label")),
+                "weight": _number_text(e.get("weight")),
+            }
+            for e in (value if isinstance(value, list) else [])
+            if isinstance(e, dict)
+        ]
     return value
 
 
@@ -265,7 +346,7 @@ def _read_rows(raw, field: Field):
                 out[col.key] = _read_value(row.get(col.key), col)
             except ValueError as error:
                 raise ValueError(f"Row {number}: {error}") from None
-        if field.key in ("fields", "options"):
+        if field.key in ("fields", "options", "entries"):
             if not out["key"]:
                 raise ValueError(f"Row {number} needs a key.")
             if "/" in out["key"] or "." in out["key"]:
@@ -300,6 +381,8 @@ def read_settings(item: dict, values: dict) -> tuple[dict, dict[str, str]]:
                 raise ValueError("Give it a name.")
             if f.key == "max" and item.get("type") == "capped" and value < 1:
                 raise ValueError("Enter a highest value of at least 1.")
+            if item.get("type") == "trim" and f.key in ("drop", "from") and value < 1:
+                raise ValueError("Enter a whole number of at least 1.")
         except ValueError as error:
             errors[f.key] = str(error)
             continue

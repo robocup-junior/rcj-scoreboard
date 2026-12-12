@@ -661,6 +661,11 @@
     });
   });
 
+  function isFinal(node) {
+    var spec = (RG.palette.types || {})[node.type];
+    return !!spec && spec.kind === "final";
+  }
+
   function remove(targets) {
     var graph = RG.state.graph;
     var nodes = {};
@@ -668,7 +673,7 @@
     var kept = false; // the Final score stays: it is what every run is scored by
     targets.forEach(function (t) {
       var node = t.kind === "node" ? findNode(graph, t.id) : null;
-      if (node && node.type === "final") kept = true;
+      if (node && isFinal(node)) kept = true;
       else (t.kind === "node" ? nodes : links)[t.id] = true;
     });
     var nodeCount = graph.nodes.filter(function (n) { return nodes[n.id]; }).length;

@@ -323,6 +323,9 @@ CAPABILITIES = {
     "rescue:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "onstage:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE),
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "documents:scoring_graphs": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "documents:scoring_graph_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "documents:scoring_graph_open": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -782,6 +785,9 @@ GLOBAL = {
     "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
     "rescue_rules:library_edit": G_SITE_ADMIN,
     "rescue_rules:library_copy": G_SITE_ADMIN,
+    "documents:scoring_library": G_SITE_ADMIN,  # the site scoring graph library
+    "documents:scoring_library_edit": G_SITE_ADMIN,
+    "documents:scoring_library_copy": G_SITE_ADMIN,
     "interviews:library_new": G_SITE_ADMIN,
     "interviews:library_edit": G_SITE_ADMIN,
     "interviews:library_delete": G_SITE_ADMIN,

@@ -1,0 +1,10 @@
+{% extends base_template %}
+{% load ui picklist_tags %}
+{# The tournament's Scoring graphs tab and the site library page, shaped like the Rule sets tab: tools, a saved filter bar, the graphs. #}
+{% block page_title %}Scoring graphs · {% if scope %}Documents · {% endif %}{% endblock %}
+{% block tournament_heading %}{% if scope %}Documents{% else %}Scoring graphs{% endif %}{% endblock %}
+
+{% block tournament_content %}
+{% if scope %}{% page_tabs tabs label="Documents" %}{% endif %}
+{% include "documents/scoring_graphs_list.html" %}
+{% endblock %}
