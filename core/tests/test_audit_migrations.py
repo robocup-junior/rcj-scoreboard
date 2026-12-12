@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
-    "core/migrations/0003_system_mail_templates_and_log_indexes.py": (
+    "core/migrations/0002_initial.py": (
         "seeds the site-wide system mail templates of a new database (tournament=None: no "
         "tournament to log against) and builds two indexes"
     ),

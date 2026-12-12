@@ -148,6 +148,20 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Migrations before the first production deploy
+
+Until the first production deploy every app keeps only its initial migrations (core `0001` and
+`0002`, one `0001` per other app); model changes are folded into them instead of added as new
+migrations. `migrate` never re-runs an initial migration it has already applied, so a database
+built before such a change keeps the old schema and the app fails on the missing columns or
+tables. Test stacks and local databases are reset after a release with model changes: wipe the
+database (`down -v`; SQLite: delete `db.sqlite3`), run `migrate`, and `seed_demo` for the demo
+tournament. Test databases kept by `--reuse-db` need one pytest run with `--create-db`.
+
+Core `0003` (the system mail templates and the two Activity log indexes) is now the last two
+operations of core `0002_initial`. A database that applied `0003` keeps its row in
+`django_migrations`; `migrate` ignores it, and the templates and indexes are already there.
+
 ## Notes for the round-robin legs release
 
 A round robin can have 1 to 10 legs (a triple round robin is 3). Until the first production deploy

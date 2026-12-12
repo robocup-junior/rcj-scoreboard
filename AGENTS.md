@@ -16,6 +16,10 @@
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
 - A source file is at most 1,000 lines (`scripts/check_file_size.py`, run in CI).
 
+## Migrations
+
+- During development, don't add migrations; fold model changes into each app's initial migration (core's fields that point at soccer models go in core `0002_initial`). docs/deploy.md § Migrations before the first production deploy says what that means for existing databases.
+
 ## Tests in a feature PR
 
 - Test each rule once, at the lowest level that can see it: pure function, then view, then browser. A browser test is only for what a view test cannot see (JS, focus, layout). Never assert the same rule at two levels.
