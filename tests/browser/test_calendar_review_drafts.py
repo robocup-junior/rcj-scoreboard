@@ -139,7 +139,7 @@ def test_the_chips_filter_the_list_and_publish_sits_beside_select_all(host_page,
     expect(opener).to_be_visible()
     expect(page.locator("[data-select-all] + [data-calendar-publish]")).to_have_count(1)
     opener.click()
-    expect(page.get_by_role("menuitem", name="Publish the selected")).to_be_disabled()
+    expect(page.get_by_role("menuitem", name="Publish the selected", exact=True)).to_be_disabled()
     page.get_by_role("menuitem", name="Select what waits to be published").click()
     expect(page.locator("[data-sel-count]")).to_have_text("2 selected")
     expect(state(f"match:{m.pk}").locator("[data-row-select]")).to_be_checked()
