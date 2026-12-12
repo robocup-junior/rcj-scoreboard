@@ -35,6 +35,20 @@ def criteria_for(category: str) -> tuple:
     )
 
 
+def passing_answers(category: str) -> dict:
+    """A passing answer to every recorded item of the rulebook ``category``'s checklist, as the
+    form posts it (a battery by its nominal voltage, a number at its limit)."""
+    answers = {}
+    for crit in filter(None, criteria_for(category)):
+        if crit.kind == "bool":
+            answers[f"crit_{crit.key}"] = "true" if crit.expected else "false"
+        elif crit.kind == "choice":
+            answers[f"crit_{crit.key}"] = sorted(crit.passing)[0]
+        else:
+            answers[f"crit_{crit.key}"] = "0" if crit.limit is None else f"{crit.limit:g}"
+    return answers
+
+
 class LeagueInspectionFactory(factory.django.DjangoModelFactory):
     """A league's inspection setup and, unless ``mode=None``, the inspection point that makes the
     league inspected.

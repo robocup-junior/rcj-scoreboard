@@ -73,7 +73,7 @@ def test_one_block_per_league_with_the_drawn_table(host_page, world):
     expect(block(page, "RSIM").locator("summary")).to_have_text("+ Add inspection point")
 
 
-def test_the_when_wordings_and_the_checklists_of_the_leagues_sport(host_page, world):
+def test_the_when_wordings_and_every_sports_checklists_the_leagues_sport_first(host_page, world):
     page = host_page
     open_page(page, world)
     add = block(page, "SE")
@@ -82,10 +82,10 @@ def test_the_when_wordings_and_the_checklists_of_the_leagues_sport(host_page, wo
         ["once", "every tournament day", "before each match"]
     )
     select = add.locator('[id^="add-checklist-"]')
-    expect(select.locator("[data-pl-group]")).to_have_count(0)
+    expect(select.locator("[data-pl-head] .pl-title")).to_have_text(["Soccer", "Rescue"])
     texts = select.locator("label").all_text_contents()
     assert any("SE checklist" in text for text in texts)
-    assert not any("Rescue" in text for text in texts)
+    assert "Rescue Line checklist" in texts[-1]
 
 
 def test_add_a_point_inline(host_page, world):

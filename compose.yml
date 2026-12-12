@@ -12,6 +12,7 @@ services:
     environment:
       DEBUG: "1"
       DJANGO_SECRET_KEY: dev-unsafe-change-me
+      PROMETHEUS_METRICS_TOKEN: "${PROMETHEUS_METRICS_TOKEN:-}"
       ALLOWED_HOSTS: "localhost,127.0.0.1,web"
       DATABASE_URL: postgres://rcj:rcj@db:5432/rcj
       EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
