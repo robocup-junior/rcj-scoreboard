@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static l10n %}
+{% load static %}
 {% block page_title %}Standings PDF · {% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Standings PDF</span>{% endblock %}
 {% block tournament_heading %}Standings PDF{% endblock %}
@@ -34,24 +34,7 @@
         <noscript>Turn on JavaScript to place the table on your PDF.</noscript>
         <form data-pdf-form method="post" enctype="multipart/form-data" hidden>
           {% csrf_token %}
-          <label for="artwork" class="form-label">{% if saved %}Replace artwork{% else %}Choose artwork{% endif %}</label>
-          <input type="file" id="artwork" name="artwork" accept=".pdf,application/pdf" class="form-control" aria-describedby="pdf-constraints">
-          <div class="form-text" id="pdf-constraints">One PDF page, up to 10 MB. Keep your original. The scoreboard saves an image of the page.</div>
-          <fieldset class="mt-3" data-box-fields {% if not saved %}disabled{% endif %}>
-            <legend class="form-label">Table area</legend>
-            <p class="mb-2">Drag across the page or enter percentages. Leave space for the heading inside the box.</p>
-            <div class="pdf-inputs">
-              {% for label, value in coordinates %}
-                <label>{{ label }} %
-                  <input class="form-control" type="number" step="0.1" min="0" max="100" required name="{{ label|lower }}" value="{{ value|unlocalize }}">
-                </label>
-              {% endfor %}
-            </div>
-            <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
-              <button type="submit" class="btn btn-primary">Save template</button>
-              <a class="btn" href="{{ request.get_full_path }}">Discard changes</a>
-            </div>
-          </fieldset>
+          {% include "standings_pdf/_placement.html" with area="Table area" hint="Leave space for the heading inside the box." %}
           <div role="status" class="form-text" data-pdf-status></div>
         </form>
         {% if saved %}
@@ -66,16 +49,7 @@
     {% endif %}
   </div>
   {% if saved or not tournament.is_archived %}
-    <section class="panel">
-      <div class="panel-head"><h2 class="panel-title">Table placement</h2></div>
-      <div class="pdf-workspace">
-        <p class="m-0 p-4 text-center" data-pdf-hint {% if saved %}hidden{% endif %}>Choose a PDF to position the standings on it.</p>
-        <div class="pdf-sheet" data-pdf-sheet {% if not saved %}hidden{% endif %}>
-          <img alt="Tournament artwork" draggable="false" {% if saved %}src="?download=artwork"{% endif %}>
-          <div class="pdf-box" data-pdf-box data-saved="{{ saved.box }}"><span>Standings</span></div>
-        </div>
-      </div>
-    </section>
+    {% include "standings_pdf/_preview.html" with title="Table placement" prompt="Choose a PDF to position the standings on it." label="Standings" %}
   {% endif %}
 </div>
 <script src="{% static 'js/standings_pdf.js' %}" defer></script>

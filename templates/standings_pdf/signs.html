@@ -1,0 +1,38 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static picklist_tags %}
+{% block page_title %}Print signs · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Print signs</span>{% endblock %}
+{% block tournament_heading %}Print signs{% endblock %}
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/standings_pdf.css' %}">
+{% include "_back_link.html" %}
+{% if choices %}
+<div class="pdf-layout">
+  <form data-pdf-form data-signs method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">Venue signs</h2></div>
+      <div class="p-3">
+        <div class="form-label">Locations and leagues</div>
+        {% picklist "sign" choices selected=selected group="all" select_all=True noun="signs" noun_one="sign" label="Locations and leagues" submit=False id="venue-signs" %}
+        <p class="form-text">One page per sign. Plain signs use landscape A4.</p>
+        <button class="btn btn-primary" name="action" value="plain" formnovalidate>Download plain PDF</button>
+      </div>
+    </section>
+    <section class="panel mt-3">
+      <div class="panel-head"><h2 class="panel-title">Signs with artwork</h2></div>
+      <div class="p-3">
+        <p>{% if saved %}Use <strong class="text-break">{{ saved.filename }}</strong> from the standings or choose another sheet. Changes apply only to this batch.{% else %}Choose a PDF for this batch only.{% endif %}</p>
+        <noscript>Turn on JavaScript to place signs on a PDF.</noscript>
+        {% include "standings_pdf/_placement.html" with signs=True area="Sign area" hint="The white sign covers any artwork inside the box." %}
+      </div>
+    </section>
+    <div role="status" class="form-text" data-pdf-status></div>
+  </form>
+  {% include "standings_pdf/_preview.html" with title="Sign placement" prompt="Choose a PDF to position the signs on it." label="Sign" %}
+</div>
+<script src="{% static 'js/standings_pdf.js' %}" defer></script>
+{% else %}
+<p>Add a field, room or league to this tournament to print signs.</p>
+{% endif %}
+{% endblock %}

@@ -10,8 +10,9 @@
   };
   if (!form) { place(JSON.parse(box.dataset.saved)); return; }
 
-  const fields = form.querySelector('fieldset');
+  const fields = form.querySelector('[data-box-fields]');
   const inputs = [...fields.querySelectorAll('input')];
+  const signs = form.hasAttribute('data-signs');
   const upload = form.elements.artwork;
   const note = form.querySelector('[data-pdf-status]');
   const image = sheet.querySelector('img');
@@ -23,7 +24,23 @@
   function edit() {
     place(inputs.map(input => input.valueAsNumber || 0));
     if (branded) branded.hidden = true;
-    show('Save the template to use this placement.');
+    show(signs ? '' : 'Save the template to use this placement.');
+  }
+  if (signs) {
+    // The form's first button downloads the plain PDF. Enter here edits the artwork.
+    fields.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && event.target.matches('input')) {
+        event.preventDefault();
+        form.requestSubmit(fields.querySelector('button[value="branded"]'));
+      }
+    });
+    const updateBatch = () => {
+      const first = form.querySelector('input[name="sign"]:checked');
+      box.querySelector('span').textContent = first ? first.labels[0].textContent : 'Sign';
+      form.querySelectorAll('button[name="action"]').forEach(button => { button.disabled = !first; });
+    };
+    form.addEventListener('picklist:change', updateBatch);
+    updateBatch();
   }
   form.hidden = false;
   sheet.classList.add('editable');
@@ -54,14 +71,20 @@
   sheet.addEventListener('pointerup', draw);
   sheet.addEventListener('lostpointercapture', () => { start = null; });
 
-  // Multipart rather than JSON: the file stays in the picker until the placement is saved.
+  // Keep the upload and selection in place if the server refuses a box or a batch.
   async function send(action) {
     const data = new FormData(form);
     data.set('action', action);
+    if (action === 'plain') data.delete('artwork');
+    if (action === 'preview') {
+      // Never offer the previous sheet with a replacement file that failed to load.
+      sheet.hidden = true;
+      document.querySelector('[data-pdf-hint]').hidden = false;
+    }
     upload.disabled = fields.disabled = true;
-    show(action === 'preview' ? 'Loading page…' : 'Saving template…');
+    show(action === 'preview' ? 'Loading page…' : signs ? 'Preparing signs…' : 'Saving template…');
     try {
-      const response = await fetch(form.action, { method: 'POST', body: data });
+      const response = await fetch(window.location.href, { method: 'POST', body: data });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         show(body.error || 'Could not use that template. Reload and try again.', true);
@@ -69,6 +92,16 @@
       }
       if (action === 'save') {
         if ((await response.json()).ok) location.reload();
+        return;
+      }
+      if (signs && action !== 'preview') {
+        if (response.headers.get('Content-Type') !== 'application/pdf') throw new Error();
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = 'venue-signs.pdf';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        show('');
         return;
       }
       if (response.headers.get('Content-Type') !== 'image/png') throw new Error();
@@ -89,5 +122,8 @@
     if (upload.files.length) send('preview');
     else location.reload();
   });
-  form.addEventListener('submit', event => { event.preventDefault(); send('save'); });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    send(signs ? event.submitter?.value || 'plain' : 'save');
+  });
 })();

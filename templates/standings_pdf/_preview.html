@@ -1,0 +1,10 @@
+<section class="panel">
+  <div class="panel-head"><h2 class="panel-title">{{ title }}</h2></div>
+  <div class="pdf-workspace">
+    <p class="m-0 p-4 text-center" data-pdf-hint {% if saved %}hidden{% endif %}>{{ prompt }}</p>
+    <div class="pdf-sheet" data-pdf-sheet {% if not saved %}hidden{% endif %}>
+      <img alt="Tournament artwork" draggable="false" {% if saved %}src="?download=artwork"{% endif %}>
+      <div class="pdf-box" data-pdf-box data-saved="{{ saved.box }}"><span>{{ label }}</span></div>
+    </div>
+  </div>
+</section>
