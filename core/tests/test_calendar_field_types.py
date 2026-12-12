@@ -12,14 +12,14 @@ from core.calendar.filters import field_state, parse
 from core.fields import types as field_types
 from core.models import Field
 from core.tests.factories import FieldFactory
-from core.tests.test_calendar_app import _world, data_of, event, page
+from tests.helpers import calendar_world, data_of, event, page
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def w(tournament, league, stage):
-    return _world(tournament, league, stage)
+    return calendar_world(tournament, league, stage)
 
 
 def type_options(html):

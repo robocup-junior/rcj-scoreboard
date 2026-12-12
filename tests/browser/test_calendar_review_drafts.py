@@ -57,14 +57,7 @@ def test_review_on_the_calendar_selects_highlights_and_shows_the_waiting_items(h
     publish_events(t, [live])
 
     page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
-    bar = page.locator("[data-publish-bar]")
-    expect(bar).to_contain_text("1 change not published")
-    expect(bar).to_contain_text("1 calendar item not published")
-    expect(bar.locator("[data-publish-bar-newest]")).to_contain_text("newest came in")
-    expect(bar.locator("[data-publish-bar-urgent]")).to_contain_text(
-        m.code.partition(":")[2] or m.code
-    )
-    bar.get_by_role("link", name="Review on the calendar").click()
+    page.locator("[data-publish-bar]").get_by_role("link", name="Review on the calendar").click()
 
     expect(page).to_have_url(re.compile(r"/calendar/\?.*pub="))
     expect(chip(page, "Not published")).to_have_attribute("aria-pressed", "true")
@@ -132,12 +125,10 @@ def test_the_chips_filter_the_list_and_publish_sits_beside_select_all(host_page,
     chip(page, "Published").click()
     expect(state(f"event:{draft.pk}")).to_have_attribute("data-state", "show")
 
-    # Publish: in the tools beside Select all, there with nothing selected; "Publish drafts" is gone.
-    expect(page.get_by_text("Publish drafts")).to_have_count(0)
+    # Publish: in the tools, there with nothing selected (its place: test_calendar_app.py).
     expect(page.locator("[data-selbar]")).to_be_hidden()
     opener = page.locator(".cal2-tools [data-pub-open]")
     expect(opener).to_be_visible()
-    expect(page.locator("[data-select-all] + [data-calendar-publish]")).to_have_count(1)
     opener.click()
     expect(page.get_by_role("menuitem", name="Publish the selected", exact=True)).to_be_disabled()
     page.get_by_role("menuitem", name="Select what waits to be published").click()

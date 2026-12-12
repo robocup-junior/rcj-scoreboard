@@ -1,7 +1,6 @@
 """The tournament calendar page: its data, the chip filters, the list view, the old URLs."""
 
 import datetime
-import json
 import re
 import urllib.parse
 
@@ -9,25 +8,14 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TeamEvent
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+from core.tests.factories import LeagueFactory
 from soccer.tests.factories import MatchFactory
-from soccer.tests.scheduling_helpers import at, open_field, slot_25
+from soccer.tests.scheduling_helpers import at
+from tests.helpers import calendar_world, data_of, event, page
 
 pytestmark = pytest.mark.django_db
 
 MIN25 = datetime.timedelta(minutes=25)
-
-
-def page(tournament, **query):
-    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
-
-
-def data_of(response):
-    html = response.content.decode()
-    raw = re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)
-    return json.loads(raw.group(1))
 
 
 def league_pick(html):
@@ -38,69 +26,9 @@ def league_pick(html):
     return picked, " checked" in others
 
 
-def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields):
-    table = fields.pop("field", None)
-    row = TeamEvent.objects.create(
-        tournament=tournament,
-        disciplines=disciplines,
-        **{
-            "name": "Calendar item",
-            "kind": "briefing",
-            "starts_at": at(tournament, hour),
-            "ends_at": at(tournament, hour, 30),
-            "published_at": timezone.now(),
-            **fields,
-        },
-    )
-    row.teams.set(teams)
-    row.leagues.set(leagues)
-    if table:
-        row.fields.set([table])
-    return row
-
-
-def _world(tournament, league, stage):
-    slot_25(tournament)
-    w = type("W", (), {})()
-    w.t, w.ir = tournament, league
-    w.rescue = LeagueFactory(
-        tournament=tournament, abbrev="RMZ", name="Rescue Maze", league_type="rescue"
-    )
-    w.vis = LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision", league_type="soccer")
-    vstage = StageFactory(league=w.vis, name="Round 1", stage_type="round_robin")
-    w.alpha, w.beta = (
-        TeamFactory(league=league, name="Alpha"),
-        TeamFactory(league=league, name="Beta"),
-    )
-    w.gamma, w.delta = (
-        TeamFactory(league=w.vis, name="Gamma"),
-        TeamFactory(league=w.vis, name="Delta"),
-    )
-    w.rho = TeamFactory(league=w.rescue, name="Rho")
-    w.f1 = open_field(tournament, name="Table 1")
-    w.f2 = open_field(tournament, name="Table 2")
-    w.m1 = MatchFactory(
-        stage=stage,
-        home_team=w.alpha,
-        away_team=w.beta,
-        field=w.f1,
-        scheduled_start=at(tournament, 9),
-        duration=MIN25,
-    )
-    w.m2 = MatchFactory(
-        stage=vstage,
-        home_team=w.gamma,
-        away_team=w.delta,
-        field=w.f2,
-        scheduled_start=at(tournament, 9, 25),
-        duration=MIN25,
-    )
-    return w
-
-
 @pytest.fixture
 def w(tournament, league, stage):
-    return _world(tournament, league, stage)
+    return calendar_world(tournament, league, stage)
 
 
 # --- the data and the page ------------------------------------------------------------------
