@@ -46,7 +46,7 @@
         </div>
       {% else %}
         <p class="fx2-muted px-3">No teams in this stage yet.
-          {% if "league.configure" in caps and not is_frozen %}Use <em>Copy all teams</em> above, or <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">add one</a>.{% endif %}</p>
+          {% if "league.configure" in caps and not is_frozen %}<a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add one</a>.{% endif %}</p>
       {% endif %}
     </section>
 
