@@ -32,6 +32,11 @@ services:
       ALLOWED_HOSTS: "${ALLOWED_HOSTS}"
       CSRF_TRUSTED_ORIGINS: "${CSRF_TRUSTED_ORIGINS}"
       DATABASE_URL: "postgres://rcj:${POSTGRES_PASSWORD}@db:5432/rcj_scoreboard"
+      BACKUP_S3_BUCKET: "${BACKUP_S3_BUCKET:-}"
+      BACKUP_S3_ENDPOINT: "${BACKUP_S3_ENDPOINT:-}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
+      AWS_DEFAULT_REGION: "${AWS_DEFAULT_REGION:-us-east-1}"
       EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
       EMAIL_HOST: "${EMAIL_HOST}"
       EMAIL_PORT: "${EMAIL_PORT:-587}"
@@ -73,6 +78,7 @@ services:
       REFEREE_APP_DEEPLINK_SCHEME: "${REFEREE_APP_DEEPLINK_SCHEME:-rcjrefmate}"
     volumes:
       - media_data:/data/media
+      - backup_data:/backups
     ports:
       - "${APP_PORT:-8000}:8000"
     # Portainer rejects the `condition:` map form; start-web.sh waits for Postgres.
@@ -88,3 +94,4 @@ services:
 volumes:
   postgres_data:
   media_data:
+  backup_data:

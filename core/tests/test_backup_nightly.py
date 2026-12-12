@@ -1,0 +1,112 @@
+"""Backup policy and error paths. scripts/check-backup.sh exercises PostgreSQL in CI."""
+
+import subprocess
+import sys
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import Mock
+
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db.backends.postgresql.client import DatabaseClient
+
+from core.forms.tournament import TournamentUpdateForm
+from core.management.commands import backup_nightly
+from core.tests.tournament_views_helpers import _update_payload
+
+
+def test_go_live_must_be_a_tournament_day(tournament):
+    outside = tournament.end_date + timedelta(days=1)
+    form = TournamentUpdateForm(
+        _update_payload(tournament, goes_live_on=outside), instance=tournament
+    )
+    assert "goes_live_on" in form.errors
+
+
+def test_host_marks_local_tournament_window(host_client, tournament):
+    live = date(2027, 3, 5)
+    host_client.post(
+        f"/t/{tournament.slug}/edit/",
+        _update_payload(
+            tournament,
+            timezone="Asia/Tokyo",
+            start_date=live,
+            end_date=date(2027, 3, 6),
+            goes_live_on=live,
+        ),
+    )
+    begins = datetime(2027, 3, 3, 15, tzinfo=UTC)
+    ends = datetime(2027, 3, 7, 15, tzinfo=UTC)
+    assert not backup_nightly.hourly_requested(begins - timedelta(minutes=1))
+    assert backup_nightly.hourly_requested(begins)
+    assert backup_nightly.hourly_requested(ends - timedelta(minutes=1))
+    assert not backup_nightly.hourly_requested(ends)
+
+
+def test_rotation_keeps_latest_per_day_and_month(tmp_path):
+    now = datetime(2027, 1, 31, 12, tzinfo=UTC)
+
+    def file(when, kind="daily"):
+        path = tmp_path / f"rcj-{kind}-{when:%Y%m%dT%H%M%S.%fZ}.dump"
+        path.touch()
+        return path
+
+    for day in range(31):
+        file(now - timedelta(days=day))
+    for month in range(1, 13):
+        file(datetime(2026, month, 20, tzinfo=UTC))
+    file(now - timedelta(hours=47), "hourly")
+    (tmp_path / "rcj-manual.dump").touch()
+    expired = {
+        file(now - timedelta(hours=48), "hourly"),
+        file(now - timedelta(hours=1)),
+        file(now - timedelta(days=30)),
+        file(datetime(2026, 12, 19, tzinfo=UTC)),
+        file(datetime(2025, 12, 31, tzinfo=UTC)),
+    }
+    assert set(backup_nightly.expired(tmp_path.iterdir(), now)) == expired
+
+
+@pytest.fixture
+def postgres_dump(monkeypatch):
+    settings = {"NAME": "test_db", "PASSWORD": "test_password", "OPTIONS": {"sslmode": "require"}}
+    connection = Mock(vendor="postgresql", settings_dict=settings, client=DatabaseClient)
+    monkeypatch.setattr(backup_nightly, "connection", connection)
+    monkeypatch.delenv("BACKUP_S3_BUCKET", raising=False)
+    return Mock()
+
+
+def test_failed_dump_leaves_previous_files_intact(tmp_path, postgres_dump, monkeypatch):
+    previous = tmp_path / "rcj-hourly-20250315T030000.000000Z.dump"
+    previous.write_bytes(b"backup")
+
+    def fail(*args, stdout, **kwargs):
+        stdout.write(b"incomplete")
+        raise subprocess.CalledProcessError(1, "pg_dump")
+
+    monkeypatch.setattr(backup_nightly.subprocess, "run", fail)
+    with pytest.raises(CommandError, match="pg_dump"):
+        call_command("backup_nightly", directory=tmp_path)
+    assert list(tmp_path.iterdir()) == [previous]
+
+
+def test_offsite_failure_preserves_private_local_dump(tmp_path, postgres_dump, monkeypatch):
+    def write(args, *, check, env, stdout):
+        assert check and args[-1] == "test_db"
+        assert env["PGPASSWORD"] == "test_password" and "test_password" not in args
+        assert env["PGSSLMODE"] == "require"
+        stdout.write(b"dump")
+
+    monkeypatch.setattr(backup_nightly.subprocess, "run", write)
+    monkeypatch.setenv("BACKUP_S3_BUCKET", "backups")
+    monkeypatch.setenv("BACKUP_S3_ENDPOINT", "https://s3.example.test")
+    monkeypatch.setitem(sys.modules, "boto3", postgres_dump)
+    store = postgres_dump.client.return_value
+    store.upload_file.side_effect = OSError("offline")
+    with pytest.raises(OSError, match="offline"):
+        call_command("backup_nightly", directory=tmp_path)
+    (path,) = tmp_path.glob("rcj-daily-*.dump")
+    assert path.read_bytes() == b"dump"
+    assert path.stat().st_mode & 0o077 == 0
+    postgres_dump.client.assert_called_once_with("s3", endpoint_url="https://s3.example.test")
+    store.upload_file.assert_called_once_with(str(path), "backups", path.name)
