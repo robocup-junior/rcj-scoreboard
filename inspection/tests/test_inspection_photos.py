@@ -221,6 +221,21 @@ class TestUploadAndServe:
             assert not target.robots.exists()
         assert not Photo.objects.exists()
 
+    def test_photos_are_read_only_once_the_league_has_no_inspection(
+        self, inspector_client, team, profile
+    ):
+        robot_photo = PhotoFactory(robot=RobotFactory(team=team, number=1))
+        team_photo = PhotoFactory(robot=None, team=team)
+        profile.delete()  # the league's last inspection point is gone ("No inspections")
+        for photo in (robot_photo, team_photo):
+            delete = inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk))
+            assert delete.status_code == 404
+            served = inspector_client.get(_url(team, "photo_image", photo_pk=photo.pk))
+            assert served.status_code == 200  # still shown on the read-only team page
+            b"".join(served.streaming_content)  # reads the file to the end, which closes it
+        assert _post(inspector_client, team, robot=None).status_code == 404
+        assert set(Photo.objects.all()) == {robot_photo, team_photo}
+
     def test_delete_message_and_redirect(self, inspector_client, team):
         _post(inspector_client, team)
         photo = Photo.objects.get()
