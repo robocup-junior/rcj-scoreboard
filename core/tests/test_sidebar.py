@@ -474,11 +474,35 @@ def test_organizers_get_displays_above_the_leagues(client_for, public_tournament
     assert f'action="{screen}" method="get" target="_blank"' in displays
     assert f"Infrared ({league.abbrev})" in displays
     assert f"Rescue Line ({rescue.abbrev})" in displays
-    assert "Rotate, 20 s each" in displays and "One combined list" in displays
+    assert "Rotate, one league per page" in displays and "One combined list" in displays
     # Both Next matches screens, Soccer only.
     assert reverse("soccer:next_matches", args=[t.slug]) in displays
     assert reverse("soccer:league_next_matches", args=[t.slug, league.abbrev]) in displays
     assert reverse("soccer:league_next_matches", args=[t.slug, rescue.abbrev]) not in displays
+
+
+def test_displays_group_the_leagues_by_sport_and_link_the_saved_screens(
+    client_for, public_tournament, league
+):
+    t = public_tournament
+    LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
+    html = sidebar_html(client_for("host"), reverse("tournament:dashboard", args=[t.slug]))
+    displays = html[html.index('side-section">Displays<') : html.index('side-section">Leagues<')]
+    soccer, rescue = displays.index(">Soccer<"), displays.index(">Rescue<")
+    assert soccer < displays.index(f"Infrared ({league.abbrev})") < rescue
+    assert rescue < displays.index("Rescue Line (RL)")
+    assert reverse("tournament:screens", args=[t.slug]) in displays
+    # The options beyond the leagues and the mode sit folded under "More options".
+    more = displays[displays.index("More options") :]
+    for name in ("show", "now", "every", "next", "results", "top", "qr", "size", "orient"):
+        assert f'name="{name}"' in more
+
+
+def test_a_committee_gets_no_saved_screens_link(client_for, public_tournament, league):
+    t = public_tournament
+    page = reverse("tournament:dashboard", args=[t.slug])
+    html = sidebar_html(client_for("soccer.committee"), page)
+    assert reverse("tournament:screens", args=[t.slug]) not in html
 
 
 def test_displays_on_a_private_tournament_has_no_screen_chooser(client_for, tournament, league):

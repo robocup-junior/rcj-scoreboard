@@ -23,6 +23,15 @@ def league_value_options(leagues, key: str = "abbrev") -> list[tuple]:
     return [(getattr(lg, key), league_label(lg)) for lg in leagues]
 
 
+def league_value_groups(leagues, key: str = "abbrev") -> list[tuple]:
+    """:func:`league_value_options` grouped under each league's sport ("Soccer", "Rescue"), in
+    the order the sports first appear, so a heading tick (``group="all"``) takes the sport."""
+    by_sport: dict[str, list] = {}
+    for lg in leagues:
+        by_sport.setdefault(lg.get_league_type_display(), []).append(lg)
+    return [(label, league_value_options(members, key)) for label, members in by_sport.items()]
+
+
 def team_groups(grouped) -> list[tuple]:
     """``[(league, [team, ...])]`` -> grouped choices, one heading per league."""
     return [(league_group(league), [(t.pk, t.name) for t in teams]) for league, teams in grouped]
@@ -37,6 +46,7 @@ __all__ = [
     "flat",
     "league_filter_groups",
     "league_options",
+    "league_value_groups",
     "league_value_options",
     "team_groups",
 ]

@@ -470,9 +470,9 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 /* The Displays section: the venue screen chooser at the sidebar text size, then the Next matches menu. */
 .side-displays { padding: 2px 14px 8px; font-size: 13px; }
 .side-displays .btn { font-size: 13px; }
-.side-displays-menu { margin-top: 8px; }
-.side-displays-menu > summary { cursor: pointer; color: var(--ink-2); }
-.side-displays-menu a { display: block; padding: 3px 0 3px 14px; }
+.displays-menu { margin-top: 8px; }
+.displays-menu > summary { cursor: pointer; color: var(--ink-2); }
+.displays-menu a { display: block; padding: 3px 0 3px 14px; }
 .side-tool {
   color: var(--ink-2);
   text-decoration: underline;

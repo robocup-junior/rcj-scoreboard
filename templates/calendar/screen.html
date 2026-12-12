@@ -3,65 +3,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {% if not refused %}<meta http-equiv="refresh" content="{{ refresh_seconds }};url={{ next_url }}">{% endif %}
+  {% if next_url and not refused %}<meta http-equiv="refresh" content="{{ refresh_seconds }};url={{ next_url }}">{% endif %}
   <title>Venue screen · {{ tournament.name }}{% if league %} · {{ league.name }}{% endif %}</title>
   <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
   <link rel="stylesheet" href="{% static 'css/rcj-elements.css' %}">
   <link rel="stylesheet" href="{% static 'css/venue_screen.css' %}">
 </head>
 <body>
-<main class="venue">
+<main class="venue{% if shape %} screen--{{ shape.size }} screen--{{ shape.orientation }}{% endif %}"{% if shape %} style="--columns: {{ shape.columns }}; --rows: {{ shape.rows }}"{% endif %}>
   {% if refused %}
     {# A link with a mode but no league: show nothing rather than every league. #}
     <header><h1>{{ tournament.name }}</h1></header>
-    <div class="panel panel-empty" role="alert">No league chosen. Tick at least one league in Displays.</div>
+    <div class="panel-empty" role="alert">No league chosen. Tick at least one league.</div>
   {% else %}
   <header>
     <h1>{{ tournament.name }}{% if league %} <span>· {{ league.name }}</span>{% elif leagues %} <span>· {% for lg in leagues %}{{ lg.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</h1>
     <time class="mono" datetime="{{ now|date:'c' }}">{% timezone tournament.timezone %}{{ now|date:"H:i" }}{% endtimezone %}</time>
   </header>
-  {% if current %}
-    <section class="panel">
-      <div class="panel-head">
-        <h2>{{ current.title }}{% if current.league %} · {{ current.league.name }}{% endif %}</h2>
-        <span>{{ current.day }}</span>
-      </div>
-      <ol>
-        {% for row in current.rows %}
-          <li>
-            <span class="mono">{{ row.time }}</span>
-            <span class="venue-label">{{ row.label }}</span>
-            <strong>{{ row.title }}</strong>
-            <span class="venue-place">{{ row.where }}</span>
-          </li>
-        {% endfor %}
-      </ol>
-    </section>
+  {% if sections %}
+    <div class="venue-page">
+      {% for section in sections %}
+        {# Placed by core.calendar.screen: every heading and row is one line of the shape. #}
+        <section class="panel panel--{{ section.kind }}" style="grid-column: {{ section.column }}; grid-row: {{ section.line }} / span {{ section.span }}">
+          <div class="panel-head">
+            <h2>{{ section.title }}{% if section.more %} <span>(continued)</span>{% endif %}</h2>
+            <span>{{ section.detail }}</span>
+          </div>
+          <ol>
+            {% if section.kind == "soccer" %}
+              <li class="th"><span>#</span><span>Team</span><span class="num">Played</span><span class="num">W-D-L</span><span class="num">Goals</span><span class="num">Points</span></li>
+              {% for row in section.rows %}
+                <li><span class="mono">{{ row.place }}</span><strong>{{ row.team }}</strong><span class="num">{{ row.played }}</span><span class="num">{{ row.wdl }}</span><span class="num">{{ row.goals }}</span><span class="num mono">{{ row.points }}</span></li>
+              {% endfor %}
+            {% elif section.kind == "rescue" %}
+              <li class="th"><span>#</span><span>Team</span><span class="num">Score</span></li>
+              {% for row in section.rows %}
+                <li><span class="mono">{{ row.place }}</span><strong>{{ row.team }}</strong><span class="num mono">{{ row.score }}</span></li>
+              {% endfor %}
+            {% else %}
+              {% for row in section.rows %}
+                <li{% if row.now %} class="now"{% endif %}>
+                  <span class="mono">{% if row.now %}<span class="nowtag">NOW</span>{% else %}{{ row.time }}{% endif %}</span>
+                  <span class="venue-label">{{ row.label }}</span>
+                  <strong>{{ row.title }}{% if row.score %} <span class="score">{{ row.score }}</span>{% endif %}{% if row.after %} {{ row.after }}{% endif %}</strong>
+                  <span class="venue-place">{{ row.where }}</span>
+                </li>
+              {% endfor %}
+            {% endif %}
+          </ol>
+        </section>
+      {% endfor %}
+    </div>
   {% else %}
-    <div class="panel panel-empty">No upcoming {% if panel == "interviews" %}interviews{% else %}slots{% endif %} to show.</div>
+    <div class="panel-empty">Nothing to show right now.</div>
   {% endif %}
   <footer>
-    <a class="venue-scan" href="{{ landing.url }}">
-      {{ landing.qr }}
-      <span>Scan for the full schedule
-        <span class="mono">{{ landing.url }}</span>
-      </span>
-    </a>
+    {% if landing %}
+      <a class="venue-scan" href="{{ landing.url }}">
+        {{ landing.qr }}
+        <span>Scan for the full schedule
+          <span class="mono">{{ landing.url }}</span>
+        </span>
+      </a>
+    {% endif %}
     <div class="venue-controls">
       <nav aria-label="Show on screen">
-        <a href="{% querystring panel=None slide=None %}"{% if not panel %} aria-current="page"{% endif %}>Rotate both</a>
-        <a href="{% querystring panel='schedule' slide=None %}"{% if panel == "schedule" %} aria-current="page"{% endif %}>Schedule</a>
-        <a href="{% querystring panel='interviews' slide=None %}"{% if panel == "interviews" %} aria-current="page"{% endif %}>Interviews</a>
+        {% for link in panel_links %}<a href="{{ link.url }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>{% endfor %}
       </nav>
-      {% if total %}
-        {# One dot per panel, the current one filled, and the count on the same element. #}
-        <a class="venue-dots" href="{{ next_url }}">
-          <span aria-hidden="true">{% for n in dots %}<span class="dot{% if n == number %} on{% endif %}"></span>{% endfor %}</span>
-          Panel {{ number }} of {{ total }} · Every {{ refresh_seconds }}s{% if total > 1 %} →{% endif %}
-        </a>
-      {% else %}
-        Refreshes every {{ refresh_seconds }}s
-      {% endif %}
+      {# One dot per page, the current one filled, and the count on the same element. #}
+      <a class="venue-dots"{% if next_url %} href="{{ next_url }}"{% endif %}>
+        <span aria-hidden="true">{% for n in dots %}<span class="dot{% if n == number %} on{% endif %}"></span>{% endfor %}</span>
+        Page {{ number }} of {{ total }} · Every {{ refresh_seconds }}s{% if next_url and total > 1 %} →{% endif %}
+      </a>
     </div>
   </footer>
   {% endif %}

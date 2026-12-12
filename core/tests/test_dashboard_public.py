@@ -88,6 +88,24 @@ def test_a_public_tournament_page_has_a_displays_chooser(client, public_tourname
     assert "Soccer Vision (SV)" in card
 
 
+def test_the_public_displays_card_lists_the_next_matches_screens(client, public_tournament):
+    t = public_tournament
+    soccer = LeagueFactory(tournament=t, abbrev="SV", name="Soccer Vision", league_type="soccer")
+    rescue = LeagueFactory(tournament=t, abbrev="RL", name="Rescue Line", league_type="rescue")
+    html = client.get(_url(t)).content.decode()
+    start = html.index('id="displays-title"')
+    card = html[start : html.index("</details>", html.index("Next matches", start))]
+    assert reverse("soccer:next_matches", args=[t.slug]) in card
+    assert reverse("soccer:league_next_matches", args=[t.slug, soccer.abbrev]) in card
+    assert reverse("soccer:league_next_matches", args=[t.slug, rescue.abbrev]) not in card
+
+
+def test_a_public_tournament_without_soccer_has_no_next_matches(client, public_tournament):
+    LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    html = client.get(_url(public_tournament)).content.decode()
+    assert reverse("soccer:next_matches", args=[public_tournament.slug]) not in html
+
+
 def test_a_private_tournament_page_has_no_displays(client_for, tournament):
     LeagueFactory(tournament=tournament, abbrev="SV")
     html = client_for("referee").get(_url(tournament)).content.decode()

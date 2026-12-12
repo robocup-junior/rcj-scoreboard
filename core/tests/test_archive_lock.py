@@ -80,6 +80,8 @@ READ_ONLY = frozenset(
         "tournament:league_list",
         "tournament:league_detail",
         "tournament:venue_screen",
+        "tournament:saved_screen",
+        "tournament:screens",
         "tournament:public_calendar",
         "tournament:entry_list",
         "tournament:stage_autoplace_report",
@@ -165,6 +167,15 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:screen_create",
+        "tournament:screen_edit",
+        "tournament:screen_delete",
+        "tournament:screen_group_create",
+        "tournament:screen_group_edit",
+        "tournament:screen_group_delete",
+        "tournament:screen_config_create",
+        "tournament:screen_config_edit",
+        "tournament:screen_config_delete",
         "tournament:volunteer_retract",
         "portal:calendar",
         "portal:document_upload_image",

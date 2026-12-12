@@ -5,6 +5,7 @@ import core.ical.models
 import core.mail.models
 import core.models.hours
 import core.models.league
+import core.models.screens
 import core.models.users
 import core.notifications.models
 import core.people.models
@@ -684,6 +685,58 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['scope', 'id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='ScreenConfig',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=60)),
+                ('mode', models.CharField(choices=[('rotate', 'Rotate, one league per page'), ('combined', 'One combined list')], default='rotate', max_length=10)),
+                ('panels', models.JSONField(default=core.models.screens.default_panels)),
+                ('now_mark', models.BooleanField(default=True, verbose_name='Mark what is playing now')),
+                ('seconds', models.PositiveSmallIntegerField(choices=[(10, '10 s'), (15, '15 s'), (20, '20 s'), (30, '30 s')], default=15, verbose_name='Seconds per page')),
+                ('per_location', models.PositiveSmallIntegerField(choices=[(1, '1'), (2, '2'), (3, '3')], default=2, verbose_name='Up next per location')),
+                ('results_per_location', models.PositiveSmallIntegerField(choices=[(1, '1'), (2, '2'), (3, '3')], default=1, verbose_name='Results per location')),
+                ('standings_top', models.PositiveSmallIntegerField(choices=[(3, '3'), (5, '5'), (8, '8'), (12, '12'), (20, '20')], default=8, verbose_name='Standings rows per league')),
+                ('qr', models.BooleanField(default=True, verbose_name='Show the QR code')),
+                ('order', models.PositiveIntegerField(default=0)),
+                ('leagues', models.ManyToManyField(related_name='screen_configs', to='core.league')),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='screen_configs', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['order', 'name', 'id'],
+                'constraints': [models.UniqueConstraint(fields=('tournament', 'name'), name='core_screenconfig_tournament_name_uniq')],
+            },
+        ),
+        migrations.CreateModel(
+            name='ScreenGroup',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=60)),
+                ('configs', models.ManyToManyField(blank=True, related_name='groups', to='core.screenconfig', verbose_name='configurations')),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='screen_groups', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['name', 'id'],
+                'constraints': [models.UniqueConstraint(fields=('tournament', 'name'), name='core_screengroup_tournament_name_uniq')],
+            },
+        ),
+        migrations.CreateModel(
+            name='Screen',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=60)),
+                ('code', models.CharField(editable=False, max_length=8, unique=True)),
+                ('size', models.CharField(choices=[('15', '15"'), ('27', '27"'), ('42', '42-60"')], default='42', max_length=4)),
+                ('orientation', models.CharField(choices=[('landscape', 'Widescreen'), ('portrait', 'Portrait')], default='landscape', max_length=10)),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='screens', to='core.tournament')),
+                ('configs', models.ManyToManyField(blank=True, related_name='screens', to='core.screenconfig', verbose_name='configurations')),
+                ('group', models.ForeignKey(blank=True, help_text="A screen in a group shows the group's configurations, not its own.", null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='screens', to='core.screengroup')),
+            ],
+            options={
+                'ordering': ['name', 'id'],
+                'constraints': [models.UniqueConstraint(fields=('tournament', 'name'), name='core_screen_tournament_name_uniq')],
             },
         ),
     ]

@@ -7,13 +7,13 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import TeamEvent, tournament_tz
-from core.tests.factories import FieldFactory, LeagueFactory
+from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from tests.browser.picklist import pick
 from tests.helpers import venue_screen_world
 
 
-def test_group_interviews_leave_the_schedule_qr_in_view(page, public_tournament):
-    """A real browser measures wrapping of long group titles at the two viewport sizes."""
+def test_long_titles_keep_every_line_and_the_qr_in_view(page, public_tournament, league):
+    """A real browser measures the lines of each shape at its own viewport, and a phone."""
     t = public_tournament
     start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
     for n in range(5):
@@ -26,12 +26,25 @@ def test_group_interviews_leave_the_schedule_qr_in_view(page, public_tournament)
             public=True,
             published_at=start,
         )
+        interview.teams.add(TeamFactory(league=league))
         interview.fields.add(FieldFactory(tournament=t, group="room", name=f"Room {n}"))
-    page.set_viewport_size({"width": 1280, "height": 720})
-    page.goto(reverse("tournament:venue_screen", args=[t.slug]))
-    page.locator("ol li").first.wait_for()
-    qr = page.locator("footer svg").bounding_box()
-    assert qr["y"] + qr["height"] <= 720
+    for query, width, height in (
+        ("?leagues=IR", 1280, 720),
+        ("?leagues=IR&size=15", 1920, 1080),
+        ("?leagues=IR&size=27&orient=portrait", 1080, 1920),
+    ):
+        page.set_viewport_size({"width": width, "height": height})
+        page.goto(_screen(t, query))
+        page.locator("ol li").first.wait_for()
+        qr = page.locator("footer svg").bounding_box()
+        assert qr["y"] + qr["height"] <= height, query
+        # Each row is one line of the page: its text is cut, never wrapped out of the line.
+        assert page.evaluate(
+            "[...document.querySelectorAll('.venue li > *')]"
+            ".every((el) => el.scrollHeight <= el.parentElement.clientHeight + 1)"
+        ), query
+        page_box = page.locator(".venue-page").bounding_box()
+        assert page_box["y"] + page_box["height"] <= qr["y"], query
     page.set_viewport_size({"width": 375, "height": 812})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -45,7 +58,7 @@ def test_field_names_and_league_tags_read_large_on_a_tv(page, public_tournament,
     t = public_tournament
     venue_screen_world(t, stage)
     page.set_viewport_size({"width": 1920, "height": 1080})
-    page.goto(_screen(t, "?leagues=IR,RL&mode=combined"))
+    page.goto(_screen(t, "?leagues=IR,RL&mode=combined&show=next"))
     page.locator("ol li").first.wait_for()
     ratios = page.evaluate(
         """() => {
@@ -82,6 +95,8 @@ def test_sidebar_chooser_refuses_nothing_ticked_and_opens_a_rotation(host_page, 
     try:
         screen.wait_for_load_state()
         query = parse_qs(urlsplit(screen.url).query)
-        assert query == {"leagues": ["SMK", "SEC"], "mode": ["rotate"]}
+        assert query["leagues"] == ["SMK", "SEC"] and query["mode"] == ["rotate"]
+        # The folded options go along at their defaults; a ticked box's "1" follows its "0".
+        assert query["now"] == ["0", "1"] and query["every"] == ["15"]
     finally:
         screen.close()

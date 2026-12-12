@@ -93,6 +93,7 @@
     <div class="panel-body">
       <p class="muted mb-2">The schedule on a big screen, in a new tab. Copy its address to show it on a TV at the venue.</p>
       {% screen_chooser league_cards "dash-displays" %}
+      {% include "calendar/_next_matches_menu.html" with leagues=next_matches_leagues %}
     </div>
   </div>
 {% endif %}

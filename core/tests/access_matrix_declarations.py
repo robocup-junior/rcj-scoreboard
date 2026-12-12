@@ -228,6 +228,16 @@ CAPABILITIES = {
     "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screens": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_group_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_group_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_group_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_config_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_config_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:screen_config_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
     # organizers is the POST.
     "tournament:people": CapabilityRule(
@@ -386,6 +396,7 @@ PUBLIC = frozenset(
         "tournament:dashboard",
         "tournament:league_detail",
         "tournament:venue_screen",
+        "tournament:saved_screen",
         "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",

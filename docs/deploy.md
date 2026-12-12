@@ -148,6 +148,13 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the venue screens release (#642)
+
+Saved venue screens add three tables: `ScreenConfig`, `ScreenGroup` and `Screen`. Until the first
+production deploy they live in core `0001_initial`, not in a new migration, so `migrate` does
+nothing on a database that already has core `0001` applied, and the Screens page then fails on the
+missing tables. Wipe such a database (`down -v`) and migrate fresh. Nothing is deployed yet.
+
 ## Notes for the rescue rule set release (#595)
 
 Rescue scoring runs on rule sets stored as graphs. Until the first production deploy the change
