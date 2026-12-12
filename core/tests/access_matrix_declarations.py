@@ -362,6 +362,7 @@ CAPABILITIES = {
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_check": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_export": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),

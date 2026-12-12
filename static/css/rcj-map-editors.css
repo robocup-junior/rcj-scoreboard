@@ -413,3 +413,33 @@
   color: #9ca3af;
   font-style: normal;
 }
+
+/* A course check annotates the saved grid without covering the tile features or walls. */
+.course-check { padding-inline: 0; }
+.course-check button.btn { min-height: 40px; }
+.course-check progress { display: block; height: 6px; accent-color: var(--ok); }
+.course-check [aria-pressed="true"] { color: white; background: var(--ink); }
+.course-check [data-action="verified"][aria-pressed="true"] { background: var(--ok); }
+.course-check [data-action="flagged"][aria-pressed="true"] { background: var(--danger); }
+.course-check [data-check-flags]:not(:empty) { padding: 12px 16px; background: var(--danger-soft); }
+.course-grid { overflow: auto; padding: 16px; max-height: 60vh; background: var(--surface-2); }
+.course-grid > div { margin: auto; }
+.course-grid button:disabled { pointer-events: none; }
+.course-grid [data-check-tile] { cursor: pointer; }
+.course-grid [data-check-tile]:focus-visible { outline: 3px solid var(--accent); z-index: 3; }
+.course-grid [data-mark="verified"] { --mark-color: var(--ok); --mark-symbol: "✓"; }
+.course-grid [data-mark="flagged"] { --mark-color: var(--danger); --mark-symbol: "!"; }
+.course-grid [data-check-tile]:not([data-mark="unchecked"])::after {
+  content: var(--mark-symbol);
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 23px;
+  height: 23px;
+  border: 2px solid white;
+  border-radius: 50%;
+  color: white;
+  background: var(--mark-color);
+  font: bold 15px/19px sans-serif;
+  text-align: center;
+}

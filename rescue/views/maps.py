@@ -126,6 +126,28 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
         return self.render_to_response(ctx, status=400)
 
 
+class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+    """Show the saved course. Each browser tab keeps its own checklist."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+    template_name = "rescue/course_check.html"
+
+    def get_context_data(self, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        course = get_object_or_404(RescueMap, stage=stage, pk=kwargs["map_pk"])
+        maze = _is_maze_stage(stage)
+        normalize = normalize_maze_map_definition if maze else normalize_line_map_definition
+        return super().get_context_data(
+            **kwargs,
+            tournament=self.tournament,
+            league=stage.league,
+            stage=stage,
+            map=course,
+            maze=maze,
+            map_definition=normalize(course.definition or {}, instance=course),
+        )
+
+
 class RescueMapDeleteView(CapabilityRequiredMixin, StageScopedMixin, View):
     required_caps = Cap.LEAGUE_CONFIGURE
 
