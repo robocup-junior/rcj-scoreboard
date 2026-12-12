@@ -1,4 +1,5 @@
 from django import forms
+from django.core.validators import MaxValueValidator, MinValueValidator
 
 from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, artwork_png
@@ -28,8 +29,31 @@ class BadgeLayoutForm(forms.ModelForm):
         }
         help_texts = {"one_per_page": "Each page is the size of the badge, for label printers."}
 
+    PAPER = ("paper_width", "paper_height", "margin")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The model's mm limits, on the form fields: checked before clean() divides by the size,
+        # and shown on the inputs.
+        for name, field in self.fields.items():
+            for validator in BadgeLayout._meta.get_field(name).validators:
+                if isinstance(validator, MinValueValidator | MaxValueValidator):
+                    field.validators.append(validator)
+                    key = "min" if isinstance(validator, MinValueValidator) else "max"
+                    field.widget.attrs[key] = validator.limit_value
+        single = self.fields["one_per_page"].widget.value_from_datadict(
+            self.data, self.files, self.add_prefix("one_per_page")
+        )
+        if self.is_bound and single:
+            # The preview leaves out the hidden paper fields, which one badge per page ignores.
+            for name in self.PAPER:
+                self.fields[name].required = False
+
     def clean(self):
         cleaned = super().clean()
+        for name in self.PAPER:
+            if cleaned.get(name) is None and not self.fields[name].required:
+                cleaned[name] = getattr(self.instance, name)
         if not self.errors and Sheet.of(cleaned).per_page < 1:
             raise forms.ValidationError(
                 "The badge does not fit on the paper inside the margin. "
@@ -67,9 +91,12 @@ class BadgeKindForm(forms.ModelForm):
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
-        clash = BadgeKind.objects.filter(tournament=self.tournament, name__iexact=name)
-        if clash.exclude(pk=self.instance.pk).exists():
-            raise forms.ValidationError("Another kind already has this name.")
+        # kinds_of, not the stored rows: an unseeded tournament gets the seed when this saves.
+        for kind in badge_kinds.kinds_of(self.tournament):
+            if kind.name.lower() == name.lower() and (
+                kind.pk is None or kind.pk != self.instance.pk
+            ):
+                raise forms.ValidationError("Another kind already has this name.")
         return name
 
     def clean_colour(self):

@@ -12,7 +12,8 @@
 
   function refresh() {
     clearTimeout(timer);
-    paperControls.hidden = single.checked;
+    // Hidden paper fields stay out of the check and the post; the server keeps the saved ones.
+    paperControls.hidden = paperControls.disabled = single.checked;
     const chosen = picks.value ? picks.value.split(',').length : 0;
     open.disabled = !chosen || !form.checkValidity();
     if (!chosen) {

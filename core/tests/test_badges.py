@@ -214,6 +214,7 @@ def test_the_pdf_has_only_the_picked_badges(host_client, tournament, league):
 
     assert response.status_code == 200
     assert response["Content-Type"] == "application/pdf"
+    assert response["X-Frame-Options"] == "SAMEORIGIN"  # the preview embeds it
     [page] = pdf_pages(response.content)
     text = page_text(page)
     assert "Eva Example" in text
@@ -228,13 +229,18 @@ def test_the_pdf_needs_a_pick_and_a_size_that_fits(host_client, tournament):
 
     nothing = host_client.post(url, {"picks": "", **SIZE})
     too_big = host_client.post(url, {"picks": f"p{person.pk}", **SIZE, "badge_width": "300"})
+    zero = host_client.post(url, {"picks": f"p{person.pk}", **SIZE, "badge_width": "0"})
     one_per_page = host_client.post(
         url, {"picks": f"p{person.pk}", **SIZE, "badge_width": "300", "one_per_page": "on"}
     )
+    # The preview leaves the hidden paper fields out of a one-badge-per-page post.
+    no_paper = {k: v for k, v in SIZE.items() if k.startswith("badge")}
+    single = host_client.post(url, {"picks": f"p{person.pk}", **no_paper, "one_per_page": "on"})
 
-    assert nothing.status_code == too_big.status_code == 400
+    assert nothing.status_code == too_big.status_code == zero.status_code == 400
     assert b"does not fit" in too_big.content
-    assert one_per_page.status_code == 200
+    assert b"greater than or equal to 25" in zero.content
+    assert one_per_page.status_code == single.status_code == 200
     [page] = pdf_pages(one_per_page.content)
     assert page.get_size() == pytest.approx((300 * MM, 55 * MM), abs=0.01)
 
@@ -368,6 +374,17 @@ def test_a_blank_name_gets_a_line_to_write_on_and_the_role_shows_once():
     assert min(at(pixels(page), 45, 20)) < 160 or min(at(pixels(page), 45, 21)) < 160
 
 
+def test_a_two_line_name_keeps_both_detail_lines():
+    badges = [Badge("山田太郎一 山田太郎二", "Head judge", "Field crew", "other", "1")]
+    kinds = {"other": kind("other", "Volunteer", "#1f6fb2")}
+
+    [page] = pdf_pages(render(badges, kinds, ONE, "Open"))
+
+    text = page_text(page)
+    assert "Field crew" in text
+    assert "Head judge" in text
+
+
 # -- setup ----------------------------------------------------------------------------------
 
 
@@ -488,12 +505,26 @@ def test_the_saved_size_must_fit(host_client, tournament):
     url = reverse("tournament:badge_setup", kwargs={"slug": tournament.slug})
 
     refused = host_client.post(url, {**SIZE, "paper_width": "100"})
+    zero = host_client.post(url, {**SIZE, "badge_height": "0"})
     saved = host_client.post(url, {**SIZE, "paper_width": "100", "one_per_page": "on"})
 
-    assert refused.status_code == 400
+    assert refused.status_code == zero.status_code == 400
     assert saved.status_code == 302
     layout = BadgeLayout.objects.get(tournament=tournament)
     assert (layout.paper_width, layout.one_per_page) == (100, True)
+
+
+def test_a_new_kind_cannot_take_a_built_in_name_before_the_seed_is_stored(host_client, tournament):
+    tournament.badge_kinds.all().delete()
+
+    refused = host_client.post(
+        reverse("tournament:badge_kind_create", kwargs={"slug": tournament.slug}),
+        {"name": "mentor", "colour": ""},
+    )
+
+    assert refused.status_code == 400
+    assert b"Another kind already has this name." in refused.content
+    assert not tournament.badge_kinds.exists()
 
 
 def test_the_sample_shows_one_badge_per_kind(host_client, tournament):

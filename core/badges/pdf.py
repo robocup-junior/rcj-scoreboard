@@ -160,10 +160,14 @@ def _badge(c: Canvas, badge, face: _Face, event: str, x, y, w, h):
     top -= size * 1.6
 
     c.setFillGray(0)
+    details = [badge.group, badge.role if badge.role.lower() != face.name.lower() else ""]
+    detail_size = min(h * 0.08, 11)
+    floor = y + band + pad / 2 + sum(1 for line in details if line) * detail_size * 1.3
     size = min(h * 0.17, 26)
     if badge.name:
         lines = pdf_text.wrap(badge.name, inner, BOLD, size)
-        while len(lines) > 2 and size > 6:
+        # Shrink a long name before it pushes the detail lines off the badge.
+        while (len(lines) > 2 or top - (len(lines) * 1.15 + 0.35) * size < floor) and size > 6:
             size -= 0.5
             lines = pdf_text.wrap(badge.name, inner, BOLD, size)
         if len(lines) > 2:
@@ -179,8 +183,8 @@ def _badge(c: Canvas, badge, face: _Face, event: str, x, y, w, h):
         c.line(x + pad, top, x + w - pad, top)
     top -= size * 0.35
 
-    size = min(h * 0.08, 11)
-    for line in (badge.group, badge.role if badge.role.lower() != face.name.lower() else ""):
+    size = detail_size
+    for line in details:
         if line and top - size > y + band + pad / 2:
             top -= size
             pdf_text.draw(c, pdf_text.fit(line, inner, REGULAR, size), x + pad, top, REGULAR, size)

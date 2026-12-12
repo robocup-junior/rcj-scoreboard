@@ -72,10 +72,14 @@ def badge_pdf(request, tournament, badges):
         errors = " ".join(e for errs in form.errors.values() for e in errs)
         return HttpResponseBadRequest(errors, content_type="text/plain")
     pdf = render(
-        chosen, badge_kinds.by_key(tournament), Sheet.of(form.cleaned_data), tournament.name
+        chosen,
+        badge_kinds.by_key(tournament, artwork=True),
+        Sheet.of(form.cleaned_data),
+        tournament.name,
     )
     response = HttpResponse(pdf, content_type="application/pdf")
     response["Content-Disposition"] = 'inline; filename="badges.pdf"'
+    response["X-Frame-Options"] = "SAMEORIGIN"  # the preview page embeds it
     return response
 
 

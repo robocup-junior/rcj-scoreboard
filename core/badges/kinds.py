@@ -69,15 +69,17 @@ def ensure(tournament) -> None:
         )
 
 
-def kinds_of(tournament) -> list[BadgeKind]:
-    """The tournament's kinds in order. A tournament with no stored rows (one made outside the
-    app) is shown the seed as unsaved rows, which ``ensure`` stores."""
-    rows = list(BadgeKind.objects.filter(tournament=tournament))
+def kinds_of(tournament, *, artwork=False) -> list[BadgeKind]:
+    """The tournament's kinds in order; their artwork only when asked for (it can be large).
+    A tournament with no stored rows (one made outside the app) is shown the seed as unsaved
+    rows, which ``ensure`` stores."""
+    rows = BadgeKind.objects.filter(tournament=tournament)
+    rows = list(rows if artwork else rows.defer("artwork"))
     return rows or seed_rows(tournament.pk)
 
 
-def by_key(tournament) -> dict[str, BadgeKind]:
-    return {kind.key: kind for kind in kinds_of(tournament)}
+def by_key(tournament, *, artwork=False) -> dict[str, BadgeKind]:
+    return {kind.key: kind for kind in kinds_of(tournament, artwork=artwork)}
 
 
 def in_use(kind: BadgeKind) -> int:

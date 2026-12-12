@@ -28,6 +28,9 @@ class _SetupMixin(CapabilityRequiredMixin):
     def get_success_url(self):
         return self.url("tournament:badge_setup")
 
+    def get_object(self, queryset=None):
+        return get_object_or_404(self.model, pk=self.kwargs["pk"], tournament=self.tournament)
+
 
 class BadgeSetupView(_SetupMixin, TournamentLockedPostMixin, TemplateView):
     """The size form, the kinds and the other badges. Its POST saves the size."""
@@ -65,7 +68,7 @@ class BadgeSampleView(_SetupMixin, View):
     """A PDF with one sample badge of each kind, at the saved size."""
 
     def get(self, request, *args, **kwargs):
-        kinds = badge_kinds.kinds_of(self.tournament)
+        kinds = badge_kinds.kinds_of(self.tournament, artwork=True)
         badges = [Badge("Alex Example", "", "Sample badge", kind.key, kind.key) for kind in kinds]
         pdf = render(
             badges,
@@ -83,9 +86,6 @@ class _FormMixin(FormPageMixin, TournamentLockedPostMixin, _SetupMixin):
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "tournament": self.tournament}
-
-    def get_object(self, queryset=None):
-        return get_object_or_404(self.model, pk=self.kwargs["pk"], tournament=self.tournament)
 
     def get_form_title(self):
         return f"Edit {self.noun}: {self.object}" if self.object else f"New {self.noun}"
@@ -124,15 +124,7 @@ class CustomBadgeUpdateView(_FormMixin, UpdateView):
     noun = "other badge"
 
 
-class _DeleteMixin(_SetupMixin):
-    def get_object(self, queryset=None):
-        return get_object_or_404(self.model, pk=self.kwargs["pk"], tournament=self.tournament)
-
-    def get_cancel_url(self):
-        return self.get_success_url()
-
-
-class BadgeKindDeleteView(_DeleteMixin, ConfirmDeleteView):
+class BadgeKindDeleteView(_SetupMixin, ConfirmDeleteView):
     model = BadgeKind
 
     def get_confirm_heading(self):
@@ -150,7 +142,7 @@ class BadgeKindDeleteView(_DeleteMixin, ConfirmDeleteView):
         return None
 
 
-class CustomBadgeDeleteView(_DeleteMixin, ConfirmDeleteView):
+class CustomBadgeDeleteView(_SetupMixin, ConfirmDeleteView):
     model = CustomBadge
 
     def get_confirm_heading(self):
