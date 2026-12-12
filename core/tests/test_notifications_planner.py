@@ -13,6 +13,7 @@ from core.models import (
 )
 from core.notifications import optin as optins
 from core.notifications.planner import plan_all
+from core.notifications.render import render_delivery
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -54,14 +55,20 @@ def test_reminder_goes_out_exactly_at_start_minus_lead_and_not_again(world):
     assert deliveries("reminder").count() == 1
 
 
-def test_a_moved_match_gets_a_new_reminder_for_the_new_start_with_the_change_merged(world):
+def test_a_moved_match_gets_a_new_reminder_for_the_new_start_with_the_change_merged(
+    world, settings
+):
+    settings.PUBLIC_BASE_URL = "https://scoreboard.example"
     plan(world, at(8))
     plan(world, at(13, 30))
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(15, 0))
     plan(world, at(14, 40))  # inside the new lead window
     _first, second = deliveries("reminder").order_by("id")
     assert "15:00" in second.subject
-    assert any("moved from" in line for line in second.payload["lines"])
+    assert any("Time: " in line and "→" in line for line in second.payload["lines"])
+    html = render_delivery(second).html
+    assert "Changed since your last notice: " in html and "Time: <s " in html
+    assert "15:00</strong>" in html
     assert not deliveries("change")
 
 
@@ -190,7 +197,7 @@ def test_a_placeholder_opponent_filled_in_says_so(world):
     raw(Match.objects.filter(pk=world.match.pk)).update(away_team=world.away, away_placeholder="")
     plan(world, at(9, 0))
     plan(world, at(9, 10))
-    assert "your opponent is Away FC" in deliveries("change").get().payload["lines"][0]
+    assert "→ Away FC" in deliveries("change").get().payload["lines"][0].split("Opponent: ")[1]
 
 
 def test_newly_added_and_removed_matches(world):

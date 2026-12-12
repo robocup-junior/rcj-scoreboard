@@ -4,7 +4,8 @@ An item has *working* values (what staff edit) and, once published, a *published
 what teams, referees and the public see, and what the notifications are built from. Only
 Publish moves values from "saved" to "seen". States:
 
-* ``draft``: never published (``published_at`` empty); nobody outside the organizers sees it;
+* ``draft`` (shown as "Not published"): never published (``published_at`` empty); nobody
+  outside the organizers sees it;
 * ``published``: the snapshot equals the working values;
 * ``published, changed since`` (``changed``): they differ.
 
@@ -25,10 +26,25 @@ DRAFT = "draft"
 PUBLISHED = "published"
 CHANGED = "changed"
 STATE_LABELS = {
-    DRAFT: "Draft",
+    DRAFT: "Not published",
     PUBLISHED: "Published",
     CHANGED: "Published, changed since",
 }
+#: The pill colour of each state (``{% publish_pill %}``).
+STATE_TONES = {DRAFT: "mute", PUBLISHED: "ok", CHANGED: "warn"}
+#: A match calls its never-published state ``internal`` (``soccer.publish.snapshot``); it reads
+#: the same as a calendar item's.
+_SAME_AS = {"internal": DRAFT}
+
+
+def label(state: str) -> str:
+    """The words of a match's or calendar item's publish state."""
+    return STATE_LABELS[_SAME_AS.get(state, state)]
+
+
+def tone(state: str) -> str:
+    return STATE_TONES[_SAME_AS.get(state, state)]
+
 
 PUBLISH = "publish"
 REPUBLISH = "republish"
@@ -88,7 +104,7 @@ def differences(item) -> list[str]:
 
 
 def discard(item) -> list[str]:
-    """ "Discard the change": put the working values back to the published snapshot. Returns the
+    """ "Reset to published version": put the working values back to the published snapshot. Returns the
     readable names of what differed (nothing changed: nothing is written). The item class
     provides ``restore_snapshot(snapshot)``, which writes through its own save path."""
     words = differences(item)
@@ -99,7 +115,7 @@ def discard(item) -> list[str]:
 
 
 def set_published(items, action: str, *, now=None) -> list:
-    """Publish, republish or take back ``items`` and return the ones that changed.
+    """Publish, republish or unpublish ``items`` and return the ones that changed.
 
     * ``publish``: a draft becomes published with a fresh snapshot; a published item with
       changes publishes them; an unchanged published item is left alone.
