@@ -80,11 +80,10 @@
     const node = toggle.closest("[data-nav-node]");
     if (!node) return;
     const saved = remembered(node.dataset.navNode);
-    // A section can contain another fold (e.g. Messages inside Tournament setup).
-    // Only fold after JS loads so every section is accessible without the script.
+    // Open every section around the active link, including nested groups.
     if (node.hasAttribute("data-nav-current") || node.querySelector(".active")) {
       remember(node.dataset.navNode, true);
-    } else if (saved !== null || node.hasAttribute("data-nav-folded")) {
+    } else if (saved !== null) {
       setOpen(toggle, saved === "1");
     }
     toggle.addEventListener("click", function () {
