@@ -49,6 +49,7 @@ from core.models import (
 )
 from core.notifications import optin as optins
 from core.notifications import reminders
+from core.notifications.archive_prompt import plan_archive_prompts, preview_archive_prompts
 from core.notifications.audience import Audience, FollowerPrefs, audience
 from core.notifications.items import Item, all_items
 from core.notifications.passes import register_planner
@@ -737,3 +738,4 @@ def plan_all(now=None) -> int:
 
 
 register_planner(plan_all, preview=preview_all)
+register_planner(plan_archive_prompts, preview=preview_archive_prompts)

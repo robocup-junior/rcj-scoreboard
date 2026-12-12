@@ -163,6 +163,16 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *How long:* kept until deleted by hand for now; automatic deletion is #601.
   - *Audit log:* the marker's reason is masked like a person's notes.
 
+## Tournament downloads
+
+Hosts can download a private ZIP from Tournament settings before or after archiving.
+The copy includes internal results, referee names and assignments. The audit CSV
+lists actions, actor and object IDs, and changed field names. It leaves out record
+descriptions and field values, which may contain personal data even after deletion.
+The JSON snapshot includes selected competition fields and excludes login credentials,
+contact records, private notes and uploaded files. Updates and deletions on the server
+cannot change a copy a host has downloaded.
+
 ## Open
 
 - **Retention of team contact and mentor emails in the audit log.** Whether and when those

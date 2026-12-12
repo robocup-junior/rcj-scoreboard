@@ -1,0 +1,120 @@
+"""Private competition records for an organizer, including archived tournaments."""
+
+import csv
+import json
+from datetime import datetime, time
+from io import BytesIO, StringIO
+from zipfile import ZipFile
+
+from django.urls import reverse
+
+from core.models import TeamFollow, tournament_tz
+from core.teams.contact_retention import archive_tournament
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+)
+from core.tests.team_contact_messaging_helpers import _contact
+from rescue.tests.factories import RescueRunFactory
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, report_match
+
+
+def download(client, tournament):
+    response = client.get(reverse("tournament:export", args=[tournament.slug]))
+    assert response.status_code == 200
+    assert "no-store" in response["Cache-Control"]
+    with ZipFile(BytesIO(b"".join(response.streaming_content))) as archive:
+        return {name: archive.read(name).decode() for name in archive.namelist()}
+
+
+def rows(files, name):
+    return list(csv.DictReader(StringIO(files[name])))
+
+
+def test_archived_handoff_links_assignments_results_and_audit(host_client, tournament, stage):
+    kickoff = datetime.combine(tournament.start_date, time(10), tzinfo=tournament_tz(tournament))
+    match = MatchFactory(
+        stage=stage,
+        scheduled_start=kickoff,
+        field=FieldFactory(tournament=tournament),
+        home_team=TeamFactory(league=stage.league, name="=Falcons <A>"),
+    )
+    for team in (match.home_team, match.away_team):
+        StageEntryFactory(stage=stage, team=team)
+    assignment = MatchRefereeFactory(match=match)
+    report_match(match, 3, 0)
+    tournament.is_archived = True
+    tournament.save()
+    files = download(host_client, tournament)
+    table = f"standings/IR-stage-{stage.pk}.html"
+    assert set(files) == {
+        "README.md",
+        table,
+        "standings/IR-overall.html",
+        "matches.csv",
+        "teams.csv",
+        "referee-assignments.csv",
+        "audit.csv",
+        "tournament.json",
+    }
+    assert tournament.archived_at.astimezone(kickoff.tzinfo).isoformat() in files["README.md"]
+    assert "=Falcons &lt;A&gt;" in files[table]
+    (result,) = rows(files, "matches.csv")
+    (assigned,) = rows(files, "referee-assignments.csv")
+    assert result["home"] == "'=Falcons <A>"
+    assert result["home_goals"] == "3" and result["start"] == kickoff.isoformat()
+    assert assigned["number"] == result["number"] == str(match.number)
+    assert assigned["referee"] == assignment.referee.person.full_name
+    assert any("is_archived" in r["changed_fields"] for r in rows(files, "audit.csv"))
+
+
+def test_only_this_tournaments_competition_fields_leave_the_server(
+    host_client, host, tournament, league
+):
+    team = TeamFactory(
+        league=league, mentor_email="private@example.test", members="Private players"
+    )
+    follower = TeamFollow.objects.create(tournament=tournament, team=team, email="fan@example.test")
+    contact = _contact(team, discord_handle="private_handle")
+    other = TeamFactory(name="Another tournament")
+    archive_tournament(tournament.pk, actor=host)
+    files = download(host_client, tournament)
+    data = json.loads(files["tournament.json"])
+    assert [r["pk"] for r in data if r["model"] == "core.Team"] == [team.pk]
+    assert [r["name"] for r in rows(files, "teams.csv")] == [team.name]
+    full = "".join(files.values())
+    for private in (
+        team.mentor_email,
+        team.members,
+        contact.email,
+        contact.discord_handle,
+        str(follower.token),
+        follower.email,
+        other.name,
+    ):
+        assert private not in full
+
+
+def test_rescue_run_is_in_the_model_dump_and_internal_ranking(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
+    stage = StageFactory(league=league, league_app="rescue", stage_type="line")
+    team = TeamFactory(league=league)
+    run = RescueRunFactory(stage=stage, team=team, score=37, status="scored")
+    files = download(host_client, tournament)
+    records = json.loads(files["tournament.json"])
+    (result,) = [row for row in records if row["model"] == "rescue.RescueRun"]
+    assert result["pk"] == run.pk and result["fields"]["team"] == team.pk
+    assert rows(files, "runs.csv")[0]["score"] == "37"
+    assert team.name in files[f"standings/RL-stage-{stage.pk}.html"]
+    assert team.name in files["standings/RL-overall.html"]
+
+
+def test_imported_abbreviation_cannot_create_a_path(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, abbrev="../IR")
+    files = download(host_client, tournament)
+    assert [name for name in files if name.endswith(".html")] == [
+        f"standings/league-{league.pk}-overall.html"
+    ]

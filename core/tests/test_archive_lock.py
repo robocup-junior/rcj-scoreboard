@@ -132,6 +132,7 @@ READ_ONLY = frozenset(
         "tournament:people_import_template",
         "tournament:activity",
         "tournament:activity_csv",
+        "tournament:export",
         "tournament:ical_links",
         "tournament:team_event_list",
         "soccer:landing",

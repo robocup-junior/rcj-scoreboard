@@ -33,7 +33,7 @@ that many domains build on sits at the top level.
 | `mail/` | Composed mail: models, recipients, saved texts, views. |
 | `notifications/` | Automatic notices and reminders: rules, planner, outbox, opt-in. |
 | `publish/` | Working and published values, the publish bar and the publish pop-up. |
-| `setup/` | The setup wizard, setup templates, copying a tournament, the to-do list. |
+| `setup/` | The setup wizard, setup templates, copying and exporting tournaments, the to-do list. |
 | `people/` | People and their roles: the one path to give and take roles, volunteer applications, join links, CSV import. |
 | `referees/` | Referee import, the referee calendar, a referee's schedule. |
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |

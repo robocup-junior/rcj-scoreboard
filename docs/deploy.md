@@ -347,6 +347,11 @@ pytest once with `--create-db`.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
+- **Archive reminders** use the same notifier. On day 30 after the tournament
+  ends in its local time zone, a pass queues a reminder for each active host
+  with email. It links to the archive confirmation page. Hosts decide whether
+  to archive. Run the notifier daily or more often. If it misses that whole
+  day, it skips the reminder to avoid emailing past hosts on rollout.
 - **Database** lives in the `postgres_data` volume. Install the [backup cron
   schedule](runbook-restore.md) on the Docker host for nightly dumps and optional
   hourly copies during tournaments. The stack mounts `backup_data` at `/backups`.

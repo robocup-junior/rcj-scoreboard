@@ -194,6 +194,14 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
     )
     if tournament.is_archived:
         return "Tournament archived."
+    if delivery.kind == Kind.ARCHIVE_PROMPT:
+        if not tournament.memberships.filter(
+            user__is_active=True, user__email=delivery.to_email, role="host"
+        ).exists():
+            return "The recipient no longer hosts this tournament."
+        if tournament.end_date.isoformat() != delivery.payload["end_date"]:
+            return "The tournament end date changed."
+        return ""
     if not _is_notification(delivery) or delivery.kind == Kind.REVIEW_DIGEST:
         # Composed mail follows the host's send, the review digest the reviewer's role: neither
         # follows the schedule notification switches or opt-ins.
