@@ -707,14 +707,14 @@ def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
     Only a default: every type stays on offer.
 
     After a stage that plays one round, the next round (Round of 16, then Quarter-finals, then
-    Semi-finals), and after Semi-finals the Final with the third-place tick on; after Swiss, the
-    knockout ``finals_for`` the teams the Swiss plays with (``team_count`` is the league's teams);
-    after another stage that is not a knockout, a knockout. The new row is named after its type
+    Semi-finals), and after Semi-finals the Final with the third-place tick on; after Swiss or a
+    round robin, the knockout ``finals_for`` the teams that stage plays with (``team_count`` is
+    the league's teams); after a group phase, a knockout. The new row is named after its type
     (``DEFAULT_NAMES``); the page swaps the name with the type until the host types one.
     """
     if rows and plays_final(rows[-1]):
         return None
-    if rows and rows[-1].kind == SWISS:
+    if rows and rows[-1].kind in (SWISS, ROUND_ROBIN):
         size, third = finals_for(team_counts(rows, team_count)[-1])
         return new_row(KNOCKOUT, size=size, third=third)
     if not rows or rows[-1].kind != KNOCKOUT:
@@ -725,11 +725,23 @@ def next_row(rows: list[Row], team_count: int = 0) -> Row | None:
     return new_row(KNOCKOUT, size=f"round:{teams // 2}")
 
 
+def finals_after(stage) -> bool:
+    """Whether the knockout suggested after this saved stage follows its teams (``finals_for``):
+    after a Swiss or a round robin played as one table, not after a group phase (X03)."""
+    if stage.stage_type == STAGE_TYPE_SWISS:
+        return True
+    if stage.stage_type != STAGE_TYPE_ROUND_ROBIN:
+        return False
+    info = wizard.series_meta(stage.league.tournament).get(str(stage.pk), {})
+    return _group_count(stage, info) < 2
+
+
 def finals_for(team_count: int | None) -> tuple[str, bool]:
-    """The knockout suggested after a Swiss of ``team_count`` teams, as a ``knockout_choices``
-    value and its third-place tick: up to 5 teams the Final (1st v 2nd), 6 to 8 the Final with
-    the third-place match (1st v 2nd and 3rd v 4th), more a bracket of 4 (Semi-finals, Final and
-    third-place match). When the count is not known yet (no teams), the bracket of 4."""
+    """The knockout suggested after a Swiss or a round robin of ``team_count`` teams, as a
+    ``knockout_choices`` value and its third-place tick: up to 5 teams the Final (1st v 2nd), 6
+    to 8 the Final with the third-place match (1st v 2nd and 3rd v 4th), more a bracket of 4
+    (Semi-finals, Final and third-place match). When the count is not known yet (no teams), the
+    bracket of 4."""
     if team_count and team_count <= 5:
         return "2", False
     if team_count and team_count <= 8:
@@ -770,6 +782,7 @@ __all__ = [
     "copy_preview",
     "copy_series",
     "copy_sources",
+    "finals_after",
     "finals_for",
     "knockout_choices",
     "last_round",

@@ -199,15 +199,15 @@ def played(stage):
     return stage
 
 
-def test_next_stage_form_prefills_a_four_team_bracket_and_names_the_source(host_client, played):
+def test_next_stage_form_prefills_the_finals_and_names_the_source(host_client, played):
     response = host_client.get(_next_url(played))
     assert response.context["form"].initial == {
         "name": "Finals",
         "stage_type": STAGE_TYPE_SINGLE_ELIM,
         "seed_source_stage": played.pk,
-        "se_bracket_size": 4,
+        "se_bracket_size": "2",  # a round robin of the league's 2 teams: the Final (X03)
         "swiss_rounds": 1,  # the Swiss rounds suggested for the league's 2 teams
-        "third_place_match": True,
+        "third_place_match": False,
     }
     assert "Seeding from <strong>Round 1</strong>" in response.content.decode()
     assert (
@@ -285,6 +285,27 @@ def test_next_stage_after_swiss_suggests_the_finals_for_its_teams(
         StageEntryFactory(stage=swiss_source, team=team)
     initial = host_client.get(_next_url(swiss_source)).context["form"].initial
     assert (initial["se_bracket_size"], initial["third_place_match"]) == expected
+
+
+@pytest.mark.parametrize(
+    ("teams", "groups", "expected"),
+    [
+        (5, 0, ("2", False)),  # round robin of 5: the Final, 1st v 2nd only
+        (6, 0, ("2", True)),  # of 6: the Final and the third-place match
+        (9, 0, ("4", True)),  # of 9: Semi-finals, Final and third-place match
+        (6, 2, ("4", True)),  # a group phase still suggests the bracket of 4
+    ],
+)
+def test_next_stage_after_round_robin_suggests_the_finals_for_its_teams(
+    host_client, league, teams, groups, expected
+):
+    stage = StageFactory(league=league, name="RR", stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+    SoccerStageConfigFactory(stage=stage)
+    for i in range(teams):
+        team = TeamFactory(league=league, name=f"T{i}", start_number=i + 1)
+        StageEntryFactory(stage=stage, team=team, group=i % groups + 1 if groups else None)
+    initial = host_client.get(_next_url(stage)).context["form"].initial
+    assert (str(initial["se_bracket_size"]), initial["third_place_match"]) == expected
 
 
 def test_next_stage_suggests_swiss_rounds_for_the_teams_of_its_source(host_client, swiss_source):

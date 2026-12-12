@@ -300,7 +300,7 @@ class StageCreateNextView(
     CreateView,
 ):
     """Create the stage after ``self.stage`` (the source), defaulting to a 4-team bracket, or
-    after Swiss to the knockout ``series.finals_for`` its teams."""
+    after a Swiss or a round robin to the knockout ``series.finals_for`` its teams."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
     submit_label = "Create & advance"
@@ -316,7 +316,7 @@ class StageCreateNextView(
                 "third_place_match": True,
             }
         size, third = 4, True
-        if self.stage.stage_type == STAGE_TYPE_SWISS:
+        if series.finals_after(self.stage):
             teams = self.stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
             size, third = series.finals_for(teams or self.league.teams.count())
         return {

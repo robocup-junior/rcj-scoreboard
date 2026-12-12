@@ -206,9 +206,10 @@ def test_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_c
     assert league.stages.filter(pk=saved.pk).exists()
 
 
-# -- the finals suggested after Swiss follow the teams (F06) ------------------------------------
+# -- the finals suggested after Swiss or round robin follow the teams (F06, X03) ---------------
 
 
+@pytest.mark.parametrize("kind", [series.SWISS, series.ROUND_ROBIN])
 @pytest.mark.parametrize(
     ("teams", "expected"),
     [
@@ -220,9 +221,16 @@ def test_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_c
         (9, ("4", True)),  # more: Semi-finals, Final and third-place match
     ],
 )
-def test_add_stage_after_swiss_suggests_the_finals_for_the_teams(teams, expected):
-    row = series.next_row([series.Row(name="Swiss", kind=series.SWISS)], teams)
+def test_add_stage_after_swiss_or_round_robin_suggests_the_finals_for_the_teams(
+    kind, teams, expected
+):
+    row = series.next_row([series.Row(name="First", kind=kind)], teams)
     assert (row.kind, row.size, series.third_for(row)) == (series.KNOCKOUT, *expected)
+
+
+def test_add_stage_after_a_group_phase_still_suggests_the_bracket_of_4():
+    row = series.next_row([series.Row(name="Groups", kind=series.GROUPS, groups=2)], 6)
+    assert (row.kind, row.size, series.third_for(row)) == (series.KNOCKOUT, "4", True)
 
 
 def test_the_finals_after_a_later_swiss_follow_the_teams_it_plays_with():
