@@ -7,7 +7,6 @@ import pytest
 from django.contrib.staticfiles import finders
 from django.urls import reverse
 
-from rescue.forms import _line_tile_type
 from rescue.maps.tile_library import drawing, library, sets
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
@@ -109,15 +108,12 @@ def test_reloading_restores_a_shipped_tile_but_keeps_its_tags():
 def test_a_seeded_tile_carries_the_attributes_the_editor_gives_it_today(
     image, gaps, intersections, seesaw
 ):
-    editor = _line_tile_type(
-        {"_id": "x", "image": image, "gaps": gaps, "intersections": intersections, "seesaw": seesaw}
-    )
     library.load_bundled()
     attrs = RescueTileDesign.objects.get(image=image).attrs
     assert (attrs.get("gap", 0), attrs.get("intersection", 0), attrs.get("seesaw", 0)) == (
-        editor["gaps"],
-        editor["intersections"],
-        editor["seesaw"],
+        gaps,
+        intersections,
+        seesaw,
     )
 
 

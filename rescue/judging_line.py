@@ -21,8 +21,8 @@ from __future__ import annotations
 from django.contrib import messages
 
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
-from rescue.forms import normalize_line_map_definition
 from rescue.judging_views import JudgeRunViewBase
+from rescue.maps.legacy_editor import editor_definition
 from rescue.rules.adapters.line import build_line_path_tiles, checkpoint_count
 from rescue.rules.service import wanted_variant
 
@@ -43,7 +43,7 @@ class RescueRunJudgeLineView(JudgeRunViewBase):
         return self._score_with_rules(request, stage, run, payload)
 
     def _context(self, stage, run):
-        definition = normalize_line_map_definition(run.map.definition or {}, instance=run.map)
+        definition = editor_definition(run.map)
         path = build_line_path_tiles(definition, entry_rules=wanted_variant(stage) == "entry")
         victims = definition.get("victims") or {}
         return self._run_context(

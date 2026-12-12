@@ -23,7 +23,7 @@ from pathlib import Path
 from django.conf import settings
 from PIL import Image, ImageDraw, ImageFont
 
-from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
+from rescue.maps.legacy_editor import editor_definition
 
 _LINE_TILE_DIR = Path(settings.BASE_DIR) / "static" / "images" / "rescue" / "line" / "tiles"
 
@@ -67,7 +67,7 @@ def render_line_map_png(map_):
     """Render floor 0 of a Rescue Line ``RescueMap`` to a flattened RGB
     image. Ports ``rescue_map_editor.js``'s ``downloadPng()``
     (grid + rotated tile images + CP/S/R labels) to Pillow."""
-    definition = normalize_line_map_definition(map_.definition or {}, instance=map_)
+    definition = editor_definition(map_)
     width, length = definition["width"], definition["length"]
     cell = _LINE_CELL_PX
     img = Image.new("RGB", (width * cell, length * cell), _BG)
@@ -101,7 +101,7 @@ def render_maze_map_png(map_):
     """Render floor 0 of a Rescue Maze ``RescueMap`` to a flattened RGB
     image. Ports ``rescue_maze_map_editor.js``'s ``downloadPng()`` (cell
     grid + wall strips + CP/S labels) to Pillow."""
-    definition = normalize_maze_map_definition(map_.definition or {}, instance=map_)
+    definition = editor_definition(map_)
     width, length = definition["width"], definition["length"]
     wall, tile_px = _MAZE_WALL_PX, _MAZE_TILE_PX
     total_w = width * tile_px + (width + 1) * wall

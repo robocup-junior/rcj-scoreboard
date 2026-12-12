@@ -105,7 +105,9 @@ class Placed:
     def _weight(self, element_type: dict, count: int) -> int:
         """A placement's tick rows: ``count`` when the type's count repeats the judge's row per
         copy (``weights``), else one."""
-        counting = next((a for a in element_type.get("attributes") or [] if a["key"] == "count"), None)
+        counting = next(
+            (a for a in element_type.get("attributes") or [] if a["key"] == "count"), None
+        )
         return count if counting and counting.get("weights") else 1
 
     def of(self, element_type: dict) -> list[dict]:
@@ -149,7 +151,7 @@ class Placed:
 def maze_victims(doc: dict, types: dict) -> list[dict]:
     """One row per placement of an edge type (a victim) of a Maze map, in the judge's order:
     ``{"id", "tile", "edge", "type", "state", "linear"}``. ``state`` is what the placement's
-    attributes give the ``state`` field (None when the type has none); ``linear`` whether the walls
+    attributes or its type's values give the ``state`` field (None when neither does); ``linear`` whether the walls
     make the tile linear (always worked out here: the cards show it)."""
     placed = Placed("maze", doc, types)
     linear = placed._kinds
@@ -158,13 +160,18 @@ def maze_victims(doc: dict, types: dict) -> list[dict]:
         element_type = types.get(e["type"])
         if element_type is None or element_type.get("place") != "edge":
             continue
+        facts = placed._facts(element_type, e, _tile_key(e))
+        assigned = ((element_type.get("scored_by") or {}).get("values") or {}).get("state")
         rows.append(
             {
                 "id": e["id"],
                 "tile": _tile_key(e),
                 "edge": e.get("edge"),
                 "type": e["type"],
-                "state": placed._facts(element_type, e, _tile_key(e)).get("state"),
+                # the rule set's value, else what the standard victim of that id assigns
+                "state": facts.get("state")
+                or assigned
+                or et.MAZE_VICTIM_VALUES.get(e["type"], {}).get("state"),
                 "linear": _tile_key(e) in linear,
             }
         )

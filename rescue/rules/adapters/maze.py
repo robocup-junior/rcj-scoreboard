@@ -7,14 +7,11 @@ tile as the map's walls say (``rescue.maps.maze_linear``), never as the judge ma
 
 from __future__ import annotations
 
-from rescue.constants import RESCUE_MAZE_VICTIM_EDGES
-from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
+from rescue.maps.legacy_editor import EDGES, editor_definition
 from rescue.rules.adapters.binds import MAZE_ITEMS
 from rescue.rules.adapters.common import map_count
+from rescue.rules.layout.element_types import MAZE_VICTIM_VALUES
 from rescue.run_writes import InvalidJudgeLog
-
-_LETTER_VICTIMS = ("PHI", "PSI", "OMEGA")
-_LETTER_STATE = {"PHI": "harmed", "PSI": "stable", "OMEGA": "unharmed"}
 
 
 def ordered_scoring_tiles(definition):
@@ -33,16 +30,9 @@ def _as_dict(value):
     return value if isinstance(value, dict) else {}
 
 
-def _state(victim_type, rings):
-    """Harmed, stable or unharmed (a victim of another kind or a dummy target pays no kits)."""
-    if victim_type == "Cognitive":
-        return cognitive_ring_status(rings or {})
-    return _LETTER_STATE.get(victim_type, "unharmed")
-
-
 def observe(run_map, payload):
     """``(values by bind, judge log)`` of one Maze run. Raises :class:`InvalidJudgeLog`."""
-    definition = normalize_maze_map_definition(run_map.definition or {}, instance=run_map)
+    definition = editor_definition(run_map)
     events_by_key = _as_dict(payload.get("tiles"))
     items: dict[str, list[dict]] = {kind: [] for kind in MAZE_ITEMS}
     blue, victim_rows = [], []
@@ -60,18 +50,16 @@ def observe(run_map, payload):
             blue.append({"visits": map_count(events.get("blue_visits"))})
         linear = definition["cells"][key].get("isLinear")
         victims = tile.get("victims") or {}
-        targets = tile.get("cognitiveTargets") or {}
         scored = _as_dict(events.get("scored_victims"))
         kits = _as_dict(events.get("rescue_kits"))
-        for edge in RESCUE_MAZE_VICTIM_EDGES:
-            victim_type = victims.get(edge, "None")
-            if victim_type == "None":
+        for edge in EDGES:
+            marker = victims.get(edge, "None")
+            if marker == "None":
                 continue
-            rings = (targets.get(edge) or {}).get("rings")
             victim_rows.append(
                 {
-                    "type": "smiley" if victim_type in _LETTER_VICTIMS else "other",
-                    "state": _state(victim_type, rings),
+                    "type": MAZE_VICTIM_VALUES.get(marker, {}).get("type", "other"),
+                    "state": tile["victimInfo"][edge]["state"],
                     "scored": bool(scored.get(edge)),
                     "tile": "linear" if linear else "floating",
                     "kits": map_count(kits.get(edge)),

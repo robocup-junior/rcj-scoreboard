@@ -15,9 +15,9 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
-from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
 from rescue.judge import log as judge_log
 from rescue.judge.values import build_values
+from rescue.maps import model as map_model
 from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
@@ -188,11 +188,8 @@ def compute_from_inputs(run, log: dict) -> dict:
 
 
 def _normalized_map(run) -> dict | None:
-    stage_type = run.stage.stage_type
-    if stage_type == RESCUE_STAGE_TYPE_LINE:
-        return normalize_line_map_definition(run.map.definition or {}, instance=run.map)
-    if stage_type == RESCUE_STAGE_TYPE_MAZE:
-        return normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
+    if run.stage.stage_type in (RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE):
+        return map_model.load(run.map)
     return None
 
 

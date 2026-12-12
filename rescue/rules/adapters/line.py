@@ -7,7 +7,7 @@ sections. The payload checks that the Line judge view used to do live here, with
 
 from __future__ import annotations
 
-from rescue.forms import normalize_line_map_definition
+from rescue.maps.legacy_editor import editor_definition
 from rescue.rules.adapters.binds import LINE_ITEMS
 from rescue.rules.adapters.common import map_count
 from rescue.rules.graph.units import whole
@@ -138,7 +138,7 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
 def observe(run_map, payload, *, entry=False):
     """``(values by bind, cleaned judge log)`` of one Line run; ``entry``: Line Entry, one ramp per
     run of ramp tiles. Raises :class:`InvalidJudgeLog`."""
-    definition = normalize_line_map_definition(run_map.definition or {}, instance=run_map)
+    definition = editor_definition(run_map)
     path = build_line_path_tiles(definition, entry_rules=entry)
     scored = _clean_scored_tiles(payload.get("tiles"), path)
     evac_index = int(definition.get("EvacuationAreaLoPIndex") or 0)

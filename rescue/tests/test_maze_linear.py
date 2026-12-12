@@ -16,12 +16,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from rescue.forms import normalize_maze_map_definition
-from rescue.maps.maze_linear import recalculate
+from rescue.maps import legacy_editor
+from rescue.maps.maze_linear import analyse, recalculate
 from rescue.rules import library
 from rescue.rules.adapters import maze
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph.evaluate import evaluate
+from rescue.rules.layout import element_types as et
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "maze_linear.json").read_text("utf-8"))
 CASES = {case["name"]: case for case in FIXTURES["cases"]}
@@ -198,24 +199,92 @@ def test_a_large_maze_does_not_run_out_of_recursion():
     assert len(analysis.linear) >= 4 * (side - 1)  # at least the ring of tiles along the outer wall
 
 
-def test_saving_a_map_stores_isLinear_and_ignores_what_the_client_sent():
+def doc_of(definition):
+    """The map document of the editor-shaped ``definition`` (its border walls are implicit)."""
+    return legacy_editor.from_editor(definition, None)
+
+
+def test_the_editor_gets_isLinear_from_the_walls_and_what_the_client_sent_is_not_kept():
     definition = drawn([OPEN_5x5], tiles_at_own_floor=True)
     definition["leagueType"] = "standard"
     # The client claims the middle tile is linear and a corner is floating: the walls decide.
     definition["cells"]["5,5,0"]["isLinear"] = True
     definition["cells"]["1,3,0"]["isLinear"] = False
-    saved = normalize_maze_map_definition(definition)
-    assert saved["cells"]["5,5,0"]["isLinear"] is False
-    assert saved["cells"]["1,3,0"]["isLinear"] is True
-    again = normalize_maze_map_definition(json.loads(json.dumps(saved)))
-    assert again == saved
+    document = doc_of(definition)
+    assert "isLinear" not in json.dumps(document)  # computed, never stored
+    shown = legacy_editor.to_editor(document)
+    assert shown["cells"]["5,5,0"]["isLinear"] is False
+    assert shown["cells"]["1,3,0"]["isLinear"] is True
+    assert legacy_editor.to_editor(doc_of(shown)) == shown
+
+
+def own_rows(doc, keys, mark, z=0):
+    return [
+        "".join(mark if f"{x},{y},{z}" in keys else "." for x in range(doc["size"]["width"]))
+        for y in range(doc["size"]["length"])
+    ]
+
+
+#: The fixtures whose border walls are complete: a document's border is implicit, so these are the
+#: maps it can say.
+WITH_BORDER = [
+    c
+    for c in FIXTURES["cases"]
+    if all(
+        all(r[x] == "-" for r in (rows[0], rows[-1]) for x in range(1, len(rows[0]), 2))
+        and all(r[0] == r[-1] == "|" for r in rows[1::2])
+        for rows in c["floors"]
+    )
+]
+
+
+@pytest.mark.parametrize("case", WITH_BORDER, ids=lambda c: c["name"])
+def test_a_map_document_gives_the_answer_the_cms_computes(case):
+    """The same maps as documents: walls on edges, the border implied, black tiles and the start
+    tile walled by the flag of their element types."""
+    doc = doc_of(drawn(case["floors"], case["elevators"]))
+    types = et.types_in_force("maze", None)
+    found = analyse(doc, types)
+    floors = range(len(case["floors"]))
+    assert [own_rows(doc, found.linear, "L", z) for z in floors] == case["linear"]
+    assert [own_rows(doc, found.reachable, "R", z) for z in floors] == case["reachable"]
+
+
+def test_the_virtual_wall_flag_of_the_types_in_force_decides_which_tiles_count_as_walled():
+    rows = list(OPEN_5x5)
+    rows[1] = "|S   B    |"
+    definition = drawn([rows])
+    standard = et.types_in_force("maze", None)
+    black_is_plain = {**standard, "black": {**standard["black"], "flags": {"no_entry": True}}}
+    with_flag = linear_rows(definition, recalculate(definition, standard))
+    without = linear_rows(definition, recalculate(definition, black_is_plain))
+    assert with_flag == ["LLLLL", "LLLLL", "L...L", "L...L", "LLLLL"]
+    assert without == ["LLLLL", "LL..L", "L...L", "L...L", "LLLLL"]  # as if the tile were not black
+    doc = doc_of(definition)
+    assert own_rows(doc, analyse(doc, black_is_plain).linear, "L") == without
+
+
+def test_a_start_tile_type_without_the_flag_does_not_wall_the_start():
+    standard = et.types_in_force("maze", None)
+    open_start = {**standard, "start": {**standard["start"], "flags": {}}}
+    doc = doc_of(drawn([OPEN_5x5]))
+    walled = own_rows(doc, analyse(doc, standard).linear, "L")
+    plain = own_rows(doc, analyse(doc, open_start).linear, "L")
+    assert walled == ["LLLLL", "LL..L", "L...L", "L...L", "LLLLL"]
+    assert plain == [
+        "LLLLL",
+        "L...L",
+        "L...L",
+        "L...L",
+        "LLLLL",
+    ]  # no diagonal neighbour of the start
 
 
 def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_judge():
     definition = drawn([OPEN_5x5], tiles_at_own_floor=True)
     definition["leagueType"] = "standard"
     for key in ("1,5,0", "5,5,0"):  # next to the outer wall, and in the middle
-        definition["cells"][key]["tile"]["victims"] = {"top": "PHI"}
+        definition["cells"][key]["tile"]["victims"] = {"top": "phi"}
     # The judge's old per-tile tick says the opposite of the walls on both tiles; it is not read.
     payload = {
         "tiles": {
@@ -223,7 +292,7 @@ def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_
             "5,5,0": {"is_linear": True, "scored_victims": {"top": True}},
         }
     }
-    values, log = maze.observe(SimpleNamespace(definition=definition), payload)
+    values, log = maze.observe(SimpleNamespace(definition=doc_of(definition)), payload)
     assert [row["tile"] for row in values["maze.victims"]] == ["linear", "floating"]
     assert "is_linear" in log["tiles"]["1,5,0"]  # kept as sent, only never read
 
@@ -241,8 +310,8 @@ MAZE_2026 = next(
         # Bundled Maze 2026: a letter victim pays 5 on a linear tile and 15 on a floating one, a
         # cognitive one 10 and 30, plus 10 for being identified (reliability bonus). "1,5,0" is next
         # to the outer wall of the open 5x5 maze, "5,5,0" is in the middle.
-        ("PHI", "1,5,0", 5 + 10),
-        ("PHI", "5,5,0", 15 + 10),
+        ("phi", "1,5,0", 5 + 10),
+        ("phi", "5,5,0", 15 + 10),
         ("YYYYY", "1,5,0", 10 + 10),
         ("YYYYY", "5,5,0", 30 + 10),
     ],
@@ -251,13 +320,13 @@ def test_a_victim_pays_by_the_tile_type_the_walls_give(victim, key, score):
     definition = drawn([OPEN_5x5], tiles_at_own_floor=True)
     definition["leagueType"] = "standard"
     tile = definition["cells"][key]["tile"]
-    if victim == "PHI":
-        tile["victims"] = {"top": "PHI"}
+    if victim == "phi":
+        tile["victims"] = {"top": "phi"}
     else:
         rings = {f"ring{i}": c for i, c in enumerate(victim, 1)}
-        tile["victims"] = {"top": "Cognitive"}
+        tile["victims"] = {"top": "cognitive"}
         tile["cognitiveTargets"] = {"top": {"rings": rings}}
     payload = {"tiles": {key: {"scored_victims": {"top": True}}}}
-    values, _log = maze.observe(SimpleNamespace(definition=definition), payload)
+    values, _log = maze.observe(SimpleNamespace(definition=doc_of(definition)), payload)
     result = evaluate(MAZE_2026, inputs_by_binds(MAZE_2026, values))
     assert result.score == score

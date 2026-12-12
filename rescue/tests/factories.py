@@ -3,6 +3,8 @@
 import factory
 
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from rescue.maps import format as map_format
+from rescue.maps import legacy_editor
 
 
 class RescueRoundFactory(factory.django.DjangoModelFactory):
@@ -41,6 +43,17 @@ class RescueMapFactory(factory.django.DjangoModelFactory):
     name = factory.Sequence(lambda n: f"M{n}")
     width = 4
     length = 4
+
+    @classmethod
+    def _create(cls, model_class, *args, **kwargs):
+        """A ``definition`` in the old editors' JSON shape (what the helpers in ``views_helpers``
+        build) is stored as the map document it stands for."""
+        definition = kwargs.get("definition")
+        if definition and not map_format.is_map(definition):
+            kwargs["definition"] = legacy_editor.from_editor(
+                definition, model_class(**{**kwargs, "definition": {}})
+            )
+        return super()._create(model_class, *args, **kwargs)
 
 
 class RescueMazeMapFactory(RescueMapFactory):

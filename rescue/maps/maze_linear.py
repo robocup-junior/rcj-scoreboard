@@ -130,7 +130,13 @@ def analyse(doc: dict, types: dict | None = None) -> MazeAnalysis:
     if start is None:
         return MazeAnalysis(frozenset(), frozenset())
     width, length, floors = (doc["size"][k] for k in ("width", "length", "floors"))
-    maze = _Maze(width, length, floors, (2 * start["x"] + 1, 2 * start["y"] + 1, start["z"]), _start_walled(types))
+    maze = _Maze(
+        width,
+        length,
+        floors,
+        (2 * start["x"] + 1, 2 * start["y"] + 1, start["z"]),
+        _start_walled(types),
+    )
     maze.add_format(doc, types)
     found = maze.run()
 

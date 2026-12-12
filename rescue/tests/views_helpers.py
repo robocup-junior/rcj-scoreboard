@@ -393,7 +393,7 @@ def _cms_maze_map_definition(**overrides):
             "4,3,0": {"isWall": True},
             "3,4,0": {"isWall": True},
             "1,1,0": {"tile": {"checkpoint": True}},
-            "3,1,0": {"tile": {"victims": {"top": "PHI"}}},
+            "3,1,0": {"tile": {"victims": {"top": "phi"}}},
             "1,3,0": {"tile": {"black": True}},
             "3,3,0": {"tile": {}},
         },
