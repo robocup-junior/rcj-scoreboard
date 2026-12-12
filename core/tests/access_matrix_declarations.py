@@ -660,6 +660,9 @@ EXCEPTIONS: dict[str, Rule] = {
     # Old /matches/<code>/... addresses: a redirect to the number form, which gates the page.
     "soccer:match_code_redirect": _MATCH_EDIT,
     "soccer:match_code_redirect_path": _MATCH_EDIT,
+    "tournament:sidebar_pin": Rule(
+        lambda c, w: True, "any signed-in user who can see this tournament, for their own sidebar"
+    ),
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked,
         "the caller is a referee of this tournament (404 for everyone else, organizers too)",

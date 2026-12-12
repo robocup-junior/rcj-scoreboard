@@ -200,6 +200,7 @@ LOCKED = frozenset(
         "inspection:checklist_edit",
         "tournament:locations",
         "tournament:locations_add",
+        "tournament:sidebar_pin",
         "tournament:calendar_grid_size",
         "tournament:edit",
         "tournament:schedule_settings",
