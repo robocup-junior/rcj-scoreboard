@@ -1,0 +1,40 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{% block page_title %}{{ stage.name }} · Rules · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Rules</span>{% endblock %}
+{% block tournament_heading %}{{ stage.name }} &middot; Rules{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Rules" %}
+{% if tab == "templates" %}
+{% include "rescue/_rule_set_list.html" %}
+{% else %}
+{% if active_rule_set %}
+{% if stale %}
+<div class="alert alert-warning" role="alert">
+  <strong>{{ stale }} run{{ stale|pluralize }} {{ stale|pluralize:"was,were" }} scored before the last rule change.</strong> Re-score {{ stale|pluralize:"it,them" }} to use the current rules.
+  <div class="mt-2"><a class="btn btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Re-score with the current rules</a></div>
+</div>
+{% endif %}
+{% card title=active_rule_set.name %}
+  <p>{{ inputs|length }} judge input{{ inputs|length|pluralize }}.{% if kept > 0 %} <span class="muted">{{ kept }} scored run{{ kept|pluralize }} still {{ kept|pluralize:"uses,use" }} older rules and {{ kept|pluralize:"is,are" }} kept as {{ kept|pluralize:"it is,they are" }} (signed or no show, or corrected by hand).</span>{% elif not stale %} <span class="muted">Every scored run used the current rules.</span>{% endif %}</p>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-secondary" href="{{ edit_url }}">Edit the rules</a>
+    <a class="btn btn-outline-secondary" href="?tab=templates">Choose another rule set</a>
+  </div>
+{% endcard %}
+{% card title="Judge inputs" count=inputs|length flush=True %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Judge inputs">
+      <thead><tr><th>Name</th><th>Kind</th></tr></thead>
+      <tbody>{% for n in inputs %}<tr><td>{{ n.label }}</td><td>{{ n.kind }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+{% endcard %}
+{% elif old_format_rule_set %}
+{% card title="Rules" %}<p class="mb-0">This stage has no scoring rules yet: {{ old_format_rule_set.name }} is in an old format this site no longer scores with. Choose another rule set on the Rule sets tab.</p>{% endcard %}
+{% else %}
+{% card title="Rules" %}<p class="mb-0">This stage has no rule set yet. Choose one on the Rule sets tab.</p>{% endcard %}
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -3,13 +3,13 @@
 import datetime as dt
 
 import pytest
+from django.core.cache import cache
+from django.test import override_settings
 from django.urls import reverse
 
-from core.models import OutboundEmail, TeamFollow
+from core.models import NotificationSettings, OutboundEmail, TeamFollow
 from core.notifications.planner import plan_tournament
-from core.tests.factories import StageFactory, TeamFactory
-from core.tests.test_notifications_follow import _clean as _clean
-from core.tests.test_notifications_follow import world as world
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -48,3 +48,40 @@ def two_follows(client, world):
     plan_tournament(world.tournament, at(8))
     plan_tournament(world.tournament, at(13, 50))
     return first, second, OutboundEmail.objects.get(kind="reminder")
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    cache.clear()
+    with override_settings(PUBLIC_BASE_URL="https://x.example.test"):
+        yield
+
+
+@pytest.fixture
+def world():
+    tournament = TournamentFactory(
+        timezone="UTC",
+        start_date=dt.date(2030, 3, 14),
+        end_date=dt.date(2030, 3, 16),
+        is_public=True,
+    )
+    NotificationSettings.objects.create(
+        tournament=tournament, enabled=True, public_follow_enabled=True
+    )
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league)
+
+    class W:
+        pass
+
+    w = W()
+    w.tournament, w.league, w.team = tournament, league, team
+    w.url = reverse(
+        "tournament:team_follow",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
+    )
+    return w
+
+
+def follow(client, w, email="v@example.test", **extra):
+    return client.post(w.url, {"email": email}, **extra)

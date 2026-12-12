@@ -167,7 +167,6 @@ OTHER_LEAGUES = (
 
 CATALOG = SOCCER_LEAGUES + RESCUE_LEAGUES + OTHER_LEAGUES
 BY_KEY = {entry.key: entry for entry in CATALOG}
-BY_ABBREV = {entry.abbrev: entry for entry in CATALOG}
 
 
 def _fold(name: str) -> str:

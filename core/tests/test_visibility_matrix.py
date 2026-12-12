@@ -279,8 +279,8 @@ def _public_texts(w, kind, obj):
     return None  # event blocks: no public page lists them
 
 
-def probe(w, row, column):
-    kind, obj = _build(w, row)
+def probe(w, row, built, column):
+    kind, obj = built
     placeholder = "Placeholder slot" in row
     named = True if placeholder else None
     applies = {
@@ -318,9 +318,9 @@ def probe(w, row, column):
     return _verdict(kind, texts, named=named, changed="changes not published" in row)
 
 
-CELLS = [(row, column) for row in MATRIX for column in COLUMNS]
-
-
-@pytest.mark.parametrize(("row", "column"), CELLS, ids=[f"{r} | {c}" for r, c in CELLS])
-def test_the_matrix_holds_on_the_real_readers(world, row, column):
-    assert probe(world, row, column) == MATRIX[row][COLUMNS.index(column)]
+@pytest.mark.parametrize("row", MATRIX)
+def test_the_matrix_holds_on_the_real_readers(world, row):
+    """One build per row, every column probed on it; the "n/a" cells have no reader."""
+    built = _build(world, row)
+    got = {column: probe(world, row, built, column) for column in COLUMNS}
+    assert got == dict(zip(COLUMNS, MATRIX[row], strict=True))

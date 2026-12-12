@@ -1,0 +1,201 @@
+"""Scoring a Rescue run with its stage's rule set.
+
+``ensure_stage_rules`` gives a run stage its tournament copy of the matching library rule set
+(called when the stage is made, never while scoring). ``score_run`` turns a judge payload into the
+fields to store on the run; ``rescore`` does the same from the stored judge log.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from rescue.constants import (
+    RESCUE_APP_LABEL,
+    RESCUE_STAGE_TYPE_LINE,
+    RESCUE_STAGE_TYPE_MAZE,
+    RESCUE_STAGE_TYPE_SIMULATION,
+)
+from rescue.rules import library
+from rescue.rules.adapters import line, maze, simulation
+from rescue.rules.adapters.binds import inputs_by_binds
+from rescue.rules.graph import model
+from rescue.rules.graph.check import errors
+from rescue.rules.graph.dryrun import CANNOT_SCORE, graph_problems
+from rescue.rules.graph.evaluate import NodeError, evaluate
+from rescue.rules.graph.nodes import RuleError
+from rescue.rules.models import RescueRuleSet, RescueStageRules, content_hash
+
+logger = logging.getLogger(__name__)
+
+ADAPTERS = {
+    RESCUE_STAGE_TYPE_LINE: line.observe,
+    RESCUE_STAGE_TYPE_MAZE: maze.observe,
+    RESCUE_STAGE_TYPE_SIMULATION: simulation.observe,
+}
+
+
+class NoRuleSet(Exception):
+    """The stage has no rule set (it was not provisioned)."""
+
+
+class RulesCannotScore(NoRuleSet):
+    """The stage's rules are readable, but a node cannot score this run; ``reason`` says why."""
+
+    def __init__(self, stage, reason):
+        super().__init__(f"{stage}: the rules cannot score this run ({reason}).")
+        self.reason = str(reason)
+
+
+_VERDICTS: dict[str, str | None] = {}
+
+
+def unusable_reason(definition) -> str | None:
+    """Why ``definition`` cannot score runs (its first check error or dry-run problem, as a
+    sentence without the final full stop), or None when it can; notes never count. A rule set made
+    with New has no links yet and scores every run 0, so nothing may link or score with it before
+    the editor's own checks pass. Remembered by content hash: the dry run is bounded, not free."""
+    digest = content_hash(definition)
+    if digest not in _VERDICTS:
+        if len(_VERDICTS) >= 64:
+            _VERDICTS.clear()
+        found = errors(graph_problems(definition))
+        _VERDICTS[digest] = (
+            found[0].message.removeprefix(CANNOT_SCORE).rstrip(".") if found else None
+        )
+    return _VERDICTS[digest]
+
+
+def wanted_variant(stage) -> str:
+    from rescue.models import RescueLeagueConfig
+
+    config = RescueLeagueConfig.objects.filter(league=stage.league).first()
+    return "entry" if config and config.subleague == RescueLeagueConfig.Subleague.LINE_ENTRY else ""
+
+
+def ensure_stage_rules(stage) -> RescueStageRules | None:
+    """Link a Rescue run stage to its tournament's copy of the default rule set (copying it from
+    the library first if the tournament has none). Idempotent; None for other stage types."""
+    if stage.stage_type not in ADAPTERS:
+        return None
+    link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
+    if link and link.rule_set.league_type == stage.stage_type:
+        return link
+    if link:  # the stage changed its type: the old league's rules no longer fit
+        link.delete()
+    site = library.default_for(stage.stage_type, wanted_variant(stage))
+    if site is None:
+        return None
+    tournament = stage.league.tournament
+    copy = RescueRuleSet.objects.filter(
+        tournament=tournament, source=site, archived=False
+    ).first() or library.copy_one(site, tournament)
+    link, _ = RescueStageRules.objects.get_or_create(stage=stage, defaults={"rule_set": copy})
+    return link
+
+
+def stage_saved(sender, instance, created, raw=False, **kwargs):
+    """Every Rescue run stage gets its rules when it is made (a stage of another league: none)."""
+    if not raw and instance.league_app == RESCUE_APP_LABEL:
+        ensure_stage_rules(instance)
+
+
+def rule_set_for(stage) -> RescueRuleSet:
+    """The stage's rule set; :class:`NoRuleSet` when it has none or stores rules this site cannot
+    read (an old-format row)."""
+    link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
+    if link is None:
+        raise NoRuleSet(f"{stage} has no rule set.")
+    try:
+        model.read(link.rule_set.definition)
+    except model.GraphFormatError as error:
+        raise NoRuleSet(f"{stage}: {error}") from error
+    return link.rule_set
+
+
+def compute(run, payload: dict, graph: dict) -> dict:
+    """The fields (score, raw_score, judge_log and, when the rules give one, time) ``payload``
+    earns ``run`` under the rule ``graph``, which the caller has found usable
+    (:func:`unusable_reason`: checked once, not per run). Raises ``InvalidJudgeLog`` for a payload
+    that does not fit the map. Writes nothing."""
+    options = (
+        {"entry": wanted_variant(run.stage) == "entry"}
+        if run.stage.stage_type == RESCUE_STAGE_TYPE_LINE
+        else {}
+    )
+    values, log = ADAPTERS[run.stage.stage_type](run.map, payload, **options)
+    try:
+        result = evaluate(graph, inputs_by_binds(graph, values))
+    except NodeError as error:
+        # Judging must never 500 on a saved rule set: a node that cannot score this run is
+        # reported like a stage without usable rules.
+        if not isinstance(error.__cause__, (RuleError, type(None))):
+            # An engine fault, not a rule the judge or editor can fix: the judge sees the same
+            # sentence, the log keeps the traceback.
+            logger.exception("Scoring run %s of stage %s failed in a node", run.pk, run.stage.pk)
+        raise RulesCannotScore(run.stage, error) from error
+    fields = {
+        "score": result.score,
+        "raw_score": result.raw_score,
+        # "earned" is what the rules gave; a later difference with the run's score is a correction
+        # made by hand (re-score keeps those).
+        "judge_log": {
+            **log,
+            "breakdown": result.breakdown,
+            "earned": {"score": result.score, "time_seconds": result.time_seconds},
+        },
+    }
+    if result.time_seconds is not None:
+        fields["time_seconds"] = result.time_seconds
+    return fields
+
+
+def score_run(run, payload: dict) -> dict:
+    """:func:`compute` with the stage's rule set, plus the ``rule_version`` to store. Raises
+    :class:`NoRuleSet` for a stage without rules; writes nothing but the rule version."""
+    rule_set = rule_set_for(run.stage)
+    if reason := unusable_reason(rule_set.definition):  # before a version is written for it
+        raise RulesCannotScore(run.stage, reason)
+    version = rule_set.current_version()
+    return {**compute(run, payload, version.definition), "rule_version": version}
+
+
+def stored_payload(run) -> dict | None:
+    """The judge payload to score ``run`` again, or None if it was not scored from a judge log."""
+    log = run.judge_log or {}
+    if log.get("manual_entry"):
+        return {k: log[k] for k in ("score", "minutes", "seconds")}
+    if run.stage.stage_type != RESCUE_STAGE_TYPE_SIMULATION and "LoPs" in log:
+        return log
+    return None
+
+
+def copy_rescue_stage_rules(pairs) -> None:
+    """Give each stage of every ``target`` league of ``pairs`` (``(source league, target league)``)
+    a copy of its same-named twin's rule set in the source league (edits included, ``source`` still
+    the library row), in place of the default the new stage was just given. A rule set several
+    stages share (even across leagues: Maze and Maze Entry) is copied once per target tournament."""
+    twins = []
+    for source_league, target_league in pairs:
+        links = RescueStageRules.objects.filter(stage__league=source_league).select_related(
+            "rule_set", "stage"
+        )
+        for link in links:
+            twin = target_league.stages.filter(name=link.stage.name).first()
+            if twin is not None:
+                twins.append((link.rule_set, twin, target_league.tournament))
+    # First drop every default the new stages were given, so no copy meets a name still taken.
+    for _source, twin, _tournament in twins:
+        default = RescueStageRules.objects.filter(stage=twin).select_related("rule_set").first()
+        if default is not None:
+            default.delete()
+            if not default.rule_set.stage_links.exists():
+                default.rule_set.delete()
+    copies: dict[tuple[int, int], RescueRuleSet] = {}
+    for source, twin, tournament in twins:
+        key = (source.pk, tournament.pk)
+        if key not in copies:
+            copy = library.copy_one(source, tournament, link=False)
+            copy.source = source.source
+            copy.save(update_fields=["source"])
+            copies[key] = copy
+        RescueStageRules.objects.create(stage=twin, rule_set=copies[key])

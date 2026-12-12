@@ -16,6 +16,7 @@ from soccer.fixtures.labels import humanize_placeholder
 from soccer.importance import choice_of as importance_choice
 from soccer.models import Match, ScheduleTemplate, SoccerStageConfig
 from soccer.publish.snapshot import only_what_the_caller_may_see
+from soccer.schedule.problems import outside_hours
 from soccer.schedule.timing import effective_match_duration, league_grid_anchor, league_slot
 
 
@@ -103,6 +104,7 @@ class SoccerFeed:
                 "stage__league__tournament__schedule_template",
                 "stage__league__schedule_overrides",
                 "stage_round",
+                "field",
                 "home_team",
                 "away_team",
             )
@@ -110,13 +112,19 @@ class SoccerFeed:
             .order_by("scheduled_start", "pk")
         )
         # Internal matches only for those who can edit that league's schedule (Q6).
-        rows = only_what_the_caller_may_see(rows, ctx.staff, ctx.visible_leagues)
+        rows = list(only_what_the_caller_may_see(rows, ctx.staff, ctx.visible_leagues))
         out = []
         edit = {lg.pk: Cap.SCHEDULE_EDIT in ctx.staff.caps(lg) for lg in ctx.visible_leagues}
         # Schedule automatically also picks the referees (``resolve_match``).
         auto = {lg.pk: Cap.REFEREES_MANAGE in ctx.staff.caps(lg) for lg in ctx.visible_leagues}
         locked = ctx.tournament.is_archived
         referees_needed = _referees_needed(ctx)
+        # A match in closed hours is outlined red for those who can move it (SSC-038).
+        closed = (
+            {}
+            if locked
+            else dict(outside_hours(ctx.tournament, [m for m in rows if edit[m.stage.league_id]]))
+        )
         for match in rows:
             league = match.stage.league
             group_key, group = group_label(match)
@@ -168,6 +176,8 @@ class SoccerFeed:
                     ],
                 ),
             }
+            if match in closed:
+                item["problem"] = closed[match]
             waits = match.status == Match.Status.SCHEDULED or match.is_played
             if match.scheduled_start is None or (match.field_id is None and waits):
                 # A start with no table is not on the grid either: it waits in the tray. So does

@@ -324,6 +324,9 @@ CAPABILITIES = {
     "soccer:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
     "rescue:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "onstage:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE),
+    "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -361,6 +364,7 @@ CAPABILITIES = {
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_check": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_export": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
@@ -658,6 +662,9 @@ EXCEPTIONS: dict[str, Rule] = {
     # Old /matches/<code>/... addresses: a redirect to the number form, which gates the page.
     "soccer:match_code_redirect": _MATCH_EDIT,
     "soccer:match_code_redirect_path": _MATCH_EDIT,
+    "tournament:sidebar_pin": Rule(
+        lambda c, w: True, "any signed-in user who can see this tournament, for their own sidebar"
+    ),
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked,
         "the caller is a referee of this tournament (404 for everyone else, organizers too)",
@@ -701,9 +708,14 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
-        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
-        "the tournament is public and not archived, or the caller already is its referee "
-        '(else a 404 "closed" page for all signed in)',
+        lambda c, w: (
+            (w.tournament.is_public and not w.tournament.is_archived)
+            or c.referee_linked
+            or bool(c.roles)
+        ),
+        "the tournament is public and not archived, or the caller already is its referee or "
+        "holds a role (an approved volunteer keeps their application page when requests are "
+        'closed); else a 404 "closed" page for all signed in',
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:person_edit": Rule(
@@ -736,6 +748,7 @@ G_JOIN_CODE = "join code"
 
 GLOBAL = {
     "healthz": G_PUBLIC,
+    "metrics": G_DJANGO_ADMIN,
     "core:home": G_PUBLIC,
     "core:ical_feed": G_PUBLIC,  # the export token in the URL is the credential
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL
@@ -771,6 +784,9 @@ GLOBAL = {
     "documents:type_edit": G_SITE_ADMIN,
     "inspection:library": G_SITE_ADMIN,  # the site checklist library
     "interviews:library": G_SITE_ADMIN,  # the site interview template library
+    "rescue_rules:library": G_SITE_ADMIN,  # the site Rescue rule set library
+    "rescue_rules:library_edit": G_SITE_ADMIN,
+    "rescue_rules:library_copy": G_SITE_ADMIN,
     "interviews:library_new": G_SITE_ADMIN,
     "interviews:library_edit": G_SITE_ADMIN,
     "interviews:library_delete": G_SITE_ADMIN,

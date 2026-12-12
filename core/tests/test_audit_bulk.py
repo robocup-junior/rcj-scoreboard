@@ -12,12 +12,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, StageEntry
+from core.tests.auto_seed_views_helpers import _ranked_source, _target
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     UserFactory,
 )
-from core.tests.test_auto_seed_views import _ranked_source, _target
 from inspection.tests.factories import RobotFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
@@ -26,6 +26,7 @@ from soccer.fixtures import generate_round_robin
 from soccer.models import Match, MatchReferee
 from soccer.schedule import autoplace as scheduling
 from soccer.services.match_reopen import reopen_match
+from soccer.tests.catigoal_committer_helpers import _import, _republish
 from soccer.tests.catigoal_fixtures import feed
 from soccer.tests.factories import (
     MatchFactory,
@@ -39,7 +40,6 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
 )
-from soccer.tests.test_catigoal_committer import _import, _republish
 from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db

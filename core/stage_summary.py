@@ -100,7 +100,7 @@ def _rr_round_count(rows) -> int | None:
     if n < 2:
         return None
     legs, remainder = divmod(len(rows), len(group_teams) * n * (n - 1) // 2)
-    if remainder or legs not in (1, 2):
+    if remainder or not legs:
         return None
     return legs * (n if n % 2 else n - 1)
 

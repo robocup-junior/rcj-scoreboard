@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from core.people.service import give_role, referee_role
 from core.people.updates import referee_rows
-from core.tests import test_person_updates as updates_tests
+from core.tests import person_updates_helpers as updates_tests
 from core.tests.person_page_helpers import post_person_page
 from soccer.models import Referee
 

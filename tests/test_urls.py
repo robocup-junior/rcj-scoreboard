@@ -86,10 +86,14 @@ EXPECTED_GATES = {
         "rescue:stage_create",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",
+        "rescue:stage_map_check",
         "rescue:stage_map_export",
         "rescue:stage_map_import",
         "rescue:stage_maps",
         "rescue:stage_maps_pdf",
+        "rescue:rule_set_edit",
+        "rescue:stage_rules",
+        "rescue:stage_rescore",
         "soccer:inspection_surplus_robots",
         "tournament:entry_activate",
         "tournament:entry_create",
@@ -428,6 +432,7 @@ EXPECTED_GATES = {
         "core:sport_order",
     },
     "LoginRequiredVisibleMixin": {
+        "tournament:sidebar_pin",
         "tournament:my_matches",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
@@ -502,8 +507,11 @@ EXPECTED_GATES = {
     "SiteAdminRequiredMixin": {
         "inspection:library",
         "inspection:library_edit",
+        "rescue_rules:library",
+        "rescue_rules:library_edit",
         "inspection:library_copy",
         "inspection:library_delete",
+        "rescue_rules:library_copy",
         "interviews:library",
         "interviews:library_new",
         "interviews:library_edit",
@@ -542,6 +550,7 @@ EXPECTED_GATES = {
         "documents:my_reviews",  # signed in with a reviewer row (404 for anyone else)
         "interviews:my_interviews",  # signed in holding interviews.score (404 for anyone else)
         "healthz",
+        "metrics",  # active Django staff or a dedicated Prometheus token
         "referee_app_link",
         "soccer_api:match_detail",
         "soccer_api:match_result",

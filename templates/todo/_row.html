@@ -6,9 +6,13 @@
       <span class="pill {% if item.required %}danger{% else %}mute{% endif %}">{{ item.need_label }}</span>
       {% if item.state != "open" %}<span class="pill {% if item.state == 'done' %}ok{% else %}warn{% endif %}">{% if item.state == "done" %}✓ {% else %}– {% endif %}{{ item.state_label }}</span>{% endif %}
     </span>
+    {% if item.notice and item.state == "open" %}
+      {% include "components/clash_notice.html" with notice=item.notice actionable=row.actionable %}
+    {% else %}
     <span class="todo-title">
       {% if item.url and row.actionable and item.state != "done" %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
     </span>
+    {% endif %}
     {% if not row.actionable %}<span class="todo-ask">Ask an organizer.</span>{% endif %}
     {% if item.state == "open" and not item.ready %}<span class="todo-wait">Waiting</span>{% endif %}
     {% if item.hint %}<span class="todo-hint">{{ item.hint }}</span>{% endif %}

@@ -33,7 +33,8 @@ def _begin(sender, instance, **kwargs):
         _REMOVING.set(pending)
     pending["open"] += 1
     if sender is Inspection:  # the parents are all still there now; they may not be later
-        instance._removal_team_id = instance.robot.team_id
+        # Kept by pk: its measurement and condition entries load their own copy of it.
+        pending.setdefault("inspection_team", {})[instance.pk] = instance.robot.team_id
     elif sender in _KINDS:
         pending.setdefault(_KINDS[sender], set()).add(instance.pk)
 
@@ -75,11 +76,12 @@ def _reset(sender, **kwargs):
 
 
 def removed_with(inspection) -> str | None:
-    """What an inspection that is being deleted goes with: its team, robot, match or run."""
+    """What an inspection that is being deleted goes with: its team, robot, match or run. Its
+    measurement and condition lines go with the same."""
     pending = _REMOVING.get()
     if not pending:
         return None
-    if getattr(inspection, "_removal_team_id", None) in pending.get("team", ()):
+    if pending.get("inspection_team", {}).get(inspection.pk) in pending.get("team", ()):
         return "team"
     if inspection.robot_id in pending.get("robot", ()):
         return "robot"

@@ -9,6 +9,7 @@ from django.urls import reverse
 from core.models import TodoDismissal
 from core.roles import Cap
 from core.scopes import StaffSnapshot
+from core.setup import wizard
 from core.setup.todo import (
     NOW_WINDOW,
     URGENCY_LABELS,
@@ -37,6 +38,7 @@ from core.tests.factories import (
 from rescue.tests import factories as rescue_factories
 from soccer.fixtures import generate_single_elim, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.stages import series
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     PersonAvailabilityFactory,
@@ -79,13 +81,21 @@ def _setup_done(league):
     TeamFactory(league=league)
 
 
+def _last_round(stage):
+    """Tick "This is the last round" on ``stage``: only a grand final starts ticked (P05a)."""
+    meta = dict(wizard.series_meta(stage.league.tournament))
+    meta[str(stage.pk)] = {**meta.get(str(stage.pk), {}), series.LAST: True}
+    wizard.save_series_meta(stage.league.tournament, meta)
+    return stage
+
+
 def _swiss(league, rounds=3, teams=4):
     stage = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS)
     SoccerStageConfigFactory(stage=stage, swiss_rounds=rounds)
     for _ in range(teams):
         StageEntryFactory(stage=stage)
     generate_swiss_round(stage)
-    return stage
+    return _last_round(stage)
 
 
 def _schedule(stage):
@@ -121,7 +131,7 @@ def test_each_setup_item_flips_to_done(soccer):
     items = _items(soccer)
     assert not any(_by_step(items, s).done for s in ("referees", "teams", "plan"))
     _setup_done(soccer)
-    StageFactory(league=soccer, stage_type="round_robin")
+    _last_round(StageFactory(league=soccer, stage_type="round_robin"))
     items = _items(soccer)
     for step in ("referees", "teams", "plan"):
         assert _by_step(items, step).done, step
@@ -153,7 +163,7 @@ def test_no_stages_says_plan_the_stages(soccer):
 
 def test_stage_without_teams_asks_for_teams_then_fixtures(soccer):
     _setup_done(soccer)
-    stage = StageFactory(league=soccer, stage_type="round_robin")
+    stage = _last_round(StageFactory(league=soccer, stage_type="round_robin"))
     SoccerStageConfigFactory(stage=stage, rr_legs=1)
     items = _items(soccer)
     assert next_step(items, HOST).step == "add_teams"

@@ -20,6 +20,7 @@ from inspection.tests.factories import (
     LeagueInspectionFactory,
     RobotFactory,
     html,
+    passing_answers,
     robot_url,
 )
 from soccer.inspection_gate import KIND
@@ -152,11 +153,12 @@ def test_a_match_record_of_an_earlier_day_is_shown_read_only(inspector, tourname
 
 
 def test_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):
-    # A checklist with no items: the same inspector records the same result twice. Nothing
-    # but the time differs, and the second inspection must still leave an entry.
+    # The same inspector records the same answers and result twice. Nothing but the time
+    # differs, and the second inspection must still leave an entry.
     LeagueInspectionFactory(league=league, category="rescue_line", robots_per_team=1)
-    assert inspector.post(robot_url(team), {"result": "pass"}).status_code == 302
-    assert inspector.post(robot_url(team), {"result": "pass"}).status_code == 302
+    body = {**passing_answers("rescue_line"), "result": "pass"}
+    assert inspector.post(robot_url(team), body).status_code == 302
+    assert inspector.post(robot_url(team), body).status_code == 302
     record = Inspection.objects.get()
     entries = LogEntry.objects.get_for_object(record)
     assert [e.action for e in entries.order_by("pk")] == [

@@ -1,5 +1,6 @@
 /* The stage fixtures page: team drag and drop (swap, leave out, bring in), the fixture cards'
- * link to the embedded calendar (static/js/calendar_app.js, window.RCJCalendar), and Continue.
+ * link to the embedded calendar (static/js/calendar_app.js, window.RCJCalendar), Continue, and
+ * the stage's clash notices above the page, filled again after each calendar write.
  *
  * Pairings are never written from here. A drag changes the *edits* (seat swaps, benched and
  * brought-in teams) and reloads the page with them as parameters, so the server shows the
@@ -160,17 +161,24 @@
 
   /* ---- Continue: everything that can be checked, then "Continue anyway" or "Stay here" ---- */
   const btn = $('#fx-continue-btn'), dlg = $('#fx-continue-dialog');
-  async function fetchChecks() {
-    const r = await fetch(app.dataset.checksUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  const notices = $('[data-clash-host]'); // {% clash_notices stage %}: only for who may schedule
+  async function fetchChecks(withNotices = false) {
+    const url = new URL(app.dataset.checksUrl, location.href);
+    if (withNotices) url.searchParams.set('notices', '1');
+    const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('checks ' + r.status);
     return r.json();
   }
+  let refreshes = 0; // after quick writes, only the newest answer is shown
   async function refreshNote() {
+    const mine = ++refreshes;
     try {
-      const j = await fetchChecks();
+      const j = await fetchChecks(!!notices);
+      if (mine !== refreshes) return;
       $('[data-continue-note]').textContent = j.checks.length ? j.checks.length + ' thing' + (j.checks.length === 1 ? '' : 's') + ' to check before you continue' : '';
       const step = $('.fx2-step:nth-child(4)');
       if (step) { step.classList.toggle('is-done', !j.checks.length); step.classList.toggle('is-warn', !!j.checks.length); }
+      if (notices && typeof j.notices_html === 'string') notices.innerHTML = j.notices_html;
     } catch (e) { /* the click asks again */ }
   }
   btn.addEventListener('click', async (ev) => {

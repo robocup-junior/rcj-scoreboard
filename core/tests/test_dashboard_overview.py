@@ -149,17 +149,14 @@ def test_delete_and_archive_belong_to_settings(host_client, tournament):
     assert re.search(rf'class="side-item active" href="{re.escape(settings)}"', sidebar)
 
 
-def test_the_dashboard_has_no_add_league_button_and_an_empty_leagues_card_says_so(
-    client_for, tournament
-):
-    from core.tests.factories import LeagueFactory
-
-    create = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    for role in ("host", "soccer.committee"):
-        html = _dashboard(client_for(role), tournament)
-        assert "No leagues yet." in html and create not in html, role
-    LeagueFactory(tournament=tournament, abbrev="ALQ")
-    assert create not in _dashboard(client_for("host"), tournament)
+def test_host_can_start_with_the_catalog_or_a_custom_league(host_client, tournament):
+    panel = (
+        _dashboard(host_client, tournament)
+        .split('id="leagues-card"', 1)[1]
+        .split("</section>", 1)[0]
+    )
+    for name in ("league_create", "league_select"):
+        assert reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}) in panel
 
 
 def test_the_settings_page_has_no_reset_for_the_setup_options(host_client, tournament):

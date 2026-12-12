@@ -1,45 +1,19 @@
 """P-C19: the publish state of events: draft, published, changed since; Public; the snapshot."""
 
-import datetime
-
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.fields.locations import room
-from core.models import TeamEvent
 from core.publish import state as publish_state
 from core.team_events.display import events_for_team, public_events
 from core.team_events.notify import team_event_items
 from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
+from core.tests.team_events_publish_helpers import at, make
+from core.tests.team_events_publish_helpers import team as team
 from tests.helpers import publish_keys
 
 pytestmark = pytest.mark.django_db
-
-
-def at(tournament, hour, minute=0):
-    return datetime.datetime.combine(
-        tournament.start_date, datetime.time(hour, minute), tzinfo=datetime.UTC
-    )
-
-
-def make(tournament, team, **fields):
-    row = TeamEvent.objects.create(
-        tournament=tournament,
-        name=fields.pop("name", "Briefing"),
-        starts_at=at(tournament, 10),
-        ends_at=at(tournament, 10, 30),
-        **fields,
-    )
-    row.fields.set([room(tournament, "Room B")])
-    row.teams.set([team])
-    return row
-
-
-@pytest.fixture
-def team(league):
-    return TeamFactory(league=league, name="Alpha")
 
 
 def test_states_draft_published_changed(tournament, team):

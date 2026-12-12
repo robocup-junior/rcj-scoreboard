@@ -58,7 +58,7 @@ from core.people.csv_import import (
     spec_key,
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.grid import grid_groups
+from core.people.grid import attach_role_summaries, grid_groups
 from core.people.models import in_discipline
 from core.people.referee_loss import (
     referee_delete_loss,
@@ -91,6 +91,7 @@ from core.people.updates import note_unread, referee_updated_ids
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
+from core.views.badges import badge_context, people_badges
 from core.views.team_import import failure_reason
 from core.web.crud import ConfirmDeleteView, FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
@@ -341,6 +342,10 @@ class PeopleListView(_PeopleAccessMixin, ListView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         people = ctx["people"]
+        attach_role_summaries(people, self.options)
+        if self.request.GET.get("badges") == "1":
+            self.template_name = "badges/preview.html"
+            return {**ctx, **badge_context(people_badges(people, self.sport), "People")}
         ctx["is_host"] = self.is_host
         ctx["may_manage_organizers"] = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
         if ctx["may_manage_organizers"]:
@@ -401,7 +406,6 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         ctx["other_raw"] = {"view": "grid"} if self.layout == "grid" else {}
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
-        tokens = assigned_tokens(people)
         # The "Updated" mark: an application changed since the last decision, or (for those who
         # read the referee answers) answers with an open row.
         referee_updated = referee_updated_ids(self.staff, people)
@@ -409,14 +413,9 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             person.updated = (
                 wishes_changed(person) or note_unread(person) or person.pk in referee_updated
             )
-            # Read off one query per source so the inline checkboxes can tick themselves.
-            person.assigned_tokens = tokens[person.pk]
             # The permission roles this row is rendered with: posted back so a save only
             # changes what the page showed (see PeopleInlineAssignView).
             person.shown_staff = sorted(person.assigned_tokens & self.guarded_tokens)
-            person.role_summary = [
-                option.label for option in self.options if option.token in person.assigned_tokens
-            ]
         warnings = _reviewer_drop_warnings(people, self.tournament)
         given_by = _given_by(people)
         for person in people:

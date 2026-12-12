@@ -13,8 +13,8 @@ from core.ical import links
 from core.models import Stage, TeamEvent
 from core.publish.state import set_published
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
-from core.tests.test_ical_team_referee import contact_client, feed
-from core.tests.test_item_people import _add, _volunteer
+from core.tests.ical_team_referee_helpers import contact_client, feed
+from core.tests.item_people_helpers import _add, _volunteer
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import RefereeFactory

@@ -7,9 +7,9 @@ import pytest
 from core.tests.factories import make_event_block
 from soccer.schedule import ripple
 from soccer.tests.calendar_moves_helpers import api, post, shift_body
+from soccer.tests.ripple_helpers import _select, _url
+from soccer.tests.ripple_helpers import chain as chain
 from soccer.tests.scheduling_helpers import at
-from soccer.tests.test_ripple import _select, _url
-from soccer.tests.test_ripple import chain as chain
 
 pytestmark = pytest.mark.django_db
 

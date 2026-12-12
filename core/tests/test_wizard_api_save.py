@@ -6,8 +6,8 @@ import pytest
 from django.urls import reverse
 
 from core.setup import wizard
-from core.tests.test_tournament_views import _update_payload
-from core.tests.test_wizard_navigation_save import Forms
+from core.tests.tournament_views_helpers import _update_payload
+from core.tests.wizard_navigation_save_helpers import Forms
 
 pytestmark = pytest.mark.django_db
 

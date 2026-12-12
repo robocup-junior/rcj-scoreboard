@@ -18,13 +18,11 @@ from core.publish.state import set_published
 from core.team_events.notify import team_event_items
 from core.tests.factories import (
     LeagueFactory,
-    PersonFactory,
-    RoleAssignmentFactory,
-    RoleFactory,
     TeamFactory,
     UserFactory,
 )
-from core.tests.test_ical_team_referee import feed
+from core.tests.ical_team_referee_helpers import feed
+from core.tests.item_people_helpers import _add, _url, _volunteer
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
@@ -32,20 +30,6 @@ from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission, pick_rows
 
 pytestmark = pytest.mark.django_db
-
-
-def _url(name, tournament, **kwargs):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
-def _volunteer(tournament, first, last, role_name=None, **kwargs):
-    volunteer = PersonFactory(
-        tournament=tournament, first_name=first, last_name=last, user=UserFactory(), **kwargs
-    )
-    if role_name:
-        role = RoleFactory(tournament=tournament, name=role_name)
-        RoleAssignmentFactory(person=volunteer, role=role)
-    return volunteer
 
 
 def _offered(html, role):
@@ -71,25 +55,6 @@ def _need_interviewers(client, tournament, key, count):
     )
     assert response.status_code == 302
     return category
-
-
-def _add(client, tournament, people, key="presentation", **extra):
-    day = tournament.start_date.isoformat()
-    item = {"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}
-    return client.post(
-        _url("team_event_create", tournament),
-        {
-            "name": "Talk",
-            "categories": [key],
-            "when": "once",
-            "length": 30,
-            "audience": ["everyone"],
-            "items_json": json.dumps([item]),
-            "people_present": "1",
-            "person": [f"{role}|{person}" for role, person in people if person],
-            **extra,
-        },
-    )
 
 
 def _item(client, tournament, name="Talk"):

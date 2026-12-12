@@ -5,14 +5,14 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.web.widgets import PickList
-from tests.browser.test_picklist_field import _mount
+from tests.browser.picklist import mount
 
 STATUS = [("", "Any"), ("a", "Alpha"), ("b", "Beta")]
 
 
 def test_clear_on_a_single_list_fires_a_native_change_for_scripts_that_save_on_it(page):
     html = PickList(choices=STATUS, single=True, label="Status").render("status", "a", {"id": "st"})
-    _mount(page, f'<form method="post">{html}</form>')
+    mount(page, f'<form method="post">{html}</form>')
     page.evaluate(
         "window.changes = []; document.addEventListener('change', (e) =>"
         " window.changes.push(e.target.value));"

@@ -5,10 +5,15 @@ import json
 import re
 import shutil
 import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from django.db import connection, transaction
 
+from core.models import Tournament
 from core.roles import ROLES
 
 ANON_REDIRECT = "login"
@@ -318,3 +323,57 @@ def pick_rows(page, name):
 def picked(page, name):
     """The value ticked in the pick list ``name`` of ``page`` (``None``: nothing ticked)."""
     return next((value for value, _label, checked in pick_rows(page, name) if checked), None)
+
+
+def _wait_until_blocked(pid, timeout=10):
+    deadline = time.monotonic() + timeout
+    with connection.cursor() as cursor:
+        while time.monotonic() < deadline:
+            cursor.execute("SELECT count(*) FROM pg_locks WHERE pid = %s AND NOT granted", [pid])
+            if cursor.fetchone()[0]:
+                return
+            time.sleep(0.02)
+    raise AssertionError("the writer never waited on a lock")
+
+
+def race(tournament, write, *, archive=True, while_blocked=None):
+    """Run ``write`` in a thread while this thread holds the tournament row lock.
+
+    With ``archive``, the locked row is archived the way ``TournamentArchiveView`` does
+    it. ``while_blocked`` runs once the writer waits on a lock, before the lock is
+    released. Returns what ``write`` returned.
+    """
+
+    def lock_tournament():
+        locked = Tournament.objects.select_for_update().get(pk=tournament.pk)
+        if archive:
+            locked.is_archived = True
+            locked.save(update_fields=["is_archived", "updated_at"])
+
+    return race_writes(lock_tournament, write, while_blocked=while_blocked)
+
+
+def race_writes(first, second, *, while_blocked=None):
+    """Commit the first transaction only once the other writer waits for its lock."""
+    started = threading.Event()
+    pid = {}
+
+    def run():
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                pid["writer"] = cursor.fetchone()[0]
+            started.set()
+            return second()
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            first()
+            future = pool.submit(run)
+            assert started.wait(timeout=5)
+            _wait_until_blocked(pid["writer"])
+            if while_blocked is not None:
+                while_blocked()
+        return future.result(timeout=10)

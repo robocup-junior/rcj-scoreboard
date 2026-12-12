@@ -138,7 +138,7 @@ def test_a_ripple_with_a_double_booking_applies_only_with_the_red_confirmation(h
 
 
 def test_a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
-    tournament, field, first, second = _double_booking(stage)
+    tournament, field, _first, second = _double_booking(stage)
     host = StaffSnapshot(everything=True)
 
     def items():
@@ -151,9 +151,10 @@ def test_a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
         confirmed_kinds={registry.TEAM_OVERLAP},
     )
     (item,) = items()
-    assert item.title == f"{first.home_team.name} has two matches at the same time"
+    where = f"{stage.league.abbrev} {stage.name}"
+    assert item.title == f"Resolve 1 match of {where} that puts a team in two places at once"
     assert not item.done and item.required and item.stage == stage
-    assert first.code in item.hint and second.code in item.hint
+    assert item.notice.text == f"1 match puts a team in two places at once: {where}."
 
     second.refresh_from_db()
     change_schedule([ScheduleChange(second, second.version, at(tournament, 11), field)])
@@ -187,7 +188,7 @@ def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
         confirmed_kinds={registry.TEAM_OVERLAP},
     )
     assert {p.kind for p in problems.detect(tournament)} == {problems.TEAM_OVERLAP}
-    assert [(t, a.pk, b.pk) for t, a, b in problems.team_overlaps(tournament)] != []
+    assert [p.kind for p in problems.team_clashes(tournament)] == [problems.TEAM_OVERLAP]
 
 
 def test_q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():

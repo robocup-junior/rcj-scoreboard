@@ -19,6 +19,8 @@ from core.ids import parse_pk
 from core.models import League, UserPreference
 from core.web.nav import safe_next_url
 
+PINS = "sidebar_pins"
+
 #: Marks a link's filter as one-off: shown on this visit, never saved over the list's own.
 ONCE_PARAM = "once"
 
@@ -143,22 +145,6 @@ def multi_cleaner(valid) -> Callable[[str], list[str] | None]:
 
     def clean(raw: str) -> list[str] | None:
         return [value for value in dict.fromkeys(raw.split(",")) if value in valid] or None
-
-    return clean
-
-
-def league_cleaner(tournament) -> Callable[[str], League | None]:
-    """Cleaner for a league id; one outside ``tournament`` (or since deleted) cleans to None."""
-
-    def clean(raw: str) -> League | None:
-        pk = parse_pk(raw)
-        if pk is None:
-            return None
-        return (
-            League.objects.filter(tournament=tournament, pk=pk)
-            .select_related("inspection_setup")
-            .first()
-        )
 
     return clean
 

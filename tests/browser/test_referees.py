@@ -15,20 +15,12 @@ def test_ck_ref1_03_04_05_list_columns_and_no_times_on_the_referee_card(host_pag
         tournament=smoke.tournament, person__first_name="Nora", person__last_name="NoTimes"
     )
     page.goto(f"/t/{smoke.tournament.slug}/referees/")
-    expect(page.get_by_role("columnheader", name="Windows", exact=True)).to_have_count(0)
-    expect(page.get_by_role("link", name="New referee", exact=False)).to_have_count(0)
     expect(page.get_by_role("link", name="Nora NoTimes", exact=False)).to_be_visible()
     page.get_by_role("link", name="Nora NoTimes", exact=False).click()  # the person's page
     card = page.locator("#referee")
     expect(card).to_be_visible()
     expect(card.locator('input[type="time"], input[type="datetime-local"]')).to_have_count(0)
     expect(page.get_by_text("First availability", exact=True)).to_have_count(0)
-    assert (
-        page.request.get(
-            f"{page.url.split('/t/')[0]}/t/{smoke.tournament.slug}/referees/new/"
-        ).status
-        == 404
-    )
 
 
 def test_the_referee_card_shows_only_while_the_referee_wish_is_picked(

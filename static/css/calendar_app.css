@@ -3,7 +3,7 @@
 .cal2 [hidden] { display: none !important; }
 .cal2.sliced [data-slice-hide] { display: none !important; }
 .cal2-fulltoggle { margin-left: auto; }
-.cal2-bar, .cal2-filters, .cal2-legend, .cal2-key { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+.cal2-bar, .cal2-legend, .cal2-key { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
 /* The filter card (round 4): the filters (Day, Calendar | List, Show by / Show, Leagues, Teams) on
    the left, the tools on the right ending in + Add and the info button; every control one
    normal button height. On a narrow screen the tools wrap below; on a phone they fold behind
@@ -17,7 +17,6 @@
 .cal2-filtercard .btn, .cal2-filtercard .cal2-seg button { height: var(--tb); display: inline-flex; align-items: center; padding: 0 .8rem; font-size: .92rem; line-height: 1; white-space: nowrap; }
 .cal2-filtercard .cal2-seg { height: var(--tb); }
 .cal2-filtercard .btn[aria-pressed="true"] { background: var(--emphasis); border-color: var(--emphasis); color: #fff; } /* a mode that is on: click again to end it */
-.cal2 .cal2-pick { width: auto; max-width: 100%; height: var(--tb, 2rem); padding: 0 1.9rem 0 .7rem; font-size: .92rem; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%236b6460'/%3E%3C/svg%3E") no-repeat right .65rem center / .55rem auto; }
 .cal2-filtercard .cal2-drop > summary { height: var(--tb); display: flex; align-items: center; padding: 0 .8rem; font-size: .92rem; }
 .cal2-toolset { display: contents; }
 .cal2-tools .cal2-toolsbtn { display: none; }
@@ -37,7 +36,6 @@
 .cal2-dropbox.cal2-help { left: auto; right: 0; width: min(24rem, calc(100vw - 2rem)); }
 .cal2-dropbox.cal2-help.to-right { left: 0; right: auto; }
 .cal2-help .cal2-legend { gap: .3rem .8rem; }
-.cal2-seglabel { align-self: center; padding: 0 .55rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); border-right: 1px solid var(--line); }
 .cal2-add { font-weight: 600; }
 .cal2-drop { position: relative; }
 .cal2-drop > summary { cursor: pointer; list-style: none; border: 1px solid var(--line-2); border-radius: var(--bs-border-radius); padding: .28rem .7rem; background: var(--surface); white-space: nowrap; font-size: .9rem; }
@@ -55,26 +53,16 @@
 }
 .cal2-people { font-size: .9rem; gap: .4rem .7rem; padding: .35rem .6rem; background: var(--surface-2); border-radius: var(--bs-border-radius); }
 .cal2-people .cal2-seg button { padding: .2rem .7rem; }
-.cal2-auto { width: auto; }
 .cal2-q { color: #b26a00; background: #fff3d6; border-radius: 3px; padding: 0 .2em; font-weight: 800; }
 .cal2-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--bs-border-radius); overflow: hidden; background: var(--surface); }
 .cal2-seg button { border: 0; border-right: 1px solid var(--line); background: none; padding: .3rem .9rem; color: var(--ink-2); }
 .cal2-seg button:last-child { border-right: 0; }
 .cal2-seg button[aria-pressed="true"] { background: var(--emphasis); color: #fff; font-weight: 600; }
-.cal2-field { display: inline-flex; gap: .4rem; align-items: center; }
-.cal2-field select { width: auto; }
 .cal2-count, .cal2-muted { color: var(--ink-2); font-size: .85rem; }
 .cal2-small { font-size: .85rem; }
-.cal2-chips { display: flex; gap: .3rem; align-items: center; flex-wrap: wrap; }
-.cal2-chips > span { font-size: .7rem; text-transform: uppercase; color: var(--ink-2); }
-.cal2-chip { border: 1px solid var(--line-2); border-radius: 99px; padding: .1rem .7rem; font-size: .85rem; background: var(--emphasis); color: #fff; border-color: var(--emphasis); }
-.cal2-chip[data-state="grey"] { background: var(--surface); color: var(--ink); opacity: .6; border-style: dashed; }
-.cal2-chip[data-state="hide"] { background: var(--danger-soft); color: var(--danger); text-decoration: line-through; opacity: .75; }
-.cal2-chip:focus-visible, .cal2 button:focus-visible, .cal2 [role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cal2 button:focus-visible, .cal2 [role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cal2-teambox { width: 20rem; display: block; }
 .cal2-teambox input[type="search"] { width: 100%; margin-bottom: .3rem; }
-.cal2-teamlist { max-height: 11rem; overflow: auto; margin-bottom: .3rem; }
-.cal2-teamlist label { display: flex; gap: .4rem; align-items: center; margin: 0; padding: .05rem .2rem; }
 .cal2-legend, .cal2-key { font-size: .8rem; color: var(--ink-2); }
 .cal2-key { font-size: .74rem; gap: .2rem .9rem; }
 .cal2-key i { display: inline-block; width: 1.1rem; height: .7rem; vertical-align: -1px; margin-right: .3rem; border-radius: 2px; border: 1px solid var(--line-2); }
@@ -82,6 +70,7 @@
 .cal2-key .k-run { border-left: 3px solid hsl(200 55% 45%); background: hsl(200 40% 95%); }
 .cal2-key .k-item { border-left: 3px solid hsl(260 25% 45%); background: hsl(260 25% 90%); }
 .cal2-key .k-missing { border: 1px solid #d49100; box-shadow: inset 0 0 0 1px #f0c35a; }
+.cal2-key .k-problem { outline: 2px solid #c0392b; outline-offset: -2px; }
 .cal2-key .k-avoid { background: repeating-linear-gradient(135deg, rgba(0,0,0,.25) 0 3px, transparent 3px 6px); }
 .cal2-key .k-tta { border-style: dashed; border-color: var(--ink-2); }
 .cal2-legend { font-size: .8rem; color: var(--ink-2); }
@@ -130,6 +119,7 @@
 .cal2-open { position: absolute; background: rgba(60, 170, 90, .12); pointer-events: none; }
 .cal2-closed { position: absolute; background: rgba(120, 110, 105, .13); pointer-events: none; }
 .cal2-m.problem { outline: 2px solid #c0392b; outline-offset: -2px; }
+.cal2-problem { display: block; color: #c0392b; font-size: .74rem; }
 .cal2-blk-link { pointer-events: auto !important; cursor: pointer; }
 .cal2-blk { position: absolute; z-index: 2; background: repeating-linear-gradient(45deg, rgba(120,120,120,.45) 0 3px, transparent 3px 6px); border: 1px solid rgba(120,120,120,.6); font-size: .6rem; overflow: hidden; pointer-events: none; padding: 0 2px; }
 .cal2-band { position: absolute; z-index: 1; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; font-weight: 600; font-size: .78rem; cursor: grab; padding: 0 .5rem;
@@ -275,7 +265,6 @@
 
 /* Painting playing times (W-11) */
 .cal2-host.paintmode { cursor: crosshair; }
-.cal2-need { color: #b00020; font-weight: 600; }
 /* The Publish pop-up: a modal, centred on the screen, scrolling inside when it is taller. */
 #cal2-publish { max-width: 38rem; max-height: calc(100vh - 2rem); overflow: auto; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
 #cal2-publish h3 { font-size: 1.15rem; margin: 0 0 .5rem; }

@@ -1,6 +1,6 @@
 """The "Copy" row action of the site template libraries (documents Templates, inspection
-Checklists, interview Templates): a new library row "Copy of <name>" with everything the original
-has, linked to nothing, independent of it, and only for site admins."""
+Checklists, interview Templates, Rescue rule sets): a new library row "Copy of <name>" with
+everything the original has, linked to nothing, independent of it, and only for site admins."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,6 +20,8 @@ from inspection.templates_lib import copy_to_tournament as copy_checklist_to_tou
 from interviews.models import InterviewTemplate
 from interviews.templates_lib import TEMPLATE_FIELDS as INTERVIEW_FIELDS
 from interviews.tests.factories import InterviewTemplateFactory
+from rescue.rules import library as rescue_library
+from rescue.rules.models import RescueRuleSet
 
 pytestmark = pytest.mark.django_db
 
@@ -88,6 +90,21 @@ def _interview_change(row):
     row.save()
 
 
+def _rules_make():
+    rescue_library.load_bundled(only="Rescue Simulation 2026")
+    return RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Simulation 2026")
+
+
+def _rules_snapshot(row):
+    return {f: getattr(row, f) for f in rescue_library.COPY_FIELDS}
+
+
+def _rules_change(row):
+    row.notes = "Changed"
+    row.definition = {**row.definition, "name": "Changed"}
+    row.save()
+
+
 LIBRARIES = {
     "documents": Library(
         model=DocumentType,
@@ -120,6 +137,16 @@ LIBRARIES = {
         list_route="interviews:library",
         copy_route="interviews:library_copy",
         edit_route="interviews:library_edit",
+    ),
+    "rescue_rules": Library(
+        model=RescueRuleSet,
+        make=_rules_make,
+        tournament_copy=lambda row, tournament: rescue_library.copy_one(row, tournament),
+        snapshot=_rules_snapshot,
+        change=_rules_change,
+        list_route="rescue_rules:library",
+        copy_route="rescue_rules:library_copy",
+        edit_route="rescue_rules:library_edit",
     ),
 }
 

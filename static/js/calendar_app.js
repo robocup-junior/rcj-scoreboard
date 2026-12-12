@@ -250,6 +250,9 @@
      ``push`` a new history entry). Answers true when the data came, false when it did not, and
      null for an answer overtaken by a newer request (ignored). */
   let reloads = 0;
+  // The clash notices above the Calendar page ({% clash_notices %}): filled again with the data.
+  // A stage page's embed leaves them to its page (stage_fixtures.js: that stage's notices only).
+  const NOTICES = STAGE == null && !WINDOW ? document.querySelector('[data-clash-host]') : null;
   async function reload(query = null, push = false) {
     const mine = ++reloads;
     // The small calendar asks for its days' cut (core.calendar.page.window_only).
@@ -259,6 +262,7 @@
       const url = new URL(D.urls.data, location.href);
       q.forEach((v, k) => url.searchParams.append(k, v));
       url.searchParams.set('next', location.pathname + '?' + q.toString());
+      if (NOTICES) url.searchParams.set('notices', '1');
       const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
       if (r.status === 401) { rcj.api.signIn(await r.json()); return null; }
       // Any other HTML answer (a proxy's page) is a failure too.
@@ -277,6 +281,7 @@
         bar.innerHTML = D.by_html;
         if (window.RCJPickList) window.RCJPickList.init(bar);
       }
+      if (NOTICES && typeof D.notices_html === 'string') NOTICES.innerHTML = D.notices_html;
     }
     if (SHIFT) endShiftPreview(); // its items may have changed: preview it again
     index();
@@ -1912,6 +1917,11 @@
       refreshSel();
     },
     selection, reload, data: () => D, stage: STAGE, unplace,
+    // Snapshot the same filters and columns as the grid when Print / Export opens.
+    exportView: () => ({
+      data: D, day: S.day, view: S.view, tables: sliceTables(), hhmm, itemState,
+      leagues: D.leagues.filter((l) => chip('d:' + l.discipline) === 'show' && chip('l:' + l.id) === 'show'),
+    }),
     /* The Add events screen's proposed layer (P-C16). */
     setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
     proposed: () => PROP.items.map((i) => Object.assign({}, i)),
@@ -2183,6 +2193,7 @@
   if (RO) {
     if (matchMedia('(max-width: 600px)').matches) S.view = 'list'; // a phone: the day as a list
     reload(new URLSearchParams()).then((ok) => {
+      $('[data-export-open]').disabled = !ok;
       const note = $('[data-ro-note]');
       note.textContent = ok === false ? 'The calendar could not be loaded. Reload the page to try again.'
         : !D.matches.length && !D.events.length ? 'Nothing is published yet.' : '';

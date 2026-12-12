@@ -1,4 +1,4 @@
-{% load static %}
+{% load static clash_notices %}
 {# The stage fixtures page of a soccer stage (soccer/stages/fixtures_page.py): step cards, Teams, Fixtures with Generate, the calendar. #}
 <link rel="stylesheet" href="{% static 'css/stage_fixtures.css' %}">
 {% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as generate_url %}
@@ -6,6 +6,8 @@
 {% url 'tournament:stage_continue_checks' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as checks_url %}
 <div class="fx2" id="fx-app" data-page-url="{{ request.path }}" data-checks-url="{{ checks_url }}"
      data-stage="{{ stage.pk }}" data-editable="{% if fx.editable %}1{% endif %}">
+
+  {% clash_notices stage %}
 
   <ol class="fx2-steps" aria-label="Steps">
     {% for s in fx.steps %}
@@ -46,7 +48,7 @@
         </div>
       {% else %}
         <p class="fx2-muted px-3">No teams in this stage yet.
-          {% if "league.configure" in caps and not is_frozen %}Use <em>Copy all teams</em> above, or <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">add one</a>.{% endif %}</p>
+          {% if "league.configure" in caps and not is_frozen %}<a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add one</a>.{% endif %}</p>
       {% endif %}
     </section>
 
