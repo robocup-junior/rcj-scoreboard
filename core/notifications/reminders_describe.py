@@ -223,10 +223,8 @@ def _counted_items(tournament) -> dict:
     with 72 placed matches does not read "(0)". A match with no team yet counts for nobody, as
     after Publish. The runs of Rescue stages that are still drafts count too, marked
     ``extra["draft"]`` (``_counts``); their teams get no reminder until the stage opens
-    (``core.notifications.items.rescue_run_items``)."""
-    from core.models import Stage
+    (``core.notifications.items.rescue_runs``)."""
     from core.visibility import Visibility
-    from rescue.models import RescueRun
     from soccer.models import Match
 
     counted = {}
@@ -260,30 +258,11 @@ def _counted_items(tournament) -> dict:
             ),
         )
         teams.setdefault(rule_key, set()).update((match.home_team_id, match.away_team_id))
-    draft_runs = RescueRun.objects.filter(
-        stage__league__tournament=tournament,
-        team__isnull=False,
-        stage__status=Stage.Status.DRAFT,
-    ).select_related("stage")
-    for run in draft_runs:
-        rule_key = f"{RULE_PREFIX['run']}:{run.pk}"
-        counted.setdefault(
-            rule_key,
-            item_providers.Item(
-                key=rule_key,
-                scope=("team", run.team_id),
-                title="",
-                start=run.start_time,
-                fp={},
-                extra={"draft": True},
-                category=reminders.MATCH,
-                discipline="rescue",
-                league_id=run.stage.league_id,
-                team_id=run.team_id,
-                rule_key=rule_key,
-            ),
-        )
-        teams.setdefault(rule_key, set()).add(run.team_id)
+    for run in item_providers.rescue_runs(tournament, drafts=True):
+        it = item_providers.rescue_run_item(run)
+        it.extra["draft"] = True
+        counted.setdefault(it.rule_key, it)
+        teams.setdefault(it.rule_key, set()).add(run.team_id)
     return {key: (it, teams[key] - {None}) for key, it in counted.items()}
 
 
