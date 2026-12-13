@@ -83,6 +83,11 @@ urlpatterns = [
         name="stage_map_export",
     ),
     path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/png/",
+        map_views.RescueMapPngView.as_view(),
+        name="stage_map_png",
+    ),
+    path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/targets/pdf/",
         map_targets.RescueMapTargetsPdfView.as_view(),
         name="stage_map_targets_pdf",

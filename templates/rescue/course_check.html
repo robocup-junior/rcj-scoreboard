@@ -46,13 +46,8 @@
 </section>
 <script src="{% static 'js/rescue_course_check.js' %}"></script>
 <script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>
-<script src="{% static 'js/rescue_map_model.js' %}"></script>
-<script src="{% static 'js/rescue_map_selection.js' %}"></script>
-<script src="{% static 'js/rescue_map_marks.js' %}"></script>
-<script src="{% static 'js/rescue_map_edges.js' %}"></script>
-{% if not maze %}
-  <script src="{% static 'js/rescue_line_model.js' %}"></script>
-  <script src="{% static 'js/rescue_line_view.js' %}"></script>
-{% endif %}
-<script src="{% static 'js/rescue_map_builder.js' %}"></script>
+<script src="{% static 'js/rescue_editor_doc.js' %}"></script>
+<script src="{% static 'js/rescue_editor_place.js' %}"></script>
+<script src="{% static 'js/rescue_editor_draw.js' %}"></script>
+<script src="{% static 'js/rescue_course_grid.js' %}"></script>
 {% endblock %}

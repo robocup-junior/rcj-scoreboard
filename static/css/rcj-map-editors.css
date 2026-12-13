@@ -120,26 +120,18 @@
 .builder-tool kbd { font: 600 10px 'Geist Mono', monospace; opacity: .7; }
 .builder-options { flex: 1 1 320px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .builder-options p { margin: 0; font-size: 12px; }
-.builder-options-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .builder-options .btn { min-height: 32px; }
-.builder-options [aria-pressed="true"],
-.builder-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.builder-chip { border-left: 5px solid var(--swatch, var(--line-2)); }
-.builder-chip .sym { font: 700 11px 'Geist Mono', monospace; }
-.builder-chip .count { font: 600 11px 'Geist Mono', monospace; color: var(--ink-2); }
-.builder-workbench {
-  display: grid; grid-template-columns: 120px minmax(320px, 1fr) 320px; gap: 12px; align-items: start;
+.builder-options [aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.med-workbench {
+  display: grid; grid-template-columns: 250px minmax(360px, 1fr) 340px; gap: 12px; align-items: start;
 }
-.builder-side, .builder-inspector, .builder-grid-wrap {
+.builder-side, .builder-inspector {
   background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0;
 }
-.builder-grid-wrap { overflow: auto; max-height: 78vh; }
 .builder-inspector { position: sticky; top: 8px; }
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.is-tour-target { outline: 3px solid var(--accent); outline-offset: 3px; }
-.line-builder .builder-workbench { grid-template-columns: 240px minmax(320px, 1fr) 320px; }
-@media (max-width: 1100px) {
-  .builder-workbench, .line-builder .builder-workbench { grid-template-columns: 1fr; }
+@media (max-width: 1180px) {
+  .med-workbench { grid-template-columns: 1fr; }
   .builder-inspector { position: static; }
 }
 
@@ -148,12 +140,8 @@
   display: grid; width: max-content; margin: auto; background: #e2e8f0; padding: 2px; border-radius: 4px;
   user-select: none; touch-action: manipulation;
 }
-.maze-editor-grid.tool-wall { touch-action: none; }
 .maze-post, .maze-edge { background: #e2e8f0; }
 .maze-post.is-wall, .maze-edge.is-wall, .maze-edge.is-border { background: #0f172a; }
-.maze-editor-grid.tool-wall:not(.is-readonly) .maze-edge:not(.is-border):hover { background: #94a3b8; }
-.maze-editor-grid.tool-wall:not(.is-readonly) .maze-edge.is-wall:not(.is-border):hover { background: #475569; }
-.maze-editor-grid.tool-wall:not(.is-readonly) .maze-edge:not(.is-border) { cursor: crosshair; }
 .maze-edge.is-border { cursor: not-allowed; }
 .maze-tile {
   position: relative; background: #fff; border: 0; padding: 0; cursor: pointer; overflow: visible;
@@ -163,21 +151,6 @@
 .maze-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 3; }
 .maze-tile.is-blocked { background: var(--swatch, #0f172a); color: #fff; }
 .maze-tile.is-selected { background: var(--accent-soft); box-shadow: inset 0 0 0 3px var(--accent); }
-.maze-tile.is-flagged { box-shadow: inset 0 0 0 3px var(--danger); background: var(--danger-soft); }
-.maze-tile.is-flagged::after { content: "!"; position: absolute; right: 2px; top: 0; font: 700 14px/1 sans-serif; color: var(--danger); }
-.maze-tile.is-unreachable {
-  opacity: .6; outline: 2px dashed var(--danger); outline-offset: -2px;
-  background-image:
-    linear-gradient(to top right, transparent calc(50% - 1px), var(--danger) calc(50% - 1px), var(--danger) calc(50% + 1px), transparent calc(50% + 1px)),
-    linear-gradient(to top left, transparent calc(50% - 1px), var(--danger) calc(50% - 1px), var(--danger) calc(50% + 1px), transparent calc(50% + 1px));
-}
-/* A floating tile: hatched and named, never colour alone. */
-.maze-tile.is-floating { background-image: repeating-linear-gradient(45deg, rgba(15, 23, 42, .2) 0 3px, transparent 3px 7px); }
-.maze-floating-label {
-  position: absolute; top: 1px; left: 1px; padding: 0 2px; border-radius: 2px;
-  background: rgba(255, 255, 255, .9); color: var(--ink); font-size: 8px; font-weight: 700; line-height: 1.2; pointer-events: none;
-}
-.maze-tile:has(.maze-badge.start) .maze-floating-label { left: 14px; }
 .maze-badge {
   position: absolute; font-size: 8px; font-weight: 700; line-height: 1; padding: 1px 2px; border-radius: 2px;
   color: #fff; background: var(--ink-2); pointer-events: none;
@@ -190,46 +163,20 @@
 .maze-mark.is-badge {
   position: static; padding: 1px 3px; border-radius: 2px; background: var(--swatch, #64748b); color: #fff; font-size: 8px; font-weight: 700;
 }
-.maze-mark.is-letter {
-  min-width: 16px; height: 16px; padding: 0 2px; border-radius: 3px; background: var(--swatch, #64748b); color: #fff; font: 700 12px/16px sans-serif;
-}
-.maze-mark.is-face .maze-face { width: 18px; height: 18px; display: block; }
-.maze-mark.is-rings { width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
-.maze-mark.is-unknown { width: 16px; height: 16px; border: 2px dashed var(--ink-2); border-radius: 3px; background: #fff; color: var(--ink); font: 700 10px/12px sans-serif; }
-.maze-mark.side-north { top: 1px; left: 50%; transform: translateX(-50%); }
-.maze-mark.side-south { bottom: 1px; left: 50%; transform: translateX(-50%); }
-.maze-mark.side-west { left: 1px; top: 50%; transform: translateY(-50%); }
-.maze-mark.side-east { right: 1px; top: 50%; transform: translateY(-50%); }
-.maze-editor-legend-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-.maze-legend-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
-.maze-legend-wall { background: #0f172a; }
-.maze-legend-tile { background: #fff; border: 1px solid var(--line); }
-.maze-legend-start { background: var(--ok); }
-.maze-legend-floating { background: repeating-linear-gradient(45deg, rgba(15, 23, 42, .35), rgba(15, 23, 42, .35) 2px, #fff 2px, #fff 5px); border: 1px solid var(--line); }
-.maze-legend-unreachable { background: repeating-linear-gradient(45deg, var(--danger), var(--danger) 2px, #fff 2px, #fff 4px); }
 
 /* ═══ Rescue Line map builder: the same grid, with a design on each placed tile ═══ */
 .maze-editor-grid.line-grid { --tile: 64px; --edge: 10px; }
 .maze-editor-grid.line-grid .maze-edge.is-border { background: #e2e8f0; cursor: default; }
 .line-grid .maze-tile.is-selected { background: #fff; box-shadow: none; }
-.line-grid .maze-tile.is-selected::before,
-.line-grid .maze-tile.is-flagged::before { content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset 0 0 0 3px var(--accent); }
-.line-grid .maze-tile.is-flagged { background: #fff; box-shadow: none; }
-.line-grid .maze-tile.is-flagged::before { box-shadow: inset 0 0 0 3px var(--danger); }
+.line-grid .maze-tile.is-selected::before { content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset 0 0 0 3px var(--accent); }
 .line-design { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
-.line-grid .maze-badge, .line-grid .maze-badges, .line-grid .line-steps { z-index: 2; }
+.line-grid .maze-badge, .line-grid .maze-badges { z-index: 2; }
 .maze-badge.restart { top: 1px; left: 16px; background: var(--danger); }
 .maze-badge.level { top: 1px; right: 1px; background: #0891b2; }
-.maze-badge.level-down { top: 13px; background: #7c3aed; }
-.line-steps { position: absolute; left: 2px; bottom: 2px; display: flex; flex-direction: column; gap: 1px; pointer-events: none; }
-.line-step { padding: 1px 3px; border-radius: 3px; background: rgba(17, 24, 39, .88); color: #fff; font: 700 10px/1 'Geist Mono', monospace; }
-.line-preview { position: relative; width: 96px; height: 96px; margin-bottom: 10px; border: 1px solid var(--line); overflow: hidden; background: #fff; }
-.line-chip .line-design { position: static; flex: none; width: 28px; height: 28px; }
 .line-route { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow: auto; }
 .line-passage { display: flex; flex-wrap: wrap; gap: 0 6px; width: 100%; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font-size: 12px; text-align: left; cursor: pointer; }
 .line-passage:hover { background: var(--surface-2); }
 .line-passage-n { min-width: 1.8em; font: 700 12px 'Geist Mono', monospace; }
-.line-passage-notes { flex-basis: 100%; padding-left: 1.8em; }
 
 /* The inspector and the rings control. */
 .inspector-title { margin: 0 0 2px; }
@@ -241,7 +188,6 @@
 .inspector-choice { display: flex; flex-wrap: wrap; gap: 6px; }
 .inspector-option { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
 .inspector-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.inspector-option .maze-face { width: 22px; height: 22px; }
 .inspector-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .inspector-actions { margin-top: 12px; }
 .inspector-unlinked { padding: 8px; border-left: 4px solid var(--warn); background: var(--surface-2); font-size: 13px; }
@@ -315,3 +261,40 @@
 .map-elements-problems li { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
 .map-element-problem { text-align: left; white-space: normal; }
 .map-elements-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; }
+
+/* ═══ The editor core: the stage (one SVG), the palette, the dial, the draft banner ═══ */
+.med-draft { margin-bottom: 8px; }
+.med-left { max-height: 84vh; overflow: auto; }
+.med-stage {
+  position: relative; min-height: 440px; height: 72vh; background: #eef2f6; border: 1px solid var(--line);
+  border-radius: 8px; overflow: hidden; touch-action: none;
+}
+.med-svg { display: block; width: 100%; height: 100%; user-select: none; cursor: default; outline: none; }
+.med-svg:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.med-svg[data-active-tool="hand"], .med-svg.is-hand { cursor: grab; }
+.med-svg.is-panning { cursor: grabbing; }
+.med-svg[data-active-tool="wall"], .med-svg[data-active-tool="fill"], .med-svg[data-active-tool="tile"], .med-svg[data-active-tool="element"], .med-svg[data-active-tool="shape"] { cursor: crosshair; }
+.med-svg[data-active-tool="eraser"] { cursor: not-allowed; }
+.med-zoom { position: absolute; right: 10px; top: 10px; display: flex; gap: 4px; background: rgba(255, 255, 255, .92); border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+.med-zoom .btn { min-height: 32px; min-width: 36px; }
+.med-bad { pointer-events: none; }
+.med-group { margin-bottom: 10px; }
+.med-group-name { margin: 0 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.med-chip { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 4px; text-align: left; border-left: 5px solid var(--swatch, var(--line-2)); min-height: 44px; padding: 4px 8px; }
+.med-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.med-chip-glyph { flex: none; width: 30px; height: 30px; }
+.med-chip-design { flex: none; width: 36px; height: 36px; background: #fff; }
+.med-chip-label { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.2; }
+.med-chip-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.med-chip-sub { font-size: 11px; }
+.med-chip kbd { font: 600 10px 'Geist Mono', monospace; opacity: .7; }
+.med-design-chip { border-left-color: var(--line-2); }
+.inspector-why { padding: 8px; border-left: 4px solid var(--accent); background: var(--surface-2); font-size: 13px; }
+.inspector-size-row { margin-bottom: 4px; }
+.med-face-icon { width: 22px; height: 22px; }
+.rings-picker { display: flex; gap: 6px; }
+.rings-swatch { width: 32px; height: 32px; border: 2px solid rgba(0, 0, 0, .35); border-radius: 50%; padding: 0; cursor: pointer; }
+.rings-swatch[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }
+.rings-ring[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 2; }
+.builder-guide nav.builder-guide-nav { flex-wrap: wrap; margin: 0 0 8px; }
+.builder-guide [data-go][aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }

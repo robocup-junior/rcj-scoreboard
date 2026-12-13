@@ -1,6 +1,6 @@
 """The cognitive targets of a Maze map as a printable PDF."""
 
-from django.http import Http404, HttpResponse
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.http import content_disposition_header
 from django.views.generic import View
@@ -11,7 +11,7 @@ from rescue.maps import model as map_model
 from rescue.maps import targets_pdf
 from rescue.maps.rings import rings_state
 from rescue.models import RescueMap
-from rescue.views.guards import _is_maze_stage, _require_map_stage, _require_rescue_stage
+from rescue.views.guards import _require_map_stage, _require_rescue_stage
 
 
 def _targets(doc: dict) -> list[dict]:
@@ -41,19 +41,18 @@ def _targets(doc: dict) -> list[dict]:
 
 
 class RescueMapTargetsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Download the map's cognitive targets, each printed 5 cm across with its state under it."""
+    """Download the map's cognitive targets, each printed 5 cm across with its state under it. A map
+    with none (a Line map has none) gets the one empty page, so the route answers the same way for
+    every map of the stage."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
-        if not _is_maze_stage(stage):
-            raise Http404("Only Maze maps have cognitive targets.")
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
-        targets = _targets(map_model.load(map_))
-        if not targets:
-            raise Http404("This map has no cognitive target.")
-        response = HttpResponse(targets_pdf.render(targets), content_type="application/pdf")
+        response = HttpResponse(
+            targets_pdf.render(_targets(map_model.load(map_))), content_type="application/pdf"
+        )
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"{map_.name}-cognitive-targets.pdf"
         )

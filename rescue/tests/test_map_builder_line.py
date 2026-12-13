@@ -117,24 +117,21 @@ def test_the_palette_marks_the_designs_tagged_for_the_stages_rule_set(host_clien
     other = RescueTileDesign.objects.create(
         name="Untagged", kind=RescueTileDesign.Kind.PICTURE, image="tile-0.png"
     )
-    env = line_page(host_client, tournament, stage=stage)[3].context["builder_environment"]
-    tagged = {d["name"]: d["tagged"] for d in env["designs"]}
+    resp = line_page(host_client, tournament, stage=stage)[3]
+    env = resp.context["builder_environment"]
+    tagged = {d["name"]: d["tagged"] for d in env["palette"].values()}
     assert tagged[other.name] is False
     assert all(tagged[d.name] for d in mine.values())
-    assert env["tileSetMode"] == "tournament"
-    assert [c["id"] for c in env["tileSetChoices"]] == ["all", "tagged"]
+    assert [value for value, _label in resp.context["tile_set_choices"]] == ["all", "tagged"]
     assert env["tileSet"] == "tagged"
 
 
 def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(host_client, tournament):
     doc = line_doc(["h* h"], extra_designs={"h": {"paths": {"west": "east", "east": "west"}}})
     env = line_page(host_client, tournament, doc)[3].context["builder_environment"]
-    carried = next(d for d in env["designs"] if d["id"] == "h")
-    assert (carried["library"], carried["tagged"], carried["paths"]) == (
-        False,
-        False,
-        {"east": "west", "west": "east"},
-    )
+    carried = env["palette"]["h"]
+    assert (carried["tagged"], carried["paths"]) == (False, {"east": "west", "west": "east"})
+    assert carried["routes"]  # the ways through the tile, which the browser walks
 
 
 @pytest.mark.parametrize(
@@ -263,10 +260,9 @@ def test_a_wall_away_from_the_zone_is_refused_on_save_with_the_format_sentence(
 def test_only_a_site_admin_is_offered_the_link_to_edit_tiles(host_client, admin_user, tournament):
     stage = _run_stage(tournament)
     url = line_page(host_client, tournament, stage=stage)[2]
-    assert host_client.get(url).context["builder_environment"]["tilesUrl"] == ""
+    assert host_client.get(url).context["tiles_url"] == ""
     host_client.force_login(admin_user)
-    admin_env = host_client.get(url).context["builder_environment"]
-    assert admin_env["tilesUrl"] == reverse("rescue_tiles:library")
+    assert host_client.get(url).context["tiles_url"] == reverse("rescue_tiles:library")
 
 
 def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_client, tournament):
@@ -305,6 +301,34 @@ def test_a_map_with_judged_runs_is_locked_and_can_be_duplicated(host_client, tou
     assert (copy_.name, copy_.definition) == ("Played copy", map_.definition)
 
 
+def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
+    host_client, tournament
+):
+    _stage, map_, url, resp = line_page(host_client, tournament, line_doc(["h* h zone h+ goal"]))
+    shown = resp.context["map_document"]  # the page's copy, with the ways through each design
+    assert all(d["routes"] for d in shown["tile_set"]["designs"].values() if d["paths"])
+    sent = {**shown, "victims": {"live": 2, "dead": 1}}
+    post = host_client.post(
+        url,
+        {
+            "action": "save",
+            "name": "Round trip",
+            "width": 5,
+            "length": 1,
+            "height": 1,
+            "live_victims": 2,
+            "dead_victims": 1,
+            "definition_json": json.dumps(sent),
+        },
+    )
+    assert post.status_code == 302
+    map_.refresh_from_db()
+    expected = map_format.read({**sent, "name": "Round trip"})
+    expected["path"] = line_route.path_summary(expected["route"]["passages"])
+    assert map_.definition == map_format.read(expected)
+    assert "routes" not in next(iter(map_.definition["tile_set"]["designs"].values()))
+
+
 # --- the PNG ------------------------------------------------------------------------------------
 
 
@@ -328,3 +352,36 @@ def test_the_png_draws_a_drawn_design_and_the_zone_walls():
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     assert Image.open(buffer).size == (128, 64)
+
+
+def test_the_png_draws_the_colours_and_areas_of_a_drawn_design():
+    shapes = [
+        {"kind": "area", "colour": "#d62828", "width": 0, "points": [[0, 0], [150, 0], [150, 150]]},
+        {"kind": "line", "colour": "#9ca3af", "width": 30, "points": [[0, 250], [300, 250]]},
+    ]
+    doc = line_doc(["drawn*"], extra_designs={"drawn": {"paths": {}, "shapes": shapes}})
+    map_ = RescueMapFactory(stage=_run_stage(), definition=doc, width=1, length=1)
+    image = map_render.render_line_map_png(map_)
+    assert image.size == (64, 64)
+    red = image.getpixel((23, 15))  # inside the filled triangle
+    assert red[0] > 190 and red[1] < 70
+    silver = image.getpixel((32, 51))  # the grey line, not black
+    assert all(abs(got - want) <= 12 for got, want in zip(silver, (156, 163, 175), strict=True))
+    assert image.getpixel((55, 8)) == (255, 255, 255)  # white where nothing is drawn
+
+
+def test_the_png_button_downloads_one_floor_of_the_saved_map(host_client, tournament):
+    stage, map_, _url = line_map(tournament, line_doc(["h* h"]))
+    png = reverse(
+        "rescue:stage_map_png",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "map_pk": map_.pk,
+        },
+    )
+    resp = host_client.get(png)
+    assert (resp.status_code, resp["Content-Type"]) == (200, "image/png")
+    assert Image.open(io.BytesIO(resp.content)).size == (128, 64)
+    assert host_client.get(png, {"floor": 3}).status_code == 404

@@ -1,18 +1,22 @@
-"""The map builder's Elements side: the palette and the two cards (what the judge taps on the map,
-the checks). A map embeds the element types it uses, so the cards read the document alone; the
-palette is the site's seed types for now (the element library pages replace them)."""
+"""The map builder pages' side of the Python: the document and environment the browser editor draws
+from, and the two cards (what the judge taps on the map, the checks). A map embeds its element types,
+so the cards read the document alone; the types a page offers are the tournament's copies."""
+
+import copy
 
 from django.templatetags.static import static
 from django.urls import reverse
 
+from rescue.elements.library import types_for_stage
+from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
 from rescue.judge.perfect import MaximumScoreError, maximum_score
-from rescue.maps import legacy_builder
+from rescue.maps import line_route
 from rescue.maps.checks import RULES_TODO, check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
 from rescue.maps.path_checks import maze_path_problems
 from rescue.maps.taps import judge_taps
-from rescue.maps.tile_library import palette
+from rescue.maps.tile_library import connections, palette
 from rescue.rules.layout import model as layout_model
 from rescue.rules.layout.check import MUST, NOTE, TODO
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
@@ -48,13 +52,6 @@ def _stage_rules(stage):
             "The judge screen of this stage's rules can't be read, so the element types are the standard ones.",
         )
     return rule_set, layout, rule_set.definition, ""
-
-
-def palette_types(kind: str, document: dict) -> list[dict]:
-    """The types a builder page offers: the map's own types first (the built-in ones included), then
-    the library's seeds the map does not use yet."""
-    own = {t["id"] for t in document["types"]}
-    return [*document["types"], *(t for i, t in seed_types(kind).items() if i not in own)]
 
 
 def _cards(stage, taps, problems, maximum=None):
@@ -113,69 +110,171 @@ def map_cards(stage, document, kind) -> dict:
     return cards(stage, document, rule_set, layout, graph)
 
 
-def _environment(stage, kind, document, rule_set, cards, locked) -> dict:
-    """What every builder page hands the browser: the types to place, whether a rule set is
-    attached, and where its rules are."""
+def _library(stage, doc: dict) -> dict:
+    """The element types a page offers for the map ``doc`` of ``stage``: ``defaults`` (what a fresh
+    map starts with: the tournament's own copies for the stage's league) and ``library`` (every copy
+    by group, for the "Add type" picker). A stage whose tournament has no copy yet gets the site's
+    seed types."""
+    found = types_for_stage(stage)
+    groups = found["library"]
+    if not groups:
+        by_group: dict[str, list[dict]] = {}
+        for t in seed_types(doc["league"]).values():
+            by_group.setdefault(t["group"], []).append(t)
+        groups = [{"group": g, "types": list(ts)} for g, ts in by_group.items()]
+    defaults = [t for g in groups for t in g["types"]]
+    return {"defaults": defaults, "library": groups}
+
+
+def _fresh(doc: dict) -> bool:
+    """Whether the map holds nothing but the built-in types and no element: a new map."""
+    return not doc["elements"] and all(t["id"] in BUILTIN_TYPES for t in doc["types"])
+
+
+def _with_routes(doc: dict) -> dict:
+    """The document for the page: a Line design also carries the ``routes`` the browser walks (the
+    ways through the tile, worked out from its shapes); the server derives them again on every read."""
+    if doc["league"] != LINE:
+        return doc
+    out = copy.deepcopy(doc)
+    for design in out["tile_set"]["designs"].values():
+        design["routes"] = connections.design_routes(line_route.connection_design(design))
+    return out
+
+
+def _inputs(layout, graph) -> dict:
+    """``{input id: {"name", "fields": [{key, label, kind, options, source}]}}`` of the rule set's
+    inputs: what the editor draws a linked type's map-side fields from (``source`` ``map``: the
+    organizer sets it, ``computed``: worked out from the map, read only; fields the judge enters are
+    left out)."""
+    if layout is None or graph is None:
+        return {}
+    out = {}
+    for node in graph["nodes"]:
+        entry = layout["inputs"].get(node["id"])
+        if not entry:
+            continue
+        fields = []
+        for field in (node.get("settings") or {}).get("fields", []):
+            how = (entry.get("fields") or {}).get(field["key"])
+            source = {"map": "map", "map-computed": "computed"}.get(how)
+            if source is None:
+                continue
+            fields.append(
+                {
+                    "key": field["key"],
+                    "label": field.get("label") or field["key"],
+                    "kind": field.get("kind", "text"),
+                    "options": field.get("options", []),
+                    "source": source,
+                }
+            )
+        out[node["id"]] = {"name": str(node.get("label") or node["id"]), "fields": fields}
+    return out
+
+
+def _environment(stage, document, rule_set, layout, graph, cards, locked, library, map_row) -> dict:
+    """What every builder page hands the browser: the types to place, the library to add from,
+    whether a rule set is attached (and the inputs it has), and where its rules are."""
     return {
-        "league": kind,
-        "types": legacy_builder.old_types(palette_types(kind, document)),
+        "league": document["league"],
+        "types": library["defaults"],
+        "library": library["library"],
+        "inputs": _inputs(layout, graph),
+        "ruleInputs": sorted(layout["inputs"]) if layout else None,
         "ruleSet": rule_set is not None,
         "ruleSetName": rule_set.name if rule_set else "",
         "locked": locked,
         "rulesUrl": cards["rules_url"],
+        "draftKey": f"{stage.league.tournament_id}:{map_row.pk}",
     }
 
 
-def maze_builder_context(stage, document, *, locked) -> dict:
-    """Context of the Maze builder page for its map ``document``: the environment the browser draws
-    its palette from and the cards."""
+def _add_choices(document: dict, library: dict) -> list:
+    """The "Add type" pick list: ``(group, [(id, name)])`` of the library types the map lacks."""
+    have = {t["id"] for t in document["types"]}
+    return [
+        (g["group"] or "Other", [(t["id"], t["name"]) for t in g["types"] if t["id"] not in have])
+        for g in library["library"]
+        if any(t["id"] not in have for t in g["types"])
+    ]
+
+
+def _page_document(document: dict, library: dict) -> dict:
+    """A new map opens with the tournament's types on its list."""
+    if _fresh(document):
+        document = copy.deepcopy(document)
+        have = {t["id"] for t in document["types"]}
+        document["types"] += [copy.deepcopy(t) for t in library["defaults"] if t["id"] not in have]
+    return _with_routes(document)
+
+
+def maze_builder_context(stage, document, *, map_row, locked) -> dict:
+    """Context of the Maze builder page for its map ``document``: the document and environment the
+    browser draws from, the cards and the "Add type" choices."""
     rule_set, layout, graph, _why = _stage_rules(stage)
     cards = _maze_cards(stage, document, rule_set, layout, graph)
+    library = _library(stage, document)
+    page = _page_document(document, library)
     return {
-        "map_document": legacy_builder.to_old(document),
-        "builder_environment": _environment(stage, MAZE, document, rule_set, cards, locked),
+        "kind": MAZE,
+        "map_document": page,
+        "builder_environment": _environment(
+            stage, document, rule_set, layout, graph, cards, locked, library, map_row
+        ),
         "cards": cards,
+        "add_type_choices": _add_choices(page, library),
     }
 
 
-def line_builder_context(stage, document, *, locked, user) -> dict:
-    """Context of the Line builder page for its map ``document``: the Maze builder's environment
-    plus the tile set (``tileSetMode`` ``tournament``: the designs the rule set is tagged on, the
-    notes of the attributes it has no input for, the link to the tile library for a site admin)."""
+def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
+    """Context of the Line builder page for its map ``document``: the Maze builder's, plus the tile
+    set (the designs the rule set is tagged on, the notes of the links it has no input for, the link
+    to the tile library for a site admin)."""
     rule_set, layout, graph, _why = _stage_rules(stage)
     cards = _line_cards(stage, document, rule_set, layout, graph)
+    library = _library(stage, document)
+    page = _page_document(document, library)
     designs = palette.designs_for(document, rule_set)
     chosen = palette.chosen(document, rule_set)
-    choices = [{"id": palette.ALL, "label": "All tiles usable"}]
+    choices = [(palette.ALL, "All tiles usable")]
     if rule_set is not None:
-        choices.append({"id": palette.TAGGED, "label": f"Tagged for {rule_set.name}"})
-    return {
-        "map_document": legacy_builder.to_old(document),
-        "builder_environment": {
-            **_environment(stage, LINE, document, rule_set, cards, locked),
-            "tileSetMode": "tournament",
+        choices.append((palette.TAGGED, f"Tagged for {rule_set.name}"))
+    by_id = {}
+    for d in designs:
+        by_id[d["id"]] = {
+            **{
+                k: d[k] for k in ("id", "name", "kind", "role", "image", "shapes", "edges", "links")
+            },
+            "paths": d["paths"],
+            "zone": d["zone"],
+            "goal": d["goal"],
+            "tagged": d["tagged"],
+            "routes": connections.design_routes(line_route.connection_design(d)),
+        }
+    environment = _environment(
+        stage, document, rule_set, layout, graph, cards, locked, library, map_row
+    )
+    environment.update(
+        {
             "tileSet": chosen,
-            "tileSetChoices": choices,
-            "designs": designs,
+            "palette": by_id,
             "notes": palette.notes_for(designs, layout),
             "tileBase": static(palette.TILE_PICTURES),
-            "tilesUrl": reverse("rescue_tiles:library") if user.is_superuser else "",
-        },
+        }
+    )
+    return {
+        "kind": LINE,
+        "map_document": page,
+        "builder_environment": environment,
         "cards": cards,
+        "add_type_choices": _add_choices(page, library),
+        "tile_set_choices": choices,
+        "tile_set": chosen,
+        "tiles_url": reverse("rescue_tiles:library") if user.is_superuser else "",
     }
 
 
-def check_environment(stage, document) -> dict:
-    """What the read-only grid of the course check page needs: the element types the map embeds, and
-    for a Line map the designs its file carries."""
-    env = {
-        "league": document["league"],
-        "types": legacy_builder.old_types(document["types"]),
-        "locked": True,
-    }
-    if document["league"] == LINE:
-        env["designs"] = [
-            palette.from_document(k, v) for k, v in document["tile_set"]["designs"].items()
-        ]
-        env["tileBase"] = static(palette.TILE_PICTURES)
-    return env
+def check_environment(document) -> dict:
+    """What the read-only grid of the course check page needs: where the tile pictures are."""
+    return {"league": document["league"], "tileBase": static(palette.TILE_PICTURES)}

@@ -21,6 +21,7 @@ from collections import deque
 from rescue.elements.schema import effect
 from rescue.maps import floors, line_route
 from rescue.maps.maze_linear import analyse
+from rescue.maps.tile_library import connections
 from rescue.rules.layout.check import MUST, TODO
 
 SHOWN = 4  # tiles named in a message; the problem's ``tiles`` has them all
@@ -53,9 +54,10 @@ def _spot(key: str) -> tuple[int, int, int]:
 
 def line_path_problems(doc: dict, designs: dict | None = None) -> list:
     """The problems of the route of a Line map (``designs``: the tile designs by id when not the
-    map's own). A map with no start tile has none (the Checks card says so)."""
+    map's own). A map with no start tile has no route problems (the Checks card says so); tiles that
+    do not meet are a problem all the same."""
     if doc.get("start") is None:
-        return []
+        return _mismatched(doc, designs)
     found = []
     walk = line_route.route(doc, designs)
     passages = walk["passages"]
@@ -114,7 +116,51 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
         found.append(_problem(MUST, "route-no-exit", "The route does not reach the exit.", last))
     found += _dead_ends(passages)
     found += _strays(doc, designs, passages)
+    found += _mismatched(doc, designs)
     return found
+
+
+def mismatched_pairs(doc: dict, designs: dict | None = None) -> list[tuple]:
+    """``[((x, y, z), (x, y, z), "east" | "south")]``: the placed tiles whose edge points do not meet
+    the ones of the tile beside them on the edge they share (the turned points of both, spec D68). An
+    evacuation-zone tile is left out: its line ends at the zone and begins again at the restart tile."""
+    designs = doc["tile_set"]["designs"] if designs is None else designs
+    tiles = {(t["x"], t["y"], t["z"]): t for t in doc["tiles"]}
+    found = []
+    for spot, t in sorted(tiles.items(), key=lambda kv: kv[0][::-1]):
+        for side in ("east", "south"):
+            dx, dy = line_route.STEP[side]
+            other = tiles.get((spot[0] + dx, spot[1] + dy, spot[2]))
+            if other is None:
+                continue
+            a, b = designs[t["design"]], designs[other["design"]]
+            if a.get("zone") or b.get("zone"):
+                continue
+            if not connections.neighbours_match(
+                line_route.connection_design(a),
+                t["rotation"],
+                t["mirror"],
+                line_route.connection_design(b),
+                other["rotation"],
+                other["mirror"],
+                side,
+            ):
+                found.append((spot, (other["x"], other["y"], other["z"]), side))
+    return found
+
+
+def _mismatched(doc: dict, designs: dict | None) -> list:
+    """A Must fix for each pair of neighbouring tiles whose line points do not meet."""
+    return [
+        _problem(
+            MUST,
+            "tile-mismatch",
+            f"The tiles {_name(a)} and {_name(b)} don't meet: their lines leave the edge they "
+            "share at different places.",
+            [a, b],
+        )
+        for a, b, _side in mismatched_pairs(doc, designs)
+    ]
 
 
 def _xyz(spot: dict) -> tuple[int, int, int]:

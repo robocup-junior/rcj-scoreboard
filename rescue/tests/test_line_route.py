@@ -172,7 +172,7 @@ def test_hazards_in_the_evacuation_zone_never_score():
 
 @pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda c: c["name"])
 def test_the_route_is_what_the_fixtures_say(case):
-    """The same cases the browser twin must give (tests/browser/test_rescue_line_route.py)."""
+    """The same cases the browser twin must give (tests/browser/test_rescue_editor_parity.py)."""
     assert line_route.route(case["doc"]) == case["route"]
 
 

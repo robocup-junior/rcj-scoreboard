@@ -10,7 +10,39 @@
    },
    "zone": false,
    "links": [],
-   "id": "straight"
+   "id": "straight",
+   "edges": [
+    {
+     "side": "east",
+     "at": 150
+    },
+    {
+     "side": "west",
+     "at": 150
+    }
+   ],
+   "routes": [
+    {
+     "enter": {
+      "side": "east",
+      "at": 150
+     },
+     "exit": {
+      "side": "west",
+      "at": 150
+     }
+    },
+    {
+     "enter": {
+      "side": "west",
+      "at": 150
+     },
+     "exit": {
+      "side": "east",
+      "at": 150
+     }
+    }
+   ]
   },
   "gapped": {
    "name": "Gap tile",
@@ -26,7 +58,39 @@
      "count": 2
     }
    ],
-   "id": "gapped"
+   "id": "gapped",
+   "edges": [
+    {
+     "side": "east",
+     "at": 150
+    },
+    {
+     "side": "west",
+     "at": 150
+    }
+   ],
+   "routes": [
+    {
+     "enter": {
+      "side": "east",
+      "at": 150
+     },
+     "exit": {
+      "side": "west",
+      "at": 150
+     }
+    },
+    {
+     "enter": {
+      "side": "west",
+      "at": 150
+     },
+     "exit": {
+      "side": "east",
+      "at": 150
+     }
+    }
+   ]
   },
   "zone": {
    "name": "Zone",
@@ -34,7 +98,9 @@
    "paths": {},
    "zone": true,
    "links": [],
-   "id": "zone"
+   "id": "zone",
+   "edges": [],
+   "routes": []
   },
   "drawn": {
    "name": "Drawn",
@@ -61,7 +127,39 @@
      ]
     }
    ],
-   "id": "drawn"
+   "id": "drawn",
+   "edges": [
+    {
+     "side": "north",
+     "at": 150
+    },
+    {
+     "side": "south",
+     "at": 150
+    }
+   ],
+   "routes": [
+    {
+     "enter": {
+      "side": "north",
+      "at": 150
+     },
+     "exit": {
+      "side": "south",
+      "at": 150
+     }
+    },
+    {
+     "enter": {
+      "side": "south",
+      "at": 150
+     },
+     "exit": {
+      "side": "north",
+      "at": 150
+     }
+    }
+   ]
   }
  },
  "cases": [

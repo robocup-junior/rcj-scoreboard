@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
+from rescue.maps import format as map_format
 from rescue.maps import targets_pdf
 from rescue.maps.checks import check_maze
 from rescue.maps.taps import judge_taps
@@ -181,32 +182,51 @@ def maze_page(client, tournament, map_=None, stage=None):
     return stage, map_, url, client.get(url)
 
 
-def type_ids(resp):
-    return [t["id"] for t in resp.context["builder_environment"]["types"]]
-
-
-def test_the_palette_is_the_maps_own_types_then_the_seeds_it_does_not_use(host_client, tournament):
+def test_the_page_hands_the_browser_the_document_the_rules_inputs_and_the_library(
+    host_client, tournament
+):
     stage = _maze_stage(tournament)
     use_rule_set(stage, "Rescue Maze 2026/2027")
     _stage, map_, _url, resp = maze_page(host_client, tournament, stage=stage)
-    ids = type_ids(resp)
     env = resp.context["builder_environment"]
-    assert ids[0] == "start"  # the map's own types first; the floor change is the Tile tool's
-    assert set(seed_types("maze")) <= set(ids) and len(ids) == len(set(ids))
     assert (env["league"], env["ruleSet"], env["locked"]) == ("maze", True, False)
     assert env["ruleSetName"].startswith("Rescue Maze 2026/2027")
     assert resp.context["map_document"]["name"] == map_.name
+    victims = env["inputs"]["in_victims"]
+    assert {f["key"]: f["source"] for f in victims["fields"]} == {
+        "type": "map",
+        "tile": "computed",
+        "state": "map",
+    }
+    assert "in_victims" in env["ruleInputs"]
     json.dumps(env)
 
 
-def test_without_a_rule_set_the_same_palette_is_offered(host_client, tournament):
+def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
+    host_client, tournament
+):
     stage = _maze_stage(tournament)
     RescueStageRules.objects.filter(stage=stage).delete()
-    env = maze_page(host_client, tournament, stage=stage)[3].context["builder_environment"]
-    assert (env["ruleSet"], env["ruleSetName"]) == (False, "")
-    assert {t["id"] for t in env["types"]} == (set(BUILTIN_TYPES) | set(seed_types("maze"))) - {
-        "floor_change"
-    }
+    resp = maze_page(host_client, tournament, stage=stage)[3]
+    env = resp.context["builder_environment"]
+    assert (env["ruleSet"], env["ruleSetName"], env["inputs"], env["ruleInputs"]) == (
+        False,
+        "",
+        {},
+        None,
+    )
+    assert {t["id"] for t in env["types"]} == set(seed_types("maze"))
+
+
+def test_a_new_map_opens_with_the_types_of_the_library_and_offers_none_twice(
+    host_client, tournament
+):
+    stage = _maze_stage(tournament)
+    map_ = RescueMazeMapFactory(stage=stage, definition=map_format.empty("maze"))
+    _stage, _map, _url, resp = maze_page(host_client, tournament, map_=map_, stage=stage)
+    embedded = {t["id"] for t in resp.context["map_document"]["types"]}
+    assert embedded == set(BUILTIN_TYPES) | set(seed_types("maze"))
+    assert resp.context["add_type_choices"] == []  # all of them are on the map's list already
 
 
 def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_client, tournament):
@@ -216,7 +236,7 @@ def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_
         url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
     )
     html = resp.content.decode()
-    assert re.search(r'data-select-tile="1,0,0"\s+data-highlight-tiles="1,0,0 2,0,0"', html)
+    assert re.search(r'data-problem data-code="unreachable"[^>]*data-tiles="1,0,0 2,0,0"', html)
     map_.refresh_from_db()
     assert map_.definition == maze_document()
 
@@ -345,7 +365,7 @@ def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament)
 
 
 @pytest.mark.parametrize("league", ["maze", "line"])
-def test_the_endpoint_is_a_404_without_a_cognitive_target_or_for_a_line_map(
+def test_the_endpoint_gives_the_one_empty_page_without_a_cognitive_target_or_for_a_line_map(
     host_client, tournament, league
 ):
     if league == "maze":
@@ -354,4 +374,19 @@ def test_the_endpoint_is_a_404_without_a_cognitive_target_or_for_a_line_map(
     else:
         stage = _run_stage(tournament)
         map_ = RescueMapFactory(stage=stage)
-    assert host_client.get(pdf_url(tournament, stage, map_)).status_code == 404
+    resp = host_client.get(pdf_url(tournament, stage, map_))
+    assert (resp.status_code, resp["Content-Type"]) == (200, "application/pdf")
+    assert len(re.findall(rb"/Type /Page\b", resp.content)) == 1 and b" Tj" not in resp.content
+
+
+def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():
+    from rescue import map_render
+
+    doc = maze_document(size=(3, 1, 1), walls=[(1, 0, 0, "west")], placed=[("black", 2, 0, 0)])
+    map_ = RescueMazeMapFactory(stage=_maze_stage(), definition=doc, width=3, length=1)
+    image = map_render.render_maze_map_png(map_)
+    assert image.size == (3 * 40 + 4 * 8, 40 + 2 * 8)
+    assert image.getpixel((124, 28)) == (17, 24, 39)  # the black tile's own colour
+    assert image.getpixel((20, 28)) == map_render._MAZE_EMPTY_COLOR
+    assert image.getpixel((52, 28)) == map_render._MAZE_WALL_COLOR  # the wall between tiles 0 and 1
+    assert image.getpixel((4, 28)) == map_render._MAZE_WALL_COLOR  # the outer wall

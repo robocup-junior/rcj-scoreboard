@@ -54,10 +54,10 @@
       {% if cards.problems %}
         <ul class="map-elements-problems">
           {% for p in cards.problems %}
-            <li>
+            <li data-problem data-code="{{ p.code }}" data-level="{{ p.level }}" data-element="{{ p.element }}" data-tile="{{ p.tile }}" data-tiles="{{ p.tiles|join:' ' }}">
               <span class="pill {% if p.level == 'must' %}danger{% elif p.level == 'todo' %}warn{% else %}mute{% endif %}">{% if p.level == "must" %}Must fix{% elif p.level == "todo" %}To do{% else %}Note{% endif %}</span>
               {% if p.tile %}
-                <button type="button" class="btn btn-sm map-element-problem" data-select-tile="{{ p.tile }}" data-highlight-tiles="{{ p.tiles|join:' ' }}">{{ p.message }}</button>
+                <button type="button" class="btn btn-sm map-element-problem" data-select-tile="{{ p.tile }}">{{ p.message }}</button>
               {% elif p.code == cards.rules_todo %}
                 <span>{{ p.message }} <a href="{{ cards.rules_url }}">Open the rules</a></span>
               {% else %}

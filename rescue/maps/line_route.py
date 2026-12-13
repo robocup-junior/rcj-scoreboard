@@ -24,7 +24,7 @@ when it would drive the same passage again for ever.
 
 ``route(doc)`` returns ``{"end", "passages"}``; ``end`` is ``goal``, ``zone``, ``left``, ``loop`` or
 ``none`` (no start tile on the line). The document stores it as ``route``; ``static/js/
-rescue_line_route.js`` is the twin the live editor runs.
+rescue_editor_route.js`` is the twin the live editor runs.
 
 Scoring (rules 5.6 rule 4: a hazard scores once per intended direction): :func:`directions` numbers
 the distinct directions of a tile; :func:`scoring` lists what each passage newly scores.

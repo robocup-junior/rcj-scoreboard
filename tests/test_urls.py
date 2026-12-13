@@ -89,6 +89,7 @@ EXPECTED_GATES = {
         "rescue:stage_map_editor",
         "rescue:stage_map_check",
         "rescue:stage_map_export",
+        "rescue:stage_map_png",
         "rescue:stage_map_targets_pdf",
         "rescue:stage_map_import",
         "rescue:stage_maps",

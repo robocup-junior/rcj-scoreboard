@@ -29,7 +29,6 @@ from rescue.forms import (
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.maps import format as map_format
-from rescue.maps import legacy_builder
 from rescue.maps import model as map_model
 from rescue.maps.elements import LINE, MAZE
 from rescue.models import RescueMap, RescueRun
@@ -151,8 +150,8 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             stage=stage,
             map=course,
             maze=maze,
-            map_document=legacy_builder.to_old(document),
-            builder_environment=check_environment(stage, document),
+            map_document=document,
+            builder_environment=check_environment(document),
         )
 
 
@@ -259,9 +258,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     def _elements_cards(self, request, stage, map_):
         raw = request.POST.get("definition_json") or ""
         try:
-            document = map_format.read(
-                legacy_builder.from_old(json.loads(raw), map_model.load(map_))
-            )
+            document = map_format.read(json.loads(raw))
             cards = map_cards(stage, document, MAZE if _is_maze_stage(stage) else LINE)
         except map_format.MapFormatError as exc:
             return HttpResponse(str(exc), status=400)
@@ -284,9 +281,11 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "finished": map_.is_finished,
         }
         if is_maze:
-            builder = maze_builder_context(stage, document, locked=locked)
+            builder = maze_builder_context(stage, document, map_row=map_, locked=locked)
         else:
-            builder = line_builder_context(stage, document, locked=locked, user=self.request.user)
+            builder = line_builder_context(
+                stage, document, map_row=map_, locked=locked, user=self.request.user
+            )
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -324,6 +323,32 @@ class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
         # breaks and non-ASCII letters cannot break the header.
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"{map_.name}.json"
+        )
+        return response
+
+
+class RescueMapPngView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """The saved map as a PNG, one floor (``?floor=0``, counted from 0): what the page's PNG button
+    downloads. Drawn on the server from the document (:mod:`rescue.map_render`)."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def get(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
+        document = map_model.load(map_)
+        try:
+            floor = int(request.GET.get("floor", 0))
+        except ValueError:
+            raise Http404 from None
+        if not 0 <= floor < document["size"]["floors"]:
+            raise Http404("This map has no such floor.")
+        renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
+        buffer = io.BytesIO()
+        renderer(map_, floor=floor).save(buffer, format="PNG")
+        response = HttpResponse(buffer.getvalue(), content_type="image/png")
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{map_.name}-floor-{floor + 1}.png"
         )
         return response
 

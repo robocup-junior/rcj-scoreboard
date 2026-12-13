@@ -1,0 +1,94 @@
+"""The Line page of the editor core, in a real browser: the tile layer (place, turn, mirror), the route
+by edge points with its numbered badges, the neighbour check in the Checks card, and the walls that
+only the evacuation zone may have. The rules are ``rescue/tests/test_line_placement.py``'s,
+``test_line_route.py``'s and ``test_line_neighbours.py``'s; here the mouse and keys do the editing."""
+
+from playwright.sync_api import expect
+
+from rescue.maps import format as map_format
+from rescue.maps.tile_library import palette
+from rescue.tests.factories import RescueMapFactory
+from rescue.tests.line_map_helpers import library_designs
+from rescue.tests.views_helpers import _run_stage
+from tests.browser.map_builder import click, doc, drag, open_editor, tool, walls
+
+
+def line(host_page, smoke):
+    stage = _run_stage(smoke.tournament)
+    designs = library_designs(stage)
+    map_ = RescueMapFactory(
+        stage=stage, definition=map_format.empty("line", width=4, length=3), width=4, length=3
+    )
+    open_editor(host_page, stage, map_)
+    return host_page, {k: palette.key_of(d) for k, d in designs.items()}
+
+
+def pick(page, design):
+    tool(page, "tile")
+    page.locator(f'[data-design="{design}"]').click()
+
+
+def start_at(page, x, y):
+    tool(page, "select")
+    click(page, x + 0.5, y + 0.5)
+    page.locator("[data-set-start]").click()
+
+
+def test_the_tile_tool_places_a_design_and_a_second_click_turns_it(host_page, smoke):
+    page, ids = line(host_page, smoke)
+    pick(page, ids["straight"])
+    click(page, 0.5, 0.5)
+    assert [(t["x"], t["y"], t["rotation"]) for t in doc(page)["tiles"]] == [(0, 0, 0)]
+    assert ids["straight"] in doc(page)["tile_set"]["designs"]  # the map embeds the design
+    click(page, 0.5, 0.5)
+    assert doc(page)["tiles"][0]["rotation"] == 90
+
+
+def test_r_turns_and_m_mirrors_the_selected_tile(host_page, smoke):
+    page, ids = line(host_page, smoke)
+    pick(page, ids["corner"])
+    click(page, 1.5, 1.5)
+    tool(page, "select")
+    click(page, 1.5, 1.5)
+    page.keyboard.press("r")
+    page.keyboard.press("m")
+    tile = doc(page)["tiles"][0]
+    assert (tile["rotation"], tile["mirror"]) == (90, True)
+
+
+def test_the_route_is_numbered_on_the_tiles_from_the_start_tile(host_page, smoke):
+    page, ids = line(host_page, smoke)
+    pick(page, ids["straight"])
+    click(page, 0.5, 0.5)
+    click(page, 1.5, 0.5)
+    start_at(page, 0, 0)
+    expect(page.locator(".med-badge")).to_have_count(2)
+    expect(page.locator("[data-line-route] .line-passage")).to_have_count(2)
+
+
+def test_tiles_whose_line_points_do_not_meet_are_a_problem_in_the_checks(host_page, smoke):
+    page, ids = line(host_page, smoke)
+    pick(page, ids["straight"])
+    click(page, 0.5, 0.5)
+    click(page, 1.5, 0.5)
+    tool(page, "select")
+    click(page, 1.5, 0.5)
+    page.keyboard.press(
+        "r"
+    )  # the second tile now leaves by north and south: nothing meets the first
+    expect(page.locator(".med-mismatch")).to_have_count(1)
+    expect(page.locator("[data-elements-cards]").get_by_text("don't meet")).to_be_visible()
+
+
+def test_walls_only_go_on_edges_that_touch_the_evacuation_zone(host_page, smoke):
+    page, ids = line(host_page, smoke)
+    pick(page, ids["zone"])
+    click(page, 1.5, 0.5)
+    pick(page, ids["straight"])
+    click(page, 3.5, 2.5)
+    tool(page, "wall")
+    drag(page, (3, 2), (4, 2))  # along the straight tile's north edge, nowhere near the zone
+    assert walls(page) == []
+    expect(page.locator("[data-builder-status]")).to_contain_text("evacuation zone")
+    drag(page, (1, 1), (2, 1))  # the zone tile's south edge
+    assert walls(page) == [(1, 1, 0, "north")]

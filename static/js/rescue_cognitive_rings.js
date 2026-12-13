@@ -145,15 +145,18 @@
   }
 
   /*
-   * Draw the rings control into `host`: the rings as nested buttons (click a ring to give it the
-   * next colour), the sum and the state they give, and the generator (a button per state, Regenerate).
-   * `options`: { rings (array), rule, disabled, rng, onChange(newRings) }. Returns { update(rings) }.
+   * Draw the rings control into `host`: the rings as nested buttons (click a ring, then pick its
+   * colour from the swatches below), the sum and the state they give, and the generator (a button per
+   * state: it draws a random pattern of that state, and pressing it again draws another).
+   * `options`: { rings (array), rule, disabled, rng, onChange(newRings), onDraw(state, newRings) }
+   * (onDraw is called instead of onChange for a drawn pattern). Returns { update(rings) }.
    */
   function mount(host, options) {
     const rule = options.rule;
     const rng = options.rng || Math.random;
     const colours = Object.keys(rule.colours);
     let rings = options.rings.slice();
+    let picked = null;
     host.replaceChildren();
     host.classList.add("rings-control");
 
@@ -164,13 +167,22 @@
       const size = ((i + 1) / rings.length) * 100;
       button.style.width = button.style.height = size + "%";
       if (options.disabled) button.disabled = true;
-      button.addEventListener("click", () => {
-        const next = colours[(colours.indexOf(rings[i]) + 1) % colours.length];
-        change(rings.map((c, at) => (at === i ? next : c)));
-      });
+      button.addEventListener("click", () => { picked = picked === i ? null : i; paint(); });
       target.appendChild(button);
       buttons[i] = button;
     }
+    const picker = el("div", { class: "rings-picker", role: "group", "aria-label": "Colour of the chosen ring" });
+    colours.forEach((code) => {
+      const swatch = el("button", { type: "button", class: "rings-swatch", "data-colour": code, title: NAMES[code] + ", " + rule.colours[code] });
+      swatch.style.background = colour(code);
+      swatch.appendChild(el("span", { class: "visually-hidden" }, NAMES[code] + ", " + rule.colours[code]));
+      if (options.disabled) swatch.disabled = true;
+      swatch.addEventListener("click", () => {
+        if (picked === null) return;
+        change(rings.map((c, at) => (at === picked ? code : c)));
+      });
+      picker.appendChild(swatch);
+    });
     const readout = el("p", { class: "rings-readout", role: "status" });
     const generator = el("div", { class: "rings-generator", role: "group", "aria-label": "Draw a pattern" });
     generator.appendChild(el("span", { class: "rings-generator-label" }, "Draw one that is"));
@@ -180,15 +192,15 @@
       button.addEventListener("click", () => draw(s));
       generator.appendChild(button);
     });
-    const again = el("button", { type: "button", class: "btn btn-sm", "data-regenerate": "" }, "Regenerate");
-    if (options.disabled) again.disabled = true;
-    again.addEventListener("click", () => draw(state(rings, rule)));
-    generator.appendChild(again);
-    host.append(target, readout, generator);
+    host.append(target, picker, readout, generator);
 
     function draw(wanted) {
       const next = pattern(wanted, rule, rng, rings);
-      if (next) change(next);
+      if (!next) return;
+      rings = next;
+      paint();
+      if (options.onDraw) options.onDraw(wanted, next.slice());
+      else if (options.onChange) options.onChange(next.slice());
     }
 
     function change(next) {
@@ -200,10 +212,13 @@
     function paint() {
       rings.forEach((code, i) => {
         buttons[i].style.background = colour(code);
-        const label = "Ring " + (i + 1) + ": " + (NAMES[code] || code) + ", " + rule.colours[code] + (options.disabled ? "" : ". Click for the next colour");
+        buttons[i].setAttribute("aria-pressed", String(picked === i));
+        const label = "Ring " + (i + 1) + ": " + (NAMES[code] || code) + ", " + rule.colours[code] + (options.disabled ? "" : ". Click to choose its colour");
         buttons[i].setAttribute("aria-label", label);
         buttons[i].title = label;
       });
+      picker.hidden = picked === null;
+      picker.querySelectorAll("[data-colour]").forEach((b) => b.setAttribute("aria-pressed", String(picked !== null && rings[picked] === b.dataset.colour)));
       const sum = total(rings, rule);
       readout.replaceChildren();
       readout.append(

@@ -467,7 +467,7 @@ def build_world(public: bool) -> World:
         rule_set=line_rules,
         site_rule_set=line_rules.source,
         site_tile=RescueTileDesign.objects.create(
-            name="Tile", kind="drawing", drawing=EMPTY_DRAWING
+            name="Tile", kind="drawing", shapes=EMPTY_DRAWING
         ),
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,

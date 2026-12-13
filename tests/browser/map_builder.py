@@ -1,34 +1,47 @@
-"""Helpers the map builders' browser tests share: both builders draw the same grid (``.maze-tile``
-cells with ``.maze-edge`` edges between them), one undo stack and one tool rail."""
+"""Helpers the map builders' browser tests share: both pages run one editor (an SVG map, ``.med-svg``;
+the page's editor is ``window.rcjEditor``). Places on the map are given in tile units: ``(1.5, 0.5)``
+is the middle of the second tile of the first row; ``(1, 1)`` is the grid point where four tiles
+meet."""
 
 from rescue.models import RescueMap
 from rescue.tests.views_helpers import _map_editor_url
 
 
 def open_editor(page, stage, map_):
+    page.set_viewport_size({"width": 1500, "height": 1100})
     page.goto(_map_editor_url(stage.league.tournament, stage.league, stage, map_))
+    page.wait_for_selector(".med-svg")
+    page.evaluate("rcjEditor.view.fit()")  # a known scale before the first mouse move
 
 
-def tile(page, x, y):
-    return page.locator(f'.maze-tile[data-x="{x}"][data-y="{y}"]')
+def at(page, x, y):
+    """The page point of the place ``(x, y)`` in tile units."""
+    return page.evaluate("([x, y]) => rcjEditor.view.clientAt(x, y)", [x, y])
 
 
-def edge(page, x, y, side):
-    return page.locator(f'.maze-edge[data-x="{x}"][data-y="{y}"][data-side="{side}"]')
+def move(page, x, y):
+    p = at(page, x, y)
+    page.mouse.move(p["x"], p["y"])
 
 
-def centre(locator):
-    box = locator.bounding_box()
-    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-
-
-def drag(page, start, end, *, shift=False):
-    """Press on ``start``, move along to ``end`` and let go, like a hand does."""
+def click(page, x, y, *, shift=False):
     if shift:
         page.keyboard.down("Shift")
-    page.mouse.move(*centre(start))
+    move(page, x, y)
     page.mouse.down()
-    page.mouse.move(*centre(end), steps=10)
+    page.mouse.up()
+    if shift:
+        page.keyboard.up("Shift")
+
+
+def drag(page, start, end, *, shift=False, steps=14):
+    """Press at ``start``, move along to ``end`` and let go, like a hand does."""
+    if shift:
+        page.keyboard.down("Shift")
+    move(page, *start)
+    page.mouse.down()
+    b = at(page, *end)
+    page.mouse.move(b["x"], b["y"], steps=steps)
     page.mouse.up()
     if shift:
         page.keyboard.up("Shift")
@@ -38,9 +51,23 @@ def tool(page, name):
     page.locator(f'[data-tool="{name}"]').click()
 
 
-def walls_of(page):
-    return page.locator(".maze-edge.is-wall:not(.is-border)")
+def doc(page):
+    """The document on screen."""
+    return page.evaluate("rcjEditor.doc")
 
 
-def saved_elements(map_):
-    return RescueMap.objects.get(pk=map_.pk).definition["elements"]
+def walls(page):
+    return sorted((w["x"], w["y"], w["z"], w["side"]) for w in doc(page)["walls"])
+
+
+def elements(page, type_id=None):
+    found = doc(page)["elements"]
+    return [e for e in found if type_id is None or e["type"] == type_id]
+
+
+def arm(page, type_id):
+    page.locator(f'.med-palette [data-arm="{type_id}"]').click()
+
+
+def saved_document(map_):
+    return RescueMap.objects.get(pk=map_.pk).definition
