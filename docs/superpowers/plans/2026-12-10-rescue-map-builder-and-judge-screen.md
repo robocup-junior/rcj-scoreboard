@@ -161,6 +161,34 @@ The rule set page gets `Graph | Judge screen`; the Judge screen tab has `Pages |
 
 **Size.** Large. **Depends on** S7.
 
+## Round 8 slices: editor core, element library, drawn Line tiles
+
+Spec: "Round 8" (D60 to D73). R8-1 to R8-3 are proposals; slices that depend on them are marked. Built in #666. Order: **E1 and M2D and T3 in parallel, then C1, then L3, then P1.**
+
+```
+E1  element library: schema, site + tournament + embedded, seeds by group, pages   (needs R8-1, R8-2, R8-3 confirmed for groups / update / hash)
+M2D map format v2: floors as elements, holes, wall/corner/fill placements, embedded types, no time field; maze_linear + route + judge read it
+T3  Line tile editor v2: shapes, edge points, per-tile links, rotation/mirror data, neighbour check
+C1  editor core (JS) with every Erebus mechanic + Maze page + element/type UI on it
+L3  Line page on the core (tile layer, route by edge points, zone walls)
+P1  public /service/ builders (library read only + browser types)
+```
+
+### E1. Element library
+`rescue/elements/` (schema, library, copies, embedding, link checking), `RescueElementType` (site rows with a `group`, tournament rows with `source`; folded into `0001_initial`), admin page and a tournament page (tables per docs/DESIGN.md), seeds by group (letters 2026; Smiley and Cognitive 2027; Black tile, Checkpoint, Speed bump, Ramp, Stair, Blue tile, ...; Line objects), effects registry. Rule version: `element_types` leave the layout and `version_hash`. **Tests:** schema validation; copies; update from library (tournament copy; map diff); link check against a rule set; hash unchanged by a type edit.
+
+### M2D. Map format v2
+`rescue/maps/format.py` v2 (spec "The map format v2"), floors via the built-in Floor change element, holes, wall and corner placements, embedded types, no `duration` (form, model, `RescueRun.length` falls back to the graph's Time limit), `maze_linear` and the judge rows and values read embedded types and effects, `line_route` by edge points (needs T3's design shape), checks. **Tests:** round trip; each refusal; floor change links; holes and the border; effects drive linear / floating; the fallback of `RescueRun.length`.
+
+### T3. Line tile editor v2
+`rescue/maps/tile_library/` shapes (pen, polyline, line, arc, area), colours and widths, derived edge points, per-tile links (pick list from the rule sets' inputs, several), start and end roles, neighbour check with rotation and mirror, the editor UI. **Tests:** edge derivation, rotation and mirror, neighbour match, start / end rules.
+
+### C1. Editor core
+`static/js/rescue_map_*.js`: every mechanic of the spec's list, the Maze page, the type palette, inspector from the type's fields, generator and ring picker, Fix and Fix all, autosaved draft, guide in chapters, floating explanation. **Tests:** browser for what only a browser sees; shared placement fixtures.
+
+### L3. Line page
+Tile layer on the core, tile rotation and mirror, route by edge points, zone walls, checks. **P1** as before on the new core.
+
 ## Round 7 slices: map builders, second round
 
 Spec: "Round 7" (D38 to D52) and its open questions. Prehistoriq [Shape 23](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/23). These slices extend S3 (the builder built in #666): they stay in #666 and are built after the organizer approves the spec's open questions. Order: **F1, then B1 and B2 in parallel, then B3, then P1.**
