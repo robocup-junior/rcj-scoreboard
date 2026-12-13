@@ -53,9 +53,11 @@ def test_league_up_next_leaves_out_matches_whose_start_has_passed(
     ]
     assert response.context["upcoming_total"] == 2
     body = response.content.decode()
-    assert "Future Home" in body
-    assert "Started Home" not in body
     assert "2 to play" in body
+    # Only the list: a host's page also embeds the calendar, whose team filter names every team.
+    up_next = body.split('<ul class="upnext">', 1)[1].split("</ul>", 1)[0]
+    assert "Future Home" in up_next
+    assert "Started Home" not in up_next
 
 
 def test_league_up_next_is_hidden_when_every_match_has_started(client, public_tournament, stage):
