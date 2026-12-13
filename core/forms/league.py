@@ -24,7 +24,8 @@ from core.models import (
 )
 from core.web.widgets import PickList
 from rescue.models import RescueLeagueConfig
-from soccer.models import LeagueScheduleOverrides, ScheduleTemplate
+from soccer.match_codes import code_prefix, rename_league
+from soccer.models import LeagueScheduleOverrides, Match, ScheduleTemplate
 
 _SOCCER_SCORING_DEFAULTS = {
     "points_win": SOCCER_POINTS_WIN_DEFAULT,
@@ -319,7 +320,8 @@ class LeagueForm(forms.ModelForm):
         """``sport``: a new league opened from that sport's overview plays it, no other.
 
         ``in_use``: why the league counts as in use (the views' ``_in_use``), blank when nothing
-        hangs off it. A league in use keeps its code.
+        hangs off it. A league in use keeps its code; one that is not renames its matches with
+        it (E-03), and ``renamed_matches`` / ``rename_example`` feed the warning about that.
         """
         answered = "league_type" in (kwargs.get("initial") or {})
         super().__init__(*args, **kwargs)
@@ -340,6 +342,18 @@ class LeagueForm(forms.ModelForm):
                 f"{in_use} The code is part of this league's URLs, match codes and QR codes, "
                 "so it stays as it is."
             )
+        # The code as stored: ``save`` renames the matches when it changed.
+        self.stored_abbrev = self.instance.abbrev if self.instance.pk else ""
+        self.renamed_matches, self.rename_example = 0, None
+        if self.stored_abbrev and not in_use:
+            prefix = code_prefix(self.stored_abbrev)
+            codes = Match.objects.filter(
+                stage__league=self.instance, code__startswith=prefix
+            ).order_by("stage__order", "sequence", "pk")
+            self.renamed_matches = codes.count()
+            if self.renamed_matches:
+                code = codes.values_list("code", flat=True)[0]
+                self.rename_example = (code, code_prefix("NEW") + code.removeprefix(prefix))
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
         self.initial.setdefault(
@@ -430,6 +444,8 @@ class LeagueForm(forms.ModelForm):
             league = super().save(commit=commit)
             if commit:
                 self.save_schedule_overrides(league)
+                if self.stored_abbrev and league.abbrev != self.stored_abbrev:
+                    rename_league(league, self.stored_abbrev)
         return league
 
     @staticmethod
