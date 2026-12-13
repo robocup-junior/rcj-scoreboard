@@ -4,7 +4,6 @@ mints a version or evaluates anything)."""
 
 from django.db.models import Q
 
-from inspection.checklists import rulebook_criteria
 from inspection.criteria import BATTERY, CHOICE, describe_battery
 from inspection.models import ChecklistTemplate
 from inspection.points import checklist_uses, compare_choice_label
@@ -30,8 +29,6 @@ def _crit_rows(inspection, criteria):
 def compare_choices(tournament, inspection):
     """The checklists the comparison offers: the tournament's (as the Setup tab offers them), plus
     the record's own if it was deleted since, each with its label."""
-    if not inspection.checklist_version_id:
-        return []
     own = inspection.checklist_version.checklist_id
     choices = list(
         ChecklistTemplate.objects.filter(Q(archived=False) | Q(pk=own), tournament=tournament)
@@ -85,16 +82,12 @@ def _compare(entry, version, choices, query):
         row["comparison"] = ", ".join(changes) or "unchanged"
 
 
-def record_entry(inspection, tournament, category, query):
+def record_entry(inspection, tournament, query):
     """What the record page shows of ``inspection``: its answer rows, the notices it carried and
     the comparison state (``query`` is the request's GET)."""
-    entry = {"inspection": inspection, "version": None, "notices": []}
     version = inspection.checklist_version
-    if version is None:  # no pinned version (the column is nullable): the rulebook template
-        entry["crit_rows"] = _crit_rows(inspection, rulebook_criteria(category))
-        return entry, []
+    entry = {"inspection": inspection, "version": version}
     recorded = {r.criterion_key for r in inspection.results.all()}
-    entry["version"] = version
     # An item switched off since still shows its recorded answer.
     entry["crit_rows"] = _crit_rows(inspection, version.criteria(include=recorded))
     entry["notices"] = [row for row in version.items if row["kind"] == "notice" and row["active"]]
