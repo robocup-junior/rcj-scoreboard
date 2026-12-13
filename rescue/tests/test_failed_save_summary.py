@@ -62,9 +62,6 @@ def test_line_map_editor_save(client):
         {
             "action": "save",
             "name": "",
-            "width": definition["width"],
-            "length": definition["length"],
-            "height": definition["height"],
             "live_victims": 0,
             "dead_victims": 0,
             "definition_json": json.dumps(cms_maps.from_editor(definition, None)),

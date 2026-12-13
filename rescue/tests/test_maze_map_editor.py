@@ -150,7 +150,9 @@ def test_the_editor_stores_the_posted_document_with_the_form_fields_on_top(clien
     )
     assert resp.status_code in (302, 303)
     map_.refresh_from_db()
-    assert (map_.name, map_.width, map_.length, map_.is_finished) == ("Form name", 3, 1, True)
+    # The row's size follows the document (the builder has no size fields); finished is not the builder's.
+    assert (map_.name, map_.width, map_.length, map_.height) == ("Form name", 3, 1, 1)
+    assert map_.is_finished is False
     stored = map_.definition
     assert (stored["name"], stored["league_type"]) == ("Form name", "entry")
     assert [e["id"] for e in stored["elements"]] == ["start@0,0,0#0", "phi@1,0,0#north"]

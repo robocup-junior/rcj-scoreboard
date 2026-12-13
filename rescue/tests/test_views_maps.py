@@ -124,10 +124,6 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
         _map_editor_url(tournament, stage.league, stage, map_),
         {
             "name": definition["name"],
-            "width": definition["width"],
-            "length": definition["length"],
-            "height": definition["height"],
-            "is_finished": "on",
             "live_victims": definition["victims"]["live"],
             "dead_victims": definition["victims"]["dead"],
             "definition_json": json.dumps(cms_maps.from_editor(definition, None)),
@@ -140,7 +136,6 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
     assert map_.width == 5
     assert map_.length == 6
     assert map_.height == 2
-    assert map_.is_finished is True
     assert map_.live_victims == 3
     assert map_.dead_victims == 2
     document = map_.definition
@@ -203,10 +198,6 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
         _map_editor_url(tournament, stage.league, stage, map_),
         {
             "name": replacement_definition["name"],
-            "width": replacement_definition["width"],
-            "length": replacement_definition["length"],
-            "height": replacement_definition["height"],
-            "is_finished": "on",
             "live_victims": replacement_definition["victims"]["live"],
             "dead_victims": replacement_definition["victims"]["dead"],
             "definition_json": json.dumps(cms_maps.from_editor(replacement_definition, None)),

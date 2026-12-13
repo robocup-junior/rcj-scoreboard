@@ -19,10 +19,6 @@ def _editor_post_data(definition, **overrides):
     data = {
         "action": "save",
         "name": definition["name"],
-        "width": definition["width"],
-        "length": definition["length"],
-        "height": definition["height"],
-        "is_finished": "on" if definition["finished"] else "",
         "league_type": definition["leagueType"],
         "definition_json": json.dumps(definition),
     }
@@ -81,10 +77,6 @@ def _document_post_data(document, **overrides):
     data = {
         "action": "save",
         "name": document["name"],
-        "width": document["size"]["width"],
-        "length": document["size"]["length"],
-        "height": document["size"]["floors"],
-        "is_finished": "on" if document["finished"] else "",
         "league_type": document.get("league_type", "standard"),
         "definition_json": json.dumps(document),
     }

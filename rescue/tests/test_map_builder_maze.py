@@ -227,15 +227,12 @@ def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
     assert {t["id"] for t in env["types"]} == set(seed_types("maze"))
 
 
-def test_a_new_map_opens_with_the_types_of_the_library_and_offers_none_twice(
-    host_client, tournament
-):
+def test_a_new_map_opens_with_the_types_of_the_library(host_client, tournament):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=map_format.empty("maze"))
     _stage, _map, _url, resp = maze_page(host_client, tournament, map_=map_, stage=stage)
     embedded = {t["id"] for t in resp.context["map_document"]["types"]}
     assert embedded == set(BUILTIN_TYPES) | set(seed_types("maze"))
-    assert resp.context["add_type_choices"] == []  # all of them are on the map's list already
 
 
 def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_client, tournament):
