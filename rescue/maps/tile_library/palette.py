@@ -18,8 +18,10 @@ stays and there are no notes.
 
 from __future__ import annotations
 
+import json
+
 from rescue.maps import line_route
-from rescue.maps.tile_library import connections, drawing, sets
+from rescue.maps.tile_library import connections, drawing, library, sets
 from rescue.models import RescueTileDesign
 
 ALL, TAGGED = "all", "tagged"
@@ -113,6 +115,34 @@ def chosen(doc: dict, rule_set) -> str:
     if rule_set is None:
         return ALL
     return doc["tile_set"]["id"] if doc["tile_set"]["id"] in (ALL, TAGGED) else TAGGED
+
+
+def bundled_designs() -> list[dict]:
+    """The committee's bundled designs as palette entries, read from the bundled file without the
+    database: what the public builder offers when the site library was never loaded, so its Line
+    palette is never empty. Their ids are ``bundled-<name>``."""
+    data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
+    found = []
+    for tile in data["tiles"]:
+        drawn = "shapes" in tile
+        design = {
+            "kind": "drawing" if drawn else "picture",
+            "role": tile.get("role", "normal"),
+            "shapes": tile.get("shapes", []),
+            "paths": {} if drawn else tile["paths"],
+            "links": tile["links"],
+        }
+        found.append(
+            _entry(
+                f"bundled-{tile['name']}",
+                tile["name"],
+                design,
+                image="" if drawn else tile["image"],
+                tagged=True,
+                library=True,
+            )
+        )
+    return found
 
 
 def designs_for(doc: dict, rule_set) -> list[dict]:

@@ -331,6 +331,8 @@ def public_builder_context(kind: str) -> dict:
     }
     if kind == LINE:
         designs = palette.designs_for(document, None)
+        if not any(d["library"] for d in designs):  # the site library was never loaded
+            designs = [*palette.bundled_designs(), *designs]
         environment.update(
             {
                 "tileSet": palette.ALL,
