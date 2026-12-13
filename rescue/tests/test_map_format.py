@@ -153,7 +153,6 @@ REFUSED = [
     ({"format": "rcj-rescue-map", "version": 1, "league": "soccer"}, "league must be line or maze"),
     (maze_with(size={"width": 0, "length": 2}), "width must be a whole number from 1 to 100"),
     (maze_with(size={"width": 3, "length": 2, "floors": 11}), "floors must be a whole number"),
-    (maze_with(duration=-1), "duration must be a whole number from 0 to 86400"),
     (maze_with(name="x" * 201), "name must be text of at most 200"),
     (maze_with(start={"x": 3, "y": 0, "z": 0}), "start tile: x must be a whole number from 0 to 2"),
     (maze_with(league_type="hard"), "league type must be standard or entry"),
@@ -233,10 +232,9 @@ def test_a_stored_definition_that_is_not_a_map_document_stands_for_an_empty_map_
         width=3,
         length=2,
         height=2,
-        duration_seconds=300,
     )
     doc = map_model.load(row)
-    assert (doc["league"], doc["name"], doc["duration"]) == ("maze", "Old", 300)
+    assert (doc["league"], doc["name"]) == ("maze", "Old")
     assert doc["size"] == {"width": 3, "length": 2, "floors": 2}
     assert doc["elements"] == doc["walls"] == []
     row.definition = {}

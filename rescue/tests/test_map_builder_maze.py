@@ -28,7 +28,7 @@ TYPES = types_in_force("maze", None)
 MAZE_GRAPH = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    if e["name"] == "Rescue Maze 2026"
+    if e["name"] == "Rescue Maze 2026/2027"
 )
 HARMED, STABLE, FAKE = list("BYYYY"), list("GYYYY"), list("BBYYY")
 
@@ -180,8 +180,7 @@ def type_ids(resp):
 @pytest.mark.parametrize(
     ("rule_set", "present", "absent"),
     [
-        ("Rescue Maze 2026", {"phi", "psi", "omega", "cognitive"}, {"smiley"}),
-        ("Rescue Maze 2027", {"smiley", "cognitive"}, {"phi", "psi", "omega"}),
+        ("Rescue Maze 2026/2027", {"phi", "psi", "omega", "cognitive"}, {"smiley"}),
     ],
 )
 def test_the_palette_is_the_rule_sets_with_the_map_only_types_after_it(

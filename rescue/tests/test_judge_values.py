@@ -30,7 +30,7 @@ ENTRIES = {
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 }
 LINE, ENTRY = ENTRIES["Rescue Line 2026"], ENTRIES["Rescue Line Entry 2026"]
-MAZE, SIM = ENTRIES["Rescue Maze 2026"], ENTRIES["Rescue Simulation 2026"]
+MAZE, SIM = ENTRIES["Rescue Maze 2026/2027"], ENTRIES["Rescue Simulation 2026"]
 
 
 def layout_of(graph):

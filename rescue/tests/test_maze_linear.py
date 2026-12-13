@@ -301,7 +301,7 @@ def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_
 MAZE_2026 = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    if e["name"] == "Rescue Maze 2026"
+    if e["name"] == "Rescue Maze 2026/2027"
 )
 
 

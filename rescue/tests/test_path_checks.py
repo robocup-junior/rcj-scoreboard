@@ -77,7 +77,7 @@ def test_a_dead_end_with_a_way_on_is_not_a_problem():
 MAZE = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    if e["name"] == "Rescue Maze 2026"
+    if e["name"] == "Rescue Maze 2026/2027"
 )
 TYPES = et.standard_types("maze")
 

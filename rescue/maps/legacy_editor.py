@@ -56,7 +56,6 @@ def _head(doc: dict) -> dict:
         "width": size["width"],
         "length": size["length"],
         "height": size["floors"],
-        "duration": doc["duration"],
         "finished": doc["finished"],
     }
 

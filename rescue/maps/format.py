@@ -11,8 +11,7 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``.
 
 .. code-block:: text
 
-    format, version, league ("line" | "maze"), name, duration (seconds, the schedule's fallback),
-    finished
+    format, version, league ("line" | "maze"), name, finished
     size        {width, length, floors}
     start       {x, y, z} | null      the start tile (Line: also ``start2``, the restart tile)
     league_type (Maze) "standard" | "entry"
@@ -64,7 +63,7 @@ WALL_SIDES = ("north", "west")
 MAZE_LEAGUE_TYPES = ("standard", "entry")
 
 MAX_SIDE, MAX_FLOORS = 100, 10
-MAX_DURATION, MAX_VICTIMS = 86_400, 1_000
+MAX_VICTIMS = 1_000
 MAX_TILES, MAX_WALLS, MAX_ELEMENTS, MAX_DESIGNS = 20_000, 60_000, 20_000, 200
 MAX_TEXT, MAX_LIST = 200, 64
 #: The largest file an upload is read from (``json.loads`` of more is never tried).
@@ -396,7 +395,6 @@ def read(data, types: dict | None = None) -> dict:
         "version": VERSION,
         "league": league,
         "name": _text(data.get("name", ""), "The map's name", empty=True),
-        "duration": _int(data.get("duration", 480), "The map's duration", 0, MAX_DURATION),
         "finished": bool(data.get("finished")),
         "size": {"width": size[0], "length": size[1], "floors": size[2]},
         "start": _start(data.get("start"), size, "The start tile"),
@@ -441,16 +439,13 @@ def _start(value, size, what):
     return {"x": x, "y": y, "z": z}
 
 
-def empty(
-    league: str, *, name: str = "", width: int = 4, length: int = 4, floors: int = 1, duration=480
-) -> dict:
+def empty(league: str, *, name: str = "", width: int = 4, length: int = 4, floors: int = 1) -> dict:
     """A blank map of ``league`` (what a stored definition that is not a map document stands for)."""
     data = {
         "format": FORMAT,
         "version": VERSION,
         "league": league,
         "name": name,
-        "duration": duration,
         "size": {"width": width, "length": length, "floors": floors},
     }
     if league == "line":

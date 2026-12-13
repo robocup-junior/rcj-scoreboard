@@ -79,15 +79,6 @@ def from_editor(payload, instance=None) -> dict:
         "version": map_format.VERSION,
         "league": league,
         "name": str(payload.get("name") or getattr(instance, "name", "") or "")[:200],
-        "duration": max(
-            _int(
-                payload.get("duration")
-                or payload.get("duration_seconds")
-                or getattr(instance, "duration_seconds", 480)
-                or 480
-            ),
-            0,
-        ),
         "finished": bool(payload.get("finished") or payload.get("is_finished")),
         "size": {"width": size[0], "length": size[1], "floors": size[2]},
     }

@@ -25,7 +25,6 @@ class Migration(migrations.Migration):
                 ('width', models.PositiveSmallIntegerField(default=4, validators=[django.core.validators.MinValueValidator(1)])),
                 ('length', models.PositiveSmallIntegerField(default=4, validators=[django.core.validators.MinValueValidator(1)])),
                 ('height', models.PositiveSmallIntegerField(default=1, validators=[django.core.validators.MinValueValidator(1)])),
-                ('duration_seconds', models.PositiveIntegerField(default=480, validators=[django.core.validators.MinValueValidator(1)])),
                 ('is_finished', models.BooleanField(default=False)),
                 ('live_victims', models.PositiveSmallIntegerField(default=2, validators=[django.core.validators.MinValueValidator(0)])),
                 ('dead_victims', models.PositiveSmallIntegerField(default=1, validators=[django.core.validators.MinValueValidator(0)])),

@@ -129,11 +129,9 @@ class RescueMap(models.Model):
     Simulation stages have no map concept (see ``MAP_STAGE_TYPES``) and
     never own ``RescueMap`` rows.
 
-    ``definition`` holds the CMS-compatible Rescue Line editor payload:
-    ``{"height": int, "width": int, "length": int, "tiles": {"<x>,<y>,<z>": ...}}``.
-    Legacy ``cells`` exports are accepted by the form/import layer and normalized
-    into ``tiles`` on save. The UI never needs SQL to address a single cell, so
-    it stays JSON per the migration plan's JSON-vs-column rule.
+    ``definition`` holds the ``rcj-rescue-map`` document (``rescue.maps.format``, version 2).
+    The UI never needs SQL to address a single tile, so it stays JSON per the migration plan's
+    JSON-vs-column rule. A map has no time: the limit is a rule (the rule graph's Time input).
     """
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_maps")
@@ -141,7 +139,6 @@ class RescueMap(models.Model):
     width = models.PositiveSmallIntegerField(default=4, validators=[MinValueValidator(1)])
     length = models.PositiveSmallIntegerField(default=4, validators=[MinValueValidator(1)])
     height = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1)])
-    duration_seconds = models.PositiveIntegerField(default=480, validators=[MinValueValidator(1)])
     is_finished = models.BooleanField(default=False)
     live_victims = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(0)])
     dead_victims = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(0)])
@@ -265,12 +262,15 @@ class RescueRun(models.Model):
     @property
     def length(self) -> datetime.timedelta:
         """How long the run holds its field, team and judge: its round's slot ("Run length" on
-        the round form); with no round, its map's duration (at least ``MIN_LENGTH``). The one
-        rule for the calendar card, the move checks, clashes with calendar items and the team
-        schedule. Select ``round`` and ``map`` with the run."""
+        the round form); with no round, the time limit of its stage's rules (the rule graph's
+        Time input, else ``DEFAULT_LENGTH``), at least ``MIN_LENGTH``. The one rule for the
+        calendar card, the move checks, clashes with calendar items and the team schedule. Select
+        ``round`` with the run; a run with no round asks for its stage's rule set (one query)."""
         if self.round_id is not None:
             return datetime.timedelta(minutes=self.round.slot_minutes)
-        seconds = self.map.duration_seconds if self.map_id else None
+        from rescue.rules.service import time_limit
+
+        seconds = time_limit(self.stage_id) if self.stage_id else None
         return max(
             self.MIN_LENGTH, datetime.timedelta(seconds=seconds) if seconds else self.DEFAULT_LENGTH
         )

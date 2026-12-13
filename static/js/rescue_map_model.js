@@ -252,7 +252,7 @@
 
   function create(league, width, length, floors) {
     return {
-      format: "rcj-rescue-map", version: 1, league, name: "", duration: 480, finished: false,
+      format: "rcj-rescue-map", version: 1, league, name: "", finished: false,
       size: { width, length, floors }, start: null, league_type: "standard",
       tiles: [], walls: [], elements: [],
     };

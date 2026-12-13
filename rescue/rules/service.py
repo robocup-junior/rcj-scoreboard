@@ -69,6 +69,21 @@ def unusable_reason(definition) -> str | None:
     return _VERDICTS[digest]
 
 
+def time_limit(stage_id: int) -> int | None:
+    """The run time limit in seconds of the stage's rule set (its graph's Time input ``limit``), or
+    None when the stage has no rule set or its Time input sets none. One query."""
+    graph = (
+        RescueStageRules.objects.filter(stage_id=stage_id)
+        .values_list("rule_set__definition", flat=True)
+        .first()
+    )
+    for node in (graph or {}).get("nodes") or ():
+        limit = (node.get("settings") or {}).get("limit")
+        if node.get("type") == "time" and isinstance(limit, int) and limit > 0:
+            return limit
+    return None
+
+
 def wanted_variant(stage) -> str:
     from rescue.models import RescueLeagueConfig
 

@@ -194,8 +194,8 @@ Wipe it (`down -v`) and migrate fresh, or run
 map in the old CMS shape is read as an empty map of its league and size (the Maps page still lists
 it, the editor opens blank): redraw it, or wipe the local demos. Map files import and export in the
 new format only; CMS exports are refused with a sentence. No migration is involved. The bundled
-library gains Rescue Maze 2027 (the Maze 2026 graph, its own year and Smiley / Cognitive markers):
-the site admin's "Load the bundled rule sets" adds it.
+library names its one Maze set "Rescue Maze 2026/2027" (the same scoring in both years):
+the site admin's "Load the bundled rule sets" adds it (the old "Rescue Maze 2026" row stays under its name).
 
 ## Notes for the referee role release (#590)
 

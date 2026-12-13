@@ -47,7 +47,6 @@
       width: form.querySelector("[data-map-width]"),
       length: form.querySelector("[data-map-length]"),
       height: form.querySelector("[data-map-height]"),
-      duration: form.querySelector("[data-map-duration]"),
       finished: form.querySelector("[name='is_finished']"),
       leagueTypes: form.querySelectorAll("[data-map-league-type]"),
       live: form.querySelector("[data-map-live-victims]"),
@@ -260,7 +259,6 @@
     function withFormFields() {
       const out = M.clone(S.doc);
       out.name = inputs.name.value;
-      out.duration = Math.max(0, parseInt(inputs.duration.value, 10) || 0);
       out.finished = !!(inputs.finished && inputs.finished.checked);
       const league = form.querySelector("[data-map-league-type]:checked");
       if (league) out.league_type = league.value === "entry" ? "entry" : "standard";

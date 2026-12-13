@@ -279,7 +279,6 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         document = {
             **map_model.load(map_),
             "name": map_.name,
-            "duration": map_.duration_seconds,
             "finished": map_.is_finished,
         }
         if is_maze:
@@ -316,7 +315,6 @@ class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
         document = {
             **map_model.load(map_),
             "name": map_.name,
-            "duration": map_.duration_seconds,
             "finished": map_.is_finished,
         }
         response = HttpResponse(map_format.export(document), content_type="application/json")
@@ -374,7 +372,6 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
         size = document["size"]
         map_.name = imported_name[: RescueMap._meta.get_field("name").max_length]
         map_.width, map_.length, map_.height = size["width"], size["length"], size["floors"]
-        map_.duration_seconds = max(document["duration"], 1)
         map_.is_finished = document["finished"]
         if document["league"] == "line":
             map_.live_victims, map_.dead_victims = (
@@ -462,7 +459,6 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
             width=map_.width,
             length=map_.length,
             height=map_.height,
-            duration_seconds=map_.duration_seconds,
             is_finished=map_.is_finished,
             live_victims=map_.live_victims,
             dead_victims=map_.dead_victims,

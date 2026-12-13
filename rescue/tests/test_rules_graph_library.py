@@ -26,8 +26,7 @@ LINE = "Rescue Line 2026"
 #: Technical Challenge sets have no adapter, so every input of theirs is unlinked ("all").
 UNBOUND = {
     LINE: {"list1", "time1"},
-    "Rescue Maze 2026": {"time1"},
-    "Rescue Maze 2027": {"time1"},
+    "Rescue Maze 2026/2027": {"time1"},
     "Rescue Line Technical Challenge 2026": "all",
     "Rescue Maze Technical Challenge 2026": "all",
     "Rescue Simulation Technical Challenge 2026": "all",
@@ -95,7 +94,7 @@ def test_the_default_is_the_bundled_row_never_a_copy_or_a_draft(admin_client):
 
 def test_a_missing_default_is_loaded_without_resetting_edited_library_rows():
     library.load_bundled()
-    edited = library.library_rows().get(name="Rescue Maze 2026")
+    edited = library.library_rows().get(name="Rescue Maze 2026/2027")
     edited.definition = {**edited.definition, "name": "Edited"}
     edited.save()
     library.library_rows().filter(name=LINE).delete()
@@ -174,9 +173,7 @@ def test_a_library_post_without_an_action_is_a_400(admin_client):
     assert admin_client.post(reverse("rescue_rules:library")).status_code == 400
 
 
-def test_maze_2027_is_maze_2026_with_its_own_year_and_a_new_maze_stage_starts_with_2026():
-    by_name = {e["name"]: e for e in ENTRIES}
-    old, new = by_name["Rescue Maze 2026"], by_name["Rescue Maze 2027"]
-    assert (new["league_type"], new["year"], old["year"]) == ("maze", 2027, 2026)
-    assert {**new["definition"], "name": ""} == {**old["definition"], "name": ""}  # one graph
-    assert library.default_for("maze").name == "Rescue Maze 2026"
+def test_the_one_bundled_maze_set_serves_both_years_and_a_new_maze_stage_starts_with_it():
+    mazes = [e["name"] for e in ENTRIES if (e["league_type"], e["kind"]) == ("maze", "standard")]
+    assert mazes == ["Rescue Maze 2026/2027"]
+    assert library.default_for("maze").name == "Rescue Maze 2026/2027"

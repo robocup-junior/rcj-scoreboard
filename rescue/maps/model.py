@@ -28,7 +28,6 @@ def load(map_row) -> dict:
             width=map_row.width,
             length=map_row.length,
             floors=map_row.height,
-            duration=map_row.duration_seconds,
         )
 
 

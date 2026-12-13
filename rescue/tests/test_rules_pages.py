@@ -48,10 +48,13 @@ def _fresh(tournament, **overrides):
 @pytest.mark.parametrize(
     ("kind", "shown", "hidden"),
     [
-        ("line", LINE, ["Rescue Maze 2026", "Rescue Line Entry 2026", "Technical Challenge 2026"]),
+        (
+            "line",
+            LINE,
+            ["Rescue Maze 2026/2027", "Rescue Line Entry 2026", "Technical Challenge 2026"],
+        ),
         ("line_entry", "Rescue Line Entry 2026", [LINE]),
-        ("maze", "Rescue Maze 2026", [LINE]),
-        ("maze", "Rescue Maze 2027", [LINE]),  # both years of the Maze rules are offered
+        ("maze", "Rescue Maze 2026/2027", [LINE]),
     ],
 )
 def test_the_rules_page_offers_only_rule_sets_that_fit_the_stage(client, kind, shown, hidden):
@@ -77,7 +80,7 @@ def test_a_new_rule_set_from_a_stage_is_for_its_league_and_returns_to_the_stage(
     row = RescueRuleSet.objects.get(tournament=tournament, name="Club cup")
     assert (row.league_type, row.kind, row.variant) == ("maze", "standard", "")
     assert model.read(row.definition)["league"] == "maze"  # an empty graph to build on
-    site = library.library_rows().get(name="Rescue Maze 2026")
+    site = library.library_rows().get(name="Rescue Maze 2026/2027")
     resp = client.post(url, {"action": "copy_library", "rule_set": site.pk})
     assert resp.url == url
     assert RescueRuleSet.objects.filter(tournament=tournament, source=site).exists()
@@ -88,9 +91,9 @@ def test_a_new_rule_set_from_a_stage_is_for_its_league_and_returns_to_the_stage(
 def test_a_new_rule_set_in_a_tournament_may_use_a_bundled_name(client):
     stage = _run_stage()
     host_client(client, stage.league.tournament)
-    client.post(templates_url(stage), {"action": "create", "name": "Rescue Maze 2026"})
+    client.post(templates_url(stage), {"action": "create", "name": "Rescue Maze 2026/2027"})
     assert RescueRuleSet.objects.filter(
-        tournament=stage.league.tournament, name="Rescue Maze 2026"
+        tournament=stage.league.tournament, name="Rescue Maze 2026/2027"
     ).exists()
 
 

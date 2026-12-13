@@ -164,7 +164,7 @@ class RescueMapCreateForm(forms.ModelForm):
 
 class _MapEditorForm(forms.ModelForm):
     """Save what a map builder posts: ``definition_json``, the ``rcj-rescue-map`` document the
-    builder holds, with the size, name and duration of the form's own fields on top."""
+    builder holds, with the size and name of the form's own fields on top."""
 
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
@@ -186,7 +186,7 @@ class _MapEditorForm(forms.ModelForm):
 
 
 class RescueMapEditorForm(_MapEditorForm):
-    """Save the Line builder's map document. The form's own fields (name, size, duration, finished,
+    """Save the Line builder's map document. The form's own fields (name, size, finished,
     live and dead victims) are authoritative and replace the document's; the path summary (how many
     passages, the stretch the evacuation zone's lack of progress counts) is worked out from the
     route. ``types``: the element types in force for the stage, which check the attributes."""
@@ -198,7 +198,6 @@ class RescueMapEditorForm(_MapEditorForm):
             "width",
             "length",
             "height",
-            "duration_seconds",
             "is_finished",
             "live_victims",
             "dead_victims",
@@ -207,7 +206,6 @@ class RescueMapEditorForm(_MapEditorForm):
             "width": forms.NumberInput(attrs={"data-map-width": "true", "min": 1}),
             "length": forms.NumberInput(attrs={"data-map-length": "true", "min": 1}),
             "height": forms.NumberInput(attrs={"data-map-height": "true", "min": 1}),
-            "duration_seconds": forms.NumberInput(attrs={"data-map-duration": "true", "min": 0}),
             "live_victims": forms.NumberInput(attrs={"data-map-live-victims": "true", "min": 0}),
             "dead_victims": forms.NumberInput(attrs={"data-map-dead-victims": "true", "min": 0}),
         }
@@ -218,7 +216,7 @@ class RescueMapEditorForm(_MapEditorForm):
 
     def clean(self):
         cleaned = super().clean()
-        fields = ("name", "width", "length", "height", "duration_seconds")
+        fields = ("name", "width", "length", "height")
         if (
             "definition_json" not in cleaned
             or any(f not in cleaned for f in fields)
@@ -237,7 +235,6 @@ class RescueMapEditorForm(_MapEditorForm):
                         "length": cleaned["length"],
                         "floors": cleaned["height"],
                     },
-                    "duration": cleaned["duration_seconds"],
                     "finished": cleaned.get("is_finished", False),
                     "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
                 },
@@ -294,7 +291,7 @@ class RescueMapImportForm(forms.Form):
 class RescueMazeMapEditorForm(_MapEditorForm):
     """Save the Maze builder's map document (``definition_json``, an ``rcj-rescue-map`` document).
 
-    The form's own fields (name, size, duration, finished, league type) are authoritative and
+    The form's own fields (name, size, finished, league type) are authoritative and
     replace the document's. Maze maps don't use the Line-only live/dead victim capsule columns:
     victims are elements of the document, so those columns stay at their unused model defaults.
     ``types``: the element types in force for the stage, which check the attributes."""
@@ -309,12 +306,11 @@ class RescueMazeMapEditorForm(_MapEditorForm):
 
     class Meta:
         model = RescueMap
-        fields = ["name", "width", "length", "height", "duration_seconds", "is_finished"]
+        fields = ["name", "width", "length", "height", "is_finished"]
         widgets = {
             "width": forms.NumberInput(attrs={"data-map-width": "true", "min": 1}),
             "length": forms.NumberInput(attrs={"data-map-length": "true", "min": 1}),
             "height": forms.NumberInput(attrs={"data-map-height": "true", "min": 1}),
-            "duration_seconds": forms.NumberInput(attrs={"data-map-duration": "true", "min": 0}),
         }
 
     def __init__(self, *args, types=None, **kwargs):
@@ -326,7 +322,7 @@ class RescueMazeMapEditorForm(_MapEditorForm):
 
     def clean(self):
         cleaned = super().clean()
-        fields = ("name", "width", "length", "height", "duration_seconds", "league_type")
+        fields = ("name", "width", "length", "height", "league_type")
         if "definition_json" not in cleaned or any(f not in cleaned for f in fields):
             return cleaned
         try:
@@ -340,7 +336,6 @@ class RescueMazeMapEditorForm(_MapEditorForm):
                         "length": cleaned["length"],
                         "floors": cleaned["height"],
                     },
-                    "duration": cleaned["duration_seconds"],
                     "finished": cleaned.get("is_finished", False),
                     "league_type": cleaned["league_type"],
                 },

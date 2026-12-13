@@ -63,7 +63,7 @@ def load_bundled(only: str = "") -> int:
 DEFAULTS = {
     ("line", ""): "Rescue Line 2026",
     ("line", "entry"): "Rescue Line Entry 2026",
-    ("maze", ""): "Rescue Maze 2026",
+    ("maze", ""): "Rescue Maze 2026/2027",
     ("simulation", ""): "Rescue Simulation 2026",
 }
 

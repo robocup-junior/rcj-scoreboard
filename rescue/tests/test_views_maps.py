@@ -127,7 +127,6 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
             "width": definition["width"],
             "length": definition["length"],
             "height": definition["height"],
-            "duration_seconds": definition["duration"],
             "is_finished": "on",
             "live_victims": definition["victims"]["live"],
             "dead_victims": definition["victims"]["dead"],
@@ -141,7 +140,6 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
     assert map_.width == 5
     assert map_.length == 6
     assert map_.height == 2
-    assert map_.duration_seconds == 300
     assert map_.is_finished is True
     assert map_.live_victims == 3
     assert map_.dead_victims == 2
@@ -174,7 +172,6 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
         width=4,
         length=4,
         height=1,
-        duration=240,
         finished=False,
         victims={"live": 1, "dead": 0},
         indexCount=2,
@@ -185,7 +182,6 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
         width=4,
         length=4,
         height=1,
-        duration_seconds=240,
         is_finished=False,
         live_victims=1,
         dead_victims=0,
@@ -200,7 +196,6 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
         width=8,
         length=9,
         height=3,
-        duration=120,
         finished=True,
         victims={"live": 7, "dead": 6},
         indexCount=99,
@@ -212,7 +207,6 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
             "width": replacement_definition["width"],
             "length": replacement_definition["length"],
             "height": replacement_definition["height"],
-            "duration_seconds": replacement_definition["duration"],
             "is_finished": "on",
             "live_victims": replacement_definition["victims"]["live"],
             "dead_victims": replacement_definition["victims"]["dead"],
@@ -228,7 +222,6 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
     assert map_.width == 4
     assert map_.length == 4
     assert map_.height == 1
-    assert map_.duration_seconds == 240
     assert map_.is_finished is False
     assert map_.live_victims == 1
     assert map_.dead_victims == 0
@@ -273,7 +266,6 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
         width=5,
         length=6,
         height=2,
-        duration_seconds=300,
         is_finished=True,
         definition=_cms_map_definition(),
     )
@@ -284,11 +276,8 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
     assert resp["Content-Type"] == "application/json"
     exported = json.loads(resp.content)
     assert exported["format"] == "rcj-rescue-map"
-    assert (exported["name"], exported["duration"], exported["finished"]) == (
-        "CMS Final",
-        300,
-        True,
-    )
+    assert (exported["name"], exported["finished"]) == ("CMS Final", True)
+    assert "duration" not in exported
     assert exported["size"] == {"width": 5, "length": 6, "floors": 2}
 
     other = RescueMapFactory(stage=stage, name="Blank")
@@ -304,7 +293,7 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
         "rescue_map_json",
     )
     assert (other.name, other.width, other.length, other.height) == ("CMS Final 2", 5, 6, 2)
-    assert (other.duration_seconds, other.is_finished) == (300, True)
+    assert other.is_finished is True
     assert (other.live_victims, other.dead_victims) == (3, 2)
 
 
