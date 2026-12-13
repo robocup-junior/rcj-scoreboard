@@ -26,8 +26,8 @@ pytestmark = pytest.mark.django_db
 DRAWN = {
     "size_mm": 300,
     "strokes": [
-        {"kind": "line", "width": 15, "points": [[0, 150], [300, 150]]},
-        {"kind": "marker", "points": [[40, 120]], "angle": 0},
+        {"kind": "line", "colour": "#000000", "width": 15, "points": [[0, 150], [300, 150]]},
+        {"kind": "marker", "colour": "#00a551", "points": [[40, 120]], "angle": 0},
     ],
 }
 
@@ -49,15 +49,19 @@ def line_page(client, tournament, doc=None, stage=None, **map_fields):
 def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
     design = RescueTileDesign.objects.create(
         name="Corner",
-        kind=RescueTileDesign.Kind.IMAGE,
+        kind=RescueTileDesign.Kind.PICTURE,
         image="tile-3.png",
         paths={"left": "bottom", "bottom": "left"},
     )
     assert palette.entry(design) | {"id": "x"} == {
         "id": "x",
         "name": "Corner",
-        "kind": "image",
+        "kind": "picture",
+        "role": "normal",
         "image": "tile-3.png",
+        "shapes": [],
+        "edges": [{"side": "south", "at": 150}, {"side": "west", "at": 150}],
+        "links": [],
         "svg": "",
         "paths": {"west": "south", "south": "west"},
         "attrs": {},
@@ -71,7 +75,10 @@ def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
 
 def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_strokes():
     design = RescueTileDesign.objects.create(
-        name="Drawn", kind=RescueTileDesign.Kind.DRAWING, drawing=DRAWN, attrs={"gap": 1}
+        name="Drawn",
+        kind=RescueTileDesign.Kind.DRAWING,
+        shapes=DRAWN["strokes"],
+        links=[{"input": "in_gap", "count": 1}],
     )
     shown = palette.entry(design)
     assert shown["svg"].startswith("<svg") and shown["image"] == ""
@@ -81,7 +88,7 @@ def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_str
 
 def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_file_reads_back():
     design = RescueTileDesign.objects.create(
-        name="Drawn", kind=RescueTileDesign.Kind.DRAWING, drawing=DRAWN
+        name="Drawn", kind=RescueTileDesign.Kind.DRAWING, shapes=DRAWN["strokes"]
     )
     shown = palette.entry(design)
     doc = map_format.read(
@@ -108,7 +115,7 @@ def test_the_palette_marks_the_designs_tagged_for_the_stages_rule_set(host_clien
     stage = _run_stage(tournament)
     mine = library_designs(stage)
     other = RescueTileDesign.objects.create(
-        name="Untagged", kind=RescueTileDesign.Kind.IMAGE, image="tile-0.png"
+        name="Untagged", kind=RescueTileDesign.Kind.PICTURE, image="tile-0.png"
     )
     env = line_page(host_client, tournament, stage=stage)[3].context["builder_environment"]
     tagged = {d["name"]: d["tagged"] for d in env["designs"]}
@@ -159,7 +166,7 @@ def test_a_rule_set_without_a_gap_input_clears_the_gap_with_the_note_and_public_
     # the public builder has no rule set to check against: every attribute stays linked, no note
     designs = [palette.entry(gap)]
     assert palette.notes_for(designs, None) == {}
-    assert sets.link_attrs(designs[0], None).kept == {"gap": 1}
+    assert sets.link_attrs(designs[0], None).kept == [{"input": "in_gap", "count": 1}]
 
 
 def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(
