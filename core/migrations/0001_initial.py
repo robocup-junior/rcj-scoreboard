@@ -619,6 +619,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('filename', models.CharField(max_length=255)),
                 ('background', models.BinaryField()),
+                ('digest', models.CharField(max_length=64)),
                 ('box', models.JSONField(help_text='Left, top, width and height in percent of the page.')),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('tournament', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, to='core.tournament')),

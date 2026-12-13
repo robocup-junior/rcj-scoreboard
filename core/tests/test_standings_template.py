@@ -21,10 +21,10 @@ def _url(league, stage=None):
     return reverse("tournament:league_standings_pdf", kwargs=kwargs)
 
 
-def _artwork():
+def _artwork(title="Winter Cup"):
     buf = BytesIO()
     canvas = Canvas(buf, pagesize=(520, 720))
-    canvas.drawString(35, 686, "Winter Cup")
+    canvas.drawString(35, 686, title)
     canvas.save()
     return SimpleUploadedFile("winter.pdf", buf.getvalue(), content_type="application/pdf")
 
@@ -73,3 +73,34 @@ def test_upload_over_10_mb_is_refused(host_client, league):
     assert response.status_code == 400
     assert response.json() == {"error": "Choose a PDF up to 10 MB."}
     assert not StandingsTemplate.objects.filter(tournament=league.tournament).exists()
+
+
+def test_same_name_replacement_shows_in_activity(host_client, league, template):
+    box = {"left": 5, "top": 15, "width": 90, "height": 80}
+    response = host_client.post(
+        _url(league), {"action": "save", "artwork": _artwork("Summer Cup"), **box}
+    )
+    assert response.json() == {"ok": True}
+    replaced = StandingsTemplate.objects.get(pk=template.pk)
+    assert (replaced.filename, replaced.box) == (template.filename, template.box)
+    entry = LogEntry.objects.get_for_object(template).latest("pk")
+    assert entry.changes_dict["digest"] == [template.digest, replaced.digest]
+
+
+def test_placement_from_an_editor_opened_before_a_replacement_is_refused(
+    host_client, league, template
+):
+    box = {"left": 5, "top": 15, "width": 90, "height": 80}
+    host_client.post(_url(league), {"action": "save", "artwork": _artwork("Summer Cup"), **box})
+    replaced = StandingsTemplate.objects.get(pk=template.pk)
+    moved = {**box, "left": 10, "width": 60}
+    response = host_client.post(
+        _url(league), {"action": "save", "digest": template.digest, **moved}
+    )
+    assert response.status_code == 400
+    assert "Reload" in response.json()["error"]
+    assert StandingsTemplate.objects.get(pk=template.pk).box == replaced.box
+    response = host_client.post(
+        _url(league), {"action": "save", "digest": replaced.digest, **moved}
+    )
+    assert response.json() == {"ok": True}

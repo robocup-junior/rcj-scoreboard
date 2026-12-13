@@ -1,5 +1,7 @@
 """Organizer downloads and the tournament's shared standings sheet."""
 
+from hashlib import sha256
+
 from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
@@ -17,6 +19,7 @@ from core.web.nav import NextUrlMixin
 
 DEFAULT_BOX = (8, 18, 84, 74)
 COORDINATES = ("Left", "Top", "Width", "Height")
+STALE = "Someone replaced the artwork after you opened this page. Reload to place the table on it."
 
 
 def _fractions(box):
@@ -28,10 +31,13 @@ def _template_data(request, saved):
     if upload:
         if upload.size > 10 * 1024 * 1024:
             raise ValueError("Choose a PDF up to 10 MB.")
-        return upload.name, template_png(upload.read())
+        image = template_png(upload.read())
+        return upload.name, image, sha256(image).hexdigest()
     if not saved:
         raise ValueError("Choose a single-page PDF first.")
-    return saved.filename, bytes(saved.background)
+    if request.POST.get("digest") != saved.digest:
+        raise ValueError(STALE)
+    return saved.filename, bytes(saved.background), saved.digest
 
 
 class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, View):
@@ -94,7 +100,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         if action not in ("preview", "save"):
             return JsonResponse({"error": "Choose a template action."}, status=400)
         try:
-            name, image = _template_data(request, templates.first())
+            name, image, digest = _template_data(request, templates.first())
             if action == "preview":
                 return HttpResponse(image, content_type="image/png")
             try:
@@ -108,9 +114,12 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             return JsonResponse({"error": str(exc)}, status=400)
         with transaction.atomic():
             lock_tournament(self.tournament.pk)
+            # Checked again under the lock: another host may have saved since the read above.
+            if "artwork" not in request.FILES and not templates.filter(digest=digest).exists():
+                return JsonResponse({"error": STALE}, status=400)
             StandingsTemplate.objects.update_or_create(
                 tournament=self.tournament,
-                defaults={"filename": name, "background": image, "box": box},
+                defaults={"filename": name, "background": image, "digest": digest, "box": box},
             )
         messages.success(request, "Saved the standings template for all leagues and stages.")
         return JsonResponse({"ok": True})

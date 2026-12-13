@@ -34,10 +34,11 @@
         <noscript>Turn on JavaScript to place the table on your PDF.</noscript>
         <form data-pdf-form method="post" enctype="multipart/form-data" hidden>
           {% csrf_token %}
+          {% if saved %}<input type="hidden" name="digest" value="{{ saved.digest }}">{% endif %}
           <label for="artwork" class="form-label">{% if saved %}Replace artwork{% else %}Choose artwork{% endif %}</label>
           <input type="file" id="artwork" name="artwork" accept=".pdf,application/pdf" class="form-control" aria-describedby="pdf-constraints">
           <div class="form-text" id="pdf-constraints">One PDF page, up to 10 MB. Keep your original. The scoreboard saves an image of the page.</div>
-          <fieldset class="mt-3" data-box-fields {% if not saved %}disabled{% endif %}>
+          <fieldset class="mt-3" {% if not saved %}disabled{% endif %}>
             <legend class="form-label">Table area</legend>
             <p class="mb-2">Drag across the page or enter percentages. Leave space for the heading inside the box.</p>
             <div class="pdf-inputs">
