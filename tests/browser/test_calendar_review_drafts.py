@@ -102,18 +102,16 @@ def test_review_scrolls_the_list_to_the_first_waiting_item(host_page, smoke):
     assert "review=" not in page.url and "pub=" in page.url
 
 
-def test_after_review_the_tray_s_form_link_returns_without_review(host_page, smoke):
-    """Following it later must not select and blink the waiting items again."""
+def test_after_review_the_add_item_link_returns_without_review(host_page, smoke):
+    """Following it later must not select and blink the waiting items again. (Matches without a
+    time have no form link: their Schedule page is the calendar itself.)"""
     page = host_page
     page.set_viewport_size({"width": 1400, "height": 800})
     t = smoke.tournament
-    waiting = smoke.matches[0]
-    waiting.scheduled_start, waiting.field = None, None
-    waiting.save()
     draft = item(smoke, "Draft briefing", t.start_date, 12)
 
     page.goto(calendar(smoke, review=1, focus=f"event:{draft.pk}"))
-    link = page.locator("[data-tray-list] a").first
+    link = page.locator("a.cal2-add")
     expect(link).to_have_attribute("href", re.compile(r"\?next="))
     back = unquote(link.get_attribute("href").split("?next=", 1)[1])
     assert "pub=" in back and "review=" not in back and "focus=" not in back

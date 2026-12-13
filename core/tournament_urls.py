@@ -361,6 +361,16 @@ urlpatterns = [
         calendar_api.CalendarUnplaceView.as_view(),
         name="calendar_unplace",
     ),
+    path(
+        "calendar/importance/",
+        calendar_api.CalendarImportanceView.as_view(),
+        name="calendar_importance",
+    ),
+    path(
+        "calendar/schedule-automatically/",
+        calendar_api.CalendarResolveView.as_view(),
+        name="calendar_resolve",
+    ),
     path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
     path(
         "calendar/publish/preview/",

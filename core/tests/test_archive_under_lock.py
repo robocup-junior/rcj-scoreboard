@@ -77,6 +77,7 @@ from soccer.schedule.changes import (
 )
 from soccer.services import AutoSeedError, auto_seed_from_source
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.tests.calendar_moves_helpers import resolve, set_importance
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -305,33 +306,28 @@ def _tournament_url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
-# -- Schedule changes: ScheduleChangeError, shown on the schedule form ------------------
-
-
-def _match_schedule_url(match):
-    return reverse(
-        "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-    )
+# -- Schedule changes: ScheduleChangeError, shown by the calendar's match panel -----------
 
 
 @writer
-def schedule_view(w):
+def schedule_automatically(w):
     match = pending_match(w.stage)
-    field = FieldFactory(tournament=w.tournament)
     yield w.tournament
-    response = w.client.post(
-        _match_schedule_url(match),
-        {
-            "version": match.version,
-            "scheduled_start": at(w.tournament, 10).strftime("%Y-%m-%dT%H:%M"),
-            "field": field.pk,
-        },
-    )
+    response = resolve(w.client, match)
     assert response.status_code == 400
-    assert ARCHIVED_MESSAGE in response.content.decode()
+    assert ARCHIVED_MESSAGE in response.json()["error"]
     match.refresh_from_db()
     assert (match.scheduled_start, match.field_id, match.version) == (None, None, 0)
+
+
+@writer
+def match_importance(w):
+    match = pending_match(w.stage)
+    yield w.tournament
+    response = set_importance(w.client, match, "important")
+    assert response.status_code == 423
+    match.refresh_from_db()
+    assert (match.importance_override, match.version) == (None, 0)
 
 
 def _stage_with_open_field():
