@@ -10,6 +10,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.activity.page import ActivityFilter, activity_queryset
 from core.forms.league import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory, StageEntryFactory
@@ -83,9 +84,15 @@ def test_a_rename_rewrites_the_league_codes_and_placeholders_only(league):
     with unlogged_writes("test setup: a code typed by hand"):
         Match.objects.filter(stage=ours, code__endswith=":3RD").update(code="BRONZE")
     before = {m.pk: (m.code, m.home_placeholder) for m in Match.objects.filter(stage=theirs)}
+    versions = dict(Match.objects.filter(stage=ours).values_list("pk", "version"))
 
     league.abbrev = "XY"
     rename_league(league, "IR")
+
+    # Open edit pages of these matches go stale, as after any save.
+    assert dict(Match.objects.filter(stage=ours).values_list("pk", "version")) == {
+        pk: version + 1 for pk, version in versions.items()
+    }
 
     assert {
         m.pk: (m.code, m.home_placeholder) for m in Match.objects.filter(stage=theirs)
@@ -99,6 +106,20 @@ def test_a_rename_rewrites_the_league_codes_and_placeholders_only(league):
     )
     bronze = Match.objects.get(stage=ours, code="BRONZE")
     assert bronze.home_placeholder == f"Runner-up of XY#{ours.order}:SF1"
+
+
+def test_activity_finds_a_rename_by_the_new_code(league):
+    stage = _planned(league)
+    final = Match.objects.get(stage=stage, code__endswith=":F")
+
+    league.abbrev = "NEW"
+    rename_league(league, "IR")
+
+    final.refresh_from_db()
+    entry = activity_queryset(league.tournament, ActivityFilter(match=final.code)).first()
+    assert entry.object_pk == str(final.pk)
+    assert entry.object_repr == final.code
+    assert entry.changes["code"] == [f"IR#{stage.order}:F", final.code]
 
 
 def test_a_rename_rewrites_the_published_placeholders(league):

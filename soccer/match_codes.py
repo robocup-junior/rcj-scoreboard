@@ -4,8 +4,8 @@ Renaming a league renames its matches too (E-03): ``rename_league`` swaps the pr
 codes and of the "Winner of …" / "Runner-up of …" placeholders that name them, so a bracket
 planned ahead still finds its rows by code when it is generated. The league form and the
 admin both save a league through ``renaming_matches``. A league in use keeps its code on the
-league form (``LeagueForm``), so in practice these are the rows of a bracket or Swiss rounds
-planned ahead.
+league form (``LeagueForm``), so there these are the rows of a bracket or Swiss rounds planned
+ahead; the admin has no such lock and renames played matches too.
 """
 
 from contextlib import contextmanager
@@ -105,6 +105,9 @@ def rename_league(league, old: str):
     for match, values in renamed:
         changes[match.pk] = updated_changes(match, **values)
         Match.objects.filter(pk=match.pk).update(**values, version=F("version") + 1, updated_at=now)
+        # The entry names the row as it is now (object_repr, the Activity filter by code).
+        for name, value in values.items():
+            setattr(match, name, value)
     log_bulk(
         [match for match, _ in renamed],
         action=LogEntry.Action.UPDATE,
