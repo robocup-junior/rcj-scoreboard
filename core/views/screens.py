@@ -11,6 +11,7 @@ from django.contrib import messages
 from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
+from django.utils.functional import cached_property
 from django.views.generic import CreateView, TemplateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
@@ -18,8 +19,9 @@ from core.calendar.screen import pages
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
 from core.mixins import CapabilityRequiredMixin
-from core.models import Screen, ScreenConfig, ScreenGroup, tournament_tz
+from core.models import League, Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.roles import Cap
+from core.scopes import leagues_for
 from core.views.venue_screen import ScreenVisibleMixin, screen_context
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 
@@ -94,16 +96,47 @@ def _shape_key(shape: Shape) -> str:
     return f"{shape.size}:{shape.orientation}"
 
 
-class ScreensView(CapabilityRequiredMixin, TemplateView):
-    """The tournament's screens, screen groups and configurations."""
+class ScreenScope:
+    """The rows a caller may manage: the configurations whose leagues are all leagues the
+    caller sets up screens for (hosts: every league), then the screen groups and screens that
+    show only those. A form saved by the caller can then never drop a row hidden from them."""
+
+    def __init__(self, tournament, leagues):
+        self.leagues = leagues
+        foreign = tournament.screen_configs.filter(
+            leagues__in=League.objects.filter(tournament=tournament).exclude(pk__in=leagues)
+        )
+        self.configs = tournament.screen_configs.exclude(pk__in=foreign)
+        self.groups = tournament.screen_groups.exclude(configs__in=foreign)
+        self.screens = tournament.screens.exclude(configs__in=foreign).exclude(
+            group__in=tournament.screen_groups.exclude(pk__in=self.groups)
+        )
+
+    def rows(self, model):
+        return {ScreenConfig: self.configs, ScreenGroup: self.groups, Screen: self.screens}[model]
+
+
+class _ScopedMixin(CapabilityRequiredMixin):
+    """Hosts manage every screen; a committee those of its own leagues (``ScreenScope``)."""
+
+    required_caps = Cap.SCREENS_MANAGE
+
+    @cached_property
+    def scope(self) -> ScreenScope:
+        return ScreenScope(
+            self.tournament, leagues_for(self.request.user, self.tournament, Cap.SCREENS_MANAGE)
+        )
+
+
+class ScreensView(_ScopedMixin, TemplateView):
+    """The screens, screen groups and configurations the caller may manage."""
 
     template_name = "screens/list.html"
-    required_caps = Cap.TOURNAMENT_SETTINGS
 
     def get_context_data(self, **kwargs):
-        tournament = self.tournament
+        scope = self.scope
         screens = list(
-            tournament.screens.select_related("group").prefetch_related("configs", "group__configs")
+            scope.screens.select_related("group").prefetch_related("configs", "group__configs")
         )
         for screen in screens:
             screen.link = self.request.build_absolute_uri(
@@ -111,26 +144,25 @@ class ScreensView(CapabilityRequiredMixin, TemplateView):
             )
         return super().get_context_data(
             screens=screens,
-            groups=tournament.screen_groups.prefetch_related("screens", "configs"),
-            configs=tournament.screen_configs.prefetch_related("leagues"),
-            can_edit=not tournament.is_archived,
+            groups=scope.groups.prefetch_related("screens", "configs"),
+            configs=scope.configs.prefetch_related("leagues"),
+            can_edit=not self.tournament.is_archived,
             **kwargs,
         )
 
 
-class _RowMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, FormPageMixin, UniqueRaceMixin):
+class _RowMixin(TournamentLockedPostMixin, _ScopedMixin, FormPageMixin, UniqueRaceMixin):
     """One of the Screens page's rows: a screen, a screen group or a configuration."""
 
-    required_caps = Cap.TOURNAMENT_SETTINGS
     noun = ""
     integrity_error_field = "name"
     integrity_error_message = "This name is already taken. Try a different one."
 
     def get_queryset(self):
-        return self.model.objects.filter(tournament=self.tournament)
+        return self.scope.rows(self.model)
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {**super().get_form_kwargs(), "tournament": self.tournament, "scope": self.scope}
 
     def get_success_url(self):
         return self.url("tournament:screens")
@@ -162,12 +194,11 @@ class _UpdateMixin(_RowMixin):
         return response
 
 
-class _DeleteView(CapabilityRequiredMixin, ConfirmDeleteView):
-    required_caps = Cap.TOURNAMENT_SETTINGS
+class _DeleteView(_ScopedMixin, ConfirmDeleteView):
     noun = ""
 
     def get_queryset(self):
-        return self.model.objects.filter(tournament=self.tournament)
+        return self.scope.rows(self.model)
 
     def get_success_url(self):
         return self.url("tournament:screens")

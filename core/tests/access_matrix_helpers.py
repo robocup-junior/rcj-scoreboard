@@ -40,6 +40,7 @@ from core.tests.access_matrix_declarations import (
     PUBLIC,
     PUBLIC_POST,
     RESCUE,
+    SCREEN_ROWS,
     SOCCER,
     SOCCER_ONLY,
     TEAM_PAGE_ROUTES,
@@ -698,6 +699,12 @@ def expected_outcome(
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
             return Outcome.NOT_FOUND
+    if (
+        outcome is Outcome.ALLOW
+        and route.name in SCREEN_ROWS
+        and not all(Cap.SCREENS_MANAGE in caller.caps(sp) for sp in (SOCCER, RESCUE))
+    ):
+        return Outcome.NOT_FOUND
     if outcome is Outcome.ALLOW and route.name in HOST_ONLY_403 and not caller.everything:
         return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403_ON_POST and method == "POST":

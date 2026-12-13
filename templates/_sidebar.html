@@ -90,7 +90,7 @@
     <div class="side-sep"></div>
     <div class="side-section">Displays</div>
     <div class="side-displays">
-      {% if "tournament.settings" in nav_caps %}
+      {% if "screens.manage" in nav_caps %}
         {# The saved screens: one link per TV, groups and configurations (tournament:screens). #}
         <p class="mb-1"><a href="{% url 'tournament:screens' slug=tournament.slug %}">Screens and their links</a></p>
       {% endif %}

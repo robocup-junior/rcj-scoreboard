@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Screen, ScreenConfig, ScreenGroup, tournament_tz
+from core.tests.factories import LeagueFactory
 from core.views import screens as screens_view
 
 pytestmark = pytest.mark.django_db
@@ -107,22 +108,85 @@ def test_host_adds_edits_and_deletes_configurations_groups_and_screens(
     assert not Screen.objects.exists() and not ScreenConfig.objects.exists()
 
 
-def test_a_member_who_is_not_a_host_may_not_manage_screens(client_for, public_tournament, league):
+def test_a_member_without_a_committee_role_may_not_manage_screens(
+    client_for, public_tournament, league
+):
     t = public_tournament
     config = _config(t, "Hall", league)
-    scorer = client_for("scorer")
+    judge = client_for("rescue.judge")
     for name, args in (
         ("screens", []),
         ("screen_config_create", []),
         ("screen_config_edit", [config.pk]),
         ("screen_config_delete", [config.pk]),
     ):
-        assert scorer.get(reverse(f"tournament:{name}", args=[t.slug, *args])).status_code == 403
-    response = scorer.post(
+        assert judge.get(reverse(f"tournament:{name}", args=[t.slug, *args])).status_code == 403
+    response = judge.post(
         reverse("tournament:screen_group_create", args=[t.slug]), {"name": "Sneaky"}
     )
     assert response.status_code == 403
     assert not ScreenGroup.objects.exists()
+
+
+def test_a_committee_manages_the_screens_of_its_own_leagues_only(client_for, tournament, league):
+    t = tournament
+    url = lambda name, *args: reverse(f"tournament:{name}", args=[t.slug, *args])  # noqa: E731
+    rescue = LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")
+    soccer_hall = _config(t, "Soccer hall", league)
+    rescue_hall = _config(t, "Rescue hall", rescue)
+    both = _config(t, "Both", league)
+    both.leagues.add(rescue)
+    rescue_wall = ScreenGroup.objects.create(tournament=t, name="Rescue wall")
+    rescue_wall.configs.set([rescue_hall])
+    soccer_tv = Screen.objects.create(tournament=t, name="Soccer TV")
+    soccer_tv.configs.set([soccer_hall])
+    wall_tv = Screen.objects.create(tournament=t, name="Wall TV", group=rescue_wall)
+    committee = client_for("soccer.committee")
+
+    page = committee.get(url("screens"))
+    assert page.status_code == 200
+    shown = {row.name for key in ("screens", "groups", "configs") for row in page.context[key]}
+    assert shown == {"Soccer hall", "Soccer TV"}
+    for name, pk in (
+        ("screen_config_edit", rescue_hall.pk),
+        ("screen_config_edit", both.pk),
+        ("screen_config_delete", both.pk),
+        ("screen_group_edit", rescue_wall.pk),
+        ("screen_edit", wall_tv.pk),
+        ("screen_delete", wall_tv.pk),
+    ):
+        assert committee.get(url(name, pk)).status_code == 404, name
+
+    config_data = {
+        "name": "Soccer foyer",
+        "mode": "combined",
+        "panels": ["next"],
+        "seconds": "20",
+        "per_location": "2",
+        "results_per_location": "1",
+        "standings_top": "8",
+    }
+    form = committee.get(url("screen_config_create")).context["form"]
+    assert list(form.fields["leagues"].queryset) == [league]
+    refused = committee.post(url("screen_config_create"), {**config_data, "leagues": [rescue.pk]})
+    assert refused.status_code == 400 and "leagues" in refused.context["form"].errors
+    added = committee.post(url("screen_config_create"), {**config_data, "leagues": [league.pk]})
+    assert added.status_code == 302
+    foyer = ScreenConfig.objects.get(name="Soccer foyer")
+
+    # A screen picks from the committee's configurations and groups only.
+    screen_data = {"name": "Soccer TV", "size": "42", "orientation": "landscape"}
+    for picked in ({"configs": [rescue_hall.pk]}, {"group": rescue_wall.pk}):
+        refused = committee.post(url("screen_edit", soccer_tv.pk), {**screen_data, **picked})
+        assert refused.status_code == 400, picked
+    saved = committee.post(url("screen_edit", soccer_tv.pk), {**screen_data, "configs": [foyer.pk]})
+    assert saved.status_code == 302
+    assert list(soccer_tv.configs.all()) == [foyer]
+
+    # It previews a screen of its league while the tournament is still private.
+    assert not t.is_public
+    assert _show(committee, soccer_tv, preview="1").status_code == 200
+    assert _show(client_for("rescue.judge"), soccer_tv, preview="1").status_code == 404
 
 
 def test_saved_screen_is_public_only_and_unknown_codes_are_not_found(

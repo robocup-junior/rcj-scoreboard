@@ -497,11 +497,14 @@ def test_displays_group_the_leagues_by_sport_and_link_the_saved_screens(
         assert f'name="{name}"' in more
 
 
-def test_a_committee_gets_no_saved_screens_link(client_for, public_tournament, league):
+def test_a_committee_gets_the_saved_screens_link_and_an_inspector_does_not(
+    client_for, public_tournament, league
+):
     t = public_tournament
     page = reverse("tournament:dashboard", args=[t.slug])
-    html = sidebar_html(client_for("soccer.committee"), page)
-    assert reverse("tournament:screens", args=[t.slug]) not in html
+    screens = reverse("tournament:screens", args=[t.slug])
+    assert screens in sidebar_html(client_for("soccer.committee"), page)
+    assert screens not in sidebar_html(client_for("soccer.inspector"), page)
 
 
 def test_displays_on_a_private_tournament_has_no_screen_chooser(client_for, tournament, league):
