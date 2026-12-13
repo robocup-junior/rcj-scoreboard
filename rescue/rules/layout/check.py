@@ -6,8 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from rescue.rules.graph.units import whole
-from rescue.rules.layout import element_types as et
-from rescue.rules.layout import model
 from rescue.rules.layout.starter import INPUT_TYPES
 
 MUST, TODO, NOTE = "must", "todo", "note"
@@ -59,52 +57,8 @@ def _list_fields(node: dict) -> dict[str, dict]:
 def check(layout: dict, graph: dict) -> list[Problem]:
     found: list[Problem] = []
     nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
-    types = model.element_types(layout)
     inputs = layout.get("inputs", {})
 
-    for type_id, t in types.items():
-        scored = t.get("scored_by")
-        if not scored:
-            continue
-        node = nodes.get(scored.get("input"))
-        if node is None:
-            found.append(
-                Problem(
-                    MUST,
-                    "type-input-missing",
-                    f"“{t.get('name', type_id)}” feeds an input the rules no longer have.",
-                    element_type=type_id,
-                )
-            )
-            continue
-        if node["type"] not in ELEMENT_INPUTS:
-            found.append(
-                Problem(
-                    MUST,
-                    "type-input-kind",
-                    f"“{t.get('name', type_id)}” cannot feed “{_label(node)}”: that is not a ticks or list input.",
-                    node["id"],
-                    type_id,
-                )
-            )
-        values = scored.get("values") or {}
-        fields = _list_fields(node)
-        for key in values:
-            if node["type"] != "list" or key not in fields:
-                found.append(
-                    Problem(
-                        MUST,
-                        "type-value-field",
-                        f"“{t.get('name', type_id)}” gives a value to “{key}”, which “{_label(node)}” does not have.",
-                        node["id"],
-                        type_id,
-                    )
-                )
-
-    for type_id, t in types.items():
-        found += _check_attributes(type_id, t)
-
-    fed: set[str] = set()
     for node_id, entry in inputs.items():
         node = nodes.get(node_id)
         if node is None:
@@ -112,7 +66,7 @@ def check(layout: dict, graph: dict) -> list[Problem]:
                 Problem(NOTE, "input-removed", f"“{node_id}” was removed from the rules.", node_id)
             )
             continue
-        found += _check_entry(node, entry, layout, types, fed)
+        found += _check_entry(node, entry)
 
     for node_id, node in nodes.items():
         if node_id in inputs:
@@ -139,40 +93,7 @@ def check(layout: dict, graph: dict) -> list[Problem]:
     return found
 
 
-def _check_attributes(type_id: str, t: dict) -> list[Problem]:
-    """What a type says about its placements: an attribute of a kind this site does not know is only
-    shown read only (Note); a rings attribute with no usable rule cannot give a state (Must fix)."""
-    out, name = [], t.get("name", type_id)
-    for attr in t.get("attributes") or []:
-        kind = attr.get("kind")
-        if kind not in et.ATTRIBUTE_KINDS:
-            out.append(
-                Problem(
-                    NOTE,
-                    "attribute-kind",
-                    f"“{name}” has an attribute of a kind this site does not know ({kind}); the builder shows it read only.",
-                    element_type=type_id,
-                )
-            )
-        elif kind == "rings":
-            rule = attr.get("rings")
-            if not (
-                isinstance(rule, dict)
-                and isinstance(rule.get("colours"), dict)
-                and isinstance(rule.get("states"), dict)
-            ):
-                out.append(
-                    Problem(
-                        MUST,
-                        "attribute-rings",
-                        f"“{name}” has rings with no colours and states to read a state from.",
-                        element_type=type_id,
-                    )
-                )
-    return out
-
-
-def _check_entry(node, entry, layout, types, fed) -> list[Problem]:
+def _check_entry(node, entry) -> list[Problem]:
     node_id, kind = node["id"], node["type"]
     enter = "rows" if kind == "list" else entry.get("enter")
     out = []
@@ -190,45 +111,6 @@ def _check_entry(node, entry, layout, types, fed) -> list[Problem]:
                 out.append(
                     Problem(MUST, "list-field", f"“{_label(node)}” has no field “{key}”.", node_id)
                 )
-    if (kind == "ticks" and enter == "map") or (kind == "list" and entry.get("rows") == "element"):
-        names = entry.get("types") or []
-        if not names:
-            out.append(
-                Problem(
-                    TODO,
-                    "input-no-element",
-                    f"“{_label(node)}” needs an element type; until there is one it is 0 for every run.",
-                    node_id,
-                )
-            )
-        for type_id in names:
-            t = types.get(type_id)
-            if t is None or (t.get("scored_by") or {}).get("input") != node_id:
-                out.append(
-                    Problem(
-                        MUST,
-                        "input-type",
-                        f"“{_label(node)}” names an element type that does not feed it.",
-                        node_id,
-                        type_id,
-                    )
-                )
-            elif kind == "list":
-                missing = [
-                    k
-                    for k, side in entry.get("fields", {}).items()
-                    if side in ("map", "map-computed") and k not in et.fields_given(t)
-                ]
-                if missing:
-                    out.append(
-                        Problem(
-                            MUST,
-                            "type-values-missing",
-                            f"“{t.get('name', type_id)}” must give a value for {', '.join(missing)}.",
-                            node_id,
-                            type_id,
-                        )
-                    )
     return out
 
 

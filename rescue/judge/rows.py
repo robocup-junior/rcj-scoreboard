@@ -1,11 +1,13 @@
 """The rows a map gives a judge: Line stretches, Maze victims, the placements of element types.
-Pure functions of a map document (:mod:`rescue.maps.format`) and the element types in force.
+Pure functions of a map document (:mod:`rescue.maps.format`); the element types are the ones the
+document embeds (``doc["types"]``), never a library or a layout.
 
 These replace the league adapters' row building (the adapters go with the old judge screens).
 Row ids are stable: a stretch is ``cp:<n>`` (the n-th checkpoint) or ``last``; a Line item is
-``<type>@x,y,z#<n>`` (the tile's n-th direction the route drives over it: a hazard scores once per direction); a Maze placement is the
-element's own id (``<type>@x,y,z#<edge>``). Nothing here names a victim marker: what a placement
-gives its row comes from the attributes and values of its element type.
+``<type or input>@x,y,z#<n>`` (the tile's n-th direction the route drives over it: a hazard scores
+once per direction); a Maze placement is the element's own id (``<type>@x,y,z#<wall>``). Nothing here
+names a victim marker: what a placement gives its row comes from the ``link`` values of its type, the
+attributes of the placement and the rings it holds.
 """
 
 from __future__ import annotations
@@ -15,7 +17,6 @@ from functools import cached_property
 from rescue.maps import maze_linear
 from rescue.maps import model as map_model
 from rescue.maps.rings import rings_state
-from rescue.rules.layout import element_types as et
 
 
 def line_stretches(doc: dict, *, entry: bool = False) -> list[dict]:
@@ -39,49 +40,55 @@ def line_stretches(doc: dict, *, entry: bool = False) -> list[dict]:
     return rows
 
 
-def _rule(attr: dict) -> dict:
-    return attr.get("rings") or {}
-
-
 def _tile_key(element: dict) -> str:
     return map_model.tile_key(element["tile"])
 
 
+def element_facts(element_type: dict, element: dict | None) -> dict:
+    """What a placement gives the row of the list it feeds, by list field name: the state its rings
+    decide, and every attribute the organizer set that is not a hand field of the type (a hand field
+    never scores)."""
+    hand = {f["key"] for f in element_type["fields"]}
+    attrs = (element or {}).get("attrs") or {}
+    facts = {
+        k: v for k, v in attrs.items() if k not in hand and isinstance(v, (str, int, float, bool))
+    }
+    for field in element_type["fields"]:
+        if field["kind"] == "rings" and field.get("decides"):
+            state = rings_state(attrs.get(field["key"]), field["rings"])
+            facts[field["decides"]] = state if state is not None else field["rings"]["other"]
+    return facts
+
+
 class Placed:
-    """The placements of element types on one map document, as rows ``{"id", "tile", "weight",
-    "facts"}`` (``facts``: what the placement gives its row by list field name: a choice attribute's
-    value, the state its rings decide, the computed linear / floating ``tile``).
+    """The placements that feed each input of one map document, as rows ``{"id", "tile", "weight",
+    "type", "values", "facts"}``: the placements of the types whose ``link`` names the input, plus
+    (Line) the links of the tile designs on the route. ``values``: what the type's link fixes;
+    ``facts``: :func:`element_facts`. ``inputs``: the layout's ``inputs`` (an input with
+    ``weights`` gives a placement that counts n n rows)."""
 
-    ``types``: the element types in force (:func:`et.types_in_force`), which tell the algorithms
-    (``virtual_wall``) and the attributes how to read a placement. The tile kind is only worked out
-    for a type that declares a ``computed:tile_kind`` attribute."""
-
-    def __init__(self, league: str, doc: dict | None, types: dict, *, entry: bool = False):
-        self.league, self.doc, self.types, self.entry = league, doc or {}, types, entry
+    def __init__(self, league: str, doc: dict | None, inputs: dict, *, entry: bool = False):
+        self.league, self.doc, self.inputs, self.entry = league, doc or {}, inputs or {}, entry
+        self.types = map_model.types(self.doc) if self.doc else {}
 
     @cached_property
     def _kinds(self) -> frozenset[str]:
-        return maze_linear.analyse(self.doc, self.types).linear
+        return maze_linear.analyse(self.doc).linear
+
+    def tile_kind(self, tile: str) -> str | None:
+        """``linear`` or ``floating`` for a tile of a Maze map (the computed ``tile`` field of a
+        list); None for any other league."""
+        if self.league != "maze":
+            return None
+        return "linear" if tile in self._kinds else "floating"
+
+    def computed(self, field: str, tile: str):
+        """The computed value of a list field the map side fills (only ``tile`` is computed)."""
+        return self.tile_kind(tile) if field == "tile" else None
 
     @cached_property
     def _path(self) -> list[dict]:
         return map_model.line_path(self.doc, entry=self.entry)
-
-    @cached_property
-    def _line(self) -> dict[str, list[dict]]:
-        out: dict[str, list[dict]] = {}
-        for step in self._path:
-            for item in step["items"]:
-                name = item["item"]
-                if name != map_model.CHECKPOINT:
-                    out.setdefault(name, []).append(
-                        {
-                            "id": f"{name}@{step['key']}#{item['direction']}",
-                            "tile": step["key"],
-                            "count": item["count"],
-                        }
-                    )
-        return out
 
     @cached_property
     def _not_extra(self) -> set[str]:
@@ -91,97 +98,78 @@ class Placed:
         zone = {map_model.tile_key(t) for t in self.doc["tiles"] if designs[t["design"]]["zone"]}
         return zone | {step["key"] for step in self._path}
 
-    def _facts(self, element_type: dict, element: dict | None, tile: str) -> dict:
-        """What the placement ``element`` (None: a Line item with no element) gives its row."""
-        facts = {}
-        for attr in element_type.get("attributes") or []:
-            field = et.field_of(attr)
-            source = attr.get("source")
-            if field is None or source == "design":
-                continue
-            if source == "computed:tile_kind":
-                if self.league == "maze":
-                    facts[field] = "linear" if tile in self._kinds else "floating"
-            elif attr.get("kind") == "rings":
-                rings = ((element or {}).get("attrs") or {}).get(attr["key"])
-                state = rings_state(rings, _rule(attr))
-                facts[field] = state if state is not None else _rule(attr).get("other")
-            elif source in (None, "map") and attr["key"] != "count":
-                given = ((element or {}).get("attrs") or {}).get(attr["key"])
-                options = attr.get("options") or []
-                facts[field] = given if given is not None else (options[0] if options else None)
-        return facts
+    def _weight(self, input_id: str, count: int) -> int:
+        return count if (self.inputs.get(input_id) or {}).get("weights") else 1
 
-    def _weight(self, element_type: dict, count: int) -> int:
-        """A placement's tick rows: ``count`` when the type's count repeats the judge's row per
-        copy (``weights``), else one."""
-        counting = next(
-            (a for a in element_type.get("attributes") or [] if a["key"] == "count"), None
-        )
-        return count if counting and counting.get("weights") else 1
-
-    def of(self, element_type: dict) -> list[dict]:
-        type_id = element_type["id"]
+    def of_input(self, input_id: str) -> list[dict]:
+        """The rows of ``input_id``, in the judge's order."""
+        if not self.doc:
+            return []
         if self.league == "line":
-            return self._of_line(element_type, type_id)
+            return self._of_line(input_id)
         return [
-            {
-                "id": e["id"],
-                "tile": _tile_key(e),
-                "weight": 1,
-                "facts": self._facts(element_type, e, _tile_key(e)),
-            }
-            for e in map_model.ordered(map_model.elements_of(self.doc, type_id))
+            self._row(e, 1) for e in map_model.ordered(map_model.elements_for(self.doc, input_id))
         ]
 
-    def _of_line(self, element_type: dict, type_id: str) -> list[dict]:
-        rows = [
-            {
-                "id": r["id"],
-                "tile": r["tile"],
-                "weight": self._weight(element_type, r["count"]),
-                "facts": {},
-            }
-            for r in self._line.get(type_id, [])
-        ]
-        for e in map_model.elements_of(self.doc, type_id):
+    def _row(self, element: dict, weight: int) -> dict:
+        element_type = self.types[element["type"]]
+        return {
+            "id": element["id"],
+            "tile": _tile_key(element),
+            "weight": weight,
+            "type": element["type"],
+            "values": (element_type["link"] or {}).get("values") or {},
+            "facts": element_facts(element_type, element),
+        }
+
+    def _of_line(self, input_id: str) -> list[dict]:
+        rows = []
+        for step in self._path:
+            for item in step["items"]:
+                if item["input"] == input_id:
+                    name = item["type"] or input_id
+                    rows.append(
+                        {
+                            "id": f"{name}@{step['key']}#{item['direction']}",
+                            "tile": step["key"],
+                            "weight": self._weight(input_id, item["count"]),
+                            "type": item["type"],
+                            "values": (
+                                self.types.get(item["type"] or "", {}).get("link") or {}
+                            ).get("values")
+                            or {},
+                            "facts": {},
+                        }
+                    )
+        for e in map_model.elements_for(self.doc, input_id):
             if _tile_key(e) not in self._not_extra:  # placed off the route: one row
-                rows.append(
-                    {
-                        "id": e["id"],
-                        "tile": _tile_key(e),
-                        "weight": self._weight(element_type, map_model.count_of(e)),
-                        "facts": self._facts(element_type, e, _tile_key(e)),
-                    }
-                )
+                rows.append(self._row(e, self._weight(input_id, map_model.count_of(e))))
         return rows
 
 
-def maze_victims(doc: dict, types: dict) -> list[dict]:
-    """One row per placement of an edge type (a victim) of a Maze map, in the judge's order:
-    ``{"id", "tile", "edge", "type", "state", "linear"}``. ``state`` is what the placement's
-    attributes or its type's values give the ``state`` field (None when neither does); ``linear`` whether the walls
-    make the tile linear (always worked out here: the cards show it)."""
-    placed = Placed("maze", doc, types)
-    linear = placed._kinds
+def maze_victims(doc: dict) -> list[dict]:
+    """One row per placement of a type placed on a wall (a victim) of a Maze map, in the judge's
+    order: ``{"id", "tile", "wall", "type", "name", "input", "values", "state", "linear"}``. ``state`` is what the
+    placement's attributes, its rings or its type's link values give the ``state`` field (None when
+    none does); ``linear`` whether the walls make the tile linear."""
+    placed = Placed("maze", doc, {})
     rows = []
     for e in map_model.ordered(doc["elements"]):
-        element_type = types.get(e["type"])
-        if element_type is None or element_type.get("place") != "edge":
+        element_type = placed.types[e["type"]]
+        if element_type["placement"] != "wall":
             continue
-        facts = placed._facts(element_type, e, _tile_key(e))
-        assigned = ((element_type.get("scored_by") or {}).get("values") or {}).get("state")
+        row = placed._row(e, 1)
         rows.append(
             {
                 "id": e["id"],
-                "tile": _tile_key(e),
-                "edge": e.get("edge"),
+                "tile": row["tile"],
+                "wall": e["wall"],
                 "type": e["type"],
-                # the rule set's value, else what the standard victim of that id assigns
-                "state": facts.get("state")
-                or assigned
-                or et.MAZE_VICTIM_VALUES.get(e["type"], {}).get("state"),
-                "linear": _tile_key(e) in linear,
+                "name": element_type["name"],
+                "input": (element_type["link"] or {}).get("input"),
+                "values": row["values"],
+                "state": row["values"].get("state") or row["facts"].get("state"),
+                "linear": row["tile"] in placed._kinds,
             }
         )
     return rows

@@ -1,19 +1,21 @@
 """From what a judge entered (judge log v2) to the run values of a rule graph.
 
-Driven only by the layout: ``layout["inputs"][node id]`` says how each graph input is filled and
-``layout["element_types"]`` what a placed element is worth. Per input kind:
+Driven by the layout (``layout["inputs"][node id]`` says how each graph input is filled) and the
+element types the map embeds (a type's ``link`` names the input it feeds and the values it fixes;
+:class:`rescue.judge.rows.Placed`). Per input kind:
 
-* **ticks** (entered on the map): one ``{"done"}`` row per placed element of the entry's types, in
-  path (Line) or cell key (Maze) order, a weighted item (obstacle, ramp, ...) repeated per copy; the
-  entry is ``{element id: done}``. Entered in the panel: a list of done flags.
+* **ticks** (entered on the map): one ``{"done"}`` row per placement that feeds the input, in
+  path (Line) or tile order (Maze), a weighted input (obstacle, ...) repeated per copy; the entry is
+  ``{row id: done}``. Entered in the panel: a list of done flags.
 * **tick**, **count**, **capped**: the entered value (a flow tick is entered like a panel one: the
   Start page's Advance writes it). A derived count (``lops_total``, ``lops_evac``, ``live_victims``)
   comes from the other entries and the map. **time**: the clock's seconds.
 * **list**: rows by the entry's row source, ``stretches`` (``cp:N``) and ``last_stretch`` (``last``)
-  from :func:`rescue.judge.rows.line_stretches`, ``element`` one row per placed element of the types
-  (Maze victims, blue tiles, the organizer's own types), ``added`` the entered list. A field is
-  ``map`` (from the map: the element type's values, the walls' linear / floating, the tiles of a
-  stretch), ``map-computed`` or ``judge`` / ``judge-on-map`` (entered, by row id).
+  from :func:`rescue.judge.rows.line_stretches`, ``element`` one row per placement that feeds the
+  input (Maze victims, blue tiles, the organizer's own types), ``added`` the entered list. A field is
+  ``map`` (from the map: the type's link values, the placement's attributes or rings, the tiles of a
+  stretch), ``map-computed`` (the walls' linear / floating) or ``judge`` / ``judge-on-map`` (entered,
+  by row id).
 
 Every entry is checked while it is read: an unknown input, element or row id, a wrong kind of value
 or one outside its limits raises :class:`InvalidJudgeLog`. The controls' rules apply to the judge's
@@ -27,8 +29,6 @@ from rescue.judge.log import InvalidJudgeLog, bounds, field_bounds, number
 from rescue.judge.rows import Placed, line_stretches
 from rescue.maps import model as map_model
 from rescue.rules.graph.catalogue import list_fields
-from rescue.rules.layout import element_types as et
-from rescue.rules.layout import model
 from rescue.rules.layout.starter import INPUT_TYPES
 
 #: What a layout's ``limit`` names (``map.<count>``) in the map's ``victims``.
@@ -49,13 +49,11 @@ class _Reader:
     def __init__(self, layout, graph, definition, inputs, controls, entry):
         self.layout, self.definition = layout, definition or {}
         self.nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
-        self.types = model.element_types(layout)
         self.inputs = inputs
         self.effects = controls_module.derive(layout, controls or {})
         self.entry = entry
-        league = graph.get("league", "")
         self.placed = Placed(
-            league, self.definition, et.types_in_force(league, self.types), entry=entry
+            graph.get("league", ""), self.definition, layout.get("inputs") or {}, entry=entry
         )
         self._stretches = None
         self.lops: dict[str, int] = {}  # row id -> lack of progress, for the derived counts
@@ -73,11 +71,10 @@ class _Reader:
         if entry.get("enter") != "map":
             return [{"done": _bool(done)} for done in _container(raw, list)]
         given, known, rows = _container(raw, dict), set(), []
-        for type_id in entry.get("types") or []:
-            for element in self.placed.of(self.types[type_id]) if type_id in self.types else ():
-                known.add(element["id"])
-                done = _bool(given.get(element["id"], False))
-                rows += [{"done": done} for _ in range(element["weight"])]
+        for element in self.placed.of_input(node_id):
+            known.add(element["id"])
+            done = _bool(given.get(element["id"], False))
+            rows += [{"done": done} for _ in range(element["weight"])]
         if not given.keys() <= known:
             raise InvalidJudgeLog
         return rows
@@ -93,47 +90,40 @@ class _Reader:
             return self._added(node["id"], entry, _container(raw, list), fields, sides)
         given = _container(raw, dict)
         out, known = [], set()
-        for row, element_type in self._base_rows(source, entry):
+        for row in self._base_rows(node["id"], source):
             known.add(row["id"])
             judged = _container(given.get(row["id"]), dict)
             if not judged.keys() <= fields.keys():
                 raise InvalidJudgeLog
-            out.append(self._row(node["id"], row, element_type, judged, fields, sides))
+            out.append(self._row(node["id"], row, judged, fields, sides))
             if source != "element" and "lop" in out[-1]:
                 self.lops[row["id"]] = out[-1]["lop"]
         if not given.keys() <= known:
             raise InvalidJudgeLog
         return out
 
-    def _base_rows(self, source, entry):
-        if source == "stretches":
+    def _base_rows(self, node_id, source):
+        if source in ("stretches", "last_stretch"):
+            last = source == "last_stretch"
             return [
-                ({**r, "facts": {"tiles": r["tiles"]}}, None)
+                {**r, "tile": None, "values": {}, "facts": {"tiles": r["tiles"]}}
                 for r in self.stretches
-                if r["id"] != "last"
+                if (r["id"] == "last") == last
             ]
-        if source == "last_stretch":
-            return [
-                ({**r, "facts": {"tiles": r["tiles"]}}, None)
-                for r in self.stretches
-                if r["id"] == "last"
-            ]
-        return [
-            (row, self.types[type_id])
-            for type_id in entry.get("types") or []
-            if type_id in self.types
-            for row in self.placed.of(self.types[type_id])
-        ]
+        return self.placed.of_input(node_id)
 
-    def _row(self, node_id, row, element_type, judged, fields, sides):
+    def _row(self, node_id, row, judged, fields, sides):
         out = {}
-        values = ((element_type or {}).get("scored_by") or {}).get("values") or {}
         for key, side in sides.items():
             if side in ("map", "map-computed"):
-                if key in values:
-                    out[key] = values[key]
+                if key in row["values"]:
+                    out[key] = row["values"][key]
                 elif key in row["facts"]:
                     out[key] = row["facts"][key]
+                elif side == "map-computed" and row["tile"] is not None:
+                    computed = self.placed.computed(key, row["tile"])
+                    if computed is not None:
+                        out[key] = computed
             else:
                 out[key] = self._judged(node_id, row["id"], key, fields[key], judged.get(key))
         return out
@@ -205,7 +195,7 @@ def row_ids(layout: dict, graph: dict, definition: dict | None, *, entry: bool =
     for node_id, node in reader.nodes.items():
         spec = (layout.get("inputs") or {}).get(node_id) or {}
         if node["type"] == "list" and spec.get("rows") not in (None, "added"):
-            out[node_id] = [row["id"] for row, _ in reader._base_rows(spec["rows"], spec)]
+            out[node_id] = [row["id"] for row in reader._base_rows(node_id, spec["rows"])]
     return out
 
 

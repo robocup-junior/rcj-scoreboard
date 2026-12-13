@@ -4,6 +4,7 @@
 import json
 
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
+from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.rules import library
 from rescue.rules.models import RescueStageRules
@@ -30,20 +31,30 @@ def _editor_post_data(definition, **overrides):
 
 
 def maze_document(*, size=(3, 1, 1), start=(0, 0, 0), walls=(), placed=(), tiles=(), **extra):
-    """A Maze map document (``rcj-rescue-map``) with every tile open to its neighbours.
+    """A Maze map document (``rcj-rescue-map``) with every tile open to its neighbours. It embeds the
+    library's seed types of the Maze league.
 
-    ``walls``: ``(x, y, z, "north" | "west")``; ``placed``: ``(type, x, y, z[, edge[, attrs]])``;
-    ``tiles``: ``(x, y, z, stairs_to)``."""
+    ``walls``: ``(x, y, z, "north" | "west")``; ``placed``: ``(type, x, y, z[, wall[, attrs]])``;
+    ``tiles``: ``(x, y, z, floor)`` floor changes."""
     elements = []
     for type_, x, y, z, *more in placed:
-        edge, attrs, *_ = [*more, None, None]
+        wall, attrs, *_ = [*more, None, None]
         elements.append(
             {
-                "id": f"{type_}@{x},{y},{z}#{edge or 0}",
+                "id": f"{type_}@{x},{y},{z}#{wall or 0}",
                 "type": type_,
                 "tile": [x, y, z],
-                **({"edge": edge} if edge else {}),
+                **({"wall": wall} if wall else {}),
                 "attrs": attrs or {},
+            }
+        )
+    for x, y, z, floor in tiles:
+        elements.append(
+            {
+                "id": f"floor_change@{x},{y},{z}#0",
+                "type": "floor_change",
+                "tile": [x, y, z],
+                "attrs": {"to": floor},
             }
         )
     return map_format.read(
@@ -55,7 +66,7 @@ def maze_document(*, size=(3, 1, 1), start=(0, 0, 0), walls=(), placed=(), tiles
             "finished": True,
             "size": dict(zip(("width", "length", "floors"), size, strict=True)),
             "start": dict(zip("xyz", start, strict=True)) if start else None,
-            "tiles": [dict(zip(("x", "y", "z", "stairs_to"), t, strict=True)) for t in tiles],
+            "types": list(seed_types("maze").values()),
             "walls": [dict(zip(("x", "y", "z", "side"), w, strict=True)) for w in walls],
             "elements": elements,
             **extra,

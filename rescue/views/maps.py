@@ -43,7 +43,6 @@ from rescue.views.map_elements import (
     line_builder_context,
     map_cards,
     maze_builder_context,
-    stage_types,
 )
 
 
@@ -197,7 +196,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     def _form(self, stage, *args, **kwargs):
         form = RescueMazeMapEditorForm if _is_maze_stage(stage) else RescueMapEditorForm
-        return form(*args, types=stage_types(stage), **kwargs)
+        return form(*args, **kwargs)
 
     def _template_name(self, stage):
         return f"rescue/{'maze' if _is_maze_stage(stage) else 'line'}_map_editor.html"
@@ -259,7 +258,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     def _elements_cards(self, request, stage, map_):
         raw = request.POST.get("definition_json") or ""
         try:
-            document = map_format.read(json.loads(raw), stage_types(stage))
+            document = map_format.read(json.loads(raw))
             cards = map_cards(stage, document, MAZE if _is_maze_stage(stage) else LINE)
         except map_format.MapFormatError as exc:
             return HttpResponse(str(exc), status=400)
@@ -341,9 +340,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be imported after a run has started.")
         else:
-            form = RescueMapImportForm(
-                request.POST, request.FILES, instance=map_, types=stage_types(stage)
-            )
+            form = RescueMapImportForm(request.POST, request.FILES, instance=map_)
             if not form.is_valid():
                 messages.error(
                     request, f"Could not import that file. {' '.join(form.errors.get('file', []))}"

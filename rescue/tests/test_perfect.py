@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from rescue.elements.seeds import seed_types
 from rescue.judge.perfect import MaximumScoreError, maximum_score, perfect_inputs
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
@@ -20,12 +21,12 @@ ENTRIES = {
 }
 
 
-def rule_set(name, definition=None, year=None):
+def rule_set(name, definition=None):
     entry = ENTRIES[name]
     return RescueRuleSet(
         definition=definition or entry["definition"],
         layout={},
-        year=year or entry["year"],
+        year=entry["year"],
         variant=entry["variant"],
         league_type=entry["league_type"],
     )
@@ -48,7 +49,7 @@ def line_map():
 
 def maze_map(*victims):
     elements = [
-        {"id": f"{t}@{x},0,0#north", "type": t, "tile": [x, 0, 0], "edge": "north", "attrs": a}
+        {"id": f"{t}@{x},0,0#north", "type": t, "tile": [x, 0, 0], "wall": "north", "attrs": a}
         for x, (t, a) in enumerate(victims)
     ] + [
         {"id": "blue@1,1,0#0", "type": "blue", "tile": [1, 1, 0], "attrs": {}},
@@ -61,6 +62,7 @@ def maze_map(*victims):
             "league": "maze",
             "size": {"width": 3, "length": 2, "floors": 1},
             "start": {"x": 0, "y": 0, "z": 0},
+            "types": list(seed_types("maze").values()),
             "elements": elements,
         }
     )
@@ -119,8 +121,8 @@ def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays
     assert maximum_score(rules, doc)["score"] == score_of(rules, doc, by_hand)
 
 
-def test_a_perfect_maze_2027_run_covers_smileys_and_cognitive_targets():
-    rules = rule_set("Rescue Maze 2026/2027", year=2027)
+def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
+    rules = rule_set("Rescue Maze 2026/2027")
     doc = maze_map(("smiley", {"state": "harmed"}), ("smiley", {"state": "stable"}))
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
     kits = {k: v["kits"] for k, v in log["inputs"]["in_victims"].items()}
@@ -156,7 +158,8 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
         },
     ]
     with_cone, plain = rule_set("Rescue Line 2026", graph), rule_set("Rescue Line 2026")
-    doc = line_doc(["h* h goal"], {(1, 0): {"marker_in_cone": 1}})
+    cone = {"id": "cone", "name": "Cone", "placement": "icon", "link": {"input": "in_cone"}}
+    doc = line_doc(["h* h goal"], {(1, 0): {"cone": 1}}, extra_types=[cone])
     extra = maximum_score(with_cone, doc)["score"] - maximum_score(plain, doc)["score"]
     assert extra == 10  # 7 points, times the 1.4 of the evacuated live victim
 

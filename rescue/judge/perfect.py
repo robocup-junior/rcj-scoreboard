@@ -26,8 +26,6 @@ from rescue.judge.values import build_values, map_count, row_ids
 from rescue.rules.graph.catalogue import list_fields
 from rescue.rules.graph.evaluate import NodeError, evaluate
 from rescue.rules.graph.model import GraphFormatError
-from rescue.rules.layout import element_types as et
-from rescue.rules.layout import model
 from rescue.rules.layout.starter import INPUT_TYPES
 
 #: The most a judge-entered count is tried up to (the rules cap far below it: 2 rescue kits, 4 tries).
@@ -39,13 +37,8 @@ class MaximumScoreError(Exception):
     """The rule graph cannot score the perfect run (a node errors, or the layout does not fit)."""
 
 
-def _ticks(placed: Placed, types: dict, spec: dict) -> dict:
-    return {
-        row["id"]: True
-        for type_id in spec.get("types") or ()
-        if type_id in types
-        for row in placed.of(types[type_id])
-    }
+def _ticks(placed: Placed, node_id: str) -> dict:
+    return {row["id"]: True for row in placed.of_input(node_id)}
 
 
 def _list_entry(spec: dict, node: dict, ids: list[str] | None, doc: dict):
@@ -70,8 +63,7 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
     map) under the rule ``graph`` and its ``layout``. ``entry``: Line Entry. Raises
     :class:`MaximumScoreError` when the layout does not fit the graph or the map."""
     league = graph.get("league", "")
-    types = model.element_types(layout)
-    placed = Placed(league, doc, et.types_in_force(league, types), entry=entry)
+    placed = Placed(league, doc, layout.get("inputs") or {}, entry=entry)
     nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
     try:
         ids = row_ids(layout, graph, doc, entry=entry)
@@ -82,7 +74,7 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
                 continue
             match node["type"]:
                 case "ticks" | "tick" if enter == "map":
-                    inputs[node_id] = _ticks(placed, types, spec)
+                    inputs[node_id] = _ticks(placed, node_id)
                 case "tick" if enter in ("panel", "flow"):
                     inputs[node_id] = True
                 case "count" | "capped" if enter == "panel":

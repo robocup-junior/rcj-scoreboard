@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from rescue.elements.schema import effect
 from rescue.maps import elements
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
@@ -21,14 +22,13 @@ from rescue.maps.path_checks import line_path_problems
 from rescue.maps.rings import rings_state
 from rescue.maps.tile_library import sets
 from rescue.rules.layout import check as layout_check
-from rescue.rules.layout import model
-from rescue.rules.layout.check import MUST, NOTE, TODO
+from rescue.rules.layout.check import ELEMENT_INPUTS, MUST, NOTE, TODO
 
 RULES_TODO = "rules-todo"
 
-#: Rule 4.4.6.1: a victim may not hang on or next to these tiles (by standard type id; the types'
-#: ``no_entry`` flag adds the rule set's own, such as the black tile).
-VICTIM_FORBIDDEN_ON = ("blue", "red", "steps", "ramp", "speedbump")
+#: Rule 4.4.6.1: a victim may not hang on or next to these tiles (by the library's type id; a type
+#: with the ``no_entry`` effect, such as the black tile, is added by what it does).
+VICTIM_FORBIDDEN_ON = ("blue", "red", "stair", "ramp", "speedbump")
 _ACROSS = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
 _ORDER = {MUST: 0, TODO: 1, NOTE: 2}
 
@@ -51,21 +51,23 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-def _removed_inputs(types, graph: dict, placed) -> list[MapProblem]:
-    """A Note for each placed type whose input left the rules (``placed(type)``: its placements)."""
-    inputs = {n["id"] for n in graph["nodes"]}
+def _removed_inputs(doc: dict, graph: dict) -> list[MapProblem]:
+    """A Note for each embedded type placed on the map whose input is not an element input of the
+    rules (it left the rules, or the rule set is another one): it scores nothing there."""
+    inputs = {n["id"] for n in graph["nodes"] if n.get("type") in ELEMENT_INPUTS}
     found = []
-    for t in types:
-        scored = t.get("scored_by")
-        if scored and scored["input"] not in inputs and (here := placed(t)):
+    for t in doc["types"]:
+        link = t["link"]
+        here = map_model.elements_of(doc, t["id"])
+        if link and link["input"] not in inputs and here:
             found.append(
                 MapProblem(
                     NOTE,
                     "input-removed",
-                    f"{t['name']} is placed {_plural(len(here), 'time')}, but its input was "
-                    "removed from the rules: it scores nothing.",
+                    f"{t['name']} is placed {_plural(len(here), 'time')}, but its input is not in "
+                    "the rules: it scores nothing.",
                     tile=_key_of(here[0]["tile"]),
-                    element=here[0].get("id", ""),
+                    element=here[0]["id"],
                 )
             )
     return found
@@ -108,20 +110,20 @@ def _has_wall(doc: dict, walls, x: int, y: int, z: int, side: str) -> bool:
     dx, dy = _ACROSS[side]
     nx, ny = x + dx, y + dy
     width, length, _floors = map_model.size(doc)
-    if not (0 <= nx < width and 0 <= ny < length):
-        return True  # the border
+    if not (0 <= nx < width and 0 <= ny < length) or [nx, ny] in doc["holes"]:
+        return True  # the border, and the edge along a hole
     if side in ("north", "west"):
         return (side, x, y, z) in walls
     return ("north" if side == "south" else "west", nx, ny, z) in walls
 
 
-def _kind_of(doc_tiles: dict, types: dict, holds: dict, spot: tuple) -> str | None:
+def _kind_of(changes: dict, types: dict, holds: dict, spot: tuple) -> str | None:
     """What at ``spot`` a victim may not hang on, as words, or None."""
     for type_id in holds.get(spot, ()):
         t = types.get(type_id) or {}
-        if (t.get("flags") or {}).get("no_entry") or type_id in VICTIM_FORBIDDEN_ON:
+        if effect(t, "no_entry") or type_id in VICTIM_FORBIDDEN_ON:
             return f"a {str(t.get('name') or type_id).lower()}"
-    if spot in doc_tiles:
+    if spot in changes:
         return "a tile that changes floor"
     return None
 
@@ -131,22 +133,22 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
     holds: dict[tuple, list[str]] = {}
     for e in doc["elements"]:
         holds.setdefault(tuple(e["tile"]), []).append(e["type"])
-    stairs = {(t["x"], t["y"], t["z"]) for t in doc["tiles"]}
+    changes = map_model.floor_links(doc)
     found = []
     for e in map_model.ordered(doc["elements"]):
-        t = types.get(e["type"])
-        if t is None or t.get("place") != "edge":
+        t = types[e["type"]]
+        if t["placement"] != "wall":
             continue
         x, y, z = e["tile"]
-        side = e.get("edge")
+        side = e["wall"]
         name = f"{t['name']} on {_tile_label(x, y, z)}"
         key = map_model.key(x, y, z)
         reasons, tiles = [], [key]
-        if (own := _kind_of(stairs, types, holds, (x, y, z))) is not None:
+        if (own := _kind_of(changes, types, holds, (x, y, z))) is not None:
             reasons.append(f"is on {own}")
-        dx, dy = _ACROSS.get(side, (0, 0))
+        dx, dy = _ACROSS[side]
         across = (x + dx, y + dy, z)
-        if side in _ACROSS and (beyond := _kind_of(stairs, types, holds, across)) is not None:
+        if (beyond := _kind_of(changes, types, holds, across)) is not None:
             reasons.append(f"hangs next to {beyond} on {_tile_label(*across)}")
             tiles.append(map_model.key(*across))
         if reasons:
@@ -160,7 +162,7 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
                     tiles=tuple(tiles),
                 )
             )
-        if side not in _ACROSS or not _has_wall(doc, walls, x, y, z, side):
+        if not _has_wall(doc, walls, x, y, z, side):
             found.append(
                 MapProblem(
                     MUST,
@@ -174,24 +176,30 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
     return found
 
 
-def _rings_attribute(element_type: dict) -> dict | None:
-    return next((a for a in element_type.get("attributes") or [] if a.get("kind") == "rings"), None)
+def _rings_field(element_type: dict) -> dict | None:
+    return next((f for f in element_type["fields"] if f["kind"] == "rings"), None)
 
 
 def _cognitive(doc: dict, types: dict) -> list[MapProblem]:
+    """The state of a cognitive target is its rings' (D70): rings that are no full pattern, a stored
+    state that is not what they make, and rings that make no state unless the target says fake."""
     found = []
     for e in doc["elements"]:
-        attr = _rings_attribute(types.get(e["type"]) or {})
-        if attr is None:
+        field = _rings_field(types[e["type"]])
+        if field is None:
             continue
-        rule, key = attr["rings"], map_model.tile_key(e["tile"])
-        read = rings_state(e["attrs"].get(attr["key"]), rule)
-        state = e["attrs"].get(attr.get("decides") or "state")
+        rule, key = field["rings"], map_model.tile_key(e["tile"])
+        read = rings_state(e["attrs"].get(field["key"]), rule)
+        stored = e["attrs"].get(field.get("decides") or "state")
         where = f"{types[e['type']]['name']} on {_tile_label(*e['tile'])}"
         if read is None:
-            message = f"{where} has no full pattern of {rule.get('count', 5)} rings."
-        elif state is not None and state != read:
-            message = f"{where} says it is {state}, but its rings make it {read}."
+            message = f"{where} has no full pattern of {rule['count']} rings."
+        elif stored is not None and stored != read:
+            message = f"{where} says it is {stored}, but its rings make it {read}."
+        elif read == rule["other"] and stored != read:
+            message = (
+                f"{where} has rings that make no state: mark it {read} on purpose, or change them."
+            )
         else:
             continue
         found.append(
@@ -205,14 +213,14 @@ def _entry(doc: dict, types: dict) -> list[MapProblem]:
         return []
     found = []
     for e in map_model.ordered(doc["elements"]):
-        t = types.get(e["type"]) or {}
-        if e["type"] in elements.ENTRY_REFUSED or t.get("place") == "edge":
+        t = types[e["type"]]
+        if e["type"] in elements.ENTRY_REFUSED or t["placement"] == "wall":
             key = map_model.tile_key(e["tile"])
             found.append(
                 MapProblem(
                     MUST,
                     "entry-refused",
-                    f"{t.get('name', e['type'])} on {_tile_label(*e['tile'])} is not allowed in "
+                    f"{t['name']} on {_tile_label(*e['tile'])} is not allowed in "
                     "Rescue Maze Entry.",
                     tile=key,
                     element=e["id"],
@@ -223,7 +231,7 @@ def _entry(doc: dict, types: dict) -> list[MapProblem]:
 
 
 def _unreachable(doc: dict, types: dict) -> list[MapProblem]:
-    reachable = analyse(doc, types).reachable
+    reachable = analyse(doc).reachable
     lost = [
         key
         for key in (map_model.key(*spot) for spot in map_model.maze_tiles(doc))
@@ -243,9 +251,10 @@ def _unreachable(doc: dict, types: dict) -> list[MapProblem]:
     ]
 
 
-def check_maze(doc: dict, types: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
+def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
     """The problems of a Maze map document, Must fix first, each group in the order found.
-    ``types``: the element types in force; ``layout`` and ``graph``: the stage's rules, or None."""
+    ``layout`` and ``graph``: the stage's rules, or None."""
+    types = map_model.types(doc)
     if doc["start"] is None:
         found = [
             MapProblem(
@@ -258,24 +267,7 @@ def check_maze(doc: dict, types: dict, layout: dict | None, graph: dict | None) 
         found = _unreachable(doc, types)
     found += _victims(doc, types) + _cognitive(doc, types) + _entry(doc, types)
     if layout is not None and graph is not None:
-        for e in doc["elements"]:
-            if e["type"] not in types:
-                key = map_model.tile_key(e["tile"])
-                found.append(
-                    MapProblem(
-                        MUST,
-                        "unknown-type",
-                        f"Element {e['id']} is of a type the rules do not have, so the judge can't enter it.",
-                        tile=key,
-                        element=e["id"],
-                        tiles=(key,),
-                    )
-                )
-        found += _removed_inputs(
-            model.element_types(layout).values(),
-            graph,
-            lambda t: map_model.elements_of(doc, t["id"]),
-        )
+        found += _removed_inputs(doc, graph)
         found += _rules_todo(layout, graph)
     return _sorted(found)
 
@@ -326,33 +318,14 @@ def _unavailable(doc: dict, layout: dict) -> list[MapProblem]:
     return found
 
 
-def _line_with_layout(doc: dict, types: dict, layout: dict, graph: dict) -> list[MapProblem]:
-    found = []
-    for e in doc["elements"]:
-        if e["type"] not in types:
-            key = map_model.tile_key(e["tile"])
-            found.append(
-                MapProblem(
-                    MUST,
-                    "unknown-type",
-                    f"Element {e['id']} is of a type the rules do not have, so the judge can't enter it.",
-                    tile=key,
-                    element=e["id"],
-                    tiles=(key,),
-                )
-            )
-    found += _removed_inputs(
-        model.element_types(layout).values(),
-        graph,
-        lambda t: map_model.elements_of(doc, t["id"]),
-    )
-    return found + _unavailable(doc, layout) + _rules_todo(layout, graph)
+def _line_with_layout(doc: dict, layout: dict, graph: dict) -> list[MapProblem]:
+    return _removed_inputs(doc, graph) + _unavailable(doc, layout) + _rules_todo(layout, graph)
 
 
-def check_line(doc: dict, types: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
+def check_line(doc: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
     """The problems of a Line map document, Must fix first: no start tile, the route (the path
     checks), the victims of the last stretch and what the rules and the tile set do not have."""
     found = _geometry(doc) + line_path_problems(doc)
     if layout is not None and graph is not None:
-        found += _line_victims(doc, layout) + _line_with_layout(doc, types, layout, graph)
+        found += _line_victims(doc, layout) + _line_with_layout(doc, layout, graph)
     return _sorted(found)

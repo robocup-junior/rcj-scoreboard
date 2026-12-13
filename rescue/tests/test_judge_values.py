@@ -158,25 +158,19 @@ def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_fro
     ]
 
 
-def test_a_type_that_declares_no_tile_kind_gives_its_row_no_tile_field():
+def test_a_victims_list_without_a_tile_field_gets_no_tile_kind():
     layout = layout_of(MAZE)
-    for t in layout["element_types"]:
-        t["attributes"] = [a for a in t["attributes"] if a["kind"] != "computed"]
+    del layout["inputs"]["in_victims"]["fields"]["tile"]
     definition = maze_map({"1,1,0": {"victims": {"top": "phi"}}})
     (row,) = build_values(layout, MAZE, definition, {})["in_victims"]
     assert "tile" not in row and row["state"] == "harmed"
 
 
 def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
-    layout = RescueRuleSet(definition=MAZE, layout={}, year=2027).effective_layout()
-    assert [t["id"] for t in layout["element_types"] if t["place"] == "edge"] == [
-        "smiley",
-        "cognitive",
-    ]
     definition = maze_map({"1,1,0": {"victims": {"top": "smiley"}}})
     victim = next(e for e in definition["elements"] if e["type"] == "smiley")
     victim["attrs"]["state"] = "unharmed"
-    (row,) = build_values(layout, MAZE, definition, {})["in_victims"]
+    (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
     assert (row["type"], row["state"]) == ("smiley", "unharmed")
 
 
@@ -212,45 +206,56 @@ def test_an_entry_that_does_not_fit_the_map_or_its_limits_is_refused(
 # --- element types the organizer adds --------------------------------------------------------
 
 
-def test_a_marker_element_of_an_extra_ticks_input_puts_a_row_per_placed_element():
+TUNNEL = {"id": "tunnel", "name": "Tunnel", "placement": "icon", "link": {"input": "in_tunnel"}}
+PLAIN = {"id": "plain", "name": "Plain", "placement": "icon"}  # linked to nothing: no row
+
+
+def test_a_type_linked_to_an_extra_ticks_input_puts_a_row_per_placed_element():
     b = GraphBuilder("line", "Tunnels")
     b.add("in_tunnel", "ticks", "Tunnel")
-    definition = {
-        **map_format.empty("line"),
-        "elements": [
-            {"id": f"{t}@{x},0,0#0", "type": t, "tile": [x, 0, 0], "attrs": {}}
-            for t, x in (("marker_in_tunnel", 0), ("marker_in_tunnel", 1), ("other", 1))
-        ],
-    }
+    definition = map_format.read(
+        {
+            **map_format.empty("line"),
+            "types": [TUNNEL, PLAIN],
+            "elements": [
+                {"id": f"{t}@{x},0,0#0", "type": t, "tile": [x, 0, 0], "attrs": {}}
+                for t, x in (("tunnel", 0), ("tunnel", 1), ("plain", 1))
+            ],
+        }
+    )
     values = build_values(
-        layout_of(b.graph), b.graph, definition, {"in_tunnel": {"marker_in_tunnel@1,0,0#0": True}}
+        layout_of(b.graph), b.graph, definition, {"in_tunnel": {"tunnel@1,0,0#0": True}}
     )
     assert values["in_tunnel"] == [{"done": False}, {"done": True}]
 
 
-def test_a_type_that_assigns_values_to_a_victims_row_makes_rows_of_its_placed_elements():
-    layout = layout_of(MAZE)
-    layout["element_types"].append(
-        {
-            "id": "tau",
-            "name": "TAU victim",
-            "place": "edge",
-            "store": {"kind": "element"},
-            "scored_by": {"input": "in_victims", "values": {"type": "smiley", "state": "stable"}},
-            "attributes": [
-                {"key": "tile_kind", "kind": "computed", "source": "computed:tile_kind"}
-            ],
-            "enter": "map",
-        }
-    )
-    layout["inputs"]["in_victims"]["types"].append("tau")
+def test_a_type_that_fixes_values_of_a_victims_row_makes_rows_of_its_placed_elements():
+    tau = {
+        "id": "tau",
+        "name": "TAU victim",
+        "placement": "wall",
+        "link": {"input": "in_victims", "values": {"type": "smiley", "state": "stable"}},
+    }
     # a 5 x 5 maze: the middle (5, 5) floats and the tile beside the border (9, 5) is linear
     definition = maze_map({"5,5,0": {"victims": {"top": "phi"}}}, size=5)
-    definition["elements"].append(
-        {"id": "tau@4,2,0#north", "type": "tau", "tile": [4, 2, 0], "edge": "north", "attrs": {}}
+    definition = map_format.read(
+        {
+            **definition,
+            "types": [*definition["types"], tau],
+            "elements": [
+                *definition["elements"],
+                {
+                    "id": "tau@4,2,0#north",
+                    "type": "tau",
+                    "tile": [4, 2, 0],
+                    "wall": "north",
+                    "attrs": {},
+                },
+            ],
+        }
     )
     inputs = {"in_victims": {"tau@4,2,0#north": {"scored": True}}}
-    rows = build_values(layout, MAZE, definition, inputs)["in_victims"]
+    rows = build_values(layout_of(MAZE), MAZE, definition, inputs)["in_victims"]
     assert [(r["type"], r["state"], r["tile"], r["scored"]) for r in rows] == [
         ("smiley", "harmed", "floating", False),  # the phi of the middle tile
         ("smiley", "stable", "linear", True),  # the tau element beside the border
@@ -330,7 +335,11 @@ def line_definition(rng, entry):
         name = "s{}{}{}".format(*counts)  # a design is its counts
         designs[name] = {
             "paths": {"west": "east", "east": "west"},
-            "attrs": dict(zip(("gap", "intersection", "seesaw"), counts, strict=True)),
+            "links": [
+                {"input": f"in_{kind}", "count": n}
+                for kind, n in zip(("gap", "intersection", "seesaw"), counts, strict=True)
+                if n
+            ],
         }
         things = {
             "obstacle": rng.choice([0, 0, 1, 2]),
@@ -355,6 +364,10 @@ def line_run(rng, definition, entry, graph):
     visit_of = {
         p["n"]: (map_model.tile_key(p["tile"]), d)
         for p, d in zip(passages, line_route.directions(passages), strict=True)
+    }
+    row_of = {  # the item names of the old path and the rows of the new one
+        step["index"]: {it["item"]: it for it in step["items"]}
+        for step in map_model.line_path(definition, entry=entry)
     }
     done = {
         str(step["index"]): [it["item"] for it in step["items"] if rng.random() < 0.5]
@@ -381,7 +394,10 @@ def line_run(rng, definition, entry, graph):
         key, visit = visit_of[int(position)]
         for name in names:
             if name != "checkpoint":
-                inputs.setdefault(f"in_{name}", {})[f"{name}@{key}#{visit}"] = True
+                item = row_of[int(position)][name]
+                inputs.setdefault(item["input"], {})[
+                    f"{item['type'] or item['input']}@{key}#{visit}"
+                ] = True
     reached, last = {}, 0
     for step in path:
         for it in step["items"]:
@@ -485,7 +501,8 @@ def maze_run(rng, definition):
         ):
             if t.get(flag):
                 events[f"scored_{flag}"] = rng.random() < 0.5
-                inputs.setdefault(node, {})[f"{flag}@{own(key)}#0"] = events[f"scored_{flag}"]
+                kind = "stair" if flag == "steps" else flag  # the library's id for it
+                inputs.setdefault(node, {})[f"{kind}@{own(key)}#0"] = events[f"scored_{flag}"]
         if t.get("blue"):
             events["blue_visits"] = rng.randint(0, 3)
             inputs.setdefault("in_blue", {})[f"blue@{own(key)}#0"] = {

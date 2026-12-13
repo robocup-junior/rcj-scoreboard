@@ -1,5 +1,6 @@
-"""Placing on a Maze map document. The cases are shared with the browser's twin
-(``static/js/rescue_map_model.js``, run in ``tests/browser/test_rescue_map_builder.py``)."""
+"""Placing on a map document (``rescue/maps/maze_placement.py``): walls and the border (holes too),
+element types and elements, floor changes, the start tile. The cases are in
+``fixtures/maze_placement.json`` for the editor core's browser twin to answer the same way."""
 
 import copy
 import json
@@ -9,17 +10,15 @@ import pytest
 
 from rescue.maps import maze_placement as placement
 from rescue.maps.elements import PlacementError
-from rescue.rules.layout.element_types import standard_types
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "maze_placement.json").read_text("utf-8"))[
     "cases"
 ]
-TYPES = standard_types("maze")
 OPS = {
-    "place": lambda d, *a: placement.place(d, TYPES, *a),
-    "remove": lambda d, *a: placement.remove(d, TYPES, *a),
-    "set_start": lambda d, *a: placement.set_start(d, TYPES, *a),
-    "set_stairs": placement.set_stairs,
+    "place": placement.place,
+    "remove": placement.remove,
+    "set_start": placement.set_start,
+    "set_floor_change": placement.set_floor_change,
     "set_wall": placement.set_wall,
 }
 

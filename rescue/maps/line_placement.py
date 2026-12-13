@@ -1,41 +1,26 @@
-"""Placing on a Line map document: tiles from the tile set, turning them, floor changes, elements,
-the start and restart tiles, and the evacuation zone's walls.
+"""Placing on a Line map document: tiles from the tile set, turning and mirroring them, elements,
+floor changes, the start and restart tiles, and the evacuation zone's walls.
 
 Every function edits a document (:mod:`rescue.maps.format`) in place and raises
-:class:`rescue.maps.elements.PlacementError` with the sentence the builder shows.
-``static/js/rescue_line_model.js`` does the same in the browser;
-``rescue/tests/fixtures/line_placement.json`` holds cases both must answer the same way.
+:class:`rescue.maps.elements.PlacementError` with the sentence the builder shows. Elements and floor
+changes are placed with :mod:`rescue.maps.maze_placement` (``place``, ``set_floor_change``) like on a
+Maze map; this module adds what only a Line map has.
 
-A **palette design** is what the builder offers from the tile set: ``{id, image, paths, attrs, zone,
-goal?, name?, drawing?}`` (``id`` the key the document's ``tile_set.designs`` keeps it under). Placing
-a tile copies the design into the document, so a map file carries every design its tiles use. What a
-type is (a count, a flag, a picture's own attribute) comes from the element types in force, never
-from a type's name.
+A **palette design** is what the builder offers from the tile set: a design as
+:func:`rescue.maps.format.canonical_design` reads it, ``id`` the key the document's
+``tile_set.designs`` keeps it under. Placing a tile copies the design into the document, so a map
+file carries every design its tiles use.
 """
 
 from __future__ import annotations
 
 from rescue.maps import format as map_format
 from rescue.maps.elements import PlacementError
-from rescue.maps.maze_placement import canonical_edge, default_attrs, is_border
+from rescue.maps.maze_placement import canonical_edge, is_border, spot_of
 
 SIDES = map_format.SIDES
 _DELTA = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
-#: What a design carries into a map's file.
-DESIGN_KEYS = ("image", "paths", "attrs", "zone", "goal", "name", "drawing")
 MAX_COUNT = 99
-
-
-def _inside(doc: dict, x: int, y: int, z: int) -> bool:
-    size = doc["size"]
-    return 0 <= x < size["width"] and 0 <= y < size["length"] and 0 <= z < size["floors"]
-
-
-def _spot(doc: dict, tile) -> tuple[int, int, int]:
-    x, y, z = tile
-    if not _inside(doc, x, y, z):
-        raise PlacementError("That is not a tile of this map.")
-    return x, y, z
 
 
 def tile_at(doc: dict, tile) -> dict | None:
@@ -44,7 +29,7 @@ def tile_at(doc: dict, tile) -> dict | None:
 
 
 def _existing(doc: dict, tile) -> dict:
-    found = tile_at(doc, _spot(doc, tile))
+    found = tile_at(doc, spot_of(doc, tile))
     if found is None:
         raise PlacementError("Place a tile there first.")
     return found
@@ -57,15 +42,6 @@ def is_zone(doc: dict, tile) -> bool:
 
 
 # --- tiles ----------------------------------------------------------------------------------
-
-
-def _embedded(design: dict) -> dict:
-    out = {k: design[k] for k in DESIGN_KEYS if design.get(k) not in (None, "", {}, False)}
-    out.setdefault("image", "")
-    out.setdefault("paths", {})
-    out.setdefault("attrs", {})
-    out.setdefault("zone", False)
-    return out
 
 
 def _drop_orphan_walls(doc: dict) -> None:
@@ -86,34 +62,22 @@ def _prune_designs(doc: dict) -> None:
         del designs[key]
 
 
-def _blank_tile(x: int, y: int, z: int, design: str, rotation: int = 0) -> dict:
-    return {
-        "x": x,
-        "y": y,
-        "z": z,
-        "design": design,
-        "rotation": rotation,
-        "index": [],
-        "next": [],
-        "next_dir": [],
-        "level_up": None,
-        "level_down": None,
-        "evac_entrance": None,
-        "evac_exit": None,
-    }
-
-
 def place_tile(doc: dict, palette: dict, design_id: str, tile) -> dict:
     """Put the design ``design_id`` of ``palette`` on ``tile``. A tile already there is replaced and
-    keeps its turn, its floor changes and what is placed on it; a new tile is not turned."""
-    x, y, z = _spot(doc, tile)
+    keeps its turn, its mirror and what is placed on it; a new tile is neither turned nor mirrored."""
+    x, y, z = spot_of(doc, tile)
     design = palette.get(design_id)
     if design is None:
         raise PlacementError("That tile is not in the tile set.")
-    doc["tile_set"]["designs"][design_id] = _embedded(design)
+    try:
+        doc["tile_set"]["designs"][design_id] = map_format.canonical_design(design_id, design)
+    except map_format.MapFormatError as error:
+        raise PlacementError(str(error)) from error
     old = tile_at(doc, (x, y, z))
     if old is None:
-        doc["tiles"].append(_blank_tile(x, y, z, design_id))
+        doc["tiles"].append(
+            {"x": x, "y": y, "z": z, "design": design_id, "rotation": 0, "mirror": False}
+        )
         doc["tiles"].sort(key=lambda t: (t["z"], t["y"], t["x"]))
     else:
         old["design"] = design_id
@@ -129,10 +93,17 @@ def rotate_tile(doc: dict, tile, quarters: int = 1) -> int:
     return found["rotation"]
 
 
+def mirror_tile(doc: dict, tile) -> bool:
+    """Flip the tile left to right (before it is turned); whether it is mirrored now."""
+    found = _existing(doc, tile)
+    found["mirror"] = not found["mirror"]
+    return found["mirror"]
+
+
 def remove_tile(doc: dict, tile) -> None:
     """Take the tile off the map with what is placed on it, its start marks and the zone walls it
     carried."""
-    found = tile_at(doc, _spot(doc, tile))
+    found = tile_at(doc, spot_of(doc, tile))
     if found is None:
         raise PlacementError("There is no tile there.")
     spot = [found["x"], found["y"], found["z"]]
@@ -157,36 +128,12 @@ def clear_start(doc: dict, which: str = "start") -> None:
     doc[which] = None
 
 
-def set_level(doc: dict, tile, which: str, side: str | None) -> None:
-    """Make the tile lead up (``which`` ``up``) or down (``down``) a floor through ``side`` (None:
-    it does not). A side leads one way: the other direction gives it up."""
-    found = _existing(doc, tile)
-    if which not in ("up", "down"):
-        raise PlacementError("Choose up or down.")
-    if side is not None and side not in SIDES:
-        raise PlacementError("Choose a tile edge.")
-    if side is not None:
-        if which == "up" and found["z"] + 1 >= doc["size"]["floors"]:
-            raise PlacementError("There is no floor above.")
-        if which == "down" and found["z"] == 0:
-            raise PlacementError("There is no floor below.")
-        other = "level_down" if which == "up" else "level_up"
-        if found[other] == side:
-            found[other] = None
-    found[f"level_{which}"] = side
-
-
 # --- elements -------------------------------------------------------------------------------
 
 
-def _count_attribute(element_type: dict) -> dict | None:
+def _count_field(element_type: dict) -> dict | None:
     return next(
-        (
-            a
-            for a in element_type.get("attributes") or []
-            if a.get("key") == "count" and a.get("source") in (None, "map")
-        ),
-        None,
+        (f for f in element_type["fields"] if f["key"] == "count" and f["kind"] == "number"), None
     )
 
 
@@ -201,25 +148,22 @@ def _next_id(doc: dict, type_id: str, spot) -> str:
     return f"{base}{max(used) + 1 if used else 0}"
 
 
-def _here(doc: dict, type_id: str, spot) -> list[dict]:
-    return [e for e in doc["elements"] if e["type"] == type_id and e["tile"] == list(spot)]
+def place_element(doc: dict, type_id: str, tile) -> dict:
+    """Add one placement of ``type_id`` on the placed tile ``tile``. A type with a ``count`` field
+    counts up (an obstacle, a speed bump); any other type is placed once. A floor change goes
+    through :func:`rescue.maps.maze_placement.set_floor_change`."""
+    from rescue.maps import maze_placement as placing
 
-
-def place_element(doc: dict, types: dict, type_id: str, tile) -> dict:
-    """Add one placement of ``type_id`` on the placed tile ``tile``. A type with a ``count`` attribute
-    counts up (an obstacle, a speed bump); any other type is placed once."""
-    element_type = types.get(type_id)
+    element_type = placing.types_of(doc).get(type_id)
     if element_type is None:
         raise PlacementError("That element type is not known here.")
-    name, kind = element_type["name"], (element_type.get("store") or {}).get("kind")
-    if kind == "start":
+    if type_id == "start":
         raise PlacementError("Set the start tile with the Tile tool.")
-    if kind == "graphics":
-        raise PlacementError(f"{name} comes from the tile picture, not from a placement.")
-    spot = _spot(doc, tile)
+    name = element_type["name"]
+    spot = spot_of(doc, tile)
     _existing(doc, spot)
-    found = _here(doc, type_id, spot)
-    counted = _count_attribute(element_type)
+    found = [e for e in doc["elements"] if e["type"] == type_id and e["tile"] == list(spot)]
+    counted = _count_field(element_type)
     if found and counted is None:
         raise PlacementError(f"{name} is already placed there.")
     if found:
@@ -229,25 +173,32 @@ def place_element(doc: dict, types: dict, type_id: str, tile) -> dict:
             raise PlacementError(f"{name} can't be placed more often on one tile.")
         element["attrs"]["count"] = n + 1
         return element
-    element = {
-        "id": _next_id(doc, type_id, spot),
-        "type": type_id,
-        "tile": list(spot),
-        "attrs": default_attrs(element_type),
-    }
-    doc["elements"].append(element)
+    new_id = _next_id(doc, type_id, spot)
+    element = placing.place(doc, type_id, spot, _free_place(doc, element_type, spot))
+    element["id"] = new_id
     return element
 
 
-def remove_element(doc: dict, types: dict, type_id: str, tile) -> None:
+def _free_place(doc: dict, element_type: dict, spot) -> str | None:
+    """The first wall or corner of the tile not taken by an element, for a type placed on one."""
+    key = {"wall": SIDES, "corner": map_format.CORNERS}.get(element_type["placement"])
+    if key is None:
+        return None
+    taken = {e.get("wall") or e.get("corner") for e in doc["elements"] if e["tile"] == list(spot)}
+    return next((p for p in key if p not in taken), key[0])
+
+
+def remove_element(doc: dict, type_id: str, tile) -> None:
     """Take one placement of ``type_id`` off ``tile`` (a count goes down by one)."""
-    element_type = types.get(type_id) or {"name": type_id}
-    found = _here(doc, type_id, tile)
+    from rescue.maps import maze_placement as placing
+
+    element_type = placing.types_of(doc).get(type_id) or {"name": type_id, "fields": []}
+    found = [e for e in doc["elements"] if e["type"] == type_id and e["tile"] == list(tile)]
     if not found:
         raise PlacementError(f"There is no {element_type['name']} there.")
     element = found[-1]
     n = element["attrs"].get("count", 1)
-    if _count_attribute(element_type) and isinstance(n, int) and n > 1:
+    if _count_field(element_type) and isinstance(n, int) and n > 1:
         element["attrs"]["count"] = n - 1
     else:
         doc["elements"].remove(element)
@@ -269,7 +220,7 @@ def has_wall(doc: dict, x: int, y: int, z: int, side: str) -> bool:
 def set_wall(doc: dict, tile, side: str, on: bool) -> bool:
     """Set or clear the wall on the edge ``side`` of ``tile``; whether anything changed. A wall goes
     only on an edge that touches an evacuation-zone tile."""
-    x, y, z = _spot(doc, tile)
+    x, y, z = spot_of(doc, tile)
     if side not in SIDES:
         raise PlacementError("Choose a tile edge.")
     if is_border(doc, x, y, z, side):

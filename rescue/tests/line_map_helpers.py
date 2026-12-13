@@ -2,9 +2,11 @@
 
 ``line_doc(["h* h dead_w"])``: one row of three tiles, ``*`` marks the start tile and ``+`` the
 restart tile, ``.`` is no tile. ``elements`` puts things on tiles: ``{(x, y): {"obstacle": 1,
-"checkpoint": True}}``. The designs (rotation 0 everywhere) name the sides the line joins.
+"checkpoint": True}}``. The designs (rotation 0 everywhere) name the sides the line joins. The map
+embeds the library's seed types of the Line league (and ``extra_types``).
 """
 
+from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 
 DESIGNS = {
@@ -19,7 +21,7 @@ DESIGNS = {
     "dead_s": {"paths": {"south": "south"}},
     "cross": {
         "paths": {"west": "east", "east": "west", "north": "south", "south": "north"},
-        "attrs": {"intersection": 1},
+        "links": [{"input": "in_intersection", "count": 1}],
     },
     # two ways in, both leave east (a start tile that is also the restart tile)
     "ws_e": {"paths": {"west": "east", "south": "east"}},
@@ -29,7 +31,7 @@ DESIGNS = {
 }
 
 
-def line_doc(rows, elements=None, *, extra_designs=None):
+def line_doc(rows, elements=None, *, extra_designs=None, extra_types=()):
     """The map document of ``rows`` (a list of strings of design names, see the module doc)."""
     designs = {**DESIGNS, **(extra_designs or {})}
     tiles, start, start2 = [], None, None
@@ -59,6 +61,7 @@ def line_doc(rows, elements=None, *, extra_designs=None):
             "size": {"width": max(len(r.split()) for r in rows), "length": len(rows)},
             "start": start,
             "start2": start2,
+            "types": [*seed_types("line").values(), *extra_types],
             "tile_set": {"id": "", "designs": {n: designs[n] for n in used}},
             "tiles": tiles,
             "elements": placed,
@@ -102,16 +105,16 @@ def library_designs(stage=None):
     return made
 
 
-def without_input(stage, type_id):
-    """The stage's rule set with the input that scores ``type_id`` (and its links) taken away."""
+def without_input(stage, input_id):
+    """The stage's rule set with the input ``input_id`` (and its links) taken away."""
     from rescue.rules.service import rule_set_for
 
     rule_set = rule_set_for(stage)
-    layout = rule_set.effective_layout()
-    node = next(t for t in layout["element_types"] if t["id"] == type_id)["scored_by"]["input"]
     graph = rule_set.definition
-    graph["nodes"] = [n for n in graph["nodes"] if n["id"] != node]
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] != input_id]
     graph["links"] = [
-        link for link in graph["links"] if node not in (link["from"]["node"], link["to"]["node"])
+        link
+        for link in graph["links"]
+        if input_id not in (link["from"]["node"], link["to"]["node"])
     ]
     rule_set.save()

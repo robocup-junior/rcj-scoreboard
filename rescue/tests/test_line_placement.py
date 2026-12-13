@@ -1,5 +1,6 @@
-"""Placing on a Line map document. The cases are shared with the browser's twin
-(``static/js/rescue_line_model.js``, run in ``tests/browser/test_rescue_line_builder.py``)."""
+"""Placing on a Line map document (``rescue/maps/line_placement.py``): tiles from the tile set, turn
+and mirror, elements, the start tile, the evacuation zone's walls. The cases are in
+``fixtures/line_placement.json`` for the editor core's browser twin to answer the same way."""
 
 import copy
 import json
@@ -9,21 +10,19 @@ import pytest
 
 from rescue.maps import line_placement as placement
 from rescue.maps.elements import PlacementError
-from rescue.rules.layout.element_types import standard_types
 
 FIXTURE = json.loads(
     (Path(__file__).parent / "fixtures" / "line_placement.json").read_text("utf-8")
 )
-TYPES = standard_types("line")
 OPS = {
     "place_tile": lambda d, *a: placement.place_tile(d, FIXTURE["palette"], *a),
     "rotate_tile": placement.rotate_tile,
     "remove_tile": placement.remove_tile,
     "set_start": placement.set_start,
     "clear_start": placement.clear_start,
-    "set_level": placement.set_level,
-    "place_element": lambda d, *a: placement.place_element(d, TYPES, *a),
-    "remove_element": lambda d, *a: placement.remove_element(d, TYPES, *a),
+    "mirror_tile": placement.mirror_tile,
+    "place_element": placement.place_element,
+    "remove_element": placement.remove_element,
     "set_wall": placement.set_wall,
 }
 

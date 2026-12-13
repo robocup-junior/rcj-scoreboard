@@ -10,7 +10,6 @@ from __future__ import annotations
 from rescue.maps.legacy_editor import EDGES, editor_definition
 from rescue.rules.adapters.binds import MAZE_ITEMS
 from rescue.rules.adapters.common import map_count
-from rescue.rules.layout.element_types import MAZE_VICTIM_VALUES
 from rescue.run_writes import InvalidJudgeLog
 
 
@@ -58,7 +57,7 @@ def observe(run_map, payload):
                 continue
             victim_rows.append(
                 {
-                    "type": MAZE_VICTIM_VALUES.get(marker, {}).get("type", "other"),
+                    "type": tile["victimInfo"][edge]["type"],
                     "state": tile["victimInfo"][edge]["state"],
                     "scored": bool(scored.get(edge)),
                     "tile": "linear" if linear else "floating",

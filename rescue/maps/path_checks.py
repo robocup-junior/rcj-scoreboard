@@ -6,7 +6,8 @@ or a Note, each with the tiles to highlight (``tiles``, ``"x,y,z"`` keys; ``tile
   and the exit, loops nowhere, leaves no dead end without a way out, and every placed tile is on it
   or joined to it.
 * :func:`maze_path_problems`: from the start every checkpoint and every victim is reachable
-  (:func:`rescue.maps.maze_linear.analyse`), and the robot can get back to the start from where it
+  (:func:`rescue.maps.maze_linear.analyse`; a checkpoint is a type with the ``ends_stretch`` effect,
+  a victim one placed on a wall), and the robot can get back to the start from where it
   has been: a To do, a Must fix when the rules pay an exit bonus (which asks the robot to stand on
   the start tile).
 
@@ -17,7 +18,8 @@ from __future__ import annotations
 
 from collections import deque
 
-from rescue.maps import line_route
+from rescue.elements.schema import effect
+from rescue.maps import floors, line_route
 from rescue.maps.maze_linear import analyse
 from rescue.rules.layout.check import MUST, TODO
 
@@ -49,13 +51,9 @@ def _spot(key: str) -> tuple[int, int, int]:
 # --- Line -----------------------------------------------------------------------------------
 
 
-def line_path_problems(
-    doc: dict, designs: dict | None = None, types=None, rule_set_layout=None
-) -> list:
+def line_path_problems(doc: dict, designs: dict | None = None) -> list:
     """The problems of the route of a Line map (``designs``: the tile designs by id when not the
-    map's own). A map with no start tile has none (the Checks card says so). ``types`` and
-    ``rule_set_layout`` are accepted for the same call as the Maze check: the Line rules ask nothing
-    of them."""
+    map's own). A map with no start tile has none (the Checks card says so)."""
     if doc.get("start") is None:
         return []
     found = []
@@ -128,7 +126,7 @@ def _dead_ends(passages: list[dict]) -> list:
     had not been on before (or the zone)."""
     found = []
     for i, p in enumerate(passages):
-        if p["enter"] != p["exit"] or p["exit"] is None:
+        if p["enter"] is None or p["enter"] != p["exit"]:
             continue
         before = {tuple(q["tile"]) for q in passages[: i + 1]}
         if not any(tuple(q["tile"]) not in before or q["zone"] for q in passages[i + 1 :]):
@@ -147,32 +145,13 @@ def _dead_ends(passages: list[dict]) -> list:
 
 def _strays(doc: dict, designs: dict | None, passages: list[dict]) -> list:
     """Tiles that are not on the route and whose line is joined to none that is."""
-    designs = doc["tile_set"]["designs"] if designs is None else designs
-    tiles = {(t["x"], t["y"], t["z"]): t for t in doc["tiles"]}
-
-    def sides(spot) -> list[str]:
-        tile = tiles[spot]
-        turns = tile["rotation"] // 90
-        paths = designs[tile["design"]]["paths"]
-        return sorted({line_route.turn(s, turns) for pair in paths.items() for s in pair})
-
-    def next_to(spot):
-        for side in sides(spot):
-            tile = tiles[spot]
-            other = (
-                spot[0] + line_route.STEP[side][0],
-                spot[1] + line_route.STEP[side][1],
-                spot[2]
-                + (1 if side == tile["level_up"] else -1 if side == tile["level_down"] else 0),
-            )
-            if other in tiles and line_route.opposite(side) in sides(other):
-                yield other
-
+    course = line_route.Course(doc, designs)
+    tiles = course.tiles
     on_route = {tuple(p["tile"]) for p in passages}
-    zone = {s for s, t in tiles.items() if designs[t["design"]]["zone"]}
+    zone = {s for s in tiles if course.zone(s)}
     reached, queue = set(on_route), deque(on_route)
     while queue:
-        for other in next_to(queue.popleft()):
+        for other in course.neighbours(queue.popleft()):
             if other not in reached:
                 reached.add(other)
                 queue.append(other)
@@ -195,27 +174,30 @@ def _strays(doc: dict, designs: dict | None, passages: list[dict]) -> list:
 
 
 def _open_edges(doc: dict) -> dict[tuple, list[tuple]]:
-    """Where a robot can go from each tile of a Maze map: across an edge with no wall, and by the
-    stairs of a tile that changes floor (one way: the other floor's tile must lead back)."""
-    width, length, floors = (doc["size"][k] for k in ("width", "length", "floors"))
+    """Where a robot can go from each tile of a Maze map: across an edge with no wall (the border and
+    the edges along holes are walls), and through a floor change (both ways: the partner leads back)."""
+    width, length, floor_count = (doc["size"][k] for k in ("width", "length", "floors"))
     walls = {(w["side"], w["x"], w["y"], w["z"]) for w in doc["walls"]}
-    stairs = {(t["x"], t["y"], t["z"]): t["stairs_to"] for t in doc["tiles"]}
+    holes = {(x, y) for x, y in doc["holes"]}
+    changes = floors.floor_links(doc)
     out = {}
-    for z in range(floors):
+    for z in range(floor_count):
         for y in range(length):
             for x in range(width):
+                if (x, y) in holes:
+                    continue
                 here = []
                 for side, (dx, dy) in line_route.STEP.items():
                     nx, ny = x + dx, y + dy
-                    if not (0 <= nx < width and 0 <= ny < length):
+                    if not (0 <= nx < width and 0 <= ny < length) or (nx, ny) in holes:
                         continue
                     edge = (side, x, y, z) if side in ("north", "west") else None
                     if edge is None:
                         edge = ("north" if side == "south" else "west", nx, ny, z)
                     if edge not in walls:
                         here.append((nx, ny, z))
-                if (x, y, z) in stairs:
-                    here.append((x, y, stairs[x, y, z]))
+                if (x, y, z) in changes:
+                    here.append((x, y, changes[x, y, z]))
                 out[x, y, z] = here
     return out
 
@@ -231,18 +213,22 @@ def _exit_bonus(layout, graph) -> bool:
     )
 
 
-def maze_path_problems(doc: dict, types: dict, rule_set_layout=None, *, graph=None) -> list:
-    """The problems of the path of a Maze map document, with ``types`` the element types in force.
+def maze_path_problems(doc: dict, rule_set_layout=None, *, graph=None) -> list:
+    """The problems of the path of a Maze map document, read with the types it embeds.
     ``rule_set_layout`` and ``graph`` (the rule set's): without an exit bonus input the missing way
     back is only a To do. A map with no start tile has none (the Checks card says so)."""
     start = doc.get("start")
     if start is None:
         return []
     found = []
-    reachable = {_spot(k) for k in analyse(doc, types).reachable}
+    types = {t["id"]: t for t in doc["types"]}
+    reachable = {_spot(k) for k in analyse(doc).reachable}
     origin = _xyz(start)
     for what, wanted in (
-        ("checkpoint", {_tile(e) for e in doc["elements"] if e["type"] == "checkpoint"}),
+        (
+            "checkpoint",
+            {_tile(e) for e in doc["elements"] if effect(types[e["type"]], "ends_stretch")},
+        ),
         ("victim", {_tile(e) for e in doc["elements"] if _victim(types, e)}),
     ):
         lost = sorted(wanted - reachable, key=lambda s: s[::-1])
@@ -289,7 +275,7 @@ def _tile(element: dict) -> tuple[int, int, int]:
 
 
 def _victim(types: dict, element: dict) -> bool:
-    return (types.get(element["type"]) or {}).get("place") == "edge"
+    return types[element["type"]]["placement"] == "wall"
 
 
 def _distances(edges: dict[tuple, list[tuple]], origin) -> dict[tuple, int]:

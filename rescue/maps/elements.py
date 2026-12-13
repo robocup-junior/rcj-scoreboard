@@ -6,7 +6,7 @@ from __future__ import annotations
 
 LINE, MAZE = "line", "maze"
 #: What a Maze entry league's map has no use for: ramps, stairs and blue tiles (and any victim).
-ENTRY_REFUSED = ("steps", "ramp", "blue")
+ENTRY_REFUSED = ("stair", "ramp", "blue")
 
 
 class PlacementError(ValueError):

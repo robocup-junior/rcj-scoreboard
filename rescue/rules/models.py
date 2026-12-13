@@ -24,7 +24,7 @@ def content_hash(definition) -> str:
 
 def version_hash(definition, layout) -> str:
     """Hash of what makes a rule version: the graph, plus the score-affecting part of a stored
-    layout (element types and control rules). A rule set with no stored layout hashes as its graph."""
+    layout (how inputs are entered, and control rules). A rule set with no stored layout hashes as its graph."""
     if not layout:
         return content_hash(definition)
     canonical = {
@@ -66,7 +66,7 @@ class RescueRuleSet(models.Model):
     layout = models.JSONField(
         default=dict,
         blank=True,
-        help_text="The judge-screen layout (element types, entries); empty: generated from the rules.",
+        help_text="The judge-screen layout (how inputs are entered, controls); empty: generated from the rules.",
     )
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -96,7 +96,7 @@ class RescueRuleSet(models.Model):
 
     def effective_layout(self) -> dict:
         """The layout in force: the stored one, or the starter generated from the graph."""
-        return layout_model.effective(self.definition, self.layout, self.year)
+        return layout_model.effective(self.definition, self.layout)
 
     def current_version(self):
         """The version holding today's definition, written on first use. Safe to call from

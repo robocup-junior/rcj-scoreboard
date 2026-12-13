@@ -1,5 +1,5 @@
-"""What the judge taps on a map: the element types the rules read from it with their placed counts,
-the Line stretches, and the Maze victims with the points each pays on its computed tile type.
+"""What the judge taps on a map: the inputs the rules read from it with their placed counts, the
+Line stretches, and the Maze victims with the points each pays on its computed tile type.
 
 Read only: the left card of the map builder. Pure functions of a map document
 (:mod:`rescue.maps.format`), the layout and the graph of the stage's rule set.
@@ -14,28 +14,60 @@ from rescue.maps import elements
 from rescue.maps import model as map_model
 from rescue.rules.graph import model as graph_model
 from rescue.rules.graph.evaluate import NodeError, evaluate
-from rescue.rules.layout import element_types, model
+
+TAPPED_COLOUR = "#6b7280"
 
 
-def tapped_types(layout: dict, count) -> list[dict]:
-    """The types a judge taps on the map (scored by an input and entered on the map), each with
-    how many placements the map holds (``count(type)``)."""
-    return [
-        {**t, "count": count(t)}
-        for t in layout["element_types"]
-        if t.get("scored_by") and t.get("enter") == "map"
-    ]
+def _read_on_map(spec: dict, node: dict) -> bool:
+    return spec.get("enter") == "map" or (node["type"] == "list" and spec.get("rows") == "element")
 
 
-def _row(layout: dict, node: dict, type_: dict, state: str, linear: bool) -> dict:
+def _count(doc: dict, input_id: str, league: str) -> int:
+    """How many placements feed ``input_id`` (a count stands for that many; Line: the links of the
+    placed tiles' designs too)."""
+    placed = sum(map_model.count_of(e) for e in map_model.elements_for(doc, input_id))
+    if league != elements.LINE:
+        return len(map_model.elements_for(doc, input_id))
+    designs = doc["tile_set"]["designs"]
+    return placed + sum(
+        link["count"]
+        for t in doc["tiles"]
+        for link in designs[t["design"]]["links"]
+        if link["input"] == input_id
+    )
+
+
+def tapped_inputs(doc: dict, layout: dict, graph: dict, league: str) -> list[dict]:
+    """The inputs a judge taps on the map (entered on it), each with how many placements feed it:
+    ``{"id", "name", "symbol", "colour", "count"}`` in the graph's order."""
+    types = map_model.types(doc)
+    out = []
+    for node in graph["nodes"]:
+        spec = layout["inputs"].get(node["id"])
+        if not spec or node.get("type") not in ("ticks", "list") or not _read_on_map(spec, node):
+            continue
+        name = str(node.get("label") or node["id"])
+        feeding = [t for t in types.values() if (t["link"] or {}).get("input") == node["id"]]
+        out.append(
+            {
+                "id": node["id"],
+                "name": name,
+                "symbol": "".join(c for c in name.upper() if c.isalnum())[:3],
+                "colour": feeding[0]["colour"] if feeding else TAPPED_COLOUR,
+                "count": _count(doc, node["id"], league),
+            }
+        )
+    return out
+
+
+def _row(layout: dict, node: dict, victim: dict, state: str, linear: bool) -> dict:
     """A victims row with only this victim identified: what the map gives it and the judge's tap."""
     entry = layout["inputs"].get(node["id"], {}).get("fields", {})
-    assigned = type_["scored_by"].get("values") or {}
     row = {}
     for field in (node.get("settings") or {}).get("fields", []):
         key = field["key"]
-        if key in assigned:
-            row[key] = assigned[key]
+        if key in victim["values"]:
+            row[key] = victim["values"][key]
         elif key == "state":
             row[key] = state
         elif entry.get(key) == "map-computed":
@@ -49,7 +81,6 @@ def victim_points(graph: dict, layout: dict, victims: list[dict]) -> list[dict]:
     """``victims`` (``rescue.judge.rows.maze_victims``) with ``points`` (what the graph pays for that
     victim alone on the tile type the walls give it, minus an empty run) and ``other_points`` (on the
     other tile type). None when the graph can't say, so the card shows nothing, not a wrong number."""
-    types = model.element_types(layout)
     nodes = {n["id"]: n for n in graph["nodes"]}
     cache: dict = {}
     baseline = None
@@ -57,14 +88,13 @@ def victim_points(graph: dict, layout: dict, victims: list[dict]) -> list[dict]:
         baseline = evaluate(graph, {}).score
 
     def points(row, linear):
-        type_ = types.get(row["type"])
-        node = nodes.get((type_ or {}).get("scored_by", {}).get("input"))
+        node = nodes.get(row["input"])
         if baseline is None or node is None or node["type"] != "list":
             return None
-        key = (node["id"], type_["id"], row["state"], linear)
+        key = (node["id"], row["type"], row["state"], linear)
         if key not in cache:
             try:
-                value = {node["id"]: [_row(layout, node, type_, row["state"], linear)]}
+                value = {node["id"]: [_row(layout, node, row, row["state"], linear)]}
                 cache[key] = evaluate(graph, value).score - baseline
             except NodeError, graph_model.GraphFormatError:
                 cache[key] = None
@@ -73,11 +103,10 @@ def victim_points(graph: dict, layout: dict, victims: list[dict]) -> list[dict]:
     rows = []
     for r in victims:
         own, other = points(r, r["linear"]), points(r, not r["linear"])
-        name = types[r["type"]]["name"] if r["type"] in types else r["id"].split("@")[0]
         rows.append(
             {
                 **r,
-                "name": name,
+                "edge": r["wall"],
                 "tile_kind": "Linear" if r["linear"] else "Floating",
                 "points": own,
                 "other_points": other,
@@ -91,17 +120,15 @@ def judge_taps(
 ) -> dict:
     """The card: ``{"types": [...], "stretches": [...] | None, "victims": [...] | None}`` of a map
     document."""
+    types = tapped_inputs(definition, layout, graph, kind)
     if kind == elements.MAZE:
-        types = element_types.types_in_force(kind, layout["element_types"])
         return {
-            "types": tapped_types(
-                layout, lambda t: len(map_model.elements_of(definition, t["id"]))
-            ),
+            "types": types,
             "stretches": None,
-            "victims": victim_points(graph, layout, maze_victims(definition, types)),
+            "victims": victim_points(graph, layout, maze_victims(definition)),
         }
     return {
-        "types": tapped_types(layout, lambda t: map_model.line_count(definition, t["id"])),
+        "types": types,
         "stretches": [
             {**s, "tiles": max(s["tiles"], 0)} for s in line_stretches(definition, entry=entry)
         ],

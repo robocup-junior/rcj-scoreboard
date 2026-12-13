@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from rescue.elements.seeds import COGNITIVE_RINGS  # noqa: E402
 from rescue.maps.rings import rings_state  # noqa: E402
-from rescue.rules.layout.element_types import COGNITIVE_RINGS  # noqa: E402
 
 OUT = ROOT / "rescue" / "tests" / "fixtures" / "rings.json"
 

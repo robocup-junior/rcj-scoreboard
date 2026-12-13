@@ -1,50 +1,55 @@
-"""The map document ``rcj-rescue-map`` version 1: one format for Rescue Line and Rescue Maze maps.
+"""The map document ``rcj-rescue-map`` version 2: one format for Rescue Line and Rescue Maze maps.
 
 It is what ``RescueMap.definition`` stores, what the builders write and read, and what exports and
 imports. Plain JSON, never executable, size-limited. :func:`read` validates and canonicalizes (the
 same map always gives the same text, so a file exports, imports and exports unchanged);
 :func:`export` writes it. A document that breaks the shape is refused with
-:class:`MapFormatError`, whose message is a plain sentence naming the first problem.
+:class:`MapFormatError`, whose message is a plain sentence naming the first problem. Version 1 is
+not read any more (nothing is deployed): a v1 file says to redraw the map.
 
 Coordinates are tile indexes: ``x`` and ``y`` count from 0 at the north-west corner, ``z`` is the
-floor. Sides are ``north``, ``east``, ``south``, ``west``.
+floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se``, ``sw``, ``nw``.
 
 .. code-block:: text
 
-    format, version, league ("line" | "maze"), name, finished
+    format, version (2), league ("line" | "maze"), name, finished
     size        {width, length, floors}
+    holes       [[x, y]]   tiles taken out of the map (on every floor); no start, tile, element
+                or wall may use one; the border runs round them
     start       {x, y, z} | null      the start tile (Line: also ``start2``, the restart tile)
     league_type (Maze) "standard" | "entry"
-    tiles       Maze: only tiles with a floor change {x, y, z, stairs_to}
-                Line: every placed tile {x, y, z, design, rotation, index, next, next_dir,
-                      level_up, level_down, evac_entrance, evac_exit}
-                      ``index``: the path positions the tile has (a tile may be visited twice),
-                      ``next`` / ``next_dir``: where the path goes on, ``level_*``: the side a
-                      tile leads to another floor, ``evac_*``: the side the evacuation zone is
-                      entered or left through.
+    types       [element type]  every type the map uses (:mod:`rescue.elements.schema`): what a
+                placement is, what it links to, its effects. The built-in ``start`` and
+                ``floor_change`` are always present. The map's types are the only source of truth
+                for scoring and effects.
     walls       [{x, y, z, side: "north" | "west"}]  ``north`` is the edge above tile (x, y),
-                ``west`` the edge left of it, so every edge has one name. The border is implicit
-                and never stored. Line: only edges that touch an evacuation-zone tile (a design
-                with ``zone``).
-    elements    [{id, type, tile: [x, y, z], edge?, attrs}]  what the organizer set on a placement,
-                never what is computed (the linear / floating kind of a tile is not stored).
-                Ids are stable (``<type>@x,y,z#<edge or n>``) and never reused for another type.
+                ``west`` the edge left of it, so every edge has one name. The border (and the edges
+                round a hole) is implicit and never stored. Line: only edges that touch an
+                evacuation-zone tile (a design with ``zone``).
+    elements    [{id, type, tile: [x, y, z], wall?, corner?, attrs}]  what the organizer set on a
+                placement, never what is computed (the linear / floating kind of a tile is not
+                stored). ``wall`` (north, east, south, west) for a type placed on a wall,
+                ``corner`` (ne, se, sw, nw) for a type placed in a corner; icon and fill placements
+                have neither. A floor change is an element of the built-in type ``floor_change``:
+                ``attrs.to`` is the target floor, the same x, y there is its partner (derived).
+                Ids are stable (``<type>@x,y,z#<wall, corner or n>``), never reused for another type.
     -- Line only --
-    path        {count, evacuation_lop_index}
+    tiles       [{x, y, z, design, rotation: 0 | 90 | 180 | 270, mirror}]  every placed tile
+    tile_set    {id, designs: {<design id>: {name?, kind, role, image, shapes, edges, links, paths,
+                zone, goal?, source?}}}. ``id`` is the tile set the builder chose (``all``,
+                ``tagged``). ``kind`` is ``drawing`` (``shapes``: :mod:`rescue.maps.tile_library.
+                drawing`) or ``picture`` (``image``, ``paths``); ``edges`` (where the line meets the
+                tile's edges, in mm) and, for a drawing, ``paths`` (the sides the line joins) are
+                derived on read; ``links`` is ``[{input, count}]``, what the tile gives the rule set
+                (a gap, an intersection); ``role`` normal, start or end; ``goal``: the route ends on
+                it (so does role ``end``).
+    path        {count, evacuation_lop_index}   worked out from the route by the builders
     victims     {live, dead}
-    tile_set    {id, designs: {<design id>: {image, paths, attrs: {<type id>: n}, zone, goal?, name?,
-                drawing?}}}. ``id`` is the tile set the builder chose (``all``, ``tagged``);
-                ``goal``: the finish tile (the route ends on it; the picture ``exit.png`` is one
-                too); ``drawing``: the strokes of a drawn design (:mod:`rescue.maps.tile_library.
-                drawing`), which has no ``image``. ``paths`` use the document's sides.
-    route       {end, passages}  worked out on every read from the start tile and the designs'
-                paths (:mod:`rescue.maps.line_route`), never taken from the file.
+    route       {end, passages}  worked out on every read from the start tile and the designs
+                (:mod:`rescue.maps.line_route`), never taken from the file.
 
-A Line tile's elements are ``checkpoint``, ``ramp``, ``obstacle`` (``attrs.count``) and
-``speedbump`` (``attrs.count``) and the like, placed on the tile; ``gap``, ``intersection`` and
-``seesaw`` are the counts of the tile's design (``attrs``). Unknown element types and attributes
-are kept as they are (the rule set may not know them yet); with the element types of a rule set
-(``types``) the attributes of the known ones are checked too.
+Unknown element attributes and unknown field kinds and effects of a type are kept as they are. An
+element whose type is not in ``types`` is refused.
 """
 
 from __future__ import annotations
@@ -52,19 +57,22 @@ from __future__ import annotations
 import json
 import re
 
+from rescue.elements import schema
 from rescue.maps import line_route
-from rescue.maps.tile_library import drawing as tile_drawing
+from rescue.maps.tile_library import connections, drawing, sets
 
 FORMAT = "rcj-rescue-map"
-VERSION = 1
+VERSION = 2
 LEAGUES = ("line", "maze")
 SIDES = ("north", "east", "south", "west")
 WALL_SIDES = ("north", "west")
+CORNERS = ("ne", "se", "sw", "nw")
 MAZE_LEAGUE_TYPES = ("standard", "entry")
+OLDER = "This map is in an older format; redraw it."
 
 MAX_SIDE, MAX_FLOORS = 100, 10
 MAX_VICTIMS = 1_000
-MAX_TILES, MAX_WALLS, MAX_ELEMENTS, MAX_DESIGNS = 20_000, 60_000, 20_000, 200
+MAX_TILES, MAX_WALLS, MAX_ELEMENTS, MAX_DESIGNS, MAX_TYPES = 20_000, 60_000, 20_000, 200, 200
 MAX_TEXT, MAX_LIST = 200, 64
 #: The largest file an upload is read from (``json.loads`` of more is never tried).
 MAX_BYTES = 4_000_000
@@ -103,15 +111,6 @@ def _list(data, key, limit, what):
     return value
 
 
-def _short(value, what) -> list:
-    """``value`` (None: nothing) as a list of at most :data:`MAX_LIST` entries."""
-    if value is None:
-        return []
-    if not isinstance(value, list) or len(value) > MAX_LIST:
-        raise MapFormatError(f"{what} must be a list of at most {MAX_LIST}.")
-    return value
-
-
 def _dict(value, what):
     if not isinstance(value, dict):
         raise MapFormatError(f"{what} must be an object.")
@@ -131,7 +130,7 @@ def _spot(value, size, what):
     return x, y, z
 
 
-def _name(spot, size=None):
+def _name(spot):
     x, y, z = spot
     return f"({x}, {y})" + (f" on floor {z}" if z else "")
 
@@ -160,9 +159,6 @@ def _attrs(value, what):
     return out
 
 
-# --- the parts ------------------------------------------------------------------------------
-
-
 def _side(value, what, *, allowed=SIDES, none=True):
     if value is None and none:
         return None
@@ -171,27 +167,97 @@ def _side(value, what, *, allowed=SIDES, none=True):
     return value
 
 
-def _maze_tiles(data, size):
+# --- types, holes ---------------------------------------------------------------------------
+
+
+def _types(data) -> list[dict]:
+    """The embedded types, checked, with the built-in ones always first."""
+    raw = _list(data, "types", MAX_TYPES, "types")
+    found: dict[str, dict] = {}
+    for t in raw:
+        try:
+            clean = schema.validate_type(t)
+        except schema.ElementTypeError as error:
+            raise MapFormatError(str(error)) from error
+        if clean["id"] in found:
+            raise MapFormatError(f"The element type {clean['id']} is listed twice.")
+        found[clean["id"]] = clean
+    return [
+        *schema.BUILTIN_TYPES.values(),
+        *(t for i, t in found.items() if i not in schema.BUILTIN_TYPES),
+    ]
+
+
+def _holes(data, size) -> list[list[int]]:
+    seen = set()
+    for i, raw in enumerate(_list(data, "holes", size[0] * size[1], "holes"), 1):
+        if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+            raise MapFormatError(f"Hole {i} must be a tile: x and y.")
+        x = _int(raw[0], f"Hole {i}: x", 0, size[0] - 1)
+        y = _int(raw[1], f"Hole {i}: y", 0, size[1] - 1)
+        seen.add((x, y))
+    return [list(h) for h in sorted(seen, key=lambda h: (h[1], h[0]))]
+
+
+def _not_hole(spot, holes, what):
+    if (spot[0], spot[1]) in holes:
+        raise MapFormatError(f"{what} is on a tile that is taken out of the map.")
+
+
+# --- Line designs and tiles ------------------------------------------------------------------
+
+
+def _design_paths(raw, key) -> dict:
     out = {}
-    for i, raw in enumerate(_list(data, "tiles", MAX_TILES, "tiles"), 1):
-        _dict(raw, f"Tile {i}")
-        spot = _spot(raw, size, f"Tile {i}")
-        floor = raw.get("stairs_to")
-        if floor is not None:
-            floor = _int(floor, f"Tile {_name(spot)}: stairs_to", 0, size[2] - 1)
-        if floor is not None and floor != spot[2]:
-            out[spot] = {"x": spot[0], "y": spot[1], "z": spot[2], "stairs_to": floor}
-    return out
+    for entry, leave in _dict(raw or {}, f"Design {key}: paths").items():
+        out[_side(entry, f"Design {key}: a path side", none=False)] = _side(
+            leave, f"Design {key}: a path side", none=False
+        )
+    return dict(sorted(out.items()))
 
 
-def _drawing(design, key) -> dict:
-    """``{"drawing": ...}`` for a drawn design (the strokes, checked), else nothing."""
-    if not design.get("drawing"):
-        return {}
+def canonical_design(key, design) -> dict:
+    """The design ``key`` of a tile set as the document keeps it (see the module docstring), or
+    :class:`MapFormatError`: shapes and links checked, edges and a drawing's paths worked out."""
+    if not isinstance(key, str) or not _NAME.match(key):
+        raise MapFormatError("A tile design has an id that is not a plain word.")
+    _dict(design, f"Design {key}")
+    image = design.get("image", "")
+    if image and (not isinstance(image, str) or not _IMAGE.match(image)):
+        raise MapFormatError(f"Design {key}: the picture must be a plain file name.")
     try:
-        return {"drawing": tile_drawing.canonicalize(design["drawing"])}
-    except tile_drawing.DrawingError as error:
+        shapes = drawing.canonical_shapes(design.get("shapes") or [])
+        links = sets.canonical_links(design.get("links") or [])
+    except (drawing.DrawingError, sets.LinksError) as error:
         raise MapFormatError(f"Design {key}: {error}") from error
+    kind = design.get("kind") or ("drawing" if shapes else "picture")
+    if kind not in ("drawing", "picture"):
+        raise MapFormatError(f"Design {key}: the kind is drawing or picture.")
+    role = design.get("role", "normal")
+    if role not in connections.ROLES:
+        raise MapFormatError(f"Design {key}: the role is normal, start or end.")
+    paths = _design_paths(design.get("paths"), key)
+    read = line_route.connection_design(
+        {"kind": kind, "role": role, "shapes": shapes, "paths": paths}
+    )
+    if kind == "drawing":  # a drawing's paths and edges are worked out from its shapes
+        paths = {
+            connections.FROM_LEGACY[a]: connections.FROM_LEGACY[b]
+            for a, b in connections.design_paths(read).items()
+        }
+    return {
+        "name": _text(design.get("name", ""), f"Design {key}: the name", empty=True),
+        "kind": kind,
+        "role": role,
+        "image": image,
+        "shapes": shapes,
+        "edges": connections.design_edges(read),
+        "links": links,
+        "paths": paths,
+        "zone": bool(design.get("zone")),
+        **({"goal": True} if design.get("goal") else {}),
+        "source": _text(design.get("source", ""), f"Design {key}: the source", empty=True),
+    }
 
 
 def _tile_set(data):
@@ -199,50 +265,18 @@ def _tile_set(data):
     designs_raw = _dict(raw.get("designs") or {}, "The tile set's designs")
     if len(designs_raw) > MAX_DESIGNS:
         raise MapFormatError(f"The tile set has more than {MAX_DESIGNS} designs.")
-    designs = {}
-    for key, design in designs_raw.items():
-        if not isinstance(key, str) or not _NAME.match(key):
-            raise MapFormatError("A tile design has an id that is not a plain word.")
-        _dict(design, f"Design {key}")
-        image = design.get("image", "")
-        if image and (not isinstance(image, str) or not _IMAGE.match(image)):
-            raise MapFormatError(f"Design {key}: the picture must be a plain file name.")
-        paths = _dict(design.get("paths") or {}, f"Design {key}: paths")
-        clean_paths = {}
-        for entry, leave in paths.items():
-            clean_paths[_side(entry, f"Design {key}: a path side", none=False)] = _side(
-                leave, f"Design {key}: a path side", none=False
-            )
-        attrs = _dict(design.get("attrs") or {}, f"Design {key}: attrs")
-        clean_attrs = {}
-        for type_id, count in attrs.items():
-            if not isinstance(type_id, str) or not _NAME.match(type_id):
-                raise MapFormatError(f"Design {key}: an attribute has a name that is not a word.")
-            if _int(count, f"Design {key}: {type_id}", 0, 99):
-                clean_attrs[type_id] = count
-        designs[key] = {
-            "image": image,
-            "paths": dict(sorted(clean_paths.items())),
-            "attrs": dict(sorted(clean_attrs.items())),
-            "zone": bool(design.get("zone")),
-            **({"goal": True} if design.get("goal") else {}),
-            **(
-                {"name": _text(design["name"], f"Design {key}: the name")}
-                if design.get("name")
-                else {}
-            ),
-            **_drawing(design, key),
-        }
+    designs = {key: canonical_design(key, design) for key, design in designs_raw.items()}
     tile_id = raw.get("id", "")
     return {"id": _text(tile_id, "The tile set's id", empty=True), "designs": designs}
 
 
-def _line_tiles(data, size, designs):
+def _line_tiles(data, size, designs, holes):
     out = {}
     for i, raw in enumerate(_list(data, "tiles", MAX_TILES, "tiles"), 1):
         _dict(raw, f"Tile {i}")
         spot = _spot(raw, size, f"Tile {i}")
         where = f"Tile {_name(spot)}"
+        _not_hole(spot, holes, where)
         design = raw.get("design")
         if design not in designs:
             raise MapFormatError(
@@ -253,85 +287,67 @@ def _line_tiles(data, size, designs):
         rotation = _int(raw.get("rotation", 0), f"{where}: rotation", 0, 359)
         if rotation % 90:
             raise MapFormatError(f"{where}: rotation must be 0, 90, 180 or 270.")
-        index = [
-            _int(n, f"{where}: a path position", 0, MAX_TILES)
-            for n in _short(raw.get("index"), f"{where}: index")
-        ]
-        follow = [
-            list(_spot(step, size, f"{where}: next"))
-            for step in _short(raw.get("next"), f"{where}: next")
-        ]
         out[spot] = {
             "x": spot[0],
             "y": spot[1],
             "z": spot[2],
             "design": design,
             "rotation": rotation,
-            "index": index,
-            "next": follow,
-            "next_dir": [
-                _side(d, f"{where}: next_dir", none=False)
-                for d in _short(raw.get("next_dir"), f"{where}: next_dir")
-            ],
-            "level_up": _side(raw.get("level_up"), f"{where}: level_up"),
-            "level_down": _side(raw.get("level_down"), f"{where}: level_down"),
-            "evac_entrance": _side(raw.get("evac_entrance"), f"{where}: evac_entrance"),
-            "evac_exit": _side(raw.get("evac_exit"), f"{where}: evac_exit"),
+            "mirror": bool(raw.get("mirror")),
         }
     return out
 
 
-def _walls(data, size, league, tiles, designs):
-    seen = {}
-    for i, raw in enumerate(_list(data, "walls", MAX_WALLS, "walls"), 1):
-        _dict(raw, f"Wall {i}")
-        spot = _spot(raw, size, f"Wall {i}")
-        side = _side(raw.get("side"), f"Wall {i}: side", allowed=WALL_SIDES, none=False)
-        if (spot[1] == 0 and side == "north") or (spot[0] == 0 and side == "west"):
-            continue  # the border is implicit
-        if league == "line":
-            x, y, z = spot
-            beside = (x, y - 1, z) if side == "north" else (x - 1, y, z)
-            if not any(_zone(tiles.get(t), designs) for t in (spot, beside)):
-                raise MapFormatError(
-                    f"The wall {side} of {_name(spot)} does not touch the evacuation zone."
-                )
-        seen[(spot[2], spot[1], spot[0], side)] = {
-            "x": spot[0],
-            "y": spot[1],
-            "z": spot[2],
-            "side": side,
-        }
-    return [seen[k] for k in sorted(seen, key=lambda k: (k[0], k[1], k[2], k[3] != "north"))]
+# --- walls, elements ------------------------------------------------------------------------
 
 
 def _zone(tile, designs) -> bool:
     return bool(tile and designs.get(tile["design"], {}).get("zone"))
 
 
-def _check_attrs(element, types, where):
-    """The attributes of a placement of a type the rule set knows, against what the type declares."""
-    declared = {a.get("key"): a for a in (types.get(element["type"]) or {}).get("attributes") or []}
+def _walls(data, size, league, tiles, designs, holes):
+    seen = {}
+    for i, raw in enumerate(_list(data, "walls", MAX_WALLS, "walls"), 1):
+        _dict(raw, f"Wall {i}")
+        spot = _spot(raw, size, f"Wall {i}")
+        side = _side(raw.get("side"), f"Wall {i}: side", allowed=WALL_SIDES, none=False)
+        x, y, z = spot
+        bx, by = (x, y - 1) if side == "north" else (x - 1, y)
+        if bx < 0 or by < 0 or (x, y) in holes or (bx, by) in holes:
+            continue  # the border, and the edges round a hole, are implicit
+        if league == "line":
+            beside = (bx, by, z)
+            if not any(_zone(tiles.get(t), designs) for t in (spot, beside)):
+                raise MapFormatError(
+                    f"The wall {side} of {_name(spot)} does not touch the evacuation zone."
+                )
+        seen[(z, y, x, side)] = {"x": x, "y": y, "z": z, "side": side}
+    return [seen[k] for k in sorted(seen, key=lambda k: (k[0], k[1], k[2], k[3] != "north"))]
+
+
+def _check_attrs(element, element_type, where):
+    """The attributes of a placement against the hand fields its type declares (a key the type does
+    not declare, and a field of a kind this site lacks, is kept as it is)."""
+    declared = {f["key"]: f for f in element_type["fields"]}
     for key, value in element["attrs"].items():
-        attr = declared.get(key)
-        if attr is None or attr.get("source") not in (None, "map", "rings"):
-            continue  # unknown or not the organizer's: kept as it is
-        kind = attr.get("kind")
-        if kind == "choice" and value not in (attr.get("options") or []):
-            raise MapFormatError(
-                f"{where}: {key} must be one of {', '.join(map(str, attr.get('options') or []))}."
-            )
+        field = declared.get(key)
+        if field is None:
+            continue
+        kind = field["kind"]
+        if kind == "choice" and value not in field["options"]:
+            raise MapFormatError(f"{where}: {key} must be one of {', '.join(field['options'])}.")
         if kind == "number" and (
             isinstance(value, bool)
             or not isinstance(value, (int, float))
-            or not attr.get("min", float("-inf")) <= value <= attr.get("max", float("inf"))
+            or not field.get("min", float("-inf")) <= value <= field.get("max", float("inf"))
         ):
             raise MapFormatError(f"{where}: {key} must be a number in range.")
         if kind == "tick" and not isinstance(value, bool):
             raise MapFormatError(f"{where}: {key} must be yes or no.")
+        if kind == "text" and not isinstance(value, str):
+            raise MapFormatError(f"{where}: {key} must be text.")
         if kind == "rings":
-            rule = attr.get("rings") or {}
-            colours, count = rule.get("colours") or {}, int(rule.get("count", 5))
+            colours, count = field["rings"]["colours"], field["rings"]["count"]
             if (
                 not isinstance(value, list)
                 or len(value) != count
@@ -342,41 +358,66 @@ def _check_attrs(element, types, where):
                 )
 
 
-def _elements(data, size, types):
-    out, ids = [], set()
+def _elements(data, size, types, holes):
+    out, ids, floor_changes = [], set(), set()
     for i, raw in enumerate(_list(data, "elements", MAX_ELEMENTS, "elements"), 1):
         _dict(raw, f"Element {i}")
         id_ = _text(raw.get("id"), f"Element {i}: id")
         if id_ in ids:
             raise MapFormatError(f"Element id {id_} is used twice.")
         ids.add(id_)
-        type_ = raw.get("type")
-        if not isinstance(type_, str) or not _NAME.match(type_):
+        type_id = raw.get("type")
+        if not isinstance(type_id, str) or not _NAME.match(type_id):
             raise MapFormatError(f"Element {id_}: the type must be a plain word.")
+        if type_id not in types:
+            raise MapFormatError(
+                f"Element {id_} is of type {type_id}, which the map does not list in its types."
+            )
+        element_type = types[type_id]
         spot = _spot(raw.get("tile"), size, f"Element {id_}")
-        element = {
-            "id": id_,
-            "type": type_,
-            "tile": list(spot),
-            **(
-                {"edge": _side(raw["edge"], f"Element {id_}: edge", none=False)}
-                if raw.get("edge") is not None
-                else {}
-            ),
-            "attrs": _attrs(raw.get("attrs"), f"Element {id_}"),
-        }
-        if types and type_ in types:
-            _check_attrs(element, types, f"Element {id_}")
+        _not_hole(spot, holes, f"Element {id_}")
+        element = {"id": id_, "type": type_id, "tile": list(spot)}
+        placement = element_type["placement"]
+        if placement == "wall":
+            element["wall"] = _side(raw.get("wall"), f"Element {id_}: wall", none=False)
+        elif placement == "corner":
+            element["corner"] = _side(
+                raw.get("corner"), f"Element {id_}: corner", allowed=CORNERS, none=False
+            )
+        element["attrs"] = _attrs(raw.get("attrs"), f"Element {id_}")
+        _check_attrs(element, element_type, f"Element {id_}")
+        if type_id == schema.FLOOR_CHANGE:
+            to = element["attrs"].get("to")
+            where = f"The floor change at {_name(spot)}"
+            if isinstance(to, bool) or not isinstance(to, int) or not 0 <= to < size[2]:
+                raise MapFormatError(f"{where} leads to a floor this map does not have.")
+            if to == spot[2]:
+                raise MapFormatError(f"{where} leads to its own floor.")
+            if spot in floor_changes:
+                raise MapFormatError(f"{_name(spot)} has two floor changes.")
+            floor_changes.add(spot)
         out.append(element)
     return out
 
 
-def read(data, types: dict | None = None) -> dict:
-    """``data`` (decoded JSON) as a canonical map document, or :class:`MapFormatError`. ``types``:
-    the element types in force by id; given, the attributes of the known ones are checked too."""
+# --- the document ---------------------------------------------------------------------------
+
+
+def _start(value, size, what, holes):
+    if value is None:
+        return None
+    spot = _spot(value, size, what)
+    _not_hole(spot, holes, what)
+    return {"x": spot[0], "y": spot[1], "z": spot[2]}
+
+
+def read(data) -> dict:
+    """``data`` (decoded JSON) as a canonical map document, or :class:`MapFormatError`."""
     if not is_map(data):
         raise MapFormatError("This is not a map file of this site (format rcj-rescue-map).")
     version = data.get("version")
+    if version == 1:
+        raise MapFormatError(OLDER)
     if isinstance(version, bool) or not isinstance(version, int) or version != VERSION:
         raise MapFormatError(
             f"This map file is version {version}; this site reads version {VERSION}."
@@ -390,6 +431,10 @@ def read(data, types: dict | None = None) -> dict:
         _int(raw_size.get("length"), "The map's length", 1, MAX_SIDE),
         _int(raw_size.get("floors", 1), "The map's floors", 1, MAX_FLOORS),
     )
+    holes_list = _holes(data, size)
+    holes = {tuple(h) for h in holes_list}
+    types_list = _types(data)
+    types = {t["id"]: t for t in types_list}
     doc = {
         "format": FORMAT,
         "version": VERSION,
@@ -397,20 +442,21 @@ def read(data, types: dict | None = None) -> dict:
         "name": _text(data.get("name", ""), "The map's name", empty=True),
         "finished": bool(data.get("finished")),
         "size": {"width": size[0], "length": size[1], "floors": size[2]},
-        "start": _start(data.get("start"), size, "The start tile"),
+        "holes": holes_list,
+        "start": _start(data.get("start"), size, "The start tile", holes),
+        "types": types_list,
     }
-    designs = {}
+    designs, tiles = {}, {}
     if league == "maze":
         league_type = data.get("league_type", "standard")
         if league_type not in MAZE_LEAGUE_TYPES:
             raise MapFormatError("The maze's league type must be standard or entry.")
         doc["league_type"] = league_type
-        tiles = _maze_tiles(data, size)
     else:
-        doc["start2"] = _start(data.get("start2"), size, "The restart tile")
+        doc["start2"] = _start(data.get("start2"), size, "The restart tile", holes)
         tile_set = _tile_set(data)
         designs = tile_set["designs"]
-        tiles = _line_tiles(data, size, designs)
+        tiles = _line_tiles(data, size, designs, holes)
         victims = _dict(data.get("victims") or {}, "The map's victims")
         raw_path = _dict(data.get("path") or {}, "The map's path")
         doc["path"] = {
@@ -424,19 +470,12 @@ def read(data, types: dict | None = None) -> dict:
             "dead": _int(victims.get("dead", 0), "The dead victims", 0, MAX_VICTIMS),
         }
         doc["tile_set"] = tile_set
-    doc["tiles"] = [tiles[k] for k in sorted(tiles, key=lambda k: (k[2], k[1], k[0]))]
-    doc["walls"] = _walls(data, size, league, tiles, designs)
-    doc["elements"] = _elements(data, size, types or {})
+        doc["tiles"] = [tiles[k] for k in sorted(tiles, key=lambda k: (k[2], k[1], k[0]))]
+    doc["walls"] = _walls(data, size, league, tiles, designs, holes)
+    doc["elements"] = _elements(data, size, types, holes)
     if league == "line":
         doc["route"] = line_route.route(doc)
     return doc
-
-
-def _start(value, size, what):
-    if value is None:
-        return None
-    x, y, z = _spot(value, size, what)
-    return {"x": x, "y": y, "z": z}
 
 
 def empty(league: str, *, name: str = "", width: int = 4, length: int = 4, floors: int = 1) -> dict:
@@ -458,7 +497,7 @@ def export(doc: dict) -> str:
     return json.dumps(read(doc), indent=2, ensure_ascii=False) + "\n"
 
 
-def load_text(text: str, types: dict | None = None) -> dict:
+def load_text(text: str) -> dict:
     """The map document in ``text`` (an uploaded file), or :class:`MapFormatError`."""
     if len(text) > MAX_BYTES:
         raise MapFormatError("This map file is too large to read.")
@@ -466,4 +505,4 @@ def load_text(text: str, types: dict | None = None) -> dict:
         data = json.loads(text)
     except ValueError, RecursionError:
         raise MapFormatError("This file is not a map file: it is not valid JSON.") from None
-    return read(data, types)
+    return read(data)

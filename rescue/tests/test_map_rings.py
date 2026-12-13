@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from rescue.elements.seeds import COGNITIVE_RINGS as RULE
 from rescue.maps.rings import ring_pattern, rings_state
-from rescue.rules.layout.element_types import COGNITIVE_RINGS as RULE
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "rings.json").read_text("utf-8"))
 STATES = ["harmed", "stable", "unharmed", "fake"]

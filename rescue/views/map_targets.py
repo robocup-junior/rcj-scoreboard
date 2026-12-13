@@ -12,18 +12,16 @@ from rescue.maps import targets_pdf
 from rescue.maps.rings import rings_state
 from rescue.models import RescueMap
 from rescue.views.guards import _is_maze_stage, _require_map_stage, _require_rescue_stage
-from rescue.views.map_elements import stage_types
 
 
-def _targets(doc: dict, types: dict) -> list[dict]:
-    """One entry for ``targets_pdf.render`` per placement of a type with a rings attribute whose
+def _targets(doc: dict) -> list[dict]:
+    """One entry for ``targets_pdf.render`` per placement of a type with a rings field whose
     rings make a full pattern (the Checks card names the others)."""
     found = []
+    types = map_model.types(doc)
     for e in map_model.ordered(doc["elements"]):
-        element_type = types.get(e["type"]) or {}
-        attr = next(
-            (a for a in element_type.get("attributes") or [] if a.get("kind") == "rings"), None
-        )
+        element_type = types[e["type"]]
+        attr = next((f for f in element_type["fields"] if f["kind"] == "rings"), None)
         if attr is None:
             continue
         rings = e["attrs"].get(attr["key"])
@@ -52,7 +50,7 @@ class RescueMapTargetsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         if not _is_maze_stage(stage):
             raise Http404("Only Maze maps have cognitive targets.")
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
-        targets = _targets(map_model.load(map_), stage_types(stage))
+        targets = _targets(map_model.load(map_))
         if not targets:
             raise Http404("This map has no cognitive target.")
         response = HttpResponse(targets_pdf.render(targets), content_type="application/pdf")

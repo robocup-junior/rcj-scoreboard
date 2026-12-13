@@ -8,23 +8,21 @@ import re
 import pytest
 from django.urls import reverse
 
+from rescue.elements.schema import BUILTIN_TYPES
+from rescue.elements.seeds import seed_types
 from rescue.maps import targets_pdf
 from rescue.maps.checks import check_maze
 from rescue.maps.taps import judge_taps
 from rescue.rules import library
-from rescue.rules.layout.element_types import standard_types, types_in_force
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueStageRules
-from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
-from rescue.tests.graph_builder import new_node
 from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document, use_rule_set
 from rescue.tests.views_helpers import _map_editor_url, _run_stage
 from rescue.views import map_elements
 
 pytestmark = pytest.mark.django_db
 
-TYPES = types_in_force("maze", None)
 MAZE_GRAPH = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
@@ -34,7 +32,7 @@ HARMED, STABLE, FAKE = list("BYYYY"), list("GYYYY"), list("BBYYY")
 
 
 def problems(document, layout=None, graph=None):
-    return {p.code: p for p in check_maze(document, TYPES, layout, graph)}
+    return {p.code: p for p in check_maze(document, layout, graph)}
 
 
 # --- the checks --------------------------------------------------------------------------------
@@ -91,11 +89,12 @@ def test_a_victim_needs_a_wall_to_hang_on(walls, edge, hangs):
     ("attrs", "expected"),
     [
         ({"rings": HARMED, "state": "stable"}, "its rings make it harmed"),
-        ({"rings": HARMED[:3], "state": "harmed"}, "no full pattern"),
+        ({"state": "harmed"}, "no full pattern"),
         ({"rings": HARMED, "state": "harmed"}, None),
         ({"rings": FAKE, "state": "fake"}, None),
+        ({"rings": FAKE}, "make no state"),  # a deliberate fake says so
     ],
-    ids=["state disagrees", "too few rings", "agrees", "fake agrees"],
+    ids=["state disagrees", "no rings", "agrees", "fake agrees", "fake not said"],
 )
 def test_a_cognitive_target_says_what_its_rings_make_it(attrs, expected):
     document = maze_document(placed=[("cognitive", 1, 0, 0, "north", attrs)])
@@ -117,12 +116,21 @@ def test_entry_refuses_elevated_terrain_and_victims(league_type, placed, refused
     assert ("entry-refused" in problems(document)) is refused
 
 
-def test_a_placement_of_a_type_the_rules_do_not_have_is_a_must_fix():
+def test_a_placed_type_linked_to_an_input_the_rules_do_not_have_is_a_note():
     layout = starter(MAZE_GRAPH)
-    types = types_in_force("maze", layout["element_types"])
-    document = maze_document(placed=[("mystery", 1, 0, 0)])
-    found = {p.code: p for p in check_maze(document, types, layout, MAZE_GRAPH)}["unknown-type"]
-    assert (found.level, found.element, found.tiles) == ("must", "mystery@1,0,0#0", ("1,0,0",))
+    mystery = {
+        "id": "mystery",
+        "name": "Mystery",
+        "placement": "icon",
+        "link": {"input": "in_gone"},
+    }
+    document = maze_document(
+        placed=[("mystery", 1, 0, 0)], types=[*seed_types("maze").values(), mystery]
+    )
+    found = {p.code: p for p in check_maze(document, layout, MAZE_GRAPH)}["input-removed"]
+    assert (found.level, found.element, found.tiles) == ("note", "mystery@1,0,0#0", ())
+    assert found.tile == "1,0,0"
+    assert "input-removed" not in {p.code for p in check_maze(document, None, None)}
 
 
 # --- what the judge taps ----------------------------------------------------------------------
@@ -153,7 +161,7 @@ def test_placed_checkpoints_are_counted_and_an_unscorable_victim_shows_no_points
     document = maze_document(placed=[("checkpoint", 0, 0, 0), ("phi", 1, 0, 0, "north")])
     layout = starter(MAZE_GRAPH)
     assert {t["id"]: t["count"] for t in judge_taps(document, layout, MAZE_GRAPH, "maze")["types"]}[
-        "checkpoint"
+        "in_checkpoint"
     ] == 1
     without_victims = {
         **MAZE_GRAPH,
@@ -177,51 +185,26 @@ def type_ids(resp):
     return [t["id"] for t in resp.context["builder_environment"]["types"]]
 
 
-@pytest.mark.parametrize(
-    ("rule_set", "present", "absent"),
-    [
-        ("Rescue Maze 2026/2027", {"phi", "psi", "omega", "cognitive"}, {"smiley"}),
-    ],
-)
-def test_the_palette_is_the_rule_sets_with_the_map_only_types_after_it(
-    host_client, tournament, rule_set, present, absent
-):
+def test_the_palette_is_the_maps_own_types_then_the_seeds_it_does_not_use(host_client, tournament):
     stage = _maze_stage(tournament)
-    use_rule_set(stage, rule_set)
+    use_rule_set(stage, "Rescue Maze 2026/2027")
     _stage, map_, _url, resp = maze_page(host_client, tournament, stage=stage)
     ids = type_ids(resp)
     env = resp.context["builder_environment"]
-    assert present <= set(ids) and not absent & set(ids)
-    assert "black" in ids and ids[-1] == "start"  # map-only types the rule set lacks come last
+    assert ids[:2] == ["start", "floor_change"]  # the built-in types of the map
+    assert set(seed_types("maze")) <= set(ids) and len(ids) == len(set(ids))
     assert (env["league"], env["ruleSet"], env["locked"]) == ("maze", True, False)
-    assert env["ruleSetName"].startswith(rule_set)
+    assert env["ruleSetName"].startswith("Rescue Maze 2026/2027")
     assert resp.context["map_document"]["name"] == map_.name
     json.dumps(env)
 
 
-def test_a_rule_set_that_gains_a_ticks_input_gains_a_placeable_type(host_client, tournament):
-    stage = _maze_stage(tournament)
-    assert "marker_in_tunnel" not in type_ids(maze_page(host_client, tournament, stage=stage)[3])
-    rule_set = rule_set_for(stage)
-    rule_set.definition["nodes"].append(new_node("ticks", "in_tunnel", label="Tunnel"))
-    rule_set.save()
-    tunnel = next(
-        t
-        for t in maze_page(host_client, tournament, stage=stage)[3].context["builder_environment"][
-            "types"
-        ]
-        if t["id"] == "marker_in_tunnel"
-    )
-    assert tunnel["name"] == "Tunnel"
-
-
-def test_without_a_rule_set_the_palette_is_the_standard_set(host_client, tournament):
+def test_without_a_rule_set_the_same_palette_is_offered(host_client, tournament):
     stage = _maze_stage(tournament)
     RescueStageRules.objects.filter(stage=stage).delete()
     env = maze_page(host_client, tournament, stage=stage)[3].context["builder_environment"]
     assert (env["ruleSet"], env["ruleSetName"]) == (False, "")
-    assert {t["id"] for t in env["types"]} == set(standard_types("maze"))
-    assert all(not t["scored_by"] for t in env["types"])
+    assert {t["id"] for t in env["types"]} == set(BUILTIN_TYPES) | set(seed_types("maze"))
 
 
 def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_client, tournament):

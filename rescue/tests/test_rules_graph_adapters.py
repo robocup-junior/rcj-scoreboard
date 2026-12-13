@@ -106,7 +106,11 @@ def test_a_line_entry_run_collapses_ramp_tiles_into_one_ramp():
 def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a_gap_one():
     counted = {
         "paths": {"west": "east", "east": "west"},
-        "attrs": {"intersection": 2, "gap": 2, "seesaw": 2},
+        "links": [
+            {"input": "in_intersection", "count": 2},
+            {"input": "in_gap", "count": 2},
+            {"input": "in_seesaw", "count": 2},
+        ],
     }
     definition = line_doc(
         ["counted*"],

@@ -16,17 +16,24 @@ from types import SimpleNamespace
 
 import pytest
 
+from rescue.elements.seeds import seed_types
 from rescue.maps import legacy_editor
 from rescue.maps.maze_linear import analyse, recalculate
 from rescue.rules import library
 from rescue.rules.adapters import maze
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.graph.evaluate import evaluate
-from rescue.rules.layout import element_types as et
 from rescue.tests import cms_maps
+from rescue.tests.maze_map_editor_helpers import maze_document
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "maze_linear.json").read_text("utf-8"))
 CASES = {case["name"]: case for case in FIXTURES["cases"]}
+TYPES = seed_types("maze")
+
+
+def recalc(definition, types=TYPES):
+    return recalculate(definition, types)
+
 
 OPEN_5x5 = [
     "+-+-+-+-+-+",
@@ -97,7 +104,7 @@ EVERY = [(c, False) for c in FIXTURES["cases"]]
 )
 def test_every_fixture_matches_what_the_cms_computes(case, own_floor):
     definition = drawn(case["floors"], case["elevators"], tiles_at_own_floor=own_floor)
-    analysis = recalculate(definition)
+    analysis = recalc(definition)
     floors = range(len(case["floors"]))
     assert [linear_rows(definition, analysis, z) for z in floors] == case["linear"]
     assert [rows_of(definition, analysis.reachable, "R", z) for z in floors] == case["reachable"]
@@ -110,7 +117,7 @@ def test_every_fixture_matches_what_the_cms_computes(case, own_floor):
 def test_tiles_along_the_outer_wall_are_linear_and_the_middle_is_floating():
     # The start tile counts as walled on all sides, which also makes its diagonal neighbour linear.
     definition = drawn([OPEN_5x5])
-    assert linear_rows(definition, recalculate(definition)) == [
+    assert linear_rows(definition, recalc(definition)) == [
         "LLLLL",
         "LL..L",
         "L...L",
@@ -123,7 +130,7 @@ def test_walls_joined_to_the_outer_wall_make_the_tiles_next_to_them_linear():
     rows = list(OPEN_5x5)
     rows[1], rows[3], rows[4] = "|S  |     |", "|   |     |", "+ + +-+ + +"
     definition = drawn([rows])
-    analysis = recalculate(definition)
+    analysis = recalc(definition)
     assert linear_rows(definition, analysis) == ["LLLLL", "LLLLL", "LLLLL", "L...L", "LLLLL"]
     assert definition["cells"]["5,4,0"].get("isLinear") is None  # a wall cell: only tiles carry it
 
@@ -133,16 +140,14 @@ def test_walls_that_do_not_touch_the_outer_wall_stay_floating():
     rows[5], rows[6] = "|   |     |", "+ + +-+ + +"
     definition = drawn([rows])
     plain = drawn([OPEN_5x5])
-    assert linear_rows(definition, recalculate(definition)) == linear_rows(
-        plain, recalculate(plain)
-    )
+    assert linear_rows(definition, recalc(definition)) == linear_rows(plain, recalc(plain))
 
 
 def test_a_black_tile_counts_as_walled_so_it_extends_the_linear_area():
     rows = list(OPEN_5x5)
     rows[1] = "|S   B    |"
     definition = drawn([rows])
-    assert linear_rows(definition, recalculate(definition)) == [
+    assert linear_rows(definition, recalc(definition)) == [
         "LLLLL",
         "LLLLL",
         "L...L",
@@ -155,16 +160,16 @@ def test_tiles_closed_off_by_walls_are_not_reachable():
     rows = list(OPEN_5x5)
     rows[8], rows[9] = "+ + + + +-+", "|       | |"
     definition = drawn([rows])
-    reachable = recalculate(definition).reachable
+    reachable = recalc(definition).reachable
     assert "9,9,0" not in reachable and "7,9,0" in reachable
 
 
 def test_an_elevator_makes_the_other_floor_reachable():
     floors = [["+-+-+", "|S  |", "+-+-+"], ["+-+-+", "|   |", "+-+-+"]]
     with_elevator = drawn(floors, {"3,1,0": 1, "3,1,1": 0})
-    assert "1,1,1" in recalculate(with_elevator).reachable
+    assert "1,1,1" in recalc(with_elevator).reachable
     without = drawn(floors)
-    assert "1,1,1" not in recalculate(without).reachable
+    assert "1,1,1" not in recalc(without).reachable
 
 
 def test_nothing_is_calculated_before_a_start_tile_is_set():
@@ -172,7 +177,7 @@ def test_nothing_is_calculated_before_a_start_tile_is_set():
     rows[1] = "|         |"
     definition = drawn([rows])
     definition["cells"]["1,1,0"]["isLinear"] = True  # a stale answer
-    analysis = recalculate(definition)
+    analysis = recalc(definition)
     assert not analysis.linear and not analysis.reachable
     assert not any(c.get("isLinear") for c in definition["cells"].values())
 
@@ -180,12 +185,12 @@ def test_nothing_is_calculated_before_a_start_tile_is_set():
 def test_the_answer_does_not_depend_on_the_order_the_cells_are_stored_in():
     case = CASES["random 11"]
     definition = drawn(case["floors"], case["elevators"])
-    expected = recalculate(definition)
+    expected = recalc(definition)
     for seed in range(5):
         items = list(definition["cells"].items())
         random.Random(seed).shuffle(items)
         shuffled = {**definition, "cells": dict(items)}
-        assert recalculate(shuffled) == expected
+        assert recalc(shuffled) == expected
 
 
 def test_a_large_maze_does_not_run_out_of_recursion():
@@ -195,7 +200,7 @@ def test_a_large_maze_does_not_run_out_of_recursion():
     rows[-1] = wall
     start_floor = [rows[0], "|S" + " " * (2 * side - 2) + "|", *rows[2:]]
     definition = drawn([start_floor, rows, rows], {"3,1,0": 1, "3,1,1": 2})
-    analysis = recalculate(definition)
+    analysis = recalc(definition)
     assert len(analysis.reachable) == 3 * side * side
     assert len(analysis.linear) >= 4 * (side - 1)  # at least the ring of tiles along the outer wall
 
@@ -236,6 +241,12 @@ WITH_BORDER = [
         and all(r[0] == r[-1] == "|" for r in rows[1::2])
         for rows in c["floors"]
     )
+    # A floor change of a document leads both ways (its partner is derived): the CMS's one-way
+    # elevators (nothing leads back) are not documents; the lattice test above covers them.
+    and all(
+        c["elevators"].get(f"{key.rsplit(',', 1)[0]},{floor}") == int(key.rsplit(",", 1)[1])
+        for key, floor in c["elevators"].items()
+    )
 ]
 
 
@@ -244,41 +255,42 @@ def test_a_map_document_gives_the_answer_the_cms_computes(case):
     """The same maps as documents: walls on edges, the border implied, black tiles and the start
     tile walled by the flag of their element types."""
     doc = doc_of(drawn(case["floors"], case["elevators"]))
-    types = et.types_in_force("maze", None)
-    found = analyse(doc, types)
+    found = analyse(doc)
     floors = range(len(case["floors"]))
     assert [own_rows(doc, found.linear, "L", z) for z in floors] == case["linear"]
     assert [own_rows(doc, found.reachable, "R", z) for z in floors] == case["reachable"]
 
 
-def test_the_virtual_wall_flag_of_the_types_in_force_decides_which_tiles_count_as_walled():
+def test_the_no_entry_effect_of_the_embedded_types_decides_which_tiles_count_as_walled():
     rows = list(OPEN_5x5)
     rows[1] = "|S   B    |"
     definition = drawn([rows])
-    standard = et.types_in_force("maze", None)
-    black_is_plain = {**standard, "black": {**standard["black"], "flags": {"no_entry": True}}}
-    with_flag = linear_rows(definition, recalculate(definition, standard))
-    without = linear_rows(definition, recalculate(definition, black_is_plain))
-    assert with_flag == ["LLLLL", "LLLLL", "L...L", "L...L", "LLLLL"]
+    black_is_plain = {**TYPES, "black": {**TYPES["black"], "effects": {"no_entry": False}}}
+    with_effect = linear_rows(definition, recalc(definition))
+    without = linear_rows(definition, recalc(definition, black_is_plain))
+    assert with_effect == ["LLLLL", "LLLLL", "L...L", "L...L", "LLLLL"]
     assert without == ["LLLLL", "LL..L", "L...L", "L...L", "LLLLL"]  # as if the tile were not black
     doc = doc_of(definition)
-    assert own_rows(doc, analyse(doc, black_is_plain).linear, "L") == without
+    doc["types"] = [black_is_plain.get(t["id"], t) for t in doc["types"]]
+    assert own_rows(doc, analyse(doc).linear, "L") == without
 
 
-def test_a_start_tile_type_without_the_flag_does_not_wall_the_start():
-    standard = et.types_in_force("maze", None)
-    open_start = {**standard, "start": {**standard["start"], "flags": {}}}
-    doc = doc_of(drawn([OPEN_5x5]))
-    walled = own_rows(doc, analyse(doc, standard).linear, "L")
-    plain = own_rows(doc, analyse(doc, open_start).linear, "L")
-    assert walled == ["LLLLL", "LL..L", "L...L", "L...L", "LLLLL"]
-    assert plain == [
-        "LLLLL",
-        "L...L",
-        "L...L",
-        "L...L",
-        "LLLLL",
-    ]  # no diagonal neighbour of the start
+def test_a_hole_takes_a_tile_out_and_the_border_runs_round_it():
+    doc = doc_of(drawn([OPEN_5x5], tiles_at_own_floor=True))
+    plain = analyse(doc)
+    doc["holes"] = [[4, 2]]
+    found = analyse(doc)
+    assert "4,2,0" not in found.reachable | found.linear  # no tile there
+    assert "3,2,0" in found.linear  # its neighbour now has the border beside it
+    assert "3,2,0" not in plain.linear
+    assert found.reachable == plain.reachable - {"4,2,0"}
+
+
+def test_a_floor_change_leads_both_ways_and_a_chain_of_walls_continues_through_it():
+    doc = maze_document(size=(3, 1, 2), start=(0, 0, 0), tiles=[(2, 0, 0, 1)])
+    found = analyse(doc)
+    assert "2,0,1" in found.reachable  # the partner on the other floor is derived, not stored
+    assert [e["type"] for e in doc["elements"]] == ["floor_change"]
 
 
 def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_judge():

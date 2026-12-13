@@ -20,6 +20,7 @@ from pathlib import Path
 from django.conf import settings
 from PIL import Image, ImageDraw, ImageFont
 
+from rescue.elements.schema import effect
 from rescue.maps import model as map_model
 from rescue.maps.legacy_editor import editor_definition
 from rescue.maps.tile_library import drawing
@@ -93,8 +94,8 @@ def _drawn_tile(strokes, size):
 def _design_image(design, size):
     """The picture of an embedded design at ``size`` px: its file, or its strokes drawn; None for a
     design with neither (a missing picture)."""
-    if design.get("drawing"):
-        return _drawn_tile(design["drawing"]["strokes"], size)
+    if design.get("shapes"):
+        return _drawn_tile(design["shapes"], size)
     tile = _tile_image(design.get("image"))
     return None if tile is None else tile.resize((size, size))
 
@@ -110,7 +111,10 @@ def render_line_map_png(map_):
     draw = ImageDraw.Draw(img)
     font = ImageFont.load_default(size=12)
     designs = doc["tile_set"]["designs"]
-    checkpoints = {tuple(e["tile"]) for e in doc["elements"] if e["type"] == map_model.CHECKPOINT}
+    types = map_model.types(doc)
+    checkpoints = {
+        tuple(e["tile"]) for e in doc["elements"] if effect(types[e["type"]], "ends_stretch")
+    }
     start, restart = doc["start"], doc["start2"]
     for y in range(length):
         for x in range(width):
@@ -122,6 +126,8 @@ def render_line_map_png(map_):
         x0, y0 = tile["x"] * cell, tile["y"] * cell
         picture = _design_image(designs[tile["design"]], cell - 6)
         if picture is not None:
+            if tile["mirror"]:  # left to right first, then turned
+                picture = picture.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             oriented = picture.rotate(-tile["rotation"], resample=Image.Resampling.BICUBIC)
             img.paste(oriented, (x0 + 3, y0 + 3), oriented.convert("RGBA"))
         if (tile["x"], tile["y"], 0) in checkpoints:

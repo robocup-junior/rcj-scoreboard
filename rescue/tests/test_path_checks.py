@@ -5,10 +5,10 @@ import json
 
 import pytest
 
+from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.maps.path_checks import line_path_problems, maze_path_problems
 from rescue.rules import library
-from rescue.rules.layout import element_types as et
 from rescue.rules.layout.check import MUST, TODO
 from rescue.rules.models import RescueRuleSet
 from rescue.tests.line_map_helpers import line_doc
@@ -79,10 +79,10 @@ MAZE = next(
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
     if e["name"] == "Rescue Maze 2026/2027"
 )
-TYPES = et.standard_types("maze")
 
 
 def maze_doc(*, width=3, length=1, floors=1, walls=(), elements=(), stairs=()):
+    """``elements``: ``(type id, tile, wall or None)``; ``stairs``: ``((x, y, z), floor)`` floor changes."""
     return map_format.read(
         {
             "format": map_format.FORMAT,
@@ -90,17 +90,26 @@ def maze_doc(*, width=3, length=1, floors=1, walls=(), elements=(), stairs=()):
             "league": "maze",
             "size": {"width": width, "length": length, "floors": floors},
             "start": {"x": 0, "y": 0, "z": 0},
-            "tiles": [{"x": x, "y": y, "z": z, "stairs_to": to} for (x, y, z), to in stairs],
+            "types": list(seed_types("maze").values()),
             "walls": [{"x": x, "y": y, "z": z, "side": s} for x, y, z, s in walls],
             "elements": [
                 {
-                    "id": f"{t}@{x},{y},{z}#{edge or 0}",
+                    "id": f"{t}@{x},{y},{z}#{wall or 0}",
                     "type": t,
                     "tile": [x, y, z],
                     "attrs": {},
-                    **({"edge": edge} if edge else {}),
+                    **({"wall": wall} if wall else {}),
                 }
-                for t, (x, y, z), edge in elements
+                for t, (x, y, z), wall in elements
+            ]
+            + [
+                {
+                    "id": f"floor_change@{x},{y},{z}#0",
+                    "type": "floor_change",
+                    "tile": [x, y, z],
+                    "attrs": {"to": to},
+                }
+                for (x, y, z), to in stairs
             ],
         }
     )
@@ -108,7 +117,7 @@ def maze_doc(*, width=3, length=1, floors=1, walls=(), elements=(), stairs=()):
 
 def test_an_open_maze_has_no_path_problems():
     doc = maze_doc(elements=[("checkpoint", (2, 0, 0), None), ("phi", (1, 0, 0), "north")])
-    assert maze_path_problems(doc, TYPES) == []
+    assert maze_path_problems(doc) == []
 
 
 def test_a_checkpoint_and_a_victim_behind_a_wall_cannot_be_reached():
@@ -116,7 +125,7 @@ def test_a_checkpoint_and_a_victim_behind_a_wall_cannot_be_reached():
         walls=[(1, 0, 0, "west")],
         elements=[("checkpoint", (2, 0, 0), None), ("phi", (1, 0, 0), "north")],
     )
-    found = codes(maze_path_problems(doc, TYPES))
+    found = codes(maze_path_problems(doc))
     assert set(found) == {"no-way-to-checkpoint", "no-way-to-victim"}
     assert found["no-way-to-checkpoint"].level == MUST
     assert found["no-way-to-checkpoint"].tiles == ("2,0,0",)
@@ -124,29 +133,34 @@ def test_a_checkpoint_and_a_victim_behind_a_wall_cannot_be_reached():
     assert "(3, 1)" in found["no-way-to-checkpoint"].message
 
 
-STAIRS_UP = {"width": 2, "floors": 2, "stairs": [((1, 0, 0), 1)]}  # one way: nothing leads down
+# the stair up from floor 1 goes on to floor 2 and does not lead back down: nothing leads down to 0
+ONE_WAY = {"width": 2, "floors": 3, "stairs": [((1, 0, 0), 1), ((1, 0, 1), 2)]}
 
 
 def test_no_way_back_to_the_start_is_a_to_do_unless_the_rules_pay_an_exit_bonus():
-    doc = maze_doc(**STAIRS_UP)
-    found = codes(maze_path_problems(doc, TYPES))
+    doc = maze_doc(**ONE_WAY)
+    found = codes(maze_path_problems(doc))
     assert set(found) == {"no-way-back"}
     assert found["no-way-back"].level == TODO
-    assert found["no-way-back"].tile == "0,0,1"  # the farthest tile it can reach
-    assert set(found["no-way-back"].tiles) == {"0,0,1", "1,0,1"}
-
+    assert found["no-way-back"].tile == "0,0,2"  # the farthest tile it can reach
+    assert set(found["no-way-back"].tiles) == {"0,0,1", "1,0,1", "0,0,2", "1,0,2"}
     rules = RescueRuleSet(definition=MAZE, layout={})
-    with_bonus = maze_path_problems(doc, TYPES, rules.effective_layout(), graph=MAZE)
+    with_bonus = maze_path_problems(doc, rules.effective_layout(), graph=MAZE)
     assert codes(with_bonus)["no-way-back"].level == MUST
     assert "exit bonus" in codes(with_bonus)["no-way-back"].message
 
 
-def test_a_stair_that_leads_back_down_keeps_the_way_back():
-    doc = maze_doc(**{**STAIRS_UP, "stairs": [((1, 0, 0), 1), ((1, 0, 1), 0)]})
-    assert maze_path_problems(doc, TYPES) == []
+def test_a_floor_change_leads_both_ways_so_the_way_back_exists():
+    assert maze_path_problems(maze_doc(width=2, floors=2, stairs=[((1, 0, 0), 1)])) == []
+
+
+def test_a_hole_is_no_way_through():
+    doc = maze_doc(elements=[("checkpoint", (2, 0, 0), None)])
+    doc["holes"] = [[1, 0]]
+    assert set(codes(maze_path_problems(doc))) == {"no-way-to-checkpoint"}
 
 
 def test_a_map_with_no_start_tile_has_no_path_problems():
     doc = maze_doc()
     doc["start"] = None
-    assert maze_path_problems(doc, TYPES) == []
+    assert maze_path_problems(doc) == []

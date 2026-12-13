@@ -12,8 +12,6 @@ from rescue.judge.values import build_values
 from rescue.maps import line_route, model
 from rescue.rules import library
 from rescue.rules.graph.evaluate import evaluate
-from rescue.rules.layout import element_types as et
-from rescue.rules.layout.model import element_types as model_of
 from rescue.rules.models import RescueRuleSet
 from rescue.tests.line_map_helpers import line_doc, route_of
 
@@ -119,8 +117,7 @@ OBSTACLE = {(1, 0): {"obstacle": 1}}
 
 def obstacle_rows(doc):
     """The obstacle rows of ``doc`` (``Placed`` is what the judge screen builds its rows with)."""
-    types = et.types_in_force("line", model_of(LAYOUT))
-    return Placed("line", doc, types).of(types["obstacle"])
+    return Placed("line", doc, LAYOUT["inputs"]).of_input("in_obstacle")
 
 
 def tick_all(doc):

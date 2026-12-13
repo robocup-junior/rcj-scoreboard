@@ -1,5 +1,6 @@
-"""The map document ``rcj-rescue-map`` (``rescue/maps/format.py``): it round-trips, refuses what
-breaks its shape with a sentence naming the first problem, and keeps what it does not know."""
+"""The map document ``rcj-rescue-map`` version 2 (``rescue/maps/format.py``): it round-trips, refuses
+what breaks its shape with a sentence naming the first problem, embeds the element types it uses and
+keeps what it does not know."""
 
 import copy
 import json
@@ -7,10 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from rescue.elements.schema import BUILTIN_TYPES
+from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps.format import MapFormatError
-from rescue.rules.layout import element_types as et
 from rescue.tests import cms_maps
 from rescue.tests.views_helpers import _cms_maze_map_definition, _map_with_two_checkpoints
 
@@ -27,6 +29,12 @@ def maze_with(**changes):
     return {**map_format.empty("maze", width=3, length=2, floors=2), **changes}
 
 
+def with_types(*ids, league="maze"):
+    """The built-in types plus the seed types ``ids`` as a document's ``types``."""
+    seeds = seed_types(league)
+    return [*BUILTIN_TYPES.values(), *(seeds[i] for i in ids)]
+
+
 @pytest.mark.parametrize("make", [line_doc, maze_doc], ids=["line", "maze"])
 def test_a_map_exports_and_imports_back_unchanged(make):
     doc = make()
@@ -38,102 +46,187 @@ def test_a_map_exports_and_imports_back_unchanged(make):
 
 def test_the_documents_of_the_two_leagues_say_what_they_hold():
     maze = maze_doc()
-    assert (maze["league"], maze["league_type"], maze["start"]) == (
+    assert (maze["league"], maze["version"], maze["league_type"], maze["start"]) == (
         "maze",
+        2,
         "standard",
         {"x": 0, "y": 0, "z": 0},
     )
     assert {"x": 1, "y": 0, "z": 0, "side": "west"} in maze["walls"]
+    assert "tiles" not in maze and maze["holes"] == []
     line = line_doc()
-    assert [t["index"] for t in line["tiles"]] == [[0], [1], [2], [3], [4]]
+    assert [(t["rotation"], t["mirror"]) for t in line["tiles"]] == [(0, False)] * 5
     assert sorted({e["type"] for e in line["elements"]}) == ["checkpoint"]
     assert line["path"] == {"count": 7, "evacuation_lop_index": 1}
 
 
-def test_the_border_is_implicit_and_never_stored():
+def test_a_map_embeds_the_built_in_types_and_cannot_lose_them():
+    doc = map_format.read(maze_with(types=[]))
+    assert [t["id"] for t in doc["types"]] == ["start", "floor_change"]
+    fake = {**BUILTIN_TYPES["floor_change"], "name": "Elevator", "placement": "wall"}
+    assert map_format.read(maze_with(types=[fake]))["types"][1] == BUILTIN_TYPES["floor_change"]
+
+
+def test_a_version_1_file_is_refused_with_the_redraw_sentence():
+    with pytest.raises(MapFormatError, match="older format; redraw it"):
+        map_format.read({"format": "rcj-rescue-map", "version": 1, "league": "maze"})
+
+
+def test_the_border_is_implicit_and_never_stored_and_it_runs_round_the_holes():
     doc = maze_with(
+        holes=[[2, 1]],
         walls=[
             {"x": 0, "y": 0, "z": 0, "side": "west"},  # the border
             {"x": 2, "y": 0, "z": 0, "side": "north"},  # the border
             {"x": 1, "y": 1, "z": 0, "side": "north"},
-        ]
+            {"x": 2, "y": 1, "z": 0, "side": "west"},  # beside the hole
+        ],
     )
     assert map_format.read(doc)["walls"] == [{"x": 1, "y": 1, "z": 0, "side": "north"}]
 
 
-def test_a_map_is_the_same_whatever_order_its_walls_and_tiles_come_in():
+def test_a_map_is_the_same_whatever_order_its_walls_and_holes_come_in():
     walls = [{"x": x, "y": 1, "z": 0, "side": "west"} for x in (2, 1)]
-    tiles = [{"x": 2, "y": 0, "z": 1, "stairs_to": 0}, {"x": 0, "y": 0, "z": 0, "stairs_to": 1}]
-    assert map_format.read(maze_with(walls=walls, tiles=tiles)) == map_format.read(
-        maze_with(walls=walls[::-1], tiles=tiles[::-1])
+    assert map_format.read(maze_with(walls=walls, holes=[[2, 0], [0, 0]])) == map_format.read(
+        maze_with(walls=walls[::-1], holes=[[0, 0], [2, 0]])
     )
 
 
-def test_a_stair_to_the_floor_the_tile_is_on_is_no_stair():
-    doc = maze_with(tiles=[{"x": 0, "y": 0, "z": 1, "stairs_to": 1}])
-    assert map_format.read(doc)["tiles"] == []
+def test_nothing_may_sit_on_a_hole():
+    for change, what in (
+        ({"start": {"x": 1, "y": 1, "z": 0}}, "start tile"),
+        (
+            {"elements": [{"id": "e", "type": "start", "tile": [1, 1, 1], "attrs": {}}]},
+            "Element e",
+        ),
+    ):
+        with pytest.raises(MapFormatError, match=f"{what} is on a tile that is taken out"):
+            map_format.read(maze_with(holes=[[1, 1]], **change))
+    with pytest.raises(MapFormatError, match="Hole 1: x must be"):
+        map_format.read(maze_with(holes=[[3, 0]]))
 
 
-def test_unknown_types_and_attributes_survive_and_known_ones_are_not_asked_about_without_types():
-    element = {
-        "id": "gizmo@1,1,0#0",
-        "type": "gizmo",
-        "tile": [1, 1, 0],
-        "attrs": {"colour": "mauve", "turns": 3, "tags": ["a", "b"], "on": True},
-    }
-    smiley = {
-        "id": "smiley@0,0,0#north",
-        "type": "smiley",
-        "tile": [0, 0, 0],
-        "edge": "north",
-        "attrs": {"state": "grumpy"},
-    }
-    doc = map_format.read(maze_with(elements=[element, smiley]))
-    assert doc["elements"] == [element, smiley]
+def floor_change(x, y, z, to, id_="fc"):
+    return {"id": id_, "type": "floor_change", "tile": [x, y, z], "attrs": {"to": to}}
+
+
+def test_a_floor_change_leads_to_another_floor_the_map_has_and_the_partner_is_derived():
+    doc = map_format.read(maze_with(elements=[floor_change(1, 0, 0, 1)]))
+    assert doc["elements"] == [floor_change(1, 0, 0, 1)]  # stored once, on the source floor
+    assert map_model.floor_links(doc) == {(1, 0, 0): 1, (1, 0, 1): 0}  # the partner is derived
+    own = map_format.read(
+        maze_with(elements=[floor_change(1, 0, 0, 1), floor_change(1, 0, 1, 0, "b")])
+    )
+    assert map_model.floor_links(own) == {(1, 0, 0): 1, (1, 0, 1): 0}
 
 
 @pytest.mark.parametrize(
-    ("attrs", "problem"),
+    ("elements", "problem"),
     [
-        ({"state": "grumpy"}, "state must be one of harmed, stable, unharmed"),
-        ({"rings": ["K", "K"]}, "rings must be 5 rings"),
+        ([floor_change(1, 0, 0, 2)], "leads to a floor this map does not have"),
+        ([floor_change(1, 0, 0, 0)], "leads to its own floor"),
+        ([floor_change(1, 0, 0, True)], "to must be a number in range"),
+        ([floor_change(1, 0, 0, 1), floor_change(1, 0, 0, 1, "b")], "has two floor changes"),
     ],
 )
-def test_with_the_types_of_a_rule_set_the_attributes_of_the_known_ones_are_checked_too(
-    attrs, problem
-):
-    types = et.standard_types("maze")
-    victim = {"id": "v", "type": "smiley" if "state" in attrs else "cognitive", "tile": [0, 0, 0]}
-    doc = maze_with(elements=[{**victim, "edge": "north", "attrs": attrs}])
+def test_a_floor_change_that_cannot_be_is_refused(elements, problem):
     with pytest.raises(MapFormatError, match=problem):
-        map_format.read(doc, types)
-    map_format.read(doc)  # without types it is only shape
+        map_format.read(maze_with(elements=elements))
 
 
-def test_a_ring_that_is_no_colour_of_the_rule_is_refused():
-    victim = {
-        "id": "c",
-        "type": "cognitive",
-        "tile": [0, 0, 0],
-        "edge": "east",
-        "attrs": {"rings": ["K", "R", "Y", "G", "Z"]},
+def test_an_element_needs_its_type_in_the_maps_types_and_unknown_attributes_survive():
+    element = {
+        "id": "checkpoint@1,1,0#0",
+        "type": "checkpoint",
+        "tile": [1, 1, 0],
+        "attrs": {"colour": "mauve", "turns": 3, "tags": ["a", "b"], "on": True},
     }
-    with pytest.raises(MapFormatError, match="each one of K, R, Y, G, B"):
-        map_format.read(maze_with(elements=[victim]), et.standard_types("maze"))
+    with pytest.raises(MapFormatError, match="of type checkpoint, which the map does not list"):
+        map_format.read(maze_with(elements=[element]))
+    doc = map_format.read(maze_with(types=with_types("checkpoint"), elements=[element]))
+    assert doc["elements"] == [element]
 
 
-LINE_ZONE = {
-    "image": "evac.png",
-    "paths": {},
-    "attrs": {},
-    "zone": True,
-}
+def victim(id_, type_, wall, attrs):
+    return {"id": id_, "type": type_, "tile": [0, 0, 0], "wall": wall, "attrs": attrs}
+
+
+@pytest.mark.parametrize(
+    ("type_", "attrs", "problem"),
+    [
+        ("cognitive", {"rings": ["K", "K"]}, "rings must be 5 rings"),
+        ("cognitive", {"rings": ["K", "R", "Y", "G", "Z"]}, "each one of K, R, Y, G, B"),
+    ],
+)
+def test_the_attributes_of_a_placement_are_checked_against_the_fields_of_its_type(
+    type_, attrs, problem
+):
+    doc = maze_with(types=with_types("cognitive"), elements=[victim("v", type_, "north", attrs)])
+    with pytest.raises(MapFormatError, match=problem):
+        map_format.read(doc)
+
+
+def test_a_type_with_a_choice_a_number_or_a_tick_field_checks_those_too():
+    note = {
+        "id": "note",
+        "name": "Note",
+        "placement": "icon",
+        "fields": [
+            {"key": "mood", "kind": "choice", "options": ["glad", "sad"]},
+            {"key": "n", "kind": "number", "min": 1, "max": 3},
+            {"key": "on", "kind": "tick"},
+        ],
+    }
+    ok = {
+        "id": "a",
+        "type": "note",
+        "tile": [0, 0, 0],
+        "attrs": {"mood": "sad", "n": 2, "on": True},
+    }
+    assert map_format.read(maze_with(types=[note], elements=[ok]))["elements"] == [ok]
+    for attrs, problem in (
+        ({"mood": "grumpy"}, "mood must be one of glad, sad"),
+        ({"n": 9}, "n must be a number in range"),
+        ({"on": "yes"}, "on must be yes or no"),
+    ):
+        with pytest.raises(MapFormatError, match=problem):
+            map_format.read(maze_with(types=[note], elements=[{**ok, "attrs": attrs}]))
+
+
+def test_a_placement_has_the_wall_or_corner_its_type_says():
+    wall = victim("w", "smiley", "north", {})
+    assert map_format.read(maze_with(types=with_types("smiley"), elements=[wall]))["elements"] == [
+        wall
+    ]
+    for element, problem in (
+        ({**wall, "wall": None}, "wall must be one of north, east, south, west"),
+        ({**wall, "wall": "up"}, "wall must be one of"),
+    ):
+        with pytest.raises(MapFormatError, match=problem):
+            map_format.read(maze_with(types=with_types("smiley"), elements=[element]))
+    mark = {"id": "m", "name": "Mark", "placement": "corner"}
+    corner = {"id": "c", "type": "m", "tile": [0, 0, 0], "corner": "sw", "attrs": {}}
+    assert map_format.read(maze_with(types=[mark], elements=[corner]))["elements"] == [corner]
+    with pytest.raises(MapFormatError, match="corner must be one of ne, se, sw, nw"):
+        map_format.read(maze_with(types=[mark], elements=[{**corner, "corner": "up"}]))
+
+
+def test_types_are_checked_with_the_schemas_sentences():
+    bad = {"id": "x", "name": "X", "placement": "floating"}
+    with pytest.raises(MapFormatError, match="placement must be one of icon, fill, wall, corner"):
+        map_format.read(maze_with(types=[bad]))
+    twice = {**bad, "placement": "icon"}
+    with pytest.raises(MapFormatError, match="x is listed twice"):
+        map_format.read(maze_with(types=[twice, twice]))
+
+
+LINE_ZONE = {"image": "evac.png", "paths": {}, "zone": True}
 
 
 def line_with(**changes):
     doc = copy.deepcopy(line_doc())
     doc["tile_set"]["designs"]["zone"] = LINE_ZONE
-    doc["tiles"].append({**doc["tiles"][0], "x": 4, "y": 1, "design": "zone", "index": []})
+    doc["tiles"].append({**doc["tiles"][0], "x": 4, "y": 1, "design": "zone"})
     return {**doc, **changes}
 
 
@@ -149,8 +242,8 @@ def test_line_walls_may_only_touch_the_evacuation_zone():
 REFUSED = [
     ("not a dict", "not a map file of this site"),
     ({"format": "other"}, "not a map file of this site"),
-    ({"format": "rcj-rescue-map", "version": 2}, "version 2; this site reads version 1"),
-    ({"format": "rcj-rescue-map", "version": 1, "league": "soccer"}, "league must be line or maze"),
+    ({"format": "rcj-rescue-map", "version": 3}, "version 3; this site reads version 2"),
+    ({"format": "rcj-rescue-map", "version": 2, "league": "soccer"}, "league must be line or maze"),
     (maze_with(size={"width": 0, "length": 2}), "width must be a whole number from 1 to 100"),
     (maze_with(size={"width": 3, "length": 2, "floors": 11}), "floors must be a whole number"),
     (maze_with(name="x" * 201), "name must be text of at most 200"),
@@ -158,28 +251,23 @@ REFUSED = [
     (maze_with(league_type="hard"), "league type must be standard or entry"),
     (maze_with(walls=[{"x": 0, "y": 5, "z": 0, "side": "north"}]), "Wall 1: y must be"),
     (maze_with(walls=[{"x": 0, "y": 1, "z": 0, "side": "east"}]), "Wall 1: side must be one of"),
-    (maze_with(tiles=[{"x": 9, "y": 0, "z": 0}]), "Tile 1: x must be"),
     (
         maze_with(elements=[{"id": "a", "type": "x y", "tile": [0, 0, 0]}]),
         "type must be a plain word",
     ),
-    (maze_with(elements=[{"id": "a", "type": "x", "tile": [0, 9, 0]}]), "Element a: y must be"),
-    (maze_with(elements=[{"id": "a", "type": "x", "tile": [0, 0]}]), "must be a tile"),
+    (maze_with(elements=[{"id": "a", "type": "start", "tile": [0, 9, 0]}]), "Element a: y must be"),
+    (maze_with(elements=[{"id": "a", "type": "start", "tile": [0, 0]}]), "must be a tile"),
     (
-        maze_with(elements=[{"id": "a", "type": "x", "tile": [0, 0, 0], "edge": "up"}]),
-        "edge must be",
-    ),
-    (
-        maze_with(elements=[{"id": "a", "type": "x", "tile": [0, 0, 0], "attrs": {"n": {"a": 1}}}]),
+        maze_with(
+            elements=[{"id": "a", "type": "start", "tile": [0, 0, 0], "attrs": {"n": {"a": 1}}}]
+        ),
         "attribute n must be a plain value",
     ),
     (
-        maze_with(
-            elements=[{"id": "a", "type": "x", "tile": [0, 0, 0]}] * 2,
-        ),
+        maze_with(elements=[{"id": "a", "type": "start", "tile": [0, 0, 0]}] * 2),
         "Element id a is used twice",
     ),
-    (maze_with(elements=[{"type": "x", "tile": [0, 0, 0]}]), "Element 1: id must be text"),
+    (maze_with(elements=[{"type": "start", "tile": [0, 0, 0]}]), "Element 1: id must be text"),
 ]
 
 
@@ -199,13 +287,23 @@ def test_a_map_that_breaks_the_shape_is_refused_naming_the_first_problem(data, p
         (lambda d: d["tiles"][0].update(design="nope"), "design 'nope'"),
         (lambda d: d["tiles"][0].update(rotation=45), "rotation must be 0, 90, 180 or 270"),
         (lambda d: d["tiles"].append(dict(d["tiles"][0])), "is placed twice"),
-        (lambda d: d["tiles"][0].update(level_up="up"), "level_up must be one of"),
+        (lambda d: d.update(holes=[[0, 0]]), "start tile is on a tile that is taken out"),
         (lambda d: d["path"].update(count=-1), "count must be a whole number"),
-        (
-            lambda d: d["tiles"][0].update(index=list(range(65))),
-            "index must be a list of at most 64",
-        ),
         (lambda d: d["victims"].update(live=True), "live victims must be a whole number"),
+        (
+            lambda d: d["tile_set"]["designs"]["t0"].update(role="middle"),
+            "the role is normal, start or end",
+        ),
+        (
+            lambda d: d["tile_set"]["designs"]["t0"].update(
+                links=[{"input": "in_gap", "count": 100}]
+            ),
+            "use a whole number, 0 to 99",
+        ),
+        (
+            lambda d: d["tile_set"]["designs"]["t0"].update(shapes=[{"kind": "blob"}]),
+            "Design t0:",
+        ),
     ],
 )
 def test_a_line_map_that_breaks_the_shape_is_refused_naming_the_first_problem(change, problem):
@@ -213,6 +311,25 @@ def test_a_line_map_that_breaks_the_shape_is_refused_naming_the_first_problem(ch
     change(doc)
     with pytest.raises(MapFormatError, match=problem):
         map_format.read(doc)
+
+
+def test_a_design_keeps_its_links_role_and_derived_edges_and_a_drawing_its_paths():
+    drawn = {
+        "kind": "drawing",
+        "role": "normal",
+        "shapes": [
+            {"kind": "line", "colour": "#000000", "width": 15, "points": [[0, 150], [300, 150]]}
+        ],
+        "links": [{"input": "in_gap", "count": 2}],
+    }
+    doc = copy.deepcopy(line_doc())
+    doc["tile_set"]["designs"]["d"] = drawn
+    doc["tiles"][0]["design"] = "d"
+    design = map_format.read(doc)["tile_set"]["designs"]["d"]
+    assert design["edges"] == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
+    assert design["paths"] == {"east": "west", "west": "east"}
+    assert design["links"] == [{"input": "in_gap", "count": 2}]
+    assert map_format.read(map_format.read(doc)) == map_format.read(doc)
 
 
 def test_a_file_that_is_not_json_or_too_large_is_refused_before_anything_is_built():
@@ -244,11 +361,12 @@ def test_a_stored_definition_that_is_not_a_map_document_stands_for_an_empty_map_
 
 def test_the_line_path_lists_each_passage_with_the_items_of_its_tile_and_design():
     doc = line_doc()
-    doc["tile_set"]["designs"]["t1"]["attrs"] = {"gap": 2}
+    doc["tile_set"]["designs"]["t1"]["links"] = [{"input": "in_gap", "count": 2}]
     path = map_model.line_path(map_format.read(doc))
     assert [p["key"] for p in path] == ["0,0,0", "1,0,0", "2,0,0", "3,0,0", "4,0,0"]
     assert sorted(i["item"] for i in path[1]["items"]) == ["checkpoint", "gap"]
-    assert {"item": "gap", "count": 2, "direction": 0} in path[1]["items"]
+    gap = next(i for i in path[1]["items"] if i["item"] == "gap")
+    assert (gap["input"], gap["type"], gap["count"], gap["direction"]) == ("in_gap", None, 2, 0)
 
 
 def test_the_exported_text_is_json_a_person_can_read():

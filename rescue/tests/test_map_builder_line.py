@@ -17,16 +17,12 @@ from rescue.maps import line_placement, line_route
 from rescue.maps.checks import check_line
 from rescue.maps.tile_library import palette, sets
 from rescue.models import RescueMap, RescueTileDesign
-from rescue.rules.layout.element_types import types_in_force
-from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory
-from rescue.tests.graph_builder import new_node
 from rescue.tests.line_map_helpers import library_designs, line_doc, without_input
 from rescue.tests.views_helpers import _map_editor_url, _run_stage
 
 pytestmark = pytest.mark.django_db
 
-TYPES = types_in_force("line", None)
 DRAWN = {
     "size_mm": 300,
     "strokes": [
@@ -91,7 +87,7 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
     doc = map_format.read(
         {
             "format": "rcj-rescue-map",
-            "version": 1,
+            "version": 2,
             "league": "line",
             "size": {"width": 2, "length": 1},
         }
@@ -101,7 +97,7 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
     doc["start"] = {"x": 0, "y": 0, "z": 0}
     read = map_format.read(json.loads(json.dumps(doc)))
     embedded = read["tile_set"]["designs"][shown["id"]]
-    assert (embedded["paths"], embedded["drawing"]) == (shown["paths"], DRAWN)
+    assert (embedded["paths"], embedded["shapes"]) == (shown["paths"], DRAWN["strokes"])
     assert [(p["tile"][0], p["enter"], p["exit"]) for p in read["route"]["passages"]] == [
         (0, "west", "east"),
         (1, "west", "east"),
@@ -156,7 +152,7 @@ def test_a_rule_set_without_a_gap_input_clears_the_gap_with_the_note_and_public_
         "builder_environment"
     ]["notes"]
     assert notes() == {}
-    without_input(stage, "gap")
+    without_input(stage, "in_gap")
     shown = notes()
     gap = RescueTileDesign.objects.get(name="Gap tile")
     assert shown == {palette.key_of(gap): ["Gap: not available with the current rule set"]}
@@ -170,10 +166,15 @@ def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(
     host_client, tournament
 ):
     stage = _run_stage(tournament)
-    without_input(stage, "gap")
+    without_input(stage, "in_gap")
     doc = line_doc(
         ["h* gapped"],
-        extra_designs={"gapped": {"paths": {"west": "east", "east": "west"}, "attrs": {"gap": 1}}},
+        extra_designs={
+            "gapped": {
+                "paths": {"west": "east", "east": "west"},
+                "links": [{"input": "in_gap", "count": 1}],
+            }
+        },
     )
     resp = line_page(host_client, tournament, doc, stage=stage)[3]
     found = {p.code: p for p in resp.context["cards"]["problems"]}["design-unavailable"]
@@ -185,7 +186,7 @@ def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(
 
 
 def codes(doc, layout=None, graph=None):
-    return {p.code: p for p in check_line(doc, TYPES, layout, graph)}
+    return {p.code: p for p in check_line(doc, layout, graph)}
 
 
 def test_no_start_tile_is_a_to_do_and_a_route_that_goes_nowhere_a_must_fix():
@@ -252,25 +253,6 @@ def test_a_wall_away_from_the_zone_is_refused_on_save_with_the_format_sentence(
 # --- the page -----------------------------------------------------------------------------------
 
 
-def test_a_rule_set_that_gains_a_ticks_input_gains_a_placeable_marker(host_client, tournament):
-    stage = _run_stage(tournament)
-
-    def ids():
-        env = line_page(host_client, tournament, stage=stage)[3].context["builder_environment"]
-        return {t["id"]: t for t in env["types"]}
-
-    assert "marker_in_tunnel" not in ids()
-    rule_set = rule_set_for(stage)
-    rule_set.definition["nodes"].append(new_node("ticks", "in_tunnel", label="Tunnel"))
-    rule_set.save()
-    tunnel = ids()["marker_in_tunnel"]
-    assert (tunnel["name"], tunnel["place"], tunnel["store"]) == (
-        "Tunnel",
-        "tile",
-        {"kind": "element"},
-    )
-
-
 def test_only_a_site_admin_is_offered_the_link_to_edit_tiles(host_client, admin_user, tournament):
     stage = _run_stage(tournament)
     url = line_page(host_client, tournament, stage=stage)[2]
@@ -323,7 +305,7 @@ def test_the_png_draws_a_drawn_design_and_the_zone_walls():
     doc = line_doc(
         ["drawn* zone"],
         extra_designs={
-            "drawn": {"paths": {"west": "east", "east": "west"}, "drawing": DRAWN},
+            "drawn": {"paths": {"west": "east", "east": "west"}, "shapes": DRAWN["strokes"]},
         },
     )
     doc = map_format.read({**doc, "walls": [{"x": 1, "y": 0, "z": 0, "side": "west"}]})

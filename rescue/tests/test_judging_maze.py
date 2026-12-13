@@ -48,7 +48,9 @@ def test_the_judge_page_gets_each_victims_name_and_state_from_its_element_type(c
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     tile = resp.context["map_definition"]["cells"]["3,1,0"]["tile"]
     assert tile["victims"]["top"] == "phi"
-    assert tile["victimInfo"] == {"top": {"name": "PHI victim", "state": "harmed"}}
+    assert tile["victimInfo"] == {
+        "top": {"name": "PHI victim", "type": "smiley", "state": "harmed"}
+    }
 
 
 def test_judge_maze_post_checkpoint_only_computes_and_persists_score(client):

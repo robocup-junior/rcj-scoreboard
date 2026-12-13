@@ -303,14 +303,18 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
         (b"not json", "not valid JSON"),
         (b'{"tiles": {}, "width": 3}', "not a map file of this site"),  # a CMS export
         (
-            json.dumps({"format": "rcj-rescue-map", "version": 2}).encode(),
-            "version 2",
+            json.dumps({"format": "rcj-rescue-map", "version": 3}).encode(),
+            "version 3",
+        ),
+        (
+            json.dumps({"format": "rcj-rescue-map", "version": 1}).encode(),
+            "older format; redraw it",
         ),
         (
             json.dumps(
                 {
                     "format": "rcj-rescue-map",
-                    "version": 1,
+                    "version": 2,
                     "league": "maze",
                     "size": {"width": 2, "length": 2},
                 }
@@ -318,7 +322,7 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
             "this stage is line",
         ),
     ],
-    ids=["not-json", "cms-export", "newer-version", "other-league"],
+    ids=["not-json", "cms-export", "newer-version", "version-1", "other-league"],
 )
 def test_a_file_that_is_not_a_map_of_this_stage_is_refused_with_the_first_problem(
     client, raw, problem
