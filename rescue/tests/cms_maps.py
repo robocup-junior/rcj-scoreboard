@@ -148,7 +148,7 @@ def _maze_document(doc: dict, payload: dict, size) -> None:
     width, length, floors = size
     entry = payload.get("leagueType") == "entry"
     doc["league_type"] = "entry" if entry else "standard"
-    doc["start"] = _start(payload.get("startTile"), size, lattice=True)
+    start = _start(payload.get("startTile"), size, lattice=True)  # the CMS's own field
     walls, elements = [], []
     cells = payload.get("cells")
     for key, cell in sorted((cells if isinstance(cells, dict) else {}).items()):
@@ -166,6 +166,8 @@ def _maze_document(doc: dict, payload: dict, size) -> None:
                 walls.append({"x": (x - 1) // 2, "y": y // 2, "z": z, "side": "north"})
             elif x % 2 == 0 and 0 < x < 2 * width:
                 walls.append({"x": x // 2, "y": (y - 1) // 2, "z": z, "side": "west"})
+    if start and not any(e["type"] == "start" for e in elements):  # an editor flag came first
+        elements.append(_element("start", (start["x"], start["y"], start["z"])))
     doc["walls"] = walls
     known = {i for i, t in seed_types("maze").items() if t["placement"] in ("icon", "fill")}
     doc["elements"] = elements + _marker_elements(

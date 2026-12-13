@@ -31,13 +31,14 @@
     const holes = D.holeSet(doc);
     const walled = new Set();
     doc.elements.forEach((e) => { if (D.effect(types[e.type], "no_entry")) walled.add(e.tile.join(",")); });
+    const first = D.roleTiles(doc, "start")[0]; // a map has one start; with several the first one counts
     const cells = {};
     for (let z = 0; z < floors; z += 1) {
       for (let y = 0; y < length; y += 1) {
         for (let x = 0; x < width; x += 1) {
           if (holes.has(x + "," + y)) continue;
           const own = at(x, y, z);
-          cells[at(2 * x + 1, 2 * y + 1, z)] = { isTile: true, tile: { black: walled.has(own), changeFloorTo: links.has(own) ? links.get(own) : z } };
+          cells[at(2 * x + 1, 2 * y + 1, z)] = { isTile: true, tile: { black: walled.has(own), start: !!first && first.join() === own, changeFloorTo: links.has(own) ? links.get(own) : z } };
         }
       }
       for (let x = 0; x < width; x += 1) {
@@ -89,18 +90,14 @@
   function analyse(doc) {
     const { width, length, floors } = doc.size;
     const out = {
-      hasStart: !!doc.start, linear: new Set(), reachable: new Set(), black: new Set(), cells: null,
+      hasStart: D.roleTiles(doc, "start").length > 0, linear: new Set(), reachable: new Set(), black: new Set(), cells: null,
       counts: { linear: 0, floating: 0, black: 0, unreachable: 0 },
     };
     const types = D.typesOf(doc);
     doc.elements.forEach((e) => { if (D.effect(types[e.type], "no_entry")) out.black.add(e.tile.join(",")); });
     out.counts.black = out.black.size;
-    if (!doc.start) return out;
-    const worked = {
-      cells: lattice(doc),
-      startTile: { x: 2 * doc.start.x + 1, y: 2 * doc.start.y + 1, z: doc.start.z },
-      startWalled: true, width, length, height: floors,
-    };
+    if (!out.hasStart) return out;
+    const worked = { cells: lattice(doc), startWalled: true, width, length, height: floors };
     root.MazeLinear.recalculate(worked);
     out.cells = worked.cells;
     const holes = D.holeSet(doc);

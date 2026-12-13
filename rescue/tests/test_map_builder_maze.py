@@ -45,6 +45,14 @@ def test_no_start_tile_is_a_must_fix():
     assert found.level == "must"
 
 
+def test_a_second_start_tile_is_a_must_fix_naming_both():
+    document = maze_document(placed=[("start", 2, 0, 0)])
+    found = problems(document)["many-starts"]
+    assert (found.level, found.tile, found.tiles) == ("must", "2,0,0", ("0,0,0", "2,0,0"))
+    assert "no-start" not in problems(document)
+    assert "many-starts" not in problems(maze_document())
+
+
 def test_every_tile_the_walls_cut_off_is_named_by_the_one_problem():
     found = problems(maze_document(walls=[(1, 0, 0, "west")]))["unreachable"]
     assert (found.level, found.tile, found.tiles) == ("must", "1,0,0", ("1,0,0", "2,0,0"))
@@ -388,6 +396,7 @@ def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():
     image = map_render.render_maze_map_png(map_model.load(map_))
     assert image.size == (3 * 40 + 4 * 8, 40 + 2 * 8)
     assert image.getpixel((124, 28)) == (17, 24, 39)  # the black tile's own colour
-    assert image.getpixel((20, 28)) == map_render._MAZE_EMPTY_COLOR
+    assert image.getpixel((20, 28)) == (14, 116, 144)  # the start tile's own colour
+    assert image.getpixel((76, 28)) == map_render._MAZE_EMPTY_COLOR
     assert image.getpixel((52, 28)) == map_render._MAZE_WALL_COLOR  # the wall between tiles 0 and 1
     assert image.getpixel((4, 28)) == map_render._MAZE_WALL_COLOR  # the outer wall

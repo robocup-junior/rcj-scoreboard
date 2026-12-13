@@ -174,7 +174,7 @@
       doc.elements.forEach((e) => {
         const place = e.tile.join(",");
         if (D.effect(this.types[e.type], "ends_stretch")) this.ends.add(place);
-        else if (e.type !== D.FLOOR_CHANGE && e.type !== D.START && ((this.types[e.type] || {}).link || !isMark(this.types[e.type]))) {
+        else if (e.type !== D.FLOOR_CHANGE) {
           const counts = this.placed.get(place) || new Map();
           const n = e.attrs.count;
           counts.set(e.type, (counts.get(e.type) || 0) + Math.max(Number.isInteger(n) ? n : 1, 1));

@@ -249,7 +249,7 @@
       const group = el("div", { class: "inspector-actions d-flex flex-wrap gap-2" });
       const isStart = ed.doc.start && ed.doc.start.x === tile[0] && ed.doc.start.y === tile[1] && ed.doc.start.z === tile[2];
       const b = el("button", { type: "button", class: "btn btn-sm", "aria-pressed": String(!!isStart), disabled: ed.locked, "data-set-start": "" }, isStart ? "This is the start tile" : "Make this the start tile");
-      b.addEventListener("click", () => ed.edit("start", (d) => (d.league === "line" ? L.setStart(d, tile) : P.setStart(d, tile))));
+      b.addEventListener("click", () => ed.edit("start", (d) => L.setStart(d, tile)));
       group.appendChild(b);
       box.appendChild(group);
     }
@@ -327,7 +327,7 @@
       whyBox(tile, box);
       const list = elementList(tile);
       if (list) box.appendChild(row("On this tile", list));
-      startButtons(tile, box);
+      if (ed.doc.league === "line") startButtons(tile, box); // the Maze start is an element of the palette (D86)
       floorChangeOnTile(tile, box);
       return box;
     }

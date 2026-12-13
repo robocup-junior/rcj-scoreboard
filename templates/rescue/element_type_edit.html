@@ -19,17 +19,23 @@
       {% for err in form.group_new.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
   </div>
 
-  <div class="mb-3"><span class="form-label d-block">Icon</span>
+  <div class="mb-3" data-icon-field><span class="form-label d-block">Icon</span>
     <div class="d-flex flex-wrap gap-2 align-items-center" role="radiogroup" aria-label="Icon">
-      {% for value, label, svg in icon_buttons %}
-      <input type="radio" class="btn-check" name="icon" id="icon-{{ value|default:'none' }}" value="{{ value }}"{% if form.icon.value == value %} checked{% endif %}>
+      {% for value, label, svg, data in icon_buttons %}
+      <input type="radio" class="btn-check" name="icon" id="icon-{{ value|default:'none' }}" value="{{ value }}"{% if data %} data-icon="{{ data }}"{% endif %}{% if form.icon.value == value %} checked{% endif %}>
+      {% if value != "" and value != "upload" and value != "keep" %}{# no icon, a chosen file and the stored file are set by the thumbnail's buttons #}
       <label class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" for="icon-{{ value|default:'none' }}" title="{{ label }}">{% if svg %}<span class="d-inline-flex" style="width:1.25rem;height:1.25rem" aria-hidden="true">{{ svg }}</span><span class="visually-hidden">{{ label }}</span>{% else %}{{ label }}{% endif %}</label>
+      {% endif %}
       {% endfor %}
       <label class="visually-hidden" for="{{ form.icon_text.id_for_label }}">One to three characters for the icon</label>{{ form.icon_text }}
     </div>
-    <div class="mt-2"><label class="form-label" for="{{ form.icon_file.id_for_label }}">Upload an icon</label>
-      <input type="file" class="form-control" name="icon_file" id="{{ form.icon_file.id_for_label }}" accept=".svg,.png,image/svg+xml,image/png"></div>
-    <div class="form-text">An icon from the set, one to three characters (a letter, a number), or your own SVG or PNG file (at most 64 KB; a PNG at most 256 x 256 pixels). An SVG is cleaned to plain shapes; scripts and links are dropped. Optional.</div>
+    <div class="d-flex align-items-center gap-2 mt-2" role="group" aria-label="The icon file">
+      <span class="d-inline-flex align-items-center justify-content-center border rounded bg-white overflow-hidden fw-bold text-secondary" style="width:2.5rem;height:2.5rem" data-icon-thumb role="img" aria-label="The icon of this type"></span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-icon-change>Change</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-icon-remove>Remove</button>
+      <input type="file" class="d-none" name="icon_file" id="{{ form.icon_file.id_for_label }}" accept=".svg,.png,image/svg+xml,image/png" tabindex="-1" aria-label="Icon file">
+    </div>
+    <div class="form-text">An icon from the set, one to three characters, or your own SVG or PNG file (at most 64 KB; a PNG at most 256 x 256 pixels). An SVG is cleaned to plain shapes: scripts and links are dropped. Optional.</div>
     {% for err in form.icon.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
     {% for err in form.icon_text.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
     {% for err in form.icon_file.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
@@ -41,15 +47,39 @@
     <div class="form-text">Where a placement of this type goes. A wall or a corner placement stores which one.</div>
   </div>
 
+  {% if form.role %}
+  <div class="mb-3"><span class="form-label d-block">Role</span>
+    {% include "rescue/_element_radios.html" with field=form.role label="Role" %}
+    <div class="form-text">{{ form.role.help_text }}</div>
+    {% for err in form.role.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+  </div>
+  {% endif %}
+
   <div class="mb-3"><span class="form-label d-block">Colour</span>
-    <div class="d-flex flex-wrap gap-2" role="radiogroup" aria-label="Colour">
-      {% for hex in form.swatches %}
-      <input type="radio" class="btn-check" name="colour" id="colour-{{ forloop.counter }}" value="{{ hex }}"{% if form.colour.value|lower == hex %} checked{% endif %}>
-      <label class="btn btn-sm border" for="colour-{{ forloop.counter }}" title="{{ hex }}" style="background:{{ hex }};width:2rem;height:2rem"><span class="visually-hidden">{{ hex }}</span></label>
-      {% endfor %}
-      <input type="radio" class="btn-check" name="colour" id="colour-custom" value="custom"{% if form.colour.value == "custom" %} checked{% endif %}>
-      <label class="btn btn-sm btn-outline-secondary" for="colour-custom">Other colour</label>
-      <input type="color" class="form-control form-control-color" name="colour_custom" id="{{ form.colour_custom.id_for_label }}" value="{{ form.custom_colour }}" aria-label="Pick any colour" style="width:3rem">
+    <div class="d-flex flex-wrap gap-4 align-items-start">
+      <div class="d-flex flex-wrap gap-2" role="radiogroup" aria-label="Colour">
+        {% for hex in form.swatches %}
+        <input type="radio" class="btn-check" name="colour" id="colour-{{ forloop.counter }}" value="{{ hex }}"{% if form.colour.value|lower == hex %} checked{% endif %}>
+        <label class="btn btn-sm border" for="colour-{{ forloop.counter }}" title="{{ hex }}" style="background:{{ hex }};width:2rem;height:2rem"><span class="visually-hidden">{{ hex }}</span></label>
+        {% endfor %}
+        <input type="radio" class="btn-check" name="colour" id="colour-custom" value="custom"{% if form.colour.value == "custom" %} checked{% endif %}>
+        <label class="btn btn-sm btn-outline-secondary" for="colour-custom">Other colour</label>
+        <input type="color" class="form-control form-control-color" name="colour_custom" id="{{ form.colour_custom.id_for_label }}" value="{{ form.custom_colour }}" aria-label="Pick any colour" style="width:3rem">
+      </div>
+      <figure class="mb-0" data-colour-preview>
+        {# The type on an example tile, in the chosen colour, drawn by rescue_element_form.js after its placement: the icon or its initials in the middle, a fill, a marker on the north wall, a marker in the north-east corner. #}
+        <svg class="d-block border rounded bg-white" viewBox="0 0 100 100" width="96" height="96" role="img" aria-label="The type on an example tile">
+          <rect x="0.5" y="0.5" width="99" height="99" fill="#f1f5f9" stroke="#cbd5e1"/>
+          <rect data-preview="fill" x="1" y="1" width="98" height="98" opacity=".55" style="display:none"/>
+          <rect data-preview="wall" x="0" y="0" width="100" height="6" fill="#334155" style="display:none"/>
+          <g data-preview="glyph">
+            <circle data-preview="disc" r="15" fill="#fff" stroke-width="2.2"/>
+            <image data-preview="image" preserveAspectRatio="xMidYMid meet"/>
+            <text data-preview="text" text-anchor="middle" dominant-baseline="central" font-weight="700"></text>
+          </g>
+        </svg>
+        <figcaption class="form-text mt-1">On an example tile</figcaption>
+      </figure>
     </div>
     {% for err in form.colour.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
   </div>

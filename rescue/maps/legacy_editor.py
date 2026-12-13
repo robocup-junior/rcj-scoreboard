@@ -24,7 +24,7 @@ SIDE = {"top": "north", "right": "east", "bottom": "south", "left": "west"}
 CMS_SIDE = {side: cms for cms, side in SIDE.items()}
 EDGES = tuple(SIDE)
 #: The yes/no fields of a Maze tile cell: each is an element type of the same id.
-TILE_FLAGS = ("checkpoint", "black", "speedbump", "blue", "red", "ramp", "steps")
+TILE_FLAGS = ("start", "checkpoint", "black", "speedbump", "blue", "red", "ramp", "steps")
 #: The flag of a type whose id differs from the old editor's name for it.
 FLAG_OF = {"stair": "steps"}
 RING_KEYS = ("ring1", "ring2", "ring3", "ring4", "ring5")
@@ -128,13 +128,9 @@ def _maze_editor(doc: dict) -> dict:
                     "tile": lattice_key(map_model.tile_key(e["tile"])),
                 }
             )
-    start = doc["start"]
     lattice = {
         **_head(doc),
         "leagueType": doc["league_type"],
-        "startTile": {"x": 2 * start["x"] + 1, "y": 2 * start["y"] + 1, "z": start["z"]}
-        if start
-        else {"x": 0, "y": 0, "z": 0},
         "cells": cells,
         "elements": extra,
     }

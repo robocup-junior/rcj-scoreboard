@@ -20,7 +20,7 @@ from pathlib import Path
 from django.conf import settings
 from PIL import Image, ImageDraw, ImageFont
 
-from rescue.elements.schema import effect
+from rescue.elements.schema import effect, role_tiles
 from rescue.maps import line_zone
 from rescue.maps import model as map_model
 from rescue.maps.tile_library import drawing
@@ -177,7 +177,7 @@ def render_maze_map_png(doc, floor=0):
     font = ImageFont.load_default(size=9)
     types = map_model.types(doc)
     holes = map_model.holes(doc)
-    start = doc["start"]
+    starts = set(role_tiles(doc, "start"))
     walls = {(w["side"], w["x"], w["y"]) for w in doc["walls"] if w["z"] == floor}
 
     def has_wall(x, y, side):
@@ -210,7 +210,7 @@ def render_maze_map_png(doc, floor=0):
             ]
             for n, text in enumerate(labels[:3]):
                 draw.text((px + 2, py + 1 + 10 * n), text, fill=_TEXT_COLOR, font=font)
-            if start and (start["x"], start["y"], start["z"]) == (tx, ty, floor):
+            if (tx, ty, floor) in starts:
                 draw.text((px + 2, py + tile_px - 11), "S", fill=_TEXT_COLOR, font=font)
             for side, box in (
                 ("north", [px - wall, py - wall, px + tile_px + wall, py]),

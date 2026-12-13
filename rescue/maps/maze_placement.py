@@ -1,10 +1,12 @@
-"""Placing on a map document: walls, the start tile, floor changes, element types and elements.
+"""Placing on a map document: walls, floor changes, element types and elements.
 
 Every function edits a document (:mod:`rescue.maps.format`) in place and raises
 :class:`rescue.maps.elements.PlacementError` with the sentence the builder shows. What a type is (where
 on a tile it sits, whether robots may enter a tile that holds it) comes from the types the document
 embeds (``doc["types"]``), never from a type's name. The same functions serve Line maps where they
-apply (the placement of an element, a floor change); the Maze builder adds walls and the start tile.
+apply (the placement of an element, a floor change); the Maze builder adds walls. The Maze start is an
+element of a type with the role ``start`` (:data:`rescue.elements.schema.ROLES`): placing it again
+moves it, because a map has one.
 
 Victim placement rules of the Maze rules (a victim is not put on or next to a black, blue or red
 tile, a stair, a ramp or a speed bump) are *checks*, not refusals: :mod:`rescue.maps.checks`.
@@ -163,8 +165,6 @@ def place(doc: dict, type_id: str, tile, where: str | None = None) -> dict:
     if element_type is None:
         raise PlacementError("That element type is not known here.")
     name = element_type["name"]
-    if type_id == schema.START:
-        raise PlacementError("Set the start tile with the Tile tool.")
     spot = spot_of(doc, tile)
     key = _where_key(element_type)
     allowed = {"wall": SIDES, "corner": CORNERS}.get(element_type["placement"], ())
@@ -193,8 +193,6 @@ def place(doc: dict, type_id: str, tile, where: str | None = None) -> dict:
         walled = next((t for t in blocking if _no_entry(t)), None)
         if walled:
             raise PlacementError(f"{name} can't go on a {walled['name']}.")
-        if _no_entry(element_type) and _is_start(doc, spot):
-            raise PlacementError(f"A {name} can't be the start tile.")
     attrs = default_attrs(element_type)
     if type_id == schema.FLOOR_CHANGE:
         others = [f for f in range(doc["size"]["floors"]) if f != spot[2]]
@@ -208,17 +206,15 @@ def place(doc: dict, type_id: str, tile, where: str | None = None) -> dict:
         **({key: where} if key else {}),
         "attrs": attrs,
     }
+    if element_type.get("role"):  # a map has one of each role: this one moves it
+        same = {t["id"] for t in types.values() if t.get("role") == element_type["role"]}
+        doc["elements"] = [e for e in doc["elements"] if e["type"] not in same]
     doc["elements"].append(element)
     return element
 
 
 def _where(element: dict) -> str | None:
     return element.get("wall") or element.get("corner")
-
-
-def _is_start(doc: dict, spot) -> bool:
-    start = doc.get("start")
-    return bool(start) and (start["x"], start["y"], start["z"]) == tuple(spot)
 
 
 def remove(doc: dict, type_id: str, tile, where: str | None = None) -> None:
@@ -229,20 +225,6 @@ def remove(doc: dict, type_id: str, tile, where: str | None = None) -> None:
     if not found:
         raise PlacementError(f"There is no {element_type['name']} there.")
     doc["elements"].remove(found[-1])
-
-
-def set_start(doc: dict, tile) -> None:
-    """Make ``tile`` the start tile (the previous one stops being it)."""
-    spot = spot_of(doc, tile)
-    types = types_of(doc)
-    for e in _elements_on(doc, spot):
-        if _no_entry(types.get(e["type"])):
-            raise PlacementError(f"The start tile can't be a {types[e['type']]['name']}.")
-    doc["start"] = {"x": spot[0], "y": spot[1], "z": spot[2]}
-
-
-def clear_start(doc: dict) -> None:
-    doc["start"] = None
 
 
 def set_floor_change(doc: dict, tile, floor: int | None) -> None:

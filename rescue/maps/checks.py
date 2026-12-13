@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from rescue.elements.schema import effect
+from rescue.elements.schema import effect, role_tiles
 from rescue.maps import elements
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
@@ -255,7 +255,8 @@ def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapPr
     """The problems of a Maze map document, Must fix first, each group in the order found.
     ``layout`` and ``graph``: the stage's rules, or None."""
     types = map_model.types(doc)
-    if doc["start"] is None:
+    starts = [map_model.key(*spot) for spot in role_tiles(doc, "start")]
+    if not starts:
         found = [
             MapProblem(
                 MUST,
@@ -265,6 +266,16 @@ def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapPr
         ]
     else:
         found = _unreachable(doc, types)
+        if len(starts) > 1:
+            found.append(
+                MapProblem(
+                    MUST,
+                    "many-starts",
+                    f"{len(starts)} start tiles ({', '.join(_tile_name(k) for k in starts)}): a map has one.",
+                    tile=starts[1],
+                    tiles=tuple(starts),
+                )
+            )
     found += _victims(doc, types) + _cognitive(doc, types) + _entry(doc, types)
     if layout is not None and graph is not None:
         found += _removed_inputs(doc, graph)

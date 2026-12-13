@@ -9,11 +9,11 @@ FIXTURES = json.loads(
     (Path(__file__).parents[2] / "rescue/tests/fixtures/maze_linear.json").read_text("utf-8")
 )
 
-# Draws each fixture map as the CMS tests do (walls, start tile, black tiles, elevators), runs the
+# Draws each fixture map as the CMS tests do (walls, start tile flag, black tiles, elevators), runs the
 # port and returns the names of the cases whose linear or reachable rows differ.
 DIFFERENT_CASES = """
 (cases) => cases.filter((c) => {
-  const cells = {}; let startTile = {x: 0, y: 0, z: 0};
+  const cells = {};
   const width = (c.floors[0][0].length - 1) / 2, length = (c.floors[0].length - 1) / 2;
   c.floors.forEach((rows, z) => {
     rows.forEach((row, y) => [...row].forEach((ch, x) => {
@@ -21,11 +21,10 @@ DIFFERENT_CASES = """
     }));
     for (let y = 1; y < 2 * length; y += 2) for (let x = 1; x < 2 * width; x += 2) {
       const key = `${x},${y},${z}`;
-      cells[key] = {isTile: true, tile: {black: rows[y][x] === 'B', changeFloorTo: c.elevators[key] ?? z}};
-      if (rows[y][x] === 'S') startTile = {x, y, z};
+      cells[key] = {isTile: true, tile: {black: rows[y][x] === 'B', start: rows[y][x] === 'S', changeFloorTo: c.elevators[key] ?? z}};
     }
   });
-  const state = {cells, startTile, width, length, height: c.floors.length};
+  const state = {cells, width, length, height: c.floors.length};
   window.MazeLinear.recalculate(state);
   const rows = (mark) => c.floors.map((_, z) => {
     const out = [];

@@ -6,6 +6,7 @@ One pure module, used by the map format, the library pages and the public builde
      "icon": {"kind": "svg" | "png" | "text", "value": "..."} | None,
      "placement": "icon" | "fill" | "wall" | "corner",
      "colour": "#111827",
+     "role": "" | "start",
      "link": {"input": "in_victims", "values": {"type": "other"}} | None,
      "effects": {"no_entry": false, "ends_stretch": false, "zone_entrance": false, "zone_exit": false},
      "fields": [{"key", "label", "kind": "text" | "number" | "tick" | "choice" | "rings",
@@ -14,7 +15,9 @@ One pure module, used by the map format, the library pages and the public builde
 
 ``link`` names the rule set input a placement feeds (``values``: the field values the type fixes);
 None: a map-only type. ``effects`` are what the algorithms read (:data:`EFFECTS`); a name this site
-does not know is kept as it is. ``fields`` are the hand fields of a placement (the linked input's own
+does not know is kept as it is. ``role`` (:data:`ROLES`, D86) is what the algorithms read to know a
+type is *the* start of a Maze map: set by the type, never found by name; a role this site does not
+know is kept as it is. ``fields`` are the hand fields of a placement (the linked input's own
 map-side fields appear in the builder without being listed here); a field of a kind this site does
 not know is kept and shown read only. :func:`validate_type` canonicalizes (the same type always gives
 the same dict, so it hashes and round-trips) and refuses what breaks the shape with a plain sentence.
@@ -37,6 +40,11 @@ EFFECTS = {
     "zone_entrance": "Evacuation zone entrance: the line ends here",
     "zone_exit": "Evacuation zone exit: the line begins again here",
 }
+#: Roles an element type may carry (spec D86), declared once like the effects: name -> what it means,
+#: in the words of the type form's select. A role is for a placement on a whole tile (``icon`` or
+#: ``fill``); at most one element of a role start may be on a map (the checks say so).
+ROLES = {"start": "Start: the route begins on this tile (one per map)"}
+ROLE_PLACEMENTS = ("icon", "fill")
 FIELD_KINDS = ("text", "number", "tick", "choice", "rings")
 ICON_KINDS = ("svg", "png", "text")
 BUILTIN_SOURCE = "builtin"
@@ -107,6 +115,13 @@ def _effects(value, where):
     ):
         raise ElementTypeError(f"{where}: effects are yes or no by name.")
     return {**dict.fromkeys(EFFECTS, False), **dict(sorted(raw.items()))}
+
+
+def _role(value, placement, where):
+    role = _text(value or "", f"{where}: the role", empty=True, limit=60)
+    if role in ROLES and placement not in ROLE_PLACEMENTS:
+        raise ElementTypeError(f"{where}: a {role} sits on a whole tile (icon or fill placement).")
+    return role
 
 
 def _rings(value, where):
@@ -198,6 +213,7 @@ def validate_type(t) -> dict:
         "icon": _icon(t.get("icon"), where),
         "placement": t["placement"],
         "colour": colour.lower(),
+        "role": _role(t.get("role"), t["placement"], where),
         "link": _link(t.get("link"), where),
         "effects": _effects(t.get("effects"), where),
         "fields": clean_fields,
@@ -220,19 +236,18 @@ def effect(t: dict | None, name: str) -> bool:
     return bool(((t or {}).get("effects") or {}).get(name))
 
 
-#: Types every map holds and that cannot be deleted: the start tile (the map's ``start``) and the
-#: floor change (``attrs.to`` the target floor; the same x, y there is its partner).
-START, FLOOR_CHANGE = "start", "floor_change"
+def role_tiles(doc: dict, role: str) -> list[tuple[int, int, int]]:
+    """The tiles ``(x, y, z)`` of the map document ``doc`` that hold an element of a type with
+    ``role``, floor by floor, row by row (empty: none; several: the map has more than one)."""
+    ids = {t["id"] for t in doc["types"] if t.get("role") == role}
+    found = {tuple(e["tile"]) for e in doc["elements"] if e["type"] in ids}
+    return sorted(found, key=lambda s: (s[2], s[1], s[0]))
+
+
+#: The type every map holds and that cannot be deleted: the floor change (``attrs.to`` the target
+#: floor; the same x, y there is its partner). The Maze start is a library type with a role (D86).
+FLOOR_CHANGE = "floor_change"
 BUILTIN_TYPES: dict[str, dict] = {
-    START: validate_type(
-        {
-            "id": START,
-            "name": "Start tile",
-            "placement": "fill",
-            "colour": "#0e7490",
-            "source": BUILTIN_SOURCE,
-        }
-    ),
     FLOOR_CHANGE: validate_type(
         {
             "id": FLOOR_CHANGE,

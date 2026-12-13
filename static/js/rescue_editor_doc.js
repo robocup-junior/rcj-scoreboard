@@ -19,7 +19,6 @@
   const CORNERS = ["ne", "se", "sw", "nw"];
   const DELTA = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
   const OPPOSITE = { north: "south", east: "west", south: "north", west: "east" };
-  const START = "start";
   const FLOOR_CHANGE = "floor_change";
   // What a Maze entry league's map has no use for.
   const ENTRY_REFUSED = ["stair", "ramp", "blue"];
@@ -125,6 +124,15 @@
       (PLACE_ORDER[whereOf(a)] ?? -1) - (PLACE_ORDER[whereOf(b)] ?? -1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
+  // The tiles [x, y, z] holding an element of a type with `role` (D86), floor by floor, row by row
+  // (rescue/elements/schema.py role_tiles): the Maze start is the one of role "start".
+  function roleTiles(doc, role) {
+    const ids = new Set(doc.types.filter((t) => t.role === role).map((t) => t.id));
+    const found = new Map();
+    doc.elements.forEach((e) => { if (ids.has(e.type)) found.set(e.tile.join(), e.tile); });
+    return Array.from(found.values()).sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
+  }
+
   function elementsOn(doc, tile) {
     return doc.elements.filter((e) => e.tile[0] === tile[0] && e.tile[1] === tile[1] && e.tile[2] === tile[2]);
   }
@@ -184,17 +192,17 @@
     const doc = {
       format: "rcj-rescue-map", version: 2, league, name: o.name || "", finished: false,
       size: { width: o.width || 4, length: o.length || 4, floors: o.floors || 1 },
-      holes: [], start: null, types: o.types || [], walls: [], elements: [],
+      holes: [], types: o.types || [], walls: [], elements: [],
     };
     if (league === "maze") doc.league_type = "standard";
-    else Object.assign(doc, { tile_set: { id: "", designs: {} }, tiles: [], path: { count: 0, evacuation_lop_index: 0 }, victims: { live: 0, dead: 0 } });
+    else Object.assign(doc, { start: null, tile_set: { id: "", designs: {} }, tiles: [], path: { count: 0, evacuation_lop_index: 0 }, victims: { live: 0, dead: 0 } });
     return doc;
   }
 
   E.doc = {
-    SIDES, CORNERS, DELTA, OPPOSITE, START, FLOOR_CHANGE, ENTRY_REFUSED, PlacementError,
+    SIDES, CORNERS, DELTA, OPPOSITE, FLOOR_CHANGE, ENTRY_REFUSED, PlacementError,
     clone, key, parseKey, stable, size, isHole, holeSet, inside, spotOf, canonicalEdge, isBorder,
-    wallIndex, sortWalls, typesOf, effect, whereOf, whereKey, elementsOn, sortElements, floorLinks, partners,
+    wallIndex, sortWalls, typesOf, effect, roleTiles, whereOf, whereKey, elementsOn, sortElements, floorLinks, partners,
     defaultAttrs, elementId, empty,
   };
 })(this);

@@ -166,7 +166,6 @@
   function placeElement(doc, typeId, tile, where) {
     const type = D.typesOf(doc)[typeId];
     if (!type) throw new PlacementError("That element type is not known here.");
-    if (typeId === "start") throw new PlacementError("Set the start tile with the Tile tool.");
     const name = type.name;
     const spot = D.spotOf(doc, tile);
     if (!(D.effect(type, "zone_entrance") || D.effect(type, "zone_exit"))) existing(doc, spot);

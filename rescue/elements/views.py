@@ -6,6 +6,8 @@ in the URL and is not audited, a tournament's copies are (they are tournament da
 
 from __future__ import annotations
 
+import json
+
 from django.contrib import messages
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
@@ -26,7 +28,7 @@ from core.web.saved_filters import (
 )
 from rescue.elements import copies, icons, library
 from rescue.elements.forms import PLACEMENT_LABELS, ElementTypeForm
-from rescue.elements.schema import BUILTIN_TYPES, EFFECTS
+from rescue.elements.schema import BUILTIN_TYPES, EFFECTS, ROLES
 from rescue.models import RescueElementType
 from rescue.views.guards import _require_map_stage, _require_rescue_stage
 
@@ -50,7 +52,10 @@ def _summary(row_or_doc, names: dict[str, str]) -> dict:
             if link
             else ""
         ),
-        "effects": [EFFECTS.get(n, n) for n, on in doc["effects"].items() if on],
+        "effects": [
+            *([ROLES.get(doc["role"], doc["role"])] if doc.get("role") else []),
+            *(EFFECTS.get(n, n) for n, on in doc["effects"].items() if on),
+        ],
         "fields": len(doc["fields"]),
     }
 
@@ -117,7 +122,7 @@ class TypeEditMixin:
             "back_url": self.back_url(),
             "can_delete": self.can_delete(),
             "icon_buttons": [
-                (value, label, self._icon_preview(form, value))
+                (value, label, self._icon_preview(form, value), self._icon_data(form, value))
                 for value, label in form.fields["icon"].choices
             ],
             "link_groups": [
@@ -132,6 +137,15 @@ class TypeEditMixin:
         if value == "keep":
             return icons.img(form.doc["icon"], "#374151")
         return mark_safe(icons.ICONS.get(value, ""))
+
+    @staticmethod
+    def _icon_data(form, value):
+        """The icon a choice stands for as JSON ``{kind, value}`` (the browser draws the thumbnail and
+        the preview from it), or "" for a choice that is no icon."""
+        icon = form.doc.get("icon") if value == "keep" else None
+        if value in icons.ICONS:
+            icon = {"kind": "svg", "value": icons.ICONS[value]}
+        return json.dumps(icon) if icon else ""
 
     def type_post(self, request):
         row = self.type_row()

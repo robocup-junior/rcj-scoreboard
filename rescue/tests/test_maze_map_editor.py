@@ -15,6 +15,7 @@ import pytest
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
+from rescue.elements.schema import role_tiles
 from rescue.maps import format as map_format
 from rescue.maps import legacy_editor
 from rescue.models import RescueMap, RescueRun
@@ -45,7 +46,7 @@ def document(**changes):
 def test_a_maze_document_has_walls_on_edges_and_no_border():
     doc = document()
     assert (doc["league"], doc["size"]) == ("maze", {"width": 2, "length": 2, "floors": 1})
-    assert doc["start"] == {"x": 0, "y": 0, "z": 0}
+    assert role_tiles(doc, "start") == [(0, 0, 0)]
     # the middle wall between the two top tiles; the border is implicit
     assert {"x": 1, "y": 0, "z": 0, "side": "west"} in doc["walls"]
     assert all(w["x"] > 0 or w["side"] == "north" for w in doc["walls"])
@@ -71,11 +72,13 @@ def test_the_editor_json_survives_a_round_trip_through_the_document():
 
 def test_cells_out_of_bounds_are_dropped():
     doc = document(width=1, length=1)
-    assert [e["id"] for e in doc["elements"]] == ["checkpoint@0,0,0#0"]
+    assert [e["id"] for e in doc["elements"]] == ["checkpoint@0,0,0#0", "start@0,0,0#0"]
 
 
 def test_an_invalid_start_is_no_start():
-    assert document(startTile={"x": 2, "y": 2, "z": 0})["start"] is None  # even/even: no tile
+    assert not role_tiles(
+        document(startTile={"x": 2, "y": 2, "z": 0}), "start"
+    )  # even/even: no tile
 
 
 def test_entry_league_strips_elevated_terrain_and_victims():
@@ -83,7 +86,11 @@ def test_entry_league_strips_elevated_terrain_and_victims():
     data["cells"]["3,3,0"]["tile"] = {"ramp": True, "steps": True, "blue": True}
     doc = cms_maps.from_editor(data, None)
     assert doc["league_type"] == "entry"
-    assert [e["type"] for e in doc["elements"]] == ["checkpoint", "black"]  # no ramp, no phi
+    assert [e["type"] for e in doc["elements"]] == [
+        "checkpoint",
+        "black",
+        "start",
+    ]  # no ramp, no phi
 
 
 def test_rings_are_kept_and_a_wrong_ring_becomes_the_colour_worth_nothing():
@@ -146,7 +153,7 @@ def test_the_editor_stores_the_posted_document_with_the_form_fields_on_top(clien
     assert (map_.name, map_.width, map_.length, map_.is_finished) == ("Form name", 3, 1, True)
     stored = map_.definition
     assert (stored["name"], stored["league_type"]) == ("Form name", "entry")
-    assert [e["id"] for e in stored["elements"]] == ["phi@1,0,0#north"]
+    assert [e["id"] for e in stored["elements"]] == ["start@0,0,0#0", "phi@1,0,0#north"]
     assert (map_.live_victims, map_.dead_victims) == columns  # Line-only columns stay as they were
 
 

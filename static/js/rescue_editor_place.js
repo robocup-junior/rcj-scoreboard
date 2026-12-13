@@ -47,7 +47,7 @@
   // Embed the type in the document (the server checked it); one with the id already there is replaced
   // unless it is built in. The embedded type.
   function addType(doc, type) {
-    if (type.id === D.START || type.id === D.FLOOR_CHANGE) throw new PlacementError(type.name + " is built in and can't be changed.");
+    if (type.id === D.FLOOR_CHANGE) throw new PlacementError(type.name + " is built in and can't be changed.");
     doc.types = doc.types.filter((t) => t.id !== type.id).concat([D.clone(type)]);
     return doc.types[doc.types.length - 1];
   }
@@ -58,11 +58,6 @@
     return D.effect(type, "no_entry");
   }
 
-  function isStart(doc, spot) {
-    const s = doc.start;
-    return !!s && s.x === spot[0] && s.y === spot[1] && s.z === spot[2];
-  }
-
   // Add one placement of `typeId` on `tile` (and its `where`: the wall of a type placed on a wall, the
   // corner of one placed in a corner); the new element.
   function place(doc, typeId, tile, where) {
@@ -70,7 +65,6 @@
     const type = types[typeId];
     if (!type) throw new PlacementError("That element type is not known here.");
     const name = type.name;
-    if (typeId === D.START) throw new PlacementError("Set the start tile with the Tile tool.");
     const spot = D.spotOf(doc, tile);
     const k = D.whereKey(type);
     const allowed = type.placement === "wall" ? D.SIDES : type.placement === "corner" ? D.CORNERS : [];
@@ -95,7 +89,6 @@
       if (noEntry(type) && blocking.length) throw new PlacementError(name + " can't share a tile with another tile type.");
       const walled = blocking.find(noEntry);
       if (walled) throw new PlacementError(name + " can't go on a " + walled.name + ".");
-      if (noEntry(type) && isStart(doc, spot)) throw new PlacementError("A " + name + " can't be the start tile.");
     }
     const attrs = D.defaultAttrs(type);
     if (typeId === D.FLOOR_CHANGE) {
@@ -107,6 +100,10 @@
     const element = { id: D.elementId(doc, typeId, spot, where), type: typeId, tile: spot };
     if (k) element[k] = where;
     element.attrs = attrs;
+    if (type.role) { // a map has one of each role: this one moves it
+      const same = new Set(doc.types.filter((t) => t.role === type.role).map((t) => t.id));
+      doc.elements = doc.elements.filter((e) => !same.has(e.type));
+    }
     doc.elements.push(element);
     return element;
   }
@@ -118,20 +115,6 @@
     const found = D.elementsOn(doc, tile).filter((e) => e.type === typeId && (D.whereOf(e) || null) === (where || null));
     if (!found.length) throw new PlacementError("There is no " + type.name + " there.");
     doc.elements.splice(doc.elements.indexOf(found[found.length - 1]), 1);
-  }
-
-  // Make `tile` the start tile (the previous one stops being it).
-  function setStart(doc, tile) {
-    const spot = D.spotOf(doc, tile);
-    const types = D.typesOf(doc);
-    D.elementsOn(doc, spot).forEach((e) => {
-      if (noEntry(types[e.type])) throw new PlacementError("The start tile can't be a " + types[e.type].name + ".");
-    });
-    doc.start = { x: spot[0], y: spot[1], z: spot[2] };
-  }
-
-  function clearStart(doc) {
-    doc.start = null;
   }
 
   // Make `tile` lead to `floor` (null: no floor change). The same x, y on `floor` is the partner,
@@ -274,8 +257,8 @@
   }
 
   E.place = {
-    maze: { place, remove, set_start: setStart, set_floor_change: setFloorChange, set_wall: setWall },
-    hasWall, setWall, addType, place, remove, setStart, clearStart, setFloorChange, setHole, dropTile, shift,
-    resize, resizeFloors, setDirection, renameIds, isStart,
+    maze: { place, remove, set_floor_change: setFloorChange, set_wall: setWall },
+    hasWall, setWall, addType, place, remove, setFloorChange, setHole, dropTile, shift,
+    resize, resizeFloors, setDirection, renameIds,
   };
 })(this);

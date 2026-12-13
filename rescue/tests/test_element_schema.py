@@ -68,10 +68,24 @@ def test_the_hash_ignores_where_a_type_came_from_but_not_what_it_does():
     assert content_hash(a) != content_hash({**BASE, "effects": {"no_entry": True}})
 
 
-def test_the_built_in_types_are_the_start_tile_and_the_floor_change():
-    assert set(BUILTIN_TYPES) == {"start", "floor_change"}
+def test_the_floor_change_is_the_one_built_in_type():
+    assert set(BUILTIN_TYPES) == {"floor_change"}
     assert BUILTIN_TYPES["floor_change"]["fields"][0]["key"] == "to"
     assert all(t["source"] == "builtin" for t in BUILTIN_TYPES.values())
+
+
+def test_a_role_is_kept_and_belongs_to_a_whole_tile():
+    assert validate_type({**BASE, "placement": "fill", "role": "start"})["role"] == "start"
+    assert validate_type(BASE)["role"] == ""
+    assert validate_type({**BASE, "role": "mascot"})["role"] == "mascot"  # a role we lack is kept
+    with pytest.raises(ElementTypeError, match="start sits on a whole tile"):
+        validate_type({**BASE, "role": "start"})  # a corner placement
+
+
+def test_the_start_is_a_seeded_type_with_the_role_and_no_flags():
+    start = seed_types("maze")["start"]
+    assert (start["role"], start["placement"], start["group"]) == ("start", "fill", "Maze common")
+    assert start["link"] is None and not any(start["effects"].values())
 
 
 @pytest.mark.parametrize("league", ["maze", "line"])

@@ -1,7 +1,9 @@
 /* The element type form: the values a link fixes appear for the chosen input, typing icon
- * characters picks "Characters", choosing an icon file picks "Upload a file", the colour picker
- * picks "Other colour", the group's text box shows when "New group..." is picked, and the hand
- * fields are a list of rows (add, remove) kept in one hidden JSON input the server reads. */
+ * characters picks "Characters", choosing an icon file picks "Upload a file" (the file box opens from
+ * the icon's Change button; Remove clears the icon), the colour picker picks "Other colour", a
+ * live preview draws the type on an example tile after its placement, colour and icon, the group's
+ * text box shows when "New group..." is picked, and the hand fields are a list of rows (add,
+ * remove) kept in one hidden JSON input the server reads. */
 (function () {
   "use strict";
   var form = document.querySelector("[data-element-form]");
@@ -32,6 +34,140 @@
   picks('input[name="icon_text"]', "icon", "text", "input");
   picks('input[name="icon_file"]', "icon", "upload", "change");
   picks('input[name="colour_custom"]', "colour", "custom", "input");
+
+  // --- the icon: a small thumbnail with Change and Remove; the colour preview -------------------
+  var fileInput = form.querySelector('input[name="icon_file"]');
+  var textInput = form.querySelector('input[name="icon_text"]');
+  var nameInput = form.querySelector('input[name="name"]');
+  var thumb = form.querySelector("[data-icon-thumb]");
+  var changeButton = form.querySelector("[data-icon-change]");
+  var removeButton = form.querySelector("[data-icon-remove]");
+  var preview = form.querySelector("[data-colour-preview]");
+  var fileUrl = null;
+
+  function chosen(name) {
+    var radio = form.querySelector('input[name="' + name + '"]:checked');
+    return radio ? radio.value : "";
+  }
+
+  // The icon now chosen as {kind: "svg" | "png" | "text" | "url", value}, or null for none.
+  function currentIcon() {
+    var choice = chosen("icon");
+    if (choice === "text") return textInput.value ? { kind: "text", value: textInput.value } : null;
+    if (choice === "upload") return fileUrl ? { kind: "url", value: fileUrl } : null;
+    var radio = form.querySelector('input[name="icon"]:checked');
+    return radio && radio.dataset.icon ? JSON.parse(radio.dataset.icon) : null;
+  }
+
+  // An <img> src for an icon: a file or png as it is, an svg with its currentColor painted `ink`.
+  // An image never runs script, so whatever the file holds is drawn without being read here.
+  function imageSrc(icon, ink) {
+    if (icon.kind === "url" || icon.kind === "png") return icon.value;
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(icon.value.replace(/currentColor/g, ink));
+  }
+
+  function initials(name) {
+    var words = String(name || "?").trim().split(/\s+/);
+    return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
+  }
+
+  function drawThumb(icon) {
+    thumb.textContent = "";
+    if (icon && icon.kind === "text") {
+      thumb.textContent = icon.value;
+    } else if (icon) {
+      var img = document.createElement("img");
+      img.alt = "";
+      img.style.cssText = "max-width:100%;max-height:100%";
+      img.src = imageSrc(icon, "#374151");
+      thumb.appendChild(img);
+    } else {
+      thumb.textContent = "none";
+      thumb.classList.add("small");
+      removeButton.disabled = true;
+      return;
+    }
+    thumb.classList.remove("small");
+    removeButton.disabled = false;
+  }
+
+  // Where the marker of each placement sits on the example tile (the map's own places): x, y, radius.
+  var AT = { icon: [50, 50, 18], fill: [50, 50, 18], wall: [50, 19, 15], corner: [78, 22, 13] };
+
+  function drawPreview(icon) {
+    if (!preview) return;
+    var part = function (key) { return preview.querySelector('[data-preview="' + key + '"]'); };
+    var placement = chosen("placement") || "icon";
+    var custom = form.querySelector('input[name="colour_custom"]');
+    var colour = (chosen("colour") === "custom" ? custom.value : chosen("colour")) || "#6b7280";
+    var noEntry = form.querySelector('input[name="effect_no_entry"]');
+    var covers = !!(noEntry && noEntry.checked); // a tile robots may not enter is painted solid
+    var at = AT[placement] || AT.icon;
+    var fill = part("fill"), disc = part("disc"), image = part("image"), text = part("text");
+    fill.style.display = placement === "fill" ? "" : "none";
+    fill.setAttribute("fill", colour);
+    fill.setAttribute("opacity", covers ? "1" : ".55");
+    part("wall").style.display = placement === "wall" ? "" : "none";
+    part("glyph").setAttribute("transform", "translate(" + at[0] + " " + at[1] + ")");
+    var framed = placement !== "fill"; // a marker sits in a disc; a fill has its icon on the colour
+    disc.style.display = framed ? "" : "none";
+    disc.setAttribute("r", at[2]);
+    disc.setAttribute("stroke", colour);
+    var r = framed ? at[2] * 0.62 : 20;
+    var ink = framed || !covers ? colour : "#fff";
+    image.style.display = text.style.display = "none";
+    if (icon && icon.kind !== "text") {
+      ["x", "y"].forEach(function (a) { image.setAttribute(a, -r); });
+      image.setAttribute("width", 2 * r);
+      image.setAttribute("height", 2 * r);
+      image.setAttribute("href", imageSrc(icon, ink));
+      image.style.display = "";
+    } else if (icon || framed || !covers) {
+      var plain = !framed && !icon; // initials on a fill: white, edged in the colour
+      text.textContent = icon ? icon.value : initials(nameInput && nameInput.value);
+      text.setAttribute("font-size", r * (icon ? 1.5 : 1.15));
+      text.setAttribute("fill", plain ? "#fff" : ink);
+      text.setAttribute("stroke", plain ? colour : "none");
+      text.setAttribute("stroke-width", plain ? "0.5" : "0");
+      text.style.display = "";
+    }
+  }
+
+  function refreshIcon() {
+    var icon = currentIcon();
+    drawThumb(icon);
+    drawPreview(icon);
+  }
+
+  if (fileInput) {
+    fileInput.addEventListener("change", function () {
+      if (fileUrl) URL.revokeObjectURL(fileUrl);
+      fileUrl = fileInput.files && fileInput.files[0] ? URL.createObjectURL(fileInput.files[0]) : null;
+    });
+  }
+  if (changeButton && fileInput) changeButton.addEventListener("click", function () { fileInput.click(); });
+  if (removeButton) {
+    removeButton.addEventListener("click", function () {
+      var none = form.querySelector('input[name="icon"][value=""]');
+      if (none) none.checked = true;
+      if (fileInput) fileInput.value = "";
+      fileUrl = null;
+      if (textInput) textInput.value = "";
+      refreshIcon();
+    });
+  }
+  // A chosen file wins on the server, so another icon choice (or typed characters) lets go of the file.
+  function letGoOfFile(e) {
+    var other = (e.target.name === "icon" && e.target.value !== "upload") || e.target === textInput;
+    if (other && fileInput) {
+      fileInput.value = "";
+      fileUrl = null;
+    }
+    refreshIcon();
+  }
+  form.addEventListener("change", letGoOfFile);
+  form.addEventListener("input", letGoOfFile);
+  if (thumb) refreshIcon();
 
   // --- "New group..." shows the text box for the new name ---------------------------------------
   var newGroup = form.querySelector("[data-group-new]");

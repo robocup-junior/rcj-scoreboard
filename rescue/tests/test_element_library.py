@@ -146,7 +146,7 @@ def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map()
 def test_the_picker_offers_the_tournaments_copies_by_group_as_a_map_embeds_them():
     stage = _run_stage()
     offered = library.types_for_stage(stage)
-    assert {t["id"] for t in offered["embedded_defaults"]} == {"start", "floor_change"}
+    assert {t["id"] for t in offered["embedded_defaults"]} == {"floor_change"}
     (group,) = offered["library"]
     assert group["group"] == "Line common"
     ramp = next(t for t in group["types"] if t["id"] == "ramp")
@@ -166,7 +166,7 @@ def test_embedding_stamps_the_source_and_hash_and_refuses_built_ins_and_the_othe
     got = next(t for t in out["types"] if t["id"] == "ramp")
     assert (got["source"], got["hash"]) == ("library:7", content_hash(ramp))
     with pytest.raises(ElementTypeError, match="is built in"):
-        embed.embed(doc, [{**ramp, "id": "start"}])
+        embed.embed(doc, [{**ramp, "id": "floor_change"}])
     with pytest.raises(ElementTypeError, match="not for this map"):
         embed.embed(doc, [seed_types("maze")["blue"]])
     assert doc["types"] != out["types"]  # the document given is not changed

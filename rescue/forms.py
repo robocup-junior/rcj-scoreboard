@@ -16,6 +16,7 @@ from rescue.constants import (
     RESCUE_MAZE_LEAGUE_TYPE_STANDARD,
     RESCUE_STAGE_TYPE_CHOICES,
 )
+from rescue.elements.schema import role_tiles
 from rescue.maps import format as map_format
 from rescue.maps import line_route
 from rescue.maps import model as map_model
@@ -341,7 +342,7 @@ class RescueMazeMapEditorForm(_MapEditorForm):
         except MapFormatError as exc:
             self.add_error("definition_json", str(exc))
             return cleaned
-        if document["start"] is None:
+        if not role_tiles(document, "start"):
             raise forms.ValidationError("Set a starting tile before saving.")
         cleaned["definition_json"] = document
         return cleaned

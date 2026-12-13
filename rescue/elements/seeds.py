@@ -101,6 +101,8 @@ def _maze() -> list[dict]:
             placement="fill",
             effects={"no_entry": True},
         ),
+        # The start is a tile type like the black one; its role is what the Maze algorithms read (D86).
+        _object("start", "Start", MAZE_COMMON, "maze", "#0e7490", placement="fill", role="start"),
         _object("blue", "Blue tile", MAZE_COMMON, "maze", "#2563eb", "in_blue", placement="fill"),
         _object(
             "checkpoint",

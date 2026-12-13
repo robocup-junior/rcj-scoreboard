@@ -191,7 +191,7 @@
       const types = D.typesOf(doc);
       clear("fills");
       if (doc.start && doc.start.z === ed.floor) {
-        const t = types[D.START];
+        const t = { colour: "#0e7490" }; // the Line start mark (the Maze start is an element, drawn as a fill)
         tileRect(layer.fills, doc.start.x, doc.start.y, { fill: t.colour, opacity: 0.22, class: "med-start", "data-x": doc.start.x, "data-y": doc.start.y });
         S("text", { x: doc.start.x * T + 8, y: doc.start.y * T + 20, "font-size": 15, "font-weight": 800, fill: t.colour }, layer.fills, "S");
       }

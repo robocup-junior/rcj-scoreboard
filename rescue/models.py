@@ -476,8 +476,8 @@ class RescueElementType(models.Model):
 
     ``document`` is the type in the schema (:func:`rescue.elements.schema.validate_type`); ``league``,
     ``group`` and ``name`` are columns copied from it by :meth:`set_document`, for the lists and the
-    unique name. ``start`` and ``floor_change`` are built in (:data:`rescue.elements.schema.BUILTIN_TYPES`)
-    and have no row.
+    unique name. ``floor_change`` is built in (:data:`rescue.elements.schema.BUILTIN_TYPES`) and has
+    no row.
     """
 
     class League(models.TextChoices):

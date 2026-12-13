@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from rescue.elements.schema import BUILTIN_TYPES
+from rescue.elements.schema import BUILTIN_TYPES, role_tiles
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.maps import model as map_model
@@ -26,7 +26,13 @@ def maze_doc():
 
 
 def maze_with(**changes):
-    return {**map_format.empty("maze", width=3, length=2, floors=2), **changes}
+    """An empty Maze map that embeds the Start type (the types the elements below name)."""
+    start = seed_types("maze")["start"]
+    return {
+        **map_format.empty("maze", width=3, length=2, floors=2),
+        "types": [*BUILTIN_TYPES.values(), start],
+        **changes,
+    }
 
 
 def with_types(*ids, league="maze"):
@@ -46,12 +52,10 @@ def test_a_map_exports_and_imports_back_unchanged(make):
 
 def test_the_documents_of_the_two_leagues_say_what_they_hold():
     maze = maze_doc()
-    assert (maze["league"], maze["version"], maze["league_type"], maze["start"]) == (
-        "maze",
-        2,
-        "standard",
-        {"x": 0, "y": 0, "z": 0},
-    )
+    assert (maze["league"], maze["version"], maze["league_type"]) == ("maze", 2, "standard")
+    assert "start" not in maze and role_tiles(maze, "start") == [
+        (0, 0, 0)
+    ]  # the start is an element
     assert {"x": 1, "y": 0, "z": 0, "side": "west"} in maze["walls"]
     assert "tiles" not in maze and maze["holes"] == []
     line = line_doc()
@@ -63,9 +67,9 @@ def test_the_documents_of_the_two_leagues_say_what_they_hold():
 
 def test_a_map_embeds_the_built_in_types_and_cannot_lose_them():
     doc = map_format.read(maze_with(types=[]))
-    assert [t["id"] for t in doc["types"]] == ["start", "floor_change"]
+    assert [t["id"] for t in doc["types"]] == ["floor_change"]
     fake = {**BUILTIN_TYPES["floor_change"], "name": "Elevator", "placement": "wall"}
-    assert map_format.read(maze_with(types=[fake]))["types"][1] == BUILTIN_TYPES["floor_change"]
+    assert map_format.read(maze_with(types=[fake]))["types"][0] == BUILTIN_TYPES["floor_change"]
 
 
 def test_a_version_1_file_is_refused_with_the_redraw_sentence():
@@ -94,15 +98,9 @@ def test_a_map_is_the_same_whatever_order_its_walls_and_holes_come_in():
 
 
 def test_nothing_may_sit_on_a_hole():
-    for change, what in (
-        ({"start": {"x": 1, "y": 1, "z": 0}}, "start tile"),
-        (
-            {"elements": [{"id": "e", "type": "start", "tile": [1, 1, 1], "attrs": {}}]},
-            "Element e",
-        ),
-    ):
-        with pytest.raises(MapFormatError, match=f"{what} is on a tile that is taken out"):
-            map_format.read(maze_with(holes=[[1, 1]], **change))
+    element = {"id": "e", "type": "start", "tile": [1, 1, 1], "attrs": {}}
+    with pytest.raises(MapFormatError, match="Element e is on a tile that is taken out"):
+        map_format.read(maze_with(holes=[[1, 1]], elements=[element]))
     with pytest.raises(MapFormatError, match="Hole 1: x must be"):
         map_format.read(maze_with(holes=[[3, 0]]))
 
@@ -239,7 +237,6 @@ REFUSED = [
     (maze_with(size={"width": 0, "length": 2}), "width must be a whole number from 1 to 100"),
     (maze_with(size={"width": 3, "length": 2, "floors": 11}), "floors must be a whole number"),
     (maze_with(name="x" * 201), "name must be text of at most 200"),
-    (maze_with(start={"x": 3, "y": 0, "z": 0}), "start tile: x must be a whole number from 0 to 2"),
     (maze_with(league_type="hard"), "league type must be standard or entry"),
     (maze_with(walls=[{"x": 0, "y": 5, "z": 0, "side": "north"}]), "Wall 1: y must be"),
     (maze_with(walls=[{"x": 0, "y": 1, "z": 0, "side": "east"}]), "Wall 1: side must be one of"),

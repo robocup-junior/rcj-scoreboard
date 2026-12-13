@@ -16,12 +16,14 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
     size        {width, length, floors}
     holes       [[x, y]]   tiles taken out of the map (on every floor); no start, tile, element
                 or wall may use one; the border runs round them
-    start       {x, y, z} | null      the start tile
+    start       (Line only) {x, y, z} | null      the start tile. A Maze map has no such field: its
+                start is an element of a type with the role ``start`` (D86), which the Maze
+                algorithms read (:func:`rescue.elements.schema.role_tiles`)
     league_type (Maze) "standard" | "entry"
     types       [element type]  every type the map uses (:mod:`rescue.elements.schema`): what a
-                placement is, what it links to, its effects. The built-in ``start`` and
-                ``floor_change`` are always present. The map's types are the only source of truth
-                for scoring and effects.
+                placement is, what it links to, its effects and role. The built-in ``floor_change``
+                is always present. The map's types are the only source of truth for scoring,
+                effects and roles.
     walls       [{x, y, z, side: "north" | "west"}]  ``north`` is the edge above tile (x, y),
                 ``west`` the edge left of it, so every edge has one name. The border (and the edges
                 round a hole) is implicit and never stored. Line: walls may be drawn on any edge
@@ -434,7 +436,6 @@ def read(data) -> dict:
         "finished": bool(data.get("finished")),
         "size": {"width": size[0], "length": size[1], "floors": size[2]},
         "holes": holes_list,
-        "start": _start(data.get("start"), size, "The start tile", holes),
         "types": types_list,
     }
     designs, tiles = {}, {}
@@ -444,6 +445,7 @@ def read(data) -> dict:
             raise MapFormatError("The maze's league type must be standard or entry.")
         doc["league_type"] = league_type
     else:
+        doc["start"] = _start(data.get("start"), size, "The start tile", holes)
         tile_set = _tile_set(data)
         designs = tile_set["designs"]
         tiles = _line_tiles(data, size, designs, holes)

@@ -54,7 +54,7 @@ def drawn(floors, elevators=None, *, tiles_at_own_floor=False):
     """A Maze map definition from text rows; ``elevators`` is ``{"x,y,z": other floor}``."""
     elevators = elevators or {}
     width, length = (len(floors[0][0]) - 1) // 2, (len(floors[0]) - 1) // 2
-    cells, start = {}, {"x": 0, "y": 0, "z": 0}
+    cells = {}
     for z, rows in enumerate(floors):
         for y, row in enumerate(rows):
             for x, char in enumerate(row):
@@ -64,17 +64,13 @@ def drawn(floors, elevators=None, *, tiles_at_own_floor=False):
             for x in range(1, 2 * width, 2):
                 key = f"{x},{y},{z}"
                 floor = elevators.get(key, z if tiles_at_own_floor else None)
-                tile = {"black": rows[y][x] == "B", "changeFloorTo": floor}
+                tile = {
+                    "black": rows[y][x] == "B",
+                    "start": rows[y][x] == "S",
+                    "changeFloorTo": floor,
+                }
                 cells[key] = {"isTile": True, "isWall": False, "tile": tile}
-                if rows[y][x] == "S":
-                    start = {"x": x, "y": y, "z": z}
-    return {
-        "width": width,
-        "length": length,
-        "height": len(floors),
-        "startTile": start,
-        "cells": cells,
-    }
+    return {"width": width, "length": length, "height": len(floors), "cells": cells}
 
 
 def rows_of(definition, keys, mark, z=0):
@@ -290,7 +286,7 @@ def test_a_floor_change_leads_both_ways_and_a_chain_of_walls_continues_through_i
     doc = maze_document(size=(3, 1, 2), start=(0, 0, 0), tiles=[(2, 0, 0, 1)])
     found = analyse(doc)
     assert "2,0,1" in found.reachable  # the partner on the other floor is derived, not stored
-    assert [e["type"] for e in doc["elements"]] == ["floor_change"]
+    assert [e["type"] for e in doc["elements"]] == ["start", "floor_change"]
 
 
 def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_judge():

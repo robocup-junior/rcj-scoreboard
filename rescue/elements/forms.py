@@ -11,8 +11,12 @@ or the tournament's copies) with a "New group..." row; picking it shows a text b
 becomes the group. The group is plain text in the type, so a group exists as long as a type is in it.
 
 Call (icon upload): a file is read by its content (:mod:`rescue.elements.icons_upload`: PNG or
-sanitised SVG, at most 64 KB), whatever its name says; a chosen file replaces the icon. "Remove icon"
-is the empty choice.
+sanitised SVG, at most 64 KB), whatever its name says; a chosen file replaces the icon. The page shows
+the icon as a small thumbnail with Change (opens the file box) and Remove (the empty choice).
+
+Call (role, D86): a Maze type may carry a role from :data:`rescue.elements.schema.ROLES`; the form
+offers "No role" and each role as a button group. A Line type has no role field (Line has no element
+roles) and keeps whatever its document says.
 
 Call (hand fields): the ``rings`` kind (a cognitive target, the state read from five rings) is not
 in the hand field editor's kinds; it is the tick "Cognitive target rings" of the form, available on
@@ -30,7 +34,7 @@ from django.db import IntegrityError
 
 from core.web.widgets import PickList
 from rescue.elements import icons, icons_upload, library
-from rescue.elements.schema import EFFECTS, PLACEMENTS, ElementTypeError, validate_type
+from rescue.elements.schema import EFFECTS, PLACEMENTS, ROLES, ElementTypeError, validate_type
 from rescue.elements.seeds import COGNITIVE_RINGS
 from rescue.models import RescueElementType
 
@@ -137,6 +141,12 @@ class ElementTypeForm(forms.Form):
     placement = forms.ChoiceField(
         choices=[(p, PLACEMENT_LABELS[p]) for p in PLACEMENTS], widget=forms.RadioSelect
     )
+    role = forms.ChoiceField(
+        required=False,
+        widget=forms.RadioSelect,
+        help_text="What the Maze algorithms read, set by the type and never by its name. "
+        + " ".join(f"{label}." for label in ROLES.values()),
+    )
     colour = forms.CharField(max_length=7)
     colour_custom = forms.CharField(max_length=7, required=False)
     link_input = forms.ChoiceField(
@@ -161,6 +171,10 @@ class ElementTypeForm(forms.Form):
         self.fields["icon"].choices = self._icon_choices(doc.get("icon"))
         self.fields["group"].widget.choices = self._group_choices()
         self.fields["link_input"].choices = self._link_choices(doc.get("link"))
+        if row.league == "maze":
+            self.fields["role"].choices = self._role_choices(doc.get("role", ""))
+        else:
+            del self.fields["role"]
         self.effect_names = list(EFFECTS)
         for name, label in EFFECTS.items():
             self.fields[f"effect_{name}"] = forms.BooleanField(required=False, label=label)
@@ -187,6 +201,13 @@ class ElementTypeForm(forms.Form):
         return icon["kind"] == "png" or (
             icon["kind"] == "svg" and icons.key_of(icon["value"]) is None
         )
+
+    @staticmethod
+    def _role_choices(role: str) -> list[tuple[str, str]]:
+        """No role, and each role by its name (the words before the colon); a role this site does
+        not know, stored in the type, stays offered so a save does not drop it."""
+        known = [(name, label.split(":")[0]) for name, label in ROLES.items()]
+        return [("", "No role"), *known, *([(role, role)] if role and role not in ROLES else [])]
 
     def _group_choices(self) -> list[tuple[str, str]]:
         names = RescueElementType.objects.filter(
@@ -236,6 +257,7 @@ class ElementTypeForm(forms.Form):
             "placement": doc.get("placement", "icon"),
             "colour": colour if colour in PALETTE else CUSTOM_COLOUR,
             "colour_custom": colour,
+            "role": doc.get("role", ""),
             "link_input": link.get("input", ""),
             "icon": "",
             "icon_text": "",
@@ -330,6 +352,7 @@ class ElementTypeForm(forms.Form):
             "icon": self._icon(data),
             "placement": data["placement"],
             "colour": data["colour_custom"] if data["colour"] == CUSTOM_COLOUR else data["colour"],
+            "role": data["role"] if "role" in data else old.get("role", ""),
             "link": self._link(data),
             "effects": effects,
             "fields": self._fields(data),

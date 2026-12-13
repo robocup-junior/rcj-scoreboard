@@ -35,8 +35,11 @@ def maze_document(*, size=(3, 1, 1), start=(0, 0, 0), walls=(), placed=(), tiles
     library's seed types of the Maze league.
 
     ``walls``: ``(x, y, z, "north" | "west")``; ``placed``: ``(type, x, y, z[, wall[, attrs]])``;
-    ``tiles``: ``(x, y, z, floor)`` floor changes."""
+    ``tiles``: ``(x, y, z, floor)`` floor changes; ``start``: ``(x, y, z)`` of the Start element
+    (None: no start on the map)."""
     elements = []
+    if start:
+        placed = [("start", *start), *placed]
     for type_, x, y, z, *more in placed:
         wall, attrs, *_ = [*more, None, None]
         elements.append(
@@ -65,7 +68,6 @@ def maze_document(*, size=(3, 1, 1), start=(0, 0, 0), walls=(), placed=(), tiles
             "name": "Maze Final",
             "finished": True,
             "size": dict(zip(("width", "length", "floors"), size, strict=True)),
-            "start": dict(zip("xyz", start, strict=True)) if start else None,
             "types": list(seed_types("maze").values()),
             "walls": [dict(zip(("x", "y", "z", "side"), w, strict=True)) for w in walls],
             "elements": elements,

@@ -41,7 +41,7 @@ the distinct directions of a tile; :func:`scoring` lists what each passage newly
 
 from __future__ import annotations
 
-from rescue.elements.schema import FLOOR_CHANGE, START, effect
+from rescue.elements.schema import FLOOR_CHANGE, effect
 from rescue.maps import floors, line_zone
 from rescue.maps.tile_library import connections
 
@@ -115,9 +115,7 @@ class Course:
             place, element_type = tuple(e["tile"]), types[e["type"]]
             if effect(element_type, "ends_stretch"):
                 self.ends[place] = True
-            elif e["type"] not in (FLOOR_CHANGE, START) and (
-                element_type["link"] or not line_zone.is_mark(element_type)
-            ):
+            elif e["type"] != FLOOR_CHANGE:
                 counts = self.placed.setdefault(place, {})
                 count = e["attrs"].get("count", 1)
                 count = count if isinstance(count, int) and not isinstance(count, bool) else 1

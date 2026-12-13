@@ -63,7 +63,8 @@
         node.classList.add("is-blocked");
         node.style.setProperty("--swatch", covered.colour);
       }
-      if (doc.start && D.key(doc.start.x, doc.start.y, doc.start.z) === key) {
+      const start = doc.start ? [doc.start.x, doc.start.y, doc.start.z] : null;
+      if ((start ? [start] : D.roleTiles(doc, "start")).some((s) => D.key(...s) === key)) {
         const badge = el("span", "maze-badge start");
         badge.textContent = "S";
         node.appendChild(badge);

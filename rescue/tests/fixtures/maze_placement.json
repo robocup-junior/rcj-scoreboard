@@ -9,11 +9,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -21,19 +16,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -361,11 +359,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [
@@ -384,19 +377,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -711,11 +707,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -723,19 +714,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -1063,11 +1057,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -1075,19 +1064,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -1416,11 +1408,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -1428,19 +1415,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -1755,11 +1745,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -1767,19 +1752,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -2094,11 +2082,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -2106,19 +2089,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -2433,11 +2419,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [
@@ -2459,19 +2440,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -2786,11 +2770,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [
@@ -2812,19 +2791,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -3166,11 +3148,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -3178,19 +3155,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -3527,11 +3507,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [
@@ -3550,19 +3525,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -3877,11 +3855,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [
@@ -3900,19 +3873,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -4220,38 +4196,47 @@
    }
   },
   {
-   "name": "a black tile is not the start tile",
+   "name": "a black tile does not go on the start tile",
    "doc": {
     "size": {
      "width": 3,
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
-    "elements": [],
+    "elements": [
+     {
+      "id": "start@0,0,0#0",
+      "type": "start",
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "attrs": {}
+     }
+    ],
     "holes": [],
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -4555,7 +4540,7 @@
     null
    ],
    "expect": {
-    "error": "A Black tile can't be the start tile."
+    "error": "Black tile can't share a tile with another tile type."
    }
   },
   {
@@ -4565,11 +4550,6 @@
      "width": 3,
      "length": 3,
      "floors": 2
-    },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
     },
     "league_type": "standard",
     "walls": [],
@@ -4589,19 +4569,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -4940,11 +4923,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "entry",
     "walls": [],
     "elements": [],
@@ -4952,19 +4930,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -5279,11 +5260,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "entry",
     "walls": [],
     "elements": [],
@@ -5291,19 +5267,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -5618,11 +5597,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "entry",
     "walls": [],
     "elements": [],
@@ -5630,19 +5604,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -5970,11 +5947,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -5982,19 +5954,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -6302,17 +6277,12 @@
    }
   },
   {
-   "name": "the start tile is set with the Tile tool, not placed",
+   "name": "the start goes on a tile like any tile type",
    "doc": {
     "size": {
      "width": 3,
      "length": 3,
      "floors": 2
-    },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
     },
     "league_type": "standard",
     "walls": [],
@@ -6321,19 +6291,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -6637,7 +6610,20 @@
     null
    ],
    "expect": {
-    "error": "Set the start tile with the Tile tool."
+    "doc": {
+     "elements": [
+      {
+       "id": "start@1,1,0#0",
+       "type": "start",
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ]
+    }
    }
   },
   {
@@ -6647,11 +6633,6 @@
      "width": 3,
      "length": 3,
      "floors": 2
-    },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
     },
     "league_type": "standard",
     "walls": [],
@@ -6681,19 +6662,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -7021,11 +7005,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [
@@ -7060,19 +7039,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -7403,11 +7385,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -7415,19 +7392,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -7735,38 +7715,47 @@
    }
   },
   {
-   "name": "a start tile is set and the old one stops being it",
+   "name": "placing the start again moves it",
    "doc": {
     "size": {
      "width": 3,
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
-    "elements": [],
+    "elements": [
+     {
+      "id": "start@0,0,0#0",
+      "type": "start",
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "attrs": {}
+     }
+    ],
     "holes": [],
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -8059,36 +8048,40 @@
      }
     ]
    },
-   "op": "set_start",
+   "op": "place",
    "args": [
+    "start",
     [
      2,
      1,
      0
-    ]
+    ],
+    null
    ],
    "expect": {
     "doc": {
-     "start": {
-      "x": 2,
-      "y": 1,
-      "z": 0
-     }
+     "elements": [
+      {
+       "id": "start@2,1,0#0",
+       "type": "start",
+       "tile": [
+        2,
+        1,
+        0
+       ],
+       "attrs": {}
+      }
+     ]
     }
    }
   },
   {
-   "name": "a black tile cannot be the start tile",
+   "name": "the start does not go on a black tile",
    "doc": {
     "size": {
      "width": 3,
      "length": 3,
      "floors": 2
-    },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
     },
     "league_type": "standard",
     "walls": [],
@@ -8108,19 +8101,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -8413,16 +8409,18 @@
      }
     ]
    },
-   "op": "set_start",
+   "op": "place",
    "args": [
+    "start",
     [
      2,
      1,
      0
-    ]
+    ],
+    null
    ],
    "expect": {
-    "error": "The start tile can't be a Black tile."
+    "error": "Start can't go on a Black tile."
    }
   },
   {
@@ -8433,11 +8431,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -8445,19 +8438,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -8786,11 +8782,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [
@@ -8811,19 +8802,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -9137,11 +9131,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [
@@ -9162,19 +9151,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -9488,11 +9480,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -9500,19 +9487,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -9836,11 +9826,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [
      {
@@ -9855,19 +9840,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -10184,11 +10172,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [
      {
@@ -10203,19 +10186,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -10545,11 +10531,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -10557,19 +10538,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -10884,11 +10868,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -10896,19 +10875,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -11223,11 +11205,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -11240,19 +11217,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {
@@ -11567,11 +11547,6 @@
      "length": 3,
      "floors": 2
     },
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
     "league_type": "standard",
     "walls": [],
     "elements": [],
@@ -11584,19 +11559,22 @@
     "types": [
      {
       "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
+      "name": "Start",
+      "group": "Maze common",
+      "league": "maze",
       "icon": null,
       "placement": "fill",
       "colour": "#0e7490",
+      "role": "start",
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
-      "source": "builtin",
+      "source": "",
       "hash": ""
      },
      {

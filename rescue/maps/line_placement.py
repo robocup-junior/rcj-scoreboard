@@ -136,8 +136,6 @@ def place_element(doc: dict, type_id: str, tile) -> dict:
     element_type = placing.types_of(doc).get(type_id)
     if element_type is None:
         raise PlacementError("That element type is not known here.")
-    if type_id == "start":
-        raise PlacementError("Set the start tile with the Tile tool.")
     name = element_type["name"]
     spot = spot_of(doc, tile)
     if not line_zone.is_mark(element_type):

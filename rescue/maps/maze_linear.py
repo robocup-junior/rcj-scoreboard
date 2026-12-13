@@ -29,7 +29,9 @@ edges, the border implicit and round the holes) and :func:`recalculate` the CMS-
 old editors (a lattice, ``isLinear`` set on every tile cell). Both run the same lattice code below.
 Which tiles count as walled on all four sides is the **Robot may not enter** effect (``no_entry``) of
 the element types the map embeds, never a type's name; the start tile always counts as walled (the
-CMS rule). A floor change (:mod:`rescue.maps.floors`) lets a wall chain continue on the other floor.
+CMS rule). The start tile is the tile of the element of a type with the role ``start`` (D86; the
+first one, floor by floor, when a map has several: the checks name that mistake). A floor change
+(:mod:`rescue.maps.floors`) lets a wall chain continue on the other floor.
 
 The map is a lattice: tiles sit at odd x and odd y, a wall at one odd and one even coordinate, and
 a post at two even ones. A **linear** tile is next to a wall that belongs to a chain of walls joined
@@ -48,7 +50,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from rescue.elements.schema import effect
+from rescue.elements.schema import effect, role_tiles
 from rescue.maps import floors
 
 #: Tile positions around a wall that a wall of each direction makes linear, and the walls it passes on to
@@ -91,14 +93,15 @@ def _walled(types: dict, flags) -> bool:
 def recalculate(definition: dict, types: dict) -> MazeAnalysis:
     """Set ``isLinear`` on every tile cell of CMS-shaped Maze ``definition`` and return what was
     worked out. ``cells`` are keyed ``"x,y,z"`` with ``isWall`` walls and ``tile`` tiles (the
-    boolean tile flags, ``changeFloorTo``), plus ``startTile``, ``width``, ``length`` and ``height``;
-    a tile whose true flag names a type of ``types`` (by id) with the ``no_entry`` effect is walled. Without a start tile (0, 0, 0) nothing can be worked out: no tile is
-    linear and none is reachable. A value the cells already hold for ``isLinear`` is replaced.
+    boolean tile flags, ``changeFloorTo``), plus ``width``, ``length`` and ``height``; a tile whose
+    true flag names a type of ``types`` (by id) with the ``no_entry`` effect is walled, one that
+    names a type with the role ``start`` is the start tile. Without a start tile nothing can be
+    worked out: no tile is linear and none is reachable. A value the cells already hold for
+    ``isLinear`` is replaced.
     """
-    start = definition.get("startTile") or {}
-    start_pos = (start.get("x", 0), start.get("y", 0), start.get("z", 0))
     cells = definition.get("cells") or {}
-    if start_pos == (0, 0, 0):
+    start_pos = _lattice_start(cells, types)
+    if start_pos is None:
         analysis = MazeAnalysis(frozenset(), frozenset())
     else:
         maze = _Maze(
@@ -115,15 +118,32 @@ def recalculate(definition: dict, types: dict) -> MazeAnalysis:
     return analysis
 
 
+def _lattice_start(cells: dict, types: dict) -> tuple[int, int, int] | None:
+    """The first tile (floor by floor, row by row) of ``cells`` whose true flag is a start type."""
+    found = []
+    for key, cell in cells.items():
+        tile = cell.get("tile") if isinstance(cell, dict) else None
+        if isinstance(tile, dict) and any(
+            v is True and (types.get(k) or {}).get("role") == "start" for k, v in tile.items()
+        ):
+            try:
+                x, y, z = (int(part) for part in str(key).split(","))
+            except ValueError:
+                continue
+            found.append((z, y, x))
+    return min(found)[::-1] if found else None
+
+
 def analyse(doc: dict) -> MazeAnalysis:
     """The linear and reachable tiles of a Maze map document, as ``"x,y,z"`` tile keys (the holes
     are no tiles). Nothing can be worked out without a start tile. The effects of the types the
     document embeds decide which tiles count as walled."""
-    start = doc.get("start")
-    if start is None:
+    starts = role_tiles(doc, "start")
+    if not starts:
         return MazeAnalysis(frozenset(), frozenset())
+    sx, sy, sz = starts[0]
     width, length, floor_count = (doc["size"][k] for k in ("width", "length", "floors"))
-    maze = _Maze(width, length, floor_count, (2 * start["x"] + 1, 2 * start["y"] + 1, start["z"]))
+    maze = _Maze(width, length, floor_count, (2 * sx + 1, 2 * sy + 1, sz))
     maze.add_format(doc)
     found = maze.run()
     holes = {(x, y) for x, y in doc["holes"]}

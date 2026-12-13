@@ -27,7 +27,9 @@
  * Changed from the CMS file: one loop visits the cells in coordinate order (z, y, x) instead of the
  * order they were stored in, so the result does not depend on it; the start tile counts as walled
  * unless $scope.startWalled is false (the `virtual_wall` flag of the start type, like the server);
- * `tile.black` stands for any tile whose element type has that flag. rescue/maps/maze_linear.py is the
+ * `tile.black` stands for any tile whose element type has that flag, and `tile.start` for any tile whose
+ * element type has the role start (the first one, in coordinate order, is the start tile: the map has
+ * no `startTile` field). rescue/maps/maze_linear.py is the
  * server's port of the same algorithm; rescue/tests/fixtures/maze_linear.json holds results of the
  * CMS file itself, which both ports must give.
  * Browser: window.MazeLinear. Node: require.
@@ -41,20 +43,27 @@
         return p[2] - q[2] || p[1] - q[1] || p[0] - q[0];
     }
 
-    function startNotSet(startTile) {
-        return startTile.x == 0 && startTile.y == 0 && startTile.z == 0;
+    // The start tile: the first tile cell (z, y, x) flagged `start`, as {x, y, z}; null when none is.
+    function findStart(cells) {
+        var key = Object.keys(cells).sort(byZYX).find(function (index) {
+            return cells[index].tile && cells[index].tile.start;
+        });
+        if (key === undefined) return null;
+        var p = key.split(',').map(Number);
+        return { x: p[0], y: p[1], z: p[2] };
     }
 
     /**
      * Recalculates isLinear, virtualWall, ignoreWall and tile.reachable for every cell.
-     * @param $scope object with cells (keyed "x,y,z"), startTile, startWalled, width, length and height; cells is updated in place
+     * @param $scope object with cells (keyed "x,y,z"), startWalled, width, length and height; cells is updated in place
      */
     function recalculate($scope) {
         function recalculateLinear() {
             //console.log($scope.cells)
             $scope.virtualWall = [];
             //console.log($scope.cells);
-            if (startNotSet($scope.startTile))
+            var startTile = findStart($scope.cells);
+            if (startTile === null)
                 return;
 
             // Reset all previous linear walls
@@ -68,7 +77,7 @@
                 }
             }
 
-            let startTilePosition = $scope.startTile.x + "," + $scope.startTile.y + "," + $scope.startTile.z;
+            let startTilePosition = startTile.x + "," + startTile.y + "," + startTile.z;
             for (var index of Object.keys($scope.cells).sort(byZYX)) {
                 if ($scope.cells[index].tile) {
                     let tile = $scope.cells[index].tile;
@@ -94,28 +103,28 @@
             }
 
             // Start it will all 4 + 8 walls around the starting tile
-            recurs($scope.startTile.x - 1, $scope.startTile.y, $scope.startTile.z);
-            recurs($scope.startTile.x + 1, $scope.startTile.y, $scope.startTile.z);
-            recurs($scope.startTile.x, $scope.startTile.y - 1, $scope.startTile.z);
-            recurs($scope.startTile.x, $scope.startTile.y + 1, $scope.startTile.z);
+            recurs(startTile.x - 1, startTile.y, startTile.z);
+            recurs(startTile.x + 1, startTile.y, startTile.z);
+            recurs(startTile.x, startTile.y - 1, startTile.z);
+            recurs(startTile.x, startTile.y + 1, startTile.z);
 
             //Top Left
-            recurs($scope.startTile.x - 1, $scope.startTile.y - 2, $scope.startTile.z);
-            recurs($scope.startTile.x - 2, $scope.startTile.y - 1, $scope.startTile.z);
+            recurs(startTile.x - 1, startTile.y - 2, startTile.z);
+            recurs(startTile.x - 2, startTile.y - 1, startTile.z);
 
             //Top Right
-            recurs($scope.startTile.x + 1, $scope.startTile.y - 2, $scope.startTile.z);
-            recurs($scope.startTile.x + 2, $scope.startTile.y - 1, $scope.startTile.z);
+            recurs(startTile.x + 1, startTile.y - 2, startTile.z);
+            recurs(startTile.x + 2, startTile.y - 1, startTile.z);
 
             //Bottom Left
-            recurs($scope.startTile.x - 1, $scope.startTile.y + 2, $scope.startTile.z);
-            recurs($scope.startTile.x - 2, $scope.startTile.y + 1, $scope.startTile.z);
+            recurs(startTile.x - 1, startTile.y + 2, startTile.z);
+            recurs(startTile.x - 2, startTile.y + 1, startTile.z);
 
             //Bottom Right
-            recurs($scope.startTile.x + 1, $scope.startTile.y + 2, $scope.startTile.z);
-            recurs($scope.startTile.x + 2, $scope.startTile.y + 1, $scope.startTile.z);
+            recurs(startTile.x + 1, startTile.y + 2, startTile.z);
+            recurs(startTile.x + 2, startTile.y + 1, startTile.z);
 
-            reachable($scope.startTile.x, $scope.startTile.y, $scope.startTile.z);
+            reachable(startTile.x, startTile.y, startTile.z);
         }
 
         function isOdd(num) {
