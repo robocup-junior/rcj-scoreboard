@@ -99,6 +99,7 @@ def _big_venue(t):
             matches.append(
                 MatchFactory.build(
                     stage=stages[league],
+                    tournament=t,
                     sequence=sequence,
                     code=f"M{sequence}",
                     home_team=home,
