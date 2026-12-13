@@ -3,11 +3,11 @@
 One pure module, used by the map format, the library pages and the public builder::
 
     {"id": "cognitive", "name": "Cognitive target", "group": "Maze victims 2027", "league": "maze",
-     "icon": {"kind": "svg" | "text", "value": "..."} | None,
+     "icon": {"kind": "svg" | "png" | "text", "value": "..."} | None,
      "placement": "icon" | "fill" | "wall" | "corner",
      "colour": "#111827",
      "link": {"input": "in_victims", "values": {"type": "other"}} | None,
-     "effects": {"no_entry": false, "ends_stretch": false},
+     "effects": {"no_entry": false, "ends_stretch": false, "zone_entrance": false, "zone_exit": false},
      "fields": [{"key", "label", "kind": "text" | "number" | "tick" | "choice" | "rings",
                  "show_on_map": false, ...}],
      "source": "library:cognitive" | "tournament:12" | "builtin" | "", "hash": ""}
@@ -26,23 +26,24 @@ import hashlib
 import json
 import re
 
+from rescue.elements.icons_upload import MAX_BYTES, IconError, validate_icon
+
 PLACEMENTS = ("icon", "fill", "wall", "corner")
 LEAGUES = ("line", "maze", "")
 #: Effects the algorithms read: name -> what it does, in the words of the type form's checkbox.
 EFFECTS = {
     "no_entry": "Robot may not enter (counts as walled all round)",
     "ends_stretch": "Ends a stretch (the route is cut into stretches here)",
+    "zone_entrance": "Evacuation zone entrance: the line ends here",
+    "zone_exit": "Evacuation zone exit: the line begins again here",
 }
 FIELD_KINDS = ("text", "number", "tick", "choice", "rings")
-ICON_KINDS = ("svg", "text")
+ICON_KINDS = ("svg", "png", "text")
 BUILTIN_SOURCE = "builtin"
 
-MAX_TEXT, MAX_LIST, MAX_FIELDS, MAX_SVG = 200, 64, 24, 20_000
+MAX_TEXT, MAX_LIST, MAX_FIELDS = 200, 64, 24
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,59}$")
 _COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
-_UNSAFE_SVG = re.compile(
-    r"<\s*(script|foreignObject|iframe)|javascript:|\son\w+\s*=|href\s*=\s*[\"']?https?:", re.I
-)
 
 
 class ElementTypeError(ValueError):
@@ -73,11 +74,16 @@ def _icon(value, where):
     if value is None:
         return None
     if not isinstance(value, dict) or value.get("kind") not in ICON_KINDS:
-        raise ElementTypeError(f"{where}: the icon is svg or text.")
-    text = _text(value.get("value"), f"{where}: the icon", empty=False, limit=MAX_SVG)
-    if value["kind"] == "svg" and _UNSAFE_SVG.search(text):
-        raise ElementTypeError(f"{where}: the icon may not hold scripts, events or links.")
-    return {"kind": value["kind"], "value": text}
+        raise ElementTypeError(f"{where}: the icon is svg, png or text.")
+    if value["kind"] == "text":
+        return {"kind": "text", "value": _text(value.get("value"), f"{where}: the icon")}
+    # An uploaded icon is drawn on the map: it is checked again here, whatever file it came from.
+    size = 2 * MAX_BYTES  # a data URI is a third larger than its file
+    text = _text(value.get("value"), f"{where}: the icon", limit=size)
+    try:
+        return validate_icon({"kind": value["kind"], "value": text})
+    except IconError as error:
+        raise ElementTypeError(f"{where}: {error}") from None
 
 
 def _link(value, where):
