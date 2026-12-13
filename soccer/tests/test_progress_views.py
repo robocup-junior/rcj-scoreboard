@@ -15,6 +15,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.stages.run_state import get_stage_run_state
 from soccer.stages.sections import _se_round_label
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
@@ -95,6 +96,41 @@ def test_header_counts_skip_byes_and_treat_cancelled_as_reported(scorer_client, 
     html = get_html(scorer_client, stage)
     assert "3 of 4 matches reported" in html
     assert "1 outstanding" in html
+
+
+def test_header_counts_leave_out_swiss_rounds_planned_ahead(host_client, league):
+    """Rounds planned ahead and not paired yet are not matches to report (B-021)."""
+    stage = make_stage(league, STAGE_TYPE_SWISS)
+    round1 = stage.stage_rounds.create(index=1, paired_at=timezone.now())
+    round2 = stage.stage_rounds.create(index=2, paired_at=None)
+    reported(stage, Match.Status.COMPLETED, stage_round=round1, sequence=1)
+    MatchFactory(stage=stage, status=Match.Status.SCHEDULED, stage_round=round1, sequence=2)
+    for sequence in (3, 4):
+        Match.objects.create(
+            stage=stage,
+            stage_round=round2,
+            sequence=sequence,
+            home_placeholder="Round 2 pairing",
+            away_placeholder="Round 2 pairing",
+        )
+    html = get_html(host_client, stage)
+    assert "1 of 2 matches reported" in html
+    assert "1 outstanding" in html
+    # The planned rows stay in the list.
+    assert html.count("Round 2 pairing") >= 4
+
+
+def test_a_round_reported_in_full_is_complete_despite_rounds_planned_ahead(league):
+    stage = make_stage(league, STAGE_TYPE_SWISS)
+    round1 = stage.stage_rounds.create(index=1, paired_at=timezone.now())
+    round2 = stage.stage_rounds.create(index=2, paired_at=None)
+    reported(stage, Match.Status.COMPLETED, stage_round=round1, sequence=1)
+    Match.objects.create(stage=stage, stage_round=round2, sequence=2)
+
+    state = get_stage_run_state(stage)
+
+    assert (state.total, state.blocking_count) == (1, 0)
+    assert state.is_complete
 
 
 def test_round_robin_sections_by_group_then_sequence(scorer_client, stage):

@@ -86,7 +86,8 @@ class Provider(Protocol):
     midnight, ``None`` in the tray), ``dur`` (minutes), ``league``, ``stage``, ``code``,
     ``home``/``away``, ``homeTeam``/``awayTeam``, ``group``/``groupKey``, ``url``, ``version``,
     ``pending``, ``done``. A calendar item has ``segments`` (``[{"day", "start", "end"}]``),
-    ``held`` and ``locations`` (location ids), ``scope`` and the keys the item card reads.
+    ``held`` and ``locations`` (location ids), ``scope``, ``drawnFor`` (the league ids whose
+    calendar draws it, ``None`` for every league's) and the keys the item card reads.
 
     Optional hooks:
 

@@ -16,6 +16,7 @@ from core.web.saved_filters import FilterSpec, count_label, filter_chips, resolv
 from core.web.widgets import league_label
 from soccer.models import Match, MatchReferee, Referee
 from soccer.publish.snapshot import only_what_the_caller_may_see, published_view
+from soccer.results.scoring import result_rule, result_text
 
 # Who officiates first, then who is on standby: the choices' declaration order.
 ROLE_RANK = Case(
@@ -151,6 +152,8 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             m.shown_home = m.public_home_label
             m.shown_away = m.public_away_label
             m.is_internal = not m.is_published
+            m.result_label = result_text(m, m.stage.league.goal_diff_cap)
+            m.result_rule = result_rule(m, m.stage.league.goal_diff_cap)
         shown_referees(rows)
         total = len(rows)
         # Day and field come from what is shown (the snapshot for the public), so they are

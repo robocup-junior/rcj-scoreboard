@@ -162,3 +162,13 @@ def test_staff_export_marks_pending_cancellation_and_draft_run(host_page, smoke)
         "Interview": "Cancelled · Changed since published",
         "Run": "Draft",
     }
+
+
+def test_referee_count_blocks_export_in_the_available_column(host_page, smoke):
+    """Show by People, Count: each block is the referees available then, not a place."""
+    t = smoke.tournament
+    host_page.goto(f"/t/{t.slug}/calendar/?by=people&mode=count&day=tour")
+    host_page.locator("[data-export-open]").click()
+    rows = _download(host_page)
+    assert rows and {row["Location"] for row in rows} == {"Available"}
+    assert {row["Item"] for row in rows} == {"0 available"}

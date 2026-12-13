@@ -3,31 +3,21 @@
 import datetime
 import json
 import re
+import urllib.parse
 
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TeamEvent
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+from core.tests.factories import LeagueFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, report_match
-from soccer.tests.scheduling_helpers import at, open_field, slot_25
+from soccer.tests.scheduling_helpers import at
+from tests.helpers import calendar_world, data_of, event, page
 
 pytestmark = pytest.mark.django_db
 
 MIN25 = datetime.timedelta(minutes=25)
-
-
-def page(tournament, **query):
-    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
-
-
-def data_of(response):
-    html = response.content.decode()
-    raw = re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)
-    return json.loads(raw.group(1))
 
 
 def league_pick(html):
@@ -38,69 +28,9 @@ def league_pick(html):
     return picked, " checked" in others
 
 
-def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields):
-    table = fields.pop("field", None)
-    row = TeamEvent.objects.create(
-        tournament=tournament,
-        disciplines=disciplines,
-        **{
-            "name": "Calendar item",
-            "kind": "briefing",
-            "starts_at": at(tournament, hour),
-            "ends_at": at(tournament, hour, 30),
-            "published_at": timezone.now(),
-            **fields,
-        },
-    )
-    row.teams.set(teams)
-    row.leagues.set(leagues)
-    if table:
-        row.fields.set([table])
-    return row
-
-
-def _world(tournament, league, stage):
-    slot_25(tournament)
-    w = type("W", (), {})()
-    w.t, w.ir = tournament, league
-    w.rescue = LeagueFactory(
-        tournament=tournament, abbrev="RMZ", name="Rescue Maze", league_type="rescue"
-    )
-    w.vis = LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision", league_type="soccer")
-    vstage = StageFactory(league=w.vis, name="Round 1", stage_type="round_robin")
-    w.alpha, w.beta = (
-        TeamFactory(league=league, name="Alpha"),
-        TeamFactory(league=league, name="Beta"),
-    )
-    w.gamma, w.delta = (
-        TeamFactory(league=w.vis, name="Gamma"),
-        TeamFactory(league=w.vis, name="Delta"),
-    )
-    w.rho = TeamFactory(league=w.rescue, name="Rho")
-    w.f1 = open_field(tournament, name="Table 1")
-    w.f2 = open_field(tournament, name="Table 2")
-    w.m1 = MatchFactory(
-        stage=stage,
-        home_team=w.alpha,
-        away_team=w.beta,
-        field=w.f1,
-        scheduled_start=at(tournament, 9),
-        duration=MIN25,
-    )
-    w.m2 = MatchFactory(
-        stage=vstage,
-        home_team=w.gamma,
-        away_team=w.delta,
-        field=w.f2,
-        scheduled_start=at(tournament, 9, 25),
-        duration=MIN25,
-    )
-    return w
-
-
 @pytest.fixture
 def w(tournament, league, stage):
-    return _world(tournament, league, stage)
+    return calendar_world(tournament, league, stage)
 
 
 # --- the data and the page ------------------------------------------------------------------
@@ -298,6 +228,84 @@ def test_hide_and_grey_chips_set_the_state_of_each_list_row(host_client, w):
         assert shown == expected, grey
 
 
+def test_the_published_chips_grey_what_is_in_none_of_the_states_switched_on(host_client, w):
+    # m1: published, changed since (its snapshot differs); m2: published as it is.
+    w.m1.published_snapshot = {"start": None}
+    w.m1.save()
+    internal = MatchFactory(
+        stage=w.m1.stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(w.t, 10),
+        duration=MIN25,
+        visibility="internal",
+    )
+    rows = {
+        "changed": f"match:{w.m1.pk}",
+        "published": f"match:{w.m2.pk}",
+        "internal": f"match:{internal.pk}",
+        "draft": f"event:{event(w.t, name='Draft', hour=11, published_at=None).pk}",
+        "live": f"event:{event(w.t, name='Live', hour=12).pk}",
+    }
+
+    def states(**query):
+        html = host_client.get(page(w.t, view="list", **query)).content.decode()
+        found = {
+            name: re.search(rf'data-item="{item}" data-state="(\w+)"', html).group(1)
+            for name, item in rows.items()
+        }
+        on = set(re.findall(r'data-pub-chip="(\w+)" aria-pressed="true"', html))
+        return found, on
+
+    assert states() == (dict.fromkeys(rows, "show"), set())
+    assert states(pub="not") == (
+        {
+            "changed": "grey",
+            "published": "grey",
+            "internal": "show",
+            "draft": "show",
+            "live": "grey",
+        },
+        {"not"},
+    )
+    assert states(pub="published,changed") == (
+        {
+            "changed": "show",
+            "published": "show",
+            "internal": "grey",
+            "draft": "grey",
+            "live": "show",
+        },
+        {"published", "changed"},
+    )
+    # "Review on the calendar" switches on what waits for Publish.
+    assert states(review=1) == (
+        {
+            "changed": "show",
+            "published": "grey",
+            "internal": "show",
+            "draft": "show",
+            "live": "grey",
+        },
+        {"not", "changed"},
+    )
+
+
+def test_a_return_from_an_item_keeps_the_review_chips_but_does_not_review_again(host_client, w):
+    """The list's item links send people back to the calendar: ``?review=1&focus=…`` selects
+    and jumps once, so the way back carries the chips Review switched on, not Review itself."""
+    draft = event(w.t, name="Draft", hour=11, published_at=None)
+    html = host_client.get(
+        page(w.t, view="list", review=1, focus=f"event:{draft.pk}")
+    ).content.decode()
+    nexts = re.findall(r'\?next=([^"]+)"', html)
+    assert nexts  # the item's link and "+ Add item"
+    calendar = reverse("tournament:calendar", kwargs={"slug": w.t.slug})
+    for back in nexts:
+        assert urllib.parse.unquote(back) == f"{calendar}?view=list&pub=not,changed"
+
+
 def test_an_old_league_link_hides_the_other_leagues(host_client, w):
     html = host_client.get(
         page(w.t, view="day", date=w.t.start_date.isoformat(), league=w.ir.pk)
@@ -318,12 +326,16 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert first_event < order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
-    assert "Clear selection" not in html  # Unselect all sits in the selection bar
+    assert "Clear selection" not in html and "data-sel-clear" not in html  # one Select all toggle
     assert "Open &amp; closed times&hellip;" in html and "Hours&hellip;" not in html
-    assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
-    assert html.index("Select all") < html.index(
-        "Publish drafts"
-    )  # publish sits in the selection bar
+    # The Ctrl/Cmd note sits by the tools, not behind the help button.
+    hint = html.index("Hold Ctrl or Cmd and click to select or unselect calendar items.")
+    assert hint < html.index('aria-label="Help and legend"')
+    assert "Publish drafts" not in html  # retired: Publish sits beside Select all
+    tools = html.split('aria-label="Calendar tools"')[1].split("data-selbar")[0]
+    assert tools.index("data-select-all") < tools.index("data-calendar-publish")
+    assert tools.index("data-calendar-publish") < tools.index("data-select-area")
+    assert "data-calendar-publish" not in html.split("data-selbar")[1]  # one Publish button
 
 
 # --- the old URLs ---------------------------------------------------------------------------

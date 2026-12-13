@@ -2,10 +2,11 @@
 
 "From <time> on, table X is out; use table Y." The not-yet-played matches on X from that time
 keep their times and go to Y. Each one is a normal single-match schedule change, so it gets the
-existing checks: a hard conflict on Y (Y busy, closed, or not accepting the league) refuses that
-match and leaves it on X; a soft one (a team's rest, a team event, a blocked period, a test
-table, ...) asks the host, per match. X's playing times from then on can move to Y first, so
-the matches fit Y's availability.
+existing checks: a soft conflict (a team's rest, a team event, a blocked period, a test table,
+...) asks the host, per match; a hard one (Y busy, closed, or not accepting the league) refuses
+that match. The move is all or nothing (SSC-073): it applies only when every remaining
+match moves, so no match is ever left behind on X. X's playing times from then on can move to Y
+first, so the matches fit Y's availability.
 
 Preview and apply are the same code: a preview runs the real moves inside a transaction and
 rolls it back, so each match is judged after the ones before it, exactly as applying would.
@@ -68,6 +69,11 @@ class SwapPlan:
     @property
     def moved(self) -> list[SwapRow]:
         return self.of(MOVED)
+
+    @property
+    def complete(self) -> bool:
+        """Every remaining match moves, so the move may apply."""
+        return all(row.status == MOVED for row in self.rows)
 
 
 def remaining_matches(tournament, source, since):
@@ -182,7 +188,8 @@ def run_swap(
 ) -> SwapPlan:
     """Judge (``apply=False``: and roll back) or perform the move of ``source``'s remaining
     matches from ``since`` on to ``target``. ``confirm_pks`` are the matches whose soft
-    warnings the host accepted; ``allowed(match)`` limits what this caller may change."""
+    warnings the host accepted; ``allowed(match)`` limits what this caller may change. It is
+    all or nothing: unless every match moves, nothing changes and ``plan.applied`` is False."""
     if source.pk == target.pk:
         raise TableSwapError("Choose two different fields.")
     if source.tournament_id != tournament.pk or target.tournament_id != tournament.pk:
@@ -212,7 +219,7 @@ def run_swap(
                     continue
                 status, messages = _move_one(match, target, actor, match.pk in confirm_pks)
                 plan.rows.append(SwapRow(match, status, messages))
-            if apply and plan.moved:
+            if apply and plan.complete and plan.moved:
                 log_change(
                     source,
                     action=LogEntry.Action.UPDATE,
@@ -226,7 +233,8 @@ def run_swap(
                         ]
                     },
                 )
-            if not apply:
+            if not apply or not plan.complete:
+                plan.applied = False
                 transaction.set_rollback(True)
     except TournamentArchived as exc:
         raise TableSwapError(str(exc)) from exc

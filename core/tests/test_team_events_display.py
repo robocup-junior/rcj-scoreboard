@@ -1,6 +1,7 @@
 """Team events on the team schedule, the public calendar and a linked referee's page (#435 E2)."""
 
 import datetime
+import re
 import zoneinfo
 
 import pytest
@@ -18,6 +19,12 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 SECRET = "Jury 2: private note"
+
+
+def without_publish_bar(html):
+    """The page without the publish bar, which names the most urgent draft to those who may
+    publish it (``core.publish.bar``) on every tournament page."""
+    return re.sub(r"<div[^>]*data-publish-bar>.*?</div>", "", html, flags=re.S)
 
 
 def make(tournament, *, teams=(), leagues=(), hour=10, **fields):
@@ -128,14 +135,14 @@ def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament,
     listing = reverse(
         "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk}
     )
-    assert "Jury slot" not in client.get(listing).content.decode()
+    assert "Jury slot" not in without_publish_bar(client.get(listing).content.decode())
     publish_events(tournament, [row])
     html = client.get(listing).content.decode()
     assert "Jury slot" in html and SECRET not in html
     unrelated = reverse(
         "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": other.pk}
     )
-    assert "Jury slot" not in client.get(unrelated).content.decode()
+    assert "Jury slot" not in without_publish_bar(client.get(unrelated).content.decode())
 
 
 def test_linked_account_sees_events_it_runs(client, tournament, team):

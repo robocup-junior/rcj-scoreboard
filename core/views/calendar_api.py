@@ -38,6 +38,7 @@ from core.calendar.api_replies import (
 from core.calendar.moves import event_marks, move_event
 from core.calendar.page import build_calendar_data, event_days
 from core.concurrency import Stale, check_token
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Team
 from core.notifications import reminders_describe
@@ -130,7 +131,8 @@ class CalendarDataView(_Api):
     """The page's data again, for a refresh after a write or a change of Show by or the filters
     (``schedule.view``), with the page's query string: the same as the page opened with it, plus
     the list and the Show by bar as HTML. ``?venue=1`` is the Fields & rooms page's cut
-    (``core.calendar.page.venue_only``); ``?window=<day>`` the small calendar's
+    (``core.calendar.page.venue_only``); ``?league_page=<pk>`` a league page's
+    (``core.calendar.page.league_only``); ``?window=<day>`` the small calendar's
     (``core.calendar.page.window_only``: the data only). ``?notices=1`` (the Calendar page, which
     shows them) adds the clash notices above it as HTML (``notices_html``)."""
 
@@ -148,8 +150,10 @@ class CalendarDataView(_Api):
 
             data = build_calendar_data(self.tournament, self.staff)
             return json_reply(window_only(data, query["window"]))
-        if query.get("venue"):
-            # The Fields & rooms page shows locations only: Show by does not apply.
+        league_page = query.get("league_page")
+        if query.get("venue") or league_page:
+            # The Fields & rooms page shows locations only, a league page by location: Show by
+            # does not apply.
             query = query.copy()
             query.pop("by", None)
         data, list_data, extra = show_by(self.tournament, self.staff, query)
@@ -157,6 +161,10 @@ class CalendarDataView(_Api):
             from core.calendar.page import venue_only
 
             data = list_data = venue_only(data)
+        elif league_page:
+            from core.calendar.page import league_only
+
+            data = list_data = league_only(data, parse_pk(league_page))
         context = app_page_context(
             self.tournament,
             self.staff,

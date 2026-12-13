@@ -11,15 +11,43 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from django.http import QueryDict
 from django.template.loader import render_to_string
 
 from core.calendar.feed import importance_choices, minutes
-from core.calendar.filters import HIDE, SHOW, event_state, match_state, parse
+from core.calendar.filters import (
+    HIDE,
+    PUB_LABELS,
+    REVIEW_PUB,
+    SHOW,
+    event_state,
+    field_state,
+    match_state,
+    parse,
+)
 from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.models import tournament_tz
 from core.numbering import natural_name_key
 from core.web.widgets import PickGroup, league_group
+
+#: The Field types pick list's groups (``fieldTypes`` in the calendar data).
+FIELD_TYPE_GROUPS = (("soccer", "Soccer fields"), ("rescue", "Rescue fields"))
+
+
+def without_review(return_to: str) -> str:
+    """``return_to`` as the address bar shows it once Review has run: ``?review=1&focus=…`` select
+    and jump once, so a return from an item form keeps the published chips but does not review
+    again."""
+    path, _, query = return_to.partition("?")
+    get = QueryDict(query, mutable=True)
+    if "review" not in get and "focus" not in get:
+        return return_to
+    if get.get("review") and not get.get("pub"):
+        get["pub"] = ",".join(REVIEW_PUB)
+    get.pop("review", None)
+    get.pop("focus", None)
+    return f"{path}?{get.urlencode(safe=',')}" if get else path
 
 
 def round_groups(data: dict) -> list:
@@ -111,6 +139,7 @@ def app_page_context(
     leagues = {lg["id"]: lg for lg in data["leagues"]}
     teams = {t["id"]: t for t in data["teams"]}
     state = parse(get)
+    state.field_types &= {ft["code"] for ft in data["fieldTypes"]}
     if stage is None:
         # Old links: ``?league=<pk>`` meant "only this league".
         only = parse_pk(get.get("league"))
@@ -121,7 +150,9 @@ def app_page_context(
     else:
         state.chips.clear()
         state.teams.clear()
+        state.field_types.clear()
         state.hide_others = False
+        state.pub.clear()
     state.teams &= set(teams)
     days = [d["date"] for d in data["days"]]
     if stage is not None:
@@ -136,6 +167,7 @@ def app_page_context(
     view = "list" if get.get("view") == "list" else "calendar"
     level = "blocks" if get.get("detail") == "blocks" else "every"
     rows = list_days(list_data)
+    location_types = list_data["locationTypes"]
     for day_rows in rows:
         for row in day_rows["rows"]:
             if row["kind"] == "event":
@@ -144,6 +176,8 @@ def app_page_context(
                 row["state"] = match_state(state, row["data"], leagues)
                 if stage is not None and row["data"].get("stage") != stage.pk:
                     row["state"] = "grey"
+            if field_state(state, row["data"], location_types) == HIDE:
+                row["state"] = HIDE
             row["selected_scope"] = scope_badge(row.get("data", {}).get("scope"), leagues, teams)
         day_rows["shown"] = sum(1 for r in day_rows["rows"] if r["state"] != "hide")
     from core.notifications import reminders
@@ -196,6 +230,15 @@ def app_page_context(
         else [],
         "league_hide_others": any(s == HIDE for s in league_state.values()),
         "league_attrs": {"data-league": ""},
+        "field_type_groups": [
+            (
+                PickGroup(label),
+                [(ft["code"], ft["name"]) for ft in data["fieldTypes"] if ft["group"] == group],
+            )
+            for group, label in FIELD_TYPE_GROUPS
+        ],
+        "field_type_picked": sorted(state.field_types),
+        "field_type_attrs": {"data-field-type": ""},
         "team_groups": [
             (
                 league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),
@@ -211,7 +254,9 @@ def app_page_context(
         "team_attrs": {"data-team": ""},
         # The tray's own Rounds pick list (the Leagues and Teams lists above apply to it too).
         "round_groups": round_groups(list_data),
-        "return_to": return_to,
+        # The published chips beside the Leagues and Teams filters: (key, label, switched on).
+        "pub_chips": [(key, label, key in state.pub) for key, label in PUB_LABELS.items()],
+        "return_to": without_review(return_to),
         "total_rows": sum(len(d["rows"]) for d in rows),
     }
 
