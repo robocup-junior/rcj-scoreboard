@@ -69,3 +69,10 @@ def test_bad_sign_style_is_refused(host_client, tournament, league, invalid):
     url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
     response = host_client.post(url, {"action": "plain", "sign": f"league-{league.pk}", **invalid})
     assert response.status_code == 400
+
+
+def test_empty_selection_is_refused(host_client, tournament, league):
+    url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
+    response = host_client.post(url, {"action": "plain"})
+    assert response.status_code == 400
+    assert response.json() == {"error": "Select at least one sign."}
