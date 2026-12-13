@@ -2,8 +2,8 @@
 
 A match shows to a caller who holds ``Cap.SCHEDULE_VIEW`` in its league; an internal one only to
 those who edit that league's schedule (``soccer.publish.snapshot``). A scheduled match without a time
-or without a field waits in the tray (no ``day``). The tournament's schedule settings give every
-league's grid (``grid``).
+or without a field waits in the tray (no ``day``), and so does a played match without a time. The
+tournament's schedule settings give every league's grid (``grid``).
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ from core.calendar.feed import FeedContext, minutes, register
 from core.models import League, Stage
 from core.people import service as people
 from core.roles import Cap
+from soccer.fixtures.labels import humanize_placeholder
+from soccer.importance import choice_of as importance_choice
 from soccer.models import Match, ScheduleTemplate, SoccerStageConfig
 from soccer.publish.snapshot import only_what_the_caller_may_see
 from soccer.schedule.problems import outside_hours
@@ -32,10 +34,12 @@ def group_label(match) -> tuple[str, str]:
 
 
 def _side(match, side: str) -> str:
+    """The team's name, else its readable placeholder ("Winner SF1"), else "To be decided"."""
     team = match.home_team if side == "home" else match.away_team
     if team is not None:
         return team.name
-    return getattr(match, f"{side}_placeholder") or "To be decided"
+    placeholder = getattr(match, f"{side}_placeholder")
+    return humanize_placeholder(placeholder) if placeholder else "To be decided"
 
 
 def _referees_needed(ctx: FeedContext):
@@ -111,6 +115,8 @@ class SoccerFeed:
         rows = list(only_what_the_caller_may_see(rows, ctx.staff, ctx.visible_leagues))
         out = []
         edit = {lg.pk: Cap.SCHEDULE_EDIT in ctx.staff.caps(lg) for lg in ctx.visible_leagues}
+        # Schedule automatically also picks the referees (``resolve_match``).
+        auto = {lg.pk: Cap.REFEREES_MANAGE in ctx.staff.caps(lg) for lg in ctx.visible_leagues}
         locked = ctx.tournament.is_archived
         referees_needed = _referees_needed(ctx)
         # A match in closed hours is outlined red for those who can move it (SSC-038).
@@ -142,10 +148,21 @@ class SoccerFeed:
                 "token": match.version,
                 "done": match.status in Match.TERMINAL_STATUSES,
                 "edit": edit[league.pk] and not locked and match.is_reschedulable,
-                "url": ctx.url("soccer:match_schedule", number=match.number)
-                if edit[league.pk] and match.code
+                # The match panel (calendar_app.js): its Important value, "" while worked out.
+                "importance": importance_choice(match.importance_override)
+                if edit[league.pk]
                 else None,
+                "auto": edit[league.pk]
+                and auto[league.pk]
+                and not locked
+                and match.status == Match.Status.SCHEDULED,
+                # Scheduled on this calendar (its panel): no page of its own to open.
+                "url": None,
                 "dur": int(effective_match_duration(match).total_seconds() // 60),
+                # A stored length: the panel's Length box shows it (empty: the league's slot,
+                # which follows a later change of the slot). A new match stores the slot of its
+                # day (decision P-2), so the box shows that too and can clear it.
+                "ownLength": match.duration is not None,
                 "people": ctx.people(
                     people.match_needs(referees_needed(match.stage)),
                     [
@@ -162,11 +179,12 @@ class SoccerFeed:
             }
             if match in closed:
                 item["problem"] = closed[match]
-            if match.scheduled_start is None or (
-                match.field_id is None and match.status == Match.Status.SCHEDULED
-            ):
-                # A start with no table is not on the grid either: it waits in the tray.
-                if match.status == Match.Status.SCHEDULED:
+            waits = match.status == Match.Status.SCHEDULED or match.is_played
+            if match.scheduled_start is None or (match.field_id is None and waits):
+                # A start with no table is not on the grid either: it waits in the tray. So does
+                # a played match taken off the calendar or left without a field, under its own
+                # heading (``done``), so it can be dragged onto a field.
+                if waits:
                     out.append({**item, "day": None, "start": None, "table": None})
                 continue
             start = ctx.local(match.scheduled_start)

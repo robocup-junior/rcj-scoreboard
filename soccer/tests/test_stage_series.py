@@ -384,19 +384,6 @@ def test_a_blank_type_row_is_kept_and_save_asks_for_the_type():
         series.check([row])
 
 
-def test_a_saved_final_plays_the_final_as_a_config_too(soccer_league):
-    series.apply_series(
-        soccer_league,
-        [
-            series.Row(name="Swiss", kind=series.SWISS, rounds=3),
-            series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
-        ],
-    )
-    swiss, final = soccer_league.stages.order_by("order")
-    assert series.config_plays_final(final.soccer_config)
-    assert not series.config_plays_final(swiss.soccer_config)
-
-
 def test_a_knockout_reads_no_intake_or_count_from_the_page():
     post = {
         "s.SR.0.name": "Swiss",
@@ -633,6 +620,30 @@ def test_existing_consolation_keeps_its_source_and_full_place_range(league, left
         config.takes_left_out,
     ) == (source.pk, 5, 8, left_out)
     assert not result.created
+
+
+def test_a_source_chosen_on_the_stage_page_survives_adding_a_stage(league):
+    teams(league, 16)
+    series.apply_series(
+        league,
+        [
+            series.Row(name="Pools", kind=series.GROUPS, groups=2),
+            series.Row(name="Pools 2", kind=series.GROUPS, groups=4, intake=series.BEST_N, n=16),
+            series.Row(name="Playoff", kind=series.ROUND_ROBIN, intake=series.GROUP_TOP, n=2),
+        ],
+        with_teams=False,
+    )
+    pools, _, playoff = league.stages.order_by("order")
+    # The stage page points the playoff at the first pools: the top 2 of its 2 groups.
+    config = playoff.soccer_config
+    config.seed_source_stage, config.takes_to_place = pools, 4
+    config.save()
+    rows = [*series.rows_for(league), series.Row(name="Final", kind=series.KNOCKOUT, size="2")]
+    result = series.apply_series(league, rows, with_teams=False)
+    config.refresh_from_db()
+    assert (config.seed_source_stage_id, config.takes_to_place) == (pools.pk, 4)
+    (final,) = result.created
+    assert final.soccer_config.seed_source_stage_id == playoff.pk
 
 
 @pytest.mark.parametrize("kind", [series.GROUPS, series.ROUND_ROBIN])

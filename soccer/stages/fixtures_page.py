@@ -271,10 +271,14 @@ def _steps(page: FixturesPage) -> list[dict]:
         fixtures_state = "todo"
     else:
         fixtures, fixtures_state = "Not generated", "todo"
+    # A played match without a time is not one still to schedule (``Match.is_unscheduled``).
+    scheduling = page.placed + page.unplaced
     if not page.total:
         placement, placement_state = "Nothing to schedule yet", "todo"
+    elif not scheduling:
+        placement, placement_state = "Nothing to schedule", "done"
     else:
-        placement = f"{page.placed} of {page.total} scheduled"
+        placement = f"{page.placed} of {scheduling} scheduled"
         placement_state = "warn" if page.unplaced else "done"
     return [
         {

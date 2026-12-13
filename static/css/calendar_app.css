@@ -227,7 +227,21 @@
 .cal2-ev .pill, .cal2-m .pill { padding: 0 6px; }
 @media (max-width: 800px) { .cal2-row { grid-template-columns: 1.4rem 1fr; } .cal2-row > :nth-child(n+3) { grid-column: 2; } }
 .cal2-tray ul { list-style: none; margin: 0; padding: 0 .8rem .6rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+/* The tray's Rounds drop-down hangs left from its button; the panel must not clip it. */
+.cal2-tray { overflow: visible; position: relative; }
+@media (min-width: 601px) { .cal2-tray .cal2-dropbox { left: auto; right: 0; } }
 .cal2-tm { cursor: grab; border-left: 4px solid hsl(var(--lh) 55% 45%); background: hsl(var(--lh) 70% 92%); padding: .1rem .5rem; border-radius: 4px; font-size: .8rem; }
+.cal2-tm.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal2-tray-played > summary { cursor: pointer; padding: 0 .8rem .4rem; font-size: .85rem; font-weight: 600; }
+/* Under the played section, the matches still to schedule get their own heading. */
+.cal2-tray-rest-head { margin: .2rem 0 .4rem; padding: 0 .8rem; font-size: .85rem; font-weight: 600; }
+/* the match panel (calendar/_match_panel.html) */
+.cal2-mpanel { margin-top: .5rem; }
+.cal2-mp-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.cal2-mp-len { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; }
+.cal2-mp-len input { width: 5.5rem; }
+.cal2-mp-notice { margin: .6rem 0 0; }
+.cal2-mp-notice ul { padding-left: 1.1rem; }
 
 /* dialogs and messages */
 .cal2 dialog { border: 1px solid var(--line-2); border-radius: 10px; padding: 1rem 1.2rem; width: min(34rem, 94vw); background: var(--surface); color: var(--ink); }
@@ -297,6 +311,9 @@
 .cal2-ev.cancelled b, .cal2-m.cancelled b { text-decoration: line-through; }
 .cal2-row.is-cancelled { opacity: .55; }
 .cal2-row.is-cancelled .cal2-title a { text-decoration: line-through; }
+/* A day outside the tournament dates, and a match on it: shown so it can be moved back in. */
+.cal2-dtitle.outside { background: var(--danger-soft, #fbe9ec); color: var(--danger, #b00020); }
+.cal2-m.outside { outline: 2px dashed var(--danger, #b00020); outline-offset: -2px; background-image: repeating-linear-gradient(45deg, rgba(176,0,32,.12) 0 6px, transparent 6px 12px); }
 [data-item-box] [hidden] { display: none !important; }
 
 /* The Fields & rooms page (templates/locations/page.html, VENUE in calendar_app.js): the calendar
@@ -360,9 +377,6 @@
 .item-card .panel-title { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; margin: 0; }
 .item-more > summary .text-muted { margin-right: auto; }
 .item-more:not([open]) > summary { border-bottom: 0; }
-.item-card .soccer-auto-place { padding: 14px 16px; border-top: 0; }
-.item-card .soccer-current { padding: 0 2px; }
-.item-card .soccer-current dl > div:first-child { border-top: 0; padding-top: 0; }
 .item-checks .alert, .item-checks .soccer-error-summary, .item-checks .cal2-banner { margin: 0 0 .5rem; }
 .item-state { vertical-align: middle; font-size: .8rem; }
 .item-when { display: grid; grid-template-columns: minmax(9rem, 1.4fr) minmax(6rem, 1fr) minmax(6rem, 1fr); gap: .5rem; }

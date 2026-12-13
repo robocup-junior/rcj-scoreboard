@@ -74,7 +74,6 @@ entry_patterns = [
 stage_patterns = [
     path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
     path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
-    path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
     path(
@@ -132,7 +131,6 @@ league_patterns = [
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
-    path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
     path(
         "stages/suggested/apply/",
@@ -360,6 +358,16 @@ urlpatterns = [
         "calendar/unplace/",
         calendar_api.CalendarUnplaceView.as_view(),
         name="calendar_unplace",
+    ),
+    path(
+        "calendar/importance/",
+        calendar_api.CalendarImportanceView.as_view(),
+        name="calendar_importance",
+    ),
+    path(
+        "calendar/schedule-automatically/",
+        calendar_api.CalendarResolveView.as_view(),
+        name="calendar_resolve",
     ),
     path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
     path(

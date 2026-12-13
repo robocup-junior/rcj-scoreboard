@@ -456,11 +456,7 @@ class Inspection(models.Model):
     point = models.ForeignKey(InspectionPoint, on_delete=models.RESTRICT, related_name="+")
     # The checklist as it was when recorded: a later edit never changes this record.
     checklist_version = models.ForeignKey(
-        ChecklistVersion,
-        on_delete=models.RESTRICT,
-        null=True,
-        blank=True,
-        related_name="inspections",
+        ChecklistVersion, on_delete=models.RESTRICT, related_name="inspections"
     )
     notes = models.TextField(blank=True)
     # An open Conditional blocks the robot until it is cleared (every condition met, or the

@@ -165,7 +165,7 @@ def _run_item(run, ctx) -> dict:
     }
 
 
-def _event_item(event, ctx, cats) -> dict:
+def _event_item(event, ctx, cats, known) -> dict:
     first = cats.get(event.kind)
     cancelled = event.is_cancelled
     held = sorted(event.field_ids)
@@ -177,7 +177,8 @@ def _event_item(event, ctx, cats) -> dict:
         "colour": first.colour if first else "",
         "venue": event.is_venue,
         "scope": scope_of(event),
-        "segments": segments(ctx, event.starts_at, event.ends_at),
+        # The public calendar has the tournament's days only, as for matches and runs below.
+        "segments": [s for s in segments(ctx, event.starts_at, event.ends_at) if s["day"] in known],
         # A cancelled item blocks no location; it waits in the Calendar items lane.
         "held": [] if cancelled else held,
         "locations": held,
@@ -199,11 +200,12 @@ def _build(tournament, matches, runs, events) -> dict:
     played = _played_pairs(matches)
     items = [i for i in (_match_item(m, ctx, played) for m in matches) if i is not None]
     items += [_run_item(r, ctx) for r in runs]
-    shown = [_event_item(e, ctx, cats) for e in events]
+    known = {d.isoformat() for d in days}
+    shown = [_event_item(e, ctx, cats, known) for e in events]
     shown = [e for e in shown if e["segments"]]
     # By published time: the live order would hint at an unpublished move.
     shown.sort(key=lambda e: (e["segments"][0]["day"], e["segments"][0]["start"], e["id"]))
-    items = [i for i in items if any(i["day"] == d.isoformat() for d in days)]
+    items = [i for i in items if i["day"] in known]
     items.sort(key=lambda i: (i["day"], i["start"], i["table"]))
     table_ids = {i["table"] for i in items} | {t for e in shown for t in e["locations"]}
     all_leagues = list(tournament.leagues.order_by("order", "abbrev"))

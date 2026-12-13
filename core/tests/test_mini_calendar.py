@@ -14,7 +14,6 @@ from django.urls import reverse
 from core import audience as aud
 from core.fields.locations import room
 from core.team_events.writes import save_team_event
-from soccer.tests.scheduling_helpers import open_field, scheduled_match
 
 pytestmark = pytest.mark.django_db
 
@@ -109,20 +108,3 @@ def test_the_data_endpoint_gives_the_small_calendar_one_day(host_client, two_day
     assert [e["id"] for e in data["events"]] == [second.pk]
     assert first.pk not in {e["id"] for e in data["events"]}
     assert "list_html" not in data and len(data["days"]) == 2
-
-
-def test_the_match_page_is_under_schedule_with_the_small_calendar(host_client, tournament, stage):
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
-    html = host_client.get(url).content.decode()
-    active = re.findall(r'class="side-tool active"[^>]*>([^<]+)<', html)
-    assert active == ["Schedule"]
-    assert "Choose on the calendar" not in html
-    state = _script(html, "cal-state")
-    assert state["window"]["tables"][0] == field.pk and not state["window"]["lane"]
-    assert f'data-hide-item="match:{match.pk}"' in html
-    assert 'data-mini-bind data-start="#' in html
-    # One action row with Save first (the one-column layout: tests/browser/test_mini_calendar.py).
-    actions = html[html.index('class="item-actions') :]
-    assert actions.index(">Save</button>") < actions.index("Check conflicts")

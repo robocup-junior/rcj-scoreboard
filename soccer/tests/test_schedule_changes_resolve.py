@@ -1,7 +1,7 @@
-"""Schedule change tests for resolving a match and the order of feeders and finals."""
+"""Schedule change tests for Schedule automatically (one match, from the calendar's match
+panel) and the order of feeders and finals."""
 
 import datetime
-import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -16,15 +16,9 @@ from soccer.schedule.changes import (
     change_schedule,
 )
 from soccer.schedule.timing import effective_match_duration
+from soccer.tests.calendar_moves_helpers import api, post, resolve
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.schedule_changes_helpers import (  # noqa: F401  (seven_oclock: fixture)
-    MIN,
-    _seven_oclock_now,
-    change,
-    data,
-    seven_oclock,
-    url,
-)
+from soccer.tests.schedule_changes_helpers import MIN, _seven_oclock_now, change
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -38,7 +32,7 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.mark.parametrize("with_assignments", [False, True])
-def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kinds(
+def test_resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds(
     host_client, stage, with_assignments
 ):
     tournament = stage.league.tournament
@@ -67,48 +61,31 @@ def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kin
     template.referees_per_match = 2 if with_assignments else 0
     threshold = template.rest_threshold_minutes = to_nine + 10  # 09:00 is short notice
     template.save()
-    payload = {"action": "resolve", "version": match.version}
     before = (match.scheduled_start, match.field_id, match.version)
 
-    response = host_client.post(url(match), payload)
+    response = resolve(host_client, match)
 
-    assert response.status_code == 400
-    assert response.context["schedule_needs_confirm"]
-    assert response.context["schedule_confirm_kinds"] == [registry.SHORT_NOTICE]
-    proposal = response.context["resolved_placement"]
-    assert proposal.start == at(tournament, 9) and proposal.field == field
-    html = response.content.decode()
-    assert "Proposed schedule" in html and "09:00" in html
-    assert f"less than {threshold} minutes from now" in html
-    resolve_form = next(
-        form
-        for form in re.findall(r"<form\b.*?</form>", html, flags=re.S)
-        if 'value="resolve"' in form
-    )
-    assert 'name="confirm_kinds" value="short_notice"' in resolve_form
-    assert 'name="confirm_blocked"' in resolve_form
+    assert response.status_code == 409
+    asked = response.json()
+    assert asked["needs_confirm"] and not asked["strong"]
+    assert asked["kinds"] == [registry.SHORT_NOTICE]
+    # The notice names the slot it found first, then why it asks.
+    assert asked["warnings"][0].startswith("Proposed:") and "09:00" in asked["warnings"][0]
+    assert field.name in asked["warnings"][0]
+    assert any(f"less than {threshold} minutes from now" in line for line in asked["warnings"])
     match.refresh_from_db()
     assert (match.scheduled_start, match.field_id, match.version) == before
 
     for kinds in ([], [registry.TEAM_REST]):
-        refused = host_client.post(
-            url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": kinds}
-        )
-        assert refused.status_code == 400 and refused.context["schedule_needs_confirm"]
+        refused = resolve(host_client, match, confirm={"kinds": kinds})
+        assert refused.status_code == 409 and refused.json()["needs_confirm"]
         match.refresh_from_db()
         assert (match.scheduled_start, match.field_id, match.version) == before
 
-    accepted = host_client.post(
-        url(match),
-        {
-            **payload,
-            "confirm_blocked": "1",
-            "confirm_kinds": response.context["schedule_confirm_kinds"],
-        },
-    )
-    assert accepted.status_code == 302
+    accepted = resolve(host_client, match, confirm={"kinds": asked["kinds"]})
+    assert accepted.status_code == 200 and "automatically" in accepted.json()["message"]
     match.refresh_from_db()
-    assert match.scheduled_start == proposal.start and match.field == proposal.field
+    assert match.scheduled_start == at(tournament, 9) and match.field == field
     assert match.version == 1
     if with_assignments:
         assistant.refresh_from_db()
@@ -159,9 +136,9 @@ def test_resolve_pending_final_keeps_rest_after_its_feeders(
     final, feeders = planned_final_for_resolution
     before = [(match.scheduled_start, match.field_id, match.version) for match in feeders]
 
-    response = host_client.post(url(final), {"action": "resolve", "version": final.version})
+    response = resolve(host_client, final)
 
-    assert response.status_code == 302
+    assert response.status_code == 200
     final.refresh_from_db()
     latest_end = max(match.scheduled_start + effective_match_duration(match) for match in feeders)
     assert final.scheduled_start >= latest_end + 25 * MIN
@@ -180,12 +157,11 @@ def test_resolve_pending_final_refuses_an_unscheduled_feeder(
     feeder.field = None
     feeder.save(update_fields=["scheduled_start", "field"])
 
-    response = host_client.post(url(final), {"action": "resolve", "version": final.version})
+    response = resolve(host_client, final)
 
     assert response.status_code == 400
     assert (
-        f"waits for match {feeder.code} to be scheduled".lower()
-        in response.content.decode().lower()
+        f"waits for match {feeder.code} to be scheduled".lower() in response.json()["error"].lower()
     )
     final.refresh_from_db()
     assert final.scheduled_start is None and final.field_id is None and final.version == 0
@@ -193,114 +169,45 @@ def test_resolve_pending_final_refuses_an_unscheduled_feeder(
     assert feeder.scheduled_start is None and feeder.field_id is None
 
 
-def test_manual_pending_final_before_its_feeders_requires_confirmation(
+def test_moving_a_pending_final_before_its_feeders_asks_first(
     host_client, planned_final_for_resolution
 ):
     final, feeders = planned_final_for_resolution
-    field = next(
-        field
-        for field in final.stage.league.tournament.fields.all()
-        if field.pk not in {feeder.field_id for feeder in feeders}
-    )
-    payload = data(final, field, hour=9)
-
-    response = host_client.post(url(final), payload)
-
-    assert response.status_code == 400
-    assert response.context["schedule_needs_confirm"]
-    assert response.context["schedule_confirm_kinds"] == [registry.BEFORE_FEEDERS]
-    assert 'name="confirm_kinds" value="before_feeders"' in response.content.decode()
-    final.refresh_from_db()
-    assert final.scheduled_start is None and final.field_id is None and final.version == 0
-    refused = host_client.post(url(final), {**payload, "confirm_blocked": "1"})
-    assert refused.status_code == 400
-    final.refresh_from_db()
-    assert final.scheduled_start is None and final.version == 0
-
-    accepted = host_client.post(
-        url(final),
-        {
-            **payload,
-            "confirm_blocked": "1",
-            "confirm_kinds": response.context["schedule_confirm_kinds"],
-        },
-    )
-    assert accepted.status_code == 302
-    final.refresh_from_db()
-    assert final.scheduled_start == at(final.stage.league.tournament, 9)
-    assert final.field == field and final.version == 1 and final.is_pairing_pending
-    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(final.pk)).latest(
-        "pk"
-    )
-    assert "confirmed_before_feeders" in entry.changes
-
-
-@pytest.mark.parametrize("with_team_overlap", [False, True])
-def test_manual_warning_retry_keeps_current_confirmation_level(
-    host_client,
-    seven_oclock,  # noqa: F811
-    planned_final_for_resolution,
-    with_team_overlap,
-):
-    final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
-    template = tournament.schedule_template
-    template.rest_threshold_minutes = seven_oclock - 5  # 09:00 is not short notice yet
-    template.save()
     field = next(
         field
         for field in tournament.fields.all()
         if field.pk not in {feeder.field_id for feeder in feeders}
     )
-    if with_team_overlap:
-        final.home_team = feeders[0].home_team
-        final.save(update_fields=["home_team"])
-        scheduled_match(
-            StageFactory(league=final.stage.league),
-            field=open_field(tournament),
-            start=at(tournament, 9),
-            home_team=final.home_team,
-        )
-    payload = data(final, field, hour=9)
+    url = api("calendar_move", tournament)
+    payload = {
+        "match": final.pk,
+        "version": final.version,
+        "start": f"{tournament.start_date.isoformat()}T09:00",
+        "table": field.pk,
+    }
 
-    def confirm(response):
-        button = (
-            "confirm_red"
-            if response.context["schedule_level"] == registry.RED
-            else "confirm_blocked"
-        )
-        return host_client.post(
-            url(final),
-            {**payload, button: "1", "confirm_kinds": response.context["schedule_confirm_kinds"]},
-        )
+    response = post(host_client, url, payload)
 
-    first = host_client.post(url(final), payload)
-    assert first.status_code == 400
-    assert registry.BEFORE_FEEDERS in first.context["schedule_confirm_kinds"]
-    assert registry.SHORT_NOTICE not in first.context["schedule_confirm_kinds"]
-    # Meanwhile the organizers raise the threshold: 09:00 is now short notice.
-    template.rest_threshold_minutes = seven_oclock + 5
-    template.save()
-    second = confirm(first)
-    assert second.status_code == 400
-    assert {registry.BEFORE_FEEDERS, registry.SHORT_NOTICE} <= set(
-        second.context["schedule_confirm_kinds"]
-    )
-    if with_team_overlap:
-        assert registry.TEAM_OVERLAP in second.context["schedule_confirm_kinds"]
-    third = confirm(second)
-    extra_confirmation = third.status_code == 400
-    if extra_confirmation:
-        assert third.context["schedule_level"] == registry.RED
-        assert confirm(third).status_code == 302  # The existing flow is recoverable.
-    else:
-        assert third.status_code == 302
+    assert response.status_code == 409
+    asked = response.json()
+    assert asked["needs_confirm"] and registry.BEFORE_FEEDERS in asked["kinds"]
+    final.refresh_from_db()
+    assert final.scheduled_start is None and final.field_id is None and final.version == 0
+    # A confirmation that carries no kinds accepts nothing.
+    assert post(host_client, url, {**payload, "confirm": {}}).status_code == 409
+    final.refresh_from_db()
+    assert final.scheduled_start is None and final.version == 0
+
+    accepted = post(host_client, url, {**payload, "confirm": {"kinds": asked["kinds"]}})
+    assert accepted.status_code == 200
     final.refresh_from_db()
     assert final.scheduled_start == at(tournament, 9)
-    assert second.context["schedule_level"] == (
-        registry.RED if with_team_overlap else registry.AMBER
-    ), f"The current red warning needed an extra confirmation: {extra_confirmation}"
-    assert not extra_confirmation
+    assert final.field == field and final.version == 1 and final.is_pairing_pending
+    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(final.pk)).latest(
+        "pk"
+    )
+    assert "confirmed_before_feeders" in entry.changes
 
 
 def test_batch_feeder_warning_uses_all_proposed_times(planned_final_for_resolution):
@@ -434,15 +341,15 @@ def test_resolve_feeder_respects_the_already_timed_final(
     saved = (final.scheduled_start, final.field_id, final.version)
     feeder_before = (feeder.scheduled_start, feeder.field_id, feeder.version)
 
-    response = host_client.post(url(feeder), {"action": "resolve", "version": feeder.version})
+    response = resolve(host_client, feeder)
 
     feeder.refresh_from_db()
     if earlier_slot_occupied:
         assert response.status_code == 400
-        assert "no valid slot" in response.content.decode().lower()
+        assert "no valid slot" in response.json()["error"].lower()
         assert (feeder.scheduled_start, feeder.field_id, feeder.version) == feeder_before
     else:
-        assert response.status_code == 302
+        assert response.status_code == 200
         assert feeder.scheduled_start == at(tournament, 9)
     final.refresh_from_db()
     assert (final.scheduled_start, final.field_id, final.version) == saved

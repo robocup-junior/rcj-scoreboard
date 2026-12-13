@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from django.http import QueryDict
 from django.template.loader import render_to_string
 
-from core.calendar.feed import minutes
+from core.calendar.feed import importance_choices, minutes
 from core.calendar.filters import (
     HIDE,
     PUB_LABELS,
@@ -28,6 +28,7 @@ from core.calendar.filters import (
 from core.calendar.page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.models import tournament_tz
+from core.numbering import natural_name_key
 from core.web.widgets import PickGroup, league_group
 
 #: The Field types pick list's groups (``fieldTypes`` in the calendar data).
@@ -47,6 +48,24 @@ def without_review(return_to: str) -> str:
     get.pop("review", None)
     get.pop("focus", None)
     return f"{path}?{get.urlencode(safe=',')}" if get else path
+
+
+def round_groups(data: dict) -> list:
+    """The Rounds pick list of the tray (Matches without a time): per league, the rounds of the
+    matches and runs the caller may move. Placed ones count too: dropped on the tray, they wait
+    there."""
+    rounds: dict[int, dict[str, str]] = {}
+    for item in [*data["matches"], *data["unplaced"]]:
+        if item.get("edit") and item.get("groupKey"):
+            rounds.setdefault(item["league"], {})[item["groupKey"]] = item["group"]
+    return [
+        (
+            league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),
+            sorted(rounds[lg["id"]].items(), key=lambda kv: natural_name_key(kv[1])),
+        )
+        for lg in data["leagues"]
+        if lg["id"] in rounds
+    ]
 
 
 def list_html(context, request=None) -> str:
@@ -139,7 +158,7 @@ def app_page_context(
     if stage is not None:
         day = get.get("day") or first_day_of_stage(data, stage.pk)
     else:
-        default = default_day(tournament, days)
+        default = default_day(tournament, [d["date"] for d in data["days"] if not d.get("outside")])
         day = get.get("day") or get.get("date") or default
         if get.get("view") == "week":
             day = "tour"
@@ -193,6 +212,8 @@ def app_page_context(
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
         "by": data.get("by", "location"),
         "by_choices": [("location", "Location"), ("people", "People"), ("team", "Team")],
+        # The match panel's Important pick list (calendar/_match_panel.html).
+        "importance_choices": importance_choices(),
         "league_groups": [
             (
                 PickGroup(d["label"]),
@@ -231,6 +252,8 @@ def app_page_context(
         ],
         "team_picked": sorted(state.teams),
         "team_attrs": {"data-team": ""},
+        # The tray's own Rounds pick list (the Leagues and Teams lists above apply to it too).
+        "round_groups": round_groups(list_data),
         # The published chips beside the Leagues and Teams filters: (key, label, switched on).
         "pub_chips": [(key, label, key in state.pub) for key, label in PUB_LABELS.items()],
         "return_to": without_review(return_to),
