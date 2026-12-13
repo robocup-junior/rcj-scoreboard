@@ -1,5 +1,6 @@
 """Helpers shared by tests across apps."""
 
+import datetime as dt
 import html as _html
 import json
 import re
@@ -12,9 +13,14 @@ from pathlib import Path
 
 import pytest
 from django.db import connection, transaction
+from django.urls import reverse
+from django.utils import timezone
 
-from core.models import Tournament
+from core.models import TeamEvent, Tournament
 from core.roles import ROLES
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+from soccer.tests.factories import MatchFactory
+from soccer.tests.scheduling_helpers import at, open_field, slot_25
 
 ANON_REDIRECT = "login"
 
@@ -414,3 +420,81 @@ def venue_screen_world(t, stage):
     )
     talk.teams.add(match.home_team, run.team)
     set_published([talk], "publish")
+
+
+# --- the calendar page ----------------------------------------------------------------------
+
+
+def page(tournament, **query):
+    """The calendar page URL of ``tournament`` with ``query``."""
+    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+
+
+def data_of(response):
+    """The calendar data (``cal-data``) a calendar page response carries."""
+    html = response.content.decode()
+    raw = re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)
+    return json.loads(raw.group(1))
+
+
+def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields):
+    table = fields.pop("field", None)
+    row = TeamEvent.objects.create(
+        tournament=tournament,
+        disciplines=disciplines,
+        **{
+            "name": "Calendar item",
+            "kind": "briefing",
+            "starts_at": at(tournament, hour),
+            "ends_at": at(tournament, hour, 30),
+            "published_at": timezone.now(),
+            **fields,
+        },
+    )
+    row.teams.set(teams)
+    row.leagues.set(leagues)
+    if table:
+        row.fields.set([table])
+    return row
+
+
+def calendar_world(tournament, league, stage):
+    """Two soccer leagues (IR with Alpha v Beta at 9:00 on Table 1, VIS with Gamma v Delta at
+    9:25 on Table 2) and a Rescue league with team Rho, for the calendar page tests."""
+    slot_25(tournament)
+    w = type("W", (), {})()
+    w.t, w.ir = tournament, league
+    w.rescue = LeagueFactory(
+        tournament=tournament, abbrev="RMZ", name="Rescue Maze", league_type="rescue"
+    )
+    w.vis = LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision", league_type="soccer")
+    vstage = StageFactory(league=w.vis, name="Round 1", stage_type="round_robin")
+    w.alpha, w.beta = (
+        TeamFactory(league=league, name="Alpha"),
+        TeamFactory(league=league, name="Beta"),
+    )
+    w.gamma, w.delta = (
+        TeamFactory(league=w.vis, name="Gamma"),
+        TeamFactory(league=w.vis, name="Delta"),
+    )
+    w.rho = TeamFactory(league=w.rescue, name="Rho")
+    w.f1 = open_field(tournament, name="Table 1")
+    w.f2 = open_field(tournament, name="Table 2")
+    w.m1 = MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(tournament, 9),
+        duration=dt.timedelta(minutes=25),
+    )
+    w.m2 = MatchFactory(
+        stage=vstage,
+        home_team=w.gamma,
+        away_team=w.delta,
+        field=w.f2,
+        scheduled_start=at(tournament, 9, 25),
+        duration=dt.timedelta(minutes=25),
+    )
+    return w

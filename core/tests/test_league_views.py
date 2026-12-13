@@ -832,7 +832,8 @@ def test_swiss_with_rounds_left_is_not_complete_and_offers_the_next_round(
     assert _steps(response) == {"Swiss": None}
     assert "Complete" not in body
     assert "Rounds unknown" in body
-    assert "None" not in body
+    # The stages panel (the calendar's pick lists below it say "None" for an empty pick).
+    assert "None" not in body.split('id="stages-panel"')[1].split('id="league-calendar"')[0]
     assert _next_stage_link(stage) not in body
 
 

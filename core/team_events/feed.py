@@ -20,11 +20,11 @@ from core.team_events.models import TeamEvent
 from core.team_events.overlaps import conflict_count
 from core.team_events.service import (
     audiences,
+    calendar_league_ids,
     can_edit_event,
     can_see_drafts,
     editable_leagues,
     event_league_ids,
-    scope_league_ids,
 )
 from core.team_events.writes import event_can_publish
 
@@ -125,10 +125,11 @@ class TeamEventsFeed:
         for event in rows:
             event._category_labels = {k: c.label for k, c in cats.items()}
             first = cats.get(event.kind)
-            scope_leagues = scope_league_ids(event, ctx.all_leagues)  # None: everyone
-            league_ids = set(scope_leagues or ()) | {team_league[t.pk] for t in event.teams.all()}
-            if not event.is_competition_wide and not league_ids & ctx.visible_ids:
+            team_league_ids = {team_league[t.pk] for t in event.teams.all()}
+            drawn = calendar_league_ids(event, ctx.all_leagues, team_league_ids)  # None: all
+            if drawn is not None and not drawn & ctx.visible_ids:
                 continue
+            league_ids = drawn or set()
             # The band (P-C4): the locations of the leagues in the scope, in those leagues'
             # groups; one listing no league serves every league of its group. A
             # whole-competition event spans every location.
@@ -161,6 +162,9 @@ class TeamEventsFeed:
                     "pub": event.publish_state,
                     "public": event.public,
                     "scope": scope_of(event),
+                    # The leagues whose calendar draws it (None: every league's); the scope
+                    # columns above miss an audience of referees or volunteers only.
+                    "drawnFor": None if drawn is None else sorted(drawn),
                     "start": event.starts_at.isoformat(),
                     "end": event.ends_at.isoformat(),
                     "startLocal": start.strftime("%Y-%m-%d %H:%M"),
@@ -185,7 +189,7 @@ class TeamEventsFeed:
                             event_league_ids(
                                 event,
                                 leagues=ctx.all_leagues,
-                                team_league_ids={team_league[t.pk] for t in event.teams.all()},
+                                team_league_ids=team_league_ids,
                             )
                             & mine_ids
                         )
