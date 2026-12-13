@@ -88,7 +88,7 @@
                 </td>
                 <td class="progress-status-result" data-label="Status / result">
                   <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
-                  <span class="progress-result mono">{% if r.result_label %}{{ r.result_label }}{% else %}<span class="progress-missing">—</span>{% endif %}</span>
+                  <span class="progress-result mono">{% if r.result_label %}{% include "soccer/_score.html" with label=r.result_label rule=r.result_rule %}{% else %}<span class="progress-missing">—</span>{% endif %}</span>
                 </td>
                 <td class="progress-nowrap" data-label="Time">
                   {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}{% elif r.is_unplaced %}<span class="progress-missing">Not scheduled</span>{% else %}<span class="progress-missing">—</span>{% endif %}

@@ -59,15 +59,36 @@ def match_counted_goals(match, cap: int | None):
     return counted_goals(match.home_goals, match.away_goals, cap)
 
 
+def capped_goals(match, cap: int | None):
+    """Counted ``(home, away)`` when the cap cut the game down, else ``None``."""
+    counted = match_counted_goals(match, cap)
+    if counted is None or counted == (match.home_goals, match.away_goals):
+        return None
+    return counted
+
+
+def cap_rule_text(cap: int) -> str:
+    """The cap rule in words: the tooltip of a "counts as" score (#433)."""
+    return (
+        f"The league counts at most {cap} goals of difference per match in the standings, "
+        "so a bigger win counts as a smaller one there. The actual score is kept."
+    )
+
+
 def result_text(match, cap: int | None, *, separator: str = SEPARATOR) -> str:
     """``15-3 (counts as 13-3)`` when the cap cut the game down, else ``15-3``; ``""`` if none."""
     if match.home_goals is None or match.away_goals is None:
         return ""
     actual = f"{match.home_goals}{separator}{match.away_goals}"
-    counted = match_counted_goals(match, cap)
-    if counted is None or counted == (match.home_goals, match.away_goals):
+    counted = capped_goals(match, cap)
+    if counted is None:
         return actual
     return f"{actual} (counts as {counted[0]}{separator}{counted[1]})"
+
+
+def result_rule(match, cap: int | None) -> str:
+    """:func:`cap_rule_text` when :func:`result_text` reads "counts as", else ``""``."""
+    return cap_rule_text(cap) if capped_goals(match, cap) is not None else ""
 
 
 def result_warnings(scheme, home: int, away: int, home_points=None, away_points=None):

@@ -91,7 +91,16 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
     )
     # bulk_create skips Match.save(), which needs soccer scoring and fails in a rescue league.
     with unlogged_writes("test data: a match in a non-soccer league"):
-        Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
+        Match.objects.bulk_create(
+            [
+                Match(
+                    stage=stage,
+                    tournament=tournament,
+                    sequence=1,
+                    status=Match.Status.SCHEDULED,
+                )
+            ]
+        )
     committee = UserFactory()
     give_permission(committee, tournament, f"{app}.committee")
     client.force_login(committee)
