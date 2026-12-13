@@ -106,6 +106,7 @@ def selection(tournament, keys, *, published_only=False) -> list[Sel]:
                 event.name,
             )
         )
+    from core.models import Stage
     from rescue.models import RescueRun
 
     for run in RescueRun.objects.filter(
@@ -118,7 +119,8 @@ def selection(tournament, keys, *, published_only=False) -> list[Sel]:
                 reminders.MATCH,
                 "rescue",
                 run.stage.league_id,
-                f"Rescue run {run.pk}",
+                f"Rescue run {run.pk}"
+                + (" (draft)" if run.stage.status == Stage.Status.DRAFT else ""),
             )
         )
     order = {k: i for i, k in enumerate(keys)}
@@ -219,8 +221,12 @@ def _counted_items(tournament) -> dict:
     Notifications only concern published matches, but a reminder rule is set up before the
     schedule is published: placed matches that are not published yet count too, so a league
     with 72 placed matches does not read "(0)". A match with no team yet counts for nobody, as
-    after Publish."""
+    after Publish. The runs of Rescue stages that are still drafts count too, marked
+    ``extra["draft"]`` (``_counts``); their teams get no reminder until the stage opens
+    (``core.notifications.items.rescue_run_items``)."""
+    from core.models import Stage
     from core.visibility import Visibility
+    from rescue.models import RescueRun
     from soccer.models import Match
 
     counted = {}
@@ -254,7 +260,48 @@ def _counted_items(tournament) -> dict:
             ),
         )
         teams.setdefault(rule_key, set()).update((match.home_team_id, match.away_team_id))
+    draft_runs = RescueRun.objects.filter(
+        stage__league__tournament=tournament,
+        team__isnull=False,
+        stage__status=Stage.Status.DRAFT,
+    ).select_related("stage")
+    for run in draft_runs:
+        rule_key = f"{RULE_PREFIX['run']}:{run.pk}"
+        counted.setdefault(
+            rule_key,
+            item_providers.Item(
+                key=rule_key,
+                scope=("team", run.team_id),
+                title="",
+                start=run.start_time,
+                fp={},
+                extra={"draft": True},
+                category=reminders.MATCH,
+                discipline="rescue",
+                league_id=run.stage.league_id,
+                team_id=run.team_id,
+                rule_key=rule_key,
+            ),
+        )
+        teams.setdefault(rule_key, set()).add(run.team_id)
     return {key: (it, teams[key] - {None}) for key, it in counted.items()}
+
+
+def _counts(all_items, categories, level) -> tuple[int, int]:
+    """``(items, of them in draft Rescue stages)`` that ``level`` covers in ``categories``."""
+    count = drafts = 0
+    for it, teams in all_items.values():
+        if it.category in categories and _covers(level, it, teams):
+            count += 1
+            drafts += bool(it.extra.get("draft"))
+    return count, drafts
+
+
+def _count_words(count: int, drafts: int) -> str:
+    """``(5)``, or ``(5, 2 in draft stages)`` when some of them are runs of draft Rescue stages."""
+    if not drafts:
+        return f"({count})"
+    return f"({count}, {drafts} in {'a draft stage' if drafts == 1 else 'draft stages'})"
 
 
 def panel(tournament, keys, *, published_only=False) -> dict:
@@ -338,7 +385,7 @@ def _now_for_items(rules, sel, labels, tz=None) -> str:
 
 def _level_row(ident, level, categories, rules, names, labels, all_items, tz=None) -> dict:
     where = _level_name(level, names)
-    parts, count, rows, at = [], 0, None, None
+    parts, rows, at = [], None, None
     for c in categories:
         target = level_target(level, c, names)
         eff = reminders.effective_with_source(rules, target)
@@ -347,15 +394,15 @@ def _level_row(ident, level, categories, rules, names, labels, all_items, tz=Non
         parts.append(
             f"{labels.get(c, c)}: {_words(eff.befores, eff.fixed_times, tz)} (from {_source(eff)})"
         )
-        count += sum(
-            1 for it, teams in all_items.values() if it.category == c and _covers(level, it, teams)
-        )
+    count, drafts = _counts(all_items, set(categories), level)
     cats = " and ".join(f"every {labels.get(c, c)}" for c in categories)
     return {
         "id": ident,
         **level,
-        "label": f"{where.capitalize() if level['type'] == 'tournament' else where}: {cats} ({count})",
+        "label": f"{where.capitalize() if level['type'] == 'tournament' else where}: {cats} "
+        + _count_words(count, drafts),
         "count": count,
+        "draft": drafts,
         "now": " · ".join(parts),
         "rows": rows or [],
         "at": [local_iso(m, tz) for m in at or ()] if tz else [],
@@ -684,11 +731,7 @@ def step_panel(tournament, level: dict, category: str) -> dict:
     rules = step_rules(tournament)
     eff = reminders.effective_with_source(rules, level_target(level, category, names))
     all_items = _counted_items(tournament)
-    count = sum(
-        1
-        for it, teams in all_items.values()
-        if it.category == category and _covers(level, it, teams)
-    )
+    count, drafts = _counts(all_items, {category}, level)
     where = _level_name(level, names)
     scope = "" if level["type"] == "tournament" else f" of {where}"
     return {
@@ -696,7 +739,8 @@ def step_panel(tournament, level: dict, category: str) -> dict:
         "category": category,
         "label": labels[category],
         "count": count,
-        "line": f"every {labels[category]}{scope} ({count})",
+        "draft": drafts,
+        "line": f"every {labels[category]}{scope} {_count_words(count, drafts)}",
         "now": f"{_words(eff.befores, eff.fixed_times, tz)} (from {_source(eff)})",
         "rows": eff.befores,
         "at": [local_iso(m, tz) for m in eff.fixed_times],
