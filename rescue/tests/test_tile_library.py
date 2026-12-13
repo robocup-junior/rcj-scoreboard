@@ -329,8 +329,10 @@ def test_the_page_loads_the_bundled_tiles_and_filters_them(admin_client):
     page = reverse("rescue_tiles:library")
     assert admin_client.post(page, {"action": "load"}).status_code == 302
     assert RescueTileDesign.objects.count() == len(library.bundled_names())
-    body = admin_client.get(page, {"q": "tile-11"}).content.decode()
-    assert "tile-11_2" in body and "Gap \u00d7 2" in body and "tile-12" not in body
+    body = admin_client.get(page, {"kind": "drawing"}).content.decode()
+    assert "tile-11_2" not in body
+    body = admin_client.get(page, {"kind": "picture"}).content.decode()
+    assert "tile-11_2" in body and "Gap \u00d7 2" in body
 
 
 def test_saving_a_tile_sets_its_rule_sets_and_links_with_whole_number_counts(admin_client):
@@ -357,6 +359,22 @@ def test_saving_a_tile_sets_its_rule_sets_and_links_with_whole_number_counts(adm
     assert admin_client.post(url, {**data, "count_in_gap": "1.5"}).status_code == 200
     tile.refresh_from_db()
     assert tile.links[0] == {"input": "in_gap", "count": 1}
+
+
+def test_only_the_links_a_tile_has_show_a_count_box(admin_client):
+    """A count box is asked for per link the tile has; the rest are rendered hidden for the page
+    script to show when a link is picked (the boxes used to show for every input on every tile)."""
+    library.load_bundled()
+    url = lambda tile: reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})  # noqa: E731
+    plain = RescueTileDesign.objects.get(name="tile-0")
+    assert plain.links == []
+    body = admin_client.get(url(plain)).content.decode()
+    assert 'data-count-for="in_gap"' in body and 'data-count-for="in_gap" hidden' in body
+    assert '<div data-count-for="in_gap">' not in body
+    gap = RescueTileDesign.objects.get(name="tile-11")
+    body = admin_client.get(url(gap)).content.decode()
+    assert '<div data-count-for="in_gap">' in body
+    assert 'data-count-for="in_intersection" hidden' in body
 
 
 def test_a_shipped_tile_cannot_be_deleted_but_a_drawing_can(admin_client):

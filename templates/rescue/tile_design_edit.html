@@ -24,8 +24,9 @@
         <div class="form-text">{{ form.link_inputs.help_text }}</div>
         {% for err in form.link_inputs.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
         <div class="d-flex flex-wrap gap-3 mt-2">
-        {% for input_id, field in form.count_fields %}
-          <div data-count-for="{{ input_id }}"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+        {% for input_id, field, linked in form.count_fields %}
+          <div data-count-for="{{ input_id }}"{% if not linked %} hidden{% endif %}><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+            <div class="form-text">{{ field.help_text }}</div>
             {% for err in field.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
         {% endfor %}
         </div></div>
@@ -45,5 +46,6 @@
 </form>
 {% endcard %}
 {% endif %}
+<script src="{% static 'js/rescue_tile_links.js' %}"></script>
 {% if design.kind == "drawing" %}<script src="{% static 'js/rescue_tile_editor.js' %}"></script>{% endif %}
 {% endblock %}

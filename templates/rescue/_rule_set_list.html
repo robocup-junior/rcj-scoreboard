@@ -30,7 +30,7 @@
 {% endcard %}
 {% endif %}
 
-{% include "_saved_filter_bar.html" with controls="rescue/_rule_set_filter_controls.html" live=1 %}
+{% if not scope %}{% include "_saved_filter_bar.html" with controls="rescue/_rule_set_filter_controls.html" live=1 %}{% endif %}
 
 {% if scope %}
 {% card title=tournament_title|default:"This tournament's rule sets" count=rows|length flush=True %}

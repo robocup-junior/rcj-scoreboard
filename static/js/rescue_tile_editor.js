@@ -427,15 +427,6 @@
       e.preventDefault();
     });
 
-    // A link's count is only asked for while its input is ticked in the Links list.
-    form.querySelectorAll('[data-count-for]').forEach(function (box) {
-      var tick = form.querySelector('input[name=link_inputs][value="' + box.dataset.countFor + '"]');
-      if (!tick) { return; }
-      var sync = function () { box.hidden = !tick.checked; };
-      tick.addEventListener('change', sync);
-      sync();
-    });
-
     setColour(BLACK);
     setRole(roleField.value || 'normal');
     setTool('line');

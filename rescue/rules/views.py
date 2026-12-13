@@ -96,15 +96,10 @@ class RuleSetListMixin:
         """This tournament's rule sets and the library, narrowed to ``self.fixed``: the league
         type, variant and kind of the stage the page is for."""
         tournament = self.tournament_scope
-        spec = FilterSpec(key=RULE_SETS_LIST, fields={"q": clean_text}, carry=self.carry)
-        state = resolve_filters(self.request, tournament, spec)
         everything = RescueRuleSet.objects.filter(
             tournament=tournament, archived=False, **self.fixed
         )
         shown, library = everything, library_rows().filter(**self.fixed)
-        if "q" in state.values:
-            shown = shown.filter(name__icontains=state.values["q"])
-            library = library.filter(name__icontains=state.values["q"])
         copies = {r.source_id: r for r in everything if r.source_id}
         rows = list(shown.select_related("source"))
         used = self.used_by(rows)
@@ -136,9 +131,6 @@ class RuleSetListMixin:
                 }
                 for r in library
             ],
-            **filter_bar_context(
-                spec, state, shown=len(rows), total=everything.count(), noun="rule set"
-            ),
         }
 
     def site_context(self):

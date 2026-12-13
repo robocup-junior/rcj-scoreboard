@@ -17,7 +17,6 @@ from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
 from core.web.saved_filters import (
     FilterSpec,
-    clean_text,
     filter_bar_context,
     multi_cleaner,
     resolve_filters,
@@ -45,7 +44,6 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         spec = FilterSpec(
             key=SPEC_KEY,
             fields={
-                "q": clean_text,
                 "kind": multi_cleaner(set(KINDS)),
                 "rule_set": multi_cleaner(set(rule_sets)),
             },
@@ -54,8 +52,6 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         state = resolve_filters(self.request, None, spec)
         everything = RescueTileDesign.objects.all()
         shown = everything
-        if "q" in state.values:
-            shown = shown.filter(name__icontains=state.values["q"])
         if "kind" in state.values:
             shown = shown.filter(kind__in=state.values["kind"])
         if "rule_set" in state.values:
@@ -139,14 +135,15 @@ class DesignForm(forms.Form):
         self.count_fields = []
         for c in choices:
             self.fields[f"count_{c['id']}"] = forms.IntegerField(
-                label=f"{c['name']}: how many",
+                label=f"{c['name']} on this tile",
+                help_text="How many times it is on the tile; usually 1.",
                 required=False,
                 min_value=1,
                 max_value=sets.MAX_COUNT,
                 initial=counts.get(c["id"], 1),
                 widget=forms.NumberInput(attrs={"class": "form-control", "style": "width:7rem"}),
             )
-            self.count_fields.append((c["id"], self[f"count_{c['id']}"]))
+            self.count_fields.append((c["id"], self[f"count_{c['id']}"], c["id"] in counts))
 
     def clean_name(self):
         name = self.cleaned_data["name"].strip()

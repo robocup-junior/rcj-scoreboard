@@ -102,6 +102,7 @@ WRITERS: dict[str, str] = {
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
     "rescue.RescueElementType": "rescue:stage_element_type_edit",
+    "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
 }
 
