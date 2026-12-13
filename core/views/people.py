@@ -35,7 +35,6 @@ from core.forms.volunteer import (
     VolunteerEventForm,
     VolunteerForm,
     VolunteerRoleCreateForm,
-    VolunteerRoleForm,
 )
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
@@ -49,6 +48,7 @@ from core.models import (
     VolunteerEvent,
 )
 from core.people.applications import rename_role_wishes, wishes_changed
+from core.people.assign_warnings import gained_warnings
 from core.people.csv_import import (
     CSV_TEMPLATE_HEADER,
     csv_template,
@@ -77,7 +77,6 @@ from core.people.service import (
     group_options,
     guarded_tokens,
     holding,
-    may_edit_roles,
     merge_into_builtin,
     notify_grant,
     permission_role,
@@ -92,6 +91,7 @@ from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, S
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
+from core.views.role_gates import RoleEditGate, RoleRulesGate, RolesPageGate
 from core.views.team_import import failure_reason
 from core.web.crud import ConfirmDeleteView, FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
@@ -664,7 +664,8 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
         message = (
             f"Saved {people[0].full_name}." if len(people) == 1 else f"Saved {len(people)} row(s)."
         )
-        return self.respond(request, message, ok=True)
+        notes = gained_warnings(self.tournament, people, held)
+        return self.respond(request, " ".join([message, *notes]), ok=True)
 
     def refused(self, people, held) -> set[str]:
         """Labels of the roles posted for a row that this page does not offer and the person
@@ -1292,7 +1293,7 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
         return redirect(self.url("tournament:people_import"))
 
 
-class RolesView(_PeopleManagerMixin, TemplateView):
+class RolesView(RolesPageGate, TemplateView):
     """The Roles page: the roles every form, import and the Everyone page resolve against,
     and what each permission set may do. Past tournaments are on Volunteer applications,
     Settings."""
@@ -1384,14 +1385,7 @@ class _SetupDeleteMixin(_SetupObjectMixin):
         return f"Delete {self.noun} {self.object}?"
 
 
-class _RoleEditGate:
-    """The role pages: organizers only (``core.people.service.may_edit_roles``)."""
-
-    def has_required_role(self, user, tournament) -> bool:
-        return super().has_required_role(user, tournament) and may_edit_roles(user, tournament)
-
-
-class RoleCreateView(_RoleEditGate, _SetupFormMixin, FormView):
+class RoleCreateView(RoleEditGate, _SetupFormMixin, FormView):
     """A custom role: one name ticked across several leagues becomes one role per league."""
 
     form_class = VolunteerRoleCreateForm
@@ -1406,11 +1400,11 @@ class RoleCreateView(_RoleEditGate, _SetupFormMixin, FormView):
         return redirect(self.get_success_url())
 
 
-class RoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
-    """Any role of the tournament; a built-in one (with a permission, or the referee role) only
-    gets a new name or position (``VolunteerRoleForm``): what it carries never changes here."""
+class RoleUpdateView(RoleRulesGate, _SetupFormMixin, UpdateView):
+    """Any role of the tournament. Organizers may change all of it; the committee of its sport
+    only its description and rules (``RoleRulesGate``). A built-in role (with a permission, or the
+    referee role) gets only a new name or position: what it carries never changes here."""
 
-    form_class = VolunteerRoleForm
     model = Role
     noun = "role"
 
@@ -1477,7 +1471,7 @@ class RoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
         }
 
 
-class RoleDeleteView(_RoleEditGate, _SetupDeleteMixin, ConfirmDeleteView):
+class RoleDeleteView(RoleEditGate, _SetupDeleteMixin, ConfirmDeleteView):
     """Custom roles only: the built-in roles (with a permission, or the referee role) stay."""
 
     model = Role

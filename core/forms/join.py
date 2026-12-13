@@ -82,6 +82,9 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
         validators=Person._meta.get_field("age").validators,
         widget=forms.NumberInput(attrs={"data-field-short": ""}),
     )
+    english_proficiency = Person._meta.get_field("english_proficiency").formfield(
+        label="English proficiency", widget=PickList(single=True, label="English proficiency")
+    )
     wish_roles = RankedChoiceField(
         queryset=Role.objects.none(),
         widget=RankedPicker(available_label="Roles", picked_label="Your wishes"),
@@ -107,6 +110,7 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
         "last_name",
         "gender",
         "age",
+        "english_proficiency",
         "tshirt_size",
         "languages",
         "wish_roles",
@@ -127,6 +131,10 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
             del self.fields["wish_roles"]
         else:
             self.fields["wish_roles"].required = join_link is None
+            self.fields["wish_roles"].widget.hints = {
+                str(pk): text
+                for pk, text in wishable.exclude(description="").values_list("pk", "description")
+            }
         # The list, plus any language typed before it existed, so a stored value still shows.
         initial = self.initial.get("languages")
         known = split_languages(initial) if isinstance(initial, str) else list(initial or [])

@@ -273,9 +273,7 @@ CAPABILITIES = {
             "people_import",
             "people_import_confirm",
             "people_import_template",
-            "roles",
             "role_create",
-            "role_edit",
             "role_delete",
             "past_event_create",
             "past_event_edit",
@@ -522,9 +520,9 @@ NEEDS_HUB_SPORT = frozenset(
 )
 
 # Capability views whose gate is any of several capabilities, which a one-capability
-# ``CapabilityRule`` cannot say, or that also check the object (a person's page): they are pinned by
-# an EXCEPTIONS rule instead.
-ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit"})
+# ``CapabilityRule`` cannot say, or that also check the object (a person's page, a role's
+# sport): they are pinned by an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit", "tournament:role_edit"})
 
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
@@ -636,7 +634,30 @@ _INSPECTION_HUB = Rule(
     ),
     "league.configure or inspection.record in a league of a sport with inspection (not OnStage)",
 )
+
+
+def _manages_some_sport(c, w):
+    return c.everything or any(
+        _holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE)
+    )
+
+
+def _manages_role_sport(c, w):
+    sport = w.volunteer_role.sport
+    return c.everything or (bool(sport) and _holds(c, Cap.VOLUNTEERS_MANAGE, sport))
+
+
 EXCEPTIONS: dict[str, Rule] = {
+    "tournament:roles": Rule(
+        _manages_some_sport,
+        "volunteers.manage in some sport: an organizer, or a committee of a sport (the page lists "
+        "every role; committees edit only their sport's)",
+    ),
+    "tournament:role_edit": Rule(
+        _manages_role_sport,
+        "volunteers.manage in the role's sport: an organizer, or that sport's committee; the "
+        "world's role has no sport, so only organizers pass",
+    ),
     "inspection:hub": _INSPECTION_HUB,
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,

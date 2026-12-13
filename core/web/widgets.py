@@ -323,6 +323,7 @@ class RankedPicker(forms.SelectMultiple):
         super().__init__(attrs, choices)
         self.available_label = available_label
         self.picked_label = picked_label
+        self.hints = {}
 
     def value_from_datadict(self, data, files, name):
         prefix = f"{name}_"
@@ -346,7 +347,13 @@ class RankedPicker(forms.SelectMultiple):
                 continue
             key = str(getattr(option_value, "value", option_value))
             items.append(
-                {"value": key, "label": label, "id": f"{base_id}_{key}", "order": len(items)}
+                {
+                    "value": key,
+                    "label": label,
+                    "hint": self.hints.get(key, ""),
+                    "id": f"{base_id}_{key}",
+                    "order": len(items),
+                }
             )
         by_value = {item["value"]: item for item in items}
         selected = [by_value[v] for v in picked if v in by_value]

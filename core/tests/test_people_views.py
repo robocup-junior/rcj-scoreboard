@@ -126,13 +126,16 @@ def test_grid_post_by_committee_for_committee_role_is_forbidden(client, tourname
             assert response.status_code == 403, (url, forged)
             assert response.json()["ok"] is False
     assert held_keys(tournament, person.user) == {"rescue.judge"}
-    # Nor can the committee give a role a permission it carries: the role pages are organizers'.
+    # The committee sets a role's rules; its form never renames or moves the role.
     custom = vocabulary["maze"]
+    before = (custom.name, custom.sport)
     response = client.post(
         _url("role_edit", tournament, pk=custom.pk),
-        {"name": custom.name, "position": 0, "league": custom.league_id, "sport": "rescue"},
+        {"name": "Renamed", "position": 0, "sport": "soccer", "description": "Keeps the maze log."},
     )
-    assert response.status_code == 403
+    assert response.status_code == 302
+    custom.refresh_from_db()
+    assert (custom.name, custom.sport, custom.description) == (*before, "Keeps the maze log.")
 
 
 def test_add_person_by_email_with_roles(client, host_client, tournament, vocabulary, mailoutbox):
@@ -1473,8 +1476,14 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     permission_role(tournament, "rescue.judge")
     url = _url("role_edit", tournament, pk=desk.pk)
     assert f'href="{url}"' in host_client.get(_url("roles", tournament)).content.decode()
-    # An organizer's form offers the name and position only, never what it carries.
-    assert set(host_client.get(url).context["form"].fields) == {"name", "position"}
+    # An organizer's form offers the name, the position and the rules, never what it carries.
+    assert set(host_client.get(url).context["form"].fields) == {
+        "name",
+        "position",
+        "description",
+        "min_age",
+        "min_english",
+    }
 
     response = host_client.post(
         url,
@@ -1516,7 +1525,12 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     )
 
     _committee(client, tournament, "soccer")
-    assert client.post(url, {"name": "Mine", "position": 0}).status_code == 403
+    desk.refresh_from_db()
+    name = desk.name
+    response = client.post(url, {"name": "Mine", "position": 0, "min_age": 16})
+    assert response.status_code == 302
+    desk.refresh_from_db()
+    assert (desk.name, desk.min_age) == (name, 16)
 
 
 def test_renaming_a_role_keeps_the_wishes_that_name_it(host_client, tournament):

@@ -40,6 +40,7 @@ from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
 from core.people.referee_answers import answer_names, describe, keep_decided, may_see_answers
 from core.people.retract import application_email, markers_by_email
+from core.people.role_rules import role_warnings
 from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.updates import keep_application
@@ -383,6 +384,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             f"Approved {person.full_name}: now a volunteer"
             + (" and a referee." if referee else "."),
         )
+        for text in role_warnings(person, newly):
+            messages.warning(request, text)
         return self._back()
 
     def _approve(self, person):

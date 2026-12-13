@@ -20,7 +20,7 @@ from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.league_limits import limit_fields, save_league_limits
-from core.people.models import next_external_id
+from core.people.models import EnglishLevel, next_external_id
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
     BUILTIN_BY_LABEL,
@@ -69,6 +69,9 @@ SPORT_HELP = (
     "takes its league's sport."
 )
 
+ENGLISH_CHOICES = [("", "No rule"), *EnglishLevel.choices]
+RULE_LABELS = {"min_age": "Minimum age", "min_english": "Minimum English"}
+
 
 class VolunteerRoleForm(_TournamentPinnedForm):
     """Edit one role. New roles go through :class:`VolunteerRoleCreateForm`.
@@ -93,12 +96,17 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position"]
+        fields = ["league", "sport", "name", "position", "description", "min_age", "min_english"]
         help_texts = {"sport": SPORT_HELP}
-        widgets = {"sport": PickList(single=True, label="Sport")}
+        labels = RULE_LABELS
+        widgets = {
+            "sport": PickList(single=True, label="Sport"),
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
+        self.fields["min_english"].choices = ENGLISH_CHOICES
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]
@@ -127,6 +135,22 @@ class VolunteerRoleForm(_TournamentPinnedForm):
             except forms.ValidationError as exc:
                 self.add_error("name", exc)
         return cleaned
+
+
+class RoleRulesForm(_TournamentPinnedForm):
+    """What a committee member changes on a role of their sport: its description and rules.
+    Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
+    """
+
+    class Meta:
+        model = Role
+        fields = ["description", "min_age", "min_english"]
+        labels = RULE_LABELS
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, tournament=tournament, **kwargs)
+        self.fields["min_english"].choices = ENGLISH_CHOICES
 
 
 def _custom_name(name: str, tournament, *, exclude=None) -> str:
@@ -181,6 +205,20 @@ class VolunteerRoleCreateForm(forms.Form):
     sport = forms.ChoiceField(
         required=False, help_text=SPORT_HELP, widget=PickList(single=True, label="Sport")
     )
+    description = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=Role._meta.get_field("description").help_text,
+    )
+    min_age = forms.IntegerField(
+        required=False,
+        validators=Role._meta.get_field("min_age").validators,
+        label=RULE_LABELS["min_age"],
+        help_text=Role._meta.get_field("min_age").help_text,
+    )
+    min_english = forms.ChoiceField(
+        required=False, choices=ENGLISH_CHOICES, label=RULE_LABELS["min_english"]
+    )
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -218,6 +256,9 @@ class VolunteerRoleCreateForm(forms.Form):
                 sport=league.league_type if league else data.get("sport", ""),
                 name=data["name"],
                 position=data["position"],
+                description=data["description"],
+                min_age=data["min_age"],
+                min_english=data["min_english"],
             )
             for league in (list(data["leagues"]) or [None])
         )

@@ -39,6 +39,7 @@ from core.people.default_roles import (
     is_committee,
 )
 from core.people.models import REFEREE_WISH, Person, Role, share_leagues
+from core.people.role_rules import role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
 from core.people.updates import note_unread, referee_updated_ids, snapshot
 from core.roles import ROLES, Cap, Sport
@@ -386,12 +387,13 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
             )
             for role in roles
         ]
+        person.role_warnings = role_warnings(person, [role for role in roles if role.pk in ticked])
         person.role_idp = f"application-{person.pk}-role"
     return list(people)
 
 
 #: The application fields a volunteer fills in besides names and wishes, stored as sent.
-DETAILS = ("gender", "age", "tshirt_size", "languages", "application_note")
+DETAILS = ("gender", "age", "english_proficiency", "tshirt_size", "languages", "application_note")
 
 
 def record_application(
