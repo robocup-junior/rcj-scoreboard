@@ -11,7 +11,12 @@ BASE = {"id": "cone", "name": "Cone", "placement": "corner"}
 def test_a_type_is_canonical_and_validating_it_again_changes_nothing():
     t = validate_type({**BASE, "colour": "#ABCDEF", "effects": {"no_entry": True}})
     assert t["colour"] == "#abcdef" and t["link"] is None and t["fields"] == []
-    assert t["effects"] == {"no_entry": True, "ends_stretch": False}
+    assert t["effects"] == {
+        "no_entry": True,
+        "ends_stretch": False,
+        "zone_entrance": False,
+        "zone_exit": False,
+    }
     assert validate_type(t) == t
 
 
@@ -40,9 +45,9 @@ def test_unknown_effects_field_kinds_and_their_keys_are_kept():
         ({"effects": {"no_entry": "yes"}}, "effects are yes or no by name"),
         (
             {"icon": {"kind": "svg", "value": "<svg><script>x()</script></svg>"}},
-            "scripts, events or links",
+            "not an SVG drawing",
         ),
-        ({"icon": {"kind": "png", "value": "x"}}, "the icon is svg or text"),
+        ({"icon": {"kind": "png", "value": "x"}}, "base64"),
         ({"fields": [{"key": "a", "kind": "choice"}]}, "a choice needs a short list of options"),
         ({"fields": [{"key": "a", "kind": "rings"}]}, "rings need colours and states"),
         (

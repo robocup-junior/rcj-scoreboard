@@ -56,7 +56,7 @@ def test_the_documents_of_the_two_leagues_say_what_they_hold():
     assert "tiles" not in maze and maze["holes"] == []
     line = line_doc()
     assert [(t["rotation"], t["mirror"]) for t in line["tiles"]] == [(0, False)] * 5
-    assert sorted({e["type"] for e in line["elements"]}) == ["checkpoint"]
+    assert sorted({e["type"] for e in line["elements"]}) == ["checkpoint", "zone_entrance"]
     # the path is worked out from the route, whatever the file says
     assert map_format.read({**line, "path": {"count": 99}})["path"] == line["path"]
 
