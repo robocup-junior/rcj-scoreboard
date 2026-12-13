@@ -65,7 +65,9 @@
         if (dates.has(s.day)) rows.push({ ...row, date: s.day, start: hhmm(s.start), end: hhmm(s.end) });
       }
     }
-    for (const e of (base || data).events) add(e, 'event:' + e.id, e.segments, e.locations || e.held);
+    // A count block holds the "Available" column; its empty ``locations`` is for the Field
+    // types filter only.
+    for (const e of (base || data).events) add(e, 'event:' + e.id, e.segments, count ? e.held : e.locations || e.held);
     for (const m of (base || data).matches) {
       if (m.day) add(m, m.kind + ':' + m.id, [{ ...m, end: m.start + m.dur }], m.table == null ? [] : [m.table]);
     }
