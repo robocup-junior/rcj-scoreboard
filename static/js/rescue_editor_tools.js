@@ -8,7 +8,6 @@
  *   L wall     drag along tile edges to draw walls; Shift = one straight run; a click toggles one edge
  *   E eraser   click or drag to take away walls, elements, fills and Line tiles (a drag keeps to the
  *              kind it started on)
- *   F fill     drag to paint the armed fill type (the Black tile, the Start tile ...)
  *   V element  click to place the armed type; icons on the tile, walls and corners where you point
  *   T tile     (Line) place the armed design; click it again to turn it
  *
@@ -32,7 +31,6 @@
     shape: { key: "x", label: "Shape", hint: "Click a tile to take it out of the map, or back in. Click the + at the border to add a row or column; Shift+click a border tile to remove its row or column." },
     wall: { key: "l", label: "Wall", hint: "Drag along tile edges to draw walls; hold Shift for one straight run. Click an edge to switch it." },
     eraser: { key: "e", label: "Eraser", hint: "Click or drag over a wall, an element, a fill or a tile to take it away; a drag keeps to what it started on." },
-    fill: { key: "f", label: "Fill", hint: "Pick a tile type, then drag over tiles to paint them; click a painted tile to take it off." },
     element: { key: "v", label: "Element", hint: "Pick a type, then click: icons go on the tile, victims on the wall nearest to your pointer, corner markers in the nearest corner." },
     tile: { key: "t", label: "Tile", hint: "Pick a design, then click a tile to place it; click it again to turn it a quarter. R turns, M mirrors the selected tile." },
   };
@@ -109,7 +107,6 @@
           if (pick.glyph) return { kind: "element", id: pick.glyph.id };
           return tileOf(pick) ? { kind: "tile", tile: pick.tile } : null;
         }
-        case "fill":
         case "tile":
           return tileOf(pick) ? { kind: "tile", tile: pick.tile } : null;
         default:
@@ -293,31 +290,6 @@
       }
     }
 
-    // --- fill ----------------------------------------------------------------------------------
-
-    function fillType() {
-      const t = typeOf(ed, ed.armed);
-      return t && t.placement === "fill" ? t : null;
-    }
-
-    function hasFill(tile, typeId) {
-      return ed.doc.elements.some((e) => e.type === typeId && e.tile.join() === tile.join());
-    }
-
-    function paint(g, tile) {
-      const t = fillType();
-      if (!t) return;
-      if (t.id === D.START) {
-        ed.live((d) => (d.league === "line" ? L.setStart(d, tile) : P.setStart(d, tile)));
-        return;
-      }
-      if (g.erase) {
-        if (hasFill(tile, t.id)) ed.live((d) => removeAt(d, t.id, tile, null));
-      } else if (!hasFill(tile, t.id)) {
-        ed.live((d) => placeAt(ed, d, t.id, tile, null));
-      }
-    }
-
     // --- element -------------------------------------------------------------------------------
 
     function elementDown(pick, ev) {
@@ -442,15 +414,6 @@
           eraseAt(kind, pick);
           break;
         }
-        case "fill": {
-          const tile = tileOf(pick);
-          const t = fillType();
-          if (!t) { ed.say("Pick a tile type in the list first.", true); state.gesture = null; return; }
-          if (!tile || !ed.begin()) { state.gesture = null; return; }
-          Object.assign(g, { kind: "fill", erase: t.id !== D.START && hasFill(tile, t.id) });
-          paint(g, tile);
-          break;
-        }
         case "element": Object.assign(g, elementDown(pick, ev) || { kind: "none" }); break;
         case "tile": {
           const tile = tileOf(pick);
@@ -494,7 +457,6 @@
       switch (g.kind) {
         case "wall": wallMove(g, pick, ev); break;
         case "erase": eraseAt(g.what, pick); break;
-        case "fill": { const tile = tileOf(pick); if (tile) paint(g, tile); break; }
         case "shape": shapeAt(g, pick); break;
         case "tile": {
           const tile = tileOf(pick);
@@ -555,7 +517,7 @@
       const pick = ev ? view.pick(ev) : g.pick;
       switch (g.kind) {
         case "wall": wallUp(g); break;
-        case "erase": case "fill": case "tile": case "shape": ed.end(g.kind); break;
+        case "erase": case "tile": case "shape": ed.end(g.kind); break;
         case "dial": {
           ed.end("turn");
           break;

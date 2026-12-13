@@ -24,7 +24,6 @@ from tests.browser.map_builder import (
     tool,
     walls,
 )
-from tests.browser.picklist import pick
 
 RINGS = {
     "colours": {"K": -2, "R": -1, "Y": 0, "G": 1, "B": 2},
@@ -85,18 +84,21 @@ def test_the_shape_tool_takes_a_tile_out_and_a_click_brings_it_back(host_page, s
 def test_the_shape_tool_adds_a_row_at_the_border_where_you_click(host_page, smoke):
     page, _ = maze(host_page, smoke)
     tool(page, "shape")
+    page.evaluate("rcjEditor.view.zoomBy(0.5)")  # room round the map for the + at its border
     click(page, 2.5, 4.5)  # the + below the last row
     assert doc(page)["size"] == {"width": 5, "length": 5, "floors": 1}
 
 
-def test_dragging_with_a_fill_type_paints_every_tile_it_crosses(host_page, smoke):
+def test_the_element_tool_paints_one_tile_a_click_with_a_fill_type_and_shift_takes_it_off(
+    host_page, smoke
+):
     page, _ = maze(host_page, smoke)
     arm(page, "black")
-    drag(page, (1.5, 2.5), (3.5, 2.5))
-    assert sorted(e["tile"][0] for e in elements(page, "black")) == [1, 2, 3]
-    tool(page, "fill")
-    drag(page, (1.5, 2.5), (3.5, 2.5))  # starting on a painted tile takes the paint off
-    assert elements(page, "black") == []
+    click(page, 1.5, 2.5)
+    click(page, 2.5, 2.5)
+    assert sorted(e["tile"][0] for e in elements(page, "black")) == [1, 2]
+    click(page, 1.5, 2.5, shift=True)
+    assert [e["tile"][0] for e in elements(page, "black")] == [2]
 
 
 # --- icons --------------------------------------------------------------------------------------
@@ -234,6 +236,7 @@ def test_a_generated_target_shows_the_state_its_rings_make_and_a_ring_edit_follo
     page, _ = maze(host_page, smoke)
     arm(page, "cognitive")
     click(page, 1.5, 1.1)
+    open_card(page, 1.5, 1.19)
     page.locator('[data-generate="harmed"]').click()
     first = elements(page, "cognitive")[0]["attrs"]["rings"]
     assert rings_state(first, RINGS) == "harmed"
@@ -251,25 +254,84 @@ def test_a_victims_state_offers_unharmed_and_the_element_records_it(host_page, s
     page, _ = maze(host_page, smoke)
     arm(page, "smiley")
     click(page, 1.5, 1.1)
-    states = page.locator(".inspector-option[data-value]")
+    open_card(page, 1.5, 1.19)
+    states = page.locator(".med-card .inspector-option[data-value]")
     assert [b.get_attribute("data-value") for b in states.all()][-3:] == [
         "harmed",
         "stable",
         "unharmed",
     ]
-    page.locator('.inspector-option[data-value="unharmed"]').click()
+    page.locator('.med-card .inspector-option[data-value="unharmed"]').click()
     assert elements(page, "smiley")[0]["attrs"]["state"] == "unharmed"
 
 
-def test_add_type_puts_a_copy_of_a_library_type_on_the_map_and_arms_it(host_page, smoke):
+def test_every_library_type_is_in_the_palette_and_arming_one_embeds_a_copy(host_page, smoke):
     page, _ = maze(host_page, smoke, types=[seed_types("maze")["phi"]])
-    assert [t["id"] for t in doc(page)["types"] if t["id"] != "start"] == ["floor_change", "phi"]
-    pick(page.locator("[data-add-type]"), "Black tile")
+    assert "black" not in {t["id"] for t in doc(page)["types"]}
+    expect(page.locator('.med-palette [data-arm="black"]')).to_have_count(1)
+    arm(page, "black")
     assert "black" in {t["id"] for t in doc(page)["types"]}
-    assert page.evaluate("[rcjEditor.armed, rcjEditor.tool]") == ["black", "fill"]
+    assert page.evaluate("[rcjEditor.armed, rcjEditor.tool]") == ["black", "element"]
     expect(page.locator('.med-palette [data-arm="black"]')).to_have_attribute(
         "aria-pressed", "true"
     )
+
+
+# --- info cards ---------------------------------------------------------------------------------
+
+
+def open_card(page, x, y):
+    """Click the element at ``(x, y)`` with the Select tool: its card opens."""
+    tool(page, "select")
+    click(page, x, y)
+
+
+def two_victims(host_page, smoke):
+    return maze(host_page, smoke, placed=[("phi", 1, 0, 0, "north"), ("psi", 2, 2, 0, "north")])
+
+
+def test_a_click_on_an_element_opens_a_card_and_its_x_closes_it(host_page, smoke):
+    page, _ = two_victims(host_page, smoke)
+    open_card(page, 1.5, 0.19)
+    expect(page.locator(".med-card")).to_have_count(1)
+    expect(page.locator(".med-card .inspector-title")).to_have_text(
+        seed_types("maze")["phi"]["name"]
+    )
+    page.locator(".med-card-close").click()
+    expect(page.locator(".med-card")).to_have_count(0)
+
+
+def test_several_cards_stay_open_and_a_click_outside_the_map_closes_them_all(host_page, smoke):
+    page, _ = two_victims(host_page, smoke)
+    open_card(page, 1.5, 0.19)
+    click(page, 2.5, 2.19)
+    expect(page.locator(".med-card[data-card='element']")).to_have_count(2)
+    page.locator("[data-tool-hint]").click()  # outside the map
+    expect(page.locator(".med-card")).to_have_count(0)
+
+
+def test_a_card_is_dragged_by_its_title_and_the_map_is_not_touched(host_page, smoke):
+    page, _ = two_victims(host_page, smoke)
+    open_card(page, 1.5, 0.19)
+    head = page.locator(".med-card-head")
+    before = head.bounding_box()
+    page.mouse.move(before["x"] + 20, before["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(before["x"] + 20, before["y"] + 90, steps=6)
+    page.mouse.up()
+    after = head.bounding_box()
+    assert round(after["y"] - before["y"]) == 80
+    assert page.evaluate("rcjEditor.selection.kind") == "element"
+
+
+def test_the_card_of_a_deleted_element_closes(host_page, smoke):
+    page, _ = two_victims(host_page, smoke)
+    open_card(page, 1.5, 0.19)
+    click(page, 2.5, 2.19)
+    expect(page.locator(".med-card")).to_have_count(2)
+    page.keyboard.press("Delete")  # the second one is selected
+    expect(page.locator(".med-card")).to_have_count(1)
+    assert (len(elements(page, "phi")), elements(page, "psi")) == (1, [])
 
 
 # --- checks -------------------------------------------------------------------------------------
@@ -284,6 +346,18 @@ def test_fix_all_turns_victims_to_a_wall_that_exists_and_clears_their_marks(host
 
 
 # --- floors -------------------------------------------------------------------------------------
+
+
+def test_floors_are_a_numbered_switcher_with_add_and_remove(host_page, smoke):
+    page, _ = maze(host_page, smoke)
+    expect(page.locator("[data-floors] [data-floor]")).to_have_count(1)
+    page.locator("[data-floors-add]").click()
+    assert doc(page)["size"]["floors"] == 2
+    page.locator('[data-floor="1"]').click()
+    assert page.evaluate("rcjEditor.floor") == 1
+    page.locator("[data-floors-remove]").click()
+    assert doc(page)["size"]["floors"] == 1
+    assert page.evaluate("rcjEditor.floor") == 0
 
 
 def test_a_floor_change_shows_its_partner_on_the_other_floor_and_stores_it_once(host_page, smoke):

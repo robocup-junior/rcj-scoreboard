@@ -30,7 +30,7 @@
       league: doc.league,
       floor: 0,
       tool: "select",
-      armed: null, // the type id (element and fill tools) the next click places
+      armed: null, // the type id (the element tool) the next click places
       armedDesign: null, // the design id (tile tool)
       selection: null, // {kind: "element", id} | {kind: "tile", tile} | {kind: "region", z, x0, y0, x1, y1}
       marks: { elements: new Set(), tiles: new Set(), problems: [] },
@@ -56,8 +56,14 @@
     ed.types = () => D.typesOf(ed.doc);
     ed.type = (id) => D.typesOf(ed.doc)[id] || null;
 
+    // A floor taken off (or an undo of one added) must not leave the view on a floor that is gone.
+    function clampFloor() {
+      if (ed.floor >= ed.doc.size.floors) ed.floor = ed.doc.size.floors - 1;
+    }
+
     function swapIn(text) {
       ed.doc = JSON.parse(text);
+      clampFloor();
       ed.version += 1;
     }
 
@@ -87,6 +93,7 @@
       if (after === before) return false;
       history.record(before);
       ed.version += 1;
+      clampFloor();
       ed.emit("change", label, result);
       return true;
     };
@@ -124,6 +131,7 @@
       if (!drag) return false;
       if (JSON.stringify(ed.doc) === drag.before) return false;
       history.record(drag.before);
+      clampFloor();
       ed.emit("change", label || "edit");
       return true;
     };
@@ -183,7 +191,7 @@
       const type = ed.type(typeId);
       if (!type) return;
       ed.armed = typeId;
-      ed.tool = type.placement === "fill" && typeId !== D.START ? "fill" : "element";
+      ed.tool = "element";
       ed.emit("tool");
     };
 

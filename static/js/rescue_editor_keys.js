@@ -180,16 +180,6 @@
           else if (ed.edit("place", (d) => { id = T.placeAt(ed, d, t.id, tile, free || where).id; })) ed.select({ kind: "element", id });
           break;
         }
-        case "fill": {
-          const t = ed.type(ed.armed);
-          if (!t || t.placement !== "fill") { ed.say("Pick a tile type in the list first.", true); break; }
-          const has = ed.doc.elements.some((e) => e.type === t.id && e.tile.join() === tile.join());
-          ed.edit("fill", (d) => {
-            if (t.id === D.START) return d.league === "line" ? L.setStart(d, tile) : P.setStart(d, tile);
-            return has ? T.removeAt(d, t.id, tile, null) : T.placeAt(ed, d, t.id, tile, null);
-          });
-          break;
-        }
         case "tile":
           if (!ed.armedDesign) { ed.say("Pick a design in the list first.", true); break; }
           ed.edit("tile", (d) => {
@@ -256,14 +246,15 @@
       if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(); return; }
       if (ev.key === "PageUp") { ev.preventDefault(); ed.setFloor(ed.floor + 1); return; }
       if (ev.key === "PageDown") { ev.preventDefault(); ed.setFloor(ed.floor - 1); return; }
-      if (ARROW[ev.key] && ev.target.closest && ev.target.closest(".med-stage")) {
+      const onMap = ev.target.closest && ev.target.closest(".med-stage") && !ev.target.closest(".med-card");
+      if (ARROW[ev.key] && onMap) {
         const [dx, dy, side] = ARROW[ev.key];
         ev.preventDefault();
         if (ev.shiftKey && ed.tool === "wall") wallKey(side);
         else if (!nudge(dx, dy)) moveCursor(dx, dy);
         return;
       }
-      if (ev.key === "Enter" && ev.target.closest && ev.target.closest(".med-stage")) { ev.preventDefault(); enter(ev); return; }
+      if (ev.key === "Enter" && onMap) { ev.preventDefault(); enter(ev); return; }
       if (ev.key === "+" || ev.key === "=") { view.zoomBy(1.25); return; }
       if (ev.key === "-" || ev.key === "_") { view.zoomBy(0.8); return; }
       if (ev.key === "0") { view.fit(); return; }

@@ -1,8 +1,8 @@
 /*
- * The palette: the map's own element types, grouped, as chips to arm (the number keys pick the n-th
- * chip); the built-in Start tile; for a Line map the tile designs of the chosen tile set; and the
- * "Add type" pick list (the page renders it from `environment.library`; picking a type embeds a copy
- * of it in the map, with its source and hash, and arms it).
+ * The palette: every element type available to the map (its own and the rest of `environment.library`),
+ * grouped, as chips to arm (the number keys pick the n-th chip); arming one the map does not hold yet
+ * embeds a copy of it (with its source and hash) first. For a Line map also the tile designs of the
+ * chosen tile set.
  *
  * Browser: window.RCJEditor.palette.
  */
@@ -51,17 +51,22 @@
       b.appendChild(swatch(type));
       const label = el("span", { class: "med-chip-label" });
       label.appendChild(el("span", { class: "med-chip-name" }, type.name));
-      label.appendChild(el("span", { class: "med-chip-sub muted" }, type.id === D.START ? "the start tile" : where[type.placement] + (type.link ? "" : " · map only")));
+      label.appendChild(el("span", { class: "med-chip-sub muted" }, where[type.placement] + (type.link ? "" : " · map only")));
       b.appendChild(label);
       if (n < 9) b.appendChild(el("kbd", {}, String(n + 1)));
-      b.addEventListener("click", () => ed.arm(type.id));
+      b.addEventListener("click", () => {
+        if (!ed.type(type.id)) ed.edit("add type", (d) => P.addType(d, type));
+        ed.arm(type.id);
+      });
       return b;
     }
 
+    // The map's types, then the library's that the map does not hold yet.
     function groups() {
       const out = new Map();
-      ed.doc.types.forEach((t) => {
-        if (t.id === D.START) return;
+      const have = new Set(ed.doc.types.map((t) => t.id));
+      const all = ed.doc.types.concat((ed.env.library || []).flatMap((g) => g.types).filter((t) => !have.has(t.id)));
+      all.forEach((t) => {
         const g = t.group || (t.id === D.FLOOR_CHANGE ? "Built in" : "Other");
         (out.get(g) || out.set(g, []).get(g)).push(t);
       });
@@ -72,11 +77,6 @@
       const holder = host.querySelector("[data-palette-types]");
       holder.replaceChildren();
       let n = 0;
-      const startType = ed.doc.types.find((t) => t.id === D.START);
-      const builtin = el("div", { class: "med-group" });
-      builtin.appendChild(el("p", { class: "med-group-name" }, "Start"));
-      builtin.appendChild(chip(startType, 9));
-      holder.appendChild(builtin);
       groups().forEach(([name, list]) => {
         const box = el("div", { class: "med-group", "data-group": name });
         box.appendChild(el("p", { class: "med-group-name" }, name));
@@ -117,22 +117,6 @@
       if (typesBox) typesBox.hidden = tile;
       const designsBox = host.querySelector("[data-palette-designs-box]");
       if (designsBox) designsBox.hidden = !tile;
-    }
-
-    // "Add type": the pick list the page renders from the library; its value is a type id.
-    const adder = page.querySelector("[data-add-type]");
-    if (adder) {
-      adder.addEventListener("picklist:change", (ev) => {
-        const id = (ev.detail.values || [])[0];
-        if (!id) return;
-        const type = (ed.env.library || []).flatMap((g) => g.types).find((t) => t.id === id);
-        if (!type) return;
-        ed.edit("add type", (d) => P.addType(d, type));
-        ed.arm(id);
-        const list = adder.querySelector("[data-picklist]");
-        if (list && list.picklist) list.picklist.clear();
-        ed.say(type.name + " is on this map's list now.");
-      });
     }
 
     // The tile set (Line): which designs the palette offers.

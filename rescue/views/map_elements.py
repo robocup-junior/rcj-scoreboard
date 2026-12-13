@@ -13,7 +13,6 @@ from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
 from rescue.judge.perfect import MaximumScoreError, maximum_score
 from rescue.maps import format as map_format
-from rescue.maps import line_route
 from rescue.maps.checks import RULES_TODO, check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
 from rescue.maps.path_checks import maze_path_problems
@@ -120,7 +119,7 @@ def map_cards(stage, document, kind) -> dict:
 def _library(stage, doc: dict) -> dict:
     """The element types a page offers for the map ``doc`` of ``stage``: ``defaults`` (what a fresh
     map starts with: the tournament's own copies for the stage's league) and ``library`` (every copy
-    by group, for the "Add type" picker). A stage whose tournament has no copy yet gets the site's
+    by group, every type the palette lists). A stage whose tournament has no copy yet gets the site's
     seed types."""
     return _grouped(types_for_stage(stage)["library"], doc["league"])
 
@@ -147,7 +146,7 @@ def with_routes(doc: dict) -> dict:
         return doc
     out = copy.deepcopy(doc)
     for design in out["tile_set"]["designs"].values():
-        design["routes"] = connections.design_routes(line_route.connection_design(design))
+        design["routes"] = connections.design_routes(connections.document_design(design))
     return out
 
 
@@ -183,7 +182,7 @@ def _inputs(layout, graph) -> dict:
 
 
 def _environment(stage, document, rule_set, layout, graph, cards, locked, library, map_row) -> dict:
-    """What every builder page hands the browser: the types to place, the library to add from,
+    """What every builder page hands the browser: the types to place, the library the palette lists,
     whether a rule set is attached (and the inputs it has), and where its rules are."""
     return {
         "league": document["league"],
@@ -199,16 +198,6 @@ def _environment(stage, document, rule_set, layout, graph, cards, locked, librar
     }
 
 
-def _add_choices(document: dict, library: dict) -> list:
-    """The "Add type" pick list: ``(group, [(id, name)])`` of the library types the map lacks."""
-    have = {t["id"] for t in document["types"]}
-    return [
-        (g["group"] or "Other", [(t["id"], t["name"]) for t in g["types"] if t["id"] not in have])
-        for g in library["library"]
-        if any(t["id"] not in have for t in g["types"])
-    ]
-
-
 def _page_document(document: dict, library: dict) -> dict:
     """A new map opens with the tournament's types on its list."""
     if _fresh(document):
@@ -220,7 +209,7 @@ def _page_document(document: dict, library: dict) -> dict:
 
 def maze_builder_context(stage, document, *, map_row, locked) -> dict:
     """Context of the Maze builder page for its map ``document``: the document and environment the
-    browser draws from, the cards and the "Add type" choices."""
+    browser draws from and the cards."""
     rule_set, layout, graph, _why = _stage_rules(stage)
     cards = _maze_cards(stage, document, rule_set, layout, graph)
     library = _library(stage, document)
@@ -232,7 +221,6 @@ def maze_builder_context(stage, document, *, map_row, locked) -> dict:
             stage, document, rule_set, layout, graph, cards, locked, library, map_row
         ),
         "cards": cards,
-        "add_type_choices": _add_choices(page, library),
     }
 
 
@@ -241,9 +229,8 @@ def _palette_entry(d: dict) -> dict:
     return {
         **{k: d[k] for k in ("id", "name", "kind", "role", "image", "shapes", "edges", "links")},
         "paths": d["paths"],
-        "goal": d["goal"],
         "tagged": d["tagged"],
-        "routes": connections.design_routes(line_route.connection_design(d)),
+        "routes": connections.design_routes(connections.document_design(d)),
     }
 
 
@@ -277,7 +264,6 @@ def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
         "map_document": page,
         "builder_environment": environment,
         "cards": cards,
-        "add_type_choices": _add_choices(page, library),
         "tile_set_choices": choices,
         "tile_set": chosen,
         "tiles_url": reverse("rescue_tiles:library") if user.is_superuser else "",
@@ -327,7 +313,6 @@ def public_builder_context(kind: str) -> dict:
         "map_document": page,
         "builder_environment": environment,
         "cards": public_cards(document),
-        "add_type_choices": _add_choices(page, library),
     }
     if kind == LINE:
         designs = palette.designs_for(document, None)

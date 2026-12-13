@@ -31,12 +31,12 @@
 .map-editor-title-fields input[type="text"] { width: 190px; }
 .map-editor-title-fields input[type="number"] { width: 68px; }
 .map-editor-title-fields select { width: auto; min-width: 0; }
-.map-editor-check input { margin-right: 4px; }
-.map-editor-floor-buttons {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 6px;
-}
+.med-for { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: 13px; }
+.med-for .pill { font-size: 12px; }
+.med-for-rules { color: var(--ink-2); }
+.med-floors { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.med-floor { min-width: 36px; min-height: 36px; }
+.med-floor[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .map-editor-status,
 .map-editor-hint {
   color: var(--mute);
@@ -123,16 +123,14 @@
 .builder-options .btn { min-height: 32px; }
 .builder-options [aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .med-workbench {
-  display: grid; grid-template-columns: 250px minmax(360px, 1fr) 340px; gap: 12px; align-items: start;
+  display: grid; grid-template-columns: 250px minmax(360px, 1fr); gap: 12px; align-items: start;
 }
-.builder-side, .builder-inspector {
+.builder-side {
   background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0;
 }
-.builder-inspector { position: sticky; top: 8px; }
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 1180px) {
   .med-workbench { grid-template-columns: 1fr; }
-  .builder-inspector { position: static; }
 }
 
 .maze-editor-grid {
@@ -264,7 +262,7 @@
 
 /* ═══ The editor core: the stage (one SVG), the palette, the dial, the draft banner ═══ */
 .med-draft { margin-bottom: 8px; }
-.med-left { max-height: 84vh; overflow: auto; }
+.med-left { position: sticky; top: 8px; max-height: 84vh; overflow: auto; }
 .med-stage {
   position: relative; min-height: 440px; height: 72vh; background: #eef2f6; border: 1px solid var(--line);
   border-radius: 8px; overflow: hidden; touch-action: none;
@@ -273,7 +271,7 @@
 .med-svg:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 .med-svg[data-active-tool="hand"], .med-svg.is-hand { cursor: grab; }
 .med-svg.is-panning { cursor: grabbing; }
-.med-svg[data-active-tool="wall"], .med-svg[data-active-tool="fill"], .med-svg[data-active-tool="tile"], .med-svg[data-active-tool="element"], .med-svg[data-active-tool="shape"] { cursor: crosshair; }
+.med-svg[data-active-tool="wall"], .med-svg[data-active-tool="tile"], .med-svg[data-active-tool="element"], .med-svg[data-active-tool="shape"] { cursor: crosshair; }
 .med-svg[data-active-tool="eraser"] { cursor: not-allowed; }
 .med-zoom { position: absolute; right: 10px; top: 10px; display: flex; gap: 4px; background: rgba(255, 255, 255, .92); border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
 .med-zoom .btn { min-height: 32px; min-width: 36px; }
@@ -290,7 +288,17 @@
 .med-chip kbd { font: 600 10px 'Geist Mono', monospace; opacity: .7; }
 .med-design-chip { border-left-color: var(--line-2); }
 .inspector-why { padding: 8px; border-left: 4px solid var(--accent); background: var(--surface-2); font-size: 13px; }
-.inspector-size-row { margin-bottom: 4px; }
+.med-card {
+  position: absolute; z-index: 5; width: 270px; max-height: calc(100% - 16px); display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 6px 20px rgba(15, 23, 42, .22);
+}
+.med-card[hidden] { display: none; }
+.med-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 4px 4px 10px; border-bottom: 1px solid var(--line); cursor: grab; touch-action: none; user-select: none; }
+.med-card-head:active { cursor: grabbing; }
+.med-card-title .inspector-title { margin: 0; font-size: 14px; }
+.med-card-close { min-width: 32px; min-height: 32px; line-height: 1; }
+.med-card-body { padding: 10px; overflow: auto; }
+.med-card .inspector-field { margin-bottom: 8px; }
 .med-face-icon { width: 22px; height: 22px; }
 .rings-picker { display: flex; gap: 6px; }
 .rings-swatch { width: 32px; height: 32px; border: 2px solid rgba(0, 0, 0, .35); border-radius: 50%; padding: 0; cursor: pointer; }

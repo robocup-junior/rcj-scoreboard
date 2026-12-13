@@ -38,7 +38,7 @@
     const token = () => form.querySelector("[name=csrfmiddlewaretoken]").value;
     const button = (sel) => page.querySelector(sel);
 
-    // --- keep the name, the finished box and the victims in the draft too ---------------------------
+    // --- keep the name and the victims in the draft too ---------------------------
     let timer = null;
     form.addEventListener("input", () => {
       clearTimeout(timer);

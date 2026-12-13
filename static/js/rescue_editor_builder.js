@@ -8,7 +8,7 @@
  *
  * Needs, in this order: rescue_cognitive_rings.js, rescue_map_history.js, rescue_maze_linear.js and
  * rescue_editor_{doc,place,line,route,draw,core,selection}.js, rescue_maze_overlay.js,
- * rescue_editor_{view,tools,keys,inspector,palette,checks,draft}.js (and, for the public builder,
+ * rescue_editor_{view,tools,keys,inspector,cards,palette,checks,draft}.js (and, for the public builder,
  * rescue_editor_newtype.js and rescue_editor_public.js).
  *
  * Browser: window.RCJEditor.builder.
@@ -18,6 +18,7 @@
 
   const E = (root.RCJEditor = root.RCJEditor || {});
   const D = E.doc;
+  const P = E.place;
 
   function json(id) {
     const node = document.getElementById(id);
@@ -34,7 +35,7 @@
     const view = E.view.mount(ed, stage);
     E.tools.attach(ed, view);
     E.keys.attach(ed, view, page);
-    E.inspector.mount(ed, page.querySelector("[data-builder-inspector]"));
+    E.cards.mount(ed, stage, E.inspector.mount(ed));
     E.palette.mount(ed, page.querySelector(".med-palette"), page);
     E.checks.mount(ed, page);
     ed.view = view;
@@ -69,18 +70,27 @@
 
     // --- floors and what the map shows -----------------------------------------------------------
 
+    // The numbered floors, + to add one, − to take the top one off (it takes what is on it along).
     const floors = page.querySelector("[data-floors]");
     function renderFloors() {
       floors.replaceChildren();
-      for (let z = 0; z < ed.doc.size.floors; z += 1) {
+      const button = (text, label, attrs, onClick) => {
         const b = document.createElement("button");
         b.type = "button";
-        b.className = "btn btn-sm";
-        b.dataset.floor = String(z);
-        b.setAttribute("aria-pressed", String(z === ed.floor));
-        b.textContent = "Floor " + (z + 1);
-        b.addEventListener("click", () => ed.setFloor(z));
+        b.className = "btn btn-sm med-floor";
+        b.textContent = text;
+        b.title = label;
+        b.setAttribute("aria-label", label);
+        Object.keys(attrs).forEach((k) => { if (attrs[k] !== null) b.setAttribute(k, attrs[k]); });
+        b.addEventListener("click", onClick);
         floors.appendChild(b);
+      };
+      for (let z = 0; z < ed.doc.size.floors; z += 1) {
+        button(String(z + 1), "Floor " + (z + 1), { "data-floor": String(z), "aria-pressed": String(z === ed.floor) }, () => ed.setFloor(z));
+      }
+      button("+", "Add a floor", { "data-floors-add": "", disabled: ed.locked ? "" : null }, () => ed.edit("floors", (m) => P.resizeFloors(m, 1)));
+      if (ed.doc.size.floors > 1) {
+        button("−", "Take the top floor off", { "data-floors-remove": "", disabled: ed.locked ? "" : null }, () => ed.edit("floors", (m) => P.resizeFloors(m, -1)));
       }
     }
     ["change", "floor"].forEach((n) => ed.on(n, renderFloors));
@@ -136,29 +146,15 @@
 
     const field = (sel) => form.querySelector(sel);
     const name = field("[name='name']");
-    const finished = field("[name='is_finished']");
-    const width = field("[data-map-width]");
-    const length = field("[data-map-length]");
-    const height = field("[data-map-height]");
     const live = field("[data-map-live-victims]");
     const dead = field("[data-map-dead-victims]");
     const leagueTypes = form.querySelectorAll("[data-map-league-type]");
     const definition = field("[data-map-definition-input]");
 
-    function syncSize() {
-      width.value = ed.doc.size.width;
-      length.value = ed.doc.size.length;
-      height.value = ed.doc.size.floors;
-    }
-    [width, length, height].forEach((n) => { n.readOnly = true; });
-    ["change", "live"].forEach((n) => ed.on(n, syncSize));
-    syncSize();
-
     // What the form's own fields say goes into the document before it is posted (they win, as on the server).
     function documentToPost() {
       const d = D.clone(ed.doc);
       d.name = name.value;
-      d.finished = !!finished.checked;
       if (d.league === "maze") {
         const picked = Array.from(leagueTypes).find((r) => r.checked);
         if (picked) d.league_type = picked.value === "entry" ? "entry" : "standard";
@@ -179,8 +175,8 @@
     leagueTypes.forEach((radio) => radio.addEventListener("change", () => {
       ed.edit("league type", (d) => { d.league_type = radio.value === "entry" ? "entry" : "standard"; });
     }));
-    // Name, finished and the victims are the form's: they count as unsaved changes too.
-    const formState = () => [name.value, finished.checked, live ? live.value : "", dead ? dead.value : ""].join("|");
+    // Name and the victims are the form's: they count as unsaved changes too.
+    const formState = () => [name.value, live ? live.value : "", dead ? dead.value : ""].join("|");
     let savedForm = formState();
     const baseDirty = ed.dirty.bind(ed);
     const baseSaved = ed.markSaved.bind(ed);
@@ -192,7 +188,6 @@
     // The other way: a whole map came in (an import, a draft, a new map), so the form shows its fields.
     function formFrom(d) {
       name.value = d.name || "";
-      finished.checked = !!d.finished;
       if (d.league === "maze") {
         const radio = Array.from(leagueTypes).find((r) => r.value === (d.league_type || "standard"));
         if (radio && !radio.checked) radio.click();
