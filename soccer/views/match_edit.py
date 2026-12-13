@@ -245,7 +245,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             if stale:
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             return self.dashboard(
-                f"{match.code} is {match.get_status_display()!s}. A committee member or host "
+                f"{match.code} is {match.get_status_display()!s}. A league organizer or organizer "
                 f"must reopen it before a new result can be entered."
             )
 
@@ -421,7 +421,7 @@ class MatchEditView(MatchEditAccessMixin, View):
 class _RefereeAssignmentView(MatchEditAccessMixin, View):
     """Referee assignment change on a scheduled match; always redirects to /edit/."""
 
-    required_role = "soccer committee and organizers"
+    required_role = "soccer league organizers and organizers"
 
     def has_required_role(self, user, tournament) -> bool:
         return Cap.REFEREES_MANAGE in self.staff.caps(self.get_match().stage.league)

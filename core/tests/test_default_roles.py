@@ -250,7 +250,7 @@ def test_untick_on_create_is_honoured_and_one_mail_lists_all_roles(host_client, 
     assert response.status_code == 302
     assert _held(tournament, "ada@example.org") == set(keep)
     assert len(mail.outbox) == 1
-    assert "Soccer committee" in mail.outbox[0].body
+    assert "Soccer: League organizer" in mail.outbox[0].body
 
 
 # -- CSV import -----------------------------------------------------------------

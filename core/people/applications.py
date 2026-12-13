@@ -538,9 +538,9 @@ SENTENCES = {
     "v2v_on": (
         "Volunteers with an account can accept people from the wait list who apply for their own "
         "sport, into the roles of that sport they hold themselves (a referee: soccer). "
-        "Organizers and committees always can."
+        "Organizers and league organizers always can."
     ),
-    "v2v_off": "Only organizers and committee members accept people from the wait list.",
+    "v2v_off": "Only organizers and league organizers accept people from the wait list.",
     "form_on": "Anyone can apply on the tournament page; they land on the wait list.",
     "form_private": (
         "The application form is hidden because the tournament is private: nobody can apply "

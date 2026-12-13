@@ -364,7 +364,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
     elif labels := snapshot.role_labels(
         # Each role by the name it has here (organizers may rename the built-in ones).
-        role_names(slug) if snapshot.grants or snapshot.reviewed_sports else None
+        role_names(slug) if snapshot.held_keys or snapshot.reviewed_sports else None
     ):
         # A referee who also holds a staff role is named as a referee too (W-25): the banner
         # says "referee", so the account chip must not say only the staff role.

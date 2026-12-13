@@ -225,7 +225,7 @@ audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
-audit_register(RoleAssignment, tournament="person__tournament")
+audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
 audit_register(PersonAvailability, tournament="person__tournament")
 # The marker of a deleted application: its reason is masked like a person's notes.
 audit_register(

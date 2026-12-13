@@ -29,5 +29,5 @@ def test_onstage_roles_are_registered_and_listed():
     assert ROLES["onstage.reviewer"].caps == frozenset({Cap.DOCS_REVIEW})
     assert REVIEWER_ROLES[Sport.ONSTAGE] == "onstage.reviewer"
     assert set(SPORTS_ORDERED) == set(Sport)
-    assert ROLES["onstage.committee"].display_label == "OnStage committee"
+    assert ROLES["onstage.committee"].display_label == "OnStage: League organizer"
     assert ROLES["onstage.reviewer"].display_label == "OnStage: Document reviewer"

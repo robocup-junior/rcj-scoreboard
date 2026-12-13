@@ -45,7 +45,7 @@
                 <tr data-collision="{{ row.collision.kind }}">
                   <td class="mono">{{ row.collision.match.code }}</td>
                   <td>{% if row.collision.warning %}{% include "soccer/_warning_confirm.html" with part="flag" kind=row.collision.kind %} {{ row.collision.message }}{% else %}{{ row.label }}: {{ row.collision.message }}{% endif %}</td>
-                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its committee</span>{% elif row.collision.kind == "off_grid" or row.collision.warning %}<span class="muted">Confirm with Shift anyway</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
+                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its league organizers</span>{% elif row.collision.kind == "off_grid" or row.collision.warning %}<span class="muted">Confirm with Shift anyway</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
                 </tr>
               {% endfor %}
             </tbody>

@@ -940,7 +940,7 @@ def test_an_auto_approve_link_names_no_committee_role(client, joiner, tournament
     assert page.context["link_roles"] == ["Soccer: Robot inspector"]
     assert join_link_context(rf.get("/"), at_once)["roles"] == ["Soccer: Robot inspector"]
     assert join_link_context(rf.get("/"), waits)["roles"] == [
-        "Soccer committee",
+        "Soccer: League organizer",
         "Soccer: Robot inspector",
     ]
 

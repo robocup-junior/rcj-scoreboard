@@ -1,0 +1,93 @@
+"""Limits on a league organizer's role: the leagues of its sport it runs.
+
+A committee role (``core.roles.Role.committee``) may be limited to some leagues of its sport. A
+limit with no league listed is no limit: the role is unlimited. A role limited to leagues that
+were all deleted grants nothing, so deleting a league never widens access. Only an organizer
+sets a limit; a limited league organizer cannot give roles (``core.people.service``).
+"""
+
+from django import forms
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+
+from core.models import League
+from core.people.models import Role, RoleAssignment
+from core.people.service import may_edit_roles
+from core.roles import ROLES
+from core.web.widgets import PickList
+
+
+def _committee_keys() -> list[str]:
+    return [key for key, role in ROLES.items() if role.committee]
+
+
+def field_name(permission: str) -> str:
+    """The form field that carries the league limit of the committee role ``permission``."""
+    return "league_limit_" + permission.replace(".", "_")
+
+
+def limit_fields(tournament, person) -> dict[str, forms.Field]:
+    """One league pick per committee role the tournament has that has leagues of its sport,
+    for an organizer editing ``person`` (unsaved people hold no limits yet)."""
+    roles = Role.objects.filter(tournament=tournament, permission__in=_committee_keys())
+    limited = {}
+    if person.pk is not None:
+        limited = {
+            assignment.role.permission: [league.pk for league in assignment.leagues.all()]
+            for assignment in RoleAssignment.objects.filter(
+                person=person, limited=True
+            ).select_related("role")
+        }
+    fields = {}
+    for role in roles:
+        sport = ROLES[role.permission].sport
+        leagues = League.objects.filter(tournament=tournament, league_type=sport)
+        if not leagues.exists():
+            continue
+        fields[field_name(role.permission)] = forms.ModelMultipleChoiceField(
+            queryset=leagues.order_by("name"),
+            required=False,
+            initial=limited.get(role.permission, []),
+            label=f"Leagues of {role.name}",
+            help_text=(
+                f"The {sport.label} leagues this organizer runs. Leave empty to run every "
+                f"{sport.label} league."
+            ),
+            widget=PickList(noun="leagues selected"),
+        )
+    return fields
+
+
+def set_league_limit(assignment: RoleAssignment, leagues, *, by=None) -> None:
+    """Limit the committee role of ``assignment`` to ``leagues`` (none: unlimited). ``by``, the
+    organizer making the change (None: code), must be an organizer of the tournament."""
+    role = ROLES.get(assignment.role.permission)
+    if role is None or not role.committee:
+        raise ValidationError("Only a league organizer role can be limited to leagues.")
+    tournament = assignment.person.tournament
+    if by is not None and not may_edit_roles(by, tournament):
+        raise PermissionDenied("Only an organizer limits a league organizer to leagues.")
+    leagues = list(leagues)
+    if any(lg.tournament_id != tournament.pk or lg.league_type != role.sport for lg in leagues):
+        raise ValidationError("Pick leagues of this tournament and of the role's sport.")
+    with transaction.atomic():
+        assignment.limited = bool(leagues)
+        assignment.save(update_fields=["limited"])
+        assignment.leagues.set(leagues)
+
+
+def save_league_limits(person, data, *, by=None) -> None:
+    """Apply the limits picked in the form (``data``: its cleaned data) to ``person``'s committee
+    roles. Fields the form did not show (a non-organizer's) are left alone."""
+    assignments = RoleAssignment.objects.filter(
+        person=person, role__permission__in=_committee_keys()
+    ).select_related("role", "person__tournament")
+    for assignment in assignments:
+        name = field_name(assignment.role.permission)
+        if name not in data:
+            continue
+        picked = data[name]
+        wanted = {league.pk for league in picked}
+        current = set(assignment.leagues.values_list("pk", flat=True))
+        if assignment.limited != bool(wanted) or current != wanted:
+            set_league_limit(assignment, picked, by=by)

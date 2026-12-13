@@ -77,7 +77,8 @@ def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_
     assert "Soccer: Referee" in by_label["Soccer"]
     # With the Soccer built-ins, not apart from them: one group per sport, no "Built-in roles".
     assert (
-        by_label["Soccer"][0] == "Soccer committee" and by_label["Soccer"][-1] == "Soccer: Referee"
+        by_label["Soccer"][0] == "Soccer: League organizer"
+        and by_label["Soccer"][-1] == "Soccer: Referee"
     )
     assert "Built-in roles" not in by_label
     assert [label for label in by_label if label in ("Rescue", "OnStage", "Soccer")] == [
@@ -800,7 +801,7 @@ def test_the_card_names_teams_without_their_schools(client, volunteer, public_to
     assert "Alpha" in html and "Beta" in html
     assert "Gymnasium Nord" not in html
     assert 'data-search-label="Find a team"' in html
-    assert "Only the organizers and the Soccer committee see these answers." in html
+    assert "Only the organizers and the Soccer league organizers see these answers." in html
 
 
 def test_every_role_list_keeps_the_referee_with_the_soccer_roles(public_tournament):

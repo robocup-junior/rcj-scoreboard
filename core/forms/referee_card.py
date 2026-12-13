@@ -71,7 +71,7 @@ class RefereeCardMixin:
         add_regions_fields(self, [])
         self.fields[
             "home_region"
-        ].help_text = "The RoboCupJunior region you belong to. Only the organizers and the Soccer committee see this."
+        ].help_text = "The RoboCupJunior region you belong to. Only the organizers and the Soccer league organizers see this."
         self.fields[
             "other_regions"
         ].help_text = f"Any other regions you belong to, up to {MAX_REGIONS - 1}."
@@ -116,7 +116,7 @@ class RefereeCardMixin:
             widget=forms.Textarea(attrs={"rows": 3}),
             help_text=(
                 "Teams not registered yet, clubs, family: anything the list above cannot name. "
-                "Only the organizers and the Soccer committee read it."
+                "Only the organizers and the Soccer league organizers read it."
             ),
         )
 

@@ -19,6 +19,7 @@ from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
+from core.people.league_limits import limit_fields, save_league_limits
 from core.people.models import next_external_id
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
@@ -64,7 +65,7 @@ def _sport_choices():
 
 
 SPORT_HELP = (
-    "For a general role: the sport whose committee may assign it, or none. A league role "
+    "For a general role: the sport whose league organizers may assign it, or none. A league role "
     "takes its league's sport."
 )
 
@@ -364,6 +365,8 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             (group.label, [(o.token, o.label) for o in group.options])
             for group in group_options(self.options, self.leagues)
         ]
+        if self.organizer:
+            self.fields.update(limit_fields(tournament, self.instance))
         self.fields["disciplines"].choices = list(League.Type.ordered_choices())
         self.fields["disciplines"].initial = self.instance.discipline_list
         if not self.organizer:
@@ -541,7 +544,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         if problems and not self.referee_hours:
             self.add_error(
                 DAYS_FIELD,
-                f"{'; '.join(problems[:3])}. Only the organizers and the Soccer committee take "
+                f"{'; '.join(problems[:3])}. Only organizers and Soccer league organizers take "
                 "hours from under an assigned match: keep those hours.",
             )
             return
@@ -639,6 +642,11 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             set_account(saved, account)
         return saved
 
+    @property
+    def league_limit_fields(self):
+        """The league pick of each committee role an organizer may limit (``limit_fields``)."""
+        return [self[name] for name in self.fields if name.startswith("league_limit_")]
+
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
@@ -656,6 +664,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
+        save_league_limits(volunteer, data, by=granted_by)
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)
         return newly_granted
