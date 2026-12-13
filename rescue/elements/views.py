@@ -310,6 +310,8 @@ class StageElementTypesView(StageElementMixin, TemplateView):
             else:
                 messages.info(request, "This tournament has every type of that group already.")
             return back
+        if action not in ("update", "copy", "delete"):
+            return HttpResponseBadRequest("Unknown action.")
         pk = request.POST.get("type", "")
         row = get_object_or_404(
             copies.rows(self.tournament, league), pk=int(pk) if pk.isdigit() else 0
@@ -329,8 +331,6 @@ class StageElementTypesView(StageElementMixin, TemplateView):
         elif action == "delete":
             row.delete()
             messages.success(request, f"Deleted {row.name}. Maps keep the types they embed.")
-        else:
-            raise Http404
         return back
 
 
