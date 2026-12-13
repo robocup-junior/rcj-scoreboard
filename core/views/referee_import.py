@@ -186,6 +186,17 @@ def _unlinking_names(tournament, rows, columns) -> list[str]:
     return [full_name(r.data) for r in updates if r.existing_pk in linked]
 
 
+def _team_conflicts(rows) -> list[dict]:
+    """The upcoming matches the file's new "can't referee" teams take an assigned referee off
+    (``ParsedRow.data["unassign_matches"]``), for the preview's confirm box."""
+    return [
+        {"referee": full_name(row.data), "match": line["match"], "teams": line["teams"]}
+        for row in rows
+        if row.action == "update"
+        for line in row.data.get("unassign_matches", [])
+    ]
+
+
 def _preview_context(view, display_rows, summary, **extra) -> dict:
     post = view.request.POST if view.request.method == "POST" else {}
     ticked = post.getlist("grant_roles") if post.get("grant_roles_shown") else None
@@ -205,6 +216,9 @@ def _preview_context(view, display_rows, summary, **extra) -> dict:
             for row in display_rows
             if row["action"] in ("create", "update") and row.get("active") is False
         ),
+        # One tick unassigns both kinds: a new "can't referee" team and a new affiliation match.
+        "unassign_count": len(extra.get("team_conflicts", []))
+        + len(extra.get("affiliation_conflicts", [])),
         **extra,
     }
 
@@ -320,6 +334,7 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
                 referee_ids=[row.existing_pk for row in parsed.rows if row.existing_pk],
             )
         )
+        team_conflicts = [] if has_errors else _team_conflicts(parsed.rows)
         unlinks = _unlinking_names(self.tournament, parsed.rows, parsed.columns)
         context = _preview_context(
             self,
@@ -328,6 +343,7 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
             preview_id=preview_id,
             file_warnings=parsed.file_warnings,
             affiliation_conflicts=affiliation_conflicts,
+            team_conflicts=team_conflicts,
             unlinks=unlinks,
         )
         if not context["has_errors"] and context["importable"]:
@@ -347,6 +363,7 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
                 "columns": sorted(parsed.columns),
                 "preview_rows": display_rows,
                 "affiliation_conflicts": affiliation_conflicts,
+                "team_conflicts": team_conflicts,
                 "unlinks": unlinks,
             }
         return render(self.request, "referee/import_preview.html", context)
@@ -385,7 +402,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 "Please upload the file again."
             )
 
-        if stash["summary"]["update"] and request.POST.get("confirm_overwrite") != "on":
+        def ask_again(error):
             # The stash stays, so ticking the box and retrying works.
             return render(
                 request,
@@ -395,25 +412,18 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     stash["preview_rows"],
                     stash["summary"],
                     preview_id=stash["preview_id"],
+                    affiliation_conflicts=stash.get("affiliation_conflicts", []),
+                    team_conflicts=stash.get("team_conflicts", []),
                     unlinks=stash.get("unlinks", []),
-                    confirm_error="Please confirm the overwrite before importing.",
+                    confirm_error=error,
                 ),
             )
 
-        if stash.get("affiliation_conflicts") and request.POST.get("confirm_unassign") != "on":
-            return render(
-                request,
-                "referee/import_preview.html",
-                _preview_context(
-                    self,
-                    stash["preview_rows"],
-                    stash["summary"],
-                    preview_id=stash["preview_id"],
-                    affiliation_conflicts=stash["affiliation_conflicts"],
-                    unlinks=stash.get("unlinks", []),
-                    confirm_error="Please confirm the unassignments before importing.",
-                ),
-            )
+        if stash["summary"]["update"] and request.POST.get("confirm_overwrite") != "on":
+            return ask_again("Please confirm the overwrite before importing.")
+        unassigns = stash.get("affiliation_conflicts") or stash.get("team_conflicts")
+        if unassigns and request.POST.get("confirm_unassign") != "on":
+            return ask_again("Please confirm the unassignments before importing.")
 
         # Popped before any work: every outcome (success or failure) consumes the stash.
         request.session.pop(key)

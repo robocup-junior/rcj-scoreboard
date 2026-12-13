@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import TemplateView
@@ -136,7 +137,11 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
     )
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "may_set_tournament_grid": Cap.TOURNAMENT_SETTINGS in self.staff.caps(),
+        }
 
     def get_success_url(self):
         return self.url("tournament:league_detail", abbrev=self.object.abbrev)
@@ -188,6 +193,10 @@ class LeagueCreateView(
     def get_initial(self):
         entry = self.template_entry()
         if entry is None:
+            # "Own league (empty)" reloads the form; it keeps the answer to what the league plays.
+            plays = self.request.GET.get("league_type")
+            if plays in League.Type.values:
+                return {**super().get_initial(), "league_type": plays}
             return super().get_initial()
         return {
             **super().get_initial(),
@@ -206,18 +215,24 @@ class LeagueCreateView(
 
     def get_context_data(self, **kwargs):
         # Only the leagues Add league may create are offered; the help text says why others are not.
+        # Each answer to "What does this league play?" offers its own standard leagues.
         rows = [row for row in self.template_rows if row.addable]
         groups = groupby(rows, key=lambda row: row.entry.league_type)
-        template_choices = [
+        template_panels = [
             (
-                League.Type(key).label,
-                [(r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs],
+                key,
+                [
+                    ("", "Own league (empty)"),
+                    *((r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs),
+                ],
             )
             for key, rs in groups
         ]
         entry = self.template_entry()
         return super().get_context_data(
-            template_choices=[("", "Own league (empty)"), *template_choices] if rows else [],
+            template_panels=template_panels,
+            # The pick lists sit inside the league form but belong to the GET form that reloads it.
+            template_option_attrs={"form": "league-template"},
             template_key=entry.key if entry else "",
             template_entry=entry,
             **kwargs,
@@ -374,8 +389,14 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                     )
                 )
 
+        # "Up next" is for matches still to start: one whose start has passed is not upcoming,
+        # even while unreported (PUB-070); a match without a start time stays, listed last.
+        now = timezone.now()
         queue = Match.objects.filter(
-            stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
+            Q(scheduled_start__isnull=True) | Q(scheduled_start__gt=now),
+            stage__league=self.league,
+            status=Match.Status.SCHEDULED,
+            is_bye=False,
         )
         # Internal matches are for schedule editors; a viewer sees the published ones (Q6).
         is_staff = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
@@ -400,6 +421,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                     .select_related("home_team", "away_team", "field", "stage")
                 )
                 if m.status == Match.Status.SCHEDULED
+                and (m.scheduled_start is None or m.scheduled_start > now)
             ]
             public_queue.sort(
                 key=lambda m: (
@@ -414,7 +436,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         # Stage tags on each row are noise unless the queue spans several stages.
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
         if is_staff:
-            ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
+            ctx["upcoming_total"] = queue.count()
         else:
             ctx["upcoming_total"] = len(public_queue)
         return ctx
@@ -492,6 +514,12 @@ class LeagueUpdateView(
         # The code as the page was opened: the form may change it on the instance.
         self._opened_abbrev = self.league.abbrev
         return self.league
+
+    def get_form_kwargs(self):
+        # A league in use keeps its code (LF-016): the same test that keeps the league picker
+        # (LeagueSelectView) from removing it.
+        used = _with_usage(League.objects.filter(pk=self.league.pk)).get()
+        return {**super().get_form_kwargs(), "in_use": _in_use(used)}
 
     def form_valid(self, form):
         response = super().form_valid(form)

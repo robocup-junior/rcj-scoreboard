@@ -11,6 +11,7 @@ from soccer.models import Match
 from soccer.services import advance, auto_seed, stage_source
 from soccer.stages import series
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from soccer.tests.stage_series_helpers import _groups, _play_groups, _teams
 
 pytestmark = pytest.mark.django_db
 
@@ -19,17 +20,6 @@ pytestmark = pytest.mark.django_db
 def soccer_league(tournament):
     wizard.enable(tournament)
     return LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest")
-
-
-def _teams(league, n):
-    return [TeamFactory(league=league, name=f"T{i}", seed=i) for i in range(1, n + 1)]
-
-
-def _groups(final="4"):
-    return [
-        series.Row(name="Groups", kind=series.GROUPS, groups=2),
-        series.Row(name="Finals", kind=series.KNOCKOUT, size=final),
-    ]
 
 
 def test_a_series_makes_stages_in_order_with_their_intake(soccer_league):
@@ -89,17 +79,6 @@ def test_group_phase_deals_teams_to_level_groups_and_plays_each_group(soccer_lea
     # 4 teams per group, single round robin: 6 matches each.
     assert Match.objects.filter(stage=groups_stage).count() == 12
     assert set(Match.objects.filter(stage=groups_stage).values_list("group", flat=True)) == {1, 2}
-
-
-def _play_groups(stage):
-    """The better seed (lower number) wins every match 1-0."""
-    reporter = UserFactory()
-    for match in Match.objects.filter(stage=stage).select_related("home_team", "away_team"):
-        home_wins = match.home_team.seed < match.away_team.seed
-        match.home_goals, match.away_goals = (1, 0) if home_wins else (0, 1)
-        match.status = Match.Status.COMPLETED
-        match.reported_by, match.reported_at = reporter, timezone.now()
-        match.save()
 
 
 def test_a_knockout_takes_the_groups_winners_first_then_the_runners_up(soccer_league):
