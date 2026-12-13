@@ -78,7 +78,6 @@ stage_patterns = [
     ),
     path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
     path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
-    path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
     path(
@@ -142,7 +141,6 @@ league_patterns = [
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
-    path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
     path(
         "stages/suggested/apply/",

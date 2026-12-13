@@ -172,6 +172,20 @@ the new code starts, then `docker exec -i <web> python manage.py loaddata --form
 standings-templates.json` if you saved them (first remove the entries of tournaments deleted in
 the meantime; `loaddata` refuses a sheet whose tournament is gone).
 
+## Notes for the required checklist version release
+
+Every inspection record now has to name the checklist version it was recorded against
+(`inspection_inspection.checklist_version_id` is NOT NULL). The app has always saved one; only
+records from before version pinning lack it, and the record page, the photo plan and the referee
+app's API no longer handle a record without one. Until the first production deploy the change
+lives in inspection `0001_initial`, not in a new migration, so `migrate` does nothing on a
+database that already has inspection `0001` applied, and the column there stays nullable. Wipe it
+(`down -v`) and migrate fresh, or, if it has no record without a version, run once:
+
+```sql
+ALTER TABLE inspection_inspection ALTER COLUMN checklist_version_id SET NOT NULL;
+```
+
 ## Notes for the unique match numbers release
 
 The database now keeps match numbers and match codes unique per tournament: a match carries
