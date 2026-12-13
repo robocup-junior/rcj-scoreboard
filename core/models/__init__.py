@@ -57,8 +57,11 @@ __all__ = [
     "TIEBREAK_CRITERIA",
     "TIEBREAK_ORDER_DEFAULT",
     "ApplicationMarker",
+    "BadgeKind",
+    "BadgeLayout",
     "CalendarExportLink",
     "ContactKind",
+    "CustomBadge",
     "EventCategory",
     "Field",
     "FieldType",
@@ -146,6 +149,7 @@ audit_register_site(RegionAdmin)
 audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
+from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402
 from core.ical.models import (  # noqa: E402
     CalendarExportLink,
 )
@@ -210,6 +214,10 @@ audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(EventCategory, tournament="tournament")
+# A kind's artwork is a picture: the log says the name of the file, not its bytes.
+audit_register(BadgeKind, tournament="tournament", exclude_fields=["artwork"])
+audit_register(CustomBadge, tournament="tournament")
+audit_register(BadgeLayout, tournament="tournament")
 # The people of a calendar item: each seat row is the record (created, role changed, removed),
 # as ``soccer.MatchReferee`` is a match's referee; the links are not logged on the item.
 audit_register(TeamEventReferee, tournament="teamevent__tournament")

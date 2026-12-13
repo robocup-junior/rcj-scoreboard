@@ -206,6 +206,9 @@ TAGS: dict[str, Tags] = {
     # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.ContactKind": _none(SETUP, "a kind of team contact is tournament-wide"),
+    "core.BadgeKind": _none(SETUP, "a kind of badge is tournament-wide"),
+    "core.CustomBadge": _none(SETUP, "a badge for someone without a role is tournament-wide"),
+    "core.BadgeLayout": _none(SETUP, "the badge size is tournament-wide"),
     "core.EventCategory": _none(SETUP, "a category of calendar items is tournament-wide"),
     # A person's seat on a calendar item (created, role changed, removed): the record of who
     # runs it, as a match referee row is for a match.

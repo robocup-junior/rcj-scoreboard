@@ -165,6 +165,22 @@ def test_verify_from_another_browser_is_rejected(requested):
     assert "_auth_user_id" not in attacker.session
 
 
+def test_deactivated_user_gets_the_generic_reply_and_no_mail(client):
+    user = UserFactory(email="gone@example.test", is_active=False)
+    _assert_generic(_post(client, "gone@example.test"))
+    assert mail.outbox == []
+    assert _challenge(client) is None
+    assert User.objects.filter(email__iexact=user.email).count() == 1
+
+
+def test_link_sent_before_deactivation_no_longer_signs_in(client, requested):
+    user, challenge = requested
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    assert _verify(client, user, challenge).status_code == 400
+    assert "_auth_user_id" not in client.session
+
+
 def test_login_form_carries_a_safe_next(client):
     assert b'name="next" value="/t/x/"' in client.get(f"{LOGIN_URL}?next=/t/x/").content
     assert b'name="next"' not in client.get(f"{LOGIN_URL}?next=https://evil.test/").content

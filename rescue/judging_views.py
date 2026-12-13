@@ -21,7 +21,7 @@ from core.people.service import JUDGE
 from core.roles import Cap
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
-from rescue.models import RescueRun, RunPerson
+from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
 from rescue.rules.service import NoRuleSet, RulesCannotScore, score_run
 from rescue.run_writes import (
     LOCKED_JUDGE_RUN_STATUSES,
@@ -81,9 +81,24 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             run_pk=run.pk,
         )
 
+    def _lacks_map(self, run):
+        """A Line or Maze run with no map yet: there is nothing to judge it on."""
+        return self.stage_type in MAP_STAGE_TYPES and run.map_id is None
+
     def get(self, request, *args, **kwargs):
         stage = self._get_stage()
         run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
+        if self._lacks_map(run):
+            return render(
+                request,
+                "rescue/judge_no_map.html",
+                self._run_context(
+                    stage,
+                    run,
+                    can_assign_map=self.holds(Cap.SCHEDULE_EDIT),
+                    stage_has_maps=stage.rescue_maps.exists(),
+                ),
+            )
         return render(request, self.template_name, self._context(stage, run))
 
     def post(self, request, *args, **kwargs):
@@ -97,6 +112,9 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
                     return self._judge_redirect(stage, run)
                 if request.POST.get("no_show") == "1":
                     return self._save_no_show(request, stage, run)
+                if self._lacks_map(run):
+                    messages.error(request, "This run has no map yet, so it cannot be scored.")
+                    return self._judge_redirect(stage, run)
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
             return self._locked_response(request, stage, locked.run)

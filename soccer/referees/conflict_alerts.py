@@ -76,9 +76,14 @@ def open_conflicts(*, tournament_id=None, referee=None) -> list[OpenConflict]:
     ]
 
 
-def referee_notices(referee) -> list[str]:
-    """The notices for the referee's own match list."""
-    return [NOTICE.format(code=c.match.code) for c in open_conflicts(referee=referee)]
+def referee_notices(referee, match_ids=None) -> list[str]:
+    """The notices for the referee's own match list; only for ``match_ids`` (the matches the
+    list shows) when given."""
+    return [
+        NOTICE.format(code=c.match.code)
+        for c in open_conflicts(referee=referee)
+        if match_ids is None or c.match.pk in match_ids
+    ]
 
 
 def referee_managers(tournament):

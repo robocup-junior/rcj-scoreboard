@@ -7,7 +7,7 @@ for organizers who want to know why a match has the length it has.
 ## The three places, from general to specific
 
 **1. Template.** A new tournament starts from a setup template. The standard one is
-`core/setup/setup_templates/rcj-standard.json` (soccer slot 40 minutes, no grid start, one
+`core/setup/setup_templates/rcj-standard.json` (soccer slot 40 minutes, grid start 09:00, one
 referee per match). `apply_template()` in `core/setup/apply_template.py` copies these values into
 the tournament's stored schedule template once, when the tournament is created. The
 template is not read again after that.
@@ -16,13 +16,18 @@ template is not read again after that.
 
 | Level | Model and field | Meaning when empty |
 |---|---|---|
-| Tournament | `ScheduleTemplate` (`soccer/models/schedule.py`), one per tournament: `default_match_duration`, `grid_anchor`, `referees_per_match`, `referees_per_match_max`, `rest_free_slots`, `default_period_duration`, `default_half_time_duration`, and others | Always set. The model default for the slot is 40 minutes. |
+| Tournament | `ScheduleTemplate` (`soccer/models/schedule.py`), one per tournament: `default_match_duration`, `grid_anchor`, `referees_per_match`, `referees_per_match_max`, `rest_free_slots`, `default_period_duration`, `default_half_time_duration`, and others | Always set, except `grid_anchor`. The model default for the slot is 40 minutes. An empty `grid_anchor` means each day's first slot starts at the earliest opening of a field the league can use that day (`resolve_anchor` in `soccer/schedule/grid.py`); a day with no such opening has no slot grid. |
 | League | `LeagueScheduleOverrides` (`soccer/models/schedule.py`), one per league: `match_duration`, `grid_anchor` | Null means "inherit from the tournament". The row is deleted when both are null (`set_league_overrides` in `core/forms/league.py`). |
 | Stage | `SoccerStageConfig` (`soccer/models/config.py`): `referees_per_match`, `referees_per_match_max` | Null means "inherit from the tournament". These fields change how many referees a match gets. They do not change any time. A stage has no slot length. |
 
 The tournament's values are edited on the schedule settings form (`ScheduleTemplateForm`
-in `core/forms/schedule_template.py`). The league values are edited on the league form (the
-"Slot length (minutes)" field, `match_duration_minutes`, in `core/forms/league.py`).
+in `core/forms/schedule_template.py`). The league values are edited on the league form
+(`LeagueForm` in `core/forms/league.py`, also shown in the setup wizard's League settings step),
+which shows the tournament's slot length and grid start filled in; saving them unchanged
+stores nothing for the league. Its "Set this start on every soccer league now" box writes the
+grid start into the tournament's stored schedule template and deletes the other soccer
+leagues' own starts (`set_league_overrides(..., grid_anchor=None)`), so all soccer leagues
+share one grid.
 
 **3. Per-match override.** `Match.duration` (`soccer/models/match.py`). Null means
 "inherit from the league and tournament". It is set for one match only.

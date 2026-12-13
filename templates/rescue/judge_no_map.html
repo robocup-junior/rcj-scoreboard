@@ -1,0 +1,15 @@
+{% extends "rescue/_judge_base.html" %}
+
+{% block judge_form %}
+<div class="alert alert-warning" data-judge-no-map>
+  <p class="mb-1"><strong>This run has no map yet</strong>, so it cannot be scored here.</p>
+  <p class="mb-0">
+    {% if can_assign_map %}
+      Choose its map on the <a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">run page</a>, then open this judge page again.
+    {% else %}
+      Ask the organizers to choose its map on the run page, then open this judge page again.
+    {% endif %}
+    {% if not stage_has_maps %}This stage has no maps yet: add one on the stage's Maps page first.{% endif %}
+  </p>
+</div>
+{% endblock %}
