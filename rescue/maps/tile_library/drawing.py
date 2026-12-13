@@ -1,18 +1,19 @@
-"""The drawing of a tile design: black strokes on a white square, stored as data, never a bitmap.
+"""The shapes of a tile design: coloured lines and filled areas on a 300 mm square, stored as data,
+never a bitmap (Round 8, D67).
 
-``{"size_mm": 300, "strokes": [{"kind": "line" | "arc" | "polyline", "width": mm, "points": [[x, y], ...]}]}``
+A design's ``shapes`` is a list of
 
-A fourth kind, ``{"kind": "marker", "points": [[x, y]], "angle": 0 | 90 | 180 | 270}``, is a green
-25 mm square (rules 3.6) centred on the point, before an intersection. Its ``angle`` is the way the
-robot is heading when it passes it: 0 to the right, 90 down, 180 to the left, 270 up (the tile's
-y grows downwards). On which side of the line it sits says turn left or right
-(:mod:`rescue.maps.tile_library.connections` reads that).
+``{"kind": "pen" | "polyline" | "line" | "arc" | "area", "colour": "#hex", "width": mm, "points": [[x, y], ...]}``
 
-Points are in millimetres from the top left corner of the tile. A ``line`` has two points, an
-``arc`` three (its start, a point on it, its end: a circle arc through them) and a ``polyline`` two
-or more. ``width`` is the pen: 10 to 20 mm, the rules' track is 15. :func:`canonicalize` checks
-and normalizes a drawing (or says in one plain sentence what is wrong); :func:`to_svg` draws it,
-for the library page's preview and the PNG export of a map.
+and the green marker ``{"kind": "marker", "colour": "#00a551", "points": [[x, y]], "angle": 0 | 90 | 180 | 270}``
+(a 25 mm square centred on the point, rules 3.6; its ``angle`` is the way the robot heads when it passes
+it: 0 right, 90 down, 180 left, 270 up, y grows downwards). Points are millimetres from the top left
+corner. A ``line`` has two points, an ``arc`` three (its start, a point on it, its end: a circle arc
+through them), a ``polyline`` or ``pen`` two or more (a pen is a freehand polyline), an ``area`` three
+or more (a filled polygon; ``width`` is its outline, 0 for none). ``colour`` is one of :data:`COLOURS`;
+colours are only the picture, except that a white line is not a track. :func:`canonical_shapes` checks
+and normalizes a list (or says in one plain sentence what is wrong); :func:`to_svg` draws it for the
+library page and the editor's preview.
 """
 
 from __future__ import annotations
@@ -20,16 +21,26 @@ from __future__ import annotations
 import math
 
 SIZE_MM = 300
-KINDS = ("line", "arc", "polyline")
+LINE_KINDS = ("pen", "polyline", "line", "arc")
+KINDS = (*LINE_KINDS, "area")
 MARKER = "marker"
 MARKER_MM = 25
 MARKER_ANGLES = (0, 90, 180, 270)
 MARKER_GREEN = "#00a551"
+BLACK, WHITE = "#000000", "#ffffff"
+#: The colours of a shape, by name (the editor's colour picker).
+COLOURS = {
+    "black": BLACK,
+    "white": WHITE,
+    "green": MARKER_GREEN,
+    "red": "#d62828",
+    "silver": "#9ca3af",
+}
 MAX_MARKERS = 16
-WIDTH_MM = (10, 20)
-MAX_STROKES = 500
+WIDTH_MM = (1, 60)
+MAX_SHAPES = 500
 MAX_POINTS = 500
-EMPTY = {"size_mm": SIZE_MM, "strokes": []}
+EMPTY: list = []
 
 
 class DrawingError(ValueError):
@@ -63,6 +74,13 @@ def _circle(a, b, c):
     return ux, uy, math.hypot(a[0] - ux, a[1] - uy)
 
 
+def _colour(raw, default: str, where: str) -> str:
+    colour = default if raw is None else raw
+    if not isinstance(colour, str) or colour.lower() not in COLOURS.values():
+        raise DrawingError(f"{where}: the colour must be one of {', '.join(COLOURS)}.")
+    return colour.lower()
+
+
 def _marker(raw, where: str) -> dict:
     points = raw.get("points")
     if not isinstance(points, (list, tuple)) or len(points) != 1:
@@ -70,21 +88,33 @@ def _marker(raw, where: str) -> dict:
     angle = _number(raw.get("angle"), f"{where}: the angle")
     if angle not in MARKER_ANGLES:
         raise DrawingError(f"{where}: the angle of a marker is 0, 90, 180 or 270.")
-    return {"kind": MARKER, "points": [_point(points[0], where)], "angle": int(angle)}
+    if _colour(raw.get("colour"), MARKER_GREEN, where) != MARKER_GREEN:
+        raise DrawingError(f"{where}: a marker is green.")
+    return {
+        "kind": MARKER,
+        "colour": MARKER_GREEN,
+        "points": [_point(points[0], where)],
+        "angle": int(angle),
+    }
 
 
-def _stroke(raw, n: int) -> dict:
-    where = f"Stroke {n}"
+def _shape(raw, n: int) -> dict:
+    where = f"Shape {n}"
     if not isinstance(raw, dict):
         raise DrawingError(f"{where} is not an object.")
     kind = raw.get("kind")
     if kind == MARKER:
         return _marker(raw, where)
     if kind not in KINDS:
-        raise DrawingError(f"{where}: its kind must be line, arc, polyline or marker.")
-    width = _number(raw.get("width"), f"{where}: the width")
-    if not WIDTH_MM[0] <= width <= WIDTH_MM[1]:
-        raise DrawingError(f"{where}: the width must be {WIDTH_MM[0]} to {WIDTH_MM[1]} mm.")
+        raise DrawingError(f"{where}: its kind must be pen, polyline, line, arc, area or marker.")
+    colour = _colour(raw.get("colour"), BLACK, where)
+    low = 0 if kind == "area" else WIDTH_MM[0]
+    width = _number(
+        0 if raw.get("width") is None and kind == "area" else raw.get("width"),
+        f"{where}: the width",
+    )
+    if not low <= width <= WIDTH_MM[1]:
+        raise DrawingError(f"{where}: the width must be {low} to {WIDTH_MM[1]} mm.")
     points = raw.get("points")
     if not isinstance(points, (list, tuple)) or len(points) > MAX_POINTS:
         raise DrawingError(f"{where}: it needs a list of at most {MAX_POINTS} points.")
@@ -92,28 +122,40 @@ def _stroke(raw, n: int) -> dict:
     wanted = {"line": 2, "arc": 3}.get(kind)
     if wanted and len(points) != wanted:
         raise DrawingError(f"{where}: a {kind} has {wanted} points.")
-    if kind == "polyline" and len(points) < 2:
-        raise DrawingError(f"{where}: a polyline has at least 2 points.")
+    if kind in ("polyline", "pen") and len(points) < 2:
+        raise DrawingError(f"{where}: a {kind} has at least 2 points.")
+    if kind == "area" and len(points) < 3:
+        raise DrawingError(f"{where}: an area has at least 3 points.")
     if kind == "line" and points[0] == points[1]:
         raise DrawingError(f"{where}: a line needs two different points.")
     if kind == "arc" and _circle(*points) is None:
         raise DrawingError(f"{where}: an arc needs three points that are not in a straight line.")
-    return {"kind": kind, "width": width, "points": points}
+    return {"kind": kind, "colour": colour, "width": width, "points": points}
+
+
+def canonical_shapes(data) -> list[dict]:
+    """``data`` as a list of shapes with numbers rounded to 0.01 mm, or :class:`DrawingError`."""
+    if not isinstance(data, (list, tuple)) or len(data) > MAX_SHAPES:
+        raise DrawingError(f"A design has a list of at most {MAX_SHAPES} shapes.")
+    out = [_shape(s, i) for i, s in enumerate(data, 1)]
+    if sum(s["kind"] == MARKER for s in out) > MAX_MARKERS:
+        raise DrawingError(f"A design has at most {MAX_MARKERS} markers.")
+    return out
 
 
 def canonicalize(data) -> dict:
-    """``data`` as a drawing with numbers rounded to 0.01 mm, or :class:`DrawingError`."""
+    """The older envelope ``{"size_mm": 300, "strokes": [...]}`` of :func:`canonical_shapes` (the
+    map file's version 1 keeps drawings in it)."""
     if not isinstance(data, dict):
         raise DrawingError("A drawing is an object with a size and its strokes.")
     if data.get("size_mm") != SIZE_MM:
         raise DrawingError(f"A tile is {SIZE_MM} mm wide.")
-    strokes = data.get("strokes")
-    if not isinstance(strokes, (list, tuple)) or len(strokes) > MAX_STROKES:
-        raise DrawingError(f"A drawing has a list of at most {MAX_STROKES} strokes.")
-    out = [_stroke(s, i) for i, s in enumerate(strokes, 1)]
-    if sum(s["kind"] == MARKER for s in out) > MAX_MARKERS:
-        raise DrawingError(f"A drawing has at most {MAX_MARKERS} markers.")
-    return {"size_mm": SIZE_MM, "strokes": out}
+    return {"size_mm": SIZE_MM, "strokes": canonical_shapes(data.get("strokes"))}
+
+
+def is_track(shape: dict) -> bool:
+    """Whether ``shape`` is a line the robot follows: a line kind that is not white."""
+    return shape["kind"] in LINE_KINDS and shape.get("colour", BLACK) != WHITE
 
 
 def _turn(a, b, c) -> bool:
@@ -121,11 +163,11 @@ def _turn(a, b, c) -> bool:
     return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 0
 
 
-def flatten(stroke: dict, step: float = 3.0) -> list:
-    """The points of a canonical line, arc or polyline stroke as a polyline: an arc is cut into
-    chords of about ``step`` mm. Not for a marker."""
-    pts = stroke["points"]
-    if stroke["kind"] != "arc":
+def flatten(shape: dict, step: float = 3.0) -> list:
+    """The points of a canonical line or area shape as a polyline: an arc is cut into chords of
+    about ``step`` mm. Not for a marker."""
+    pts = shape["points"]
+    if shape["kind"] != "arc":
         return pts
     a, b, c = pts
     cx, cy, r = _circle(a, b, c)
@@ -145,10 +187,12 @@ def _g(value) -> str:
     return f"{value:g}"
 
 
-def _path(stroke: dict) -> str:
-    pts = stroke["points"]
+def _path(shape: dict) -> str:
+    pts = shape["points"]
     start = f"M{_g(pts[0][0])} {_g(pts[0][1])}"
-    if stroke["kind"] != "arc":
+    if shape["kind"] == "area":
+        return start + "".join(f"L{_g(x)} {_g(y)}" for x, y in pts[1:]) + "Z"
+    if shape["kind"] != "arc":
         return start + "".join(f"L{_g(x)} {_g(y)}" for x, y in pts[1:])
     a, b, c = pts
     cx, cy, r = _circle(a, b, c)
@@ -159,21 +203,30 @@ def _path(stroke: dict) -> str:
     return f"{start}A{_g(r)} {_g(r)} 0 {int(large)} {int(clockwise)} {_g(c[0])} {_g(c[1])}"
 
 
-def to_svg(drawing: dict) -> str:
-    """The SVG text of a canonical ``drawing``: black strokes on white, one ``viewBox`` unit a mm.
-    Everything in it is a number the drawing was checked to hold, so it is safe to put in a page."""
-    strokes = [s for s in drawing["strokes"] if s["kind"] != MARKER]
-    paths = "".join(f'<path d="{_path(s)}" stroke-width="{_g(s["width"])}"/>' for s in strokes)
-    half = MARKER_MM / 2
-    markers = "".join(
-        f'<rect x="{_g(s["points"][0][0] - half)}" y="{_g(s["points"][0][1] - half)}" '
-        f'width="{MARKER_MM}" height="{MARKER_MM}" fill="{MARKER_GREEN}"/>'
-        for s in drawing["strokes"]
-        if s["kind"] == MARKER
-    )
+def _svg_shape(shape: dict) -> str:
+    colour = shape["colour"]
+    if shape["kind"] == MARKER:
+        half = MARKER_MM / 2
+        x, y = shape["points"][0]
+        return (
+            f'<rect x="{_g(x - half)}" y="{_g(y - half)}" width="{MARKER_MM}" '
+            f'height="{MARKER_MM}" fill="{colour}"/>'
+        )
+    if shape["kind"] == "area":
+        outline = (
+            f' stroke="{colour}" stroke-width="{_g(shape["width"])}"' if shape["width"] else ""
+        )
+        return f'<path d="{_path(shape)}" fill="{colour}"{outline}/>'
+    return f'<path d="{_path(shape)}" fill="none" stroke="{colour}" stroke-width="{_g(shape["width"])}"/>'
+
+
+def to_svg(shapes: list) -> str:
+    """The SVG text of canonical ``shapes``: drawn in order on white, one ``viewBox`` unit a mm.
+    Everything in it is a number or a palette colour the shapes were checked to hold, so it is safe
+    to put in a page."""
+    body = "".join(_svg_shape(s) for s in shapes)
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE_MM} {SIZE_MM}">'
         f'<rect width="{SIZE_MM}" height="{SIZE_MM}" fill="#fff"/>'
-        f'<g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">{paths}</g>{markers}'
-        "</svg>"
+        f'<g stroke-linecap="round" stroke-linejoin="round">{body}</g></svg>'
     )

@@ -79,17 +79,22 @@ def library_designs(stage=None):
     from rescue.rules.service import rule_set_for
 
     rows = {
-        "straight": ("Straight", "tile-0.png", {}, {"left": "right", "right": "left"}),
-        "corner": ("Corner", "tile-3.png", {}, {"left": "bottom", "bottom": "left"}),
-        "gap": ("Gap tile", "tile-11.png", {"gap": 1}, {"left": "right", "right": "left"}),
-        "zone": ("Zone", "ev1.png", {}, {}),
-        "exit": ("Exit", "exit.png", {}, {"bottom": "top"}),
+        "straight": ("Straight", "tile-0.png", [], {"left": "right", "right": "left"}),
+        "corner": ("Corner", "tile-3.png", [], {"left": "bottom", "bottom": "left"}),
+        "gap": (
+            "Gap tile",
+            "tile-11.png",
+            [{"input": "in_gap", "count": 1}],
+            {"left": "right", "right": "left"},
+        ),
+        "zone": ("Zone", "ev1.png", [], {}),
+        "exit": ("Exit", "exit.png", [], {"bottom": "top"}),
     }
     rule_set = rule_set_for(stage) if stage is not None else None
     made = {}
-    for key, (name, image, attrs, paths) in rows.items():
+    for key, (name, image, links, paths) in rows.items():
         design = RescueTileDesign.objects.create(
-            name=name, kind=RescueTileDesign.Kind.IMAGE, image=image, attrs=attrs, paths=paths
+            name=name, kind=RescueTileDesign.Kind.PICTURE, image=image, links=links, paths=paths
         )
         if rule_set is not None:
             design.rule_sets.add(rule_set)

@@ -195,7 +195,7 @@ def test_the_tile_set_decides_which_designs_the_palette_offers_and_undo_takes_it
     stage = _run_stage(smoke.tournament)
     library_designs(stage)
     RescueTileDesign.objects.create(
-        name="Untagged", kind=RescueTileDesign.Kind.IMAGE, image="tile-0.png"
+        name="Untagged", kind=RescueTileDesign.Kind.PICTURE, image="tile-0.png"
     )
     map_ = open_line(page, stage)
     tiles = page.locator("[data-tile-set]")

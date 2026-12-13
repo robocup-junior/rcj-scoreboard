@@ -1,5 +1,5 @@
 """The site Line tile library page (site admins): the designs, load the bundled ones, draw a new
-one, edit the tags and attributes of one (and the strokes of a drawing), delete a drawing, copy one."""
+one, edit the tags and links of one (and the shapes and role of a drawing), delete a drawing, copy one."""
 
 import json
 from functools import cached_property
@@ -29,13 +29,12 @@ from rescue.rules.models import RescueRuleSet
 
 SPEC_KEY = "rescue_tiles_site"
 KINDS = dict(RescueTileDesign.Kind.choices)
-MAX_COUNT = 99  # a tile holds a handful of gaps or bumps; the cap keeps a typo from a huge number
 IMAGE_URL = "images/rescue/line/tiles/"
 
 
 def preview_svg(design: RescueTileDesign):
-    """The drawing of a drawing design as inline SVG (numbers only, checked on the way in)."""
-    return mark_safe(drawing.to_svg(drawing.canonicalize(design.drawing)))
+    """The shapes of a drawing design as inline SVG (numbers and palette colours only, checked on the way in)."""
+    return mark_safe(drawing.to_svg(drawing.canonical_shapes(design.shapes)))
 
 
 class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
@@ -61,14 +60,12 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
             shown = shown.filter(kind__in=state.values["kind"])
         if "rule_set" in state.values:
             shown = shown.filter(rule_sets__pk__in=state.values["rule_set"]).distinct()
-        names = {c["id"]: c["name"] for c in library.attribute_choices()}
+        names = {c["id"]: c["name"] for c in library.link_choices()}
         rows = [
             {
                 "design": d,
                 "svg": preview_svg(d) if d.kind == d.Kind.DRAWING else "",
-                "attrs": [
-                    (names.get(k) or sets.attribute_name(k), v) for k, v in sorted(d.attrs.items())
-                ],
+                "links": [(names.get(k["input"], k["input"]), k["count"]) for k in d.links],
             }
             for d in shown.prefetch_related("rule_sets")
         ]
@@ -98,7 +95,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
 
 
 class DesignForm(forms.Form):
-    """The tags and attributes of a design (and, unless it is shipped, its name)."""
+    """The tags and links of a design (and, unless it is shipped, its name, role and shapes)."""
 
     name = forms.CharField(max_length=RescueTileDesign._meta.get_field("name").max_length)
     rule_sets = forms.ModelMultipleChoiceField(
@@ -108,6 +105,12 @@ class DesignForm(forms.Form):
         help_text="The rule sets that can use this tile. A tile with none is usable only where "
         "no rule set is checked (the public builder).",
     )
+    link_inputs = forms.MultipleChoiceField(
+        required=False,
+        widget=PickList(rows=6, noun="links selected", label="Links"),
+        help_text="The rule set inputs this tile counts for (a gap, an intersection, ...). A map "
+        "in a tournament keeps the ones its rule set has and clears the others.",
+    )
 
     def __init__(self, design: RescueTileDesign, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -115,33 +118,35 @@ class DesignForm(forms.Form):
         self.fields["rule_sets"].queryset = library.library_rule_sets()
         self.fields["rule_sets"].initial = list(design.rule_sets.all()) if design.pk else []
         self.fields["name"].initial = design.name
+        self.fields["name"].widget.attrs["class"] = "form-control"
         if design.kind == design.Kind.DRAWING:
-            self.fields["drawing"] = forms.CharField(
-                required=False, widget=forms.HiddenInput, initial=json.dumps(design.drawing)
+            self.fields["shapes"] = forms.CharField(
+                required=False, widget=forms.HiddenInput, initial=json.dumps(design.shapes)
+            )
+            self.fields["role"] = forms.ChoiceField(
+                choices=RescueTileDesign.Role.choices,
+                widget=forms.HiddenInput,
+                initial=design.role,
             )
         if design.builtin:
             self.fields["name"].disabled = True
-        choices = library.attribute_choices()
-        for kept in design.attrs.keys() - {c["id"] for c in choices}:
-            choices.append({"id": kept, "name": sets.attribute_name(kept), "flag": False})
-        self.fields["name"].widget.attrs["class"] = "form-control"
-        self.attr_fields = []
+        choices = library.link_choices()
+        for kept in {k["input"] for k in design.links} - {c["id"] for c in choices}:
+            choices.append({"id": kept, "name": kept})
+        counts = {k["input"]: k["count"] for k in design.links}
+        self.fields["link_inputs"].choices = [(c["id"], c["name"]) for c in choices]
+        self.fields["link_inputs"].initial = list(counts)
+        self.count_fields = []
         for c in choices:
-            field = forms.IntegerField(
-                label=c["name"],
+            self.fields[f"count_{c['id']}"] = forms.IntegerField(
+                label=f"{c['name']}: how many",
                 required=False,
-                min_value=0,
-                max_value=1 if c["flag"] else MAX_COUNT,
-                initial=design.attrs.get(c["id"], 0),
-                help_text="1 if it has one, 0 if not" if c["flag"] else None,
+                min_value=1,
+                max_value=sets.MAX_COUNT,
+                initial=counts.get(c["id"], 1),
                 widget=forms.NumberInput(attrs={"class": "form-control", "style": "width:7rem"}),
             )
-            self.fields[f"attr_{c['id']}"] = field
-            self.attr_fields.append((c["id"], f"attr_{c['id']}"))
-
-    @property
-    def attr_bound(self):
-        return [self[name] for _, name in self.attr_fields]
+            self.count_fields.append((c["id"], self[f"count_{c['id']}"]))
 
     def clean_name(self):
         name = self.cleaned_data["name"].strip()
@@ -152,9 +157,9 @@ class DesignForm(forms.Form):
             raise forms.ValidationError("A tile design already has this name.")
         return name
 
-    def clean_drawing(self):
+    def clean_shapes(self):
         try:
-            return drawing.canonicalize(json.loads(self.cleaned_data["drawing"] or "null"))
+            return drawing.canonical_shapes(json.loads(self.cleaned_data["shapes"] or "null"))
         except json.JSONDecodeError:
             raise forms.ValidationError("The drawing is not readable; draw it again.") from None
         except drawing.DrawingError as error:
@@ -162,20 +167,25 @@ class DesignForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        data["attrs"] = {type_id: data.get(field) or 0 for type_id, field in self.attr_fields}
+        links = []
+        for input_id in data.get("link_inputs", []):
+            count = data.get(f"count_{input_id}")
+            if count is None and f"count_{input_id}" in self.errors:
+                continue  # that field says what is wrong
+            links.append({"input": input_id, "count": count or 1})
+        data["links"] = links
         return data
 
     def save(self):
-        """Write the design; a drawing's connections are worked out from its strokes. A
-        ``ValidationError`` (the model's own checks) is left to the caller."""
+        """Write the design; a drawing's edges are worked out from its shapes. A ``ValidationError``
+        (the model's own checks, the drawing's rules) is left to the caller."""
         d, data = self.design, self.cleaned_data
         d.name = data["name"]
-        d.attrs = sets.canonical_attrs(data["attrs"])
-        if "drawing" in data:
-            d.drawing = data["drawing"]
+        d.links = data["links"]
+        if "shapes" in data:
+            d.shapes = data["shapes"]
+            d.role = data["role"]
         d.full_clean(exclude=["paths"])
-        if d.kind == d.Kind.DRAWING:
-            d.paths = connections.design_paths(d)
         d.save()
         d.rule_sets.set(data["rule_sets"])
 
@@ -200,6 +210,7 @@ class DesignEditView(SiteAdminRequiredMixin, FormView):
             svg=preview_svg(design) if is_drawing and design.pk else "",
             image_url=IMAGE_URL,
             preview_url=reverse("rescue_tiles:library_preview") if is_drawing else "",
+            colours=drawing.COLOURS,
             base_template="documents/_site_frame.html",
         )
 
@@ -234,25 +245,27 @@ class DesignNewView(DesignEditView):
 
     @cached_property
     def design(self):
-        return RescueTileDesign(kind=RescueTileDesign.Kind.DRAWING, drawing=drawing.EMPTY)
+        return RescueTileDesign(kind=RescueTileDesign.Kind.DRAWING, shapes=drawing.EMPTY)
 
 
 class DesignPreviewView(SiteAdminRequiredMixin, View):
-    """What the editor shows beside the tile: the drawing as the maps will draw it and the sides
-    its line joins, for the strokes in the body (``{"drawing": {...}}``)."""
+    """What the editor shows beside the tile: the drawing as the maps will draw it, its edge points,
+    what joins and the problems, for the design in the body (``{"shapes": [...], "role": "..."}``)."""
 
     def post(self, request):
         try:
-            canon = drawing.canonicalize(json.loads(request.body)["drawing"])
+            body = json.loads(request.body)
+            shapes = drawing.canonical_shapes(body["shapes"])
         except (ValueError, KeyError, TypeError, drawing.DrawingError) as error:
             message = str(error) if isinstance(error, drawing.DrawingError) else "Not a drawing."
             return JsonResponse({"error": message}, status=400)
-        design = {"kind": "drawing", "drawing": canon}
+        design = {"kind": "drawing", "shapes": shapes, "role": body.get("role", "normal")}
         return JsonResponse(
             {
-                "svg": drawing.to_svg(canon),
-                "joins": connections.describe(connections.design_paths(design)),
-                "junctions": connections.junction_info(design),
+                "svg": drawing.to_svg(shapes),
+                "edges": connections.design_edges(design),
+                "joins": connections.describe(design),
+                "problems": connections.check_design(design),
             }
         )
 

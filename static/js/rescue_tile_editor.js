@@ -1,8 +1,7 @@
-/* The Line tile editor's drawing area: a paint program on a 300 mm tile (black strokes on white,
- * plus the green intersection markers of rules 3.6). The strokes are the stored drawing
- * ({size_mm, strokes: [{kind, width, points}]}, see rescue/maps/tile_library/drawing.py), kept in
- * the form's hidden "drawing" field; the sides the line joins come from the server, which reads
- * them off the strokes (connections.py) and draws the preview the way a map will.
+/* The Line tile editor's drawing area: a paint program on a 300 mm tile. The shapes are the stored
+ * design ([{kind, colour, width, points}], see rescue/maps/tile_library/drawing.py), kept in the
+ * form's hidden "shapes" field; the server reads the edge points, what joins and the problems off
+ * them (connections.py) and the page shows them live: dots on the tile's border, a sentence, a list.
  *
  * Keyboard: a letter picks a tool, the arrow keys move a cross over the tile, Space places a point.
  */
@@ -10,17 +9,20 @@
   'use strict';
 
   var NS = 'http://www.w3.org/2000/svg';
-  var SIZE = 300, GRID = 10, MARKER = 25, MIN_STEP = 2.5;
-  var MAX_POINTS = 500, MAX_STROKES = 500, MAX_MARKERS = 16, MAX_HISTORY = 200;
-  var TOOLS = { p: 'pen', l: 'line', a: 'arc', b: 'polyline', m: 'marker', e: 'eraser' };
+  var SIZE = 300, PAD = 12, GRID = 10, MARKER = 25, MIN_STEP = 2.5, EDGE_MAGNET = 4;
+  var MAX_POINTS = 500, MAX_SHAPES = 500, MAX_MARKERS = 16, MAX_HISTORY = 200;
+  var GREEN = '#00a551', BLACK = '#000000';
+  var TOOLS = { p: 'pen', b: 'polyline', l: 'line', a: 'arc', f: 'area', m: 'marker', e: 'eraser' };
   var HINTS = {
     pen: 'Pen: drag over the tile.',
+    polyline: 'Polyline: click each corner; Enter or a double click finishes.',
     line: 'Line: click the two ends.',
     arc: 'Arc: click its start, a point on it, then its end.',
-    polyline: 'Polyline: click each corner; Enter or a double click finishes.',
+    area: 'Filled area: click each corner; Enter or a double click fills it.',
     marker: 'Marker: click beside the line, just before the intersection.',
-    eraser: 'Eraser: click or drag over a stroke to remove it.'
+    eraser: 'Eraser: click or drag over a shape to remove it.'
   };
+  var WORD = { north: 'top', east: 'right', south: 'bottom', west: 'left' };
 
   function svgEl(name, attrs, parent) {
     var node = document.createElementNS(NS, name);
@@ -47,8 +49,11 @@
     return { cx: cx, cy: cy, r: Math.hypot(a[0] - cx, a[1] - cy), start: start,
              sweep: clockwise ? mag : -mag, clockwise: clockwise, large: mag > Math.PI };
   }
-  function strokeD(s) {
+  function shapeD(s) {
     var p = s.points, d = 'M' + p[0][0] + ' ' + p[0][1];
+    if (s.kind === 'area') {
+      return d + p.slice(1).map(function (q) { return 'L' + q[0] + ' ' + q[1]; }).join('') + 'Z';
+    }
     if (s.kind !== 'arc') {
       return d + p.slice(1).map(function (q) { return 'L' + q[0] + ' ' + q[1]; }).join('');
     }
@@ -57,7 +62,7 @@
       ' ' + p[2][0] + ' ' + p[2][1];
   }
   function polyline(s) {
-    if (s.kind !== 'arc') { return s.points; }
+    if (s.kind !== 'arc') { return s.kind === 'area' ? s.points.concat([s.points[0]]) : s.points; }
     var p = s.points, g = arcGeom(p[0], p[1], p[2]);
     var n = Math.max(2, Math.ceil(g.r * Math.abs(g.sweep) / 3)), out = [];
     for (var i = 0; i <= n; i++) {
@@ -71,13 +76,22 @@
     var t = len ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len)) : 0;
     return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
   }
+  function inside(p, poly) {
+    var odd = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      var a = poly[i], b = poly[j];
+      if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) { odd = !odd; }
+    }
+    return odd;
+  }
   function hit(s, p) {
     if (s.kind === 'marker') {
       return Math.abs(p[0] - s.points[0][0]) <= MARKER / 2 + 2 && Math.abs(p[1] - s.points[0][1]) <= MARKER / 2 + 2;
     }
+    if (s.kind === 'area' && inside(p, s.points)) { return true; }
     var line = polyline(s);
     for (var i = 1; i < line.length; i++) {
-      if (segDist(p, line[i - 1], line[i]) <= s.width / 2 + 2) { return true; }
+      if (segDist(p, line[i - 1], line[i]) <= Math.max(s.width, 2) / 2 + 2) { return true; }
     }
     return false;
   }
@@ -86,31 +100,36 @@
     var d = [p[0], p[1], SIZE - p[0], SIZE - p[1]], angles = [0, 90, 180, 270];
     return angles[d.indexOf(Math.min.apply(null, d))];
   }
+  function edgePoint(e) { return e.side === 'north' ? [e.at, 0] : e.side === 'east' ? [SIZE, e.at] : e.side === 'south' ? [e.at, SIZE] : [0, e.at]; }
 
   function init(root) {
     var svg = root.querySelector('[data-canvas]');
     var form = root.closest('form');
-    var field = form.querySelector('[name=drawing]');
+    var field = form.querySelector('[name=shapes]');
+    var roleField = form.querySelector('[name=role]');
     var widthInput = root.querySelector('[data-width]');
     var snapBox = root.querySelector('[data-snap]');
     var statusEl = root.querySelector('[data-status]');
     var joinsEl = root.querySelector('[data-joins]');
+    var edgesEl = root.querySelector('[data-edges]');
+    var problemsEl = root.querySelector('[data-problems]');
     var previewEl = root.querySelector('[data-preview]');
     var csrf = form.querySelector('[name=csrfmiddlewaretoken]');
-    var tool = 'line', pending = [], cursor = [150, 150];
-    var strokes = [], past = [], future = [], erasing = false, recorded = false, dragging = false, previewTimer = 0, previewSeq = 0;
+    var tool = 'line', colour = BLACK, pending = [], cursor = [150, 150], edges = [];
+    var shapes = [], past = [], future = [], erasing = false, recorded = false, dragging = false;
+    var previewTimer = 0, previewSeq = 0;
 
-    try { strokes = JSON.parse(field.value).strokes || []; } catch (e) { strokes = []; }
+    try { shapes = JSON.parse(field.value) || []; } catch (e) { shapes = []; }
 
     var defs = svgEl('defs', {}, svg);
     var pattern = svgEl('pattern', { id: 'tile-editor-grid', width: GRID, height: GRID, patternUnits: 'userSpaceOnUse' }, defs);
     svgEl('path', { d: 'M' + GRID + ' 0V' + GRID + 'H0', fill: 'none', stroke: '#e8e2dc', 'stroke-width': 0.5 }, pattern);
+    svgEl('rect', { x: -PAD, y: -PAD, width: SIZE + 2 * PAD, height: SIZE + 2 * PAD, fill: '#f6f3ef', 'pointer-events': 'none' }, svg);
+    svgEl('rect', { width: SIZE, height: SIZE, fill: '#fff', 'pointer-events': 'none' }, svg);
     var grid = svgEl('rect', { width: SIZE, height: SIZE, fill: 'url(#tile-editor-grid)', 'pointer-events': 'none' }, svg);
-    [[0, 150], [150, 0], [300, 150], [150, 300]].forEach(function (m) {
-      svgEl('circle', { cx: m[0], cy: m[1], r: 5, fill: 'none', stroke: '#b54213', 'stroke-width': 1, 'pointer-events': 'none' }, svg);
-    });
-    var linesG = svgEl('g', { fill: 'none', stroke: '#000', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
-    var markersG = svgEl('g', {}, svg);
+    var drawn = svgEl('g', { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+    svgEl('rect', { width: SIZE, height: SIZE, fill: 'none', stroke: '#8b8178', 'stroke-width': 1, 'pointer-events': 'none' }, svg);
+    var dotsG = svgEl('g', { 'pointer-events': 'none' }, svg);
     var overlay = svgEl('g', { 'pointer-events': 'none' }, svg);
 
     function say(text, isError) {
@@ -120,25 +139,39 @@
     function snap(p) {
       var q = [clamp(p[0]), clamp(p[1])];
       if (snapBox.checked) { q = q.map(function (v) { return Math.round(v / GRID) * GRID; }); }
-      return q.map(round2);
+      return q.map(function (v) {
+        return v < EDGE_MAGNET ? 0 : v > SIZE - EDGE_MAGNET ? SIZE : round2(v);
+      });
     }
     function width() {
       var w = parseFloat(widthInput.value);
-      return isNaN(w) ? 15 : Math.max(10, Math.min(20, w));
+      return isNaN(w) ? 15 : Math.max(1, Math.min(60, w));
     }
 
-    function renderStrokes() {
-      linesG.textContent = '';
-      markersG.textContent = '';
-      strokes.forEach(function (s) {
+    function renderShapes() {
+      drawn.textContent = '';
+      shapes.forEach(function (s) {
         if (s.kind === 'marker') {
           var p = s.points[0];
-          var g = svgEl('g', { transform: 'translate(' + p[0] + ' ' + p[1] + ') rotate(' + s.angle + ')' }, markersG);
-          svgEl('rect', { x: -MARKER / 2, y: -MARKER / 2, width: MARKER, height: MARKER, fill: '#00a551' }, g);
+          var g = svgEl('g', { transform: 'translate(' + p[0] + ' ' + p[1] + ') rotate(' + s.angle + ')', 'data-shape': 'marker' }, drawn);
+          svgEl('rect', { x: -MARKER / 2, y: -MARKER / 2, width: MARKER, height: MARKER, fill: GREEN }, g);
           svgEl('path', { d: 'M-6 0H6M2 -4L6 0L2 4', fill: 'none', stroke: '#fff', 'stroke-width': 1.5 }, g);
+        } else if (s.kind === 'area') {
+          svgEl('path', { d: shapeD(s), fill: s.colour, stroke: s.width ? s.colour : 'none', 'stroke-width': s.width, 'data-shape': 'area' }, drawn);
         } else {
-          svgEl('path', { d: strokeD(s), 'stroke-width': s.width, 'data-stroke': s.kind }, linesG);
+          svgEl('path', { d: shapeD(s), fill: 'none', stroke: s.colour, 'stroke-width': s.width, 'data-shape': s.kind }, drawn);
         }
+      });
+    }
+    function renderDots() {
+      dotsG.textContent = '';
+      [[0, 150], [150, 0], [300, 150], [150, 300]].forEach(function (m) {
+        svgEl('circle', { cx: m[0], cy: m[1], r: 4, fill: 'none', stroke: '#b54213', 'stroke-width': 0.8, 'stroke-dasharray': '2 2' }, dotsG);
+      });
+      edges.forEach(function (e) {
+        var p = edgePoint(e);
+        var dot = svgEl('circle', { cx: p[0], cy: p[1], r: 5, fill: '#b54213', stroke: '#fff', 'stroke-width': 1.5, 'data-edge': e.side, 'data-at': e.at }, dotsG);
+        svgEl('title', {}, dot).textContent = WORD[e.side] + ' edge, ' + e.at + ' mm';
       });
     }
     function renderOverlay() {
@@ -153,6 +186,19 @@
         (cursor[1] - 6) + 'V' + (cursor[1] + 6), stroke: '#b54213', 'stroke-width': 1 }, overlay);
     }
 
+    function showRead(data) {
+      previewEl.innerHTML = data.svg;
+      joinsEl.textContent = data.joins;
+      edges = data.edges;
+      edgesEl.textContent = edges.length ? edges.map(function (e) { return WORD[e.side] + ' ' + e.at + ' mm'; }).join(', ') : 'none';
+      problemsEl.textContent = '';
+      data.problems.forEach(function (text) {
+        var li = document.createElement('li');
+        li.textContent = text;
+        problemsEl.appendChild(li);
+      });
+      renderDots();
+    }
     function preview() {
       clearTimeout(previewTimer);
       previewTimer = setTimeout(function () {
@@ -160,68 +206,77 @@
         fetch(root.dataset.previewUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf ? csrf.value : '' },
-          body: JSON.stringify({ drawing: { size_mm: SIZE, strokes: strokes } })
+          body: JSON.stringify({ shapes: shapes, role: roleField.value })
         }).then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
           .then(function (res) {
             if (seq !== previewSeq) { return; }
-            if (res.ok) {
-              previewEl.innerHTML = res.data.svg;
-              joinsEl.textContent = res.data.joins;
-            } else {
-              say(res.data.error, true);
-            }
+            if (res.ok) { showRead(res.data); } else { say(res.data.error, true); }
           });
-      }, 150);
+      }, 100);
     }
     function changed() {
-      field.value = JSON.stringify({ size_mm: SIZE, strokes: strokes });
-      renderStrokes();
+      field.value = JSON.stringify(shapes);
+      renderShapes();
       renderOverlay();
       root.querySelector('[data-action=undo]').disabled = !past.length;
       root.querySelector('[data-action=redo]').disabled = !future.length;
       preview();
     }
     function record() {
-      past.push(JSON.stringify(strokes));
+      past.push(JSON.stringify(shapes));
       if (past.length > MAX_HISTORY) { past.shift(); }
       future = [];
     }
-    function add(stroke) {
-      if (strokes.length >= MAX_STROKES) { say('A drawing has at most ' + MAX_STROKES + ' strokes.', true); return false; }
+    function add(shape) {
+      if (shapes.length >= MAX_SHAPES) { say('A design has at most ' + MAX_SHAPES + ' shapes.', true); return false; }
       record();
-      strokes.push(stroke);
+      shapes.push(shape);
       changed();
       return true;
     }
 
+    function pressed(selector, test) {
+      root.querySelectorAll(selector).forEach(function (b) {
+        b.classList.toggle('is-active', test(b));
+        b.setAttribute('aria-pressed', test(b) ? 'true' : 'false');
+      });
+    }
     function setTool(name) {
       tool = name;
       pending = [];
-      root.querySelectorAll('[data-tool]').forEach(function (b) {
-        var on = b.dataset.tool === name;
-        b.classList.toggle('is-active', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
+      pressed('[data-tool]', function (b) { return b.dataset.tool === name; });
       say(HINTS[name]);
       renderOverlay();
     }
+    function setColour(hex) {
+      colour = hex;
+      pressed('[data-colour]', function (b) { return b.dataset.colour === hex; });
+    }
+    function setRole(name) {
+      roleField.value = name;
+      pressed('[data-role]', function (b) { return b.dataset.role === name; });
+      preview();
+    }
 
     function finish() {
-      var kind = tool === 'pen' || tool === 'polyline' ? 'polyline' : null;
-      if (!kind || pending.length < 2) {
-        if (pending.length) { say('A polyline needs at least two points.', true); }
+      var area = tool === 'area';
+      if (tool !== 'pen' && tool !== 'polyline' && !area) { return; }
+      var need = area ? 3 : 2;
+      if (pending.length < need) {
+        if (pending.length) { say('A ' + (area ? 'filled area' : 'polyline') + ' needs at least ' + need + ' points.', true); }
         return;
       }
-      add({ kind: 'polyline', width: width(), points: pending });
+      add(area ? { kind: 'area', colour: colour, width: 0, points: pending }
+               : { kind: tool, colour: colour, width: width(), points: pending });
       pending = [];
       say(HINTS[tool]);
       renderOverlay();
     }
     function erase(p) {
-      for (var i = strokes.length - 1; i >= 0; i--) {
-        if (hit(strokes[i], p)) {
+      for (var i = shapes.length - 1; i >= 0; i--) {
+        if (hit(shapes[i], p)) {
           if (!recorded) { record(); recorded = true; }
-          strokes.splice(i, 1);
+          shapes.splice(i, 1);
           changed();
           return;
         }
@@ -230,25 +285,25 @@
     function place(p) {
       if (tool === 'eraser') { recorded = false; erase(p); return; }
       if (tool === 'marker') {
-        if (strokes.filter(function (s) { return s.kind === 'marker'; }).length >= MAX_MARKERS) {
-          say('A drawing has at most ' + MAX_MARKERS + ' markers.', true);
+        if (shapes.filter(function (s) { return s.kind === 'marker'; }).length >= MAX_MARKERS) {
+          say('A design has at most ' + MAX_MARKERS + ' markers.', true);
           return;
         }
-        add({ kind: 'marker', points: [p], angle: markerAngle(p) });
+        add({ kind: 'marker', colour: GREEN, points: [p], angle: markerAngle(p) });
         return;
       }
       if (pending.length && same(pending[pending.length - 1], p)) { return; }
-      if (pending.length >= MAX_POINTS) { say('A stroke has at most ' + MAX_POINTS + ' points.', true); return; }
+      if (pending.length >= MAX_POINTS) { say('A shape has at most ' + MAX_POINTS + ' points.', true); return; }
       pending.push(p);
       if (tool === 'line' && pending.length === 2) {
-        add({ kind: 'line', width: width(), points: pending });
+        add({ kind: 'line', colour: colour, width: width(), points: pending });
         pending = [];
       } else if (tool === 'arc' && pending.length === 3) {
         if (!arcGeom(pending[0], pending[1], pending[2])) {
           say('The three points are in a straight line: pick a point off the line.', true);
           pending.pop();
         } else {
-          add({ kind: 'arc', width: width(), points: pending });
+          add({ kind: 'arc', colour: colour, width: width(), points: pending });
           pending = [];
         }
       }
@@ -257,7 +312,8 @@
 
     function point(e) {
       var box = svg.getBoundingClientRect();
-      return snap([(e.clientX - box.left) / box.width * SIZE, (e.clientY - box.top) / box.height * SIZE]);
+      var side = SIZE + 2 * PAD;
+      return snap([(e.clientX - box.left) / box.width * side - PAD, (e.clientY - box.top) / box.height * side - PAD]);
     }
     svg.addEventListener('pointerdown', function (e) {
       if (e.button) { return; }
@@ -283,17 +339,17 @@
       erasing = false;
       if (dragging) { dragging = false; finish(); }
     });
-    svg.addEventListener('dblclick', function () { if (tool === 'polyline') { finish(); } });
+    svg.addEventListener('dblclick', function () { if (tool === 'polyline' || tool === 'area') { finish(); } });
 
     snapBox.addEventListener('change', function () {
       grid.setAttribute('visibility', snapBox.checked ? 'visible' : 'hidden');
     });
 
     function transform(move, turn) {
-      if (!strokes.length) { return; }
+      if (!shapes.length) { return; }
       record();
-      strokes = strokes.map(function (s) {
-        var out = { kind: s.kind, points: s.points.map(move).map(function (q) { return q.map(round2); }) };
+      shapes = shapes.map(function (s) {
+        var out = { kind: s.kind, colour: s.colour, points: s.points.map(move).map(function (q) { return q.map(round2); }) };
         if (s.kind === 'marker') { out.angle = turn(s.angle); } else { out.width = s.width; }
         return out;
       });
@@ -305,27 +361,33 @@
       rotate: function () { transform(function (p) { return [SIZE - p[1], p[0]]; }, function (a) { return (a + 90) % 360; }); },
       undo: function () {
         if (!past.length) { return; }
-        future.push(JSON.stringify(strokes));
-        strokes = JSON.parse(past.pop());
+        future.push(JSON.stringify(shapes));
+        shapes = JSON.parse(past.pop());
         pending = [];
         changed();
       },
       redo: function () {
         if (!future.length) { return; }
-        past.push(JSON.stringify(strokes));
-        strokes = JSON.parse(future.pop());
+        past.push(JSON.stringify(shapes));
+        shapes = JSON.parse(future.pop());
         pending = [];
         changed();
       },
       clear: function () {
-        if (!strokes.length) { return; }
+        if (!shapes.length) { return; }
         record();
-        strokes = [];
+        shapes = [];
         changed();
       }
     };
     root.querySelectorAll('[data-tool]').forEach(function (b) {
       b.addEventListener('click', function () { setTool(b.dataset.tool); });
+    });
+    root.querySelectorAll('[data-colour]').forEach(function (b) {
+      b.addEventListener('click', function () { setColour(b.dataset.colour); });
+    });
+    root.querySelectorAll('[data-role]').forEach(function (b) {
+      b.addEventListener('click', function () { setRole(b.dataset.role); });
     });
     root.querySelectorAll('[data-action]').forEach(function (b) {
       b.addEventListener('click', function () { ACTIONS[b.dataset.action](); });
@@ -365,6 +427,17 @@
       e.preventDefault();
     });
 
+    // A link's count is only asked for while its input is ticked in the Links list.
+    form.querySelectorAll('[data-count-for]').forEach(function (box) {
+      var tick = form.querySelector('input[name=link_inputs][value="' + box.dataset.countFor + '"]');
+      if (!tick) { return; }
+      var sync = function () { box.hidden = !tick.checked; };
+      tick.addEventListener('change', sync);
+      sync();
+    });
+
+    setColour(BLACK);
+    setRole(roleField.value || 'normal');
     setTool('line');
     changed();
   }

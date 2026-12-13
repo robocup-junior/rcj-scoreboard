@@ -411,28 +411,37 @@ class RescuePublishedRound(models.Model):
 
 
 class RescueTileDesign(models.Model):
-    """A Line tile in the site library: a shipped picture or a drawing of strokes, the attributes it
-    carries (``attrs``: element type id -> a whole number, 0 left out) and the library rule sets it
-    belongs to. Site level, not audited: it has no tournament to log under (as the document types).
+    """A Line tile in the site library: a shipped picture or a drawing of shapes, its role (normal,
+    start, end), the per-tile ``links`` to rule set inputs (``[{"input", "count"}]``) and the library
+    rule sets it belongs to. Site level, not audited: it has no tournament to log under (as the
+    document types).
 
-    ``paths`` is how a tile's track joins its edges (``{"left": "right", ...}``, rotated with the
-    tile); the shipped tiles carry the committee's, a drawing has none until a later slice derives it.
-    Rules: :mod:`rescue.maps.tile_library`.
+    ``shapes`` are the drawing (coloured lines and areas, in tile millimetres); ``edges`` the points
+    where its line meets the tile's edges, derived from them whenever the design is saved. A picture
+    has no shapes; its ``paths`` (``{"left": "right", ...}``, the committee's) say how its track joins
+    its sides and its ``edges`` are the middles of those sides. Rules: :mod:`rescue.maps.tile_library`.
     """
 
     class Kind(models.TextChoices):
-        IMAGE = "image", "Picture"
+        PICTURE = "picture", "Picture"
         DRAWING = "drawing", "Drawing"
+
+    class Role(models.TextChoices):
+        NORMAL = "normal", "Normal"
+        START = "start", "Start"
+        END = "end", "End"
 
     name = models.CharField(max_length=120, unique=True)
     kind = models.CharField(max_length=10, choices=Kind.choices)
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.NORMAL)
     image = models.CharField(
         max_length=80,
         blank=True,
         help_text="File name under static/images/rescue/line/tiles/ (a picture design).",
     )
-    drawing = models.JSONField(default=dict, blank=True)
-    attrs = models.JSONField(default=dict, blank=True)
+    shapes = models.JSONField(default=list, blank=True)
+    edges = models.JSONField(default=list, blank=True)
+    links = models.JSONField(default=list, blank=True)
     paths = models.JSONField(default=dict, blank=True)
     rule_sets = models.ManyToManyField(
         "rescue.RescueRuleSet",

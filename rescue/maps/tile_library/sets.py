@@ -1,44 +1,50 @@
-"""Which tile designs a rule set can use, and what a design's attributes become under it.
+"""Which tile designs a rule set can use, and what a design's links become under it.
 
-The organizer's rule (D45): a design belongs to the library rule sets it is tagged with. Inside a
-tournament a map takes a tile set and every pre-configured attribute (``attrs``: element type id ->
-whole number) is checked against the stage's rule set: an attribute whose type the layout has and
-a rule input scores is kept (linked); the others are cleared, each with a note. With no rule set
-(the public builder) every design is usable, every attribute is kept and there are no notes.
-Pure: no database, so the browser builder can run the same rule on the data in a map's file.
+The organizer's rule (D68, D73): a design belongs to the library rule sets it is tagged with. Inside a
+tournament a map takes a tile set and every per-tile link of a design (``links``: ``[{"input": rule
+set input id, "count": whole number}]``) is checked against the stage's rule set: a link to an input
+the layout has is kept; the others are cleared, each with a note. With no rule set (the public
+builder) every design is usable, every link is kept and there are no notes. Pure: no database, so the
+browser builder can run the same rule on the data in a map's file.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from rescue.rules.layout import element_types as et
-
 NOT_AVAILABLE = "not available with the current rule set"
+MAX_COUNT = 99  # a tile holds a handful of gaps or bumps; the cap keeps a typo from a huge number
 
 
-class AttrsError(ValueError):
-    """The attributes are not ``{element type id: whole number >= 0}``; the message is a sentence."""
+class LinksError(ValueError):
+    """The links are not ``[{"input": id, "count": whole number >= 1}]``; the message is a sentence."""
 
 
-def canonical_attrs(attrs) -> dict[str, int]:
-    """``attrs`` without the zeros, or :class:`AttrsError`."""
-    if not isinstance(attrs, dict):
-        raise AttrsError("Attributes are a list of element type ids with a whole number each.")
-    out = {}
-    for key, value in attrs.items():
-        if not isinstance(key, str) or not key:
-            raise AttrsError("An attribute needs an element type id.")
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            raise AttrsError(f"{key}: use a whole number, 0 or more.")
-        if value:
-            out[key] = value
-    return out
+def canonical_links(links) -> list[dict]:
+    """``links`` as ``[{"input", "count"}]`` in the given order, or :class:`LinksError`. A count of 0
+    is no link and is left out; an input twice is refused."""
+    if not isinstance(links, list):
+        raise LinksError("Links are a list of rule set inputs with a whole number each.")
+    out: dict[str, int] = {}
+    for link in links:
+        if (
+            not isinstance(link, dict)
+            or not isinstance(link.get("input"), str)
+            or not link["input"]
+        ):
+            raise LinksError("A link needs the id of a rule set input.")
+        name, count = link["input"], link.get("count", 1)
+        if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= MAX_COUNT:
+            raise LinksError(f"{name}: use a whole number, 0 to {MAX_COUNT}.")
+        if name in out:
+            raise LinksError(f"{name} is linked twice.")
+        out[name] = count
+    return [{"input": k, "count": v} for k, v in out.items() if v]
 
 
 @dataclass(frozen=True)
 class Cleared:
-    type_id: str
+    input: str
     name: str
     count: int
 
@@ -49,7 +55,7 @@ class Cleared:
 
 @dataclass(frozen=True)
 class Linked:
-    kept: dict[str, int]
+    kept: list[dict]
     cleared: list[Cleared] = field(default_factory=list)
 
     @property
@@ -57,20 +63,13 @@ class Linked:
         return [c.note for c in self.cleared]
 
 
-def scoring_types(layout: dict) -> dict[str, dict]:
-    """The element types of ``layout`` that feed a rule input, by id."""
-    return {
-        t["id"]: t
-        for t in layout.get("element_types", [])
-        if (t.get("scored_by") or {}).get("input")
-    }
-
-
-def attribute_name(type_id: str, layout: dict | None = None) -> str:
-    """The plain name of an attribute: the layout's, else the built-in Line type's, else its id."""
-    found = {t["id"]: t for t in (layout or {}).get("element_types", [])}.get(type_id)
-    found = found or et.BUILTIN["line"]().get(type_id)
-    return found["name"] if found else type_id
+def input_name(input_id: str, layout: dict | None = None) -> str:
+    """The plain name of a linked input: the name of the layout's element type it scores, else its id
+    without the ``in_`` and capitalized (a rule set that lost the input cannot name it)."""
+    for t in (layout or {}).get("element_types", []):
+        if (t.get("scored_by") or {}).get("input") == input_id:
+            return t["name"]
+    return input_id.removeprefix("in_").replace("_", " ").capitalize()
 
 
 def usable_designs(designs, rule_set) -> list:
@@ -84,13 +83,16 @@ def usable_designs(designs, rule_set) -> list:
 
 
 def link_attrs(design, layout: dict | None) -> Linked:
-    """The attributes of ``design`` (a row or the dict embedded in a map's file) under ``layout``:
-    the kept ones and the cleared ones with their notes. ``layout`` None keeps them all."""
-    attrs = design["attrs"] if isinstance(design, dict) else design.attrs
-    attrs = canonical_attrs(attrs)
+    """The links of ``design`` (a row or the dict embedded in a map's file) under ``layout``: the
+    kept ones and the cleared ones with their notes. ``layout`` None keeps them all."""
+    links = canonical_links(design.get("links", []) if isinstance(design, dict) else design.links)
     if layout is None:
-        return Linked(kept=attrs)
-    available = scoring_types(layout)
-    kept = {k: v for k, v in attrs.items() if k in available}
-    cleared = [Cleared(k, attribute_name(k, layout), v) for k, v in attrs.items() if k not in kept]
+        return Linked(kept=links)
+    available = layout.get("inputs", {})
+    kept = [link for link in links if link["input"] in available]
+    cleared = [
+        Cleared(link["input"], input_name(link["input"], layout), link["count"])
+        for link in links
+        if link["input"] not in available
+    ]
     return Linked(kept=kept, cleared=cleared)

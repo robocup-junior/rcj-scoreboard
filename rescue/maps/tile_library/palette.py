@@ -1,17 +1,19 @@
-"""The tile designs a Line map builder offers, as the page's data (D45).
+"""The tile designs a Line map builder offers, as the page's data (D45, D67, D68).
 
-A **palette design** is what the browser places and embeds in a map's file: ``{id, name, kind, image,
-svg, paths, attrs, zone, goal, drawing, tagged, library}``. ``id`` is the key the document's
-``tile_set.designs`` keeps it under (``lib-<pk>`` for a library design), ``paths`` use the document's
-sides (north, east, south, west) and ``tagged`` says whether the stage's rule set is one of the
-design's tags (always true without a rule set). A design a map file carries that the library does not
-have (an imported map) is listed too, with ``library`` false, so its tiles can still be drawn.
+A **palette design** is what the browser places and embeds in a map's file: ``{id, name, kind, role,
+image, shapes, edges, links, svg, paths, zone, goal, tagged, library}`` plus ``attrs`` and ``drawing``,
+which only the route and the file of version 1 still read. ``id`` is the key the document's
+``tile_set.designs`` keeps it under (``lib-<pk>`` for a library design); ``shapes``, ``edges`` and
+``links`` are the design as :mod:`rescue.maps.tile_library.connections` reads it; ``paths`` use the
+document's sides (north, east, south, west) and ``tagged`` says whether the stage's rule set is one of
+the design's tags (always true without a rule set). A design a map file carries that the library does
+not have (an imported map) is listed too, with ``library`` false, so its tiles can still be drawn.
 
 The tile **set** is a library subset: ``all`` (every design is usable) or ``tagged`` (the designs
 tagged for the stage's rule set). A map keeps its choice in ``tile_set.id``. Inside a tournament an
-embedded design's attributes are checked against the rule set's layout with
-:func:`rescue.maps.tile_library.sets.link_attrs`; the public builder has no rule set, so every
-attribute stays linked and there are no notes.
+embedded design's links are checked against the rule set's layout with
+:func:`rescue.maps.tile_library.sets.link_attrs`; the public builder has no rule set, so every link
+stays and there are no notes.
 """
 
 from __future__ import annotations
@@ -36,43 +38,76 @@ def document_paths(paths: dict) -> dict:
     return {SIDE[a]: SIDE[b] for a, b in paths.items() if a in SIDE and b in SIDE}
 
 
+def _attrs(links: list[dict]) -> dict:
+    """The older ``attrs`` the route reads: element type id (the input's id without ``in_``) -> count."""
+    return {link["input"].removeprefix("in_"): link["count"] for link in links}
+
+
+def _entry(key: str, name: str, design: dict, *, image: str, tagged: bool, library: bool) -> dict:
+    shapes = drawing.canonical_shapes(design.get("shapes", []))
+    is_drawing = design["kind"] == RescueTileDesign.Kind.DRAWING
+    return {
+        "id": key,
+        "name": name,
+        "kind": design["kind"],
+        "role": design.get("role", "normal"),
+        "image": image,
+        "shapes": shapes,
+        "edges": connections.design_edges({**design, "shapes": shapes}),
+        "links": sets.canonical_links(design.get("links", [])),
+        "svg": drawing.to_svg(shapes) if is_drawing else "",
+        "paths": document_paths(connections.design_paths({**design, "shapes": shapes})),
+        "zone": (not is_drawing) and image in ZONE_IMAGES,
+        "goal": (not is_drawing) and image in line_route.GOAL_IMAGES,
+        "attrs": _attrs(design.get("links", [])),
+        "drawing": {"size_mm": drawing.SIZE_MM, "strokes": shapes} if is_drawing else None,
+        "tagged": tagged,
+        "library": library,
+    }
+
+
 def entry(design: RescueTileDesign, *, tagged: bool = True) -> dict:
     """The palette design of a library row."""
-    is_drawing = design.kind == RescueTileDesign.Kind.DRAWING
-    strokes = drawing.canonicalize(design.drawing) if is_drawing else None
-    return {
-        "id": key_of(design),
-        "name": design.name,
-        "kind": design.kind,
-        "image": "" if is_drawing else design.image,
-        "svg": drawing.to_svg(strokes) if is_drawing else "",
-        "paths": document_paths(connections.design_paths(design)),
-        "attrs": sets.canonical_attrs(design.attrs),
-        "zone": (not is_drawing) and design.image in ZONE_IMAGES,
-        "goal": (not is_drawing) and design.image in line_route.GOAL_IMAGES,
-        "drawing": strokes,
-        "tagged": tagged,
-        "library": True,
-    }
+    return _entry(
+        key_of(design),
+        design.name,
+        {
+            "kind": design.kind,
+            "role": design.role,
+            "shapes": design.shapes,
+            "paths": design.paths,
+            "links": design.links,
+        },
+        image=design.image,
+        tagged=tagged,
+        library=True,
+    )
 
 
 def from_document(key: str, design: dict) -> dict:
     """The palette design of one a map file carries."""
-    strokes = design.get("drawing")
-    return {
-        "id": key,
-        "name": design.get("name") or key,
-        "kind": "drawing" if strokes else "image",
-        "image": design.get("image", ""),
-        "svg": drawing.to_svg(strokes) if strokes else "",
-        "paths": design["paths"],
-        "attrs": design["attrs"],
-        "zone": design["zone"],
-        "goal": bool(design.get("goal")),
-        "drawing": strokes,
-        "tagged": False,
-        "library": False,
-    }
+    shapes = design.get("shapes") or (design.get("drawing") or {}).get("strokes") or []
+    kind = "drawing" if shapes else "picture"
+    links = design.get("links") or [
+        {"input": f"in_{t}", "count": n} for t, n in design.get("attrs", {}).items()
+    ]
+    found = _entry(
+        key,
+        design.get("name") or key,
+        {
+            "kind": kind,
+            "role": design.get("role", "normal"),
+            "shapes": shapes,
+            "paths": {
+                connections.LEGACY[a]: connections.LEGACY[b] for a, b in design["paths"].items()
+            },
+            "links": links,
+        },
+        image=design.get("image", ""),
+        tagged=False,
+        library=False,
+    )
+    return {**found, "zone": design["zone"], "goal": bool(design.get("goal"))}
 
 
 def chosen(doc: dict, rule_set) -> str:
@@ -95,14 +130,14 @@ def designs_for(doc: dict, rule_set) -> list[dict]:
 
 
 def notes_for(designs: list[dict], layout: dict | None) -> dict[str, list[str]]:
-    """``{design id: [note, ...]}`` of the designs with an attribute ``layout`` has no scoring type
-    for: ``"<name>: not available with the current rule set"``. ``layout`` None (no rule set, or
-    the public builder): no notes."""
+    """``{design id: [note, ...]}`` of the designs with a link to an input ``layout`` lacks:
+    ``"<name>: not available with the current rule set"``. ``layout`` None (no rule set, or the
+    public builder): no notes."""
     if layout is None:
         return {}
     out = {}
     for d in designs:
-        linked = sets.link_attrs({"attrs": d["attrs"]}, layout)
+        linked = sets.link_attrs({"links": d["links"]}, layout)
         if linked.cleared:
             out[d["id"]] = linked.notes
     return out

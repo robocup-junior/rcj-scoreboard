@@ -8,28 +8,27 @@
 <form method="post" aria-label="Edit {{ design.name|default:'a new drawing' }}">{% csrf_token %}
   {% for err in form.non_field_errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
   {% if design.kind == "drawing" %}
-  {{ form.drawing }}{% for err in form.drawing.errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
+  {{ form.shapes }}{{ form.role }}{% for err in form.shapes.errors %}<div class="invalid-feedback d-block mb-2">{{ err }}</div>{% endfor %}
   <div class="mb-4">{% include "rescue/_tile_editor.html" %}</div>
   {% endif %}
   <div class="d-flex flex-wrap gap-4 align-items-start">
-    {% if design.kind == "image" %}<div style="width:128px;height:128px">{% with path=image_url|add:design.image %}<img src="{% static path %}" alt="{{ design.name }}" width="128" height="128">{% endwith %}</div>{% endif %}
+    {% if design.kind == "picture" %}<div style="width:128px;height:128px">{% with path=image_url|add:design.image %}<img src="{% static path %}" alt="{{ design.name }}" width="128" height="128">{% endwith %}</div>{% endif %}
     <div class="flex-grow-1">
       <div class="mb-3"><label class="form-label" for="{{ form.name.id_for_label }}">Name</label>
         {{ form.name }}
-        {% if design.builtin %}<div class="form-text">This tile ships with the app: its picture and name are read only. Its rule sets and attributes you can change.</div>{% endif %}
+        {% if design.builtin %}<div class="form-text">This tile ships with the app: its picture and name are read only. Its rule sets and links you can change.</div>{% endif %}
         {% for err in form.name.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
       <div class="mb-3"><span class="form-label d-block">Rule sets</span>{{ form.rule_sets }}
         <div class="form-text">{{ form.rule_sets.help_text }}</div></div>
-      <fieldset class="mb-3"><legend class="form-label">Attributes</legend>
-        <div class="d-flex flex-wrap gap-3">
-        {% for field in form.attr_bound %}
-          <div><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
-            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      <div class="mb-3"><span class="form-label d-block">Links</span>{{ form.link_inputs }}
+        <div class="form-text">{{ form.link_inputs.help_text }}</div>
+        {% for err in form.link_inputs.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+        <div class="d-flex flex-wrap gap-3 mt-2">
+        {% for input_id, field in form.count_fields %}
+          <div data-count-for="{{ input_id }}"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
             {% for err in field.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}</div>
         {% endfor %}
-        </div>
-        <div class="form-text">Whole numbers. The choices come from the scoring elements of the library Line rule sets.</div>
-      </fieldset>
+        </div></div>
     </div>
   </div>
   <div class="d-flex flex-wrap gap-2">

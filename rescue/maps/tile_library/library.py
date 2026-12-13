@@ -2,7 +2,7 @@
 
 Like the rule set library (:mod:`rescue.rules.library`): a bundled file loaded by name, never
 touching a design an admin made. A bundled design is read only except its tags (the rule sets it
-belongs to) and attributes; reloading restores its picture, attributes and paths but keeps its tags.
+belongs to) and links; reloading restores its picture, links and paths but keeps its tags.
 """
 
 import json
@@ -13,7 +13,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from core.web.library_copy import library_copy_name
-from rescue.maps.tile_library import drawing, sets
+from rescue.maps.tile_library import connections, drawing, sets
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
 from rescue.rules.models import RescueRuleSet
@@ -21,8 +21,6 @@ from rescue.rules.models import RescueRuleSet
 BUNDLED = Path(__file__).with_name("rcj-line-tiles.json")
 PICTURES = "images/rescue/line/tiles/"
 PICTURE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.png$")
-#: A graphics, count or flag element type is a tile attribute.
-ATTRIBUTE_KINDS = ("graphics", "count", "flag")
 
 
 def bundled_names() -> list[str]:
@@ -32,16 +30,22 @@ def bundled_names() -> list[str]:
 
 def check(design: RescueTileDesign) -> None:
     """Raise ``ValidationError`` when ``design`` is not a picture design with a picture or a drawing
-    design with a valid drawing, or its attributes are not whole numbers."""
+    design with valid shapes, its links are not whole numbers, or the drawing breaks a rule of
+    :func:`connections.check_design`. Writes the derived ``edges`` (and, for a drawing, no ``paths``)."""
     try:
-        design.attrs = sets.canonical_attrs(design.attrs)
-        if design.kind == RescueTileDesign.Kind.IMAGE:
+        design.links = sets.canonical_links(design.links)
+        if design.kind == RescueTileDesign.Kind.PICTURE:
             if not PICTURE_NAME.match(design.image):
                 raise ValidationError("A picture design names a .png file of the tile pictures.")
+            design.shapes = []
         elif design.kind == RescueTileDesign.Kind.DRAWING:
             design.image = ""
-            design.drawing = drawing.canonicalize(design.drawing)
-    except (sets.AttrsError, drawing.DrawingError) as error:
+            design.paths = {}
+            design.shapes = drawing.canonical_shapes(design.shapes)
+            if problems := connections.check_design(design):
+                raise ValidationError(problems)
+        design.edges = connections.design_edges(design)
+    except (sets.LinksError, drawing.DrawingError) as error:
         raise ValidationError(str(error)) from error
 
 
@@ -50,19 +54,16 @@ def library_rule_sets():
     return rule_library.library_rows().filter(league_type=RescueRuleSet.League.LINE)
 
 
-def attribute_choices() -> list[dict]:
-    """The attributes a design may carry: the graphics, count and flag types of the tile place that
-    a rule input scores, across the library Line rule sets, as ``{"id", "name", "flag"}`` in first
-    seen order. Read from each rule set's effective layout, so a rule set that adds a tile-level
-    element adds a choice with no code."""
+def link_choices() -> list[dict]:
+    """The inputs a design may link to: the inputs a map enters (ticks, not lists) of the library
+    Line rule sets, as ``{"id", "name"}`` in first seen order. Read from each rule set's effective
+    layout, so a rule set that adds a ticks input adds a choice with no code."""
     found: dict[str, dict] = {}
     for rule_set in library_rule_sets():
-        for type_id, t in sets.scoring_types(rule_set.effective_layout()).items():
-            kind = (t.get("store") or {}).get("kind")
-            if kind in ATTRIBUTE_KINDS and t.get("place", "tile") == "tile":
-                found.setdefault(
-                    type_id, {"id": type_id, "name": t["name"], "flag": kind == "flag"}
-                )
+        labels = {n["id"]: n.get("label") or n["id"] for n in rule_set.definition.get("nodes", [])}
+        for input_id, entry in rule_set.effective_layout().get("inputs", {}).items():
+            if entry.get("enter") == "map" and "rows" not in entry:
+                found.setdefault(input_id, {"id": input_id, "name": labels.get(input_id, input_id)})
     return list(found.values())
 
 
@@ -88,13 +89,15 @@ def load_bundled() -> int:
     written = 0
     for entry in data["tiles"]:
         fields = {
-            "kind": RescueTileDesign.Kind.IMAGE,
+            "kind": RescueTileDesign.Kind.PICTURE,
+            "role": RescueTileDesign.Role.NORMAL,
             "image": entry["image"],
-            "attrs": entry["attrs"],
+            "links": entry["links"],
             "paths": entry["paths"],
-            "drawing": {},
+            "shapes": [],
             "builtin": True,
         }
+        fields["edges"] = connections.design_edges({"kind": "picture", "paths": entry["paths"]})
         row = RescueTileDesign.objects.filter(name=entry["name"]).first()
         if row is None:
             row = RescueTileDesign.objects.create(name=entry["name"], **fields)
@@ -111,8 +114,8 @@ def load_bundled() -> int:
 
 
 def copy_in_library(design: RescueTileDesign) -> RescueTileDesign:
-    """A new drawing design "Copy of <name>" with the attributes and tags of ``design`` and its
-    strokes; a picture cannot become strokes, so a copy of a picture design starts blank."""
+    """A new drawing design "Copy of <name>" with the links, role, tags and shapes of ``design``; a
+    picture cannot become shapes, so a copy of a picture design starts blank."""
     is_drawing = design.kind == RescueTileDesign.Kind.DRAWING
     copy = RescueTileDesign.objects.create(
         name=library_copy_name(
@@ -121,9 +124,10 @@ def copy_in_library(design: RescueTileDesign) -> RescueTileDesign:
             RescueTileDesign._meta.get_field("name").max_length,
         ),
         kind=RescueTileDesign.Kind.DRAWING,
-        drawing=design.drawing if is_drawing else drawing.EMPTY,
-        attrs=design.attrs,
-        paths=design.paths if is_drawing else {},
+        role=design.role if is_drawing else RescueTileDesign.Role.NORMAL,
+        shapes=design.shapes if is_drawing else drawing.EMPTY,
+        edges=design.edges if is_drawing else [],
+        links=design.links,
     )
     copy.rule_sets.set(design.rule_sets.all())
     return copy
