@@ -15,7 +15,7 @@ from core.models import StandingsTemplate
 from core.roles import Cap
 from core.standings_pdf.render import render_pdf, template_png, validate_box
 from core.standings_pdf.tables import standings_tables
-from core.web.nav import NextUrlMixin
+from core.web.nav import NextUrlMixin, append_next
 
 DEFAULT_BOX = (8, 18, 84, 74)
 COORDINATES = ("Left", "Top", "Width", "Height")
@@ -60,7 +60,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         if tables and mode in ("plain", "branded"):
             if mode == "branded" and not saved:
                 messages.error(request, "The tournament has no saved template.")
-                return redirect(request.path)
+                return redirect(append_next(request.path, ctx["next_url"]))
             options = {}
             if mode == "branded":
                 options = {"background": bytes(saved.background), "box": _fractions(saved.box)}
@@ -68,16 +68,15 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
                 document = render_pdf(self.tournament.name, tables, **options)
             except ValueError as exc:
                 messages.error(request, str(exc))
-            else:
-                label = (
-                    self.stage.name if self.stage else ("overall" if self.overall else "standings")
-                )
-                name = slugify(f"{self.league.abbrev}-{label}") or "standings"
-                return HttpResponse(
-                    document,
-                    content_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'},
-                )
+                # Leave the download address, so the editor's reload after a save shows the page.
+                return redirect(append_next(request.path, ctx["next_url"]))
+            label = self.stage.name if self.stage else ("overall" if self.overall else "standings")
+            name = slugify(f"{self.league.abbrev}-{label}") or "standings"
+            return HttpResponse(
+                document,
+                content_type="application/pdf",
+                headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'},
+            )
         ctx.update(
             saved=saved,
             tables=tables,

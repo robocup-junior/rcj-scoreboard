@@ -16,8 +16,8 @@
             <li>{{ table.title }} <span class="muted">· {{ table.rows|length }} row{{ table.rows|length|pluralize }}</span></li>
           {% endfor %}</ul>
           <div class="d-flex flex-wrap gap-2">
-            {% if saved %}<a class="btn btn-primary" data-branded href="?download=branded">Download with template</a>{% endif %}
-            <a class="btn {% if not saved %}btn-primary{% endif %}" href="?download=plain">Download plain PDF</a>
+            {% if saved %}<a class="btn btn-primary" data-branded href="{% querystring download='branded' %}">Download with template</a>{% endif %}
+            <a class="btn {% if not saved %}btn-primary{% endif %}" href="{% querystring download='plain' %}">Download plain PDF</a>
           </div>
           <p class="form-text mb-0">Long tables continue on a new sheet with the same headings and artwork.</p>
         {% else %}
@@ -50,7 +50,7 @@
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
               <button type="submit" class="btn btn-primary">Save template</button>
-              <a class="btn" href="{{ request.get_full_path }}">Discard changes</a>
+              <a class="btn" href="{{ request.path }}{% querystring download=None %}">Discard changes</a>
             </div>
           </fieldset>
           <div role="status" class="form-text" data-pdf-status></div>
