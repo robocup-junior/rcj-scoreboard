@@ -17,7 +17,8 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_CHOICES,
 )
 from rescue.maps import format as map_format
-from rescue.maps import line_route
+from rescue.maps import legacy_builder, line_route
+from rescue.maps import model as map_model
 from rescue.maps.format import MapFormatError
 from rescue.models import (
     MAP_STAGE_TYPES,
@@ -166,6 +167,11 @@ class _MapEditorForm(forms.ModelForm):
     """Save what a map builder posts: ``definition_json``, the ``rcj-rescue-map`` document the
     builder holds, with the size and name of the form's own fields on top."""
 
+    def _document(self, cleaned) -> dict:
+        """What the builder posted as a version 2 document (the current builders post the version 1
+        shape, :mod:`rescue.maps.legacy_builder`, which the editor core replaces)."""
+        return legacy_builder.from_old(cleaned["definition_json"], map_model.load(self.instance))
+
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
     )
@@ -223,7 +229,7 @@ class RescueMapEditorForm(_MapEditorForm):
         try:
             document = map_format.read(
                 {
-                    **cleaned["definition_json"],
+                    **self._document(cleaned),
                     "league": "line",
                     "name": cleaned["name"],
                     "size": {
@@ -321,7 +327,7 @@ class RescueMazeMapEditorForm(_MapEditorForm):
         try:
             document = map_format.read(
                 {
-                    **cleaned["definition_json"],
+                    **self._document(cleaned),
                     "league": "maze",
                     "name": cleaned["name"],
                     "size": {

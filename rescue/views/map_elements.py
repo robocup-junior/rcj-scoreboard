@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from rescue.elements.seeds import seed_types
 from rescue.judge.perfect import MaximumScoreError, maximum_score
+from rescue.maps import legacy_builder
 from rescue.maps.checks import RULES_TODO, check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
 from rescue.maps.path_checks import maze_path_problems
@@ -117,7 +118,7 @@ def _environment(stage, kind, document, rule_set, cards, locked) -> dict:
     attached, and where its rules are."""
     return {
         "league": kind,
-        "types": palette_types(kind, document),
+        "types": legacy_builder.old_types(palette_types(kind, document)),
         "ruleSet": rule_set is not None,
         "ruleSetName": rule_set.name if rule_set else "",
         "locked": locked,
@@ -131,7 +132,7 @@ def maze_builder_context(stage, document, *, locked) -> dict:
     rule_set, layout, graph, _why = _stage_rules(stage)
     cards = _maze_cards(stage, document, rule_set, layout, graph)
     return {
-        "map_document": document,
+        "map_document": legacy_builder.to_old(document),
         "builder_environment": _environment(stage, MAZE, document, rule_set, cards, locked),
         "cards": cards,
     }
@@ -149,7 +150,7 @@ def line_builder_context(stage, document, *, locked, user) -> dict:
     if rule_set is not None:
         choices.append({"id": palette.TAGGED, "label": f"Tagged for {rule_set.name}"})
     return {
-        "map_document": document,
+        "map_document": legacy_builder.to_old(document),
         "builder_environment": {
             **_environment(stage, LINE, document, rule_set, cards, locked),
             "tileSetMode": "tournament",
@@ -167,7 +168,11 @@ def line_builder_context(stage, document, *, locked, user) -> dict:
 def check_environment(stage, document) -> dict:
     """What the read-only grid of the course check page needs: the element types the map embeds, and
     for a Line map the designs its file carries."""
-    env = {"league": document["league"], "types": document["types"], "locked": True}
+    env = {
+        "league": document["league"],
+        "types": legacy_builder.old_types(document["types"]),
+        "locked": True,
+    }
     if document["league"] == LINE:
         env["designs"] = [
             palette.from_document(k, v) for k, v in document["tile_set"]["designs"].items()

@@ -29,6 +29,7 @@ from rescue.forms import (
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.maps import format as map_format
+from rescue.maps import legacy_builder
 from rescue.maps import model as map_model
 from rescue.maps.elements import LINE, MAZE
 from rescue.models import RescueMap, RescueRun
@@ -150,7 +151,7 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             stage=stage,
             map=course,
             maze=maze,
-            map_document=document,
+            map_document=legacy_builder.to_old(document),
             builder_environment=check_environment(stage, document),
         )
 
@@ -258,7 +259,9 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     def _elements_cards(self, request, stage, map_):
         raw = request.POST.get("definition_json") or ""
         try:
-            document = map_format.read(json.loads(raw))
+            document = map_format.read(
+                legacy_builder.from_old(json.loads(raw), map_model.load(map_))
+            )
             cards = map_cards(stage, document, MAZE if _is_maze_stage(stage) else LINE)
         except map_format.MapFormatError as exc:
             return HttpResponse(str(exc), status=400)

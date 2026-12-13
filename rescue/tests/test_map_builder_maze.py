@@ -191,7 +191,7 @@ def test_the_palette_is_the_maps_own_types_then_the_seeds_it_does_not_use(host_c
     _stage, map_, _url, resp = maze_page(host_client, tournament, stage=stage)
     ids = type_ids(resp)
     env = resp.context["builder_environment"]
-    assert ids[:2] == ["start", "floor_change"]  # the built-in types of the map
+    assert ids[0] == "start"  # the map's own types first; the floor change is the Tile tool's
     assert set(seed_types("maze")) <= set(ids) and len(ids) == len(set(ids))
     assert (env["league"], env["ruleSet"], env["locked"]) == ("maze", True, False)
     assert env["ruleSetName"].startswith("Rescue Maze 2026/2027")
@@ -204,7 +204,9 @@ def test_without_a_rule_set_the_same_palette_is_offered(host_client, tournament)
     RescueStageRules.objects.filter(stage=stage).delete()
     env = maze_page(host_client, tournament, stage=stage)[3].context["builder_environment"]
     assert (env["ruleSet"], env["ruleSetName"]) == (False, "")
-    assert {t["id"] for t in env["types"]} == set(BUILTIN_TYPES) | set(seed_types("maze"))
+    assert {t["id"] for t in env["types"]} == (set(BUILTIN_TYPES) | set(seed_types("maze"))) - {
+        "floor_change"
+    }
 
 
 def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_client, tournament):
