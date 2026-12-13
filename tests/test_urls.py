@@ -368,8 +368,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_MAPS_COPY)": {
         "rescue:stage_map_save_as",
     },
-    "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
-        "tournament:join_links",
+    "CapabilityRequiredMixin(SCREENS_MANAGE)": {
         "tournament:screens",
         "tournament:screen_create",
         "tournament:screen_edit",
@@ -380,6 +379,9 @@ EXPECTED_GATES = {
         "tournament:screen_config_create",
         "tournament:screen_config_edit",
         "tournament:screen_config_delete",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:join_links",
         "tournament:join_link_new",
         "tournament:join_link_edit",
         "tournament:contact_kinds",
