@@ -22,7 +22,8 @@ from core.forms.join import VolunteerForm, wish_choices
 from core.forms.referee_card import card_initial
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
-from core.people.applications import DETAILS, record_application, wished_roles
+from core.people.applications import DETAILS, WAITING, record_application, wished_roles
+from core.people.approval import Rejected
 from core.people.availability import day_picks
 from core.people.default_roles import grant_default_roles
 from core.people.models import Person
@@ -104,7 +105,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         it; when they are closed they still get their application page, with Retract application."""
         tournament, person = self.tournament, self.person
         status = person.status if person is not None else None
-        if status == Person.Status.APPLIED:
+        if status in WAITING:
             return self._render(volunteer_request=person)
         if status == Person.Status.APPROVED:
             if tournament.accepts_volunteer_requests or self.referee is not None:
@@ -152,7 +153,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def get_initial(self):
         user, person = self.request.user, self.person
-        if person is None or person.status == Person.Status.APPLIED:
+        if person is None or person.status in WAITING:
             return {"first_name": user.first_name, "last_name": user.last_name}
         # Asking again (after a decline, or changing an approved application) starts from what
         # they sent last time.
@@ -179,7 +180,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         )
         if kwargs.get("volunteer_request") is not None:
             kwargs["wishes"] = _wishes(kwargs["volunteer_request"])
-        if shown is not None and shown.status != Person.Status.APPLIED:
+        if shown is not None and shown.status not in WAITING:
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
         if person is not None and retractable(person):
@@ -201,7 +202,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         try:
             with transaction.atomic():
                 lock_tournament(tournament.pk)
-                if tournament.people.filter(user=user, status=Person.Status.APPLIED).exists():
+                if tournament.people.filter(user=user, status__in=WAITING).exists():
                     # A double submit: the first POST already left the application.
                     return redirect("tournament:volunteer_form", slug=tournament.slug)
                 person = record_application(
@@ -215,12 +216,15 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     referee_answers=form.referee_answers(),
                     availability=form.availability_picks(),
                 )
-                if person.status == Person.Status.APPLIED:
+                if person.status in WAITING:
                     notify_hosts(
                         tournament,
                         f"{person.full_name} asked to volunteer at {tournament.name}.",
                         exclude=user,
                     )
+        except Rejected as exc:
+            messages.error(self.request, str(exc))
+            return redirect("tournament:volunteer_form", slug=tournament.slug)
         except TournamentArchived as exc:
             return archived_response(self.request, exc.tournament)
         if person.status == Person.Status.APPROVED:

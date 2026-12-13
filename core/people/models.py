@@ -29,6 +29,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 from django_countries.fields import CountryField
 
+from core.people.approval_models import Side
 from core.roles import ROLES, Sport
 
 
@@ -103,6 +104,14 @@ class Role(models.Model):
         help_text="Warn when giving this role to someone with less English. Empty: no rule.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    acceptance_template = models.ForeignKey(
+        "core.MailTemplate",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The text an accepted volunteer gets for this role; empty: the default text.",
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
@@ -228,9 +237,10 @@ class Person(models.Model):
     """
 
     class Status(models.TextChoices):
-        APPLIED = "applied", "Applied"
-        APPROVED = "approved", "Approved"
-        DECLINED = "declined", "Declined"
+        APPLIED = "applied", "Waiting"
+        HELD = "held", "Held"
+        APPROVED = "approved", "Accepted"
+        DECLINED = "declined", "Rejected"
 
     class TShirt(models.TextChoices):
         XS = "xs", "XS"
@@ -400,6 +410,26 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    applied_late = models.BooleanField(
+        default=False, help_text="Applied after the tournament's application close date."
+    )
+    held_side = models.CharField(
+        max_length=13,
+        blank=True,
+        default="",
+        choices=Side.choices,
+        help_text="The side that approved this person, while they are Held.",
+    )
+    hold_until = models.DateTimeField(
+        null=True, blank=True, help_text="When a Held application is accepted if no one confirms."
+    )
+    vetoed_side = models.CharField(
+        max_length=13,
+        blank=True,
+        default="",
+        choices=Side.choices,
+        help_text="The side that vetoed this person; empty for a regular-mode veto.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

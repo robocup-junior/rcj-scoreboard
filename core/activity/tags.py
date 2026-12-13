@@ -223,6 +223,11 @@ TAGS: dict[str, Tags] = {
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
+    "core.ApplicationDecision": _none(SETUP, "a decision on one application"),
+    "core.PersonComment": _none(SETUP, "a comment on one application"),
+    "core.ApplicationDraft": _none(SETUP, "a partly filled application"),
+    "core.ApprovalGroup": _none(ACCESS, "an approver group is tournament-wide"),
+    "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver group"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "soccer.Match": Tags(
         GAMEPLAY,

@@ -18,6 +18,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.activity.audit import audit_context
@@ -26,6 +27,10 @@ from core.calendar.hours import day_label, tournament_days
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League, PendingToast
 from core.people.applications import (
+    GROUP,
+    HOST_OR_COMMITTEE,
+    PEER,
+    WAITING,
     decidable_applications,
     decider_kind,
     decision_defaults,
@@ -35,13 +40,16 @@ from core.people.applications import (
     prefilled_roles,
     shown_wishes,
 )
+from core.people.approval import Move, Refused, plan, record
+from core.people.approval_models import ApplicationDecision
+from core.people.approvers import approver_sides
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
 from core.people.referee_answers import answer_names, describe, keep_decided, may_see_answers
 from core.people.retract import application_email, markers_by_email
 from core.people.role_rules import role_warnings
-from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant, set_status
+from core.people.service import GENERAL_GROUP_LABEL, give_role, notify_grant
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.updates import keep_application
 from core.roles import SPORTS_ORDERED, Cap, Sport
@@ -59,10 +67,12 @@ from soccer.models import Referee
 
 logger = logging.getLogger(__name__)
 
+A = ApplicationDecision.Action
+
 TAB_STATUS = {
-    "waiting": Person.Status.APPLIED,
-    "approved": Person.Status.APPROVED,
-    "declined": Person.Status.DECLINED,
+    "waiting": WAITING,
+    "approved": (Person.Status.APPROVED,),
+    "declined": (Person.Status.DECLINED,),
 }
 
 
@@ -127,7 +137,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         )
 
     def _people(self, tab):
-        people = self.tournament.people.filter(status=TAB_STATUS[tab])
+        people = self.tournament.people.filter(status__in=TAB_STATUS[tab])
         if tab == "approved":
             # People who applied, and people an organizer added who sent a change since.
             people = people.filter(
@@ -326,13 +336,14 @@ class _ApplicationDeciderMixin(RoleRequiredMixin):
 
 
 class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, View):
-    """POST ``decision=approve|decline`` on one application the caller may decide.
+    """POST ``decision=approve|decline|lift`` on one application the caller may decide.
 
     ``approve`` with ``roles`` (role ids; ``roles_shown`` says the picker was posted, else the
     picker's pre-filled roles apply) approves a waiting applicant and gives the roles in one
-    step. ``decline`` declines a waiting applicant. Only roles the picker offered are given, and
-    the new ones are mailed once (Ruling W). An approved person is left as they are: their
-    updates are settled on their page.
+    step. In international mode it holds the application for the other side to confirm
+    (``core.people.approval``). ``decline`` vetoes a waiting or held applicant; ``lift`` lifts a
+    veto. Only roles the picker offered are given, and the new ones are mailed once (Ruling W).
+    An approved person is left as they are: their updates are settled on their page.
     """
 
     http_method_names = ["post"]
@@ -345,27 +356,40 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
 
     def _decide(self, request):
         decision = request.POST.get("decision")
-        if decision not in ("approve", "decline"):
+        if decision not in ("approve", "decline", "lift"):
             return self._back()
         newly = []
-        with transaction.atomic():
-            lock_tournament(self.tournament.pk)
-            # A double click, or a second decider at the same moment, finds it decided.
-            person = Person.objects.select_for_update().filter(pk=self.target.pk).first()
-            if person is None or person.status != Person.Status.APPLIED:
-                person = None
-            elif decision == "approve":
-                newly = self._approve(person)
-            else:
-                set_status(person, Person.Status.DECLINED, by=request.user)
-        if person is None:
-            messages.info(
-                request, f"The application from {self.target.full_name} was already decided."
-            )
+        try:
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                # A double click, or a second decider at the same moment, finds it decided.
+                person = Person.objects.select_for_update().filter(pk=self.target.pk).first()
+                if person is None:
+                    raise Refused(
+                        f"The application from {self.target.full_name} was already decided."
+                    )
+                move = self._plan(person, decision)
+                warnings = []
+                if move.status == Person.Status.APPROVED:
+                    newly = self._approve(person)
+                    warnings = role_warnings(person, newly)
+                record(person, move, actor=request.user, warnings=warnings)
+        except Refused as exc:
+            messages.info(request, str(exc))
             return self._back()
-        if decision == "decline":
-            self._notify_denied(person)
+        if move.action == A.VETO:
             messages.info(request, f"Declined the application from {person.full_name}.")
+            return self._back()
+        if move.action == A.LIFT_VETO:
+            messages.info(request, f"Lifted the veto on the application from {person.full_name}.")
+            return self._back()
+        if move.status == Person.Status.HELD:
+            messages.info(
+                request,
+                f"Approved {person.full_name} for now. A volunteer of the other side has "
+                f"{self.tournament.approval_hold_hours} hours to confirm it; otherwise it is "
+                "accepted when the hold runs out.",
+            )
             return self._back()
         referee = (
             person.offers_to_referee
@@ -384,9 +408,34 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             f"Approved {person.full_name}: now a volunteer"
             + (" and a referee." if referee else "."),
         )
-        for text in role_warnings(person, newly):
+        for text in warnings:
             messages.warning(request, text)
         return self._back()
+
+    def _plan(self, person, decision) -> Move:
+        """The move this decision makes on ``person`` (``core.people.approval.plan``)."""
+        user, tournament = self.request.user, self.tournament
+        approver = self.decider in (HOST_OR_COMMITTEE, GROUP)
+        if decision == "approve":
+            action = A.PEER_APPROVE if self.decider == PEER else A.APPROVE
+        else:
+            action = A.VETO if decision == "decline" else A.LIFT_VETO
+        last = (
+            ApplicationDecision.objects.filter(person=person, action=A.APPROVE)
+            .order_by("-id")
+            .first()
+        )
+        return plan(
+            person,
+            action,
+            mode=tournament.approval_mode,
+            sides=approver_sides(user, tournament, self.staff, person) if approver else frozenset(),
+            peer=self.decider == PEER,
+            approver=approver,
+            same_user=last is not None and last.actor_id == user.pk,
+            now=timezone.now(),
+            hold_hours=tournament.approval_hold_hours,
+        )
 
     def _approve(self, person):
         """Approve ``person`` and give the picked roles; returns the roles newly given."""
@@ -452,23 +501,4 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 f"Your request to volunteer at {tournament.name} was approved, and you are "
                 f"{detail}\n{destination}\n"
             ),
-        )
-
-    def _notify_denied(self, person):
-        tournament = self.tournament
-        body = f"Your request to volunteer at {tournament.name} was declined.\n"
-        if tournament.accepts_volunteer_requests:
-            # The same offer the volunteer page makes after a decline.
-            volunteer_url = self.request.build_absolute_uri(
-                reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
-            )
-            body += f"You can send a new request here:\n{volunteer_url}\n"
-        else:
-            body += "Contact the organizers for details.\n"
-        _notify_requester(
-            person,
-            level=PendingToast.Level.WARNING,
-            text=_decision_toast_text(tournament, Person.Status.DECLINED),
-            subject=f"Volunteer request declined: {tournament.name}",
-            body=body,
         )

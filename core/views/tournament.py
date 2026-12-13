@@ -32,9 +32,8 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
-from core.people.applications import decidable_count, decidable_requests
+from core.people.applications import WAITING, decidable_count, decidable_requests
 from core.people.join_links import shown_join_links
-from core.people.models import Person
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
@@ -111,7 +110,7 @@ class HomeView(TemplateView):
         ctx["interview_todo"] = interview_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
-            user.person_records.filter(status=Person.Status.APPLIED)
+            user.person_records.filter(status__in=WAITING)
             .select_related("tournament")
             .order_by("-applied_at")
         )
@@ -295,7 +294,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
         tasks["pending_request"] = user.person_records.filter(
-            tournament=tournament, status=Person.Status.APPLIED
+            tournament=tournament, status__in=WAITING
         ).exists()
         return tasks
 

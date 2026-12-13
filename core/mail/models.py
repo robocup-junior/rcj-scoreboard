@@ -380,6 +380,14 @@ class MailTemplate(models.Model):
 
     class Purpose(models.TextChoices):
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
+        APPLICATION_RECEIVED = "application_received", "Application received"
+        APPROVAL_WAITING = "approval_waiting", "Waiting for the other side"
+        ACCEPTED = "accepted", "Accepted"
+        ROLE_ASSIGNED = "role_assigned", "Role assigned"
+        REJECTED = "rejected", "Rejected"
+        PENDING_APPROVALS = "pending_approvals", "Pending approvals"
+        NEW_COMMENT = "new_comment", "New comment"
+        DRAFT_REMINDER = "draft_reminder", "Draft reminder"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

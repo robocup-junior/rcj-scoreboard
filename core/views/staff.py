@@ -12,9 +12,8 @@ from django.views.generic import TemplateView, View
 from core.archive import TournamentArchived, lock_tournament
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import TodoDismissal
-from core.people.applications import SENTENCES, _role_names, join_summary, link_sports
+from core.people.applications import SENTENCES, WAITING, _role_names, join_summary, link_sports
 from core.people.join_links import ensure_default_join_links
-from core.people.models import Person
 from core.people.slot_manager import NoJoinLinksMixin
 from core.roles import Cap
 from core.views.join import join_link_context, join_links, link_role_groups
@@ -78,7 +77,7 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
             "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
             "tournament": tournament,
-            "pending_requests": tournament.people.filter(status=Person.Status.APPLIED).count(),
+            "pending_requests": tournament.people.filter(status__in=WAITING).count(),
         }
 
 

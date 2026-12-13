@@ -29,7 +29,8 @@ from core.models import (
     TournamentMembership,
     normalize_join_code,
 )
-from core.people.applications import record_application
+from core.people.applications import WAITING, record_application
+from core.people.approval import Rejected
 from core.people.default_roles import (
     HOST_ADDED,
     RoleTick,
@@ -211,7 +212,7 @@ class JoinView(FormView):
     def pending_request(self) -> Person | None:
         """The caller's waiting application here, if any."""
         return (
-            self.tournament.people.filter(user=self.request.user, status=Person.Status.APPLIED)
+            self.tournament.people.filter(user=self.request.user, status__in=WAITING)
             .select_related("join_link")
             .first()
         )
@@ -255,7 +256,7 @@ class JoinView(FormView):
                         + ("as a referee." if referee else "as a volunteer."),
                         exclude=user,
                     )
-                elif tournament.people.filter(user=user, status=Person.Status.APPLIED).exists():
+                elif tournament.people.filter(user=user, status__in=WAITING).exists():
                     # A double submit: the first POST already left the application.
                     return redirect("core:join_code", code=link.code)
                 else:
@@ -274,6 +275,9 @@ class JoinView(FormView):
                             f"through the link {link.label!r}.",
                             exclude=user,
                         )
+        except Rejected as exc:
+            messages.error(self.request, str(exc))
+            return redirect("core:join_code", code=link.code)
         except TournamentArchived:
             return render(self.request, "join/invalid.html", status=404)
         except IntegrityError:

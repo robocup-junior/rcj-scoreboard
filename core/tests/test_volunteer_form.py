@@ -298,26 +298,22 @@ class TestStatus:
         assert response.context["approved_request"] == req
         assert b'name="first_name"' in response.content
 
-    def test_declined_person_reapplies(self, client, volunteer, public_tournament, runner):
-        person = make_applicant(
+    def test_declined_person_cannot_apply_again(self, client, volunteer, public_tournament, runner):
+        make_applicant(
             tournament=public_tournament,
             user=volunteer,
             status="declined",
             decided_by=UserFactory(),
         )
-        response = client.get(volunteer_url(public_tournament))
-        assert b"declined your request" in response.content
-        assert b"You can send a new one" in response.content
-        assert b'name="first_name"' in response.content
-        client.post(
+        response = client.post(
             volunteer_url(public_tournament),
             _payload(**wishes(runner), available_days=[_day(public_tournament, 1)]),
+            follow=True,
         )
-        # Asking again puts the same person back on the wait list, with what they sent now.
+        # The organizers' decision stands: no new application is made.
+        assert b"Contact the organizers" in response.content
         [person] = Person.objects.filter(user=volunteer)
-        assert (person.status, person.decided_by, person.decided_at) == ("applied", None, None)
-        assert person.preferred_roles == [{"rank": 1, "role_name": "Runner", "league": None}]
-        assert _stored_days(person) == [_day(public_tournament, 1)]
+        assert person.status == "declined"
 
     def test_asking_again_prefills_the_last_wishes_and_details(
         self, client, volunteer, public_tournament, runner
@@ -358,7 +354,6 @@ class TestStatus:
         response = client.get(volunteer_url(public_tournament))
         assert response.status_code == 404
         assert b"declined your request" in response.content
-        assert b"You can send a new one" not in response.content
 
     def test_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_are_closed(
         self, client, volunteer, public_tournament

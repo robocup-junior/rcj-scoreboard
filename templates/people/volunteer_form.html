@@ -72,7 +72,6 @@
       <div class="alert alert-warning" role="status">
         The organizers declined your request of
         {{ denied_request.applied_at|date:"Y-m-d" }}.
-        {% if form %}You can send a new one.{% endif %}
       </div>
       {% endtimezone %}
     {% endif %}

@@ -232,7 +232,8 @@ def has_application_page(user, slug, is_referee) -> bool:
     tournament = person.tournament
     if person.status == Person.Status.APPROVED:
         return tournament.is_public and not tournament.is_archived
-    return person.status == Person.Status.APPLIED or tournament.accepts_volunteer_requests
+    waiting = person.status in (Person.Status.APPLIED, Person.Status.HELD)
+    return waiting or tournament.accepts_volunteer_requests
 
 
 def _tournament_context(user, slug, is_region_admin, request, match):

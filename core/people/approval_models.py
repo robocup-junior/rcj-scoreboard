@@ -1,0 +1,143 @@
+"""Volunteer application flow: the approval sides, decision records, comments, drafts and the
+approver groups (issue #686, shapes 1 and 8)."""
+
+from django.conf import settings
+from django.db import models
+
+
+class Side(models.TextChoices):
+    """The side of an international approval: the local organizers or the international ones."""
+
+    LOCAL = "local", "Local"
+    INTERNATIONAL = "international", "International"
+
+
+class ApprovalMode(models.TextChoices):
+    """Regular: one approval accepts. International: an approval holds until the other side
+    confirms, or the hold runs out."""
+
+    REGULAR = "regular", "Regular"
+    INTERNATIONAL = "international", "International"
+
+
+class ApplicationDecision(models.Model):
+    """One step of an application's approval: who did what, and the roles' warnings then."""
+
+    class Action(models.TextChoices):
+        APPROVE = "approve", "Approved"
+        CONFIRM = "confirm", "Confirmed"
+        PEER_APPROVE = "peer_approve", "Approved by a volunteer"
+        VETO = "veto", "Vetoed"
+        LIFT_VETO = "lift_veto", "Veto lifted"
+        HOLD_EXPIRED = "hold_expired", "Hold expired"
+
+    class NoticeState(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SENT = "sent", "Sent"
+        SKIPPED = "skipped", "Skipped"
+        CANCELLED = "cancelled", "Cancelled"
+
+    person = models.ForeignKey(
+        "core.Person", on_delete=models.CASCADE, related_name="application_decisions"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    action = models.CharField(max_length=12, choices=Action.choices)
+    side = models.CharField(max_length=13, blank=True, default="", choices=Side.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    warnings = models.JSONField(default=list, blank=True)
+    notice_state = models.CharField(
+        max_length=9, blank=True, default="", choices=NoticeState.choices
+    )
+    notice_sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["person", "action"])]
+
+    def __str__(self) -> str:
+        return f"{self.action} on person {self.person_id}"
+
+
+class PersonComment(models.Model):
+    """A comment on an application, seen by the approvers of its visibility."""
+
+    class Visibility(models.TextChoices):
+        SHARED = "shared", "All approvers"
+        LOCAL = "local", "Local approvers"
+        INTERNATIONAL = "international", "International approvers"
+
+    person = models.ForeignKey("core.Person", on_delete=models.CASCADE, related_name="comments")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    body = models.TextField(max_length=2000)
+    visibility = models.CharField(
+        max_length=13, choices=Visibility.choices, default=Visibility.SHARED
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self) -> str:
+        return f"Comment on person {self.person_id}"
+
+
+class ApplicationDraft(models.Model):
+    """What a volunteer typed on the volunteer form but has not sent yet: one per volunteer."""
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="application_drafts"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="application_drafts"
+    )
+    data = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_reminded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "user"], name="core_application_draft_one_per_user"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"Draft of user {self.user_id} in tournament {self.tournament_id}"
+
+
+class ApprovalGroup(models.Model):
+    """A named group of volunteers who approve the applications of one side."""
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="approval_groups"
+    )
+    name = models.CharField(max_length=60)
+    side = models.CharField(max_length=13, choices=Side.choices, default=Side.LOCAL)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["tournament", "name"], name="core_approval_group_name")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class ApprovalGroupMember(models.Model):
+    group = models.ForeignKey(ApprovalGroup, on_delete=models.CASCADE, related_name="members")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="approval_groups"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["group", "user"], name="core_approval_group_member")
+        ]
+
+    def __str__(self) -> str:
+        return f"User {self.user_id} in group {self.group_id}"

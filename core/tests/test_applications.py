@@ -16,6 +16,7 @@ from django.utils import timezone
 from core.models import JoinLink, PendingToast, PersonAvailability, RoleAssignment
 from core.people import applications
 from core.people.applications import record_application
+from core.people.approval_models import ApplicationDecision
 from core.people.availability import save_days
 from core.people.default_roles import default_roles_for
 from core.people.models import REFEREE_WISH, Person
@@ -337,9 +338,8 @@ def test_a_referee_wish_naming_no_league_makes_them_a_referee_of_every_soccer_le
     assert rows == {(pk, True) for pk in soccer}
 
 
-@pytest.mark.parametrize("decision", ["approve", "decline"])
-def test_deciding_an_applicant_whose_account_was_deleted_mails_their_email(
-    host_client, tournament, decision
+def test_approving_an_applicant_whose_account_was_deleted_mails_their_email(
+    host_client, tournament
 ):
     """I5: the decision is saved and said by mail; there is no account for a toast."""
     person = make_applicant(tournament=tournament, user=UserFactory(email="gone@example.test"))
@@ -347,11 +347,11 @@ def test_deciding_an_applicant_whose_account_was_deleted_mails_their_email(
     person.refresh_from_db()
     assert person.user_id is None
 
-    response = _decide(host_client, person, decision=decision)
+    response = _decide(host_client, person, decision="approve")
 
     assert response.status_code == 302
     person.refresh_from_db()
-    assert person.status == ("approved" if decision == "approve" else "declined")
+    assert person.status == "approved"
     assert not PendingToast.objects.exists()
     assert any(m.to == ["gone@example.test"] for m in mail.outbox)
 
@@ -657,7 +657,7 @@ class TestDecide:
     def test_a_double_click_approves_once(self, host_client, tournament, req):
         host_client.post(_decide_url(req), {"decision": "approve"})
         response = host_client.post(_decide_url(req), {"decision": "approve"}, follow=True)
-        assert b"was already decided" in response.content
+        assert b"already decided" in response.content
         assert Referee.objects.filter(person__user=req.user).count() == 1
         assert len(_approval_mails()) == 1
         assert PendingToast.objects.filter(recipient=req.user).count() == 1
@@ -681,7 +681,7 @@ class TestDecide:
         assert not Referee.objects.exists()
         assert not mail.outbox
 
-    def test_deny_creates_nothing_and_tells_the_requester(self, host_client, host, tournament, req):
+    def test_decline_decides_and_sends_no_mail(self, host_client, host, tournament, req):
         response = host_client.post(_decide_url(req), {"decision": "decline"})
         assert response["Location"] == reverse(
             "tournament:applications", kwargs={"slug": tournament.slug}
@@ -691,77 +691,36 @@ class TestDecide:
         assert req.decided_at is not None
         assert not Referee.objects.exists()
         assert not RoleAssignment.objects.filter(person=req).exists()
-        assert PendingToast.objects.get(recipient=req.user).level == "warning"
-        [message] = mail.outbox
-        assert message.to == ["grace@example.test"]
-        assert "declined" in message.subject
+        assert not PendingToast.objects.filter(recipient=req.user).exists()
+        assert not mail.outbox
+        [decision] = req.application_decisions.all()
+        assert decision.action == ApplicationDecision.Action.VETO
+        assert decision.notice_state == ApplicationDecision.NoticeState.PENDING
 
-    def test_the_denial_email_invites_a_new_request(self, host_client, public_tournament):
-        req = make_applicant(
-            tournament=public_tournament, user=UserFactory(email="grace@example.test")
-        )
-        host_client.post(_decide_url(req), {"decision": "decline"})
-        [message] = mail.outbox
-        assert "send a new request" in message.body
-        assert f"http://testserver{_form_url(public_tournament)}" in message.body
-
-    def test_the_denial_email_has_no_link_once_requests_are_closed(
-        self, host_client, public_tournament
-    ):
-        req = make_applicant(
-            tournament=public_tournament, user=UserFactory(email="grace@example.test")
-        )
-        public_tournament.accept_volunteer_requests = False
-        public_tournament.save()
-        host_client.post(_decide_url(req), {"decision": "decline"})
-        [message] = mail.outbox
-        assert "send a new request" not in message.body
-        assert _form_url(public_tournament) not in message.body
-        assert "Contact the organizers" in message.body
-
-    @pytest.mark.parametrize(
-        ("decision", "toast", "inline"),
-        [
-            ("decline", "was declined.", "declined your request"),
-            ("approve", "You are now a referee", "approved your request"),
-        ],
-    )
-    def test_the_status_page_shows_the_decision_once(
-        self, host_client, public_tournament, decision, toast, inline
-    ):
+    def test_the_status_page_shows_the_decision_once(self, host_client, public_tournament):
         user = UserFactory()
         req = make_applicant(tournament=public_tournament, user=user)
-        host_client.post(_decide_url(req), {"decision": decision})
+        host_client.post(_decide_url(req), {"decision": "approve"})
         requester = Client()
         requester.force_login(user)
         html = requester.get(_form_url(public_tournament)).content.decode()
-        assert inline in html
-        assert toast not in html
+        assert "approved your request" in html
+        assert "You are now a referee" not in html
         # Consumed by the page, so it does not pop up on the next one either.
-        assert toast not in requester.get(reverse("core:home")).content.decode()
+        assert "You are now a referee" not in requester.get(reverse("core:home")).content.decode()
 
-    def test_the_decision_toast_still_shows_on_other_pages(self, host_client, public_tournament):
-        user = UserFactory()
-        req = make_applicant(tournament=public_tournament, user=user)
-        host_client.post(_decide_url(req), {"decision": "decline"})
-        requester = Client()
-        requester.force_login(user)
-        html = requester.get(reverse("core:home")).content.decode()
-        assert f"Your request to volunteer at {public_tournament.name} was declined." in html
-
-    @pytest.mark.parametrize("decision", ["approve", "decline"])
-    def test_a_mail_outage_is_logged_not_raised(
-        self, host_client, tournament, req, monkeypatch, caplog, decision
+    def test_an_approval_mail_outage_is_logged_not_raised(
+        self, host_client, tournament, req, monkeypatch, caplog
     ):
         def dead_send_mail(**_kwargs):
             raise OSError("simulated outage")
 
         monkeypatch.setattr(application_views, "send_mail", dead_send_mail)
         with caplog.at_level(logging.WARNING, logger="core.views.applications"):
-            response = host_client.post(_decide_url(req), {"decision": decision})
+            response = host_client.post(_decide_url(req), {"decision": "approve"})
         assert response.status_code == 302
         req.refresh_from_db()
-        assert req.status == {"approve": "approved", "decline": "declined"}[decision]
+        assert req.status == "approved"
         assert PendingToast.objects.filter(recipient=req.user).exists()
         assert any("simulated outage" in r.getMessage() for r in caplog.records)
 

@@ -163,6 +163,13 @@ from core.notifications.models import (  # noqa: E402
     ReminderRule,
     TeamFollow,
 )
+from core.people.approval_models import (  # noqa: E402
+    ApplicationDecision,
+    ApplicationDraft,
+    ApprovalGroup,
+    ApprovalGroupMember,
+    PersonComment,
+)
 from core.people.models import (  # noqa: E402
     ApplicationMarker,
     Person,
@@ -227,6 +234,11 @@ audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament", m2m_fields={"leagues"})
 audit_register(PersonAvailability, tournament="person__tournament")
+audit_register(ApplicationDecision, tournament="person__tournament")
+audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
+audit_register(ApprovalGroup, tournament="tournament")
+audit_register(ApprovalGroupMember, tournament="group__tournament")
+audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
 # The marker of a deleted application: its reason is masked like a person's notes.
 audit_register(
     ApplicationMarker,

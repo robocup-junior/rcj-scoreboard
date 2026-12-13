@@ -25,6 +25,9 @@ from django.utils import timezone
 
 from core.calendar.hours import day_label
 from core.models import Tournament
+from core.models.hours import tournament_tz
+from core.people.approval import Rejected
+from core.people.approval_models import ApprovalGroupMember
 from core.people.availability import (
     availability_blocks,
     availability_problems,
@@ -46,13 +49,16 @@ from core.roles import ROLES, Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
 PEER = "peer"
+GROUP = "group"
 
 #: Approved, and their wishes or join link changed since the last decision.
 CHANGED = Q(status=Person.Status.APPROVED, wishes_changed_at__isnull=False) & (
     Q(decided_at__isnull=True) | Q(wishes_changed_at__gt=F("decided_at"))
 )
+#: The statuses a decider still acts on: waiting, or held for the other side to confirm.
+WAITING = (Person.Status.APPLIED, Person.Status.HELD)
 #: Every application a decider still has to act on (the sidebar badge).
-AWAITING = Q(status=Person.Status.APPLIED) | CHANGED
+AWAITING = Q(status__in=WAITING) | CHANGED
 
 
 def wishes_changed(person) -> bool:
@@ -66,7 +72,7 @@ def wishes_changed(person) -> bool:
 
 def awaits_decision(person) -> bool:
     """:data:`AWAITING` for one person."""
-    return person.status == Person.Status.APPLIED or wishes_changed(person)
+    return person.status in WAITING or wishes_changed(person)
 
 
 def shown_wishes(person) -> list[dict]:
@@ -80,12 +86,15 @@ def shown_wishes(person) -> list[dict]:
 
 
 def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None:
-    """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``applicant``.
-    ``peer`` answers :func:`peer_sports` when a caller deciding many asks it once (a callable)."""
+    """``HOST_OR_COMMITTEE``, ``GROUP``, ``PEER`` or ``None``: how ``user`` may decide
+    ``applicant``. ``peer`` answers :func:`peer_sports` when a caller deciding many asks it once
+    (a callable)."""
     if not user.is_authenticated or user.pk == applicant.user_id:
         return None
     if Cap.TOURNAMENT_SETTINGS in staff.caps() or _committee_decides(staff, applicant):
         return HOST_OR_COMMITTEE
+    if ApprovalGroupMember.objects.filter(group__tournament=tournament, user=user).exists():
+        return GROUP
     sports = peer() if peer is not None else peer_sports(user, tournament)
     if sports & applicant.wished_sports():
         return PEER
@@ -148,8 +157,13 @@ def person_in_scope(staff, person) -> bool:
 
 def peer_roles(user, tournament):
     """The roles of a sport ``user`` holds as an approved volunteer of ``tournament``, when the
-    tournament lets volunteers decide: what they decide for and may give (Ruling AW)."""
+    tournament lets volunteers decide, from its ``peer_approval_from`` date: what they decide for
+    and may give (Ruling AW)."""
     if not user.is_authenticated or not tournament.volunteers_may_decide_requests:
+        return Role.objects.none()
+    if tournament.peer_approval_from and (
+        timezone.localdate(timezone=tournament_tz(tournament)) < tournament.peer_approval_from
+    ):
         return Role.objects.none()
     return (
         Role.objects.filter(
@@ -215,7 +229,7 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
         person.referee_updated = person.pk in referee_updated
         person.note_unread = note_unread(person)
         person.updated = person.wishes_changed or person.referee_updated or person.note_unread
-        person.awaits_decision = person.status == Person.Status.APPLIED
+        person.awaits_decision = person.status in WAITING
     add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
     return people
 
@@ -226,7 +240,7 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
         user,
         tournament,
         staff,
-        tournament.people.filter(status=Person.Status.APPLIED).order_by("applied_at", "id"),
+        tournament.people.filter(status__in=WAITING).order_by("applied_at", "id"),
     )
 
 
@@ -450,6 +464,11 @@ def record_application(
             user=user,
             email="" if taken else email,
             status=Person.Status.APPLIED,
+        )
+    if person.status == Person.Status.DECLINED:
+        raise Rejected(
+            "The organizers declined your earlier application to volunteer at this tournament, "
+            "so it can't be sent again. Contact the organizers."
         )
     if person.status == Person.Status.APPROVED:
         before = _application_state(person)

@@ -73,6 +73,7 @@ WRITERS: dict[str, str] = {
     "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
     "core.TeamEventUser": "tournament:team_event_create",
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
+    "core.ApplicationDecision": "tournament:application_decide",  # the decide view records it
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_create",
@@ -118,7 +119,12 @@ ADMIN_ONLY: dict[str, str] = {
 
 #: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the wave-3 task that removes the
 #: gap). Expected failures until that task lands.
-PENDING: dict[str, tuple[str, str]] = {}
+PENDING: dict[str, tuple[str, str]] = {
+    "core.ApplicationDraft": ("new in #686", "#686 Part B: the draft screen"),
+    "core.PersonComment": ("new in #686", "#686 Part B: the comments screen"),
+    "core.ApprovalGroup": ("new in #686", "#686 Part B: the approver group screen"),
+    "core.ApprovalGroupMember": ("new in #686", "#686 Part B: the approver group screen"),
+}
 
 #: "Model.field" -> shown in at least one template (DBONLY.md (b)).
 SHOWN_FIELDS = (
