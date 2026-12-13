@@ -1,0 +1,240 @@
+"""The element type (spec D61 to D64): what a map file embeds, what the element library stores.
+
+One pure module, used by the map format, the library pages and the public builder::
+
+    {"id": "cognitive", "name": "Cognitive target", "group": "Maze victims 2027", "league": "maze",
+     "icon": {"kind": "svg" | "text", "value": "..."} | None,
+     "placement": "icon" | "fill" | "wall" | "corner",
+     "colour": "#111827",
+     "link": {"input": "in_victims", "values": {"type": "other"}} | None,
+     "effects": {"no_entry": false, "ends_stretch": false},
+     "fields": [{"key", "label", "kind": "text" | "number" | "tick" | "choice" | "rings",
+                 "show_on_map": false, ...}],
+     "source": "library:cognitive" | "tournament:12" | "builtin" | "", "hash": ""}
+
+``link`` names the rule set input a placement feeds (``values``: the field values the type fixes);
+None: a map-only type. ``effects`` are what the algorithms read (:data:`EFFECTS`); a name this site
+does not know is kept as it is. ``fields`` are the hand fields of a placement (the linked input's own
+map-side fields appear in the builder without being listed here); a field of a kind this site does
+not know is kept and shown read only. :func:`validate_type` canonicalizes (the same type always gives
+the same dict, so it hashes and round-trips) and refuses what breaks the shape with a plain sentence.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+
+PLACEMENTS = ("icon", "fill", "wall", "corner")
+LEAGUES = ("line", "maze", "")
+#: Effects the algorithms read: name -> what it does, in the words of the type form's checkbox.
+EFFECTS = {
+    "no_entry": "Robot may not enter (counts as walled all round)",
+    "ends_stretch": "Ends a stretch (the route is cut into stretches here)",
+}
+FIELD_KINDS = ("text", "number", "tick", "choice", "rings")
+ICON_KINDS = ("svg", "text")
+BUILTIN_SOURCE = "builtin"
+
+MAX_TEXT, MAX_LIST, MAX_FIELDS, MAX_SVG = 200, 64, 24, 20_000
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,59}$")
+_COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_UNSAFE_SVG = re.compile(
+    r"<\s*(script|foreignObject|iframe)|javascript:|\son\w+\s*=|href\s*=\s*[\"']?https?:", re.I
+)
+
+
+class ElementTypeError(ValueError):
+    """The element type breaks the schema; the message is a plain sentence."""
+
+
+def _text(value, what, *, empty=False, limit=MAX_TEXT):
+    if not isinstance(value, str) or len(value) > limit or (not value and not empty):
+        raise ElementTypeError(f"{what} must be text of at most {limit} characters.")
+    return value
+
+
+def _scalar(value) -> bool:
+    return value is None or (
+        isinstance(value, (bool, int, float, str))
+        and (not isinstance(value, str) or len(value) <= MAX_TEXT)
+        and (not isinstance(value, float) or value == value)
+    )
+
+
+def _number(value, what):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        raise ElementTypeError(f"{what} must be a number.")
+    return value
+
+
+def _icon(value, where):
+    if value is None:
+        return None
+    if not isinstance(value, dict) or value.get("kind") not in ICON_KINDS:
+        raise ElementTypeError(f"{where}: the icon is svg or text.")
+    text = _text(value.get("value"), f"{where}: the icon", empty=False, limit=MAX_SVG)
+    if value["kind"] == "svg" and _UNSAFE_SVG.search(text):
+        raise ElementTypeError(f"{where}: the icon may not hold scripts, events or links.")
+    return {"kind": value["kind"], "value": text}
+
+
+def _link(value, where):
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get("input"), str) or not value["input"]:
+        raise ElementTypeError(f"{where}: a link needs the id of a rule set input.")
+    values = value.get("values") or {}
+    if not isinstance(values, dict) or not all(
+        isinstance(k, str) and _scalar(v) for k, v in values.items()
+    ):
+        raise ElementTypeError(f"{where}: the values a link fixes must be plain values by field.")
+    _text(value["input"], f"{where}: the input", limit=60)
+    return {"input": value["input"], "values": dict(sorted(values.items()))}
+
+
+def _effects(value, where):
+    raw = {} if value is None else value
+    if not isinstance(raw, dict) or not all(
+        isinstance(k, str) and isinstance(v, bool) for k, v in raw.items()
+    ):
+        raise ElementTypeError(f"{where}: effects are yes or no by name.")
+    return {**dict.fromkeys(EFFECTS, False), **dict(sorted(raw.items()))}
+
+
+def _rings(value, where):
+    if (
+        not isinstance(value, dict)
+        or not isinstance(value.get("colours"), dict)
+        or not isinstance(value.get("states"), dict)
+        or not value["colours"]
+    ):
+        raise ElementTypeError(f"{where}: rings need colours and states to read a state from.")
+    colours = {str(k): int(_number(v, where)) for k, v in value["colours"].items()}
+    states = {str(k): int(_number(v, where)) for k, v in value["states"].items()}
+    return {
+        "colours": colours,
+        "states": states,
+        "other": _text(value.get("other", ""), f"{where}: other", empty=True),
+        "count": int(_number(value.get("count", 5), where)),
+    }
+
+
+def _field(raw, n, type_id):
+    where = f"Type {type_id}: field {n}"
+    if (
+        not isinstance(raw, dict)
+        or not isinstance(raw.get("key"), str)
+        or not _ID.match(raw["key"])
+    ):
+        raise ElementTypeError(f"{where} needs a key that is a plain word.")
+    kind = raw.get("kind")
+    if not isinstance(kind, str) or not kind:
+        raise ElementTypeError(f"{where} needs a kind.")
+    out = {
+        "key": raw["key"],
+        "label": _text(raw.get("label", raw["key"]), f"{where}: the label"),
+        "kind": kind,
+        "show_on_map": bool(raw.get("show_on_map")),
+    }
+    if kind == "choice":
+        options = raw.get("options")
+        if (
+            not isinstance(options, list)
+            or not options
+            or len(options) > MAX_LIST
+            or not all(isinstance(o, str) and o for o in options)
+        ):
+            raise ElementTypeError(f"{where}: a choice needs a short list of options.")
+        out["options"] = list(options)
+    elif kind == "number":
+        for bound in ("min", "max"):
+            if raw.get(bound) is not None:
+                out[bound] = _number(raw[bound], f"{where}: {bound}")
+    elif kind == "rings":
+        out["rings"] = _rings(raw.get("rings"), where)
+        if raw.get("decides") is not None:
+            out["decides"] = _text(raw["decides"], f"{where}: decides", limit=60)
+    elif kind not in FIELD_KINDS:  # a kind this site lacks is kept as it is, shown read only
+        out.update({k: v for k, v in raw.items() if k not in out and _scalar(v)})
+    return out
+
+
+def validate_type(t) -> dict:
+    """``t`` as a canonical element type, or :class:`ElementTypeError`. Unknown field kinds and
+    effects are kept; the placement, link and shapes of the parts are checked."""
+    if not isinstance(t, dict):
+        raise ElementTypeError("An element type must be an object.")
+    id_ = t.get("id")
+    if not isinstance(id_, str) or not _ID.match(id_):
+        raise ElementTypeError("An element type needs an id that is a plain word.")
+    where = f"Type {id_}"
+    if t.get("placement") not in PLACEMENTS:
+        raise ElementTypeError(f"{where}: the placement must be one of {', '.join(PLACEMENTS)}.")
+    league = t.get("league", "")
+    if league not in LEAGUES:
+        raise ElementTypeError(f"{where}: the league must be line or maze (or empty).")
+    colour = t.get("colour", "#6b7280")
+    if not isinstance(colour, str) or not _COLOUR.match(colour):
+        raise ElementTypeError(f"{where}: the colour must look like #1a2b3c.")
+    fields = t.get("fields") or []
+    if not isinstance(fields, list) or len(fields) > MAX_FIELDS:
+        raise ElementTypeError(f"{where}: fields must be a list of at most {MAX_FIELDS}.")
+    clean_fields = [_field(f, n, id_) for n, f in enumerate(fields, 1)]
+    if len({f["key"] for f in clean_fields}) != len(clean_fields):
+        raise ElementTypeError(f"{where}: two fields have the same key.")
+    return {
+        "id": id_,
+        "name": _text(t.get("name"), f"{where}: the name"),
+        "group": _text(t.get("group", ""), f"{where}: the group", empty=True),
+        "league": league,
+        "icon": _icon(t.get("icon"), where),
+        "placement": t["placement"],
+        "colour": colour.lower(),
+        "link": _link(t.get("link"), where),
+        "effects": _effects(t.get("effects"), where),
+        "fields": clean_fields,
+        "source": _text(t.get("source", ""), f"{where}: the source", empty=True),
+        "hash": _text(t.get("hash", ""), f"{where}: the hash", empty=True, limit=64),
+    }
+
+
+def content_hash(t: dict) -> str:
+    """A short hash of what a type is (everything but ``source`` and ``hash``): two copies with the
+    same hash are the same type."""
+    body = {k: v for k, v in validate_type(t).items() if k not in ("source", "hash")}
+    return hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()[:16]
+
+
+def effect(t: dict | None, name: str) -> bool:
+    """Whether the type ``t`` (None: no type) has the effect ``name``."""
+    return bool(((t or {}).get("effects") or {}).get(name))
+
+
+#: Types every map holds and that cannot be deleted: the start tile (the map's ``start``) and the
+#: floor change (``attrs.to`` the target floor; the same x, y there is its partner).
+START, FLOOR_CHANGE = "start", "floor_change"
+BUILTIN_TYPES: dict[str, dict] = {
+    START: validate_type(
+        {
+            "id": START,
+            "name": "Start tile",
+            "placement": "fill",
+            "colour": "#0e7490",
+            "source": BUILTIN_SOURCE,
+        }
+    ),
+    FLOOR_CHANGE: validate_type(
+        {
+            "id": FLOOR_CHANGE,
+            "name": "Floor change",
+            "placement": "icon",
+            "colour": "#7c3aed",
+            "fields": [{"key": "to", "label": "To floor", "kind": "number", "min": 0}],
+            "source": BUILTIN_SOURCE,
+        }
+    ),
+}

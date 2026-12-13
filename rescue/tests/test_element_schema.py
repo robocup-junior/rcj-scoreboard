@@ -1,0 +1,91 @@
+"""The element type schema (``rescue/elements/schema.py``) and the seed types."""
+
+import pytest
+
+from rescue.elements.schema import BUILTIN_TYPES, ElementTypeError, content_hash, validate_type
+from rescue.elements.seeds import seed_types
+
+BASE = {"id": "cone", "name": "Cone", "placement": "corner"}
+
+
+def test_a_type_is_canonical_and_validating_it_again_changes_nothing():
+    t = validate_type({**BASE, "colour": "#ABCDEF", "effects": {"no_entry": True}})
+    assert t["colour"] == "#abcdef" and t["link"] is None and t["fields"] == []
+    assert t["effects"] == {"no_entry": True, "ends_stretch": False}
+    assert validate_type(t) == t
+
+
+def test_unknown_effects_field_kinds_and_their_keys_are_kept():
+    t = validate_type(
+        {
+            **BASE,
+            "effects": {"glows": True},
+            "fields": [{"key": "mood", "kind": "slider", "label": "Mood", "step": 5}],
+        }
+    )
+    assert t["effects"]["glows"] is True
+    assert t["fields"][0]["kind"] == "slider" and t["fields"][0]["step"] == 5
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({"placement": "floating"}, "placement must be one of icon, fill, wall, corner"),
+        ({"id": "no way"}, "needs an id that is a plain word"),
+        ({"name": ""}, "name must be text"),
+        ({"colour": "red"}, "colour must look like"),
+        ({"league": "soccer"}, "league must be line or maze"),
+        ({"link": {"values": {}}}, "a link needs the id of a rule set input"),
+        ({"link": {"input": "i", "values": {"k": {"a": 1}}}}, "values a link fixes"),
+        ({"effects": {"no_entry": "yes"}}, "effects are yes or no by name"),
+        (
+            {"icon": {"kind": "svg", "value": "<svg><script>x()</script></svg>"}},
+            "scripts, events or links",
+        ),
+        ({"icon": {"kind": "png", "value": "x"}}, "the icon is svg or text"),
+        ({"fields": [{"key": "a", "kind": "choice"}]}, "a choice needs a short list of options"),
+        ({"fields": [{"key": "a", "kind": "rings"}]}, "rings need colours and states"),
+        (
+            {"fields": [{"key": "a", "kind": "tick"}, {"key": "a", "kind": "text"}]},
+            "two fields have the same key",
+        ),
+    ],
+)
+def test_a_type_that_breaks_the_schema_is_refused_with_a_sentence(change, problem):
+    with pytest.raises(ElementTypeError, match=problem):
+        validate_type({**BASE, **change})
+
+
+def test_the_hash_ignores_where_a_type_came_from_but_not_what_it_does():
+    a = validate_type({**BASE, "source": "library:cone"})
+    b = validate_type({**BASE, "source": "tournament:3", "hash": "x"})
+    assert content_hash(a) == content_hash(b)
+    assert content_hash(a) != content_hash({**BASE, "effects": {"no_entry": True}})
+
+
+def test_the_built_in_types_are_the_start_tile_and_the_floor_change():
+    assert set(BUILTIN_TYPES) == {"start", "floor_change"}
+    assert BUILTIN_TYPES["floor_change"]["fields"][0]["key"] == "to"
+    assert all(t["source"] == "builtin" for t in BUILTIN_TYPES.values())
+
+
+@pytest.mark.parametrize("league", ["maze", "line"])
+def test_every_seed_type_is_valid_and_belongs_to_a_group(league):
+    seeds = seed_types(league)
+    assert seeds and all(t["group"] and t["league"] == league for t in seeds.values())
+    assert all(validate_type(t) == t for t in seeds.values())
+
+
+def test_the_seeds_say_what_the_algorithms_read_by_effect_and_link():
+    maze, line = seed_types("maze"), seed_types("line")
+    assert maze["black"]["effects"]["no_entry"] and maze["black"]["placement"] == "fill"
+    assert line["checkpoint"]["effects"]["ends_stretch"] and line["checkpoint"]["link"] is None
+    assert maze["phi"]["link"] == {
+        "input": "in_victims",
+        "values": {"state": "harmed", "type": "smiley"},
+    }
+    assert maze["cognitive"]["fields"][0]["decides"] == "state"
+    assert (
+        maze["phi"]["group"] == "Maze victims 2026"
+        and maze["smiley"]["group"] == "Maze victims 2027"
+    )

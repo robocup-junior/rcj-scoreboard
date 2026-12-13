@@ -1,0 +1,143 @@
+"""The element types the site library starts with, as data in the schema of
+:mod:`rescue.elements.schema` (spec D60, R8-1): letters and smileys are types in groups, not code.
+
+``seed_types(league)`` gives them by id for tests, the element library's first load and the old
+editors' bridge. Nothing here is read by an algorithm by name: a map embeds the types it uses.
+"""
+
+from __future__ import annotations
+
+from rescue.elements.schema import validate_type
+
+#: The cognitive target rule: ring colour -> value, the sum that gives each state, the state of any
+#: other sum, and the number of rings. Maze rules 2026 and 2027 (rule 4.4.6.4).
+COGNITIVE_RINGS = {
+    "colours": {"K": -2, "R": -1, "Y": 0, "G": 1, "B": 2},
+    "states": {"harmed": 2, "stable": 1, "unharmed": 0},
+    "other": "fake",
+    "count": 5,
+}
+VICTIMS_2026, VICTIMS_2027 = "Maze victims 2026", "Maze victims 2027"
+MAZE_COMMON, LINE_COMMON = "Maze common", "Line common"
+COUNT = {"key": "count", "label": "How many", "kind": "number", "min": 1}
+
+
+def _victim(id_, name, group, colour, values, *, glyph="", fields=()):
+    return {
+        "id": id_,
+        "name": name,
+        "group": group,
+        "league": "maze",
+        "icon": {"kind": "text", "value": glyph} if glyph else None,
+        "placement": "wall",
+        "colour": colour,
+        "link": {"input": "in_victims", "values": values},
+        "fields": list(fields),
+    }
+
+
+def _object(id_, name, group, league, colour, input_id=None, **extra):
+    return {
+        "id": id_,
+        "name": name,
+        "group": group,
+        "league": league,
+        "placement": extra.pop("placement", "icon"),
+        "colour": colour,
+        "link": {"input": input_id, "values": {}} if input_id else None,
+        **extra,
+    }
+
+
+def _maze() -> list[dict]:
+    return [
+        _victim(
+            "phi",
+            "PHI victim",
+            VICTIMS_2026,
+            "#c2410c",
+            {"type": "smiley", "state": "harmed"},
+            glyph="Φ",
+        ),
+        _victim(
+            "psi",
+            "PSI victim",
+            VICTIMS_2026,
+            "#a16207",
+            {"type": "smiley", "state": "stable"},
+            glyph="Ψ",
+        ),
+        _victim(
+            "omega",
+            "OMEGA victim",
+            VICTIMS_2026,
+            "#4d7c0f",
+            {"type": "smiley", "state": "unharmed"},
+            glyph="Ω",
+        ),
+        _victim("smiley", "Smiley victim", VICTIMS_2027, "#b45309", {"type": "smiley"}),
+        _victim(
+            "cognitive",
+            "Cognitive target",
+            VICTIMS_2027,
+            "#7c3aed",
+            {"type": "other"},
+            fields=[
+                {
+                    "key": "rings",
+                    "label": "Rings",
+                    "kind": "rings",
+                    "rings": COGNITIVE_RINGS,
+                    "decides": "state",
+                }
+            ],
+        ),
+        _object(
+            "black",
+            "Black tile",
+            MAZE_COMMON,
+            "maze",
+            "#111827",
+            placement="fill",
+            effects={"no_entry": True},
+        ),
+        _object("blue", "Blue tile", MAZE_COMMON, "maze", "#2563eb", "in_blue", placement="fill"),
+        _object(
+            "checkpoint",
+            "Checkpoint",
+            MAZE_COMMON,
+            "maze",
+            "#15803d",
+            "in_checkpoint",
+            effects={"ends_stretch": True},
+        ),
+        _object("speedbump", "Speed bump", MAZE_COMMON, "maze", "#6b7280", "in_speedbump"),
+        _object("ramp", "Ramp", MAZE_COMMON, "maze", "#e8710a", "in_ramp"),
+        _object("stair", "Stair", MAZE_COMMON, "maze", "#0f766e", "in_steps"),
+    ]
+
+
+def _line() -> list[dict]:
+    counted = {"fields": [COUNT]}
+    return [
+        _object(
+            "checkpoint",
+            "Checkpoint",
+            LINE_COMMON,
+            "line",
+            "#15803d",
+            effects={"ends_stretch": True},
+        ),
+        _object(
+            "speedbump", "Speed bump", LINE_COMMON, "line", "#6b7280", "in_speedbump", **counted
+        ),
+        _object("obstacle", "Obstacle", LINE_COMMON, "line", "#7c3aed", "in_obstacle", **counted),
+        _object("ramp", "Ramp", LINE_COMMON, "line", "#e8710a", "in_ramp"),
+        _object("seesaw", "Seesaw", LINE_COMMON, "line", "#0f766e", "in_seesaw", **counted),
+    ]
+
+
+def seed_types(league: str) -> dict[str, dict]:
+    """The seed types of ``league`` by id, canonical."""
+    rows = {"maze": _maze, "line": _line}.get(league, list)()
+    return {t["id"]: t for t in map(validate_type, rows)}
