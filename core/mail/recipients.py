@@ -291,10 +291,10 @@ def describe(rule, tournament) -> str:
                 else f"{', '.join(named)} referees"
             )
         elif kind == "volunteers":
+            # The volunteers of no league are the "Event Volunteers".
+            whole = f"{label} volunteers" if discipline else "Event Volunteers"
             other_parts.append(
-                f"{label} volunteers"
-                if section.get("all") or not named
-                else f"{', '.join(named)} volunteers"
+                whole if section.get("all") or not named else f"{', '.join(named)} volunteers"
             )
     text = ", ".join(dict.fromkeys(team_parts))
     if text and rule.get("handin") == HANDIN_MISSING:

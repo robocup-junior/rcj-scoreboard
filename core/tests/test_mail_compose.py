@@ -113,7 +113,7 @@ def test_the_screen_has_the_picker_the_tree_the_filter_and_the_four_buttons(
         "Save as draft",
         "Soccer teams",
         "Soccer referees",
-        "General volunteers",
+        "Event Volunteers",
     ):
         assert text in html, text
     assert html.index("Message templates the app uses") < html.index("Other message templates")

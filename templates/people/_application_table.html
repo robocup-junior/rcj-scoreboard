@@ -1,0 +1,23 @@
+{# The table of one group on Volunteer applications (templates/people/applications.html). Needs people, tab and what templates/people/_application_row.html needs. #}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Wishes <span class="muted">(best first)</span></th>
+        <th scope="col">Days available</th>
+        <th scope="col">Languages</th>
+        <th scope="col">Warnings</th>
+        <th scope="col">Comments</th>
+        {% if tab == "held" %}
+          <th scope="col">Approved by</th>
+          <th scope="col">Hold ends</th>
+        {% endif %}
+        <th scope="col" class="text-end">Decision</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for person in people %}{% include "people/_application_row.html" %}{% endfor %}
+    </tbody>
+  </table>
+</div>

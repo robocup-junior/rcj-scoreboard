@@ -431,7 +431,7 @@ def describe(
 
 def tree(tournament) -> list[dict]:
     """The options with counts: per discipline its three sections and the leagues under them,
-    plus Everyone and General volunteers at the top."""
+    plus Everyone and Event Volunteers (the volunteers of no league) at the top."""
     from core.models import Team
     from core.people.models import Person, RoleAssignment
     from soccer.models import RefereeLeagueEligibility
@@ -507,7 +507,7 @@ def tree(tournament) -> list[dict]:
     out.append(
         {
             "id": "volunteers:general",
-            "label": "General volunteers (no league)",
+            "label": "Event Volunteers",
             "count": len(vols.get(None, ())),
         }
     )

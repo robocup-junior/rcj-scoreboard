@@ -118,6 +118,8 @@ class VolunteerForm(ReviewCountsMixin, RefereeCardMixin, AvailabilityFieldsMixin
 
     def __init__(self, *args, tournament, join_link=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if not tournament.tshirts_enabled:
+            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
         roles = wish_choices(tournament)
         # By sport, then league and name, so each sport's roles sit together. A link that already
         # signs referees up has no use for the referee wish.

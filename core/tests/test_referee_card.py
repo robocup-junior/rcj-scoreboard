@@ -86,7 +86,7 @@ def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_
         "OnStage",
         "Soccer",
     ]
-    assert by_label["General roles"] == [desk.name]
+    assert by_label["Event Volunteers"] == [desk.name]
     assert next(group for group in groups if group.label == "Soccer").sport == "soccer"
 
 
@@ -247,15 +247,15 @@ def test_the_wished_role_filter_of_the_applications_is_grouped_by_sport(
         reverse("tournament:applications", kwargs={"slug": public_tournament.slug})
     )
     groups = dict(page.context["role_choices"])
-    assert next(iter(groups)) == "General roles"
+    assert next(iter(groups)) == "Event Volunteers"
     assert [label for label in groups if label in ("Rescue", "OnStage", "Soccer")] == [
         "Rescue",
         "OnStage",
         "Soccer",
     ]
     names = {label: [name for name, _ in pairs] for label, pairs in groups.items()}
-    assert {"Desk", "Volunteer"} <= set(names["General roles"])
-    assert "Referee" in names["Soccer"] and "Referee" not in names["General roles"]
+    assert {"Desk", "Volunteer"} <= set(names["Event Volunteers"])
+    assert "Referee" in names["Soccer"] and "Referee" not in names["Event Volunteers"]
     assert all("Soccer: Referee" not in group for group in names.values())
 
 
