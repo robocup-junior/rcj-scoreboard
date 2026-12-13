@@ -130,15 +130,16 @@ MAZE = next(
 )
 
 
-def maze_doc(*, width=3, length=1, floors=1, walls=(), elements=(), stairs=()):
-    """``elements``: ``(type id, tile, wall or None)``; ``stairs``: ``((x, y, z), floor)`` floor changes."""
+def maze_doc(*, width=3, length=1, floors=1, walls=(), elements=(), stairs=(), start=(0, 0, 0)):
+    """``elements``: ``(type id, tile, wall or None)``; ``stairs``: ``((x, y, z), floor)`` floor changes;
+    ``start``: the tile of the Start element (None: no start)."""
+    elements = [("start", start, None), *elements] if start else elements
     return map_format.read(
         {
             "format": map_format.FORMAT,
             "version": map_format.VERSION,
             "league": "maze",
             "size": {"width": width, "length": length, "floors": floors},
-            "start": {"x": 0, "y": 0, "z": 0},
             "types": list(seed_types("maze").values()),
             "walls": [{"x": x, "y": y, "z": z, "side": s} for x, y, z, s in walls],
             "elements": [
@@ -210,6 +211,4 @@ def test_a_hole_is_no_way_through():
 
 
 def test_a_map_with_no_start_tile_has_no_path_problems():
-    doc = maze_doc()
-    doc["start"] = None
-    assert maze_path_problems(doc) == []
+    assert maze_path_problems(maze_doc(start=None)) == []

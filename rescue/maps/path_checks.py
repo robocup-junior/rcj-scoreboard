@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections import deque
 
-from rescue.elements.schema import effect
+from rescue.elements.schema import effect, role_tiles
 from rescue.maps import floors, line_route, line_zone
 from rescue.maps.maze_linear import analyse
 from rescue.maps.tile_library import connections
@@ -330,13 +330,13 @@ def maze_path_problems(doc: dict, rule_set_layout=None, *, graph=None) -> list:
     """The problems of the path of a Maze map document, read with the types it embeds.
     ``rule_set_layout`` and ``graph`` (the rule set's): without an exit bonus input the missing way
     back is only a To do. A map with no start tile has none (the Checks card says so)."""
-    start = doc.get("start")
-    if start is None:
+    starts = role_tiles(doc, "start")
+    if not starts:
         return []
     found = []
     types = {t["id"]: t for t in doc["types"]}
     reachable = {_spot(k) for k in analyse(doc).reachable}
-    origin = _xyz(start)
+    origin = starts[0]
     for what, wanted in (
         (
             "checkpoint",
