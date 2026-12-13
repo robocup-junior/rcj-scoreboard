@@ -1,0 +1,41 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The record of the mails to volunteer applicants and their approvers. Needs tabs, emails (each with text_name), total. #}
+
+{% block page_title %}Outgoing messages · {% endblock %}
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Volunteer applications</h2>
+{% page_tabs tabs label="Volunteer applications" %}
+<h3 class="h5 mb-2">Outgoing messages</h3>
+<div class="alert alert-info py-2">You see the e-mails to volunteer applicants and their approvers. E-mails to teams and mentors are not shown here.</div>
+{% if emails %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">Sent</th>
+        <th scope="col">To</th>
+        <th scope="col">Text</th>
+        <th scope="col">State</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for email in emails %}
+        <tr>
+          <td class="stack-title">{% firstof email.sent_at|date:"j M, H:i" email.created_at|date:"j M, H:i" %}</td>
+          <td data-label="To">{{ email.to_email }}</td>
+          <td data-label="Text">{{ email.text_name|default:"—" }}<div><small class="text-muted">{{ email.subject }}</small></div></td>
+          <td data-label="State"><span class="pill {{ email.pill_class }}">{{ email.get_status_display|lower }}</span></td>
+          <td class="text-end stack-actions" data-label=""><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:applications_mail_detail' slug=tournament.slug pk=email.pk %}">Open</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if total > emails|length %}<p class="form-text">The newest {{ emails|length }} of {{ total }} e-mails.</p>{% endif %}
+{% else %}
+  <p class="text-muted">No e-mail to an applicant yet.</p>
+{% endif %}
+{% endblock %}

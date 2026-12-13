@@ -58,11 +58,14 @@ def remind_due_drafts(tournament, now) -> int:
     return _remind(tournament, due, now)
 
 
-def remind_drafts(tournament, by) -> int:
-    """Queue ``draft_reminder`` for every unsent draft of ``tournament`` at once, as ``by``
-    asked with the button. Returns how many were queued: a draft reminded earlier the same day
-    gets no second one."""
-    queued = _remind(tournament, unsent_drafts(tournament), timezone.now())
+def remind_drafts(tournament, by, *, only=None) -> int:
+    """Queue ``draft_reminder`` for every unsent draft of ``tournament`` at once (or just the
+    draft with the id ``only``), as ``by`` asked with the button. Returns how many were queued:
+    a draft reminded earlier the same day gets no second one."""
+    drafts = unsent_drafts(tournament)
+    if only is not None:
+        drafts = drafts.filter(pk=only)
+    queued = _remind(tournament, drafts, timezone.now(), by=by)
     logger.info(
         "draft_reminders_requested",
         extra={"tournament": tournament.slug, "by": by.pk, "queued": queued},
@@ -70,9 +73,9 @@ def remind_drafts(tournament, by) -> int:
     return queued
 
 
-def _remind(tournament, drafts, now) -> int:
-    """Queue one reminder per draft of ``drafts`` and note when. One per draft and day of the
-    tournament, however often this runs."""
+def _remind(tournament, drafts, now, *, by=None) -> int:
+    """Queue one reminder per draft of ``drafts`` and note when and who asked (``by``: nobody
+    for the timed one). One per draft and day of the tournament, however often this runs."""
     day = timezone.localdate(now, timezone=tournament_tz(tournament)).isoformat()
     queued = 0
     for draft in drafts.select_related("user").order_by("pk"):
@@ -85,9 +88,10 @@ def _remind(tournament, drafts, now) -> int:
                 dedupe_key=f"draft-reminder:{draft.pk}:{day}",
             )
         ):
-            # Saved, so the change log has it. ``updated_at`` moves too: a reminded draft counts
-            # as touched, so the next timed reminder waits the full days again.
+            # Saved, so the change log has it. "Last saved" stays the volunteer's own: the next
+            # timed reminder waits the full days from this one (``remind_due_drafts``).
             draft.last_reminded_at = now
-            draft.save(update_fields=["last_reminded_at", "updated_at"])
+            draft.last_reminded_by = by
+            draft.save(update_fields=["last_reminded_at", "last_reminded_by"])
             queued += 1
     return queued

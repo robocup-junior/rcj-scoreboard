@@ -25,6 +25,7 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
     """A change posted from the Settings tab: POST only, under the tournament lock."""
 
     http_method_names = ["post"]
+    done = "tournament:applications_settings"
 
     def post(self, request, *args, **kwargs):
         try:
@@ -35,7 +36,7 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
             return archived_response(request, exc.tournament)
         if response is not None:
             return response
-        return redirect(safe_next_url(request) or self.url("tournament:applications_settings"))
+        return redirect(safe_next_url(request) or self.url(self.done))
 
 
 class ApplicationRulesView(_SettingsWrite):
@@ -110,11 +111,16 @@ class ApplicationGroupsView(_SettingsWrite):
 
 
 class ApplicationRemindDraftsView(_SettingsWrite):
-    """Remind every volunteer with an unsent draft now (``core.people.drafts``): for anyone who
-    manages volunteers, of any league or sport."""
+    """Remind volunteers with an unsent draft now (``core.people.drafts``): all of them, or the
+    one posted as ``draft``. For anyone who manages volunteers, of any league or sport."""
 
     required_caps = Cap.VOLUNTEERS_MANAGE
+    done = "tournament:applications_drafts"
 
     def _apply(self, request, tournament):
-        count = remind_drafts(tournament, request.user)
+        only = request.POST.get("draft")
+        if only is not None and not only.isdigit():
+            return HttpResponseBadRequest("Unknown draft.")
+        count = remind_drafts(tournament, request.user, only=int(only) if only else None)
         messages.success(request, f"Queued {count} draft reminder{'' if count == 1 else 's'}.")
+        return None

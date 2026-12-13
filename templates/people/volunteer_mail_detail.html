@@ -1,0 +1,26 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# One mail of the volunteer mail record. Needs email (with text_name) and body, its text as plain text. #}
+
+{% block page_title %}{{ email.subject }} · {% endblock %}
+{% block tournament_content %}
+<p class="mb-2"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">&larr; Outgoing messages</a></p>
+<h2 class="h4 mb-3">{{ email.subject }}</h2>
+{% card title="Details" %}
+  <dl class="row mb-0">
+    <dt class="col-sm-2">To</dt>
+    <dd class="col-sm-10">{{ email.to_email }}</dd>
+    <dt class="col-sm-2">Text</dt>
+    <dd class="col-sm-10">{{ email.text_name|default:"—" }}</dd>
+    <dt class="col-sm-2">State</dt>
+    <dd class="col-sm-10"><span class="pill {{ email.pill_class }}">{{ email.get_status_display|lower }}</span>{% if email.reason %} <small class="text-muted">{{ email.reason }}</small>{% endif %}</dd>
+    <dt class="col-sm-2">Written</dt>
+    <dd class="col-sm-10">{{ email.created_at|date:"j M Y, H:i" }}</dd>
+    <dt class="col-sm-2">Sent</dt>
+    <dd class="col-sm-10">{{ email.sent_at|date:"j M Y, H:i"|default:"—" }}</dd>
+  </dl>
+{% endcard %}
+{% card title="Text" %}
+  <pre class="mb-0" style="white-space: pre-wrap;">{{ body }}</pre>
+{% endcard %}
+{% endblock %}

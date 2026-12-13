@@ -239,6 +239,7 @@ CAPABILITIES = {
     "tournament:applications": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
+    "tournament:applications_held": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
     # organizers is the POST.
@@ -284,6 +285,9 @@ CAPABILITIES = {
     "tournament:applications_rules": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_groups": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_remind_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:applications_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:applications_mail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:applications_mail_detail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),

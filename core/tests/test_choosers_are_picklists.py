@@ -197,6 +197,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "route:tournament:applications.q",
         "route:tournament:applications_approved.q",
         "route:tournament:applications_declined.q",
+        "route:tournament:applications_held.q",
     ),
     "C-7": _gap(
         "CALF-6, MV-1",

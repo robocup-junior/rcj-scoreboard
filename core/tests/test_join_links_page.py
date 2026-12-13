@@ -274,7 +274,7 @@ class TestPeopleSource:
         assert f'href="{applications}"' in host_client.get(dashboard).content.decode()
         _slot_manager(tournament)
         assert f'href="{applications}"' not in host_client.get(dashboard).content.decode()
-        for name in ("applications", "applications_approved", "applications_declined"):
+        for name in ("applications", "applications_held", "applications_approved"):
             response = host_client.get(_url(name, tournament))
             assert response.status_code == 200
             assert b"Volunteers apply in the" in response.content

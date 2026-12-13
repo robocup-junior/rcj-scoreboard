@@ -24,7 +24,9 @@ DEFAULTS = {
 
 #: The volunteer application texts: ``purpose -> (name, subject, html body)``. The placeholders
 #: name the applicant (``first_name``, ``last_name``); ``league_name`` is the league of the role
-#: they were given, empty when none. Mail to approvers greets nobody by name.
+#: they were given, empty when none; ``role_names`` lists the roles the mail is about;
+#: ``my_page_url`` is the address of the reader's own page in the tournament (the volunteer page,
+#: or the tournament overview in a mail about a role). Mail to approvers greets nobody by name.
 VOLUNTEER_DEFAULTS = {
     MailTemplate.Purpose.APPLICATION_RECEIVED: (
         "Application received",
@@ -45,13 +47,15 @@ VOLUNTEER_DEFAULTS = {
         "Accepted",
         "You are a volunteer at ${tournament_name}",
         "<p>Hi ${first_name},</p>"
-        "<p>Your application to volunteer at <strong>${tournament_name}</strong> was approved.</p>",
+        "<p>Your application to volunteer at <strong>${tournament_name}</strong> was approved.</p>"
+        "<p>Your volunteer page, where you see and change what you sent: ${my_page_url}</p>",
     ),
     MailTemplate.Purpose.ROLE_ASSIGNED: (
         "Role assigned",
         "You have a role at ${tournament_name}",
         "<p>Hi ${first_name},</p>"
-        "<p>You were given a role at <strong>${tournament_name}</strong>.</p>",
+        "<p>You were given a role at <strong>${tournament_name}</strong>: ${role_names}.</p>"
+        "<p>Sign in with this e-mail address and open ${my_page_url}</p>",
     ),
     MailTemplate.Purpose.REJECTED: (
         "Rejected",

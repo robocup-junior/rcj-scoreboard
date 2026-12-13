@@ -695,7 +695,7 @@ def test_the_approved_tab_decides_nothing_but_the_waiting_tab_still_does(
     html = approved.content.decode()
     row = html[html.index(f'id="person-{volunteer.pk}"') :]
     row = row[: row.index("</tr>")]
-    assert "Approve</button>" not in row and ">Save</button>" not in row and "Decline" not in row
+    assert "Approve</button>" not in row and ">Save</button>" not in row and "Veto" not in row
     assert 'class="pill warn"' in row and f"/people/{volunteer.pk}/edit/" in row
 
     pending = client_for("host").get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
@@ -703,7 +703,7 @@ def test_the_approved_tab_decides_nothing_but_the_waiting_tab_still_does(
     row = html[html.index(f'id="person-{waiting.pk}"') :]
     assert (
         "Approve</button>" in row[: row.index("</tr>")]
-        and "Decline</button>" in row[: row.index("</tr>")]
+        and "Veto</button>" in row[: row.index("</tr>")]
     )
 
 
@@ -840,7 +840,7 @@ def test_volunteer_applications_link_the_name_sort_updated_first_and_count_them(
     assert f'id="person-{volunteer.pk}"' in html
     # The other tabs say it too.
     waiting = client_for("host").get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
-    assert "Approved (1 updated)" in waiting.content.decode()
+    assert "Accepted (1 updated)" in waiting.content.decode()
 
 
 def test_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record(

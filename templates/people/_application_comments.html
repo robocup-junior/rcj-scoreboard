@@ -1,0 +1,29 @@
+{# The comments on one application and the form to add one. Needs person, tournament, comments (core.people.comments.visible_comments), choices (comment_choices: what the viewer may post as) and idp, a prefix for the field ids. #}
+{% for comment in comments %}
+  <div class="small border-start ps-2 mb-2" data-comment>
+    <div class="text-muted">{% firstof comment.author.email "—" %} · {{ comment.created_at|date:"j M Y, H:i" }} · {{ comment.get_visibility_display|lower }}</div>
+    <div>{{ comment.body|linebreaksbr }}</div>
+  </div>
+{% endfor %}
+{% if choices %}
+  <form method="post" action="{% url 'tournament:application_comment' slug=tournament.slug pk=person.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <label class="form-label small mb-1" for="comment-{{ idp }}">Add a comment</label>
+    <textarea class="form-control form-control-sm mb-1" id="comment-{{ idp }}" name="body" rows="2" maxlength="2000" required></textarea>
+    {% if choices|length > 1 %}
+      <fieldset class="mb-1">
+        <legend class="form-label small mb-0">Who sees it</legend>
+        {% for value, label in choices %}
+          <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" name="visibility" id="comment-{{ idp }}-{{ value }}" value="{{ value }}"{% if forloop.first %} checked{% endif %}>
+            <label class="form-check-label small" for="comment-{{ idp }}-{{ value }}">{{ label }}</label>
+          </div>
+        {% endfor %}
+      </fieldset>
+    {% else %}
+      <input type="hidden" name="visibility" value="{{ choices.0.0 }}">
+    {% endif %}
+    <button class="btn btn-sm btn-outline-secondary" type="submit">Add comment</button>
+  </form>
+{% endif %}

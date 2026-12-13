@@ -1,4 +1,4 @@
-"""The Volunteer applications page: three tabs, the decision with its role picker."""
+"""The Volunteer applications page: its tabs, the decision with its role picker."""
 
 import datetime
 import re
@@ -82,9 +82,10 @@ def test_tabs_are_separate_urls_and_waiting_is_default(host_client, tournament):
     assert _names(waiting) == {"Wanda Waiting"}
     tabs = waiting.context["tabs"]
     assert [(tab["label"], tab["url"], tab["active"]) for tab in tabs] == [
-        ("Waiting for approval", _url("applications", tournament), True),
-        ("Approved", _url("applications_approved", tournament), False),
-        ("Declined", _url("applications_declined", tournament), False),
+        ("Drafts", _url("applications_drafts", tournament), False),
+        ("Waiting (1)", _url("applications", tournament), True),
+        ("Accepted", _url("applications_approved", tournament), False),
+        ("Rejected", _url("applications_declined", tournament), False),
         ("Settings", _url("applications_settings", tournament), False),
     ]
     html = waiting.content.decode()
@@ -111,11 +112,9 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
     assert picks[str(helper.pk)].checked  # pre-filled with the first wish
     html = page.content.decode()
     assert 'name="roles"' in html and 'name="decision"' in html
-    # The roles are a filter-style drop-down in their own column; Approve submits its form.
-    assert "Assigned roles" in html and 'data-label="Roles" data-empty="none"' in html
-    form_id = f"application-{person.pk}-role-form"
-    assert f'id="{form_id}"' in html and f'form="{form_id}" name="decision"' in html
-    assert re.search(rf'name="roles" value="{helper.pk}"[^>]*checked', html)
+    # The roles are ticks in the accept dialog, which Approve opens.
+    assert f'data-open-dialog="accept-{person.pk}"' in html and f'id="accept-{person.pk}"' in html
+    assert re.search(rf'name="roles"[^>]* value="{helper.pk}"[^>]*checked', html)
 
     response = _decide(
         host_client, person, decision="approve", roles=[helper.pk, referee.pk], roles_shown="1"
@@ -130,7 +129,9 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
     }
     to_them = [m for m in mail.outbox if m.to == ["grace@example.test"]]
     # Roles picked with the approval send the role text instead of the plain acceptance (#686).
-    assert [m.subject for m in to_them] == [f"You have a role at {tournament.name}"]
+    [grant] = to_them
+    assert grant.subject == f"You have a role at {tournament.name}"
+    assert "Helper" in grant.body and referee.name in grant.body
 
 
 def test_link_roles_are_preticked_whatever_the_wishes_which_only_add(host_client, tournament):
@@ -515,12 +516,12 @@ class TestWishesChanged:
         host_client = client_for("host")
         waiting = host_client.get(_url("applications", public_tournament))
         assert waiting.context["people"] == []
-        assert "1 approved person updated their application" in waiting.content.decode()
+        assert "1 accepted person updated their application" in waiting.content.decode()
         approved = host_client.get(_url("applications_approved", public_tournament))
         [row] = approved.context["people"]
         assert row.pk == added.pk and row.wishes_changed
         labels = [tab["label"] for tab in approved.context["tabs"]]
-        assert labels[1] == "Approved (1 updated)"
+        assert "Accepted (1 updated)" in labels
 
     def test_an_unchanged_approved_person_is_not_decided_again(self, host_client, tournament):
         person = make_applicant(tournament=tournament, status="approved")
@@ -624,6 +625,8 @@ class TestDecide:
         assert message.to == ["grace@example.test"]
         # The roles the picker pre-filled were given with it, so the role text was sent (#686).
         assert message.subject == f"You have a role at {tournament.name}"
+        assert referee_role(tournament).name in message.body
+        assert f"http://testserver{_url('dashboard', tournament)}" in message.body
 
     def test_approving_keeps_an_existing_staff_grant(self, host_client, tournament, req):
 
@@ -680,7 +683,7 @@ class TestDecide:
     def test_decline_decides_and_sends_no_mail(self, host_client, host, tournament, req):
         response = host_client.post(_decide_url(req), {"decision": "decline"})
         assert response["Location"] == reverse(
-            "tournament:applications", kwargs={"slug": tournament.slug}
+            "tournament:application_rejection", kwargs={"slug": tournament.slug, "pk": req.pk}
         )
         req.refresh_from_db()
         assert (req.status, req.decided_by) == ("declined", host)

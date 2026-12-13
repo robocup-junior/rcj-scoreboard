@@ -182,6 +182,8 @@
   </div>
 </form>
 
+{% if object.pk and approval %}{% include "people/_application_panels.html" with person=object %}{% endif %}
+
 {% if object.pk and note_unread %}
   <form method="post" id="note-read-form" action="{{ request.path }}">{% csrf_token %}<input type="hidden" name="shown_note" value="{{ shown.note }}"></form>
 {% endif %}

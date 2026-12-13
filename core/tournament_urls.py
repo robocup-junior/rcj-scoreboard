@@ -8,6 +8,7 @@ from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
+    application_pages,
     application_retract,
     application_settings,
     applications,
@@ -270,6 +271,11 @@ people_patterns = [
         name="applications",
     ),
     path(
+        "applications/held/",
+        applications.ApplicationListView.as_view(tab="held"),
+        name="applications_held",
+    ),
+    path(
         "applications/approved/",
         applications.ApplicationListView.as_view(tab="approved"),
         name="applications_approved",
@@ -300,9 +306,24 @@ people_patterns = [
         name="applications_groups",
     ),
     path(
+        "applications/drafts/",
+        application_pages.ApplicationDraftsView.as_view(),
+        name="applications_drafts",
+    ),
+    path(
         "applications/drafts/remind/",
         application_settings.ApplicationRemindDraftsView.as_view(),
         name="applications_remind_drafts",
+    ),
+    path(
+        "applications/mail/",
+        application_pages.VolunteerMailLogView.as_view(),
+        name="applications_mail",
+    ),
+    path(
+        "applications/mail/<int:pk>/",
+        application_pages.VolunteerMailDetailView.as_view(),
+        name="applications_mail_detail",
     ),
     path(
         "applications/<int:pk>/comment/",

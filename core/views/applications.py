@@ -8,7 +8,8 @@ Approved tab and settled on the person's page (``core.views.person_page``): this
 only new applications.
 """
 
-from functools import cache, cached_property, partial
+from functools import cached_property, partial
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -24,7 +25,9 @@ from core.archive import TournamentArchived, lock_tournament
 from core.calendar.hours import day_label, tournament_days
 from core.forms.application_rules import ApplicationRulesForm
 from core.mail.volunteer_texts import (
+    NoticeNotSent,
     acceptance_mails,
+    address,
     open_rejection_notices,
     rejection_text,
     send_now,
@@ -37,8 +40,8 @@ from core.people.applications import (
     GROUP,
     HOST_OR_COMMITTEE,
     PEER,
-    WAITING,
     decidable_applications,
+    decidable_count,
     decider_kind,
     decision_defaults,
     offered_roles,
@@ -48,16 +51,13 @@ from core.people.applications import (
     shown_wishes,
 )
 from core.people.approval import A, Move, Refused, plan, record
-from core.people.approval_models import PersonComment, Side
+from core.people.approval_models import ApprovalMode, PersonComment, Side
 from core.people.approvers import (
     approver_move,
-    group_sides,
-    may_move,
     notify_hold,
-    viewer_rights,
 )
 from core.people.availability import availability_lines, day_picks, whole_day_hours
-from core.people.comments import add_comment, comment_choices, visible_comments
+from core.people.comments import add_comment
 from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
@@ -68,6 +68,7 @@ from core.people.service import GENERAL_GROUP_LABEL, give_role
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.updates import keep_application
 from core.roles import SPORTS_ORDERED, Cap, Sport
+from core.views.application_panels import mark_rows
 from core.views.volunteer_form import _decision_toast_text, approve, make_referee
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
@@ -85,7 +86,8 @@ from soccer.models import Referee
 DECISIONS = {"approve": A.APPROVE, "decline": A.VETO, "lift": A.LIFT_VETO}
 
 TAB_STATUS = {
-    "waiting": WAITING,
+    "waiting": (Person.Status.APPLIED,),
+    "held": (Person.Status.HELD,),
     "approved": (Person.Status.APPROVED,),
     "declined": (Person.Status.DECLINED,),
 }
@@ -93,9 +95,9 @@ TAB_STATUS = {
 
 class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, TemplateView):
     """One tab of Volunteer applications (``tab``): the applications of its status that the
-    caller may decide, the same rule as the sidebar badge. Approved lists only people who
+    caller may decide, the same rule as the sidebar badge. Accepted lists only people who
     applied, never those an organizer added. The filter bar (name, wished sport, wished role,
-    day) is one saved filter for all three tabs."""
+    day) is one saved filter for all the list tabs."""
 
     template_name = "people/applications.html"
     required_caps = Cap.STAFF_GRANT
@@ -245,32 +247,10 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         organizer = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
         emails = {person.pk: application_email(person) for person in people} if organizer else {}
         markers = markers_by_email(self.tournament, emails.values()) if organizer else {}
-        # Comments and the rejection notice are the approvers': a peer sees neither.
-        groups = cache(partial(group_sides, self.request.user, self.tournament))
-        notices = {}
-        if self.tab == "declined":
-            for decision in open_rejection_notices(self.tournament):
-                notices.setdefault(decision.person_id, decision)
-        text = rejection_text(self.tournament) if notices else None
-        now = timezone.now()
+        # Comments, the rejection notice and the steps of a hold are the approvers'.
+        mark_rows(self, people, self.tab)
         for person in people:
             person.application_markers = markers.get(emails.get(person.pk), [])
-            viewer = viewer_rights(
-                self.request.user, self.tournament, self.staff, person, groups=groups
-            )
-            person.rejection_notice = notices.get(person.pk) if viewer.sides else None
-            person.rejection_text = text
-            person.comment_list = visible_comments(person, viewer)
-            person.comment_choices = comment_choices(viewer, self.tournament)
-            person.can_lift = person.status == Person.Status.DECLINED and may_move(
-                self.request.user,
-                self.tournament,
-                self.staff,
-                person,
-                A.LIFT_VETO,
-                now=now,
-                groups=groups,
-            )
         sport_choices = dict(League.Type.ordered_choices())
         role_choices = {name: name for name in self.role_names}
         ctx.update(
@@ -298,6 +278,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             tabs=tabs,
             changed_count=changed,
             is_organizer=organizer,
+            international=self.tournament.approval_mode == ApprovalMode.INTERNATIONAL,
+            manages_volunteers=self.holds(Cap.VOLUNTEERS_MANAGE),
             retract_count=sum(person.retraction_requested_at is not None for person in people),
             people=people,
             sport_choices=list(sport_choices.items()),
@@ -308,11 +290,30 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
 
 
 def application_tabs(view, active) -> list[dict]:
-    """The Volunteer applications tab bar; Settings only for organizers."""
-    spec = APPLICATION_TABS
+    """The Volunteer applications tab bar. Drafts shows to those who manage volunteers, Held
+    while the tournament decides in international mode or someone is held, Settings to
+    organizers. Waiting, Held and Drafts carry how many they list."""
+    tournament = view.tournament
+    count = partial(decidable_count, view.request.user, tournament.slug, view.staff)
+    counts = {
+        "waiting": count(where=Q(status=Person.Status.APPLIED)),
+        "held": count(where=Q(status=Person.Status.HELD)),
+    }
+    hidden = set()
+    if view.holds(Cap.VOLUNTEERS_MANAGE):
+        counts["drafts"] = unsent_drafts(tournament).count()
+    else:
+        hidden.add("drafts")
     if not view.holds(Cap.TOURNAMENT_VOLUNTEERS_MANAGE):
-        spec = [tab for tab in spec if tab[0] != "settings"]
-    return tab_items(view.request, spec, active, slug=view.tournament.slug)
+        hidden.add("settings")
+    if tournament.approval_mode != ApprovalMode.INTERNATIONAL and not counts["held"]:
+        hidden.add("held")
+    spec = [tab for tab in APPLICATION_TABS if tab[0] not in hidden]
+    tabs = tab_items(view.request, spec, active, slug=tournament.slug)
+    for item in tabs:
+        if counts.get(item["key"]):
+            item["label"] = f"{item['label']} ({counts[item['key']]})"
+    return tabs
 
 
 class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
@@ -433,6 +434,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             return self._back()
         if decided.action == A.VETO:
             messages.info(request, f"Declined the application from {person.full_name}.")
+            if self.decider in (HOST_OR_COMMITTEE, GROUP):
+                return self._to_rejection(person)
         elif decided.action == A.LIFT_VETO:
             messages.info(request, f"Lifted the veto on the application from {person.full_name}.")
         elif not accepted:
@@ -498,8 +501,21 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             return picked_roles(post.getlist("roles"), offered)
         return prefilled_roles(person, offered, decision_defaults(self.tournament, self.decider))
 
+    def _to_rejection(self, person):
+        """On to the rejection e-mail of the veto just made, which an approver sends or skips;
+        it returns to the page the veto came from."""
+        url = reverse(
+            "tournament:application_rejection",
+            kwargs={"slug": self.tournament.slug, "pk": person.pk},
+        )
+        back = safe_next_url(self.request)
+        return redirect(f"{url}?{urlencode({'next': back})}" if back else url)
+
     def _back(self):
-        """Back to Volunteer applications for those who see it, else the dashboard."""
+        """Back to the page that posted; else to Volunteer applications for those who see it,
+        else the dashboard."""
+        if back := safe_next_url(self.request):
+            return redirect(back)
         if Cap.STAFF_GRANT in self.staff.caps():
             return redirect("tournament:applications", slug=self.tournament.slug)
         return redirect("tournament:dashboard", slug=self.tournament.slug)
@@ -560,38 +576,82 @@ class ApplicationCommentView(_ApplicationApproverMixin, View):
         return _return_to(request, self.tournament)
 
 
-class ApplicationRejectionView(_ApplicationApproverMixin, View):
-    """POST ``action=send`` with the approver's ``subject`` and ``body``, or ``action=skip``, for
-    the rejection notice of one declined application (``core.mail.volunteer_texts``). Nothing
-    reaches the applicant until an approver sends it."""
+class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
+    """The rejection e-mail of one declined application (``core.mail.volunteer_texts``). GET
+    shows its text for editing. POST ``action=send`` sends the approver's ``subject`` and
+    ``body``; ``action=skip`` keeps it as a to-do. Nothing reaches the applicant until an
+    approver sends it, and a notice whose mail did not go out stays open."""
 
-    http_method_names = ["post"]
+    template_name = "people/application_rejection.html"
+    http_method_names = ["get", "post"]
+
+    def _notice(self):
+        return open_rejection_notices(self.tournament).filter(person=self.target).first()
+
+    def _editor(self, notice, subject, body):
+        rejected = reverse(
+            "tournament:applications_declined", kwargs={"slug": self.tournament.slug}
+        )
+        return self.render_to_response(
+            self.get_context_data(
+                person=self.target,
+                notice=notice,
+                to=address(self.target),
+                subject=subject,
+                body=body,
+                back=safe_next_url(self.request) or rejected,
+            )
+        )
+
+    def get(self, request, *args, **kwargs):
+        notice = self._notice()
+        if notice is None:
+            messages.info(request, "No rejection notice is waiting for this applicant.")
+            return _return_to(request, self.tournament)
+        text = rejection_text(self.tournament)
+        return self._editor(notice, text.subject, text.html_body)
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
+        retry = None
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
-                decision = (
-                    open_rejection_notices(self.tournament).filter(person=self.target).first()
-                )
+                decision = self._notice()
                 if decision is None:
                     messages.error(request, "No rejection notice is waiting for this applicant.")
                 elif action == "skip":
                     if skip_rejection_notice(decision, by=request.user):
                         messages.success(request, "Skipped the rejection notice.")
                 elif action == "send":
-                    self._send(request, decision)
+                    if not self._send(request, decision):
+                        retry = decision
                 else:
                     messages.error(request, "Choose send or skip.")
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
+        if retry is not None:  # keep what was typed
+            return self._editor(
+                retry, request.POST.get("subject", ""), request.POST.get("body", "")
+            )
         return _return_to(request, self.tournament)
 
-    def _send(self, request, decision):
+    def _send(self, request, decision) -> bool:
+        """Whether the notice is settled. False leaves the editor open: a text is missing, or
+        the mail did not go out and the notice stays open."""
         subject = " ".join((request.POST.get("subject") or "").split())
         body = (request.POST.get("body") or "").strip()
         if not subject or not body:
             messages.error(request, "A rejection notice needs a subject and a body.")
-        elif send_rejection_notice(decision, subject, body, by=request.user):
-            messages.success(request, "Sent the rejection notice.")
+            return False
+        try:
+            if send_rejection_notice(decision, subject, body, by=request.user):
+                messages.success(request, "Sent the rejection notice.")
+        except NoticeNotSent:
+            messages.error(
+                request,
+                "The rejection e-mail could not be sent. The notice stays open: try again, or "
+                "skip it for now.",
+            )
+            return False
+        return True

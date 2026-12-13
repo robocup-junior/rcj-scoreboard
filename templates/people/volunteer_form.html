@@ -112,6 +112,9 @@
         <strong>{{ request.user.email }}</strong>; you will get an email there once they decide.
       </p>
       {% endif %}
+      {% if draft %}
+        <div class="alert alert-info py-2" data-draft-banner>This is a draft, saved on {{ draft.updated_at|date:"j M, H:i" }}. Nobody can read it until you send it.{% if tournament.volunteer_applications_close_on %} Applications close on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}.{% endif %}</div>
+      {% endif %}
       <form method="post" novalidate>
         {% csrf_token %}
         {% url 'tournament:dashboard' slug=tournament.slug as cancel_url %}

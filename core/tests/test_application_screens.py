@@ -1,0 +1,156 @@
+"""What the Volunteer applications screens add (#686): the tabs each approver gets, the Held
+tab, the order of the Rejected tab, the way from a veto to its e-mail text and back, a role's
+own acceptance text, the approver's panels on a person's page, and the warnings kept with a
+decision."""
+
+import pytest
+from django.urls import reverse
+
+from core.mail.models import MailTemplate
+from core.mail.volunteer_texts import acceptance_mails, rejection_text
+from core.people.applications import record_application
+from core.people.approval_models import ApprovalMode
+from core.people.drafts import save_draft
+from core.people.models import Person
+from core.tests.factories import PersonFactory, RoleFactory, UserFactory, make_applicant
+
+pytestmark = pytest.mark.django_db
+
+
+def _url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+def _decide(client, person, **data):
+    return client.post(_url("application_decide", person.tournament, pk=person.pk), data)
+
+
+def _tabs(page):
+    return [tab["label"] for tab in page.context["tabs"]]
+
+
+def test_the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
+    tournament, host_client, client_for
+):
+    save_draft(tournament, UserFactory(), {"first_name": "Grace"})
+    waiting = _url("applications", tournament)
+    assert _tabs(host_client.get(waiting)) == [
+        "Drafts (1)",
+        "Waiting",
+        "Accepted",
+        "Rejected",
+        "Settings",
+    ]
+    # A committee manages its sport's volunteers and sets no tournament rules.
+    committee = client_for("soccer.committee")
+    assert _tabs(committee.get(waiting)) == ["Drafts (1)", "Waiting", "Accepted", "Rejected"]
+
+
+def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
+    tournament, host_client
+):
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save(update_fields=["approval_mode"])
+    person = make_applicant(tournament=tournament)
+    _decide(host_client, person, decision="approve")
+    person.refresh_from_db()
+    assert person.status == Person.Status.HELD
+
+    assert host_client.get(_url("applications", tournament)).context["people"] == []
+    held = host_client.get(_url("applications_held", tournament))
+    [row] = held.context["people"]
+    # The row says until when the other side may still veto.
+    assert (row.pk, row.hold["until"]) == (person.pk, person.hold_until)
+    assert "Held (1)" in _tabs(held)
+
+
+def test_the_rejected_tab_puts_open_rejection_notices_first_and_skipped_ones_on_top(
+    tournament, host_client
+):
+    people = {
+        name: make_applicant(tournament=tournament, last_name=name)
+        for name in ("Sent", "Pending", "Skipped")
+    }
+    for person in people.values():
+        _decide(host_client, person, decision="decline")
+
+    def notice(name):
+        return _url("application_rejection", tournament, pk=people[name].pk)
+
+    host_client.post(notice("Sent"), {"action": "send", "subject": "Sorry", "body": "<p>No</p>"})
+    host_client.post(notice("Skipped"), {"action": "skip"})
+    rows = host_client.get(_url("applications_declined", tournament)).context["people"]
+    assert [row.last_name for row in rows] == ["Skipped", "Pending", "Sent"]
+    assert [row.rejection_notice is not None for row in rows] == [True, True, False]
+
+
+def test_a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given(
+    tournament, host_client
+):
+    person = make_applicant(tournament=tournament)
+    accepted = _url("applications_approved", tournament)
+    response = _decide(host_client, person, decision="decline", next=accepted)
+    editor = _url("application_rejection", tournament, pk=person.pk)
+    assert response["Location"].startswith(editor)
+
+    page = host_client.get(response["Location"])
+    text = rejection_text(tournament)
+    assert (page.context["subject"], page.context["body"]) == (text.subject, text.html_body)
+    done = host_client.post(editor, {"action": "skip", "next": page.context["back"]})
+    assert done["Location"] == accepted
+
+
+def test_a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent(tournament, host_client):
+    helper = RoleFactory(tournament=tournament, name="Helper")
+    url = _url("role_edit", tournament, pk=helper.pk)
+    form = host_client.get(url).context["form"]
+    kept = {name: "" if form[name].value() is None else form[name].value() for name in form.fields}
+
+    own = {"acceptance_subject": "Welcome, helper", "acceptance_body": "<p>Bring gloves</p>"}
+    assert host_client.post(url, {**kept, **own}).status_code == 302
+    helper.refresh_from_db()
+    assert helper.acceptance_template.subject == "Welcome, helper"
+    person = make_applicant(tournament=tournament)
+    (mail,) = acceptance_mails(person, [helper])
+    assert (mail.subject, mail.html_body) == ("Welcome, helper", "<p>Bring gloves</p>")
+    # The editor shows the text again.
+    assert host_client.get(url).context["form"]["acceptance_subject"].value() == "Welcome, helper"
+
+    # Half a text is refused; emptied, the role sends the general text again.
+    half = host_client.post(url, {**kept, "acceptance_subject": "Only a subject"})
+    assert half.context["form"].errors
+    assert host_client.post(url, kept).status_code == 302
+    helper.refresh_from_db()
+    assert helper.acceptance_template is None
+    assert not MailTemplate.objects.filter(tournament=tournament, name="Role: Helper").exists()
+    (mail,) = acceptance_mails(person, [helper])
+    assert mail.subject == f"You have a role at {tournament.name}"
+
+
+def test_a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(
+    tournament, host_client
+):
+    person = make_applicant(tournament=tournament)
+    _decide(host_client, person, decision="decline")
+    approval = host_client.get(_url("person_edit", tournament, pk=person.pk)).context["approval"]
+    [decision] = approval["decisions"]
+    assert decision.what == "Vetoed. Rejection e-mail not sent yet."
+    assert approval["can_lift"] and approval["open_notice"]
+    assert not approval["can_approve"] and not approval["can_veto"]
+
+    added = PersonFactory(tournament=tournament)  # added by an organizer: never applied
+    assert "approval" not in host_client.get(_url("person_edit", tournament, pk=added.pk)).context
+
+
+def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament, host_client):
+    helper = RoleFactory(tournament=tournament, name="Helper", min_age=18)
+    person = record_application(
+        tournament, UserFactory(), first_name="Ada", last_name="Young", wishes=[helper]
+    )
+    [row] = host_client.get(_url("applications", tournament)).context["people"]
+    shown = row.role_warnings
+    assert len(shown) == 1 and "at least 18 years old" in shown[0]
+
+    _decide(host_client, person, decision="approve", roles=[helper.pk], roles_shown="1")
+    [decision] = person.application_decisions.all()
+    assert decision.warnings == shown

@@ -17,13 +17,17 @@ import logging
 
 from django.db import transaction
 from django.db.models import Case, IntegerField, Value, When
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import get_text_list
 
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.texts import VOLUNTEER_DEFAULTS
 from core.mail.views import render_template, send_outbound_email
+from core.notifications.render import BaseUrlMissing, absolute_url
 from core.people.approval_models import ApplicationDecision
 from core.richtext import sanitize_host_html
+from core.site_address import answering
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +38,13 @@ NoticeState = ApplicationDecision.NoticeState
 PURPOSES = tuple(VOLUNTEER_DEFAULTS)
 #: A rejection notice nobody has sent yet.
 OPEN_NOTICES = (NoticeState.PENDING, NoticeState.SKIPPED)
+#: ``${my_page_url}`` of a mail about an application, and of one about a role.
+VOLUNTEER_PAGE = "tournament:volunteer_form"
+ROLE_PAGE = "tournament:dashboard"
+
+
+class NoticeNotSent(Exception):
+    """A rejection notice did not go out: it stays open, to be sent again."""
 
 
 def ensure_volunteer_texts(tournament) -> dict[str, MailTemplate]:
@@ -62,6 +73,16 @@ def address(who) -> str:
     return (getattr(who, "user", None) or who).email or ""
 
 
+def page_url(tournament, page: str) -> str:
+    """The full address of ``page`` (a route name) of ``tournament``: on the public address,
+    else on the one the request that sends the mail came in on."""
+    path = reverse(page, kwargs={"slug": tournament.slug})
+    try:
+        return absolute_url(path)
+    except BaseUrlMissing:
+        return f"{answering()}{path}"
+
+
 def compose(
     tournament,
     purpose,
@@ -71,16 +92,21 @@ def compose(
     html: str,
     applicant=None,
     league_name: str = "",
+    role_names: str = "",
+    page: str = VOLUNTEER_PAGE,
     dedupe_key: str | None = None,
 ) -> OutboundEmail:
     """An unsaved volunteer mail with its text filled in. ``${first_name}`` and ``${last_name}``
-    are ``applicant``'s, empty for no applicant. ``html`` is cleaned here, so a caller may pass
-    what a staff member typed."""
+    are ``applicant``'s, empty for no applicant; ``${role_names}`` names the roles the mail is
+    about and ``${my_page_url}`` is the address of ``page``, the reader's own page in the
+    tournament. ``html`` is cleaned here, so a caller may pass what a staff member typed."""
     variables = {
         "first_name": getattr(applicant, "first_name", ""),
         "last_name": getattr(applicant, "last_name", ""),
         "tournament_name": tournament.name,
         "league_name": league_name,
+        "role_names": role_names,
+        "my_page_url": page_url(tournament, page),
     }
     return OutboundEmail(
         tournament=tournament,
@@ -142,9 +168,10 @@ def _league_name(roles) -> str:
 
 
 def grant_mails(recipient, tournament, roles) -> list[OutboundEmail]:
-    """The unsaved mails that tell ``recipient`` they were given ``roles``: one per text. A role
-    with its own text sends that one; all the others share the ``role_assigned`` text, which is
-    also what an empty ``roles`` sends (a grant that is not a role, as an organizer's)."""
+    """The unsaved mails that tell ``recipient`` they were given ``roles``: one per text, each
+    naming its roles. A role with its own text sends that one; all the others share the
+    ``role_assigned`` text, which is also what an empty ``roles`` sends: the grant of the
+    organizer's seat, which is no role."""
     own: dict[int, list] = {}
     plain = []
     for role in roles:
@@ -164,6 +191,8 @@ def grant_mails(recipient, tournament, roles) -> list[OutboundEmail]:
             html=text.html_body,
             applicant=recipient,
             league_name=_league_name(group),
+            role_names=get_text_list([role.label for role in group], "and") or "Organizer",
+            page=ROLE_PAGE,
         )
         for text, group in texts
     ]
@@ -228,24 +257,38 @@ def _move_notice(decision, states, **changes) -> bool:
 
 
 def send_rejection_notice(decision, subject: str, body: str, by) -> bool:
-    """Send ``decision``'s rejection with the organizer's ``subject`` and ``body``, and mark the
-    notice sent. False when it is no longer open: sent already, or cancelled by a lifted veto.
-    ``by`` is logged, as the mail row has no sender."""
-    if not _move_notice(
-        decision, OPEN_NOTICES, notice_state=NoticeState.SENT, notice_sent_at=timezone.now()
-    ):
-        return False
+    """Send ``decision``'s rejection with the organizer's ``subject`` and ``body``. The notice
+    is marked sent only once the mail went out, under a row lock: of two approvers sending at
+    once only one mail goes out. False when the notice is no longer open: sent already, or
+    cancelled by a lifted veto. :class:`NoticeNotSent` when the mail did not go out: the notice
+    stays open and the failed mail stays in the record. ``by`` is logged, as the mail row has
+    no sender."""
     person = decision.person
-    send_now(
-        compose(
-            person.tournament,
-            Purpose.REJECTED,
-            to=address(person),
-            subject=subject,
-            html=body,
-            applicant=person,
+    with transaction.atomic():
+        row = (
+            ApplicationDecision.objects.select_for_update()
+            .filter(pk=decision.pk, notice_state__in=OPEN_NOTICES)
+            .first()
         )
-    )
+        if row is None:
+            return False
+        sent = send_now(
+            compose(
+                person.tournament,
+                Purpose.REJECTED,
+                to=address(person),
+                subject=subject,
+                html=body,
+                applicant=person,
+            )
+        )
+        if sent:
+            row.notice_state = NoticeState.SENT
+            row.notice_sent_at = timezone.now()
+            row.save(update_fields=["notice_state", "notice_sent_at"])
+    if not sent:
+        logger.warning("Rejection notice for person %s by user %s did not go out", person.pk, by.pk)
+        raise NoticeNotSent(person.pk)
     logger.info("Rejection notice for person %s sent by user %s", person.pk, by.pk)
     return True
 
@@ -260,10 +303,8 @@ def skip_rejection_notice(decision, by) -> bool:
 
 
 def volunteer_mail_log(tournament):
-    """The volunteer mails sent in ``tournament``, newest first: applications, approvals, roles,
-    rejections, digests and draft reminders."""
+    """The volunteer mails of ``tournament``, newest first, whether they went out or failed:
+    applications, approvals, roles, rejections, digests and draft reminders."""
     return OutboundEmail.objects.filter(
-        tournament=tournament,
-        kind=OutboundEmail.Kind.VOLUNTEER,
-        sent_at__isnull=False,
-    ).order_by("-sent_at", "-id")
+        tournament=tournament, kind=OutboundEmail.Kind.VOLUNTEER
+    ).order_by("-created_at", "-id")

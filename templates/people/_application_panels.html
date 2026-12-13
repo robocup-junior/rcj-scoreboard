@@ -1,0 +1,64 @@
+{% load ui %}{# The approver's panels on a person's page (core.views.application_panels.person_panels): the hold and its steps, the decision log and the comments. Needs approval, person, tournament. Forms post to their own views, so this sits outside the page's form. #}
+{% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
+{% if approval.hold or approval.can_approve or approval.can_veto or approval.can_lift or approval.open_notice %}
+  <div class="alert alert-info py-2" data-application-steps>
+    {% if approval.hold %}Held until {{ approval.hold.until|date:"j M, H:i" }}. {% if approval.hold.side %}{{ approval.hold.side }} approved. {% endif %}{% if approval.can_approve %}You can confirm now or veto.{% else %}It waits for {{ approval.hold.waits_for }}.{% endif %}
+    {% elif approval.can_approve %}This application waits for approval.
+    {% elif approval.open_notice %}Vetoed. The rejection e-mail is not sent yet.
+    {% elif approval.can_lift %}Vetoed. They cannot apply again unless the veto is lifted.{% endif %}
+    <span class="row-actions ms-2">
+      {% if approval.can_approve %}
+        <form method="post" action="{{ decide_action }}" class="d-inline">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if approval.hold %}Confirm now{% else %}Approve{% endif %}</button>
+        </form>
+      {% endif %}
+      {% if approval.can_veto %}
+        <form method="post" action="{{ decide_action }}" class="d-inline"
+              data-confirm-label="Veto the application" data-confirm="Veto the application from {{ person.full_name }}? They cannot apply again unless the veto is lifted. Nothing is sent yet: next you read the rejection e-mail, then send or skip it.">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Veto</button>
+        </form>
+      {% endif %}
+      {% if approval.open_notice %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
+      {% endif %}
+      {% if approval.can_lift %}
+        <form method="post" action="{{ decide_action }}" class="d-inline">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" name="decision" value="lift" class="btn btn-sm btn-outline-secondary">Lift veto</button>
+        </form>
+      {% endif %}
+    </span>
+  </div>
+{% endif %}
+{% card title="Decisions" id="decisions" flush=True %}
+  <p class="card-intro">Every approval and veto, with who made it and when.</p>
+  {% if approval.decisions %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle stack mb-0">
+      <thead>
+        <tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Side</th><th scope="col">What</th><th scope="col">Warnings shown</th></tr>
+      </thead>
+      <tbody>
+        {% for decision in approval.decisions %}
+          <tr data-decision="{{ decision.action }}">
+            <td class="stack-title">{{ decision.created_at|date:"j M Y, H:i" }}</td>
+            <td data-label="Who">{% firstof decision.actor.email "—" %}</td>
+            <td data-label="Side">{{ decision.side_name|default:"—" }}</td>
+            <td data-label="What">{{ decision.what }}</td>
+            <td data-label="Warnings shown">{% for text in decision.warnings %}<div><span class="pill warn">{{ text }}</span></div>{% empty %}—{% endfor %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No decision yet." %}{% endif %}
+{% endcard %}
+{% card title="Comments" id="comments" count=approval.comments|length %}
+  <p class="card-intro">Only people who can approve see comments. The volunteer never sees them. Everyone who commented before gets an e-mail about a new comment.</p>
+  {% include "people/_application_comments.html" with comments=approval.comments choices=approval.comment_choices idp="page" %}
+{% endcard %}

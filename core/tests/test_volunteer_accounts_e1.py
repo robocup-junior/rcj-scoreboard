@@ -105,7 +105,9 @@ def test_requests_are_decided_under_people_with_a_count(client_for, public_t):
     decide = reverse("tournament:application_decide", kwargs={"slug": public_t.slug, "pk": req.pk})
     response = host.post(decide, {"decision": "decline"})
     assert response.status_code == 302
-    assert response.url == reverse("tournament:applications", kwargs={"slug": public_t.slug})
+    assert response.url == reverse(
+        "tournament:application_rejection", kwargs={"slug": public_t.slug, "pk": req.pk}
+    )
     req.refresh_from_db()
     assert req.status == "declined"
     assert (

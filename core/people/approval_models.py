@@ -104,8 +104,12 @@ class ApplicationDraft(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="application_drafts"
     )
     data = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     last_reminded_at = models.DateTimeField(null=True, blank=True)
+    last_reminded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     class Meta:
         constraints = [

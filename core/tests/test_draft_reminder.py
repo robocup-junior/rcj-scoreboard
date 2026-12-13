@@ -4,6 +4,7 @@ who is reminded of one, when."""
 import datetime
 
 import pytest
+from django.core import mail
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -13,7 +14,8 @@ from core.mail.volunteer_texts import Purpose
 from core.people.approval_models import ApplicationDraft
 from core.people.drafts import draft_for, remind_drafts, remind_due_drafts, save_draft
 from core.people.models import Person
-from core.tests.factories import UserFactory, make_applicant
+from core.tests.factories import RoleFactory, UserFactory, make_applicant
+from core.tests.volunteer_form_helpers import wishes
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
 
@@ -53,6 +55,24 @@ class TestSavingADraft:
         page = client.get(url).content.decode()
         assert 'value="Grace"' in page
         assert "Fridays" in page
+
+    def test_sending_the_application_deletes_the_draft_and_says_it_arrived(self, public_tournament):
+        user = UserFactory()
+        client = _client(user)
+        runner = RoleFactory(tournament=public_tournament, name="Runner")
+        url = reverse("tournament:volunteer_form", kwargs={"slug": public_tournament.slug})
+        client.post(url, {"save_draft": "1", "first_name": "Grace"})
+        assert draft_for(public_tournament, user) is not None
+        assert not mail.outbox  # a draft tells nobody
+
+        client.post(url, {"first_name": "Grace", "last_name": "Hopper", **wishes(runner)})
+        person = Person.objects.get(tournament=public_tournament, user=user)
+        assert person.status == Person.Status.APPLIED
+        assert draft_for(public_tournament, user) is None
+        # The "application received" text goes to the applicant with the submission itself.
+        [received] = OutboundEmail.objects.filter(tournament=public_tournament)
+        assert Purpose.APPLICATION_RECEIVED in received.types
+        assert [m.to for m in mail.outbox] == [[user.email]]
 
     def test_saving_again_replaces_the_draft(self, tournament):
         user = UserFactory()
@@ -124,6 +144,23 @@ class TestReminderButton:
         for draft in drafts:
             draft.refresh_from_db()
             assert draft.last_reminded_at is not None
+
+    def test_one_draft_is_reminded_alone_and_the_draft_keeps_who_asked(
+        self, tournament, host, host_client
+    ):
+        now = timezone.now()
+        one, other = _draft(tournament, now, idle_days=5), _draft(tournament, now, idle_days=5)
+        saved = one.updated_at
+        response = host_client.post(self._url(tournament), {"draft": one.pk})
+        assert response["Location"] == reverse(
+            "tournament:applications_drafts", kwargs={"slug": tournament.slug}
+        )
+        assert _reminded(tournament) == [one.user.email]
+        one.refresh_from_db()
+        other.refresh_from_db()
+        assert (one.last_reminded_by, other.last_reminded_at) == (host, None)
+        assert one.last_reminded_at is not None
+        assert one.updated_at == saved  # "last saved" stays the volunteer's own
 
     def test_a_volunteer_manager_of_one_league_may_press_it(self, tournament):
         draft = _draft(tournament, timezone.now(), idle_days=0)

@@ -305,6 +305,9 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
         "tournament:applications_remind_drafts",
+        "tournament:applications_drafts",
+        "tournament:applications_mail",
+        "tournament:applications_mail_detail",
         "tournament:person_create",
         "tournament:people_inline_assign",
         "tournament:people_badges_pdf",
@@ -313,6 +316,7 @@ EXPECTED_GATES = {
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
+        "tournament:applications_held",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",

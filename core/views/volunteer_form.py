@@ -198,6 +198,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     def get_context_data(self, **kwargs):
         person = self.person
         kwargs.setdefault("can_save_draft", person is None)
+        if person is None and self.request.user.is_authenticated:
+            kwargs.setdefault("draft", draft_for(self.tournament, self.request.user))
         if person is not None and person.status == Person.Status.DECLINED:
             kwargs.setdefault("denied_request", person)
         if person is not None and person.status == Person.Status.APPROVED:

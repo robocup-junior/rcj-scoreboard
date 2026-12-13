@@ -159,6 +159,21 @@ class TestAcceptanceMail:
         mixed = acceptance_mails(person, [referee, helper, runner])
         assert sorted(mail.subject for mail in mixed) == ["You referee Lightweight", "Your roles"]
 
+    def test_the_default_texts_name_the_roles_and_link_the_page_to_open(self, tournament, settings):
+        settings.PUBLIC_BASE_URL = site = "https://scores.example.test"
+        helper = RoleFactory(tournament=tournament, name="Helper")
+        runner = RoleFactory(tournament=tournament, name="Runner")
+        person = make_applicant(tournament=tournament)
+
+        (accepted,) = acceptance_mails(person, [])
+        form = reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
+        assert f"{site}{form}" in accepted.html_body
+
+        (given,) = acceptance_mails(person, [helper, runner])
+        dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        assert "Helper and Runner" in given.html_body
+        assert f"{site}{dashboard}" in given.html_body
+
 
 @pytest.mark.django_db
 class TestRejectionNotice:
@@ -217,6 +232,32 @@ class TestRejectionNotice:
         assert not OutboundEmail.objects.filter(to_email=person.email).exists()
         assert not open_rejection_notices(tournament).exists()
 
+    def test_a_failed_send_leaves_the_notice_open_and_tells_the_sender(
+        self, tournament, host, host_client, monkeypatch
+    ):
+        person, decision = self._declined(tournament, host)
+
+        def down(backend, messages):
+            raise OSError("mail server down")
+
+        with monkeypatch.context() as broken:
+            broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
+            response = host_client.post(self._url(person), self.SENT)
+        decision.refresh_from_db()
+        assert (decision.notice_state, decision.notice_sent_at) == (Notice.PENDING, None)
+        assert list(open_rejection_notices(tournament)) == [decision]
+        page = response.content.decode()
+        assert "could not be sent" in page
+        assert "Sorry ${first_name}" in page  # what the sender typed is still there
+        # The failed mail is on record, and sending again works.
+        assert [m.status for m in volunteer_mail_log(tournament)] == [OutboundEmail.Status.ERROR]
+
+        host_client.post(self._url(person), self.SENT)
+        decision.refresh_from_db()
+        assert decision.notice_state == Notice.SENT
+        sent = OutboundEmail.objects.filter(to_email=person.email, status=OutboundEmail.Status.SENT)
+        assert sent.count() == 1
+
 
 @pytest.mark.django_db
 class TestMailRecord:
@@ -231,11 +272,14 @@ class TestMailRecord:
         row = mail()
         assert queue(row) is True
         assert queue(mail()) is False  # the same event queues no second mail
-        assert not volunteer_mail_log(tournament).exists()
+        # The record has it from the start: queued, then sent.
+        assert [m.status for m in volunteer_mail_log(tournament)] == [OutboundEmail.Status.QUEUED]
 
         settings.PUBLIC_BASE_URL = "https://scores.example.test"
         drain()
-        assert list(volunteer_mail_log(tournament)) == [row]
+        assert [(m.pk, m.status) for m in volunteer_mail_log(tournament)] == [
+            (row.pk, OutboundEmail.Status.SENT)
+        ]
 
     def test_a_mail_with_nobody_to_go_to_is_not_queued(self, tournament):
         row = volunteer_mail(tournament, Purpose.ACCEPTED, to="")

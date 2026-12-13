@@ -1,13 +1,13 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
-{# Volunteer applications, Settings tab (organizers): who may decide applications, and the past tournaments a volunteer can tick. #}
+{# Volunteer applications, Settings tab (organizers): the rules, who may approve, the draft reminder, and the past tournaments a volunteer can tick. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Volunteer applications</h2>
 {% page_tabs tabs label="Volunteer applications" %}
 
-{% card title="Who may decide applications" id="applications-deciders" %}
+{% card title="Peer approval" id="applications-deciders" %}
   <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="fields" value="volunteers_may_decide_requests">
@@ -19,7 +19,7 @@
   </form>
 {% endcard %}
 {% if is_organizer %}
-{% card title="Volunteer application rules" id="applications-rules" %}
+{% card title="Applications and who decides" id="applications-rules" %}
   <form method="post" action="{% url 'tournament:applications_rules' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -35,8 +35,8 @@
   </form>
 {% endcard %}
 
-{% card title="Approver groups" id="applications-groups" %}
-  <p class="card-intro">Groups of people who approve applications for one side. Only someone already in the tournament can join a group.</p>
+{% card title="Who may approve" id="applications-groups" %}
+  <p class="card-intro">Approver groups: people who approve applications for one side. Only someone already in the tournament can join a group.</p>
   {% for group in approval_groups %}
     <div class="mb-3" data-approval-group>
       <div class="d-flex justify-content-between align-items-center mb-1">
@@ -96,14 +96,9 @@
 {% endcard %}
 {% endif %}
 
-{% card title="Unsent drafts" id="applications-drafts" %}
-  <p class="card-intro">Volunteers who saved a draft of their application and have not sent it.</p>
-  <p class="mb-2">{{ draft_count }} draft{{ draft_count|pluralize }} saved.</p>
-  <form method="post" action="{% url 'tournament:applications_remind_drafts' slug=tournament.slug %}">
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <button class="btn btn-sm btn-outline-secondary" type="submit"{% if not draft_count %} disabled{% endif %}>Remind now</button>
-  </form>
+{% card title="Draft reminders" id="applications-drafts" %}
+  <p class="card-intro">Volunteers who saved a draft of their application and have not sent it get the text Draft reminder. Edit it under Messages, Templates. The days until the reminder are in the rules above.</p>
+  <p class="mb-0">{{ draft_count }} draft{{ draft_count|pluralize }} saved. <a href="{% url 'tournament:applications_drafts' slug=tournament.slug %}">Open Drafts</a> to see who was reminded, or to remind them now.</p>
 {% endcard %}
 
 {% card title="Past tournaments" count=volunteer_events|length id="past-tournaments" flush=True %}

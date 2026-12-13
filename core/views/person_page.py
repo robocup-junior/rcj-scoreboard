@@ -24,6 +24,7 @@ from core.people.updates import (
     shown_state,
 )
 from core.roles import Cap
+from core.views.application_panels import person_panels
 from core.views.people import SPORT_LIST_URLS, _notify, _PersonFormMixin
 from core.views.person_referee import PersonRefereeCardMixin
 from soccer.models import Referee
@@ -183,6 +184,7 @@ class PersonUpdateView(
             is_referee=Referee.objects.filter(person=person).first(),
         )
         ctx.update(self.referee_context())
+        ctx.update(person_panels(self, person))  # the approvers': decisions and comments
         # The organizers' own: the retraction reason, deleting an application and the markers
         # of earlier ones.
         ctx["is_organizer"] = self.is_organizer

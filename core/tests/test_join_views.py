@@ -509,7 +509,7 @@ class TestJoinThroughALink:
 
         from core.people.service import permission_role, referee_role
 
-        ticked = re.findall(r'name="roles" value="([^"]+)"[^>]*checked', html)
+        ticked = re.findall(r'name="roles"[^>]* value="([^"]+)"[^>]*checked', html)
         # The link's roles, and the referee role of their first wish.
         assert sorted(ticked) == sorted(
             [
