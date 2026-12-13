@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import TemplateView
@@ -136,7 +137,11 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
     )
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "may_set_tournament_grid": Cap.TOURNAMENT_SETTINGS in self.staff.caps(),
+        }
 
     def get_success_url(self):
         return self.url("tournament:league_detail", abbrev=self.object.abbrev)
@@ -375,8 +380,14 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                     )
                 )
 
+        # "Up next" is for matches still to start: one whose start has passed is not upcoming,
+        # even while unreported (PUB-070); a match without a start time stays, listed last.
+        now = timezone.now()
         queue = Match.objects.filter(
-            stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
+            Q(scheduled_start__isnull=True) | Q(scheduled_start__gt=now),
+            stage__league=self.league,
+            status=Match.Status.SCHEDULED,
+            is_bye=False,
         )
         # Internal matches are for schedule editors; a viewer sees the published ones (Q6).
         is_staff = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
@@ -401,6 +412,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                     .select_related("home_team", "away_team", "field", "stage")
                 )
                 if m.status == Match.Status.SCHEDULED
+                and (m.scheduled_start is None or m.scheduled_start > now)
             ]
             public_queue.sort(
                 key=lambda m: (
@@ -415,7 +427,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         # Stage tags on each row are noise unless the queue spans several stages.
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
         if is_staff:
-            ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
+            ctx["upcoming_total"] = queue.count()
         else:
             ctx["upcoming_total"] = len(public_queue)
         return ctx

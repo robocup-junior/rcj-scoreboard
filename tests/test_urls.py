@@ -113,6 +113,7 @@ EXPECTED_GATES = {
         "tournament:team_delete",
         "tournament:team_edit",
         "tournament:team_reminders",
+        "tournament:team_withdraw",
         "tournament:team_import",
         "tournament:team_import_confirm",
         "tournament:team_import_template",

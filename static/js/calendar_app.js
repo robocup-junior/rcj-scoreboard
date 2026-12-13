@@ -128,8 +128,10 @@
     const shown = D.leagues.filter((l) => worst([chip('d:' + l.discipline), chip('l:' + l.id)]) === 'show');
     return shown.length === 1 ? shown[0] : null;
   }
-  const gridFor = (league, day) => (league
-    ? { step: league.slot, anchor: league.anchors[day] != null ? league.anchors[day] : D.from }
+  // A league's grid on a day it has a start (its own, the tournament's, or its first field
+  // opening). A day with none has nothing to start from: the plain 15-minute grid, not a guess.
+  const gridFor = (league, day) => (league && league.anchors[day] != null
+    ? { step: league.slot, anchor: league.anchors[day] }
     : { step: 15, anchor: 0 });
   const snap = (t, g) => g.anchor + Math.round((t - g.anchor) / g.step) * g.step;
   // A run keeps its own minute: runs of a round are back to back off any league grid (9:12, 9:24),
@@ -603,7 +605,7 @@
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
     if (LW) body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));
-    // grid lines: the selected league's slot length, else 15 minutes
+    // grid lines: the selected league's slot length on a day it has a start, else 15 minutes
     const grid = gridFor(league, day.date);
     const first = grid.anchor + Math.ceil((D.from - grid.anchor) / grid.step) * grid.step;
     for (let t = first; t <= D.to; t += grid.step) {
@@ -1300,14 +1302,17 @@
     return j;
   }
   /* ---- moving matches to another table is the regular gesture (P-C12): no special mode ---- */
-  async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on
+  async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on; every match left on it moves, or none does
     const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true }));
     if (pre.status !== 200 || !pre.json.ok) { toast((pre.json.errors && pre.json.errors.join(' ')) || pre.json.error || 'That did not work. Nothing was changed.', 'bad'); return; }
     const j = pre.json;
+    const refused = j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; '));
     const lines = [].concat(
+      j.availability,
       j.moved.map((r) => r.code + ': moves to ' + j.target),
       j.confirm.map((r) => r.code + ': needs your confirmation: ' + r.messages.join('; ')),
-      j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; ')));
+      refused);
+    if (hours && refused.length) { toast('Nothing moved: ' + refused.length + ' match' + (refused.length === 1 ? '' : 'es') + ' cannot go to ' + j.target + ' · ' + refused.join(' · '), 'bad'); return; }
     if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
     // One confirmation: the hours go along only when the tick (off by default) says so.
     const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false };
@@ -1319,7 +1324,8 @@
     if (!a.ok) return;
     const moveHours = !!(hours && a.tick);
     const r = await post(D.urls.moveColumn, Object.assign({}, base, { move_hours: moveHours ? 1 : 0, confirm: j.confirm.map((x) => x.id) }));
-    if (r.status === 200 && r.json.ok) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
+    if (r.status === 200 && r.json.ok && r.json.applied) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
+    else if (r.status === 200 && r.json.ok) toast('Nothing moved: ' + r.json.refused.concat(r.json.confirm).map((x) => x.code + ': ' + x.messages.join('; ')).join(' · '), 'bad');
     else toast((r.json.errors && r.json.errors.join(' ')) || 'That did not work.', 'bad');
     await reload();
   }
@@ -1328,7 +1334,8 @@
       const src = TBL[+id]; if (!src) continue;
       const others = D.tables.filter((t) => t.id !== +id && t.group === src.group).map((t) => [t.id, t.name]);
       if (!others.length) continue;
-      const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
+      const at = info.since.slice(11);
+      const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + at + ' on. They all move, or none does.', 'Leave them and they show a warning.'],
         { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
       if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
     }

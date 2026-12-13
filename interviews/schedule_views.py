@@ -27,7 +27,7 @@ FIELDS = ("interviews", "rooms", "days", "start", "end", "replace")
 
 
 def _time_input():
-    return forms.TimeInput(format="%H:%M", attrs={"type": "time", "step": 300})
+    return forms.TimeInput(format="%H:%M", attrs={"type": "time"})
 
 
 class ScheduleForm(forms.Form):
