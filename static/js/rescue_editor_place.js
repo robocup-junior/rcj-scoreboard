@@ -173,7 +173,7 @@
       const beside = w.side === "north" ? [w.x, w.y - 1] : [w.x - 1, w.y];
       return !(on([w.x, w.y]) || on(beside));
     });
-    ["start", "start2"].forEach((k) => { if (doc[k] && on([doc[k].x, doc[k].y])) doc[k] = null; });
+    if (doc.start && on([doc.start.x, doc.start.y])) doc.start = null;
     if (doc.tiles) doc.tiles = doc.tiles.filter((t) => !(t.x === x && t.y === y));
   }
 
@@ -184,7 +184,7 @@
     doc.holes = doc.holes.map((h) => [h[0] + dx, h[1] + dy]);
     doc.walls.forEach((w) => { w.x += dx; w.y += dy; });
     doc.elements.forEach((e) => { e.tile = [e.tile[0] + dx, e.tile[1] + dy, e.tile[2]]; });
-    ["start", "start2"].forEach((k) => { if (doc[k]) { doc[k].x += dx; doc[k].y += dy; } });
+    if (doc.start) { doc.start.x += dx; doc.start.y += dy; }
     if (doc.tiles) doc.tiles.forEach((t) => { t.x += dx; t.y += dy; });
   }
 
@@ -249,7 +249,7 @@
       doc.elements = doc.elements.filter((e) => e.tile[2] !== top);
       doc.walls = doc.walls.filter((w) => w.z !== top);
       if (doc.tiles) doc.tiles = doc.tiles.filter((t) => t.z !== top);
-      ["start", "start2"].forEach((k) => { if (doc[k] && doc[k].z === top) doc[k] = null; });
+      if (doc.start && doc.start.z === top) doc.start = null;
       doc.elements = doc.elements.filter((e) => !(e.type === D.FLOOR_CHANGE && e.attrs.to === top));
     } else if (doc.size.floors >= 10) {
       throw new PlacementError("A map has at most 10 floors.");

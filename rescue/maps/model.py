@@ -6,7 +6,7 @@ these functions, so the document's shape lives in one place.
 
 from __future__ import annotations
 
-from rescue.maps import floors, line_route
+from rescue.maps import floors, line_route, line_zone
 from rescue.maps import format as map_format
 
 #: The item a passage over a tile with a stretch-ending element (the effect) has in a path.
@@ -48,14 +48,24 @@ def size(doc: dict) -> tuple[int, int, int]:
     return s["width"], s["length"], s["floors"]
 
 
+def has_zone(doc: dict) -> bool:
+    """Whether a Line map has an evacuation zone: an entrance is placed (D80)."""
+    return line_zone.has_zone(doc)
+
+
 def victim_counts(doc: dict) -> dict[str, int]:
-    """The live and dead victims a Line map holds (0 and 0 for any other map)."""
+    """The live and dead victims a Line map holds: 0 and 0 for any other map, and for a Line map with
+    no evacuation zone (the counts it may list are ignored: there is nobody to rescue)."""
     victims = doc.get("victims") or {}
+    if not has_zone(doc):
+        return {"live": 0, "dead": 0}
     return {k: int(victims.get(k) or 0) for k in ("live", "dead")}
 
 
 def evacuation_lop_index(doc: dict) -> int:
-    """The stretch whose lack of progress counts for the evacuation zone (0 when the map has none)."""
+    """The stretch of the route that contains the zone's entrance, whose lack of progress counts for
+    the evacuation zone: the number of checkpoints the route has passed when it enters the zone
+    (worked out from the route when the document is read; meaningful only when :func:`has_zone`)."""
     return int((doc.get("path") or {}).get("evacuation_lop_index") or 0)
 
 

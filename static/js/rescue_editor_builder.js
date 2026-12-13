@@ -107,7 +107,7 @@
       if (!route) return;
       const r = ed.derived("route", (d) => E.route.route(d));
       const end = page.querySelector("[data-line-end]");
-      if (end) end.textContent = { goal: "The line reaches the exit tile.", zone: "The line reaches the evacuation zone.", left: "The line is left before the end.", loop: "The route loops.", none: "The start tile has no line yet." }[r.end];
+      if (end) end.textContent = { goal: "The line reaches the end tile.", zone: "The line ends at the evacuation zone's entrance.", left: "The line is left before the end.", loop: "The route loops.", none: "The start tile has no line yet." }[r.end];
       route.replaceChildren();
       const dirs = E.route.directions(r.passages);
       r.passages.forEach((p, i) => {

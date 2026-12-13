@@ -1,6 +1,6 @@
 """The editor core's browser half answers what the Python answers, on the Python's own fixtures
-(``rescue/tests/fixtures``): the same placement refusals and results, the same Line route and
-neighbour check, the same linear and floating tiles, the same ring states. A rule is tested once in
+(``rescue/tests/fixtures``): the same placement refusals and results, the same Line route, evacuation
+zone and neighbour check, the same linear and floating tiles, the same ring states. A rule is tested once in
 Python (``rescue/tests/``); here only that the JavaScript twin agrees."""
 
 import json
@@ -78,6 +78,16 @@ def test_the_line_route_is_the_pythons_on_every_case(twin):
         STABLE
         + "(cases) => cases.filter((c) => stable(window.RCJEditor.route.route(c.doc)) !== stable(c.route))"
         ".map((c) => c.name)",
+        cases,
+    )
+    assert wrong == []
+
+
+def test_the_evacuation_zone_is_the_pythons_flood_on_every_case(twin):
+    cases = fixture("line_zone")["cases"]
+    wrong = twin.evaluate(
+        "(cases) => cases.filter((c) => JSON.stringify(Array.from(window.RCJEditor.route.zoneTiles(c.doc)).sort()) "
+        "!== JSON.stringify(c.tiles)).map((c) => c.name)",
         cases,
     )
     assert wrong == []

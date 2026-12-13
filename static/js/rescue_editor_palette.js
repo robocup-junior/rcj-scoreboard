@@ -100,7 +100,6 @@
         const label = el("span", { class: "med-chip-label" });
         label.appendChild(el("span", { class: "med-chip-name" }, d.name || id));
         if (d.role && d.role !== "normal") label.appendChild(el("span", { class: "med-chip-sub muted" }, d.role + " tile"));
-        else if (d.zone) label.appendChild(el("span", { class: "med-chip-sub muted" }, "evacuation zone"));
         b.appendChild(label);
         if (ed.env.notes && ed.env.notes[id]) b.appendChild(el("span", { class: "pill warn", title: ed.env.notes[id].join("; ") }, "!"));
         if (i < 9 && ed.tool === "tile") b.appendChild(el("kbd", {}, String(i + 1)));

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from functools import cached_property
 
-from rescue.maps import maze_linear
+from rescue.maps import line_zone, maze_linear
 from rescue.maps import model as map_model
 from rescue.maps.rings import rings_state
 
@@ -91,12 +91,22 @@ class Placed:
         return map_model.line_path(self.doc, entry=self.entry)
 
     @cached_property
-    def _not_extra(self) -> set[str]:
-        """The Line tiles whose placed elements get no extra row: the evacuation zone (its hazards
-        never score) and the tiles the route drives over (their rows come from the route)."""
-        designs = self.doc["tile_set"]["designs"]
-        zone = {map_model.tile_key(t) for t in self.doc["tiles"] if designs[t["design"]]["zone"]}
-        return zone | {step["key"] for step in self._path}
+    def _zone(self) -> set[str]:
+        """The Line tiles of the evacuation zone: what lies there never scores (rules 5.6.5)."""
+        return {map_model.tile_key(spot) for spot in line_zone.tiles(self.doc)}
+
+    @cached_property
+    def _driven(self) -> set[str]:
+        return {step["key"] for step in self._path}
+
+    def _extra(self, element: dict) -> bool:
+        """Whether a placed element off the route gets a row of its own: not on a tile the route
+        drives over (those rows come from the route), not in the zone (its hazards never score), the
+        zone's own entrance and exit apart (a linked one is not a hazard)."""
+        key = _tile_key(element)
+        if key in self._driven:
+            return False
+        return key not in self._zone or line_zone.is_mark(self.types[element["type"]])
 
     def _weight(self, input_id: str, count: int) -> int:
         return count if (self.inputs.get(input_id) or {}).get("weights") else 1
@@ -142,7 +152,7 @@ class Placed:
                         }
                     )
         for e in map_model.elements_for(self.doc, input_id):
-            if _tile_key(e) not in self._not_extra:  # placed off the route: one row
+            if self._extra(e):
                 rows.append(self._row(e, self._weight(input_id, map_model.count_of(e))))
         return rows
 

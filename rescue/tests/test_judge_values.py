@@ -22,7 +22,7 @@ from rescue.run_writes import InvalidJudgeLog
 from rescue.tests import cms_maps
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
-from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 
 ENTRIES = {
@@ -118,7 +118,13 @@ def test_the_victims_the_judge_adds_are_the_rows_of_the_added_source():
 
 
 def test_derived_counts_come_from_the_other_entries_and_the_map():
-    definition = line_map(EvacuationAreaLoPIndex=1, victims={"live": 2, "dead": 1})
+    # one checkpoint before the zone's entrance, one after the exit: the evacuation stretch is the second
+    definition = line_doc(
+        ZONE_ROWS,
+        {(0, 0): {"checkpoint": True}, (5, 1): {"checkpoint": True}, **ZONE_MARKS},
+        walls=ZONE_WALLS,
+    )
+    definition["victims"] = {"live": 2, "dead": 1}
     inputs = {
         "in_stretches": {"cp:1": {"lop": 1}, "cp:2": {"lop": 2}},
         "in_last": {"last": {"lop": 4}},
@@ -350,10 +356,14 @@ def line_definition(rng, entry):
         elements[x, 0] = {t: n for t, n in things.items() if n}
         row.append(name + ("*" if x == 0 else ""))
     row.append(rng.choice(["dead_w", "goal"]))
-    doc = line_doc([" ".join(row)], elements, extra_designs=designs)
+    # an evacuation zone below the course: the row under it, walled off, its door the first cell's
+    zone = {(0, 1): {"zone_entrance": "north"}}
+    below = ["."] * len(row)
+    walls = [(x, 1, "north") for x in range(1, len(row))]
+    doc = line_doc(
+        [" ".join(row), " ".join(below)], {**elements, **zone}, walls=walls, extra_designs=designs
+    )
     doc["victims"] = {"live": rng.randint(0, 3), "dead": rng.randint(0, 2)}
-    checkpoints = sum(1 for p in doc["route"]["passages"] if p["checkpoint"]) + 1
-    doc["path"]["evacuation_lop_index"] = rng.randrange(checkpoints)
     return doc
 
 

@@ -1,6 +1,6 @@
 /*
  * Placing on a Line map document: tiles from the tile set, turning and mirroring them, elements, the
- * start and restart tiles, and the evacuation zone's walls. The twin of rescue/maps/line_placement.py
+ * start tile and walls. The twin of rescue/maps/line_placement.py
  * (same rules, same sentences), proven on rescue/tests/fixtures/line_placement.json.
  *
  * A palette design is what the editor offers from the tile set: the design as the server reads it
@@ -29,11 +29,6 @@
     const found = tileAt(doc, D.spotOf(doc, tile));
     if (!found) throw new PlacementError("Place a tile there first.");
     return found;
-  }
-
-  function isZone(doc, tile) {
-    const found = tileAt(doc, tile);
-    return !!(found && (doc.tile_set.designs[found.design] || {}).zone);
   }
 
   function sortTiles(doc) {
@@ -76,7 +71,7 @@
     const links = (design.links || []).filter((l) => l.count);
     const out = {
       name: design.name || "", kind, role: design.role || "normal", image: design.image || "", shapes,
-      edges: edges || [], routes: routes || [], links, paths, zone: !!design.zone, source: design.source || "",
+      edges: edges || [], routes: routes || [], links, paths, source: design.source || "",
     };
     if (design.goal) out.goal = true;
     return out;
@@ -85,14 +80,6 @@
   function pruneDesigns(doc) {
     const used = new Set(doc.tiles.map((t) => t.design));
     Object.keys(doc.tile_set.designs).forEach((k) => { if (!used.has(k)) delete doc.tile_set.designs[k]; });
-  }
-
-  // A wall of the zone belongs to a zone tile: take away those that touch none any more.
-  function dropOrphanWalls(doc) {
-    doc.walls = doc.walls.filter((w) => {
-      const beside = w.side === "north" ? [w.x, w.y - 1, w.z] : [w.x - 1, w.y, w.z];
-      return isZone(doc, [w.x, w.y, w.z]) || isZone(doc, beside);
-    });
   }
 
   // --- tiles ----------------------------------------------------------------------------------
@@ -111,7 +98,6 @@
     } else {
       old.design = designId;
     }
-    dropOrphanWalls(doc);
     pruneDesigns(doc);
     return tileAt(doc, [x, y, z]);
   }
@@ -130,29 +116,26 @@
     return found.mirror;
   }
 
-  // Take the tile off the map with what is placed on it, its start marks and the zone walls it carried.
+  // Take the tile off the map with what is placed on it and its start mark.
   function removeTile(doc, tile) {
     const found = tileAt(doc, D.spotOf(doc, tile));
     if (!found) throw new PlacementError("There is no tile there.");
     const spot = [found.x, found.y, found.z];
     doc.tiles.splice(doc.tiles.indexOf(found), 1);
     doc.elements = doc.elements.filter((e) => !(e.tile[0] === spot[0] && e.tile[1] === spot[1] && e.tile[2] === spot[2]));
-    ["start", "start2"].forEach((k) => {
-      const mark = doc[k];
-      if (mark && mark.x === spot[0] && mark.y === spot[1] && mark.z === spot[2]) doc[k] = null;
-    });
-    dropOrphanWalls(doc);
+    const mark = doc.start;
+    if (mark && mark.x === spot[0] && mark.y === spot[1] && mark.z === spot[2]) doc.start = null;
     pruneDesigns(doc);
   }
 
-  // Make `tile` the start tile (`which` start) or the restart tile after the evacuation zone (start2).
-  function setStart(doc, tile, which) {
+  // Make `tile` the start tile; the tile must be placed.
+  function setStart(doc, tile) {
     const found = existing(doc, tile);
-    doc[which || "start"] = { x: found.x, y: found.y, z: found.z };
+    doc.start = { x: found.x, y: found.y, z: found.z };
   }
 
-  function clearStart(doc, which) {
-    doc[which || "start"] = null;
+  function clearStart(doc) {
+    doc.start = null;
   }
 
   // --- elements -------------------------------------------------------------------------------
@@ -177,15 +160,16 @@
     return list.find((p) => !taken.has(p)) || list[0];
   }
 
-  // Add one placement of `typeId` on the placed tile `tile`. A type with a `count` field counts up
-  // (an obstacle, a speed bump); any other type is placed once.
+  // Add one placement of `typeId` on the placed tile `tile` (the evacuation zone's entrance and exit go
+  // on any tile of the grid: the zone has no tiles). A type with a `count` field counts up (an
+  // obstacle, a speed bump); any other type is placed once.
   function placeElement(doc, typeId, tile, where) {
     const type = D.typesOf(doc)[typeId];
     if (!type) throw new PlacementError("That element type is not known here.");
     if (typeId === "start") throw new PlacementError("Set the start tile with the Tile tool.");
     const name = type.name;
     const spot = D.spotOf(doc, tile);
-    existing(doc, spot);
+    if (!(D.effect(type, "zone_entrance") || D.effect(type, "zone_exit"))) existing(doc, spot);
     const found = doc.elements.filter((e) => e.type === typeId && e.tile.join() === spot.join());
     const counted = countField(type);
     if (found.length && !counted) throw new PlacementError(name + " is already placed there.");
@@ -214,7 +198,7 @@
     else doc.elements.splice(doc.elements.indexOf(element), 1);
   }
 
-  // --- the evacuation zone's walls ------------------------------------------------------------
+  // --- walls ----------------------------------------------------------------------------------
 
   // Whether a wall is drawn on the edge (the field's border is no wall of a Line map).
   function hasWall(doc, x, y, z, side) {
@@ -223,8 +207,8 @@
     return D.wallIndex(doc, wx, wy, wz, wside) >= 0;
   }
 
-  // Set or clear the wall on the edge `side` of `tile`; whether anything changed. A wall goes only on
-  // an edge that touches an evacuation-zone tile.
+  // Set or clear the wall on the edge `side` of `tile`; whether anything changed. A wall goes on any
+  // edge but the border (the evacuation zone is just walls, D80).
   function setWall(doc, tile, side, on) {
     const [x, y, z] = D.spotOf(doc, tile);
     if (!D.SIDES.includes(side)) throw new PlacementError("Choose a tile edge.");
@@ -232,10 +216,6 @@
     if (hasWall(doc, x, y, z, side) === !!on) return false;
     const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
     if (on) {
-      const [dx, dy] = D.DELTA[side];
-      if (!(isZone(doc, [x, y, z]) || isZone(doc, [x + dx, y + dy, z]))) {
-        throw new PlacementError("A wall can only go on an edge that touches the evacuation zone.");
-      }
       doc.walls.push({ x: wx, y: wy, z: wz, side: wside });
       D.sortWalls(doc);
     } else {
@@ -250,7 +230,7 @@
       rotate_tile: rotateTile, remove_tile: removeTile, set_start: setStart, clear_start: clearStart,
       mirror_tile: mirrorTile, place_element: placeElement, remove_element: removeElement, set_wall: setWall,
     },
-    tileAt, isZone, canonicalDesign, placeTile, rotateTile, mirrorTile, removeTile, setStart, clearStart,
-    placeElement, removeElement, hasWall, setWall, dropOrphanWalls, pruneDesigns, MAX_ROTATION,
+    tileAt, canonicalDesign, placeTile, rotateTile, mirrorTile, removeTile, setStart, clearStart,
+    placeElement, removeElement, hasWall, setWall, pruneDesigns, MAX_ROTATION,
   };
 })(this);

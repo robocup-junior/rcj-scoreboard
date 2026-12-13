@@ -343,6 +343,8 @@ def _map_with_two_checkpoints():
         },
         victims={"live": 0, "dead": 0},
         EvacuationAreaLoPIndex=1,
+        # the evacuation zone: one walled cell below the course (its door the north edge)
+        zoneCell={"x": 0, "y": 1, "z": 0},
     )
     return definition
 

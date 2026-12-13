@@ -1,7 +1,7 @@
 """The tile designs a Line map builder offers, as the page's data (D45, D67, D68).
 
 A **palette design** is what the browser places and embeds in a map's file: ``{id, name, kind, role,
-image, shapes, edges, links, svg, paths, zone, goal, tagged, library}`` plus ``attrs`` and ``drawing``,
+image, shapes, edges, links, svg, paths, goal, tagged, library}`` plus ``attrs`` and ``drawing``,
 which only the route and the file of version 1 still read. ``id`` is the key the document's
 ``tile_set.designs`` keeps it under (``lib-<pk>`` for a library design); ``shapes``, ``edges`` and
 ``links`` are the design as :mod:`rescue.maps.tile_library.connections` reads it; ``paths`` use the
@@ -24,8 +24,6 @@ from rescue.models import RescueTileDesign
 
 ALL, TAGGED = "all", "tagged"
 SIDE = {"left": "west", "top": "north", "right": "east", "bottom": "south"}
-#: The pictures of the evacuation zone.
-ZONE_IMAGES = frozenset({"ev1.png", "ev2.png", "ev3.png"})
 TILE_PICTURES = "images/rescue/line/tiles/"
 
 
@@ -57,7 +55,6 @@ def _entry(key: str, name: str, design: dict, *, image: str, tagged: bool, libra
         "links": sets.canonical_links(design.get("links", [])),
         "svg": drawing.to_svg(shapes) if is_drawing else "",
         "paths": document_paths(connections.design_paths({**design, "shapes": shapes})),
-        "zone": (not is_drawing) and image in ZONE_IMAGES,
         "goal": (not is_drawing) and image in line_route.GOAL_IMAGES,
         "attrs": _attrs(design.get("links", [])),
         "drawing": {"size_mm": drawing.SIZE_MM, "strokes": shapes} if is_drawing else None,
@@ -107,7 +104,7 @@ def from_document(key: str, design: dict) -> dict:
         tagged=False,
         library=False,
     )
-    return {**found, "zone": design["zone"], "goal": bool(design.get("goal"))}
+    return {**found, "goal": bool(design.get("goal"))}
 
 
 def chosen(doc: dict, rule_set) -> str:

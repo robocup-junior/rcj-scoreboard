@@ -282,8 +282,11 @@ def _geometry(doc: dict) -> list[MapProblem]:
 
 
 def _line_victims(doc: dict, layout: dict) -> list[MapProblem]:
-    """Line: the live and dead victims of the last stretch, when the rules take them."""
-    if not any(e.get("rows") == "added" for e in layout["inputs"].values()):
+    """Line: the live and dead victims of the last stretch, when the map has an evacuation zone and
+    the rules take them."""
+    if not map_model.has_zone(doc) or not any(
+        e.get("rows") == "added" for e in layout["inputs"].values()
+    ):
         return []
     live, dead = (map_model.victim_counts(doc)[k] for k in ("live", "dead"))
     if live + dead == 0:

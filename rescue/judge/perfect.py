@@ -12,6 +12,10 @@ Calls the number rests on:
 * **No time is counted** (no clock): a rule that pays for time left reads it as 0.
 * **Evacuation victims:** every live and dead victim the map lists is rescued, live ones first, each
   put where it earns most.
+* **No evacuation zone** (no entrance on a Line map, D80): the map's victim counts are ignored (no
+  victim is rescued and the live count is 0, so no multiplier), and the exit bonus (the tick bound to
+  ``line.exit``, leaving the zone) is not reached. Lack of progress is 0 as everywhere; the other
+  ticks (a finish-square tick, showing up) are done.
 * **The judge's own numbers take the value that earns most**, found by scoring that one row alone
   (smallest value on a tie): lack of progress 0, a Maze victim's rescue kits as many as the rules
   pay for its state, a blue tile visited once, a stretch's attempt number the best one.
@@ -23,6 +27,7 @@ from __future__ import annotations
 from rescue.judge.log import VERSION, InvalidJudgeLog, field_bounds
 from rescue.judge.rows import Placed
 from rescue.judge.values import build_values, map_count, row_ids
+from rescue.maps.model import has_zone
 from rescue.rules.graph.catalogue import list_fields
 from rescue.rules.graph.evaluate import NodeError, evaluate
 from rescue.rules.graph.model import GraphFormatError
@@ -31,6 +36,8 @@ from rescue.rules.layout.starter import INPUT_TYPES
 #: The most a judge-entered count is tried up to (the rules cap far below it: 2 rescue kits, 4 tries).
 TRY_UP_TO = 3
 JUDGE_SIDES = ("judge", "judge-on-map")
+#: The tick that pays for leaving the evacuation zone.
+EXIT_BIND = "line.exit"
 
 
 class MaximumScoreError(Exception):
@@ -76,7 +83,8 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
                 case "ticks" | "tick" if enter == "map":
                     inputs[node_id] = _ticks(placed, node_id)
                 case "tick" if enter in ("panel", "flow"):
-                    inputs[node_id] = True
+                    # leaving the zone needs a zone to leave
+                    inputs[node_id] = node.get("binds") != EXIT_BIND or bool(doc and has_zone(doc))
                 case "count" | "capped" if enter == "panel":
                     inputs[node_id] = 0
                 case "list":

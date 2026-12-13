@@ -121,6 +121,7 @@ def judge_taps(
     """The card: ``{"types": [...], "stretches": [...] | None, "victims": [...] | None}`` of a map
     document."""
     types = tapped_inputs(definition, layout, graph, kind)
+    zoned, zone_stretch = map_model.has_zone(definition), map_model.evacuation_lop_index(definition)
     if kind == elements.MAZE:
         return {
             "types": types,
@@ -130,7 +131,8 @@ def judge_taps(
     return {
         "types": types,
         "stretches": [
-            {**s, "tiles": max(s["tiles"], 0)} for s in line_stretches(definition, entry=entry)
+            {**s, "tiles": max(s["tiles"], 0), "evacuation": zoned and n == zone_stretch}
+            for n, s in enumerate(line_stretches(definition, entry=entry))
         ],
         "victims": None,
     }

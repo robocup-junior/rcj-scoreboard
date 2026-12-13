@@ -1,9 +1,10 @@
 """Tiny Line maps in the map document's own format, drawn as rows of design names.
 
-``line_doc(["h* h dead_w"])``: one row of three tiles, ``*`` marks the start tile and ``+`` the
-restart tile, ``.`` is no tile. ``elements`` puts things on tiles: ``{(x, y): {"obstacle": 1,
-"checkpoint": True}}``. The designs (rotation 0 everywhere) name the sides the line joins. The map
-embeds the library's seed types of the Line league (and ``extra_types``).
+``line_doc(["h* h dead_w"])``: one row of three tiles, ``*`` marks the start tile, ``.`` is no tile
+(a cell of the evacuation zone has none). ``elements`` puts things on tiles: ``{(x, y): {"obstacle":
+1, "checkpoint": True}}``; a type placed on a wall takes the side: ``{"zone_entrance": "north"}``.
+``walls``: ``[(x, y, "north" | "west")]``. The designs (rotation 0 everywhere) name the sides the
+line joins. The map embeds the library's seed types of the Line league (and ``extra_types``).
 """
 
 from rescue.elements.seeds import seed_types
@@ -23,35 +24,48 @@ DESIGNS = {
         "paths": {"west": "east", "east": "west", "north": "south", "south": "north"},
         "links": [{"input": "in_intersection", "count": 1}],
     },
-    # two ways in, both leave east (a start tile that is also the restart tile)
+    # two ways in, both leave east (a start tile that is also the exit tile of the zone)
     "ws_e": {"paths": {"west": "east", "south": "east"}},
-    "zone": {"paths": {}, "zone": True},
     "goal": {"paths": {"west": "east"}, "goal": True},
     "stub": {"paths": {"west": "east", "east": "west"}},
 }
 
 
-def line_doc(rows, elements=None, *, extra_designs=None, extra_types=()):
+# A zone of cells (1, 1) to (3, 1), no tiles on them: the entrance on the north edge of (1, 1), where
+# the line comes in, the exit on the west edge of the tile (4, 1) beside the zone, and walls round
+# the rest of its border. Row 0 runs to the entrance, the line begins again on (4, 1).
+ZONE_ROWS = ["h* ws . . . .", ". . . . h goal", ". . . . . ."]
+ZONE_MARKS = {(1, 1): {"zone_entrance": "north"}, (4, 1): {"zone_exit": "west"}}
+ZONE_WALLS = [(1, 1, "west"), (2, 1, "north"), (3, 1, "north")] + [(x, 2, "north") for x in (1, 2, 3)]
+
+
+def line_doc(rows, elements=None, *, walls=(), extra_designs=None, extra_types=()):
     """The map document of ``rows`` (a list of strings of design names, see the module doc)."""
     designs = {**DESIGNS, **(extra_designs or {})}
-    tiles, start, start2 = [], None, None
+    tiles, start = [], None
     for y, row in enumerate(rows):
         for x, token in enumerate(row.split()):
             if token == ".":
                 continue
-            name = token.rstrip("*+")
+            name = token.rstrip("*")
             tiles.append({"x": x, "y": y, "z": 0, "design": name})
             if "*" in token[len(name) :]:
                 start = {"x": x, "y": y, "z": 0}
-            if "+" in token[len(name) :]:
-                start2 = {"x": x, "y": y, "z": 0}
     used = {t["design"] for t in tiles}
     placed = []
     for (x, y), things in (elements or {}).items():
         for type_id, count in things.items():
-            attrs = {"count": count} if count is not True else {}
+            wall = {"wall": count} if isinstance(count, str) else {}
+            attrs = {"count": count} if not isinstance(count, (bool, str)) else {}
+            where = wall.get("wall", 0)
             placed.append(
-                {"id": f"{type_id}@{x},{y},0#0", "type": type_id, "tile": [x, y, 0], "attrs": attrs}
+                {
+                    "id": f"{type_id}@{x},{y},0#{where}",
+                    "type": type_id,
+                    "tile": [x, y, 0],
+                    **wall,
+                    "attrs": attrs,
+                }
             )
     return map_format.read(
         {
@@ -60,10 +74,10 @@ def line_doc(rows, elements=None, *, extra_designs=None, extra_types=()):
             "league": "line",
             "size": {"width": max(len(r.split()) for r in rows), "length": len(rows)},
             "start": start,
-            "start2": start2,
             "types": [*seed_types("line").values(), *extra_types],
             "tile_set": {"id": "", "designs": {n: designs[n] for n in used}},
             "tiles": tiles,
+            "walls": [{"x": x, "y": y, "z": 0, "side": side} for x, y, side in walls],
             "elements": placed,
             "victims": {"live": 1, "dead": 1},
         }

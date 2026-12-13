@@ -164,7 +164,8 @@ class _Reader:
         if which == "lops_evac":
             ordered = [self.lops.get(r["id"], 0) for r in self.stretches]
             index = map_model.evacuation_lop_index(self.definition)
-            return ordered[index] if 0 <= index < len(ordered) else 0
+            zoned = map_model.has_zone(self.definition)
+            return ordered[index] if zoned and 0 <= index < len(ordered) else 0
         return map_count(self.definition, "map.live_victims")  # live_victims
 
     # one number ------------------------------------------------------------------------------

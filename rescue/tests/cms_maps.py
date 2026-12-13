@@ -18,10 +18,9 @@ DEGREES = {"top": 0, "right": 90, "bottom": 180, "left": 270}
 SIDE_OF_DEGREES = {deg: SIDE[cms] for cms, deg in DEGREES.items()}
 #: Maze league types: Entry has no elevated terrain and no victims.
 ENTRY_REFUSED = ("steps", "ramp", "blue")  # the old editor's flag names
-#: The Line tile designs that are the evacuation zone.
-EVAC_DESIGNS = frozenset(
-    {"58cfd6549792e9313b1610e1", "58cfd6549792e9313b1610e2", "58cfd6549792e9313b1610e3"}
-)
+#: The old editor's evacuation flags of a Line tile become the zone's entrance and exit (D80): the
+#: entrance's cell is closed by walls on its other three edges (the door is its north one).
+LINE_EXIT = ("zone_exit", "south")
 _RING_COLOURS = COGNITIVE_RINGS["colours"]
 #: What a ring the editor left empty or wrong becomes: the colour worth nothing.
 _RING_ZERO = next(c for c, v in _RING_COLOURS.items() if v == 0)
@@ -202,6 +201,7 @@ def _maze_tile(raw: dict, spot, entry: bool, elements: list) -> None:
 
 def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
     designs, tiles, elements = {}, [], []
+    zone_cells = [spot for spot in (_coords_of(payload.get("zoneCell")),) if spot]
     raw_tiles = payload.get("tiles")
     for key, raw in sorted((raw_tiles if isinstance(raw_tiles, dict) else {}).items()):
         spot = _coords(key)
@@ -226,7 +226,6 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
                 for path, input_id in LINE_PICTURE.items()
                 if (n := min(max(_int(tile_type.get(path)), 0), 99))
             ],
-            "zone": design_id in EVAC_DESIGNS,
         }
         design_id = _design_id(designs, design_id, design)
         items = raw.get("items") if isinstance(raw.get("items"), dict) else {}
@@ -236,6 +235,10 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
             if count:
                 attrs = {"count": min(count, 99)} if path in LINE_COUNTS else {}
                 elements.append(_element(type_id, spot, 0, **attrs))
+        if raw.get("evacEntrance"):
+            zone_cells.append(spot)
+        if raw.get("evacExit"):
+            elements.append({**_element(LINE_EXIT[0], spot, LINE_EXIT[1]), "wall": LINE_EXIT[1]})
         tiles.append(
             {
                 "x": spot[0],
@@ -250,13 +253,8 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
             if raw.get(side) in SIDE and 0 <= spot[2] + to < size[2]:
                 elements.append(_element("floor_change", spot, to=spot[2] + to))
     doc["start"] = _start(payload.get("startTile"), size)
-    doc["start2"] = _start(payload.get("startTile2"), size)
     victims = payload.get("victims") if isinstance(payload.get("victims"), dict) else {}
     doc["victims"] = {k: max(_int(victims.get(k)), 0) for k in ("live", "dead")}
-    doc["path"] = {
-        "count": max(_int(payload.get("indexCount")), 0),
-        "evacuation_lop_index": max(_int(payload.get("EvacuationAreaLoPIndex")), 0),
-    }
     tile_set = payload.get("tileSet")
     doc["tile_set"] = {
         "id": tile_set if isinstance(tile_set, str) and len(tile_set) <= 200 else "",
@@ -266,7 +264,9 @@ def _line_document(doc: dict, payload: dict, size, base: dict | None) -> None:
     placed = {(t["x"], t["y"], t["z"]) for t in tiles}
     known = {i for i, t in seed_types("line").items() if t["placement"] in ("icon", "fill")}
     doc["elements"] = elements + _marker_elements(payload.get("elements"), size, known, placed)
-    doc["walls"] = _kept_walls(base, size, designs, tiles)
+    doc["walls"] = _kept_walls(base, size) + _zone_walls(zone_cells, size)
+    elements = [_zone_entrance(spot) for spot in zone_cells]
+    doc["elements"] += elements
 
 
 def _side_of(degrees) -> str | None:
@@ -289,16 +289,29 @@ def _list(value) -> list:
     return value if isinstance(value, list) else []
 
 
-def _kept_walls(base, size, designs, tiles) -> list[dict]:
-    """The Line walls of the stored map that still touch an evacuation-zone tile (the editor has no
-    wall tool, so it never sends any)."""
+def _coords_of(raw) -> tuple[int, int, int] | None:
+    if not isinstance(raw, dict):
+        return None
+    return _int(raw.get("x")), _int(raw.get("y")), _int(raw.get("z"))
+
+
+def _zone_entrance(spot) -> dict:
+    return {**_element("zone_entrance", spot, "north"), "wall": "north"}
+
+
+def _zone_walls(cells, size) -> list[dict]:
+    """The walls that close each cell of ``cells`` but for its door (the north edge)."""
+    walls = []
+    for x, y, z in cells:
+        for wx, wy, side in ((x, y, "west"), (x + 1, y, "west"), (x, y + 1, "north")):
+            if _in(size, wx, wy, z):
+                walls.append({"x": wx, "y": wy, "z": z, "side": side})
+    return walls
+
+
+def _kept_walls(base, size) -> list[dict]:
+    """The Line walls of the stored map that are still on the map (the editor has no wall tool, so it
+    never sends any)."""
     if base is None:
         return []
-    zone = {(t["x"], t["y"], t["z"]) for t in tiles if designs[t["design"]]["zone"]}
-    kept = []
-    for w in base["walls"]:
-        x, y, z = w["x"], w["y"], w["z"]
-        beside = (x, y - 1, z) if w["side"] == "north" else (x - 1, y, z)
-        if _in(size, x, y, z) and ((x, y, z) in zone or beside in zone):
-            kept.append(w)
-    return kept
+    return [w for w in base["walls"] if _in(size, w["x"], w["y"], w["z"])]

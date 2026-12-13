@@ -251,12 +251,6 @@
       const b = el("button", { type: "button", class: "btn btn-sm", "aria-pressed": String(!!isStart), disabled: ed.locked, "data-set-start": "" }, isStart ? "This is the start tile" : "Make this the start tile");
       b.addEventListener("click", () => ed.edit("start", (d) => (d.league === "line" ? L.setStart(d, tile) : P.setStart(d, tile))));
       group.appendChild(b);
-      if (ed.doc.league === "line") {
-        const isRestart = ed.doc.start2 && ed.doc.start2.x === tile[0] && ed.doc.start2.y === tile[1] && ed.doc.start2.z === tile[2];
-        const r = el("button", { type: "button", class: "btn btn-sm", "aria-pressed": String(!!isRestart), disabled: ed.locked }, isRestart ? "This is the restart tile" : "Make this the restart tile");
-        r.addEventListener("click", () => ed.edit("restart", (d) => (isRestart ? L.clearStart(d, "start2") : L.setStart(d, tile, "start2"))));
-        group.appendChild(r);
-      }
       box.appendChild(group);
     }
 
@@ -295,7 +289,7 @@
       }
       const design = ed.doc.tile_set.designs[found.design];
       box.appendChild(row("Design", el("p", { class: "inspector-value" }, design.name || found.design),
-        design.role !== "normal" ? "A " + design.role + " tile: exactly one connection." : (design.zone ? "Evacuation zone." : "")));
+        design.role !== "normal" ? "A " + design.role + " tile: exactly one connection." : ""));
       box.appendChild(el("p", { class: "inspector-note", "data-tile-turn": "" }, "Turned " + found.rotation + "°" + (found.mirror ? ", mirrored" : "")));
       const actions = el("div", { class: "inspector-actions d-flex flex-wrap gap-2" });
       [["Turn right (R)", () => L.rotateTile(ed.doc, tile, 1), "turn"], ["Turn left (Shift+R)", () => L.rotateTile(ed.doc, tile, -1), "turn"], ["Mirror (M)", () => L.mirrorTile(ed.doc, tile), "mirror"]].forEach(([label, fn, name]) => {

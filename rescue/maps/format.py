@@ -16,7 +16,7 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
     size        {width, length, floors}
     holes       [[x, y]]   tiles taken out of the map (on every floor); no start, tile, element
                 or wall may use one; the border runs round them
-    start       {x, y, z} | null      the start tile (Line: also ``start2``, the restart tile)
+    start       {x, y, z} | null      the start tile
     league_type (Maze) "standard" | "entry"
     types       [element type]  every type the map uses (:mod:`rescue.elements.schema`): what a
                 placement is, what it links to, its effects. The built-in ``start`` and
@@ -24,26 +24,28 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
                 for scoring and effects.
     walls       [{x, y, z, side: "north" | "west"}]  ``north`` is the edge above tile (x, y),
                 ``west`` the edge left of it, so every edge has one name. The border (and the edges
-                round a hole) is implicit and never stored. Line: only edges that touch an
-                evacuation-zone tile (a design with ``zone``).
+                round a hole) is implicit and never stored. Line: walls may be drawn on any edge
+                (the evacuation zone is just walls, D80).
     elements    [{id, type, tile: [x, y, z], wall?, corner?, attrs}]  what the organizer set on a
                 placement, never what is computed (the linear / floating kind of a tile is not
                 stored). ``wall`` (north, east, south, west) for a type placed on a wall,
                 ``corner`` (ne, se, sw, nw) for a type placed in a corner; icon and fill placements
-                have neither. A floor change is an element of the built-in type ``floor_change``:
+                have neither. The evacuation zone's entrance and exit are placements of types with
+                the ``zone_entrance`` and ``zone_exit`` effects, on the wall that is their door
+                (:mod:`rescue.maps.line_zone`). A floor change is an element of the built-in type ``floor_change``:
                 ``attrs.to`` is the target floor, the same x, y there is its partner (derived).
                 Ids are stable (``<type>@x,y,z#<wall, corner or n>``), never reused for another type.
     -- Line only --
     tiles       [{x, y, z, design, rotation: 0 | 90 | 180 | 270, mirror}]  every placed tile
     tile_set    {id, designs: {<design id>: {name?, kind, role, image, shapes, edges, links, paths,
-                zone, goal?, source?}}}. ``id`` is the tile set the builder chose (``all``,
+                goal?, source?}}}. ``id`` is the tile set the builder chose (``all``,
                 ``tagged``). ``kind`` is ``drawing`` (``shapes``: :mod:`rescue.maps.tile_library.
                 drawing`) or ``picture`` (``image``, ``paths``); ``edges`` (where the line meets the
                 tile's edges, in mm) and, for a drawing, ``paths`` (the sides the line joins) are
                 derived on read; ``links`` is ``[{input, count}]``, what the tile gives the rule set
                 (a gap, an intersection); ``role`` normal, start or end; ``goal``: the route ends on
                 it (so does role ``end``).
-    path        {count, evacuation_lop_index}   worked out from the route by the builders
+    path        {count, evacuation_lop_index}   worked out from the route on every read
     victims     {live, dead}
     route       {end, passages}  worked out on every read from the start tile and the designs
                 (:mod:`rescue.maps.line_route`), never taken from the file.
@@ -254,7 +256,6 @@ def canonical_design(key, design) -> dict:
         "edges": connections.design_edges(read),
         "links": links,
         "paths": paths,
-        "zone": bool(design.get("zone")),
         **({"goal": True} if design.get("goal") else {}),
         "source": _text(design.get("source", ""), f"Design {key}: the source", empty=True),
     }
@@ -301,11 +302,7 @@ def _line_tiles(data, size, designs, holes):
 # --- walls, elements ------------------------------------------------------------------------
 
 
-def _zone(tile, designs) -> bool:
-    return bool(tile and designs.get(tile["design"], {}).get("zone"))
-
-
-def _walls(data, size, league, tiles, designs, holes):
+def _walls(data, size, holes):
     seen = {}
     for i, raw in enumerate(_list(data, "walls", MAX_WALLS, "walls"), 1):
         _dict(raw, f"Wall {i}")
@@ -315,12 +312,6 @@ def _walls(data, size, league, tiles, designs, holes):
         bx, by = (x, y - 1) if side == "north" else (x - 1, y)
         if bx < 0 or by < 0 or (x, y) in holes or (bx, by) in holes:
             continue  # the border, and the edges round a hole, are implicit
-        if league == "line":
-            beside = (bx, by, z)
-            if not any(_zone(tiles.get(t), designs) for t in (spot, beside)):
-                raise MapFormatError(
-                    f"The wall {side} of {_name(spot)} does not touch the evacuation zone."
-                )
         seen[(z, y, x, side)] = {"x": x, "y": y, "z": z, "side": side}
     return [seen[k] for k in sorted(seen, key=lambda k: (k[0], k[1], k[2], k[3] != "north"))]
 
@@ -453,28 +444,21 @@ def read(data) -> dict:
             raise MapFormatError("The maze's league type must be standard or entry.")
         doc["league_type"] = league_type
     else:
-        doc["start2"] = _start(data.get("start2"), size, "The restart tile", holes)
         tile_set = _tile_set(data)
         designs = tile_set["designs"]
         tiles = _line_tiles(data, size, designs, holes)
         victims = _dict(data.get("victims") or {}, "The map's victims")
-        raw_path = _dict(data.get("path") or {}, "The map's path")
-        doc["path"] = {
-            "count": _int(raw_path.get("count", 0), "The path's count", 0, MAX_TILES),
-            "evacuation_lop_index": _int(
-                raw_path.get("evacuation_lop_index", 0), "The evacuation index", 0, MAX_TILES
-            ),
-        }
         doc["victims"] = {
             "live": _int(victims.get("live", 0), "The live victims", 0, MAX_VICTIMS),
             "dead": _int(victims.get("dead", 0), "The dead victims", 0, MAX_VICTIMS),
         }
         doc["tile_set"] = tile_set
         doc["tiles"] = [tiles[k] for k in sorted(tiles, key=lambda k: (k[2], k[1], k[0]))]
-    doc["walls"] = _walls(data, size, league, tiles, designs, holes)
+    doc["walls"] = _walls(data, size, holes)
     doc["elements"] = _elements(data, size, types, holes)
     if league == "line":
         doc["route"] = line_route.route(doc)
+        doc["path"] = line_route.path_summary(doc["route"]["passages"])
     return doc
 
 

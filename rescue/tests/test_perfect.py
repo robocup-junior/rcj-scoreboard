@@ -39,12 +39,16 @@ def score_of(rules, doc, inputs):
     return evaluate(rules.definition, values).score
 
 
-def line_map():
-    # out to a dead end and back: the obstacle and the ramp are driven over in both directions
-    return line_doc(
-        ["h* h h dead_w"],
-        {(1, 0): {"obstacle": 1, "checkpoint": True}, (2, 0): {"ramp": True}},
-    )
+# out to a dead end and back: the obstacle and the ramp are driven over in both directions
+LINE_ROWS = ["h* h h dead_w", ". . . ."]
+LINE_ITEMS = {(1, 0): {"obstacle": 1, "checkpoint": True}, (2, 0): {"ramp": True}}
+
+
+def line_map(*, zone=True):
+    """The course with an evacuation zone (an entrance) or, ``zone=False``, without one."""
+    # the zone is the corner cell (3, 1): walled on its west edge, its door on the north
+    marks = {(3, 1): {"zone_entrance": "north"}} if zone else {}
+    return line_doc(LINE_ROWS, {**LINE_ITEMS, **marks}, walls=[(3, 1, "west")])
 
 
 def maze_map(*victims):
@@ -99,6 +103,18 @@ def test_a_perfect_line_entry_run_also_reaches_every_checkpoint_and_shows_up():
     # Entry counts one ramp per run of ramp tiles: two directions, two rows
     assert len(log["inputs"]["in_ramp"]) == 2
     assert maximum_score(rules, doc)["score"] == score_of(rules, doc, log["inputs"])
+
+
+def test_a_map_with_no_evacuation_zone_rescues_nobody_and_has_no_exit_bonus():
+    """The victim counts a map lists are ignored without an entrance (D80): the same course, with and
+    without a zone, differs by the victims' points and the exit bonus."""
+    rules = rule_set("Rescue Line 2026")
+    zoned, plain = line_map(), line_map(zone=False)
+    assert zoned["victims"] == plain["victims"] == {"live": 1, "dead": 1}
+    log = perfect_inputs(rules.effective_layout(), rules.definition, plain)
+    assert log["inputs"]["in_order"] == [] and log["inputs"]["in_exit"] is False
+    assert maximum_score(rules, zoned)["score"] == 217
+    assert maximum_score(rules, plain)["score"] == 95
 
 
 def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays_for():
@@ -175,7 +191,14 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
     ]
     with_cone, plain = rule_set("Rescue Line 2026", graph), rule_set("Rescue Line 2026")
     cone = {"id": "cone", "name": "Cone", "placement": "icon", "link": {"input": "in_cone"}}
-    doc = line_doc(["h* h goal"], {(1, 0): {"cone": 1}}, extra_types=[cone])
+    # a zone (the walled corner cell (2, 1)) is what makes the rescued live victim count
+    zone = {(2, 1): {"zone_entrance": "north"}}
+    doc = line_doc(
+        ["h* h goal", ". . ."],
+        {(1, 0): {"cone": 1}, **zone},
+        walls=[(2, 1, "west")],
+        extra_types=[cone],
+    )
     extra = maximum_score(with_cone, doc)["score"] - maximum_score(plain, doc)["score"]
     assert extra == 10  # 7 points, times the 1.4 of the evacuated live victim
 

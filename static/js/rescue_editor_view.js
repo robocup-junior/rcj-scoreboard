@@ -195,9 +195,12 @@
         tileRect(layer.fills, doc.start.x, doc.start.y, { fill: t.colour, opacity: 0.22, class: "med-start", "data-x": doc.start.x, "data-y": doc.start.y });
         S("text", { x: doc.start.x * T + 8, y: doc.start.y * T + 20, "font-size": 15, "font-weight": 800, fill: t.colour }, layer.fills, "S");
       }
-      if (doc.start2 && doc.start2.z === ed.floor) {
-        tileRect(layer.fills, doc.start2.x, doc.start2.y, { fill: "#b91c1c", opacity: 0.18, class: "med-restart" });
-        S("text", { x: doc.start2.x * T + 8, y: doc.start2.y * T + 20, "font-size": 15, "font-weight": 800, fill: "#b91c1c" }, layer.fills, "R");
+      if (doc.league === "line") {
+        // the evacuation zone, worked out from its walls and doors: a light tint, never a tile
+        E.route.zoneTiles(doc).forEach((k) => {
+          const [zx, zy, zz] = D.parseKey(k);
+          if (zz === ed.floor) tileRect(layer.fills, zx, zy, { fill: "#dc2626", opacity: 0.08, class: "med-zone", "data-x": zx, "data-y": zy });
+        });
       }
       fillOf(doc, types).forEach(([e, t]) => {
         const covers = D.effect(t, "no_entry");

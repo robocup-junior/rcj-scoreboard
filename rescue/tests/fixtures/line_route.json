@@ -31,7 +31,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -48,7 +50,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -73,7 +77,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -93,7 +99,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -121,7 +129,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -149,7 +159,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -169,7 +181,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -184,11 +198,6 @@
       "hash": ""
      }
     ],
-    "start2": null,
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
      "live": 0,
      "dead": 0
@@ -216,7 +225,6 @@
        "paths": {
         "west": "east"
        },
-       "zone": false,
        "goal": true,
        "source": ""
       },
@@ -241,7 +249,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -317,6 +324,10 @@
        "zone": false
       }
      ]
+    },
+    "path": {
+     "count": 3,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -395,7 +406,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -412,7 +425,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -437,7 +452,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -457,7 +474,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -485,7 +504,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -513,7 +534,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -533,7 +556,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -548,11 +573,6 @@
       "hash": ""
      }
     ],
-    "start2": null,
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
      "live": 0,
      "dead": 0
@@ -580,7 +600,6 @@
        "paths": {
         "west": "east"
        },
-       "zone": false,
        "goal": true,
        "source": ""
       },
@@ -605,7 +624,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       },
       "ws": {
@@ -629,7 +647,6 @@
         "south": "west",
         "west": "south"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -705,6 +722,10 @@
        "zone": false
       }
      ]
+    },
+    "path": {
+     "count": 3,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -783,7 +804,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -800,7 +823,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -825,7 +850,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -845,7 +872,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -873,7 +902,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -901,7 +932,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -921,7 +954,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -936,11 +971,6 @@
       "hash": ""
      }
     ],
-    "start2": null,
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
      "live": 0,
      "dead": 0
@@ -968,7 +998,6 @@
        "paths": {
         "west": "east"
        },
-       "zone": false,
        "goal": true,
        "source": ""
       },
@@ -993,7 +1022,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -1043,6 +1071,10 @@
        "zone": false
       }
      ]
+    },
+    "path": {
+     "count": 1,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -1095,7 +1127,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -1112,7 +1146,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1137,7 +1173,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1157,7 +1195,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1185,7 +1225,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1213,7 +1255,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1233,7 +1277,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1248,11 +1294,6 @@
       "hash": ""
      }
     ],
-    "start2": null,
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
      "live": 0,
      "dead": 0
@@ -1296,7 +1337,6 @@
         "south": "north",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       },
       "goal": {
@@ -1319,7 +1359,6 @@
        "paths": {
         "west": "east"
        },
-       "zone": false,
        "goal": true,
        "source": ""
       },
@@ -1344,7 +1383,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -1434,6 +1472,10 @@
        "zone": false
       }
      ]
+    },
+    "path": {
+     "count": 3,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -1518,7 +1560,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -1535,7 +1579,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1560,7 +1606,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1580,7 +1628,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1608,7 +1658,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1636,7 +1688,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1656,7 +1710,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1671,11 +1727,6 @@
       "hash": ""
      }
     ],
-    "start2": null,
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
      "live": 0,
      "dead": 0
@@ -1708,7 +1759,6 @@
         "north": "south",
         "west": "north"
        },
-       "zone": false,
        "source": ""
       },
       "goal": {
@@ -1731,7 +1781,6 @@
        "paths": {
         "west": "east"
        },
-       "zone": false,
        "goal": true,
        "source": ""
       },
@@ -1756,7 +1805,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -1840,6 +1888,10 @@
        "zone": false
       }
      ]
+    },
+    "path": {
+     "count": 3,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -1918,7 +1970,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -1935,7 +1989,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1960,7 +2016,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1980,7 +2038,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2008,7 +2068,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2036,7 +2098,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2056,7 +2120,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2071,11 +2137,6 @@
       "hash": ""
      }
     ],
-    "start2": null,
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
      "live": 0,
      "dead": 0
@@ -2099,7 +2160,6 @@
        "paths": {
         "west": "west"
        },
-       "zone": false,
        "source": ""
       },
       "h": {
@@ -2123,7 +2183,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -2260,6 +2319,10 @@
        "zone": false
       }
      ]
+    },
+    "path": {
+     "count": 5,
+     "evacuation_lop_index": 1
     }
    },
    "route": {
@@ -2376,7 +2439,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -2393,7 +2458,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2418,7 +2485,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2438,7 +2507,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2466,7 +2537,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2494,7 +2567,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2514,7 +2589,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2529,11 +2606,6 @@
       "hash": ""
      }
     ],
-    "start2": null,
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
      "live": 0,
      "dead": 0
@@ -2577,7 +2649,6 @@
         "south": "north",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       },
       "en": {
@@ -2601,7 +2672,6 @@
         "east": "north",
         "north": "east"
        },
-       "zone": false,
        "source": ""
       },
       "goal": {
@@ -2624,7 +2694,6 @@
        "paths": {
         "west": "east"
        },
-       "zone": false,
        "goal": true,
        "source": ""
       },
@@ -2649,7 +2718,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       },
       "wn": {
@@ -2673,7 +2741,6 @@
         "north": "west",
         "west": "north"
        },
-       "zone": false,
        "source": ""
       },
       "ws": {
@@ -2697,7 +2764,6 @@
         "south": "west",
         "west": "south"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -2884,6 +2950,10 @@
        "zone": false
       }
      ]
+    },
+    "path": {
+     "count": 7,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -3036,7 +3106,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -3053,7 +3125,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3078,7 +3152,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3098,7 +3174,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3126,7 +3204,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3154,7 +3234,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3174,7 +3256,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3189,11 +3273,6 @@
       "hash": ""
      }
     ],
-    "start2": null,
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
      "live": 0,
      "dead": 0
@@ -3222,7 +3301,6 @@
         "east": "north",
         "north": "east"
        },
-       "zone": false,
        "source": ""
       },
       "es": {
@@ -3246,7 +3324,6 @@
         "east": "south",
         "south": "east"
        },
-       "zone": false,
        "source": ""
       },
       "wn": {
@@ -3270,7 +3347,6 @@
         "north": "west",
         "west": "north"
        },
-       "zone": false,
        "source": ""
       },
       "ws": {
@@ -3294,7 +3370,6 @@
         "south": "west",
         "west": "south"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -3391,6 +3466,10 @@
        "zone": false
       }
      ]
+    },
+    "path": {
+     "count": 4,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -3452,7 +3531,7 @@
    }
   },
   {
-   "name": "evacuation zone and restart",
+   "name": "an entrance only: the line ends at the entrance",
    "doc": {
     "format": "rcj-rescue-map",
     "version": 2,
@@ -3460,8 +3539,8 @@
     "name": "",
     "finished": false,
     "size": {
-     "width": 6,
-     "length": 6,
+     "width": 3,
+     "length": 3,
      "floors": 1
     },
     "holes": [],
@@ -3482,7 +3561,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -3499,7 +3580,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3524,7 +3607,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3544,7 +3629,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3572,7 +3659,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3600,7 +3689,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3620,7 +3711,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3633,72 +3726,59 @@
       ],
       "source": "",
       "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
      }
     ],
-    "start2": {
-     "x": 1,
-     "y": 2,
-     "z": 0
-    },
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
-     "live": 0,
-     "dead": 0
+     "live": 1,
+     "dead": 1
     },
     "tile_set": {
      "id": "",
      "designs": {
-      "en": {
-       "name": "",
-       "kind": "picture",
-       "role": "normal",
-       "image": "",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "north",
-         "at": 150
-        },
-        {
-         "side": "east",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "east": "north",
-        "north": "east"
-       },
-       "zone": false,
-       "source": ""
-      },
-      "goal": {
-       "name": "",
-       "kind": "picture",
-       "role": "normal",
-       "image": "",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "east",
-         "at": 150
-        },
-        {
-         "side": "west",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "west": "east"
-       },
-       "zone": false,
-       "goal": true,
-       "source": ""
-      },
       "h": {
        "name": "",
        "kind": "picture",
@@ -3720,7 +3800,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       },
       "ws": {
@@ -3744,19 +3823,6 @@
         "south": "west",
         "west": "south"
        },
-       "zone": false,
-       "source": ""
-      },
-      "zone": {
-       "name": "",
-       "kind": "picture",
-       "role": "normal",
-       "image": "",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
        "source": ""
       }
      }
@@ -3777,504 +3843,41 @@
       "design": "ws",
       "rotation": 0,
       "mirror": false
-     },
+     }
+    ],
+    "walls": [
      {
       "x": 1,
       "y": 1,
       "z": 0,
-      "design": "zone",
-      "rotation": 0,
-      "mirror": false
-     },
-     {
-      "x": 1,
-      "y": 2,
-      "z": 0,
-      "design": "en",
-      "rotation": 0,
-      "mirror": false
+      "side": "west"
      },
      {
       "x": 2,
-      "y": 2,
-      "z": 0,
-      "design": "goal",
-      "rotation": 0,
-      "mirror": false
-     }
-    ],
-    "walls": [],
-    "elements": [],
-    "route": {
-     "end": "goal",
-     "passages": [
-      {
-       "n": 0,
-       "tile": [
-        0,
-        0,
-        0
-       ],
-       "enter": "west",
-       "exit": "east",
-       "elements": [],
-       "checkpoint": false,
-       "zone": false
-      },
-      {
-       "n": 1,
-       "tile": [
-        1,
-        0,
-        0
-       ],
-       "enter": "west",
-       "exit": "south",
-       "elements": [],
-       "checkpoint": false,
-       "zone": true
-      },
-      {
-       "n": 2,
-       "tile": [
-        1,
-        2,
-        0
-       ],
-       "enter": "north",
-       "exit": "east",
-       "elements": [],
-       "checkpoint": false,
-       "zone": false
-      },
-      {
-       "n": 3,
-       "tile": [
-        2,
-        2,
-        0
-       ],
-       "enter": "west",
-       "exit": "east",
-       "elements": [],
-       "checkpoint": false,
-       "zone": false
-      }
-     ]
-    }
-   },
-   "route": {
-    "end": "goal",
-    "passages": [
-     {
-      "n": 0,
-      "tile": [
-       0,
-       0,
-       0
-      ],
-      "enter": "west",
-      "exit": "east",
-      "elements": [],
-      "checkpoint": false,
-      "zone": false
-     },
-     {
-      "n": 1,
-      "tile": [
-       1,
-       0,
-       0
-      ],
-      "enter": "west",
-      "exit": "south",
-      "elements": [],
-      "checkpoint": false,
-      "zone": true
-     },
-     {
-      "n": 2,
-      "tile": [
-       1,
-       2,
-       0
-      ],
-      "enter": "north",
-      "exit": "east",
-      "elements": [],
-      "checkpoint": false,
-      "zone": false
-     },
-     {
-      "n": 3,
-      "tile": [
-       2,
-       2,
-       0
-      ],
-      "enter": "west",
-      "exit": "east",
-      "elements": [],
-      "checkpoint": false,
-      "zone": false
-     }
-    ]
-   }
-  },
-  {
-   "name": "restart not touching the zone",
-   "doc": {
-    "format": "rcj-rescue-map",
-    "version": 2,
-    "league": "line",
-    "name": "",
-    "finished": false,
-    "size": {
-     "width": 6,
-     "length": 6,
-     "floors": 1
-    },
-    "holes": [],
-    "start": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
-    "types": [
-     {
-      "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
-      "icon": null,
-      "placement": "fill",
-      "colour": "#0e7490",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [],
-      "source": "builtin",
-      "hash": ""
-     },
-     {
-      "id": "floor_change",
-      "name": "Floor change",
-      "group": "",
-      "league": "",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#7c3aed",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "to",
-        "label": "To floor",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 0
-       }
-      ],
-      "source": "builtin",
-      "hash": ""
-     },
-     {
-      "id": "checkpoint",
-      "name": "Checkpoint",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#15803d",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": true
-      },
-      "fields": [],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "speedbump",
-      "name": "Speed bump",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#6b7280",
-      "link": {
-       "input": "in_speedbump",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "obstacle",
-      "name": "Obstacle",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#7c3aed",
-      "link": {
-       "input": "in_obstacle",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "ramp",
-      "name": "Ramp",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#e8710a",
-      "link": {
-       "input": "in_ramp",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "seesaw",
-      "name": "Seesaw",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#0f766e",
-      "link": {
-       "input": "in_seesaw",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     }
-    ],
-    "start2": {
-     "x": 1,
-     "y": 2,
-     "z": 0
-    },
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
-    "victims": {
-     "live": 0,
-     "dead": 0
-    },
-    "tile_set": {
-     "id": "",
-     "designs": {
-      "en": {
-       "name": "",
-       "kind": "picture",
-       "role": "normal",
-       "image": "",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "north",
-         "at": 150
-        },
-        {
-         "side": "east",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "east": "north",
-        "north": "east"
-       },
-       "zone": false,
-       "source": ""
-      },
-      "goal": {
-       "name": "",
-       "kind": "picture",
-       "role": "normal",
-       "image": "",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "east",
-         "at": 150
-        },
-        {
-         "side": "west",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "west": "east"
-       },
-       "zone": false,
-       "goal": true,
-       "source": ""
-      },
-      "h": {
-       "name": "",
-       "kind": "picture",
-       "role": "normal",
-       "image": "",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "east",
-         "at": 150
-        },
-        {
-         "side": "west",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "east": "west",
-        "west": "east"
-       },
-       "zone": false,
-       "source": ""
-      },
-      "ws": {
-       "name": "",
-       "kind": "picture",
-       "role": "normal",
-       "image": "",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "south",
-         "at": 150
-        },
-        {
-         "side": "west",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "south": "west",
-        "west": "south"
-       },
-       "zone": false,
-       "source": ""
-      },
-      "zone": {
-       "name": "",
-       "kind": "picture",
-       "role": "normal",
-       "image": "",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      }
-     }
-    },
-    "tiles": [
-     {
-      "x": 0,
-      "y": 0,
-      "z": 0,
-      "design": "h",
-      "rotation": 0,
-      "mirror": false
-     },
-     {
-      "x": 1,
-      "y": 0,
-      "z": 0,
-      "design": "ws",
-      "rotation": 0,
-      "mirror": false
-     },
-     {
-      "x": 1,
       "y": 1,
       "z": 0,
-      "design": "zone",
-      "rotation": 0,
-      "mirror": false
+      "side": "north"
      },
      {
-      "x": 0,
+      "x": 1,
       "y": 2,
       "z": 0,
-      "design": "en",
-      "rotation": 0,
-      "mirror": false
-     },
-     {
-      "x": 2,
-      "y": 2,
-      "z": 0,
-      "design": "goal",
-      "rotation": 0,
-      "mirror": false
+      "side": "west"
      }
     ],
-    "walls": [],
-    "elements": [],
+    "elements": [
+     {
+      "id": "zone_entrance@1,1,0#north",
+      "type": "zone_entrance",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "wall": "north",
+      "attrs": {}
+     }
+    ],
     "route": {
      "end": "zone",
      "passages": [
@@ -4305,6 +3908,10 @@
        "zone": true
       }
      ]
+    },
+    "path": {
+     "count": 2,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -4340,7 +3947,7 @@
    }
   },
   {
-   "name": "same way again after the zone",
+   "name": "no entrance and no exit: the walls are no zone",
    "doc": {
     "format": "rcj-rescue-map",
     "version": 2,
@@ -4348,8 +3955,8 @@
     "name": "",
     "finished": false,
     "size": {
-     "width": 6,
-     "length": 6,
+     "width": 3,
+     "length": 3,
      "floors": 1
     },
     "holes": [],
@@ -4370,7 +3977,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -4387,7 +3996,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4412,7 +4023,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4432,7 +4045,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4460,7 +4075,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4488,7 +4105,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4508,7 +4127,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4521,20 +4142,55 @@
       ],
       "source": "",
       "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
      }
     ],
-    "start2": {
-     "x": 0,
-     "y": 0,
-     "z": 0
-    },
-    "path": {
-     "count": 0,
-     "evacuation_lop_index": 0
-    },
     "victims": {
-     "live": 0,
-     "dead": 0
+     "live": 1,
+     "dead": 1
     },
     "tile_set": {
      "id": "",
@@ -4560,7 +4216,29 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
+       "source": ""
+      },
+      "goal": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "west": "east"
+       },
+       "goal": true,
        "source": ""
       },
       "ws": {
@@ -4584,7 +4262,1433 @@
         "south": "west",
         "west": "south"
        },
-       "zone": false,
+       "source": ""
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 0,
+      "z": 0,
+      "design": "ws",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "design": "goal",
+      "rotation": 0,
+      "mirror": false
+     }
+    ],
+    "walls": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "side": "west"
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 1,
+      "y": 2,
+      "z": 0,
+      "side": "west"
+     }
+    ],
+    "elements": [],
+    "route": {
+     "end": "goal",
+     "passages": [
+      {
+       "n": 0,
+       "tile": [
+        0,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 1,
+       "tile": [
+        1,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "south",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 2,
+       "tile": [
+        1,
+        1,
+        0
+       ],
+       "enter": "north",
+       "exit": null,
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      }
+     ]
+    },
+    "path": {
+     "count": 3,
+     "evacuation_lop_index": 0
+    }
+   },
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "south",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 2,
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "enter": "north",
+      "exit": null,
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "an entrance and an exit: the line begins again on the exit tile",
+   "doc": {
+    "format": "rcj-rescue-map",
+    "version": 2,
+    "league": "line",
+    "name": "",
+    "finished": false,
+    "size": {
+     "width": 6,
+     "length": 3,
+     "floors": 1
+    },
+    "holes": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "types": [
+     {
+      "id": "start",
+      "name": "Start tile",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "fill",
+      "colour": "#0e7490",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "floor_change",
+      "name": "Floor change",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "to",
+        "label": "To floor",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 0
+       }
+      ],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "checkpoint",
+      "name": "Checkpoint",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#15803d",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "speedbump",
+      "name": "Speed bump",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#6b7280",
+      "link": {
+       "input": "in_speedbump",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "obstacle",
+      "name": "Obstacle",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": {
+       "input": "in_obstacle",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "ramp",
+      "name": "Ramp",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#e8710a",
+      "link": {
+       "input": "in_ramp",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#0f766e",
+      "link": {
+       "input": "in_seesaw",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     }
+    ],
+    "victims": {
+     "live": 1,
+     "dead": 1
+    },
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "h": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "source": ""
+      },
+      "goal": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "west": "east"
+       },
+       "goal": true,
+       "source": ""
+      },
+      "ws": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "south",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "source": ""
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 0,
+      "z": 0,
+      "design": "ws",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 4,
+      "y": 1,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 5,
+      "y": 1,
+      "z": 0,
+      "design": "goal",
+      "rotation": 0,
+      "mirror": false
+     }
+    ],
+    "walls": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "side": "west"
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 3,
+      "y": 1,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 1,
+      "y": 2,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 2,
+      "y": 2,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "side": "north"
+     }
+    ],
+    "elements": [
+     {
+      "id": "zone_entrance@1,1,0#north",
+      "type": "zone_entrance",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "wall": "north",
+      "attrs": {}
+     },
+     {
+      "id": "zone_exit@4,1,0#west",
+      "type": "zone_exit",
+      "tile": [
+       4,
+       1,
+       0
+      ],
+      "wall": "west",
+      "attrs": {}
+     }
+    ],
+    "route": {
+     "end": "goal",
+     "passages": [
+      {
+       "n": 0,
+       "tile": [
+        0,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 1,
+       "tile": [
+        1,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "south",
+       "elements": [],
+       "checkpoint": false,
+       "zone": true
+      },
+      {
+       "n": 2,
+       "tile": [
+        4,
+        1,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 3,
+       "tile": [
+        5,
+        1,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      }
+     ]
+    },
+    "path": {
+     "count": 4,
+     "evacuation_lop_index": 0
+    }
+   },
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "south",
+      "elements": [],
+      "checkpoint": false,
+      "zone": true
+     },
+     {
+      "n": 2,
+      "tile": [
+       4,
+       1,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 3,
+      "tile": [
+       5,
+       1,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "an exit tile with no tile: the line does not begin again",
+   "doc": {
+    "format": "rcj-rescue-map",
+    "version": 2,
+    "league": "line",
+    "name": "",
+    "finished": false,
+    "size": {
+     "width": 6,
+     "length": 3,
+     "floors": 1
+    },
+    "holes": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "types": [
+     {
+      "id": "start",
+      "name": "Start tile",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "fill",
+      "colour": "#0e7490",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "floor_change",
+      "name": "Floor change",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "to",
+        "label": "To floor",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 0
+       }
+      ],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "checkpoint",
+      "name": "Checkpoint",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#15803d",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "speedbump",
+      "name": "Speed bump",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#6b7280",
+      "link": {
+       "input": "in_speedbump",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "obstacle",
+      "name": "Obstacle",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": {
+       "input": "in_obstacle",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "ramp",
+      "name": "Ramp",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#e8710a",
+      "link": {
+       "input": "in_ramp",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#0f766e",
+      "link": {
+       "input": "in_seesaw",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     }
+    ],
+    "victims": {
+     "live": 1,
+     "dead": 1
+    },
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "h": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "source": ""
+      },
+      "goal": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "west": "east"
+       },
+       "goal": true,
+       "source": ""
+      },
+      "ws": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "south",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
+       "source": ""
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 0,
+      "z": 0,
+      "design": "ws",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 5,
+      "y": 1,
+      "z": 0,
+      "design": "goal",
+      "rotation": 0,
+      "mirror": false
+     }
+    ],
+    "walls": [
+     {
+      "x": 1,
+      "y": 1,
+      "z": 0,
+      "side": "west"
+     },
+     {
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 3,
+      "y": 1,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 1,
+      "y": 2,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 2,
+      "y": 2,
+      "z": 0,
+      "side": "north"
+     },
+     {
+      "x": 3,
+      "y": 2,
+      "z": 0,
+      "side": "north"
+     }
+    ],
+    "elements": [
+     {
+      "id": "zone_entrance@1,1,0#north",
+      "type": "zone_entrance",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "wall": "north",
+      "attrs": {}
+     },
+     {
+      "id": "zone_exit@4,1,0#west",
+      "type": "zone_exit",
+      "tile": [
+       4,
+       1,
+       0
+      ],
+      "wall": "west",
+      "attrs": {}
+     }
+    ],
+    "route": {
+     "end": "zone",
+     "passages": [
+      {
+       "n": 0,
+       "tile": [
+        0,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 1,
+       "tile": [
+        1,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "south",
+       "elements": [],
+       "checkpoint": false,
+       "zone": true
+      }
+     ]
+    },
+    "path": {
+     "count": 2,
+     "evacuation_lop_index": 0
+    }
+   },
+   "route": {
+    "end": "zone",
+    "passages": [
+     {
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "south",
+      "elements": [],
+      "checkpoint": false,
+      "zone": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "start and exit are one tile: the same way again after the zone",
+   "doc": {
+    "format": "rcj-rescue-map",
+    "version": 2,
+    "league": "line",
+    "name": "",
+    "finished": false,
+    "size": {
+     "width": 3,
+     "length": 2,
+     "floors": 1
+    },
+    "holes": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "types": [
+     {
+      "id": "start",
+      "name": "Start tile",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "fill",
+      "colour": "#0e7490",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "floor_change",
+      "name": "Floor change",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "to",
+        "label": "To floor",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 0
+       }
+      ],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "checkpoint",
+      "name": "Checkpoint",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#15803d",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "speedbump",
+      "name": "Speed bump",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#6b7280",
+      "link": {
+       "input": "in_speedbump",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "obstacle",
+      "name": "Obstacle",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": {
+       "input": "in_obstacle",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "ramp",
+      "name": "Ramp",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#e8710a",
+      "link": {
+       "input": "in_ramp",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#0f766e",
+      "link": {
+       "input": "in_seesaw",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     }
+    ],
+    "victims": {
+     "live": 1,
+     "dead": 1
+    },
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "h": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
        "source": ""
       },
       "ws_e": {
@@ -4612,19 +5716,29 @@
         "south": "east",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       },
-      "zone": {
+      "ws": {
        "name": "",
        "kind": "picture",
        "role": "normal",
        "image": "",
        "shapes": [],
-       "edges": [],
+       "edges": [
+        {
+         "side": "south",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
        "links": [],
-       "paths": {},
-       "zone": true,
+       "paths": {
+        "south": "west",
+        "west": "south"
+       },
        "source": ""
       }
      }
@@ -4653,34 +5767,39 @@
       "design": "ws",
       "rotation": 0,
       "mirror": false
-     },
-     {
-      "x": 0,
-      "y": 1,
-      "z": 0,
-      "design": "zone",
-      "rotation": 0,
-      "mirror": false
-     },
+     }
+    ],
+    "walls": [
      {
       "x": 1,
       "y": 1,
       "z": 0,
-      "design": "zone",
-      "rotation": 0,
-      "mirror": false
-     },
-     {
-      "x": 2,
-      "y": 1,
-      "z": 0,
-      "design": "zone",
-      "rotation": 0,
-      "mirror": false
+      "side": "north"
      }
     ],
-    "walls": [],
     "elements": [
+     {
+      "id": "zone_entrance@2,1,0#north",
+      "type": "zone_entrance",
+      "tile": [
+       2,
+       1,
+       0
+      ],
+      "wall": "north",
+      "attrs": {}
+     },
+     {
+      "id": "zone_exit@0,0,0#south",
+      "type": "zone_exit",
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "wall": "south",
+      "attrs": {}
+     },
      {
       "id": "obstacle@1,0,0#0",
       "type": "obstacle",
@@ -4788,6 +5907,10 @@
        "zone": true
       }
      ]
+    },
+    "path": {
+     "count": 6,
+     "evacuation_lop_index": 0
     }
    },
    "route": {
@@ -4882,6 +6005,437 @@
       "elements": [],
       "checkpoint": false,
       "zone": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "an exit without an entrance is no zone",
+   "doc": {
+    "format": "rcj-rescue-map",
+    "version": 2,
+    "league": "line",
+    "name": "",
+    "finished": false,
+    "size": {
+     "width": 3,
+     "length": 2,
+     "floors": 1
+    },
+    "holes": [],
+    "start": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "types": [
+     {
+      "id": "start",
+      "name": "Start tile",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "fill",
+      "colour": "#0e7490",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "floor_change",
+      "name": "Floor change",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "to",
+        "label": "To floor",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 0
+       }
+      ],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "checkpoint",
+      "name": "Checkpoint",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#15803d",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "speedbump",
+      "name": "Speed bump",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#6b7280",
+      "link": {
+       "input": "in_speedbump",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "obstacle",
+      "name": "Obstacle",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": {
+       "input": "in_obstacle",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "ramp",
+      "name": "Ramp",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#e8710a",
+      "link": {
+       "input": "in_ramp",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#0f766e",
+      "link": {
+       "input": "in_seesaw",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     }
+    ],
+    "victims": {
+     "live": 1,
+     "dead": 1
+    },
+    "tile_set": {
+     "id": "",
+     "designs": {
+      "h": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "east": "west",
+        "west": "east"
+       },
+       "source": ""
+      },
+      "goal": {
+       "name": "",
+       "kind": "picture",
+       "role": "normal",
+       "image": "",
+       "shapes": [],
+       "edges": [
+        {
+         "side": "east",
+         "at": 150
+        },
+        {
+         "side": "west",
+         "at": 150
+        }
+       ],
+       "links": [],
+       "paths": {
+        "west": "east"
+       },
+       "goal": true,
+       "source": ""
+      }
+     }
+    },
+    "tiles": [
+     {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 1,
+      "y": 0,
+      "z": 0,
+      "design": "h",
+      "rotation": 0,
+      "mirror": false
+     },
+     {
+      "x": 2,
+      "y": 0,
+      "z": 0,
+      "design": "goal",
+      "rotation": 0,
+      "mirror": false
+     }
+    ],
+    "walls": [],
+    "elements": [
+     {
+      "id": "zone_exit@1,1,0#north",
+      "type": "zone_exit",
+      "tile": [
+       1,
+       1,
+       0
+      ],
+      "wall": "north",
+      "attrs": {}
+     }
+    ],
+    "route": {
+     "end": "goal",
+     "passages": [
+      {
+       "n": 0,
+       "tile": [
+        0,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 1,
+       "tile": [
+        1,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      },
+      {
+       "n": 2,
+       "tile": [
+        2,
+        0,
+        0
+       ],
+       "enter": "west",
+       "exit": "east",
+       "elements": [],
+       "checkpoint": false,
+       "zone": false
+      }
+     ]
+    },
+    "path": {
+     "count": 3,
+     "evacuation_lop_index": 0
+    }
+   },
+   "route": {
+    "end": "goal",
+    "passages": [
+     {
+      "n": 0,
+      "tile": [
+       0,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 1,
+      "tile": [
+       1,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
+     },
+     {
+      "n": 2,
+      "tile": [
+       2,
+       0,
+       0
+      ],
+      "enter": "west",
+      "exit": "east",
+      "elements": [],
+      "checkpoint": false,
+      "zone": false
      }
     ]
    }

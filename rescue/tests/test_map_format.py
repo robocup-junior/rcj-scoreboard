@@ -57,7 +57,8 @@ def test_the_documents_of_the_two_leagues_say_what_they_hold():
     line = line_doc()
     assert [(t["rotation"], t["mirror"]) for t in line["tiles"]] == [(0, False)] * 5
     assert sorted({e["type"] for e in line["elements"]}) == ["checkpoint"]
-    assert line["path"] == {"count": 7, "evacuation_lop_index": 1}
+    # the path is worked out from the route, whatever the file says
+    assert map_format.read({**line, "path": {"count": 99}})["path"] == line["path"]
 
 
 def test_a_map_embeds_the_built_in_types_and_cannot_lose_them():
@@ -220,23 +221,14 @@ def test_types_are_checked_with_the_schemas_sentences():
         map_format.read(maze_with(types=[twice, twice]))
 
 
-LINE_ZONE = {"image": "evac.png", "paths": {}, "zone": True}
-
-
-def line_with(**changes):
-    doc = copy.deepcopy(line_doc())
-    doc["tile_set"]["designs"]["zone"] = LINE_ZONE
-    doc["tiles"].append({**doc["tiles"][0], "x": 4, "y": 1, "design": "zone"})
-    return {**doc, **changes}
-
-
-def test_line_walls_may_only_touch_the_evacuation_zone():
-    inside = {"x": 4, "y": 1, "z": 0, "side": "west"}  # the zone tile's own west edge
-    beside = {"x": 4, "y": 2, "z": 0, "side": "north"}  # its south edge, seen from the tile below
-    assert map_format.read(line_with(walls=[inside, beside]))["walls"] == [inside, beside]
-    far = {"x": 1, "y": 1, "z": 0, "side": "north"}
-    with pytest.raises(MapFormatError, match="does not touch the evacuation zone"):
-        map_format.read(line_with(walls=[inside, far]))
+def test_line_walls_may_go_on_any_edge_and_the_border_is_implicit():
+    walls = [
+        {"x": 1, "y": 1, "z": 0, "side": "north"},
+        {"x": 3, "y": 0, "z": 0, "side": "west"},
+        {"x": 0, "y": 1, "z": 0, "side": "west"},  # the map's border: dropped
+    ]
+    doc = map_format.read({**line_doc(), "walls": walls})
+    assert doc["walls"] == [walls[1], walls[0]]
 
 
 REFUSED = [
@@ -288,7 +280,6 @@ def test_a_map_that_breaks_the_shape_is_refused_naming_the_first_problem(data, p
         (lambda d: d["tiles"][0].update(rotation=45), "rotation must be 0, 90, 180 or 270"),
         (lambda d: d["tiles"].append(dict(d["tiles"][0])), "is placed twice"),
         (lambda d: d.update(holes=[[0, 0]]), "start tile is on a tile that is taken out"),
-        (lambda d: d["path"].update(count=-1), "count must be a whole number"),
         (lambda d: d["victims"].update(live=True), "live victims must be a whole number"),
         (
             lambda d: d["tile_set"]["designs"]["t0"].update(role="middle"),

@@ -2,9 +2,11 @@
 :class:`rescue.maps.checks.MapProblem` lists: a Must fix (the map cannot be judged as it is), a To do
 or a Note, each with the tiles to highlight (``tiles``, ``"x,y,z"`` keys; ``tile`` is the first).
 
-* :func:`line_path_problems`: the route (:mod:`rescue.maps.line_route`) reaches the evacuation zone
-  and the exit, loops nowhere, leaves no dead end without a way out, and every placed tile is on it
-  or joined to it.
+* :func:`line_path_problems`: the route (:mod:`rescue.maps.line_route`) reaches the end tile (or,
+  when the map has an evacuation zone, its entrance and, with an exit, the exit and then the end
+  tile), loops nowhere, leaves no dead end without a way out, and every placed tile is on it or
+  joined to it; the zone (:mod:`rescue.maps.line_zone`) has one entrance, at most one exit, and is
+  closed by walls. A map with no entrance has no zone and no zone check.
 * :func:`maze_path_problems`: from the start every checkpoint and every victim is reachable
   (:func:`rescue.maps.maze_linear.analyse`; a checkpoint is a type with the ``ends_stretch`` effect,
   a victim one placed on a wall), and the robot can get back to the start from where it
@@ -19,10 +21,10 @@ from __future__ import annotations
 from collections import deque
 
 from rescue.elements.schema import effect
-from rescue.maps import floors, line_route
+from rescue.maps import floors, line_route, line_zone
 from rescue.maps.maze_linear import analyse
 from rescue.maps.tile_library import connections
-from rescue.rules.layout.check import MUST, TODO
+from rescue.rules.layout.check import MUST, NOTE, TODO
 
 SHOWN = 4  # tiles named in a message; the problem's ``tiles`` has them all
 
@@ -54,10 +56,10 @@ def _spot(key: str) -> tuple[int, int, int]:
 
 def line_path_problems(doc: dict, designs: dict | None = None) -> list:
     """The problems of the route of a Line map (``designs``: the tile designs by id when not the
-    map's own). A map with no start tile has no route problems (the Checks card says so); tiles that
-    do not meet are a problem all the same."""
+    map's own). A map with no start tile has no route problems (the Checks card says so); the zone's
+    and the tiles that do not meet are a problem all the same."""
     if doc.get("start") is None:
-        return _mismatched(doc, designs)
+        return _zone_problems(doc, []) + _mismatched(doc, designs)
     found = []
     walk = line_route.route(doc, designs)
     passages = walk["passages"]
@@ -93,38 +95,103 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
                 last,
             )
         )
-    elif end == "zone":
-        found.append(
-            _problem(
-                MUST,
-                "route-restart",
-                "The line enters the evacuation zone but does not begin again: put the restart "
-                "tile next to the zone's exit.",
-                [_xyz(doc["start2"])] if doc.get("start2") else last,
-            )
-        )
-    if not any(p["zone"] for p in passages):
-        found.append(
-            _problem(
-                MUST,
-                "route-no-zone",
-                "The route does not reach the evacuation zone.",
-                last,
-            )
-        )
-    if end != "goal":
-        found.append(_problem(MUST, "route-no-exit", "The route does not reach the exit.", last))
+    found += _zone_route(doc, passages, end, last)
     found += _dead_ends(passages)
     found += _strays(doc, designs, passages)
+    found += _zone_problems(doc, passages)
     found += _mismatched(doc, designs)
+    return found
+
+
+def _zone_route(doc: dict, passages: list[dict], end: str, last: list) -> list:
+    """Where the route must end: at the entrance when the zone has no exit; at the exit and then
+    the end tile when it has one; at the end tile when the map has no zone."""
+    entrances, exits = (
+        line_zone.marks(doc, line_zone.ENTRANCE),
+        line_zone.marks(doc, line_zone.EXIT),
+    )
+    found = []
+    reached = any(p["zone"] for p in passages)
+    if entrances and not reached:
+        found.append(
+            _problem(MUST, "route-no-zone", "The route does not reach the evacuation zone.", last)
+        )
+    if entrances and exits and reached:
+        spot = tuple(exits[0]["tile"])
+        if spot not in {tuple(p["tile"]) for p in passages}:
+            found.append(
+                _problem(
+                    MUST,
+                    "route-no-exit",
+                    "The route does not reach the exit: the line does not begin again on its tile.",
+                    [spot],
+                )
+            )
+    if (not entrances or exits) and end != "goal" and not found:
+        found.append(_problem(MUST, "route-no-end", "The route does not reach the end tile.", last))
+    return found
+
+
+def _marked(code: str, message: str, marks: list[dict]) -> list:
+    return [_problem(MUST, code, message, [tuple(e["tile"]) for e in marks])] if marks else []
+
+
+def _zone_problems(doc: dict, passages: list[dict]) -> list:
+    """The checks of the evacuation zone itself (D80): an exit needs an entrance, one entrance and
+    one exit at most, walls that close the zone, and a Note for walls that enclose nothing."""
+    entrances, exits = (
+        line_zone.marks(doc, line_zone.ENTRANCE),
+        line_zone.marks(doc, line_zone.EXIT),
+    )
+    found = []
+    if exits and not entrances:
+        found += _marked("zone-exit-no-entrance", "The exit has no entrance.", exits)
+    if len(entrances) > 1:
+        found += _marked(
+            "zone-two-entrances", "The map has two evacuation zone entrances: keep one.", entrances
+        )
+    if len(exits) > 1:
+        found += _marked(
+            "zone-two-exits", "The map has two evacuation zone exits: keep one.", exits
+        )
+    zone = line_zone.tiles(doc)
+    if entrances and not doc["walls"]:
+        found.append(_problem(NOTE, "zone-no-walls", "The evacuation zone has no walls yet.", []))
+    elif entrances:
+        leaks = line_zone.leaks(doc, zone, [tuple(p["tile"]) for p in passages])
+        if leaks:
+            found.append(
+                _problem(
+                    MUST,
+                    "zone-not-closed",
+                    "The evacuation zone is not closed: its walls leave a gap to "
+                    f"tile {_name(leaks[0])}.",
+                    leaks,
+                )
+            )
+    loose = line_zone.loose_walls(doc, zone)
+    if loose:
+        spots = [(w["x"], w["y"], w["z"]) for w in loose]
+        n = len(loose)
+        found.append(
+            _problem(
+                NOTE,
+                "walls-outside-zone",
+                f"{n} wall{'s enclose' if n != 1 else ' encloses'} no evacuation zone: "
+                f"{_names(spots)}.",
+                spots,
+            )
+        )
     return found
 
 
 def mismatched_pairs(doc: dict, designs: dict | None = None) -> list[tuple]:
     """``[((x, y, z), (x, y, z), "east" | "south")]``: the placed tiles whose edge points do not meet
-    the ones of the tile beside them on the edge they share (the turned points of both, spec D68). An
-    evacuation-zone tile is left out: its line ends at the zone and begins again at the restart tile."""
+    the ones of the tile beside them on the edge they share (the turned points of both, spec D68). A
+    tile inside the evacuation zone is left out: the line ends at the zone and begins again at its
+    exit."""
     designs = doc["tile_set"]["designs"] if designs is None else designs
+    zone = line_zone.tiles(doc)
     tiles = {(t["x"], t["y"], t["z"]): t for t in doc["tiles"]}
     found = []
     for spot, t in sorted(tiles.items(), key=lambda kv: kv[0][::-1]):
@@ -134,7 +201,7 @@ def mismatched_pairs(doc: dict, designs: dict | None = None) -> list[tuple]:
             if other is None:
                 continue
             a, b = designs[t["design"]], designs[other["design"]]
-            if a.get("zone") or b.get("zone"):
+            if spot in zone or (other["x"], other["y"], other["z"]) in zone:
                 continue
             if not connections.neighbours_match(
                 line_route.connection_design(a),

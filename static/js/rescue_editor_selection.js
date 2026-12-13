@@ -27,7 +27,7 @@
 
   // What lies in the block, positions relative to its top left tile.
   function collect(doc, r) {
-    const out = { w: r.x1 - r.x0 + 1, h: r.y1 - r.y0 + 1, elements: [], walls: [], tiles: [], designs: {}, start: null, start2: null };
+    const out = { w: r.x1 - r.x0 + 1, h: r.y1 - r.y0 + 1, elements: [], walls: [], tiles: [], designs: {}, start: null };
     doc.elements.forEach((e) => {
       if (e.tile[2] === r.z && within(r, e.tile[0], e.tile[1])) {
         const c = D.clone(e);
@@ -44,9 +44,7 @@
         out.designs[t.design] = D.clone(doc.tile_set.designs[t.design]);
       }
     });
-    ["start", "start2"].forEach((k) => {
-      if (doc[k] && doc[k].z === r.z && within(r, doc[k].x, doc[k].y)) out[k] = [doc[k].x - r.x0, doc[k].y - r.y0];
-    });
+    if (doc.start && doc.start.z === r.z && within(r, doc.start.x, doc.start.y)) out.start = [doc.start.x - r.x0, doc.start.y - r.y0];
     return out;
   }
 
@@ -55,15 +53,8 @@
     doc.elements = doc.elements.filter((e) => !(e.tile[2] === r.z && within(r, e.tile[0], e.tile[1])));
     doc.walls = doc.walls.filter((w) => !wallInside(r, w));
     if (doc.tiles) doc.tiles = doc.tiles.filter((t) => !(t.z === r.z && within(r, t.x, t.y)));
-    if (!keepStart) {
-      ["start", "start2"].forEach((k) => {
-        if (doc[k] && doc[k].z === r.z && within(r, doc[k].x, doc[k].y)) doc[k] = null;
-      });
-    }
-    if (doc.league === "line") {
-      E.line.dropOrphanWalls(doc);
-      E.line.pruneDesigns(doc);
-    }
+    if (!keepStart && doc.start && doc.start.z === r.z && within(r, doc.start.x, doc.start.y)) doc.start = null;
+    if (doc.league === "line") E.line.pruneDesigns(doc);
   }
 
   function reid(doc, element) {
@@ -106,15 +97,8 @@
       doc.walls.push(w);
     });
     D.sortWalls(doc);
-    if (withStart) {
-      ["start", "start2"].forEach((k) => {
-        if (clip[k]) doc[k] = { x: px + clip[k][0], y: py + clip[k][1], z };
-      });
-    }
-    if (doc.league === "line") {
-      E.line.dropOrphanWalls(doc);
-      E.line.pruneDesigns(doc);
-    }
+    if (withStart && clip.start) doc.start = { x: px + clip.start[0], y: py + clip.start[1], z };
+    if (doc.league === "line") E.line.pruneDesigns(doc);
     return rect;
   }
 

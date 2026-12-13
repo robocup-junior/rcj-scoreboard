@@ -69,9 +69,9 @@ def test_line_inputs_follow_the_binds_of_the_graph():
 
 
 def test_the_evacuation_slot_is_in_its_stretch_row_and_in_the_evac_input_and_counted_once_in_the_total():
-    # EvacuationAreaLoPIndex is 1: the second stretch's own slot.
-    _, by_node = _observe({"LoPs": [0, 4, 0]})
-    assert by_node["stretches"][1]["lop"] == 4
+    # the route does not enter the zone: its stretch is the last one, after both checkpoints
+    _, by_node = _observe({"LoPs": [0, 0, 4]})
+    assert by_node["last_stretch"][0]["lop"] == 4
     assert by_node["lops_evac"] == 4
     assert by_node["lops_total"] == 4
 

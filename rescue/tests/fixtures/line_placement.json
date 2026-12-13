@@ -8,7 +8,6 @@
     "west": "east",
     "east": "west"
    },
-   "zone": false,
    "links": [],
    "id": "straight",
    "edges": [
@@ -51,7 +50,6 @@
     "west": "east",
     "east": "west"
    },
-   "zone": false,
    "links": [
     {
      "input": "in_gap",
@@ -92,16 +90,6 @@
     }
    ]
   },
-  "zone": {
-   "name": "Zone",
-   "image": "ev1.png",
-   "paths": {},
-   "zone": true,
-   "links": [],
-   "id": "zone",
-   "edges": [],
-   "routes": []
-  },
   "drawn": {
    "name": "Drawn",
    "image": "",
@@ -109,7 +97,6 @@
     "north": "south",
     "south": "north"
    },
-   "zone": false,
    "links": [],
    "shapes": [
     {
@@ -172,7 +159,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -193,7 +179,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -210,7 +198,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -235,7 +225,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -255,7 +247,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -283,7 +277,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -311,7 +307,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -331,7 +329,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -342,6 +342,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -392,7 +436,6 @@
          "east": "west",
          "west": "east"
         },
-        "zone": false,
         "source": ""
        }
       }
@@ -409,7 +452,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -430,7 +472,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -447,7 +491,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -472,7 +518,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -492,7 +540,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -520,7 +570,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -548,7 +600,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -568,7 +622,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -579,6 +635,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -645,7 +745,6 @@
          "north": "south",
          "south": "north"
         },
-        "zone": false,
         "source": ""
        }
       }
@@ -662,7 +761,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -683,7 +781,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -700,7 +800,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -725,7 +827,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -745,7 +849,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -773,7 +879,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -801,7 +909,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -821,7 +931,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -832,6 +944,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -859,7 +1015,6 @@
      "floors": 1
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -880,7 +1035,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -897,7 +1054,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -922,7 +1081,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -942,7 +1103,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -970,7 +1133,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -998,7 +1163,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1018,7 +1185,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1029,6 +1198,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -1056,7 +1269,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -1077,7 +1289,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -1094,7 +1308,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1119,7 +1335,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1139,7 +1357,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1167,7 +1387,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1195,7 +1417,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1215,7 +1439,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1226,6 +1452,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -1257,7 +1527,6 @@
      "y": 1,
      "z": 0
     },
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -1282,7 +1551,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -1323,7 +1591,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -1340,7 +1610,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1365,7 +1637,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1385,7 +1659,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1413,7 +1689,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1441,7 +1719,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1461,7 +1741,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1472,6 +1754,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -1544,7 +1870,6 @@
          "east": "west",
          "west": "east"
         },
-        "zone": false,
         "source": ""
        }
       }
@@ -1561,7 +1886,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -1586,7 +1910,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -1616,7 +1939,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -1633,7 +1958,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1658,7 +1985,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1678,7 +2007,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1706,7 +2037,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1734,7 +2067,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -1754,7 +2089,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -1765,6 +2102,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -1823,277 +2204,10 @@
          "east": "west",
          "west": "east"
         },
-        "zone": false,
         "source": ""
        }
       }
      }
-    }
-   }
-  },
-  {
-   "name": "replacing the zone tile drops the walls only it carried",
-   "doc": {
-    "size": {
-     "width": 4,
-     "length": 3,
-     "floors": 2
-    },
-    "start": null,
-    "start2": null,
-    "tile_set": {
-     "id": "",
-     "designs": {
-      "zone": {
-       "name": "Zone",
-       "kind": "picture",
-       "role": "normal",
-       "image": "ev1.png",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      },
-      "straight": {
-       "name": "Straight",
-       "kind": "picture",
-       "role": "normal",
-       "image": "tile-0.png",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "east",
-         "at": 150
-        },
-        {
-         "side": "west",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "east": "west",
-        "west": "east"
-       },
-       "zone": false,
-       "source": ""
-      }
-     }
-    },
-    "tiles": [
-     {
-      "x": 1,
-      "y": 1,
-      "z": 0,
-      "design": "zone",
-      "rotation": 0,
-      "mirror": false
-     },
-     {
-      "x": 2,
-      "y": 1,
-      "z": 0,
-      "design": "straight",
-      "rotation": 0,
-      "mirror": false
-     }
-    ],
-    "walls": [
-     {
-      "x": 2,
-      "y": 1,
-      "z": 0,
-      "side": "west"
-     },
-     {
-      "x": 3,
-      "y": 1,
-      "z": 0,
-      "side": "west"
-     }
-    ],
-    "elements": [],
-    "holes": [],
-    "types": [
-     {
-      "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
-      "icon": null,
-      "placement": "fill",
-      "colour": "#0e7490",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [],
-      "source": "builtin",
-      "hash": ""
-     },
-     {
-      "id": "floor_change",
-      "name": "Floor change",
-      "group": "",
-      "league": "",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#7c3aed",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "to",
-        "label": "To floor",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 0
-       }
-      ],
-      "source": "builtin",
-      "hash": ""
-     },
-     {
-      "id": "checkpoint",
-      "name": "Checkpoint",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#15803d",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": true
-      },
-      "fields": [],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "speedbump",
-      "name": "Speed bump",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#6b7280",
-      "link": {
-       "input": "in_speedbump",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "obstacle",
-      "name": "Obstacle",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#7c3aed",
-      "link": {
-       "input": "in_obstacle",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "ramp",
-      "name": "Ramp",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#e8710a",
-      "link": {
-       "input": "in_ramp",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "seesaw",
-      "name": "Seesaw",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#0f766e",
-      "link": {
-       "input": "in_seesaw",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     }
-    ]
-   },
-   "op": "place_tile",
-   "args": [
-    "straight",
-    [
-     1,
-     1,
-     0
-    ]
-   ],
-   "expect": {
-    "doc": {
-     "walls": []
     }
    }
   },
@@ -2106,7 +2220,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -2131,7 +2244,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -2161,7 +2273,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -2178,7 +2292,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2203,7 +2319,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2223,7 +2341,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2251,7 +2371,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2279,7 +2401,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2299,7 +2423,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2310,6 +2436,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -2348,7 +2518,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -2373,7 +2542,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -2403,7 +2571,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -2420,7 +2590,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2445,7 +2617,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2465,7 +2639,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2493,7 +2669,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2521,7 +2699,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2541,7 +2721,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2552,6 +2734,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -2590,7 +2816,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -2611,7 +2836,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -2628,7 +2855,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2653,7 +2882,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2673,7 +2904,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2701,7 +2934,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2729,7 +2964,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2749,7 +2986,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2760,6 +2999,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -2791,11 +3074,6 @@
      "y": 1,
      "z": 0
     },
-    "start2": {
-     "x": 1,
-     "y": 1,
-     "z": 0
-    },
     "tile_set": {
      "id": "",
      "designs": {
@@ -2820,7 +3098,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       },
       "gapped": {
@@ -2849,7 +3126,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -2908,7 +3184,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -2925,7 +3203,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2950,7 +3230,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -2970,7 +3252,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -2998,7 +3282,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3026,7 +3312,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3046,7 +3334,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3057,6 +3347,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -3095,7 +3429,6 @@
       }
      ],
      "start": null,
-     "start2": null,
      "tile_set": {
       "id": "",
       "designs": {
@@ -3125,7 +3458,6 @@
          "east": "west",
          "west": "east"
         },
-        "zone": false,
         "source": ""
        }
       }
@@ -3142,7 +3474,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -3163,7 +3494,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -3180,7 +3513,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3205,7 +3540,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3225,7 +3562,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3253,7 +3592,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3281,7 +3622,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3301,7 +3644,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3312,6 +3657,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -3338,7 +3727,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -3363,7 +3751,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -3393,7 +3780,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -3410,7 +3799,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3435,7 +3826,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3455,7 +3848,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3483,7 +3878,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3511,7 +3908,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3531,7 +3930,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3544,6 +3945,50 @@
       ],
       "source": "",
       "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
      }
     ]
    },
@@ -3553,249 +3998,11 @@
      1,
      1,
      0
-    ],
-    "start"
+    ]
    ],
    "expect": {
     "doc": {
      "start": {
-      "x": 1,
-      "y": 1,
-      "z": 0
-     }
-    }
-   }
-  },
-  {
-   "name": "a placed tile becomes the restart tile",
-   "doc": {
-    "size": {
-     "width": 4,
-     "length": 3,
-     "floors": 2
-    },
-    "start": null,
-    "start2": null,
-    "tile_set": {
-     "id": "",
-     "designs": {
-      "straight": {
-       "name": "Straight",
-       "kind": "picture",
-       "role": "normal",
-       "image": "tile-0.png",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "east",
-         "at": 150
-        },
-        {
-         "side": "west",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "east": "west",
-        "west": "east"
-       },
-       "zone": false,
-       "source": ""
-      }
-     }
-    },
-    "tiles": [
-     {
-      "x": 1,
-      "y": 1,
-      "z": 0,
-      "design": "straight",
-      "rotation": 0,
-      "mirror": false
-     }
-    ],
-    "walls": [],
-    "elements": [],
-    "holes": [],
-    "types": [
-     {
-      "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
-      "icon": null,
-      "placement": "fill",
-      "colour": "#0e7490",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [],
-      "source": "builtin",
-      "hash": ""
-     },
-     {
-      "id": "floor_change",
-      "name": "Floor change",
-      "group": "",
-      "league": "",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#7c3aed",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "to",
-        "label": "To floor",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 0
-       }
-      ],
-      "source": "builtin",
-      "hash": ""
-     },
-     {
-      "id": "checkpoint",
-      "name": "Checkpoint",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#15803d",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": true
-      },
-      "fields": [],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "speedbump",
-      "name": "Speed bump",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#6b7280",
-      "link": {
-       "input": "in_speedbump",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "obstacle",
-      "name": "Obstacle",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#7c3aed",
-      "link": {
-       "input": "in_obstacle",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "ramp",
-      "name": "Ramp",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#e8710a",
-      "link": {
-       "input": "in_ramp",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "seesaw",
-      "name": "Seesaw",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#0f766e",
-      "link": {
-       "input": "in_seesaw",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     }
-    ]
-   },
-   "op": "set_start",
-   "args": [
-    [
-     1,
-     1,
-     0
-    ],
-    "start2"
-   ],
-   "expect": {
-    "doc": {
-     "start2": {
       "x": 1,
       "y": 1,
       "z": 0
@@ -3812,7 +4019,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -3833,7 +4039,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -3850,7 +4058,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3875,7 +4085,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3895,7 +4107,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3923,7 +4137,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3951,7 +4167,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -3971,7 +4189,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -3984,6 +4204,50 @@
       ],
       "source": "",
       "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
      }
     ]
    },
@@ -3993,8 +4257,7 @@
      1,
      1,
      0
-    ],
-    "start"
+    ]
    ],
    "expect": {
     "error": "Place a tile there first."
@@ -4013,7 +4276,6 @@
      "y": 1,
      "z": 0
     },
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -4038,7 +4300,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -4068,7 +4329,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -4085,7 +4348,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4110,7 +4375,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4130,7 +4397,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4158,7 +4427,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4186,7 +4457,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4206,7 +4479,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4219,13 +4494,55 @@
       ],
       "source": "",
       "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
      }
     ]
    },
    "op": "clear_start",
-   "args": [
-    "start"
-   ],
+   "args": [],
    "expect": {
     "doc": {
      "start": null
@@ -4241,7 +4558,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -4266,7 +4582,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -4296,7 +4611,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -4313,7 +4630,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4338,7 +4657,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4358,7 +4679,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4386,7 +4709,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4414,7 +4739,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4434,7 +4761,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4445,6 +4774,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -4487,7 +4860,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -4512,7 +4884,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -4555,7 +4926,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -4572,7 +4945,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4597,7 +4972,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4617,7 +4994,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4645,7 +5024,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4673,7 +5054,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4693,7 +5076,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4704,6 +5089,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -4746,7 +5175,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -4771,7 +5199,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -4801,7 +5228,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -4818,7 +5247,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4843,7 +5274,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4863,7 +5296,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4891,7 +5326,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4919,7 +5356,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -4939,7 +5378,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -4950,6 +5391,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -4990,7 +5475,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -5015,7 +5499,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -5056,7 +5539,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -5073,7 +5558,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5098,7 +5585,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -5118,7 +5607,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5146,7 +5637,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5174,7 +5667,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -5194,7 +5689,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5205,6 +5702,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -5232,7 +5773,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {}
@@ -5253,7 +5793,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -5270,7 +5812,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5295,7 +5839,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -5315,7 +5861,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5343,7 +5891,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5371,7 +5921,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -5391,7 +5943,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5402,6 +5956,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -5429,7 +6027,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -5454,7 +6051,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -5484,7 +6080,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -5501,7 +6099,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5526,7 +6126,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -5546,7 +6148,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5574,7 +6178,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5602,7 +6208,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -5622,7 +6230,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5633,6 +6243,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -5660,7 +6314,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -5685,7 +6338,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -5715,7 +6367,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -5732,7 +6386,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5757,7 +6413,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -5777,7 +6435,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5805,7 +6465,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5833,7 +6495,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -5853,7 +6517,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -5864,6 +6530,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -5891,7 +6601,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -5916,7 +6625,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -5965,7 +6673,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -5982,7 +6692,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6007,7 +6719,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -6027,7 +6741,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6055,7 +6771,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6083,7 +6801,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -6103,7 +6823,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6114,6 +6836,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -6164,7 +6930,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -6189,7 +6954,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -6232,7 +6996,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -6249,7 +7015,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6274,7 +7042,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -6294,7 +7064,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6322,7 +7094,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6350,7 +7124,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -6370,7 +7146,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6381,6 +7159,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -6423,7 +7245,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -6448,7 +7269,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -6491,7 +7311,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -6508,7 +7330,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6533,7 +7357,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -6553,7 +7379,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6581,7 +7409,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6609,7 +7439,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -6629,7 +7461,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6640,6 +7474,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -6669,7 +7547,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -6694,7 +7571,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -6735,7 +7611,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -6752,7 +7630,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6777,7 +7657,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -6797,7 +7679,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6825,7 +7709,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6853,7 +7739,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -6873,7 +7761,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -6884,6 +7774,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -6913,7 +7847,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -6938,7 +7871,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -6968,7 +7900,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -6985,7 +7919,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7010,7 +7946,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -7030,7 +7968,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7058,7 +7998,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7086,7 +8028,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -7106,7 +8050,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7117,6 +8063,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -7136,7 +8126,7 @@
    }
   },
   {
-   "name": "a wall goes on an edge of the zone",
+   "name": "a wall goes on an edge",
    "doc": {
     "size": {
      "width": 4,
@@ -7144,22 +8134,9 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
-      "zone": {
-       "name": "Zone",
-       "kind": "picture",
-       "role": "normal",
-       "image": "ev1.png",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      },
       "straight": {
        "name": "Straight",
        "kind": "picture",
@@ -7181,7 +8158,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -7191,7 +8167,7 @@
       "x": 1,
       "y": 1,
       "z": 0,
-      "design": "zone",
+      "design": "straight",
       "rotation": 0,
       "mirror": false
      },
@@ -7227,7 +8203,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -7244,7 +8222,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7269,7 +8249,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -7289,7 +8271,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7317,7 +8301,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7345,7 +8331,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -7365,7 +8353,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7376,6 +8366,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -7405,7 +8439,7 @@
    }
   },
   {
-   "name": "the edge is the same from the tile beside the zone",
+   "name": "the edge is the same from the tile beside it",
    "doc": {
     "size": {
      "width": 4,
@@ -7413,22 +8447,9 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
-      "zone": {
-       "name": "Zone",
-       "kind": "picture",
-       "role": "normal",
-       "image": "ev1.png",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      },
       "straight": {
        "name": "Straight",
        "kind": "picture",
@@ -7450,7 +8471,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -7460,7 +8480,7 @@
       "x": 1,
       "y": 1,
       "z": 0,
-      "design": "zone",
+      "design": "straight",
       "rotation": 0,
       "mirror": false
      },
@@ -7496,7 +8516,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -7513,7 +8535,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7538,7 +8562,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -7558,7 +8584,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7586,7 +8614,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7614,7 +8644,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -7634,7 +8666,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7645,6 +8679,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -7674,7 +8752,7 @@
    }
   },
   {
-   "name": "a wall away from the zone is refused",
+   "name": "a wall goes anywhere on the map",
    "doc": {
     "size": {
      "width": 4,
@@ -7682,22 +8760,9 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
-      "zone": {
-       "name": "Zone",
-       "kind": "picture",
-       "role": "normal",
-       "image": "ev1.png",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      },
       "straight": {
        "name": "Straight",
        "kind": "picture",
@@ -7719,7 +8784,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -7729,7 +8793,7 @@
       "x": 1,
       "y": 1,
       "z": 0,
-      "design": "zone",
+      "design": "straight",
       "rotation": 0,
       "mirror": false
      },
@@ -7765,7 +8829,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -7782,7 +8848,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7807,7 +8875,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -7827,7 +8897,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7855,7 +8927,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7883,7 +8957,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -7903,7 +8979,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -7914,6 +8992,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -7930,7 +9052,16 @@
     true
    ],
    "expect": {
-    "error": "A wall can only go on an edge that touches the evacuation zone."
+    "doc": {
+     "walls": [
+      {
+       "x": 3,
+       "y": 2,
+       "z": 0,
+       "side": "north"
+      }
+     ]
+    }
    }
   },
   {
@@ -7942,30 +9073,16 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
-     "designs": {
-      "zone": {
-       "name": "Zone",
-       "kind": "picture",
-       "role": "normal",
-       "image": "ev1.png",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      }
-     }
+     "designs": {}
     },
     "tiles": [
      {
       "x": 0,
       "y": 0,
       "z": 0,
-      "design": "zone",
+      "design": "straight",
       "rotation": 0,
       "mirror": false
      }
@@ -7985,7 +9102,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -8002,7 +9121,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8027,7 +9148,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -8047,7 +9170,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8075,7 +9200,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8103,7 +9230,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -8123,7 +9252,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8134,6 +9265,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -8162,22 +9337,9 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
-      "zone": {
-       "name": "Zone",
-       "kind": "picture",
-       "role": "normal",
-       "image": "ev1.png",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      },
       "straight": {
        "name": "Straight",
        "kind": "picture",
@@ -8199,7 +9361,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -8209,7 +9370,7 @@
       "x": 1,
       "y": 1,
       "z": 0,
-      "design": "zone",
+      "design": "straight",
       "rotation": 0,
       "mirror": false
      },
@@ -8252,7 +9413,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -8269,7 +9432,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8294,7 +9459,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -8314,7 +9481,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8342,7 +9511,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8370,7 +9541,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -8390,7 +9563,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8401,6 +9576,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -8431,22 +9650,9 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
-      "zone": {
-       "name": "Zone",
-       "kind": "picture",
-       "role": "normal",
-       "image": "ev1.png",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      },
       "straight": {
        "name": "Straight",
        "kind": "picture",
@@ -8468,7 +9674,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -8478,7 +9683,7 @@
       "x": 1,
       "y": 1,
       "z": 0,
-      "design": "zone",
+      "design": "straight",
       "rotation": 0,
       "mirror": false
      },
@@ -8514,7 +9719,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -8531,7 +9738,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8556,7 +9765,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -8576,7 +9787,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8604,7 +9817,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8632,7 +9847,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -8652,7 +9869,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -8663,6 +9882,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -8685,279 +9948,6 @@
    }
   },
   {
-   "name": "removing the zone tile takes its walls",
-   "doc": {
-    "size": {
-     "width": 4,
-     "length": 3,
-     "floors": 2
-    },
-    "start": null,
-    "start2": null,
-    "tile_set": {
-     "id": "",
-     "designs": {
-      "zone": {
-       "name": "Zone",
-       "kind": "picture",
-       "role": "normal",
-       "image": "ev1.png",
-       "shapes": [],
-       "edges": [],
-       "links": [],
-       "paths": {},
-       "zone": true,
-       "source": ""
-      },
-      "straight": {
-       "name": "Straight",
-       "kind": "picture",
-       "role": "normal",
-       "image": "tile-0.png",
-       "shapes": [],
-       "edges": [
-        {
-         "side": "east",
-         "at": 150
-        },
-        {
-         "side": "west",
-         "at": 150
-        }
-       ],
-       "links": [],
-       "paths": {
-        "east": "west",
-        "west": "east"
-       },
-       "zone": false,
-       "source": ""
-      }
-     }
-    },
-    "tiles": [
-     {
-      "x": 1,
-      "y": 1,
-      "z": 0,
-      "design": "zone",
-      "rotation": 0,
-      "mirror": false
-     },
-     {
-      "x": 2,
-      "y": 1,
-      "z": 0,
-      "design": "straight",
-      "rotation": 0,
-      "mirror": false
-     },
-     {
-      "x": 3,
-      "y": 2,
-      "z": 0,
-      "design": "straight",
-      "rotation": 0,
-      "mirror": false
-     }
-    ],
-    "walls": [
-     {
-      "x": 2,
-      "y": 1,
-      "z": 0,
-      "side": "west"
-     },
-     {
-      "x": 1,
-      "y": 1,
-      "z": 0,
-      "side": "north"
-     }
-    ],
-    "elements": [],
-    "holes": [],
-    "types": [
-     {
-      "id": "start",
-      "name": "Start tile",
-      "group": "",
-      "league": "",
-      "icon": null,
-      "placement": "fill",
-      "colour": "#0e7490",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [],
-      "source": "builtin",
-      "hash": ""
-     },
-     {
-      "id": "floor_change",
-      "name": "Floor change",
-      "group": "",
-      "league": "",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#7c3aed",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "to",
-        "label": "To floor",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 0
-       }
-      ],
-      "source": "builtin",
-      "hash": ""
-     },
-     {
-      "id": "checkpoint",
-      "name": "Checkpoint",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#15803d",
-      "link": null,
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": true
-      },
-      "fields": [],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "speedbump",
-      "name": "Speed bump",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#6b7280",
-      "link": {
-       "input": "in_speedbump",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "obstacle",
-      "name": "Obstacle",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#7c3aed",
-      "link": {
-       "input": "in_obstacle",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "ramp",
-      "name": "Ramp",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#e8710a",
-      "link": {
-       "input": "in_ramp",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [],
-      "source": "",
-      "hash": ""
-     },
-     {
-      "id": "seesaw",
-      "name": "Seesaw",
-      "group": "Line common",
-      "league": "line",
-      "icon": null,
-      "placement": "icon",
-      "colour": "#0f766e",
-      "link": {
-       "input": "in_seesaw",
-       "values": {}
-      },
-      "effects": {
-       "no_entry": false,
-       "ends_stretch": false
-      },
-      "fields": [
-       {
-        "key": "count",
-        "label": "How many",
-        "kind": "number",
-        "show_on_map": false,
-        "min": 1
-       }
-      ],
-      "source": "",
-      "hash": ""
-     }
-    ]
-   },
-   "op": "remove_tile",
-   "args": [
-    [
-     1,
-     1,
-     0
-    ]
-   ],
-   "expect": {
-    "doc": {
-     "walls": []
-    }
-   }
-  },
-  {
    "name": "a tile is mirrored left to right and mirrored back",
    "doc": {
     "size": {
@@ -8966,7 +9956,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -8991,7 +9980,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -9021,7 +10009,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -9038,7 +10028,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -9063,7 +10055,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -9083,7 +10077,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -9111,7 +10107,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -9139,7 +10137,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -9159,7 +10159,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -9170,6 +10172,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -9207,7 +10253,6 @@
      "floors": 2
     },
     "start": null,
-    "start2": null,
     "tile_set": {
      "id": "",
      "designs": {
@@ -9232,7 +10277,6 @@
         "east": "west",
         "west": "east"
        },
-       "zone": false,
        "source": ""
       }
      }
@@ -9262,7 +10306,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "builtin",
@@ -9279,7 +10325,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -9304,7 +10352,9 @@
       "link": null,
       "effects": {
        "no_entry": false,
-       "ends_stretch": true
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -9324,7 +10374,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -9352,7 +10404,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -9380,7 +10434,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [],
       "source": "",
@@ -9400,7 +10456,9 @@
       },
       "effects": {
        "no_entry": false,
-       "ends_stretch": false
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
       },
       "fields": [
        {
@@ -9411,6 +10469,50 @@
         "min": 1
        }
       ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
       "source": "",
       "hash": ""
      }
@@ -9426,6 +10528,274 @@
    ],
    "expect": {
     "error": "Place a tile there first."
+   }
+  },
+  {
+   "name": "the evacuation zone's entrance goes on a cell with no tile",
+   "doc": {
+    "size": {
+     "width": 4,
+     "length": 3,
+     "floors": 2
+    },
+    "start": null,
+    "tile_set": {
+     "id": "",
+     "designs": {}
+    },
+    "tiles": [],
+    "walls": [],
+    "elements": [],
+    "holes": [],
+    "types": [
+     {
+      "id": "start",
+      "name": "Start tile",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "fill",
+      "colour": "#0e7490",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "floor_change",
+      "name": "Floor change",
+      "group": "",
+      "league": "",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "to",
+        "label": "To floor",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 0
+       }
+      ],
+      "source": "builtin",
+      "hash": ""
+     },
+     {
+      "id": "checkpoint",
+      "name": "Checkpoint",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#15803d",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": true,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "speedbump",
+      "name": "Speed bump",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#6b7280",
+      "link": {
+       "input": "in_speedbump",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "obstacle",
+      "name": "Obstacle",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#7c3aed",
+      "link": {
+       "input": "in_obstacle",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "ramp",
+      "name": "Ramp",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#e8710a",
+      "link": {
+       "input": "in_ramp",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "group": "Line common",
+      "league": "line",
+      "icon": null,
+      "placement": "icon",
+      "colour": "#0f766e",
+      "link": {
+       "input": "in_seesaw",
+       "values": {}
+      },
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": false
+      },
+      "fields": [
+       {
+        "key": "count",
+        "label": "How many",
+        "kind": "number",
+        "show_on_map": false,
+        "min": 1
+       }
+      ],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_entrance",
+      "name": "Evacuation zone entrance",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "IN"
+      },
+      "placement": "wall",
+      "colour": "#dc2626",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": true,
+       "zone_exit": false
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     },
+     {
+      "id": "zone_exit",
+      "name": "Evacuation zone exit",
+      "group": "Line common",
+      "league": "line",
+      "icon": {
+       "kind": "text",
+       "value": "OUT"
+      },
+      "placement": "wall",
+      "colour": "#16a34a",
+      "link": null,
+      "effects": {
+       "no_entry": false,
+       "ends_stretch": false,
+       "zone_entrance": false,
+       "zone_exit": true
+      },
+      "fields": [],
+      "source": "",
+      "hash": ""
+     }
+    ]
+   },
+   "op": "place_element",
+   "args": [
+    "zone_entrance",
+    [
+     2,
+     2,
+     0
+    ]
+   ],
+   "expect": {
+    "doc": {
+     "elements": [
+      {
+       "id": "zone_entrance@2,2,0#0",
+       "type": "zone_entrance",
+       "tile": [
+        2,
+        2,
+        0
+       ],
+       "wall": "north",
+       "attrs": {}
+      }
+     ]
+    }
    }
   }
  ]

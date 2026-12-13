@@ -19,7 +19,14 @@ from rescue.maps.checks import check_line
 from rescue.maps.tile_library import palette, sets
 from rescue.models import RescueMap, RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
-from rescue.tests.line_map_helpers import library_designs, line_doc, without_input
+from rescue.tests.line_map_helpers import (
+    ZONE_MARKS,
+    ZONE_ROWS,
+    ZONE_WALLS,
+    library_designs,
+    line_doc,
+    without_input,
+)
 from rescue.tests.views_helpers import _map_editor_url, _run_stage
 
 pytestmark = pytest.mark.django_db
@@ -66,7 +73,6 @@ def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
         "svg": "",
         "paths": {"west": "south", "south": "west"},
         "attrs": {},
-        "zone": False,
         "goal": False,
         "drawing": None,
         "tagged": True,
@@ -197,18 +203,18 @@ def codes(doc, layout=None, graph=None):
 def test_no_start_tile_is_a_to_do_and_a_route_that_goes_nowhere_a_must_fix():
     assert codes(line_doc(["h h"]))["no-start"].level == "todo"
     found = codes(line_doc(["h* h"]))
-    assert found["route-no-zone"].level == found["route-no-exit"].level == "must"
-    assert found["route-no-zone"].tiles == ("1,0,0",)
+    assert found["route-no-end"].level == "must"
+    assert found["route-no-end"].tiles == ("1,0,0",)
 
 
-def test_a_course_from_the_start_through_the_zone_to_the_exit_has_no_route_problem():
-    doc = line_doc(["h* zone h+ goal"])
+def test_a_course_from_the_start_through_the_zone_to_the_end_tile_has_no_route_problem():
+    doc = line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
     assert not {c for c in codes(doc) if c.startswith("route")}
 
 
 def test_the_form_works_out_the_path_from_the_route(host_client, tournament):
     stage = _run_stage(tournament)
-    doc = line_doc(["h* h zone h+ goal"], {(1, 0): {"checkpoint": True}})
+    doc = line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}, **ZONE_MARKS}, walls=ZONE_WALLS)
     _stage, map_, url = line_map(tournament, doc, stage)
     sent = {**doc, "path": {"count": 99, "evacuation_lop_index": 9}}
     resp = host_client.post(
@@ -216,8 +222,8 @@ def test_the_form_works_out_the_path_from_the_route(host_client, tournament):
         {
             "action": "save",
             "name": "Final",
-            "width": 5,
-            "length": 1,
+            "width": 6,
+            "length": 3,
             "height": 1,
             "live_victims": 3,
             "dead_victims": 2,
@@ -233,28 +239,6 @@ def test_the_form_works_out_the_path_from_the_route(host_client, tournament):
     assert saved["path"] == line_route.path_summary(saved["route"]["passages"])
 
 
-def test_a_wall_away_from_the_zone_is_refused_on_save_with_the_format_sentence(
-    host_client, tournament
-):
-    _stage, _map, url = line_map(tournament)
-    sent = {**line_doc(["h* h"]), "walls": [{"x": 1, "y": 0, "z": 0, "side": "west"}]}
-    resp = host_client.post(
-        url,
-        {
-            "action": "save",
-            "name": "Final",
-            "width": 2,
-            "length": 1,
-            "height": 1,
-            "live_victims": 0,
-            "dead_victims": 0,
-            "definition_json": json.dumps(sent),
-        },
-    )
-    assert resp.status_code == 400
-    assert "does not touch the evacuation zone" in resp.content.decode()
-
-
 # --- the page -----------------------------------------------------------------------------------
 
 
@@ -268,13 +252,13 @@ def test_only_a_site_admin_is_offered_the_link_to_edit_tiles(host_client, admin_
 
 def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(host_client, tournament):
     _stage, map_, url = line_map(tournament)
-    on_screen = line_doc(["h* h zone"], {(1, 0): {"obstacle": 2}})
+    on_screen = line_doc(["h* h"], {(1, 0): {"obstacle": 2}})
     resp = host_client.post(
         url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
     )
     html = resp.content.decode()
     assert re.search(r"Obstacle.*<strong>2</strong>", html, re.S)  # the taps card counts the 2
-    assert "does not reach the exit" in html  # a Checks line with its tile to highlight
+    assert "does not reach the end tile" in html  # a Checks line with its tile to highlight
     map_.refresh_from_db()
     assert map_.definition == line_doc(["h* h"])
 
@@ -283,7 +267,7 @@ def test_the_preview_adds_the_maximum_score_of_a_course_that_reaches_the_exit(
     host_client, tournament
 ):
     _stage, _map, url = line_map(tournament)
-    on_screen = line_doc(["h* zone h+ goal"], {(0, 0): {"obstacle": 1}})
+    on_screen = line_doc(ZONE_ROWS, {(0, 0): {"obstacle": 1}, **ZONE_MARKS}, walls=ZONE_WALLS)
     html = host_client.post(
         url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
     ).content.decode()
@@ -305,7 +289,9 @@ def test_a_map_with_judged_runs_is_locked_and_can_be_duplicated(host_client, tou
 def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
     host_client, tournament
 ):
-    _stage, map_, url, resp = line_page(host_client, tournament, line_doc(["h* h zone h+ goal"]))
+    _stage, map_, url, resp = line_page(
+        host_client, tournament, line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
+    )
     shown = resp.context["map_document"]  # the page's copy, with the ways through each design
     assert all(d["routes"] for d in shown["tile_set"]["designs"].values() if d["paths"])
     sent = {**shown, "victims": {"live": 2, "dead": 1}}
@@ -314,8 +300,8 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
         {
             "action": "save",
             "name": "Round trip",
-            "width": 5,
-            "length": 1,
+            "width": 6,
+            "length": 3,
             "height": 1,
             "live_victims": 2,
             "dead_victims": 1,
@@ -333,14 +319,16 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
 # --- the PNG ------------------------------------------------------------------------------------
 
 
-def test_the_png_draws_a_drawn_design_and_the_zone_walls():
+def test_the_png_draws_a_drawn_design_the_tinted_zone_and_its_walls():
     doc = line_doc(
-        ["drawn* zone"],
+        ["drawn* ."],
+        {(1, 0): {"zone_entrance": "west"}},
         extra_designs={
             "drawn": {"paths": {"west": "east", "east": "west"}, "shapes": DRAWN["strokes"]},
         },
     )
     doc = map_format.read({**doc, "walls": [{"x": 1, "y": 0, "z": 0, "side": "west"}]})
+    assert doc["route"]["end"] == "zone"
     stage = _run_stage()
     map_ = RescueMapFactory(stage=stage, definition=doc, width=2, length=1)
     image = map_render.render_line_map_png(map_model.load(map_))
@@ -350,6 +338,7 @@ def test_the_png_draws_a_drawn_design_and_the_zone_walls():
     marker = image.getpixel((11, 26))  # the green marker, a little blurred by the scaling
     assert all(abs(got - want) <= 12 for got, want in zip(marker, (0, 165, 81), strict=True))
     assert image.getpixel((64, 40)) == map_render._LINE_WALL_COLOR  # the wall between the tiles
+    assert image.getpixel((110, 55)) == map_render._LINE_ZONE_FILL  # the zone cell has no tile
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     assert Image.open(buffer).size == (128, 64)

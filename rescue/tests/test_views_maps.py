@@ -147,7 +147,6 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
     assert (document["format"], document["league"]) == ("rcj-rescue-map", "line")
     assert document["size"] == {"width": 5, "length": 6, "floors": 2}
     assert document["start"] == {"x": 0, "y": 0, "z": 0}
-    assert document["start2"] == {"x": 1, "y": 0, "z": 1}
     tiles = {(t["x"], t["y"], t["z"]): t for t in document["tiles"]}
     assert tiles[0, 0, 0]["rotation"] == 90
     assert document["tile_set"]["designs"][tiles[1, 0, 1]["design"]]["image"] == "corner.png"

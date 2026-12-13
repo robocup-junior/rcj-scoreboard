@@ -187,7 +187,7 @@
       holes: [], start: null, types: o.types || [], walls: [], elements: [],
     };
     if (league === "maze") doc.league_type = "standard";
-    else Object.assign(doc, { start2: null, tile_set: { id: "", designs: {} }, tiles: [], path: { count: 0, evacuation_lop_index: 0 }, victims: { live: 0, dead: 0 } });
+    else Object.assign(doc, { tile_set: { id: "", designs: {} }, tiles: [], path: { count: 0, evacuation_lop_index: 0 }, victims: { live: 0, dead: 0 } });
     return doc;
   }
 

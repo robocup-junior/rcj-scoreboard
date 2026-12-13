@@ -20,7 +20,7 @@
           <h4 class="map-elements-sub">Stretches</h4>
           <ol class="map-elements-stretches">
             {% for s in cards.taps.stretches %}
-              <li>{% if s.id == "last" %}Last stretch (the evacuation zone){% else %}Up to checkpoint {{ forloop.counter }}{% endif %}: {{ s.tiles }} tile{{ s.tiles|pluralize }}</li>
+              <li>{% if s.id == "last" %}Last stretch{% else %}Up to checkpoint {{ forloop.counter }}{% endif %}{% if s.evacuation %} (the evacuation zone){% endif %}: {{ s.tiles }} tile{{ s.tiles|pluralize }}</li>
             {% endfor %}
           </ol>
         {% endif %}

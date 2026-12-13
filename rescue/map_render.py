@@ -21,6 +21,7 @@ from django.conf import settings
 from PIL import Image, ImageDraw, ImageFont
 
 from rescue.elements.schema import effect
+from rescue.maps import line_zone
 from rescue.maps import model as map_model
 from rescue.maps.tile_library import drawing
 
@@ -31,6 +32,7 @@ _LINE_CELL_PX = 64
 _LINE_GRID_COLOR = (229, 231, 235)
 _LINE_WALL_COLOR = (15, 23, 42)
 _LINE_WALL_PX = 6
+_LINE_ZONE_FILL = (254, 242, 242)  # the evacuation zone, a light tint
 _MARKER_GREEN = (0, 165, 81, 255)  # drawing.MARKER_GREEN
 
 # The Maze picture: 40 px a tile, 8 px a wall.
@@ -111,7 +113,7 @@ def _design_image(design, size):
 def render_line_map_png(doc, floor=0):
     """Render one floor (default 0) of a Rescue Line map document to a flattened RGB image: the grid,
     each tile's design (a picture or a drawing) turned as placed, the evacuation zone's walls and the
-    CP / S / R labels."""
+    CP / S labels, and the zone's entrance (IN) and exit (OUT)."""
     width, length = doc["size"]["width"], doc["size"]["length"]
     cell = _LINE_CELL_PX
     img = Image.new("RGB", (width * cell, length * cell), _BG)
@@ -122,11 +124,16 @@ def render_line_map_png(doc, floor=0):
     checkpoints = {
         tuple(e["tile"]) for e in doc["elements"] if effect(types[e["type"]], "ends_stretch")
     }
-    start, restart = doc["start"], doc["start2"]
+    start = doc["start"]
+    zone = line_zone.tiles(doc)
     for y in range(length):
         for x in range(width):
             x0, y0 = x * cell, y * cell
-            draw.rectangle([x0, y0, x0 + cell, y0 + cell], outline=_LINE_GRID_COLOR)
+            draw.rectangle(
+                [x0, y0, x0 + cell, y0 + cell],
+                outline=_LINE_GRID_COLOR,
+                fill=_LINE_ZONE_FILL if (x, y, floor) in zone else None,
+            )
     for tile in doc["tiles"]:
         if tile["z"] != floor:
             continue
@@ -141,8 +148,6 @@ def render_line_map_png(doc, floor=0):
             draw.text((x0 + 4, y0 + 2), "CP", fill=_TEXT_COLOR, font=font)
         if start and (start["x"], start["y"], start["z"]) == (tile["x"], tile["y"], floor):
             draw.text((x0 + 4, y0 + 17), "S", fill=_TEXT_COLOR, font=font)
-        if restart and (restart["x"], restart["y"], restart["z"]) == (tile["x"], tile["y"], floor):
-            draw.text((x0 + 4, y0 + 32), "R", fill=_TEXT_COLOR, font=font)
     for wall in doc["walls"]:
         if wall["z"] != floor:
             continue
@@ -151,6 +156,11 @@ def render_line_map_png(doc, floor=0):
             [(x0, y0), (x0 + cell, y0)] if wall["side"] == "north" else [(x0, y0), (x0, y0 + cell)]
         )
         draw.line(ends, fill=_LINE_WALL_COLOR, width=_LINE_WALL_PX)
+    for name, label in ((line_zone.ENTRANCE, "IN"), (line_zone.EXIT, "OUT")):
+        for mark in line_zone.marks(doc, name):
+            x, y, z = mark["tile"]
+            if z == floor:
+                draw.text((x * cell + 4, y * cell + 32), label, fill=_TEXT_COLOR, font=font)
     return img
 
 

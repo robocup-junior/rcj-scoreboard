@@ -1,6 +1,7 @@
 """The route of a Line map (:mod:`rescue.maps.line_route`): the passages along the line, where the
 walk ends, and what the judge's rows make of repeated passages (once per intended direction, rules
-5.6 rule 4). The browser twin is checked on the same ``fixtures/line_route.json``."""
+5.6 rule 4). The evacuation zone is its walls plus an entrance and an exit (D80, :mod:`rescue.maps.line_zone`). The
+browser twin is checked on the same ``fixtures/line_route.json`` and ``line_zone.json``."""
 
 import json
 from pathlib import Path
@@ -9,11 +10,11 @@ import pytest
 
 from rescue.judge.rows import Placed, line_stretches
 from rescue.judge.values import build_values
-from rescue.maps import line_route, model
+from rescue.maps import line_route, line_zone, model
 from rescue.rules import library
 from rescue.rules.graph.evaluate import evaluate
 from rescue.rules.models import RescueRuleSet
-from rescue.tests.line_map_helpers import line_doc, route_of
+from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc, route_of
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures/line_route.json").read_text("utf-8"))
 LINE = next(
@@ -89,18 +90,56 @@ def test_the_walk_stops_when_it_would_repeat_a_passage():
     assert len(walk["passages"]) == 4
 
 
-def test_the_line_ends_at_the_evacuation_zone_and_begins_again_at_the_restart_tile():
-    doc = line_doc(["h* ws .", ". zone .", ". en+ goal"])
+# The zone is walls plus doors (D80). A small one: cells (1, 1), (2, 1), (1, 2), (2, 2) of a 3 x 3 map,
+# the entrance on the north edge of (1, 1), where the line from (1, 0) comes in. They hold no tile.
+SMALL_WALLS = [(1, 1, "west"), (1, 2, "west"), (2, 1, "north")]
+ENTRANCE = {(1, 1): {"zone_entrance": "north"}}
+
+
+def test_a_map_with_walls_but_no_entrance_has_no_zone():
+    doc = line_doc(["h* ws .", ". goal .", ". . ."], walls=SMALL_WALLS)
+    assert end(doc) == "goal"
+    assert not any(p["zone"] for p in doc["route"]["passages"])
+
+
+def test_with_an_entrance_only_the_line_ends_at_the_entrance():
+    doc = line_doc(["h* ws .", ". . .", ". . ."], ENTRANCE, walls=SMALL_WALLS)
+    assert end(doc) == "zone"
+    assert [p["zone"] for p in doc["route"]["passages"]] == [False, True]
+    assert line_zone.tiles(doc) == {(1, 1, 0), (2, 1, 0), (1, 2, 0), (2, 2, 0)}
+
+
+def test_with_an_exit_the_line_begins_again_on_the_exit_tile():
+    doc = line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
     assert end(doc) == "goal"
     assert [p["zone"] for p in doc["route"]["passages"]] == [False, True, False, False]
-    # the first passage after the zone is the restart tile, entered from the zone's side
-    assert route_of(doc)[2] == (1, 2, "north", "east")
+    # entered on the exit's door side (the west edge) and out the other way
+    assert route_of(doc)[2] == (4, 1, "west", "east")
+    assert line_zone.tiles(doc) == {
+        (1, 1, 0),
+        (2, 1, 0),
+        (3, 1, 0),
+    }  # the exit's door shuts the flood
 
 
-def test_a_restart_tile_not_touching_the_zone_leaves_the_course_in_the_zone():
-    doc = line_doc(["h* ws .", ". zone .", "en+ . goal"])
+def test_an_exit_tile_that_is_not_placed_leaves_the_line_in_the_zone():
+    doc = line_doc([ZONE_ROWS[0], ". . . . . goal", ZONE_ROWS[2]], ZONE_MARKS, walls=ZONE_WALLS)
     assert end(doc) == "zone"
     assert len(doc["route"]["passages"]) == 2
+
+
+def test_an_exit_without_an_entrance_is_no_zone():
+    doc = line_doc(["h* h goal", ". . ."], {(1, 1): {"zone_exit": "north"}})
+    assert end(doc) == "goal"
+    assert line_zone.tiles(doc) == frozenset()
+
+
+def test_the_restart_enters_the_exit_tile_by_the_first_side_when_the_door_side_has_no_line():
+    """The exit's door faces west but the tile's line joins south and east: a call, the first side
+    in order north, east, south, west."""
+    exits = {**ENTRANCE, (4, 1): {"zone_exit": "west"}}
+    doc = line_doc([ZONE_ROWS[0], ". . . . es goal", ". . . . . ."], exits, walls=ZONE_WALLS)
+    assert route_of(doc)[2][:3] == (4, 1, "east")
 
 
 def test_a_checkpoint_ends_a_stretch_once_however_often_the_route_passes_it():
@@ -140,15 +179,19 @@ def test_a_dead_end_out_and_back_scores_a_hazard_twice():
 
 def test_a_repeat_in_the_same_direction_scores_once():
     """After the evacuation zone the line runs over the same tile the same way again."""
-    rows = ["ws_e*+ h ws", "zone zone zone"]
-    # start and restart are one tile: out east, over the obstacle, into the zone, back the same way
-    doc = line_doc(rows, OBSTACLE)
+    rows = ["ws_e* h ws", ". . ."]
+    # start and exit are one tile: out east, over the obstacle, into the zone (the whole row below, its
+    # exit door the south edge of the start tile), back the same way
+    zoned = {**OBSTACLE, (2, 1): {"zone_entrance": "north"}, (0, 0): {"zone_exit": "south"}}
+    doc = line_doc(rows, zoned, walls=[(1, 1, "north")])
     assert doc["route"]["end"] == "zone"
     passes = [p for p in doc["route"]["passages"] if p["tile"] == [1, 0, 0]]
     assert len(passes) == 2
     assert (passes[0]["enter"], passes[0]["exit"]) == (passes[1]["enter"], passes[1]["exit"])
     values, with_it = tick_all(doc)
-    _, without = tick_all(line_doc(rows))
+    _, without = tick_all(
+        line_doc(rows, {k: v for k, v in zoned.items() if k != (1, 0)}, walls=[(1, 1, "north")])
+    )
     assert values["in_obstacle"] == [{"done": True}]
     assert with_it - without == 20
 
@@ -166,7 +209,9 @@ def test_a_tile_crossed_on_two_branches_scores_twice():
 
 
 def test_hazards_in_the_evacuation_zone_never_score():
-    doc = line_doc(["h* ws .", ". zone .", ". en+ goal"], {(1, 1): {"obstacle": 1}})
+    doc = line_doc(
+        ["h* ws .", ". . .", ". . ."], {**ENTRANCE, (2, 2): {"obstacle": 1}}, walls=SMALL_WALLS
+    )
     assert obstacle_rows(doc) == []
 
 
@@ -174,6 +219,15 @@ def test_hazards_in_the_evacuation_zone_never_score():
 def test_the_route_is_what_the_fixtures_say(case):
     """The same cases the browser twin must give (tests/browser/test_rescue_editor_parity.py)."""
     assert line_route.route(case["doc"]) == case["route"]
+
+
+ZONES = json.loads((Path(__file__).parent / "fixtures/line_zone.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", ZONES["cases"], ids=lambda c: c["name"])
+def test_the_zone_is_the_flood_from_the_entrance_the_fixtures_say(case):
+    """The same cases the browser twin must give (tests/browser/test_rescue_editor_parity.py)."""
+    assert sorted(f"{x},{y},{z}" for x, y, z in line_zone.tiles(case["doc"])) == case["tiles"]
 
 
 def test_directions_number_each_distinct_way_over_a_tile():
