@@ -19,3 +19,6 @@
 .tile-editor-status.is-error { color: var(--danger); }
 .tile-editor-help { margin-top: 12px; color: var(--ink-2); font-size: 12px; }
 .tile-editor-help summary { cursor: pointer; }
+.tile-editor-custom { display: inline-flex; align-items: center; padding: 3px 6px; }
+.tile-editor-custom input[type="color"] { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
+.tile-editor .tile-editor-custom.is-active { background: #fff; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }

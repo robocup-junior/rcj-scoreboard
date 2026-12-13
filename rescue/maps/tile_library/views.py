@@ -7,6 +7,7 @@ from functools import cached_property
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -27,6 +28,7 @@ from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueRuleSet
 
 SPEC_KEY = "rescue_tiles_site"
+BULK_MODES = ("replace", "add", "remove")
 KINDS = dict(RescueTileDesign.Kind.choices)
 IMAGE_URL = "images/rescue/line/tiles/"
 
@@ -83,10 +85,48 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         )
 
     def post(self, request, *args, **kwargs):
-        if request.POST.get("action") != "load":
+        action = request.POST.get("action")
+        if action == "bulk_rule_sets":
+            return self.bulk_rule_sets(request)
+        if action != "load":
             return HttpResponseBadRequest("Unknown action.")
         written = library.load_bundled()
         messages.success(request, f"Loaded the bundled tiles ({written} added or updated).")
+        return redirect("rescue_tiles:library")
+
+    def bulk_rule_sets(self, request):
+        """Set the rule sets of the ticked tiles: ``mode`` replace gives each exactly ``rule_sets``, add
+        keeps theirs and adds those, remove takes those away."""
+        mode = request.POST.get("mode")
+        if mode not in BULK_MODES:
+            return HttpResponseBadRequest("Unknown mode.")
+        ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
+        designs = list(RescueTileDesign.objects.filter(pk__in=ids).prefetch_related("rule_sets"))
+        if not designs:
+            messages.error(request, "Tick the tiles to change first.")
+            return redirect("rescue_tiles:library")
+        picked = {
+            r.pk
+            for r in library.library_rule_sets().filter(
+                pk__in=[v for v in request.POST.getlist("rule_sets") if v.isdigit()]
+            )
+        }
+        if mode != "replace" and not picked:
+            messages.error(request, "Pick the rule sets to " + mode + ".")
+            return redirect("rescue_tiles:library")
+        changed = 0
+        with transaction.atomic():
+            for design in designs:
+                have = {r.pk for r in design.rule_sets.all()}
+                want = {"replace": picked, "add": have | picked, "remove": have - picked}[mode]
+                if want != have:
+                    design.rule_sets.set(want)
+                    changed += 1
+        messages.success(
+            request,
+            f"Changed the rule sets of {changed} of {len(designs)} "
+            f"tile{'s' if len(designs) != 1 else ''}.",
+        )
         return redirect("rescue_tiles:library")
 
 

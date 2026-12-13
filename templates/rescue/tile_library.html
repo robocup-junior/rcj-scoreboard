@@ -11,7 +11,7 @@
     <input type="hidden" name="action" value="load">
     <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled tiles</button>
   </form>
-  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, tagged with the bundled Line rule sets, and restores the picture and links of ones you have changed. Tags you set stay. Tiles you copied or drew are never touched. "New drawing" opens the tile editor; a drawn tile can be edited and copied, a shipped picture only has its rule sets and links changed.</p>
+  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, tagged with the bundled Line rule sets, and resets the ones you have changed to the committee's version (shapes, role and links). Tags you set stay. Tiles you copied or drew are never touched. "New drawing" opens the tile editor; a drawn tile can be edited and copied (a shipped drawing keeps its name), a shipped picture only has its rule sets and links changed. Tick tiles to set the rule sets of several at once.</p>
 {% endcard %}
 
 {% include "_saved_filter_bar.html" with controls="rescue/_tile_filter_controls.html" live=1 %}
@@ -21,11 +21,12 @@
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless align-middle" data-sortable id="tile-designs" aria-label="Line tiles">
-      <thead><tr><th>Picture</th><th>Name</th><th>Kind</th><th>Role</th><th>Links</th><th>Rule sets</th><th></th></tr></thead>
+      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="Tick every tile shown"></th><th>Picture</th><th>Name</th><th>Kind</th><th>Role</th><th>Links</th><th>Rule sets</th><th></th></tr></thead>
       <tbody>
         {% for row in rows %}
         {% with d=row.design %}
         <tr data-design="{{ d.pk }}">
+          <td><input type="checkbox" name="tiles" value="{{ d.pk }}" form="tiles-bulk" aria-label="Tick {{ d.name }}"></td>
           <td style="width:5rem">{% if d.kind == "picture" %}{% with path=image_url|add:d.image %}<img src="{% static path %}" alt="" width="64" height="64" loading="lazy">{% endwith %}{% else %}<span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span>{% endif %}</td>
           <td>{{ d.name }}{% if d.builtin %} <span class="muted">(ships with the app)</span>{% endif %}</td>
           <td>{{ d.get_kind_display }}</td>
@@ -39,6 +40,32 @@
       </tbody>
     </table>
   </div>
+  <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
+  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="tiles">Tick tiles to change their rule sets.</p>
+  <form id="tiles-bulk" method="post" class="bulk-bar" role="region" aria-label="Actions for the ticked tiles" data-bulk-bar="tiles" hidden>{% csrf_token %}
+    <div class="bulk-sel">
+      <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
+      <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+    </div>
+    <button type="button" class="btn btn-field btn-outline-secondary" data-open-dialog="tiles-rule-sets">Set rule sets…</button>
+    <dialog id="tiles-rule-sets" aria-labelledby="tiles-rule-sets-title">
+      <div class="p-3">
+        <h2 class="h5" id="tiles-rule-sets-title">Set the rule sets of the ticked tiles</h2>
+        <div class="mb-3"><span class="form-label d-block">Rule sets</span>
+          {% picklist "rule_sets" rule_set_choices noun="rule sets selected" label="Rule sets" id="bulk-rule-sets" rows=6 %}</div>
+        <div class="mb-3"><span class="form-label d-block" id="bulk-mode-label">What to do with them</span>
+          <div class="btn-group" role="group" aria-labelledby="bulk-mode-label">
+            <input type="radio" class="btn-check" name="mode" id="bulk-mode-replace" value="replace"><label class="btn btn-outline-secondary" for="bulk-mode-replace">Replace</label>
+            <input type="radio" class="btn-check" name="mode" id="bulk-mode-add" value="add" checked><label class="btn btn-outline-secondary" for="bulk-mode-add">Add</label>
+            <input type="radio" class="btn-check" name="mode" id="bulk-mode-remove" value="remove"><label class="btn btn-outline-secondary" for="bulk-mode-remove">Remove</label>
+          </div>
+          <div class="form-text">Replace gives each tile exactly the picked rule sets; Add keeps what it has and adds them; Remove takes them away.</div></div>
+        <button type="submit" class="btn btn-primary btn-field" name="action" value="bulk_rule_sets">Set rule sets</button>
+        <button type="button" class="btn btn-outline-secondary btn-field" data-close-dialog>Cancel</button>
+      </div>
+    </dialog>
+  </form>
   {% else %}{% card_empty "No tiles match. Load the bundled tiles to start." %}{% endif %}
 {% endcard %}
+<script src="{% static 'js/rescue_tile_bulk.js' %}" defer></script>
 {% endblock %}

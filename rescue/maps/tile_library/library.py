@@ -1,8 +1,13 @@
 """The site library of Line tile designs: the bundled committee tiles, checks, copies.
 
 Like the rule set library (:mod:`rescue.rules.library`): a bundled file loaded by name, never
-touching a design an admin made. A bundled design is read only except its tags (the rule sets it
-belongs to) and links; reloading restores its picture, links and paths but keeps its tags.
+touching a design an admin made. A bundled design keeps its name; its tags (the rule sets it belongs
+to), links and, for a converted tile (D78), its shapes can be edited. Reloading restores what the file
+says (picture, role, shapes, links, paths) but keeps the tags: "Reset to the committee's version".
+
+A file entry with ``shapes`` is a drawing (the picture it was traced from stays as ``image``, with its
+``paths`` and the measured ``iou``, as the record of the conversion in ``scripts/convert_tile_pictures.py``);
+an entry without is a picture.
 """
 
 import json
@@ -88,16 +93,17 @@ def load_bundled() -> int:
     rule_sets = None
     written = 0
     for entry in data["tiles"]:
+        drawn = "shapes" in entry
         fields = {
-            "kind": RescueTileDesign.Kind.PICTURE,
-            "role": RescueTileDesign.Role.NORMAL,
-            "image": entry["image"],
+            "kind": RescueTileDesign.Kind.DRAWING if drawn else RescueTileDesign.Kind.PICTURE,
+            "role": entry.get("role", RescueTileDesign.Role.NORMAL),
+            "image": "" if drawn else entry["image"],
             "links": entry["links"],
-            "paths": entry["paths"],
-            "shapes": [],
+            "paths": {} if drawn else entry["paths"],
+            "shapes": entry.get("shapes", []),
             "builtin": True,
         }
-        fields["edges"] = connections.design_edges({"kind": "picture", "paths": entry["paths"]})
+        fields["edges"] = connections.design_edges(fields)
         row = RescueTileDesign.objects.filter(name=entry["name"]).first()
         if row is None:
             row = RescueTileDesign.objects.create(name=entry["name"], **fields)

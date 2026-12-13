@@ -2,6 +2,7 @@
 design's links become under it, and the site admin page's actions."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +10,7 @@ from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from rescue.maps.tile_library import drawing, library, palette, sets
+from rescue.maps.tile_library import connections, drawing, library, markers, palette, sets
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
 
@@ -46,7 +47,9 @@ def test_shapes_are_canonicalized_to_hundredths_and_whole_numbers_and_a_missing_
         ([shape("curve")], "pen, polyline, line, arc, area or marker"),
         ([shape(width=0)], "1 to 60 mm"),
         ([shape(width=61)], "1 to 60 mm"),
-        ([shape(colour="#123456")], "the colour must be one of"),
+        ([shape(colour="red")], "the colour must be a hex colour"),
+        ([shape(colour="#12345")], "the colour must be a hex colour"),
+        ([shape(colour="#12345g")], "the colour must be a hex colour"),
         ([shape(points=[(0, 0), (301, 0)])], "outside the 300 mm tile"),
         ([shape(points=[(0, 0), (5, 5), (9, 9)])], "a line has 2 points"),
         ([shape(points=[(5, 5), (5, 5)])], "two different points"),
@@ -65,6 +68,19 @@ def test_shapes_are_canonicalized_to_hundredths_and_whole_numbers_and_a_missing_
 def test_bad_shapes_are_refused_with_a_sentence(data, said):
     with pytest.raises(drawing.DrawingError, match=said):
         drawing.canonical_shapes(data)
+
+
+def test_any_hex_colour_is_kept_in_lowercase_and_only_white_is_not_a_track():
+    custom, paint = shape(colour="#7C3AED"), shape(colour="#FFFFFF")
+    assert [s["colour"] for s in drawing.canonical_shapes([custom, paint])] == [
+        "#7c3aed",
+        "#ffffff",
+    ]
+    assert drawing.is_track(drawing.canonical_shapes([custom])[0])
+    assert not drawing.is_track(drawing.canonical_shapes([paint])[0])
+    swatches = drawing.COLOURS
+    assert {"black", "green", "silver", "red", "white"} <= set(swatches)
+    assert all(drawing.canonical_shapes([shape(colour=c)]) for c in swatches.values())
 
 
 def test_a_design_holds_at_most_sixteen_markers():
@@ -127,45 +143,76 @@ def test_loading_the_bundled_tiles_is_idempotent_and_tags_the_bundled_line_rule_
     assert first == RescueTileDesign.objects.count() == len(library.bundled_names())
     assert library.load_bundled() == 0
     assert {r.name for r in rule_library.library_rows()} >= {LINE, ENTRY}
+    kinds = set()
     for design in RescueTileDesign.objects.prefetch_related("rule_sets"):
-        assert design.builtin and design.kind == "picture" and design.role == "normal"
-        assert {r.name for r in design.rule_sets.all()} == {LINE, ENTRY}
-        assert finders.find(library.PICTURES + design.image), design.image
+        assert design.builtin and {r.name for r in design.rule_sets.all()} == {LINE, ENTRY}
+        kinds.add(design.kind)
+        if design.kind == "picture":
+            assert finders.find(library.PICTURES + design.image), design.image
+    assert kinds == {"picture", "drawing"}
 
 
 def test_a_shipped_picture_keeps_its_paths_and_has_edge_points_at_its_side_middles():
     library.load_bundled()
-    straight = RescueTileDesign.objects.get(name="tile-0")
-    assert straight.paths == {"left": "right", "right": "left"} and straight.shapes == []
-    assert straight.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
+    seesaw = RescueTileDesign.objects.get(name="seesaw")
+    assert seesaw.kind == "picture" and seesaw.shapes == []
+    assert seesaw.paths == {"right": "left", "left": "right"}
+    assert seesaw.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
     assert RescueTileDesign.objects.get(name="ev1").edges == []
 
 
-def test_reloading_restores_a_shipped_tile_but_keeps_its_tags():
+def test_reloading_resets_a_shipped_tile_to_the_committees_shapes_and_links_but_keeps_its_tags():
     library.load_bundled()
     tile = RescueTileDesign.objects.get(name="tile-11")
+    original = tile.shapes
+    assert tile.kind == "drawing" and original
     tile.links = [{"input": "in_gap", "count": 9}]
+    tile.shapes = [ACROSS]
     tile.save()
     tile.rule_sets.clear()
     assert library.load_bundled() == 1
     tile.refresh_from_db()
     assert tile.links == [{"input": "in_gap", "count": 2}] and not tile.rule_sets.exists()
+    assert tile.shapes == original
 
 
 @pytest.mark.parametrize(
-    "image, links",
+    "name, links",
     [
-        ("tile-11.png", [("in_gap", 2)]),
-        ("tile-15.png", [("in_intersection", 1)]),
-        ("tile-28.png", [("in_gap", 1), ("in_intersection", 2)]),
-        ("seesaw.png", [("in_seesaw", 1)]),
-        ("tile-0.png", []),
+        ("tile-11", [("in_gap", 2)]),
+        ("tile-15", [("in_intersection", 1)]),
+        ("tile-28", [("in_gap", 1), ("in_intersection", 2)]),
+        ("seesaw", [("in_seesaw", 1)]),
+        ("tile-0", []),
     ],
 )
-def test_a_seeded_tile_links_the_inputs_of_the_line_rule_sets(image, links):
+def test_a_seeded_tile_links_the_inputs_of_the_line_rule_sets(name, links):
     library.load_bundled()
-    row = RescueTileDesign.objects.get(image=image)
+    row = RescueTileDesign.objects.get(name=name)
     assert [(k["input"], k["count"]) for k in row.links] == links
+
+
+BUNDLED_TILES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["tiles"]
+CONVERTED = [e for e in BUNDLED_TILES if "shapes" in e]
+
+
+def test_the_conversion_kept_most_pictures_and_left_the_rest_as_pictures():
+    assert len(CONVERTED) >= 70
+    assert {"seesaw", "ev1", "ev2", "ev3", "exit"} <= {
+        e["name"] for e in BUNDLED_TILES if "shapes" not in e
+    }
+
+
+@pytest.mark.parametrize("entry", CONVERTED, ids=[e["name"] for e in CONVERTED])
+def test_a_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_no_problem(entry):
+    """What scripts/convert_tile_pictures.py promises for every tile it turns into shapes."""
+    shapes = drawing.canonical_shapes(entry["shapes"])
+    assert shapes == entry["shapes"] and entry["iou"] >= 0.9
+    design = {"kind": "drawing", "role": entry["role"], "shapes": shapes}
+    picture = {"kind": "picture", "paths": entry["paths"]}
+    assert connections.design_edges(design) == connections.design_edges(picture)
+    assert connections.design_paths(design) == entry["paths"]
+    assert connections.check_design(design) == []
 
 
 def test_every_input_a_seeded_tile_links_is_one_the_library_line_rule_sets_offer():
@@ -189,13 +236,13 @@ def test_the_links_offered_are_the_ticks_inputs_a_map_enters_in_the_library_line
 
 def test_copying_a_picture_gives_a_blank_drawing_and_copying_a_drawing_keeps_its_shapes():
     library.load_bundled()
-    picture = RescueTileDesign.objects.get(name="tile-11")
+    picture = RescueTileDesign.objects.get(name="seesaw")
     copy = library.copy_in_library(picture)
     assert (copy.name, copy.kind, copy.builtin, copy.links) == (
-        "Copy of tile-11",
+        "Copy of seesaw",
         "drawing",
         False,
-        [{"input": "in_gap", "count": 2}],
+        [{"input": "in_seesaw", "count": 1}],
     )
     assert copy.shapes == [] and copy.paths == {} and copy.edges == []
     assert set(copy.rule_sets.all()) == set(picture.rule_sets.all())
@@ -203,7 +250,7 @@ def test_copying_a_picture_gives_a_blank_drawing_and_copying_a_drawing_keeps_its
     copy.role = "normal"
     copy.save()
     again = library.copy_in_library(copy)
-    assert again.name == "Copy of Copy of tile-11" and again.shapes == copy.shapes
+    assert again.name == "Copy of Copy of seesaw" and again.shapes == copy.shapes
 
 
 def test_saving_a_drawing_with_a_loose_end_is_refused_with_the_problem():
@@ -330,14 +377,14 @@ def test_the_page_loads_the_bundled_tiles_and_filters_them(admin_client):
     assert admin_client.post(page, {"action": "load"}).status_code == 302
     assert RescueTileDesign.objects.count() == len(library.bundled_names())
     body = admin_client.get(page, {"kind": "drawing"}).content.decode()
-    assert "tile-11_2" not in body
+    assert "<td>tile-11_2" in body and "Gap \u00d7 2" in body and "<td>seesaw" not in body
     body = admin_client.get(page, {"kind": "picture"}).content.decode()
-    assert "tile-11_2" in body and "Gap \u00d7 2" in body
+    assert "<td>seesaw" in body and "<td>tile-11_2" not in body
 
 
 def test_saving_a_tile_sets_its_rule_sets_and_links_with_whole_number_counts(admin_client):
     library.load_bundled()
-    tile = RescueTileDesign.objects.get(name="tile-11")
+    tile = RescueTileDesign.objects.get(name="seesaw")
     line = rule_library.library_rows().get(name=LINE)
     url = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
     data = {
@@ -350,7 +397,7 @@ def test_saving_a_tile_sets_its_rule_sets_and_links_with_whole_number_counts(adm
     }
     assert admin_client.post(url, data).status_code == 302
     tile.refresh_from_db()
-    assert tile.name == "tile-11"  # a shipped tile keeps its name
+    assert tile.name == "seesaw"  # a shipped tile keeps its name
     assert tile.links == [
         {"input": "in_gap", "count": 1},
         {"input": "in_intersection", "count": 3},
@@ -386,6 +433,81 @@ def test_a_shipped_tile_cannot_be_deleted_but_a_drawing_can(admin_client):
     assert RescueTileDesign.objects.filter(pk=shipped.pk).exists()
     admin_client.post(url(drawn), {"action": "delete"})
     assert not RescueTileDesign.objects.filter(pk=drawn.pk).exists()
+
+
+def test_a_shipped_drawing_can_have_its_shapes_changed_but_keeps_its_name(admin_client):
+    library.load_bundled()
+    tile = RescueTileDesign.objects.get(name="tile-0")
+    url = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
+    down = shape(points=((150, 0), (150, 300)))
+    data = {"name": "renamed", "shapes": json.dumps([down]), "role": "normal"}
+    assert admin_client.post(url, data).status_code == 302
+    tile.refresh_from_db()
+    assert tile.name == "tile-0" and tile.shapes[0]["points"] == [[150, 0], [150, 300]]
+    assert tile.edges == [{"side": "north", "at": 150}, {"side": "south", "at": 150}]
+
+
+# --- the bulk rule set action ---------------------------------------------------------------------
+
+
+def bulk(client, tiles, mode, rule_sets=()):
+    return client.post(
+        reverse("rescue_tiles:library"),
+        {
+            "action": "bulk_rule_sets",
+            "tiles": [t.pk for t in tiles],
+            "mode": mode,
+            "rule_sets": rule_sets,
+        },
+        follow=True,
+    )
+
+
+def said(response):
+    return [str(m) for m in response.context["messages"]]
+
+
+def tags(tile):
+    return {r.name for r in tile.rule_sets.all()}
+
+
+def test_the_bulk_action_replaces_adds_or_removes_rule_sets_on_the_ticked_tiles_only(admin_client):
+    library.load_bundled()
+    line = rule_library.library_rows().get(name=LINE)
+    entry = rule_library.library_rows().get(name=ENTRY)
+    a, b, other = (RescueTileDesign.objects.get(name=n) for n in ("tile-0", "tile-1", "tile-2"))
+    b.rule_sets.set([line])
+    bulk(admin_client, [a, b], "replace", [entry.pk])
+    assert (tags(a), tags(b), tags(other)) == ({ENTRY}, {ENTRY}, {LINE, ENTRY})
+    response = bulk(admin_client, [a, b], "add", [line.pk])
+    assert (tags(a), tags(b)) == ({LINE, ENTRY}, {LINE, ENTRY})
+    assert said(response) == ["Changed the rule sets of 2 of 2 tiles."]
+    response = bulk(admin_client, [a, b], "add", [line.pk])
+    assert said(response) == ["Changed the rule sets of 0 of 2 tiles."]
+    response = bulk(admin_client, [a, b, other], "remove", [line.pk, entry.pk])
+    assert (tags(a), tags(b), tags(other)) == (set(), set(), set())
+    assert said(response) == ["Changed the rule sets of 3 of 3 tiles."]
+    bulk(admin_client, [a], "replace")  # replace with none leaves a tile with no rule set
+    assert tags(a) == set()
+
+
+@pytest.mark.parametrize(
+    "ticked, mode, said_",
+    [
+        (False, "add", "Tick the tiles"),
+        (True, "add", "Pick the rule sets to add"),
+        (True, "swap", None),
+    ],
+)
+def test_the_bulk_action_refuses_no_tiles_no_rule_sets_and_unknown_modes(
+    admin_client, ticked, mode, said_
+):
+    library.load_bundled()
+    response = bulk(admin_client, [RescueTileDesign.objects.first()] if ticked else [], mode)
+    if said_ is None:
+        assert response.status_code == 400
+    else:
+        assert said_ in said(response)[0]
 
 
 # --- the tile editor's save ----------------------------------------------------------------------
@@ -448,3 +570,36 @@ def test_the_preview_draws_the_shapes_and_reads_their_edge_points_joins_and_prob
     assert admin_client.post(url, loose, content_type="application/json").json()["problems"]
     bad = admin_client.post(url, "{}", content_type="application/json")
     assert bad.status_code == 400
+
+
+# --- the marker preview ---------------------------------------------------------------------------
+
+SNAP_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "marker_snap.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", SNAP_CASES, ids=[c["name"] for c in SNAP_CASES])
+def test_a_marker_snaps_beside_the_nearest_line_facing_along_it(case):
+    got = markers.snap_marker(case["shapes"], case["pointer"])
+    want = case["expect"]
+    if want is None:
+        assert got is None
+        return
+    assert (got["angle"], got["side"]) == (want["angle"], want["side"])
+    assert got["point"] == pytest.approx(want["point"], abs=0.01)
+
+
+def test_a_snapped_marker_is_read_by_the_route_as_the_hand_it_names():
+    """A marker snapped west of a T's stem, facing down, turns the robot that comes down the stem right."""
+    bar = shape(points=((0, 150), (300, 150)))
+    stem = shape(points=((150, 0), (150, 150)))
+    spot = markers.snap_marker(drawing.canonical_shapes([bar, stem]), (140, 60))
+    assert spot["side"] == "right"
+    marker = {"kind": "marker", "colour": drawing.MARKER_GREEN, **{k: spot[k] for k in ("angle",)}}
+    marker["points"] = [spot["point"]]
+    routes = connections.design_routes({"kind": "drawing", "shapes": [bar, stem, marker]})
+    assert {
+        "enter": connections.point("north", 150),
+        "exit": connections.point("west", 150),
+    } in routes

@@ -13,6 +13,7 @@
     </div>
     <div class="btn-group" role="group" aria-label="Colour">
       {% for name, hex in colours.items %}<button type="button" class="btn btn-sm btn-outline-secondary tile-editor-swatch" data-colour="{{ hex }}" aria-pressed="false" title="{{ name|capfirst }}"><span class="tile-editor-chip" style="background:{{ hex }}"></span><span class="visually-hidden">{{ name|capfirst }}</span></button>{% endfor %}
+      <label class="btn btn-sm btn-outline-secondary tile-editor-swatch tile-editor-custom" title="Custom colour"><input type="color" data-colour-custom value="#7c3aed" aria-label="Custom colour"></label>
     </div>
     <label class="tile-editor-field">Width <input type="number" class="form-control form-control-sm" data-width value="15" min="1" max="60" step="1" aria-label="Width in mm"> mm</label>
     <label class="tile-editor-field"><input type="checkbox" data-snap checked> Snap to 10 mm</label>
@@ -47,10 +48,11 @@
   <details class="tile-editor-help">
     <summary>Keys and what the drawing means</summary>
     <ul>
-      <li>Pick a tool with its letter (P, B, L, A, F, M, E). Click on the tile, or move the cross with the arrow keys (Shift: 50 mm) and press Space.</li>
+      <li>Pick a tool with its letter (P, B, L, A, F, M, E). The colour is one of the swatches or any colour you pick; a marker is always green. Click on the tile, or move the cross with the arrow keys (Shift: 50 mm) and press Space.</li>
       <li>The dots on the border are the edge points: where a line meets the tile's edge. A line near the edge snaps onto it. Neighbouring tiles must meet at the same point.</li>
       <li>Lines that touch are one track; its edge points are joined. Three or four of them make an intersection. A gap is two lines that each stop inside the tile, facing each other.</li>
-      <li>A line may not end inside the tile unless it is a gap, or the tile is a start or end tile. A white line is only paint: it is not a line to follow.</li>
+      <li>A line may not end inside the tile unless it is a gap, or the tile is a start or end tile. A white line is only paint: it is not a line to follow; a line of any other colour is.</li>
+      <li>The marker tool shows where the marker will go: it snaps to the nearest line, on the side of the line the pointer is on, facing the way the robot travels (towards the nearest intersection). Away from every line it is grey and a click places nothing.</li>
       <li>An intersection goes straight ahead unless a green marker lies beside the line just before it: on the robot's left it turns left, on its right it turns right, one on each side is a dead end (the robot turns round).</li>
     </ul>
   </details>

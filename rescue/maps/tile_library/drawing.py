@@ -10,8 +10,10 @@ and the green marker ``{"kind": "marker", "colour": "#00a551", "points": [[x, y]
 it: 0 right, 90 down, 180 left, 270 up, y grows downwards). Points are millimetres from the top left
 corner. A ``line`` has two points, an ``arc`` three (its start, a point on it, its end: a circle arc
 through them), a ``polyline`` or ``pen`` two or more (a pen is a freehand polyline), an ``area`` three
-or more (a filled polygon; ``width`` is its outline, 0 for none). ``colour`` is one of :data:`COLOURS`;
-colours are only the picture, except that a white line is not a track. :func:`canonical_shapes` checks
+or more (a filled polygon; ``width`` is its outline, 0 for none). ``colour`` is any ``#rrggbb`` (the
+editor offers the named :data:`COLOURS` and a custom picker; it is stored in lowercase). Colours are only
+the picture, with two exceptions: a marker is always green, and a white line is paint, not a track. Every
+other line (black, a coloured one, any custom colour) is a track the robot follows (:func:`is_track`). :func:`canonical_shapes` checks
 and normalizes a list (or says in one plain sentence what is wrong); :func:`to_svg` draws it for the
 library page and the editor's preview.
 """
@@ -19,6 +21,7 @@ library page and the editor's preview.
 from __future__ import annotations
 
 import math
+import re
 
 SIZE_MM = 300
 LINE_KINDS = ("pen", "polyline", "line", "arc")
@@ -28,14 +31,17 @@ MARKER_MM = 25
 MARKER_ANGLES = (0, 90, 180, 270)
 MARKER_GREEN = "#00a551"
 BLACK, WHITE = "#000000", "#ffffff"
-#: The colours of a shape, by name (the editor's colour picker).
+#: The named colours the editor offers as swatches; a custom colour is any other ``#rrggbb``.
 COLOURS = {
     "black": BLACK,
-    "white": WHITE,
     "green": MARKER_GREEN,
-    "red": "#d62828",
     "silver": "#9ca3af",
+    "red": "#d62828",
+    "white": WHITE,
+    "blue": "#1d4ed8",
+    "yellow": "#facc15",
 }
+HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 MAX_MARKERS = 16
 WIDTH_MM = (1, 60)
 MAX_SHAPES = 500
@@ -76,8 +82,8 @@ def _circle(a, b, c):
 
 def _colour(raw, default: str, where: str) -> str:
     colour = default if raw is None else raw
-    if not isinstance(colour, str) or colour.lower() not in COLOURS.values():
-        raise DrawingError(f"{where}: the colour must be one of {', '.join(COLOURS)}.")
+    if not isinstance(colour, str) or not HEX_COLOUR.fullmatch(colour):
+        raise DrawingError(f"{where}: the colour must be a hex colour such as #d62828.")
     return colour.lower()
 
 

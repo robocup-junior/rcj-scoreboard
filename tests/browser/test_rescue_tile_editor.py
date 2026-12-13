@@ -1,5 +1,5 @@
 """The Line tile editor in a real browser: drawing with the mouse, the edge point dots, undo, snap,
-colours, the role.
+colours, the marker preview, the role; and the tile library's bulk bar.
 
 What the shapes mean (which edge points they give, what joins, what a marker does) is
 ``rescue/tests/test_tile_connections.py``'s; here a shape is drawn on the page and the read-out the
@@ -7,32 +7,48 @@ server gives back is read.
 """
 
 import json
+from pathlib import Path
 
+import pytest
 from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import UserFactory
+from rescue.maps.tile_library import library
 from rescue.models import RescueTileDesign
 
+from .conftest import open_picklist
 
-def _editor(page, context, live_server):
+FIXTURES = Path(__file__).parents[2] / "rescue/tests/fixtures"
+
+
+def _sign_in(context, live_server):
     client = Client()
     client.force_login(UserFactory(is_superuser=True, is_staff=True))
     cookie = client.cookies[settings.SESSION_COOKIE_NAME]
     context.add_cookies([{"name": cookie.key, "value": cookie.value, "url": live_server.url}])
+
+
+def _editor(page, context, live_server):
+    _sign_in(context, live_server)
     page.set_viewport_size({"width": 1280, "height": 1400})  # the whole tile in view: no scrolling
     page.goto(reverse("rescue_tiles:library_new"))
     canvas = page.locator("[data-canvas]")
 
-    def click(x_mm, y_mm):
+    def at(x_mm, y_mm):
         box = canvas.bounding_box()  # the page can shift while a shape is being drawn
         # the canvas shows 12 mm of margin round the 300 mm tile (viewBox -12 to 312)
-        px = box["x"] + (x_mm + 12) / 324 * box["width"]
-        py = box["y"] + (y_mm + 12) / 324 * box["height"]
-        page.mouse.click(px, py)
+        return (
+            box["x"] + (x_mm + 12) / 324 * box["width"],
+            box["y"] + (y_mm + 12) / 324 * box["height"],
+        )
 
+    def click(x_mm, y_mm):
+        page.mouse.click(*at(x_mm, y_mm))
+
+    click.move = lambda x_mm, y_mm: page.mouse.move(*at(x_mm, y_mm))
     return click
 
 
@@ -97,26 +113,65 @@ def test_a_point_near_the_border_snaps_onto_it_so_the_line_reaches_the_edge(
     expect(page.locator("[data-edge]")).to_have_count(2)
 
 
-def test_a_filled_area_takes_the_picked_colour_and_a_green_marker_is_stored_green(
-    page, context, live_server
-):
+def test_a_filled_area_takes_a_swatch_or_a_custom_colour(page, context, live_server):
     click = _editor(page, context, live_server)
     page.get_by_role("button", name="Red", exact=True).click()
     page.get_by_role("button", name="Filled area").click()
-    click(100, 100)
-    click(200, 100)
-    click(200, 200)
+    for point in ((100, 100), (200, 100), (200, 200)):
+        click(*point)
     page.keyboard.press("Enter")
-    expect(page.locator("[data-shape=area]")).to_have_count(1)
     assert _shapes(page)[0]["colour"] == "#d62828"
+    page.get_by_label("Custom colour").fill("#7c3aed")
+    for point in ((20, 20), (80, 20), (80, 80)):
+        click(*point)
+    page.keyboard.press("Enter")
+    assert _shapes(page)[1]["colour"] == "#7c3aed"
+    expect(page.locator("[data-shape=area]")).to_have_count(2)
+
+
+def _tee(page, click):
+    """A bar across the tile and a stem down to it from the top: an intersection at the middle."""
+    page.keyboard.press("l")
+    click(0, 150)
+    click(300, 150)
+    click(150, 0)
+    click(150, 150)
     page.keyboard.press("m")
-    click(40, 120)
-    assert _shapes(page)[-1] == {
-        "kind": "marker",
-        "colour": "#00a551",
-        "points": [[40, 120]],
-        "angle": 0,
-    }
+
+
+def test_the_marker_preview_snaps_beside_the_line_and_a_click_places_it_oriented_along_it(
+    page, context, live_server
+):
+    click = _editor(page, context, live_server)
+    _tee(page, click)
+    click.move(100, 138)  # above the bar, left of the stem
+    expect(page.locator("[data-ghost=snapped]")).to_have_count(1)
+    click(100, 138)
+    (marker,) = [s for s in _shapes(page) if s["kind"] == "marker"]
+    # heading for the stem's junction (right), 7.5 mm of line plus 12.5 mm of marker above the bar
+    assert marker["angle"] == 0 and marker["colour"] == "#00a551"
+    assert marker["points"][0] == pytest.approx([100, 130], abs=2)
+    click.move(60, 60)  # away from every line: grey, and a click places nothing
+    expect(page.locator("[data-ghost=none]")).to_have_count(1)
+    expect(page.locator("[data-status]")).to_contain_text("Move next to a line")
+    click(60, 60)
+    assert len([s for s in _shapes(page) if s["kind"] == "marker"]) == 1
+
+
+def test_the_editors_marker_snap_is_the_pythons_on_every_case(host_page, live_server):
+    cases = json.loads((FIXTURES / "marker_snap.json").read_text("utf-8"))["cases"]
+    host_page.add_script_tag(url=f"{live_server.url}/static/js/rescue_tile_geom.js")
+    wrong = host_page.evaluate(
+        """(cases) => cases.filter((c) => {
+          const got = window.RCJTileGeom.snapMarker(c.shapes, c.pointer);
+          if (!c.expect || !got) return (got === null) !== (c.expect === null);
+          return got.angle !== c.expect.angle || got.side !== c.expect.side
+            || Math.abs(got.point[0] - c.expect.point[0]) > 0.01
+            || Math.abs(got.point[1] - c.expect.point[1]) > 0.01;
+        }).map((c) => c.name)""",
+        cases,
+    )
+    assert wrong == []
 
 
 def test_the_problems_list_follows_the_role_of_the_tile(page, context, live_server):
@@ -129,3 +184,30 @@ def test_the_problems_list_follows_the_role_of_the_tile(page, context, live_serv
     expect(page.locator("[data-problems]")).to_contain_text("exactly one connection")
     page.get_by_role("button", name="Normal", exact=True).click()
     expect(page.locator("[data-problems] li")).to_have_count(0)
+
+
+def test_ticking_tiles_shows_the_bulk_bar_and_set_rule_sets_replaces_them(
+    page, context, live_server
+):
+    _sign_in(context, live_server)
+    library.load_bundled()
+    first, second, untouched = RescueTileDesign.objects.all()[:3]
+    page.goto(reverse("rescue_tiles:library"))
+    bar = page.locator("[data-bulk-bar=tiles]")
+    expect(bar).to_be_hidden()
+    page.get_by_label(f"Tick {first.name}", exact=True).check()
+    page.get_by_label(f"Tick {second.name}", exact=True).check()
+    expect(bar).to_be_visible()
+    expect(bar.locator("[data-bulk-count]")).to_have_text("2 selected")
+    bar.get_by_role("button", name="Set rule sets").click()
+    dialog = page.locator("#tiles-rule-sets")
+    expect(dialog).to_be_visible()
+    open_picklist(dialog, 'input[name="rule_sets"]')
+    dialog.get_by_label("Rescue Line Entry 2026").check()
+    dialog.get_by_role("heading").click()  # closes the open list
+    dialog.get_by_text("Replace", exact=True).click()
+    dialog.get_by_role("button", name="Set rule sets").click()
+    page.wait_for_url("**/rescue-line-tiles/")
+    names = lambda tile: {r.name for r in tile.rule_sets.all()}  # noqa: E731
+    assert names(first) == names(second) == {"Rescue Line Entry 2026"}
+    assert names(untouched) == {"Rescue Line 2026", "Rescue Line Entry 2026"}

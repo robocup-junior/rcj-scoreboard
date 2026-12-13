@@ -14,8 +14,10 @@ What is joined inside the tile (rules 3.6):
 
 * A **track** is the shapes that touch one another. The edge points of one track are joined; three
   or four of them make an **intersection**.
-* A **gap** is two tracks that each reach one edge and each stop inside the tile, at most
-  :data:`GAP_MAX_MM` apart: the line goes across, so their two edge points are joined.
+* A **gap** is two line ends inside the tile that face each other, at most :data:`GAP_MAX_MM` apart: the
+  line goes across. A chain of tracks (a dash between two gaps) is one gap run: when it holds two
+  tracks that each reach one edge, their two edge points are joined. Two ends of one track that face
+  each other (a loop with a gap in it) are a gap too, and join nothing new.
 * A line end that stops inside the tile and is neither in a gap nor touches another line is a
   problem, except on a start or end tile (where the line begins or ends in the tile).
 * At an intersection the robot goes straight on unless a green marker (a ``marker`` shape) lies on
@@ -54,7 +56,8 @@ HEADING = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}
 EDGE_MM = 1.0  # a line point this near the border is on it
 CONTACT_MM = 0.5  # shapes this near each other (beyond their pens) touch
 MATCH_MM = 1.0  # neighbours meet when their points are this close
-GAP_MAX_MM = 100  # the two ends of a gap are at most this far apart
+GAP_MAX_MM = 250  # the two ends of a gap are at most this far apart (the rules say 20 cm; the committee's own tiles show 22)
+GAP_FACING = math.cos(math.radians(35))  # a gap's ends face each other within this angle
 MARKER_REACH_MM = 40  # a marker belongs to the line this near it
 MIDDLE = SIZE / 2
 
@@ -155,10 +158,19 @@ class _Track:
         self.geoms: list = []
         self.points: list[dict] = []
         self.ends: list[tuple] = []  # line ends inside the tile that touch nothing
+        self.facing: list[tuple] = []  # the way each of those ends points, out of its line
 
     @property
     def sides(self):
         return {p["side"] for p in self.points}
+
+
+def _outward(geom, at_start: bool):
+    """The unit vector at the start (or end) of ``geom``, pointing away from the line."""
+    tip, rest = (geom[0], geom[1:]) if at_start else (geom[-1], geom[-2::-1])
+    behind = next((p for p in rest if math.dist(p, tip) >= 1), rest[0])
+    length = math.dist(tip, behind) or 1
+    return ((tip[0] - behind[0]) / length, (tip[1] - behind[1]) / length)
 
 
 def _tracks(shapes: list[dict]) -> list[_Track]:
@@ -195,24 +207,49 @@ def _tracks(shapes: list[dict]) -> list[_Track]:
             )
             if not touched and not _on_edges(end):
                 track.ends.append(end)
+                track.facing.append(_outward(geom, end == tuple(geom[0])))
     for track in tracks.values():
         track.points = _sorted(track.points)
     return list(tracks.values())
 
 
-def _pair_gaps(tracks: list[_Track]) -> list[tuple[int, int]]:
-    """The tracks that form a gap: each reaches one edge point and stops inside the tile once."""
-    free = [i for i, t in enumerate(tracks) if len(t.points) == 1 and len(t.ends) == 1]
-    near = sorted(
-        (math.dist(tracks[i].ends[0], tracks[j].ends[0]), i, j) for i, j in combinations(free, 2)
-    )
-    taken: set[int] = set()
-    out = []
-    for distance, i, j in near:
-        if distance <= GAP_MAX_MM and not {i, j} & taken:
-            taken |= {i, j}
-            out.append((i, j))
-    return out
+def _gap_runs(tracks: list[_Track]):
+    """``(runs, paired)``: the gap runs (lists of tracks chained by gaps, with their anchored ends) and the
+    ``(track, end)`` pairs that face each other across a gap. Line ends are paired nearest first, each
+    end once, when each points at the other within :data:`GAP_FACING` and they are at most
+    :data:`GAP_MAX_MM` apart."""
+    ends = [(i, k) for i, t in enumerate(tracks) for k in range(len(t.ends))]
+    candidates = []
+    for (i, a), (j, b) in combinations(ends, 2):
+        p, q = tracks[i].ends[a], tracks[j].ends[b]
+        distance = math.dist(p, q)
+        if not 0 < distance <= GAP_MAX_MM:
+            continue
+        towards = ((q[0] - p[0]) / distance, (q[1] - p[1]) / distance)
+        dp, dq = tracks[i].facing[a], tracks[j].facing[b]
+        if dp[0] * towards[0] + dp[1] * towards[1] >= GAP_FACING and (
+            -dq[0] * towards[0] - dq[1] * towards[1] >= GAP_FACING
+        ):
+            candidates.append((distance, (i, a), (j, b)))
+    used: set = set()
+    paired = []
+    for _, one, other in sorted(candidates):
+        if one not in used and other not in used:
+            used |= {one, other}
+            paired.append((one, other))
+    parent = list(range(len(tracks)))
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for (i, _), (j, _) in paired:
+        parent[root(i)] = root(j)
+    runs: dict[int, list[int]] = {}
+    for i in {i for pair in paired for i, _ in pair}:
+        runs.setdefault(root(i), []).append(i)
+    return list(runs.values()), used
 
 
 def _marker_turn(marker, track):
@@ -272,7 +309,7 @@ def _analyse(shapes: list[dict]):
     """``(groups, routes, ends)``: the edge points joined together, the way the robot goes in at
     each point, and the line ends that stop inside the tile and belong to no gap."""
     tracks = _tracks(shapes)
-    gaps = _pair_gaps(tracks)
+    runs, paired = _gap_runs(tracks)
     markers = [s for s in shapes if s["kind"] == drawing.MARKER]
     owner: dict[int, list] = {}
     for m in markers:
@@ -289,12 +326,12 @@ def _analyse(shapes: list[dict]):
             routes += _both_ways(*t.points)
         if len(t.points) >= 2:
             groups.append(t.points)
-    for i, j in gaps:
-        a, b = tracks[i].points[0], tracks[j].points[0]
-        groups.append([a, b])
-        routes += _both_ways(a, b)
-    paired = {i for g in gaps for i in g}
-    ends = [e for i, t in enumerate(tracks) if i not in paired for e in t.ends]
+    for run in runs:
+        anchored = [tracks[i].points[0] for i in sorted(run) if len(tracks[i].points) == 1]
+        if len(anchored) == 2:
+            groups.append(anchored)
+            routes += _both_ways(*anchored)
+    ends = [e for i, t in enumerate(tracks) for k, e in enumerate(t.ends) if (i, k) not in paired]
     return groups, routes, ends
 
 

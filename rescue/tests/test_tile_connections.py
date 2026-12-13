@@ -135,6 +135,46 @@ def test_the_gaps_ends_must_be_close_enough_to_be_one_gap():
     assert len(connections.check_design(far)) == 2
 
 
+def test_gaps_pair_the_ends_that_face_each_other_not_the_nearest_ones():
+    """The committee's gap tiles: a dash between two gaps, a gap 22 cm wide, and four stubs round a cross."""
+    dashes = design(
+        line((0, 150), (40, 150)), line((110, 150), (190, 150)), line((260, 150), (300, 150))
+    )
+    assert connections.design_paths(dashes) == {"left": "right", "right": "left"}
+    assert connections.check_design(dashes) == []
+    wide = design(line((0, 150), (40, 150)), line((260, 150), (300, 150)))
+    assert connections.design_paths(wide) == {"left": "right", "right": "left"}
+    cross = design(
+        line((0, 150), (40, 150)),
+        line((260, 150), (300, 150)),
+        line((150, 0), (150, 40)),
+        line((150, 260), (150, 300)),
+    )
+    assert connections.design_paths(cross) == {
+        "left": "right",
+        "right": "left",
+        "top": "bottom",
+        "bottom": "top",
+    }
+    assert connections.check_design(cross) == []
+    # two ends that do not point at each other are no gap
+    sideways = design(line((0, 150), (40, 150)), line((150, 0), (150, 40)))
+    assert connections.design_connections(sideways) == []
+    assert len(connections.check_design(sideways)) == 2
+
+
+def test_a_loop_with_a_gap_in_it_is_not_a_loose_end():
+    loop = design(
+        line((0, 150), (100, 150)),
+        line((100, 150), (200, 150)),
+        line((200, 150), (300, 150)),
+        line((100, 150), (100, 250), (140, 250), kind="polyline"),
+        line((200, 150), (200, 250), (160, 250), kind="polyline"),
+    )
+    assert connections.check_design(loop) == []
+    assert connections.design_edges(loop) == pts(("east", 150), ("west", 150))
+
+
 def test_a_picture_with_three_sides_is_an_intersection_and_with_two_a_pair():
     three = {"kind": "picture", "paths": {"left": "right", "right": "top", "top": "right"}}
     assert len(connections.design_connections(three)) == 3
