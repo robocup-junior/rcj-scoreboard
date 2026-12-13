@@ -218,6 +218,12 @@ nothing on a database that already has rescue `0001`, and the app then fails on
 `rescue_rescuerulesetversion` (then `ALTER COLUMN layout DROP DEFAULT`). An empty layout is fine:
 the layout is generated from the rules (`rescue.rules.layout.starter`) until somebody stores one.
 
+The tile library (`RescueTileDesign`) and the element library (`RescueElementType`) are folded into
+`0001_initial` too, and a tile has `bundled_id`, `bundled_version` and `bundled_hash` instead of
+`builtin`. The map builders keep no data worth carrying over (maps in the old formats are redrawn):
+wipe such a database, or drop the two tables' rows, run the SQL for the new columns and press
+"Load the bundled tiles" and "Load the bundled types" again.
+
 ## Notes for the rounds-per-stage release (#582)
 
 Rescue rounds belong to a stage now (`RescueRound.stage`, unique per stage). Until the first
