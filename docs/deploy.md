@@ -148,6 +148,15 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 
+## Notes for the unique match numbers release
+
+The database now keeps match numbers and match codes unique per tournament: a match carries
+its tournament (`soccer_match.tournament_id`, copied from its stage) and two unique constraints
+use it. Until the first production deploy the change lives in soccer `0001_initial`, not in a
+new migration, so `migrate` does nothing on a database that already has soccer `0001` applied,
+and the app then fails on the missing column. Existing databases need a reset: wipe them
+(`down -v`) and migrate fresh.
+
 ## Notes for the badges release
 
 Badges have kinds (with a colour band or artwork), hosts add other badges for people with no

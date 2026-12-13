@@ -39,7 +39,6 @@ from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
-    referee_assignments_qs,
 )
 from core.roles import Cap
 from core.scopes import (
@@ -121,7 +120,7 @@ class HomeView(TemplateView):
         )
         if referee_ids:
             upcoming, _unscheduled, _past = partition_assignments(
-                published_assignments(list(referee_assignments_qs(referee_ids)))
+                published_assignments(referee_ids)
             )
             ctx["next_match"] = upcoming[0] if upcoming else None
             ctx["upcoming_count"] = len(upcoming)
@@ -286,7 +285,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         )
         if referee_ids:
             upcoming, _unscheduled, _past = partition_assignments(
-                published_assignments(list(referee_assignments_qs(referee_ids)))
+                published_assignments(referee_ids)
             )
             tasks["next_match"] = upcoming[0] if upcoming else None
             tasks["upcoming_count"] = len(upcoming)

@@ -165,15 +165,19 @@ def _first_codes(rows) -> dict[int, str]:
 
 
 def _team_rows(stage, preview, entries, matches, *, withdraw_link: bool) -> list[TeamRow]:
+    # Only an active entry of this stage can be withdrawn (tournament:entry_withdraw).
+    active = {e.team_id: e.pk for e in entries if e.status == StageEntry.Status.ACTIVE}
+
     def withdraw_url(team):
-        if not withdraw_link:
+        if not withdraw_link or team.pk not in active:
             return ""
         return reverse(
-            "tournament:team_edit",
+            "tournament:entry_withdraw",
             kwargs={
                 "slug": stage.league.tournament.slug,
                 "abbrev": stage.league.abbrev,
-                "pk": team.pk,
+                "pk": stage.pk,
+                "eid": active[team.pk],
             },
         )
 
