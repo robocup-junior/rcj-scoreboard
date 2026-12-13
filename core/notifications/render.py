@@ -17,6 +17,7 @@ from django.conf import settings
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from core import site_address
 from core.models import OutboundEmail
 
 
@@ -25,11 +26,12 @@ class BaseUrlMissing(Exception):
 
 
 def base_url() -> str:
-    """The site's public address; in test mode a localhost fallback, never an error."""
+    """The site's public address. In test mode without ``PUBLIC_BASE_URL``, the address its
+    pages are served on (OUT-014); the localhost fallback only before the first page."""
     if settings.PUBLIC_BASE_URL:
         return settings.PUBLIC_BASE_URL
     if settings.MAIL_TEST_MODE:
-        return settings.MAIL_TEST_BASE_URL
+        return site_address.served() or settings.MAIL_TEST_BASE_URL
     raise BaseUrlMissing("PUBLIC_BASE_URL is not set")
 
 
@@ -63,6 +65,9 @@ def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) 
         "tournament": delivery.tournament,
         "heading": payload.get("heading") or delivery.subject,
         "lines": payload.get("lines") or [],
+        # A schedule change e-mail's parts carry the changed values: the HTML strikes the old
+        # value through and puts the new one in bold. Other messages have lines only.
+        "entries": payload.get("parts") or [{"line": line} for line in payload.get("lines") or []],
         "link_url": link_url,
         "link_label": payload.get("link_label") or "Open the schedule",
         "manage_url": manage_url,

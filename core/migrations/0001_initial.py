@@ -11,9 +11,11 @@ import core.people.models
 import core.regions
 import django.core.validators
 import django.db.models.deletion
+import django.db.models.functions.text
 import django.utils.timezone
 import django_countries.fields
 import re
+from decimal import Decimal
 from django.conf import settings
 from django.db import migrations, models
 
@@ -695,6 +697,51 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['scope', 'id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='BadgeLayout',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('badge_width', models.DecimalField(decimal_places=1, default=Decimal('90'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('25')), django.core.validators.MaxValueValidator(Decimal('500'))])),
+                ('badge_height', models.DecimalField(decimal_places=1, default=Decimal('55'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('20')), django.core.validators.MaxValueValidator(Decimal('500'))])),
+                ('paper_width', models.DecimalField(decimal_places=1, default=Decimal('210'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('25')), django.core.validators.MaxValueValidator(Decimal('1000'))])),
+                ('paper_height', models.DecimalField(decimal_places=1, default=Decimal('297'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('20')), django.core.validators.MaxValueValidator(Decimal('1000'))])),
+                ('margin', models.DecimalField(decimal_places=1, default=Decimal('10'), max_digits=5, validators=[django.core.validators.MinValueValidator(Decimal('0')), django.core.validators.MaxValueValidator(Decimal('100'))])),
+                ('one_per_page', models.BooleanField(default=False)),
+                ('tournament', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='badge_layout', to='core.tournament')),
+            ],
+        ),
+        migrations.CreateModel(
+            name='CustomBadge',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(blank=True, default='', max_length=120)),
+                ('line1', models.CharField(blank=True, default='', max_length=120, verbose_name='Line 1')),
+                ('line2', models.CharField(blank=True, default='', max_length=120, verbose_name='Line 2')),
+                ('kind', models.SlugField(max_length=40)),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='custom_badges', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['name', 'id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='BadgeKind',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('key', models.SlugField(max_length=40)),
+                ('name', models.CharField(max_length=60)),
+                ('colour', models.CharField(blank=True, default='', max_length=7, validators=[django.core.validators.RegexValidator('^#[0-9a-f]{6}$', 'Use a colour like #1f6fb2.')])),
+                ('artwork', models.BinaryField(blank=True, default=b'')),
+                ('artwork_name', models.CharField(blank=True, default='', max_length=200)),
+                ('order', models.PositiveSmallIntegerField(default=0)),
+                ('built_in', models.BooleanField(default=False)),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='badge_kinds', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['order', 'id'],
+                'constraints': [models.UniqueConstraint(fields=('tournament', 'key'), name='core_badgekind_tournament_key_uniq'), models.UniqueConstraint(models.F('tournament'), django.db.models.functions.text.Lower('name'), name='core_badgekind_tournament_name_ci_uniq')],
             },
         ),
     ]

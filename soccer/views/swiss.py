@@ -116,6 +116,15 @@ def _previous_round_check(stage, target_round_index, checks):
             f"match{pluralize(prev.outstanding, 'es')} outstanding.",
             **fix_link(stage, "soccer:stage_progress", "Open stage progress"),
         )
+    elif prev.withdrawn_open:
+        n = prev.withdrawn_open
+        checks.ok(
+            label,
+            f"{n} match{pluralize(n, 'es')} of withdrawn teams in round {prev.previous_index} "
+            f"{pluralize(n, 'is,are')} still open; {pluralize(n, 'it stays,they stay')} on the "
+            "to-do list until you forfeit or reschedule "
+            f"{pluralize(n, 'it,them')}.",
+        )
     else:
         checks.ok(label)
 

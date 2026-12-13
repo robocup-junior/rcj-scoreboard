@@ -252,7 +252,7 @@ def test_conflict_import_lists_and_unassigns_upcoming_match(host_client, tournam
     assert "when imported" in response.content.decode()
     version = Match.objects.get(pk=match.pk).version
 
-    _confirm(host_client, tournament, confirm_overwrite="on")
+    _confirm(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
     assert list(mia.conflicts.values_list("team_id", flat=True)) == [match.home_team_id]
     assert not match.match_referees.exists()
     assert Match.objects.get(pk=match.pk).version == version + 1

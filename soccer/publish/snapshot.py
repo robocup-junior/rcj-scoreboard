@@ -11,9 +11,9 @@ placeholders, ``hide_placeholders``, whether the match is cancelled and the refe
 them). Not in it: results and status (standings and results stay public and live).
 
 States (``publish_state``): ``internal`` (never published, or unpublished), ``published`` (the
-snapshot equals the working values) and ``changed`` (they differ). A published match without a
-snapshot (set by hand outside the services) reads its working values, so it counts as
-``published``.
+snapshot equals the working values) and ``changed`` (they differ); their words are a calendar
+item's (``core.publish.state.label``). A published match without a snapshot (set by hand outside
+the services) reads its working values, so it counts as ``published``.
 
 Readers call :func:`published_view`: it returns copies of the matches with the snapshot laid over
 the working values, so the readers' own code (labels, durations, venues) keeps working. A view
@@ -33,11 +33,6 @@ from core.visibility import Visibility
 INTERNAL = "internal"
 PUBLISHED = "published"
 CHANGED = "changed"
-STATE_LABELS = {
-    INTERNAL: "Internal",
-    PUBLISHED: "Published",
-    CHANGED: "Published, with changes not published",
-}
 
 #: Snapshot key -> what it holds, for the "what changed" text of the staff pages.
 FIELD_LABELS = {
